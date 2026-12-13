@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bootLeadToKeys, FEATURE, load, loadBeforeMoney, U, uuid } from './lib/lead-to-keys-database.mjs';
 
-const db = await bootLeadToKeys();
+// On a Postgres on this computer instead, followed by the pairs of actions at the same moment:
+// DEAL_MONEY_POSTGRES=postgres://tester@127.0.0.1:54999/postgres node scripts/test-deal-money-database.mjs
+const LOCAL = process.env.DEAL_MONEY_POSTGRES;
+const db = LOCAL ? await bootLeadToKeys(await (await import('./lib/local-postgres.mjs')).emptyLocalPostgres(LOCAL)) : await bootLeadToKeys();
 for (const file of FEATURE) await load(db, file);
 await loadBeforeMoney(db);
 
@@ -1003,4 +1006,9 @@ await test('the log keeps who did each step, when, with the amount and the reaso
   assert.deepEqual((await log(settlement)).map((l) => [l.action, l.details.decision, Number(l.details.deposit)]), [['money_decided', 'refund', 20000]]);
 });
 
+if (LOCAL) {
+  const { twoConnections } = await import('./lib/deal-money-two-connections.mjs');
+  await twoConnections({ db, test, P, act, inv, collect, asUser, scalar, setData, dayFrom, today, withPayment, confirmed, requested, moveTo, lines, instalments, inB });
+  await db.close();
+}
 console.log(`\n${passed} deal money checks passed, with «not interested» loaded before it`);

@@ -86,8 +86,7 @@ export async function load(db, suffix) {
  * checks load, the deals permission, the manager board and the unit edit guard. Returns the database;
  * this feature's own migrations are loaded by the caller, so a check can also run without them.
  */
-export async function bootLeadToKeys() {
-  const db = new PGlite();
+export async function bootLeadToKeys(db = new PGlite()) {
   await db.exec(FOUNDATION);
   await db.exec(`INSERT INTO profiles VALUES ('${uuid(100)}', false);`);
   for (const [name, id] of Object.entries(U)) {

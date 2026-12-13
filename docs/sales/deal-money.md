@@ -175,3 +175,15 @@ Every action on a deal's money, and every change in Collections (`app_collection
 a schedule), locks the unit, then the reservation, and reads the deal's status only after that. A move locks both units,
 then both reservations, each pair in id order. So two actions never wait for each other, and a payment is never recorded on
 a deal that is being cancelled at that moment: it lands before the cancellation and is counted in it, or it is refused.
+
+Whoever changes these locks runs the pairs again, on two connections. GitHub's checks can't: their database has one. It
+needs an empty Postgres on this computer, such as the npm package `@embedded-postgres/<system>` in a folder outside the
+repository:
+
+```
+initdb -D data -U tester -A trust -E UTF8 --locale=C
+pg_ctl -D data -o "-p 54999 -c listen_addresses=127.0.0.1 -c deadlock_timeout=500ms" start
+DEAL_MONEY_POSTGRES=postgres://tester@127.0.0.1:54999/postgres ROUNDS=40 node scripts/test-deal-money-database.mjs
+```
+
+It runs the normal checks there, then each pair (`scripts/lib/deal-money-two-connections.mjs`). A deadlock fails it.

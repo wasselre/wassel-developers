@@ -722,6 +722,13 @@ $new$);
 -- the order the money steps keep too. So a payment never waits for a step that waits for it, and
 -- none is recorded on a deal that is being cancelled at that moment.
 SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
+  $old$  -- Read, not locked: a lock here would cross the commercial lock order (unit, then
+  -- reservation). A cancellation landing at this instant leaves the payment on record,
+  -- on a closed schedule, for the refund.
+$old$,
+  $new$  -- Read first to know the client and the unit, then locked below in the commercial order (the unit, then the
+  -- reservation), before any instalment and before the status is read. Keep that order: docs/sales/deal-money.md.
+$new$,
   $old$  st := tx.data->>'reservation_status';
   IF st = 'draft' THEN$old$,
   $new$  IF p_action <> 'schedule_preview' THEN

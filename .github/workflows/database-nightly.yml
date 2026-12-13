@@ -2,8 +2,8 @@ name: Nightly database tests
 # The database tests that no unit test and no other workflow starts (scripts/ci/database-tests.mjs finds them), once a
 # night. They use an in-memory database and made-up data: no key, no browser and no other service.
 #
-# It runs every night, also when main has not changed: on 13 Dec 2026 one of these tests had broken only because a date
-# passed. It has its own file, not a job in ci.yml, because a red nightly run there makes every screen check run again
+# Every test runs as if it were Monday 14 December 2026, 10:30 in Riyadh (scripts/ci/fixed-clock.mjs), so this run does not
+# find a fault that shows only at another hour or date. It runs every night, also when main has not changed. It has its own file, not a job in ci.yml, because a red nightly run there makes every screen check run again
 # on an unchanged main (scripts/ci/skip-run.mjs) and makes ship and release-test warn about the screens
 # (scripts/ci/githubChecks.mjs nightlyWarning). Nothing waits for this run, and a failure holds no release.
 on:
@@ -60,4 +60,4 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT_TITLE: Nightly database tests failed
           REPORT_RUN: nightly run of the database tests
-          REPORT_NEXT: ${{ needs.database.outputs.failed || 'The run stopped before it could name a test; open it.' }} It holds no release. Fix the test or the database change, then the next nightly run closes this issue.
+          REPORT_NEXT: ${{ needs.database.outputs.failed || 'The run stopped before it could name a test; open it.' }} It holds no release. Every test runs as if it were Monday 14 December 2026, 10:30 in Riyadh, so a fault that shows only at another hour or date is not found here. Fix the test or the database change, then the next nightly run closes this issue.

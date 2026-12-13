@@ -28,6 +28,13 @@ describe('the fixed clock', () => {
     const run = spawnSync(process.execPath, ['--import', './scripts/ci/fixed-clock.mjs', '--input-type=module', '-e', script], { cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8', timeout: 60_000 });
     expect(JSON.parse(run.stdout)).toEqual(['2026-12-14T07', '2026-12-14T07', true, 2020, true]);
   }, 60_000);
+  it('is named in the issue, with what it cannot find', () => {
+    const moment = readFileSync(new URL('./fixed-clock.mjs', import.meta.url), 'utf8').match(/MOMENT = '([^']+)'/)[1];
+    const at = new Date(moment), part = (options) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', ...options }).format(at);
+    const said = `${part({ weekday: 'long' })} ${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit' })} in Riyadh`;
+    const next = readFileSync(new URL('../../.github/workflows/database-nightly.yml', import.meta.url), 'utf8').split('\n').find((line) => line.includes('REPORT_NEXT:'));
+    expect(next).toContain(`${said}, so a fault that shows only at another hour or date is not found here`);
+  });
   it('is loaded for every test of the run', () => {
     expect(readFileSync(new URL('./database-tests.mjs', import.meta.url), 'utf8')).toContain("['--import', './scripts/ci/fixed-clock.mjs', join('scripts', name)]");
   });

@@ -46,7 +46,7 @@ async function main() {
           raw: /SIMULATED private refusal|42501/.test(document.body.innerText), eastern: /[٠-٩]/.test(document.body.innerText),
           brand: getComputedStyle(document.querySelector('.customer-standard')).getPropertyValue('--color-copper').trim(),
           fonts: [...interactive.querySelectorAll('h1,h2,p,label,button,input')].filter(visible).filter((node) => !getComputedStyle(node).fontFamily.includes('Tajawal')).map((node) => node.tagName),
-          loadedFont: [...document.fonts].some((font) => font.family === 'Tajawal' && font.status === 'loaded'),
+          loadedFont: [...document.fonts].some((font) => /Tajawal/.test(font.family) && font.status === 'loaded'),
         }; }); run.states.push({ name, ...metric }); if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-${name}.png`), fullPage: true, animations: 'disabled' }); }
         assert(metric.overflow <= 1 && metric.headings === 1 && !metric.native && !metric.tiny.length && !metric.unnamed && metric.primary <= 1 && !metric.raw && !metric.eastern && metric.brand === '#245978' && !metric.fonts.length && metric.loadedFont, `${name}/${width}/${lang}: ${JSON.stringify(metric)}`);
       };

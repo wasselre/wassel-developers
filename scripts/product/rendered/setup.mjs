@@ -26,7 +26,7 @@ async function main() {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', (route) => { const url = new URL(route.request().url()); if (url.origin !== origin || url.pathname.startsWith('/api/')) { external.push(url.origin + url.pathname); return route.abort(); } return route.continue(); });
       const t = (en, ar) => lang === 'ar' ? ar : en;
-      const open = async (query = '') => { const url = `${origin}${preview}?lang=${lang}&${query}`; await page.goto(url, { waitUntil: 'networkidle' }); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready); assert(await page.evaluate(() => [...document.fonts].some((font) => font.family === 'Tajawal' && font.status === 'loaded')), 'Real app Tajawal face did not load.'); };
+      const open = async (query = '') => { const url = `${origin}${preview}?lang=${lang}&${query}`; await page.goto(url, { waitUntil: 'networkidle' }); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready); assert(await page.evaluate(() => [...document.fonts].some((font) => /Tajawal/.test(font.family) && font.status === 'loaded')), 'Real app Tajawal face did not load.'); };
       const calls = (action) => page.evaluate((name) => window.setupCalls.filter((entry) => entry.action === name), action);
       const company = page.locator('#company-details'), team = page.locator('#invite-team');
       const name = () => company.getByRole('textbox', { name: t('Display name in English', 'الاسم التجاري بالإنجليزية'), exact: true });

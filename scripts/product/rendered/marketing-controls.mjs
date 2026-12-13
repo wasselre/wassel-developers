@@ -27,7 +27,7 @@ async function main() {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', (route) => { const url = new URL(route.request().url()); if (url.origin !== origin || url.pathname.startsWith('/api/')) { external.push(url.origin + url.pathname); return route.abort(); } return route.continue(); });
       const t = (en, ar) => lang === 'ar' ? ar : en;
-      const open = async (path, query = '') => { await page.goto(`${origin}${path}?lang=${lang}&${query}`, { waitUntil: 'networkidle' }); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(250); assert(await page.evaluate(() => [...document.fonts].some((font) => font.family === 'Tajawal' && font.status === 'loaded')), 'Real Tajawal font did not load.'); };
+      const open = async (path, query = '') => { await page.goto(`${origin}${path}?lang=${lang}&${query}`, { waitUntil: 'networkidle' }); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(250); assert(await page.evaluate(() => [...document.fonts].some((font) => /Tajawal/.test(font.family) && font.status === 'loaded')), 'Real Tajawal font did not load.'); };
       const layout = async (name) => {
         const metric = await page.evaluate(() => {
           const visible = (node) => { const rect = node.getBoundingClientRect(); return rect.width > 1 && rect.height > 1 && !node.closest('[inert],[aria-hidden=true],.sr-only,[hidden]'); };

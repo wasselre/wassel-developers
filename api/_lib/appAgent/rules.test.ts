@@ -11,9 +11,10 @@ import { TurnTools } from './tools.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import { DEFAULT_ASSISTANT_SETTINGS as DEFAULTS, brokerDeclineLine, handoverLine, refusalLine, type AssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import {
-  DEFAULT_ASSISTANT_RULES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, timedCallAsk, greetedToday, isBareGreetingBy, isOptOutBy, handoverSignalsBy,
-  readAssistantRules, rulesProblem, type AssistantRules,
+  BUILT_IN_COUNTS, BUILT_IN_OPT_OUT_EXACT, DEFAULT_ASSISTANT_RULES, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, timedCallAsk, greetedToday, isBareGreetingBy, isOptOutBy, handoverSignalsBy,
+  readAssistantRules, rulesPayload, rulesProblem, type AssistantRules,
 } from '../../../src/lib/whatsappAgent/rules.js';
+import { EXTRA_OPT_OUT_PHRASES } from '../../../src/lib/whatsappAgent/builtInWords.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 
 const company = { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار', display_name_en: 'Sample Developer' };
@@ -72,6 +73,34 @@ describe('no saved rules: today\'s behaviour', () => {
     expect(isOptOutBy(read, 'unsubscribe')).toBe(true);
     expect(isOptOutBy(read, 'قف')).toBe(true);
     expect(rulesProblem(rules((r) => { r.opt_out_phrases = r.opt_out_phrases.filter((w) => w !== 'unsubscribe'); }))).toEqual({ kind: 'opt_out_removed' });
+  });
+});
+
+describe('«وقف» alone (Saad, 13 Dec)', () => {
+  const STOPS = ['وقف', 'وقف.', 'وقف؟', 'وقف?', 'وقف!', 'وقف…', 'وقف،', '  وقف  ', 'وقف\n', '«وقف»', 'وَقِف', 'وقّف', 'وَقْفٌ', 'وقـــف', '\u200Fوقف\u200F', 'و\u200Fقف'];
+  const OTHERS = ['وقف الأرض', 'الأرض وقف', 'عندي وقف', 'وين أوقف السيارة', 'موقف', 'الوقف', 'أوقف', 'اوقف', 'وقف الموعد', 'وقفت عند المشروع', 'و قف', 'وقف 1'];
+  it.each(STOPS)('«%s» stops the assistant with no model call and no reply', async (said) => {
+    const plan = await planAgentTurn(ctx(said), never());
+    expect(plan.actions).toEqual([{ kind: 'stop', reason: 'customer_opt_out' }]);
+    expect(plan.reply).toBeNull();
+    // The settings screen's try panel runs the same order, and says it was a built-in word.
+    expect(firstPreRule({ text: said, settings: settings(), rules: rules(), handsOver: () => false, greetedToday: false })).toEqual({ kind: 'opt_out', word: null });
+  });
+  it.each(OTHERS)('«%s» is not a stop', (said) => { expect(isOptOutBy(DEFAULT_ASSISTANT_RULES, said)).toBe(false); });
+  it('is built in: counted and listed as locked, with nothing for a company to save', () => {
+    expect(BUILT_IN_OPT_OUT_EXACT).toEqual([...DEFAULT_OPT_OUT_EXACT, 'وقف']);
+    expect(BUILT_IN_COUNTS.opt_out).toBe(DEFAULT_OPT_OUT_PHRASES.length + EXTRA_OPT_OUT_PHRASES.length + BUILT_IN_OPT_OUT_EXACT.length);
+    expect(rulesPayload(rules()).opt_out_exact).toEqual([...DEFAULT_OPT_OUT_EXACT]);
+    expect(rulesProblem(rules())).toBeNull();
+  });
+  it('a company that already added it keeps working, in either list', () => {
+    const whole = readAssistantRules({ opt_out_exact: ['stop', 'إيقاف', 'ايقاف', 'وقف'] });
+    expect(isOptOutBy(whole, 'وقف')).toBe(true);
+    expect(isOptOutBy(whole, 'عندي وقف')).toBe(false);
+    expect(rulesProblem(whole)).toBeNull();
+    const anywhere = rules((x) => { x.opt_out_phrases.push('وقف'); });
+    expect(isOptOutBy(anywhere, 'وقف')).toBe(true);
+    expect(isOptOutBy(anywhere, 'وقف لو سمحت')).toBe(true);
   });
 });
 

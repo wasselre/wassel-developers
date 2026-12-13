@@ -45,7 +45,8 @@ export function WordList({ t, label, heading, words, locked = [], anywhere = fal
     if (!word) { setError(t('Type a word or phrase first.', 'اكتب كلمة أو عبارة أولاً.')); return; }
     if (anywhere && !phraseOk(word)) { setError(t('Too short: a word you add needs at least three letters, or two words, or it would match too much.', 'قصيرة: الكلمة المضافة تحتاج ثلاثة أحرف على الأقل أو كلمتين، وإلا طابقت أكثر مما تريد.')); return; }
     const next = cleanWords([...words, word]);
-    if (next.length !== words.length) onChange(next);
+    // A built-in word is already on, so adding it leaves nothing to save.
+    if (!locked.includes(word) && next.length !== words.length) onChange(next);
     setDraft(''); setError('');
   };
   const addReason = disabled ? disabledReason : full ? t(`At most ${MAX_RULE_WORDS} words.`, `${MAX_RULE_WORDS} كلمة كحد أقصى.`) : undefined;

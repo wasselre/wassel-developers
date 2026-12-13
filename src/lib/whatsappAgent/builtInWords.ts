@@ -70,18 +70,30 @@ export const EXTRA_OPT_OUT_PHRASES: readonly string[] = [
 
 /**
  * Words that stop messages only when they are the whole message, on top of the database's required list
- * (DEFAULT_OPT_OUT_EXACT, which the database keeps and checks, so a new word goes here). The official line
- * reads it; the assistant doesn't yet. «وقف» also means an endowment, so it never counts inside a longer message.
+ * (DEFAULT_OPT_OUT_EXACT, which the database keeps and checks, so a new word goes here). The assistant and the
+ * official line both read it. «وقف» also means an endowment, so it never counts inside a longer message.
  */
 export const EXTRA_OPT_OUT_EXACT: readonly string[] = ['وقف'];
 
 /** Marks nobody sees, or that only vowel a word: diacritics, tatweel, direction marks, zero-width characters. */
 const UNSEEN = /[\p{M}\p{Cf}ـ]/gu;
 const AROUND = /^[\p{P}\s]+|[\p{P}\s]+$/gu;
-const bareWord = (text: string) => foldForTopics(text.normalize('NFKC').replace(UNSEEN, '')).replace(AROUND, '');
+/** A message or a word as it is compared whole: folded, with no punctuation around it and no unseen marks. */
+export const bareWord = (text: string): string => foldForTopics(text.normalize('NFKC').replace(UNSEEN, '')).replace(AROUND, '');
 const EXTRA_OPT_OUT_BARE = new Set(EXTRA_OPT_OUT_EXACT.map(bareWord));
 /** The whole message is one of EXTRA_OPT_OUT_EXACT, give or take spaces, punctuation around it and unseen marks. */
 export const isExtraOptOutWord = (raw: string): boolean => EXTRA_OPT_OUT_BARE.has(bareWord(raw));
+
+/** Words that bring a customer back after a stop, when they are the whole message. The confirmation below names them. */
+export const OPT_BACK_WORDS: readonly string[] = ['start', 'اشتراك'];
+const OPT_BACK_BARE = new Set(OPT_BACK_WORDS.map(bareWord));
+export const isOptBackWord = (raw: string): boolean => OPT_BACK_BARE.has(bareWord(raw));
+
+/** What a customer who stopped is told, word for word (Saad, 13 Dec 2026). */
+export const STOP_CONFIRMATION = {
+  ar: 'تم إيقاف رسائلنا التلقائية لك. للعودة اكتب: اشتراك',
+  en: "We've stopped our automatic messages to you. To get them again, reply START.",
+} as const;
 
 /** Real-data ways to ask for a person, added to the built-in person_ask signal (rules.ts). Matched on folded text. */
 export const EXTRA_PERSON_ASK = /(?:ابي|ابغي|ابغى|اريد|ودي)? ?احد (?:يكلمني|يتواصل معي|يتصل علي)|تواصل معي|تواصلو معي|كلمني|ابي اتصال|ممكن (?:اتصال|مكالمه)|ممكن رقم (?:التواصل|الموظف|المسؤول|المندوب|مدير|جوال|جوالك|المبيعات)|ارسل(?:ي|وا|و)? (?:لي )?رقم(?:كم|ك)|مدير (?:المبيعات|التسويق)|(?:can i|could i|i want to) (?:call|speak|talk)|(?:give me|send me) (?:your|a) number|call me/;

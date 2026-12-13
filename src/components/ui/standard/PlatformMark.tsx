@@ -33,6 +33,7 @@ const MARKS = {
 
 export type PlatformKey = keyof typeof MARKS;
 export const PLATFORM_KEYS = Object.keys(MARKS) as PlatformKey[];
+export const platformName = (platform: PlatformKey, language: 'ar' | 'en') => MARKS[platform][language];
 export const isPlatformKey = (value: string): value is PlatformKey => Object.prototype.hasOwnProperty.call(MARKS, value);
 
 export interface PlatformMarkProps {

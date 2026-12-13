@@ -28,6 +28,10 @@ automatic checks.
 | B1.7 | Quiet grey `#8A7A6C` appears only on text of 16 px or larger; smaller quiet text uses earth `#6B4226`. |
 | B1.8 | No colour outside this list (plus the dark shade band `#302820` for the undo bar, the call screen and dark headers), and no gradients. |
 
+Recorded owner decision, 13 December 2026 (Saad): the device frames in the shared preview, and the post drawn inside them, use realistic device colours (21st.dev iPhone 16 Pro and MacBook Pro by Ali Imam) instead of the B1 palette. B1 still applies to everything around them.
+
+The same decision, later that day: the app drawn inside a device looks like the platform itself, with its details (status bar, top bar, actions, menus), colours, gradients and emoji, and its text keeps the proportions of a real 390 px phone, so the sizes of B2 do not apply inside it. He approved the Instagram, comments and WhatsApp drawings. It covers `DeviceFrames.tsx`, `PostPreview.css` and the folder `deviceScreens/` in `src/components/ui/standard/`, and nothing else. The drawing is hidden from screen readers, which get one description; our own arrows and a video's controls inside it keep their real size. No like, comment or name is made up.
+
 ### B2 Type
 | Rule | |
 |---|---|

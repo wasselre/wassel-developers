@@ -116,6 +116,32 @@ describe('post preview', () => {
   });
 });
 
+describe('the app drawn around a post', () => {
+  it('says only what is known: no made-up likes or comments before the post is out', async () => {
+    const root = await draw(<PostPreview kind="feed" platform="instagram" account={{ ...account, place: 'Riyadh, Saudi Arabia' }} media={[picture(1), picture(2)]} caption="Ask for the plan." />);
+    expect(text(root)).toContain('Be the first to like this');
+    expect(text(root)).toContain('Riyadh, Saudi Arabia');
+    expect(text(root)).toContain('1/2');
+    await act(async () => { view!.update(<PostPreview kind="feed" platform="instagram" account={account} media={[picture(1)]} stats={{ likes: 1204, comments: 8 }} />); });
+    expect(text(root)).toContain('1,204 likes');
+    expect(text(root)).not.toContain('Be the first');
+  });
+
+  it('never draws one platform as another', async () => {
+    const root = await draw(<PostPreview kind="reel" platform="tiktok" account={account} media={[picture(1)]} />);
+    expect(text(root)).toContain('TikTok');
+    expect(text(root)).not.toContain('Reels');
+    expect(text(root)).not.toContain('Instagram');
+  });
+
+  it('gives a screen reader one description, and hides the drawing', async () => {
+    const root = await draw(<PostPreview kind="ad" platform="instagram" sponsored account={account} media={[picture(1)]} caption="Ask for the plan." cta="Ask for details" />);
+    expect(text(root.findByProps({ className: 'standard-post__told' }))).toBe('Instagram post on a phone, by Waha Homes. Sponsored. Ask for the plan. Button: Ask for details');
+    expect(root.findAllByProps({ className: 'standard-post__drawn' }).every((node) => node.props['aria-hidden'] === 'true')).toBe(true);
+    expect(root.findAllByType('button')).toHaveLength(0);
+  });
+});
+
 describe('format picker', () => {
   const catalog = [
     { key: 'instagram_feed', platform: 'instagram', name_en: 'Instagram feed', name_ar: 'موجز إنستغرام', width: 1440, height: 1800, aspect: '4:5', media: ['image'], sort: 1 },

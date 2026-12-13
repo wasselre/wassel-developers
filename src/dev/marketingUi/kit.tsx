@@ -21,7 +21,7 @@ export function KitPage() {
   const t = (a: string, e: string) => (ar ? a : e);
   const [placementsChosen, setPlacements] = useState<string[]>(['instagram_feed', 'instagram_story']);
   const [sizes, setSizes] = useState<string[]>(['4x5']);
-  const account = { name: t('واحة هومز', 'Waha Homes'), handle: 'waha.homes' };
+  const account = { name: t('واحة هومز', 'Waha Homes'), handle: 'waha.homes', place: t('الرياض، المملكة العربية السعودية', 'Riyadh, Saudi Arabia') };
   const image = (seed: number, ratio: Parameters<typeof picture>[1], words = ''): PreviewMedia => ({ type: 'image', url: picture(seed, ratio, words), alt: t('واجهة المشروع', 'The project’s front') });
   const video: PreviewMedia = { type: 'video', url: reel, alt: t('جولة في المشروع', 'A walk through the project'), poster: picture(5, '9:16') };
   const caption = t('ثلاث غرف نوم وصالة تفتح على الحديقة. اطلب المخطط اليوم.', 'Three bedrooms and a living room that opens to the garden. Ask for the plan today.');
@@ -38,23 +38,29 @@ export function KitPage() {
 
       <Part id="phones" title={t('الهاتف', 'The phone')}>
         <div className="grid gap-4 md:grid-cols-3">
-          <div className={card}><DevicePreview label={label}><PostPreview kind="feed" platform="instagram" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="feed" platform="instagram" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here')), image(1, '4:5'), image(2, '4:5')]} caption={caption} /></DevicePreview></div>
           <div className={card}><DevicePreview label={label}><PostPreview kind="story" platform="instagram" account={account} media={[image(1, '9:16', t('يوم الزيارات', 'Open day'))]} /></DevicePreview></div>
-          <div className={card}><DevicePreview label={label}><PostPreview kind="reel" platform="tiktok" account={account} media={[video]} caption={t('جولة في الشقة النموذجية.', 'A walk through the model home.')} /></DevicePreview></div>
-          <div className={card}><DevicePreview label={label}><PostPreview kind="ad" platform="facebook" format="1:1" sponsored account={account} media={[image(3, '1:1'), image(4, '1:1'), image(6, '1:1')]} headline={t('شقق تبدأ من 640,000 ريال', 'Homes from 640,000 SAR')} caption={caption} cta={t('اطلب التفاصيل', 'Ask for details')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="reel" platform="instagram" account={{ ...account, place: t('الرياض', 'Riyadh') }} media={[image(5, '9:16', t('جولة في البيت', 'A walk through'))]} caption={t('جولة في الشقة النموذجية.', 'A walk through the model home.')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="ad" platform="instagram" format="1:1" sponsored account={account} media={[image(3, '1:1'), image(4, '1:1'), image(6, '1:1')]} headline={t('شقق تبدأ من 640,000 ريال', 'Homes from 640,000 SAR')} caption={caption} cta={t('اطلب التفاصيل', 'Ask for details')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="reel" platform="tiktok" account={account} media={[image(5, '9:16')]} caption={caption} /></DevicePreview></div>
           <div className={card}><DevicePreview label={label}><PostPreview kind="feed" platform="linkedin" account={account} headline={t('ثلاث غرف تطل على الحديقة', 'Three rooms over the garden')} caption={caption} /></DevicePreview></div>
-          <div className={card}><DevicePreview label={label} size="small"><PostPreview kind="story" platform="snapchat" account={account} emptyText={t('لا تصميم بعد', 'No design yet')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="reel" platform="instagram" account={account} media={[video]} caption={caption} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="ad" platform="instagram" format="9:16" sponsored account={account} media={[image(1, '9:16', t('يوم الزيارات', 'Open day'))]} headline={t('زر المشروع هذا الأسبوع', 'Visit this week')} cta={t('احجز زيارة', 'Book a visit')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="document" account={{ name: t('بروشور مشروع الواحة', 'Waha brochure') }} media={[1, 2, 3, 4].map((seed) => image(seed, '4:5'))} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="page" account={{ name: t('واحة هومز', 'Waha Homes'), handle: 'waha.example' }} media={[image(3, '16:9')]} headline={t('مشروع الواحة', 'Waha project')} caption={caption} cta={t('اطلب المخطط', 'Ask for the plan')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label} size="small"><PostPreview kind="story" platform="instagram" account={account} emptyText={t('لا تصميم بعد', 'No design yet')} /></DevicePreview></div>
         </div>
       </Part>
 
       <Part id="laptops" title={t('الحاسوب والتبديل', 'The laptop and the switch')}>
         <div className="grid gap-4 md:grid-cols-2">
-          <div className={card}><DevicePreview label={label} switchable><PostPreview kind="feed" platform="facebook" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></DevicePreview></div>
-          <Laptop label={label}><PostPreview kind="feed" platform="facebook" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></Laptop>
+          <div className={card}><DevicePreview label={label} switchable><PostPreview kind="feed" platform="instagram" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here')), image(1, '4:5'), image(2, '4:5')]} caption={caption} /></DevicePreview></div>
+          <Laptop label={label}><PostPreview kind="story" platform="instagram" account={account} media={[image(1, '9:16', t('يوم الزيارات', 'Open day'))]} /></Laptop>
+          <Laptop label={label}><PostPreview kind="ad" format="1:1" sponsored platform="instagram" cta={t('اطلب التفاصيل', 'Ask for details')} account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></Laptop>
           <Laptop label={label}><PostPreview kind="reel" platform="instagram" account={account} media={[video]} caption={caption} /></Laptop>
           <Laptop label={t('صفحات البروشور', 'The brochure’s pages')}><PostPreview kind="document" account={{ name: t('بروشور مشروع الواحة', 'Waha brochure') }} media={[1, 2, 3, 4].map((seed) => image(seed, '16:9'))} /></Laptop>
           <Laptop label={label}><PostPreview kind="page" account={{ name: t('واحة هومز', 'Waha Homes'), handle: 'waha.example' }} media={[image(3, '16:9')]} headline={t('مشروع الواحة', 'Waha project')} caption={caption} cta={t('اطلب المخطط', 'Ask for the plan')} /></Laptop>
-          <Laptop label={label}><PostPreview kind="feed" platform="linkedin" account={account} headline={t('ثلاث غرف تطل على الحديقة', 'Three rooms over the garden')} caption={caption} /></Laptop>
+          <Laptop label={label}><PostPreview kind="feed" platform="instagram" account={account} headline={t('ثلاث غرف تطل على الحديقة', 'Three rooms over the garden')} caption={caption} /></Laptop>
         </div>
       </Part>
 

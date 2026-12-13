@@ -1,15 +1,20 @@
 /**
- * A post, an ad or a document as a person would meet it, for the screen of a DevicePreview. It shows only what the app
- * gives it: the account, the picture or video, the words. It is Wassel's drawing, labelled «معاينة» by the device, and
- * never claims to be the platform's exact look: no platform colours, and no counts of likes or views.
+ * A post, an ad or a document as a person would meet it, for the screen of a DevicePreview: the app itself is drawn around
+ * it (Saad, 13 Dec 2026), with a real phone's details and proportions. It says only what the page gives it: the account,
+ * the place, the picture or video, the words, the real numbers. Where there is nothing yet it says so («كن أول من يُعجب
+ * بهذا»), and it never makes up a like, a comment or a name.
  *
- * Every kind is the same parts in the same order (who, picture, pages, icons, words) and the CSS arranges them, so going
- * from a feed post to a Reel, or from a phone to a laptop, never rebuilds the picture or the video.
+ * The picture or video is one element between two drawings (deviceScreens/): the kind, the platform and the device only
+ * move it, so going from a feed post to a Reel, or from a phone to a laptop, never rebuilds it.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Bookmark, ChevronLeft, ChevronRight, Heart, ImageIcon, MessageCircle, Send } from 'lucide-react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ShownDevice } from './DevicePreview';
+import { instagram } from './deviceScreens/instagram';
+import { documentScreen, pageScreen } from './deviceScreens/papers';
+import { LAPTOP, PHONE, type PostNumbers, type ScreenFacts } from './deviceScreens/parts';
 import { standardDirection, useStandardLanguage } from './language';
-import { PlatformMark, type PlatformKey } from './PlatformMark';
+import { platformName, type PlatformKey } from './PlatformMark';
 import './tokens.css';
 import './PostPreview.css';
 
@@ -28,7 +33,7 @@ export interface PostPreviewProps {
   platform?: PlatformKey;
   /** The picture's shape; a document keeps each page's own shape. */
   format?: PreviewFormat;
-  account: { name: string; handle?: string; avatarUrl?: string };
+  account: { name: string; handle?: string; avatarUrl?: string; /** Where the post is placed, «Riyadh, Saudi Arabia», when the app knows it. */ place?: string };
   /** Several pictures are a carousel, or a document's pages: arrows turn them. */
   media?: PreviewMedia[];
   /**
@@ -43,15 +48,17 @@ export interface PostPreviewProps {
   sponsored?: boolean;
   /** Said where the picture will be, while there is none. Default «لا صورة بعد». */
   emptyText?: string;
+  /** The post's real numbers once it is out. Leave out before that; nothing is made up in their place. */
+  stats?: PostNumbers;
   /** Which picture or page shows; follow `onIndexChange` with it. Leave out to let the preview keep its own place. */
   index?: number;
   onIndexChange?: (index: number) => void;
 }
 
-const RATIO: Record<PreviewFormat, string> = { '4:5': '4 / 5', '9:16': '9 / 16', '1:1': '1 / 1', '16:9': '16 / 9', '1.91:1': '1.91 / 1', '16:19': '16 / 19' };
+const RATIO: Record<PreviewFormat, number> = { '4:5': 4 / 5, '9:16': 9 / 16, '1:1': 1, '16:9': 16 / 9, '1.91:1': 1.91, '16:19': 16 / 19 };
 const TEXT = {
-  ar: { empty: 'لا صورة بعد', sponsored: 'إعلان', next: 'التالي', previous: 'السابق', page: 'صفحة', picture: 'صورة', of: 'من' },
-  en: { empty: 'No picture yet', sponsored: 'Sponsored', next: 'Next', previous: 'Previous', page: 'Page', picture: 'Picture', of: 'of' },
+  ar: { empty: 'لا صورة بعد', sponsored: 'إعلان', next: 'التالي', previous: 'السابق', page: 'صفحة', picture: 'صورة', of: 'من', phone: 'على الهاتف', laptop: 'على الحاسوب', post: 'منشور', story: 'ستوري', reel: 'ريل', document: 'مستند', web: 'صفحة ويب', by: 'من', button: 'الزر', likes: 'إعجاب', comments: 'تعليق' },
+  en: { empty: 'No picture yet', sponsored: 'Sponsored', next: 'Next', previous: 'Previous', page: 'Page', picture: 'Picture', of: 'of', phone: 'on a phone', laptop: 'on a laptop', post: 'post', story: 'story', reel: 'Reel', document: 'document', web: 'web page', by: 'by', button: 'Button', likes: 'likes', comments: 'comments' },
 } as const;
 
 /** A muted video with its controls. It asks for the file only once it is on screen, and never plays by itself. */
@@ -69,8 +76,23 @@ function PreviewVideo({ media }: { media: PreviewMedia }) {
   return <video ref={ref} src={seen ? media.url : undefined} poster={media.poster} aria-label={media.alt} controls muted playsInline preload={seen ? 'metadata' : 'none'} />;
 }
 
+/** The drawing's scale: how wide the screen is beside the canvas it was drawn on. */
+function useScale(canvas: number) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => { if (node.clientWidth) node.style.setProperty('--post-scale', String(node.clientWidth / canvas)); };
+    const watch = new ResizeObserver(fit);
+    watch.observe(node);
+    fit();
+    return () => watch.disconnect();
+  }, [canvas]);
+  return ref;
+}
+
 export function PostPreview({
-  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, index, onIndexChange,
+  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, stats, index, onIndexChange,
 }: PostPreviewProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
@@ -79,51 +101,46 @@ export function PostPreview({
   const go = (next: number) => { setOwn(next); onIndexChange?.(next); };
   // A 9:16 ad runs as a story; every other ad is a feed post with its button.
   const layout = kind === 'ad' ? (format === '9:16' ? 'story' : 'feed') : kind;
+  const view = useContext(ShownDevice), canvas = view === 'phone' ? PHONE : LAPTOP;
   const full = layout === 'story' || layout === 'reel';
   const shape = format ?? (full ? '9:16' : layout === 'page' ? '16:9' : '4:5');
   const shown = media[at];
   const empty = !mediaSlot && !shown;
   const turning = !mediaSlot && media.length > 1;
+  const ref = useScale(canvas.width);
+  const facts: ScreenFacts = {
+    ar: language === 'ar', view, layout, app: platform ? platformName(platform, 'en') : '', name: account.name, handle: account.handle?.replace(/^@/, ''), avatarUrl: account.avatarUrl, place: account.place,
+    sponsored, headline, caption, cta, ratio: RATIO[shape], empty, emptyText: emptyText ?? text.empty, video: Boolean(mediaSlot) || shown?.type === 'video',
+    still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats,
+  };
+  const screen = layout === 'document' ? documentScreen(facts) : layout === 'page' ? pageScreen(facts) : instagram(facts);
+  const spot = (box: { x: number; y: number; w: number; h: number }): CSSProperties => ({ left: `${(box.x / canvas.width) * 100}%`, top: `${(box.y / canvas.height) * 100}%`, width: `${(box.w / canvas.width) * 100}%`, height: `${(box.h / canvas.height) * 100}%` });
+  const round = screen.media.round ?? 0;
+  const layer: CSSProperties = { width: canvas.width, height: canvas.height };
+  // One plain description, instead of every drawn button.
+  const what = layout === 'document' ? text.document : layout === 'page' ? text.web : layout === 'story' ? text.story : layout === 'reel' ? text.reel : text.post;
+  const told = [
+    `${language === 'ar' ? [what, platform && platformName(platform, 'ar')].filter(Boolean).join(' ') : [platform && platformName(platform, 'en'), what].filter(Boolean).join(' ')} ${text[view]}, ${text.by} ${account.name}`,
+    sponsored && text.sponsored, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
+    stats?.likes && `${stats.likes} ${text.likes}`, stats?.comments && `${stats.comments} ${text.comments}`,
+  ].filter((part): part is string => Boolean(part)).map((part) => part.trim().replace(/[.。]$/, '')).join('. ');
   const Back = language === 'ar' ? ChevronRight : ChevronLeft;
   const Forward = language === 'ar' ? ChevronLeft : ChevronRight;
   return (
-    <article className="standard-post" data-kind={kind} data-layout={layout} data-empty={empty || undefined} dir={standardDirection(language)}>
-      <header className="standard-post__who">
-        <span className="standard-post__avatar" aria-hidden="true">
-          {account.avatarUrl ? <img src={account.avatarUrl} alt="" /> : <span>{[...account.name.trim()][0] ?? ''}</span>}
-        </span>
-        <span className="standard-post__names">
-          <bdi className="standard-post__name">{account.name}</bdi>
-          {(sponsored || account.handle) && (
-            <span className="standard-post__under">{sponsored ? text.sponsored : <bdi dir="ltr">@{account.handle!.replace(/^@/, '')}</bdi>}</span>
-          )}
-        </span>
-        {platform && <PlatformMark platform={platform} size={24} named />}
-      </header>
-      <div className="standard-post__media" style={{ '--post-ratio': RATIO[shape] } as CSSProperties}>
+    <article ref={ref} className="standard-post" data-kind={kind} data-layout={layout} data-empty={empty || undefined} dir={standardDirection(language)} style={{ background: screen.back }}>
+      <p className="standard-post__told">{told}</p>
+      <div key="under" className="standard-post__drawn" style={layer} aria-hidden="true">{screen.under}</div>
+      <div key="media" className="standard-post__media" style={{ ...spot(screen.media), borderRadius: round ? `${(round / screen.media.w) * 100}% / ${(round / screen.media.h) * 100}%` : undefined }}>
         {mediaSlot}
         {!mediaSlot && shown?.type === 'video' && <PreviewVideo key={shown.url} media={shown} />}
         {!mediaSlot && shown?.type === 'image' && <img src={shown.url} alt={shown.alt} decoding="async" />}
-        {empty && (
-          <div className="standard-post__empty">
-            {headline ? <strong dir="auto">{headline}</strong> : <ImageIcon aria-hidden="true" />}
-            <span>{emptyText ?? text.empty}</span>
-          </div>
-        )}
       </div>
+      <div key="over" className="standard-post__drawn" style={layer} aria-hidden="true">{screen.over}</div>
       {turning && (
-        <div className="standard-post__pages">
+        <div className="standard-post__pages" style={spot(screen.arrows ?? screen.media)}>
           <button type="button" disabled={at === 0} aria-label={text.previous} onClick={() => go(at - 1)}><Back aria-hidden="true" /></button>
-          <span role="status">{layout === 'document' ? text.page : text.picture} <bdi>{at + 1}</bdi> {text.of} <bdi>{media.length}</bdi></span>
+          <span role="status" className={screen.arrows ? undefined : 'standard-post__told'}>{layout === 'document' ? text.page : text.picture} <bdi>{at + 1}</bdi> {text.of} <bdi>{media.length}</bdi></span>
           <button type="button" disabled={at === media.length - 1} aria-label={text.next} onClick={() => go(at + 1)}><Forward aria-hidden="true" /></button>
-        </div>
-      )}
-      <div className="standard-post__icons" aria-hidden="true"><Heart /><MessageCircle /><Send /><Bookmark /></div>
-      {(caption || cta || (headline && !empty)) && (
-        <div className="standard-post__words">
-          {headline && !empty && <strong className="standard-post__headline" dir="auto">{headline}</strong>}
-          {caption && <p className="standard-post__caption" dir="auto">{caption}</p>}
-          {cta && <span className="standard-post__cta">{cta}</span>}
         </div>
       )}
     </article>

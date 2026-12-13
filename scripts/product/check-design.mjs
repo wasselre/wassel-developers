@@ -661,6 +661,10 @@ function allowances(source) {
   return comments;
 }
 
+// The owner's recorded decision of 13 Dec 2026 (docs/design-standard.md, B1): the device frames and the post drawn inside
+// them keep the devices' and the apps' own colours. These files only; everything around them keeps the named palette.
+const realDevice = (name) => [`${STANDARD_PREFIX}DeviceFrames.tsx`, `${STANDARD_PREFIX}PostPreview.css`].includes(name) || name.startsWith(`${STANDARD_PREFIX}deviceScreens/`);
+
 export function analyseSource(source, fileName = 'source.tsx') {
   const starts = lineStarts(source);
   const normalizedName = fileName.replaceAll('\\', '/');
@@ -670,6 +674,7 @@ export function analyseSource(source, fileName = 'source.tsx') {
   const allowedComments = standard ? [] : allowances(source);
   const raw = rawFindings(source, fileName);
   if (sharedOverlay) raw['no-hand-made-popups'] = [];
+  if (realDevice(normalizedName)) raw['named-colours-only'] = [];
   const findings = emptyFindingLists();
   const allowed = [];
   for (const id of CHECK_IDS) {

@@ -1,8 +1,12 @@
-/* The frame is one element in both shapes: only its sizes change, so what is on the screen is never rebuilt. */
+/*
+ * The device is one box in its own shape: 200 × 400 for the phone, 650 × 400 for the laptop, scaled and never stretched.
+ * The screen lies between the body and the island (DeviceFrames.tsx), on the original's screen rectangle, written here in
+ * percent of the box. Physical sides on purpose: a device is not mirrored in Arabic.
+ */
 .standard-device {
   --device-phone: 280px;
   --device-tall: 560px;
-  --device-laptop: 560px;
+  --device-laptop: 640px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -13,65 +17,52 @@
   font-family: var(--standard-font-family);
   color: var(--standard-shade);
 }
-.standard-device--small { --device-phone: 240px; --device-tall: 400px; --device-laptop: 400px; }
-.standard-device--large { --device-phone: 320px; --device-tall: 640px; --device-laptop: 720px; }
+.standard-device--small { --device-phone: 200px; --device-tall: 400px; --device-laptop: 456px; }
+.standard-device--large { --device-phone: 320px; --device-tall: 640px; --device-laptop: 820px; }
 
 .standard-device__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--standard-space-8) var(--standard-space-12); }
 .standard-device__caption { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); color: var(--standard-earth); }
 
-.standard-device__stage { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; perspective: 1200px; }
-.standard-device__body {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-  max-width: var(--device-phone);
-  height: var(--device-tall);
-  padding: var(--standard-space-8);
-  border-radius: var(--standard-radius-28);
-  background: var(--standard-shade);
-}
-.standard-device__notch { justify-self: center; width: 72px; height: 6px; margin-block-end: var(--standard-space-8); border-radius: var(--standard-radius-chip); background: var(--standard-earth); }
+.standard-device__stage { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-width: 0; }
+/* With the switch, both devices stand in the phone's height, so nothing below moves when the device turns. */
+.standard-device[data-switchable] .standard-device__stage { min-height: var(--device-tall); }
+.standard-device__unit { position: relative; flex: 0 0 auto; width: 100%; max-width: var(--device-phone); aspect-ratio: 200 / 400; }
+.standard-device__frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
 .standard-device__screen {
   container: device-screen / size;
-  min-width: 0;
-  min-height: 0;
+  position: absolute;
+  box-sizing: border-box;
+  left: 7.04%;
+  top: 3.2025%;
+  width: 85.99%;
+  height: 93.5925%;
+  /* Clear of the island above and the round corners below; a drawn app (PostPreview) keeps clear of them itself. */
+  padding: 14% 0 5%;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border-radius: var(--standard-radius-20);
+  border-radius: 14.316% / 6.576%;
   background: var(--standard-white);
 }
-/* A story or a Reel is dark to its edges, so no light line shows at the corners. */
-.standard-device__screen:has(> [data-layout='story'], > [data-layout='reel']) { background: var(--standard-shade); }
 .standard-device__screen::-webkit-scrollbar { display: none; }
 .standard-device__screen:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 4px; }
-.standard-device__base { display: none; }
+.standard-device__screen:has(.standard-post) { padding: 0; overflow: hidden; }
 
-.standard-device[data-device='laptop'] .standard-device__body {
-  max-width: var(--device-laptop);
-  height: auto;
-  aspect-ratio: 16 / 10.4;
-  border-radius: var(--standard-radius-16) var(--standard-radius-16) 0 0;
+.standard-device[data-device='laptop'] .standard-device__unit { max-width: var(--device-laptop); aspect-ratio: 650 / 400; }
+.standard-device[data-device='laptop'] .standard-device__screen {
+  left: 11.4646%;
+  top: 5.33%;
+  width: 77.1108%;
+  height: 80.9625%;
+  padding: 1.6% 0 0;
+  border-radius: 0.998% / 1.544%;
 }
-.standard-device[data-device='laptop'] .standard-device__notch { width: 40px; height: 4px; margin-block-end: 4px; }
-.standard-device[data-device='laptop'] .standard-device__screen { border-radius: 8px; }
-.standard-device[data-device='laptop'] .standard-device__base {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: calc(var(--device-laptop) * 1.1);
-  height: 12px;
-  border: 1px solid var(--standard-border-30);
-  border-radius: 0 0 var(--standard-radius-12) var(--standard-radius-12);
-  background: var(--standard-sand);
-}
+.standard-device[data-device='laptop'] .standard-device__screen:has(.standard-post) { padding: 0; }
 
-/* F6's recorded decision of 13 Dec 2026: this switch, and nothing else, may turn. The frame and its screen turn together. */
+/* F6's recorded decision of 13 Dec 2026: this switch, and nothing else, may turn. The whole device turns as one piece. */
 @media (prefers-reduced-motion: no-preference) {
-  .standard-device[data-turn][data-device='phone'] .standard-device__body { animation: standard-device-to-phone 280ms ease-out; }
-  .standard-device[data-turn][data-device='laptop'] .standard-device__body { animation: standard-device-to-laptop 280ms ease-out; }
+  .standard-device[data-turn][data-device='phone'] .standard-device__unit { animation: standard-device-to-phone 280ms ease-out; }
+  .standard-device[data-turn][data-device='laptop'] .standard-device__unit { animation: standard-device-to-laptop 280ms ease-out; }
 }
 @keyframes standard-device-to-phone { from { transform: rotateZ(90deg) scale(0.7); } to { transform: none; } }
-@keyframes standard-device-to-laptop { from { transform: rotateZ(-90deg) scale(0.5); } to { transform: none; } }
+@keyframes standard-device-to-laptop { from { transform: rotateZ(-90deg) scale(0.6); } to { transform: none; } }

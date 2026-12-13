@@ -17,6 +17,13 @@ import {
 } from './check-design.mjs';
 import { assertPreviewSource, decodeRawModule, freePort } from './check-design-rendered.mjs';
 
+test('only the device drawings keep real device colours', () => {
+  const source = '.a { color: #0095f6; background: linear-gradient(#000, #fff); }';
+  const count = (name) => countFindings(source, `src/components/ui/standard/${name}`)['named-colours-only'];
+  for (const name of ['PostPreview.css', 'deviceScreens/deviceScreens.css']) assert.equal(count(name), 0, name);
+  for (const name of ['DevicePreview.css', 'Button.css']) assert.ok(count(name) > 0, name);
+});
+
 const fixtures = [
   ['no-browser-date', 'const view = <><input type="date" /><input type={\'time\'} /></>;', 'const view = <input type="text" aria-label="Name" />;', 2],
   ['no-browser-dropdown', 'const view = <select aria-label="Choice" />;', 'const view = <div>Choice</div>;', 1],

@@ -26,7 +26,8 @@ import { platformName } from '../social/SocialPage';
 import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
-import { hasDesign, homePosts, inListOrder, openingPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
+import { ExampleDesign } from './ExampleDesign';
+import { hasDesign, homePosts, openingPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
 import './home.css';
@@ -249,7 +250,7 @@ export function HomePage() {
     return <li key={x.key}>{open && narrow ? <Link className="mw-need__row" to={x.to}>{body}</Link> : <div className="mw-need__row">{body}</div>}</li>;
   };
   const start = steps.length > 1 && <Card id="mw-start" title={text('ابدأ من هنا', 'Start here')}><SetupSteps steps={steps} /></Card>;
-  // With projects but no post to show, the setup steps stand under the short posts card instead of leaving its side empty (P13).
+  // With projects but no post planned, the setup steps stand under the posts card, beside the projects, so both sides end together (P13).
   const startBeside = !narrow && shown.length > 0 && postsToShow(posts, today).posts.length === 0;
   return (
     <div className="mw-page mw-home">
@@ -321,8 +322,8 @@ const KIND: Record<HomePostKind, [string, string, StatusTone]> = {
 };
 /** Sunday to Saturday, short enough for seven columns; a day is read aloud with its full date. */
 const DAYS: [string, string][] = [['أحد', 'Sun'], ['اثنين', 'Mon'], ['ثلاثاء', 'Tue'], ['أربعاء', 'Wed'], ['خميس', 'Thu'], ['جمعة', 'Fri'], ['سبت', 'Sat']];
-/** Posts the list shows before «عرض المزيد». */
-const LISTED_POSTS = 4;
+/** Posts a phone lists before «عرض المزيد». */
+const PHONE_POSTS = 4;
 
 /** A post's still picture. A video without one signs to the video itself, which is no picture. */
 function useStill(post: HomePost): string | null {
@@ -364,8 +365,8 @@ function WeekStrip({ days, posts, today, chosen, onChoose }: { days: string[]; p
 }
 
 /**
- * This week's posts: the seven days, then the chosen post in the phone. A chosen post with no design is one line, with no
- * phone to draw (P13). On a phone, and in a week where nothing has a design yet, the seven days stand over a list.
+ * This week's posts: the chosen one in the phone over the week's seven days. The phone always stays (Saad, 13 Dec 2026): a
+ * post with no design, and a week with no post, show an example that says so. On a phone, the seven days over a list.
  */
 function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   const s = useStudio();
@@ -388,15 +389,23 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
     <Card id="mw-week" title={week.thisWeek || !post ? text('منشورات هذا الأسبوع', 'This week’s posts') : text('المنشورات القادمة', 'Next posts')}
       action={calendar && post && <ButtonLink to={s.href('/m/calendar')}>{text('التقويم', 'Calendar')}</ButtonLink>}>{children}</Card>
   );
-  if (!post) return card(<EmptyLine message={text('لا منشورات مخططة.', 'No posts planned.')} action={calendar ? { label: text('خطّط المواعيد', 'Plan dates'), onClick: () => navigate(s.href('/m/calendar')) } : undefined} />);
-  const designs = week.posts.some(hasDesign);
-  if (narrow || !designs) {
-    const listed = day ? week.posts.filter((p) => p.day === day) : inListOrder(week.posts, today);
-    const rows = all || day ? listed : listed.slice(0, LISTED_POSTS);
+  if (!post) {
+    const plan = <EmptyLine message={text('لا منشورات مخططة.', 'No posts planned.')} action={calendar ? { label: text('خطّط المواعيد', 'Plan dates'), onClick: () => navigate(s.href('/m/calendar')) } : undefined} />;
+    return card(narrow ? plan : <>
+      <WeekStrip days={week.days} posts={[]} today={today} chosen={null} onChoose={() => undefined} />
+      <ExamplePost mark={text('منشور تجريبي · لن يُنشر', 'Example post · it will not be published')} account={text('اسم شركتك', 'Your company')} caption={text('هنا يظهر نص منشورك.', 'The words of your post show here.')} />
+      {plan}
+    </>);
+  }
+  // The account the post goes out from; a post that names no platform yet takes the company's own Instagram name.
+  const handle = (p: HomePost) => data.accounts.find((a) => (p.accountId ? a.id === p.accountId : a.platform === (p.platform ?? 'instagram') && a.is_connected))?.handle;
+  if (narrow) {
+    // The list starts with what needs attention and what goes out next; what was already posted comes last. A day shows its own.
+    const listed = day ? week.posts.filter((p) => p.day === day) : [...week.posts.filter((p) => p.kind !== 'published'), ...week.posts.filter((p) => p.kind === 'published')];
+    const rows = all || day ? listed : listed.slice(0, PHONE_POSTS);
     return card(
       <>
         <WeekStrip days={week.days} posts={week.posts} today={today} chosen={day} onChoose={(next) => setDay(next === day ? null : next)} />
-        {!designs && <p className="mw-week__none">{text('لا تصميم لأي منها بعد.', 'None of them has a design yet.')}</p>}
         <ul className="mw-week__list">
           {rows.map((p) => {
             const body = <><PostPicture post={p} /><span className="mw-week__facts"><strong><bdi>{p.content.title}</bdi></strong><span>{where(p)}</span>{chip(p)}</span></>;
@@ -414,7 +423,9 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   return card(
     <>
       <WeekStrip days={week.days} posts={week.posts} today={today} chosen={post.day} onChoose={(next) => setPicked(openingPost(week.posts.filter((p) => p.day === next), today)?.key ?? null)} />
-      {hasDesign(post) && <ChosenPost key={post.key} post={post} handle={data.accounts.find((a) => (post.accountId ? a.id === post.accountId : a.platform === post.platform && a.is_connected))?.handle} />}
+      {hasDesign(post) ? <ChosenPost key={post.key} post={post} handle={post.platform ? handle(post) : undefined} />
+        : <ExamplePost mark={text('تصميم تجريبي · لا يوجد تصميم لهذا المنشور بعد', 'Example design · this post has no design yet')} account={handle(post) || (post.platform ? platformName(post.platform, ar) : text('اسم شركتك', 'Your company'))}
+          caption={captionOf(post)} platform={post.platform} shape={previewShape(post)} />}
       {sameDay.length > 1 && (
         <div className="mw-week__turn">
           <IconButton label={text('المنشور السابق في هذا اليوم', 'Previous post this day')} icon={<Back />} disabled={at === 0} onClick={() => setPicked(sameDay[at - 1]!.key)} />
@@ -425,11 +436,23 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
       <div className="mw-week__facts">
         <strong><bdi>{post.content.title}</bdi></strong>
         <span>{where(post)}</span>
-        <div className="mw-week__line"><span className="mw-week__state">{chip(post)}{!hasDesign(post) && text('لا تصميم بعد', 'No design yet')}</span>
+        <div className="mw-week__line">{chip(post)}
           {canOpen(`/m/content/${post.content.id}`) && <ButtonLink to={`/m/content/${post.content.id}`} label={text(`افتح المنشور: ${post.content.title}`, `Open post: ${post.content.title}`)}>{text('افتح المنشور', 'Open post')}</ButtonLink>}
         </div>
       </div>
     </>,
+  );
+}
+
+const captionOf = (post: HomePost) => (typeof post.content.data.caption === 'string' ? post.content.data.caption : undefined);
+
+/** The phone while there is no design: our own drawing, with the mark that says so just above the phone. */
+function ExamplePost({ mark, account, caption, platform, shape = { kind: 'feed' } }: { mark: string; account: string; caption?: string; platform?: string | null; shape?: ReturnType<typeof previewShape> }) {
+  const { text } = useStudio();
+  return (
+    <DevicePreview size="medium" className="mw-week__example" label={mark} caption={mark}>
+      <PostPreview {...shape} platform={platform && isPlatformKey(platform) ? platform : 'instagram'} account={{ name: account }} caption={caption} mediaSlot={<ExampleDesign words={text('تصميم تجريبي', 'Example design')} />} />
+    </DevicePreview>
   );
 }
 
@@ -443,10 +466,9 @@ function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
     const url = urls.urlFor(f), video = (f.kind as string) === 'video';
     return url ? [{ type: video ? 'video' as const : 'image' as const, url, alt: post.content.title, ...(video && still ? { poster: still } : {}) }] : [];
   });
-  const caption = typeof post.content.data.caption === 'string' ? post.content.data.caption : undefined;
   return (
     <DevicePreview size="medium" label={text(`كيف سيظهر المنشور: ${post.content.title}`, `How the post will look: ${post.content.title}`)}>
-      <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: handle || platformName(platform, ar) }} media={media} caption={caption}
+      <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: handle || platformName(platform, ar) }} media={media} caption={captionOf(post)}
         emptyText={urls.error ? text('تعذّر فتح الصورة', 'The picture could not be opened') : text('جارٍ فتح الصورة…', 'Opening the picture…')} />
     </DevicePreview>
   );

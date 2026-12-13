@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Asset, Content, Publication, WorkspaceData } from '@/lib/marketingOS/app';
-import { daysOf, hasDesign, homePosts, inListOrder, nextPost, openingPost, postsToShow, previewShape, undated, weekCounts, weekOf } from './homePosts';
+import { daysOf, hasDesign, homePosts, nextPost, openingPost, postsToShow, previewShape, undated, weekCounts, weekOf } from './homePosts';
 
 const FUTURE = '2099-12-15T16:00:00.000Z'; // a Tuesday, 7 pm in Riyadh
 const content = (id: string, extra: Partial<Content> = {}) => ({ id, title: id, project_id: 'p1', target_publish_at: null, organic_platforms: ['instagram'], placements: ['instagram_feed'], data: {}, ...extra }) as Content;
@@ -57,14 +57,6 @@ describe('the posts on Marketing home', () => {
     expect(openingPost(week([]), '2099-12-14')?.content.id).toBe('bare');
     expect(openingPost([], '2099-12-14')).toBeUndefined();
     expect(week(['drawn']).filter(hasDesign).map((p) => p.content.id)).toEqual(['drawn']);
-  });
-
-  it('lists what is held back and what still goes out first, then missed plans, then what was posted', () => {
-    const posts = homePosts(workspace({
-      content: ['posted', 'held', 'next'].map((id) => content(id)).concat(content('missed', { target_publish_at: '2099-12-13T06:00:00Z' })),
-      publications: [publication('1', 'posted', { status: 'published', published_at: '2099-12-13T06:00:00Z' }), publication('2', 'held', { scheduled_at: '2099-12-13T07:00:00Z', hold_reason: 'account_not_connected' }), publication('3', 'next')],
-    }), all);
-    expect(inListOrder(posts, '2099-12-14').map((p) => p.content.id)).toEqual(['held', 'next', 'missed', 'posted']);
   });
 
   it('takes the files that were handed over, else the design for that shape, never a replaced one or a document', () => {

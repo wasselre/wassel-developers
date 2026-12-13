@@ -112,6 +112,17 @@ await giveRole('hr', 'test_sensitive_only', ['hr.people.sensitive'], [U.sensitiv
 await giveRole('technical', 'test_team_access', ['users.invite'], [U.teamAccess]);
 
 const today = await scalar(`select app_private.gw_today()::text`);
+// The first day from `ahead` days on that counts as a day of this leave by the app's own rule (holidays, the weekly rest
+// days), and on which this employee has no other leave. A fixed "70 days ahead" met Founding Day on 14 Dec 2026, and a
+// leave that counts no day is refused.
+const counts = async (type, date) => (await scalar('select app_private.hr_count_days($1, $2::date, $2::date)', [type, date])) > 0;
+const leaveDay = async (type, employee, ahead) => {
+  for (let n = ahead; n < ahead + 60; n++) {
+    const date = day(today, n);
+    if (await counts(type, date) && !(await scalar(`select exists(select 1 from app_hr_leave_requests where employee_id = $1 and $2::date between starts_on and ends_on)`, [employee, date]))) return date;
+  }
+  throw new Error(`no day of ${type} leave within 60 days`);
+};
 const month = today.slice(0, 7);
 const monthStart = `${month}-01`;
 const project = await scalar(`insert into records(model_id, data) select id, '{"project_name": "Synthetic Tower"}' from models where name = 'our_projects' returning id`);
@@ -233,7 +244,7 @@ await check('H05 scenario 3: one day of annual leave from 21 days, approved then
   let ahead = 20;
   const sameYear = (n) => day(today, n).slice(0, 4) === String(today).slice(0, 4);
   const working = (n) => ![5, 6].includes(new Date(`${day(today, n)}T12:00:00Z`).getUTCDay());
-  while (ahead > 1 && !(sameYear(ahead) && working(ahead))) ahead--;
+  while (ahead > 0 && !(sameYear(ahead) && working(ahead) && await counts('annual', day(today, ahead)))) ahead--;
   const start = day(today, ahead);
   const bal0 = (await call(U.custodian, 'app_hr_person', E.e1)).balance;
   assert.equal(Number(bal0.balance), 21);
@@ -253,7 +264,7 @@ await check('H05 scenario 3: one day of annual leave from 21 days, approved then
 });
 
 await check('H06 nobody approves their own leave; approved leave of a signed-in employee goes to Sales absences and leaves them on cancel', async () => {
-  const start = day(today, 30);
+  const start = await leaveDay('annual', E.mgr, 30);
   const own = await call(U.lineManager, 'app_hr_leave_action', 'request', { type: 'annual', starts_on: start, ends_on: day(start, 1) });
   assert.equal(await refusal(U.lineManager, 'app_hr_leave_action', 'approve', { id: own.id, version: own.version }), 'own_request');
   const s = await call(U.staff, 'app_hr_leave_action', 'request', { type: 'annual', starts_on: start, ends_on: day(start, 2), reason: 'Family visit' });
@@ -281,6 +292,7 @@ await check('H07 scenario 4: a widow\'s iddah for a Muslim employee defaults to 
   assert.equal(await refusal(U.custodian, 'app_hr_leave_preview', E.e2, 'iddah_muslim', '2026-11-01', null, null), 'event_date_required');
 });
 
+const countedWithin = async (type, from, n) => { for (let k = n; ; k++) if (await counts(type, day(from, k))) return day(from, k); };
 await check('H08 sick pay follows the tiers within a year from the first sick day; hard rules refuse', async () => {
   const s1 = day(today, 60);
   const first = await call(U.custodian, 'app_hr_leave_action', 'request', { employee_id: E.e3, type: 'sick', starts_on: s1, ends_on: day(s1, 19) });
@@ -289,7 +301,7 @@ await check('H08 sick pay follows the tiers within a year from the first sick da
   await call(U.owner, 'app_hr_leave_action', 'approve', { id: first.id, version: first.version });
   const preview = await call(U.custodian, 'app_hr_leave_preview', E.e3, 'sick', day(s1, 30), day(s1, 49), null);
   assert.equal(preview.pay_split.full, 10); assert.equal(preview.pay_split.three_quarters, 10); assert.equal(preview.pay_split.none, 0);
-  assert.equal(await refusal(U.custodian, 'app_hr_leave_action', 'request', { employee_id: E.e3, type: 'annual', starts_on: day(s1, 5) }), 'leave_overlaps');
+  assert.equal(await refusal(U.custodian, 'app_hr_leave_action', 'request', { employee_id: E.e3, type: 'annual', starts_on: await countedWithin('annual', s1, 5) }), 'leave_overlaps');
   const recent = await call(U.custodian, 'app_hr_person_save', null, null, { employee_number: 'E-008', name_en: 'Recent Hire', status: 'active', starts_on: day(today, -100) }, null);
   assert.equal(await refusal(U.custodian, 'app_hr_leave_preview', recent.id, 'hajj', day(s1, 90), day(s1, 99), null), 'leave_not_eligible', 'hajj after two years');
   assert.equal(await refusal(U.custodian, 'app_hr_leave_preview', E.mgr, 'hajj', day(s1, 90), day(s1, 110), null), 'leave_too_long');
@@ -622,8 +634,9 @@ await check('H20 settings: only hr.settings; switching HR off needs a reason and
   assert.equal(await refusal(U.custodian, 'app_hr_person_save', null, null, { employee_number: 'E-020', name_en: 'Paused' }, null), 'hr_off');
   assert.ok(await call(U.custodian, 'app_hr_people', {}), 'reading still works');
   await call(U.owner, 'app_hr_settings_save', {}, true, null);
-  // Annual leave counts the holiday as an extension (not a leave day).
-  const pre = await call(U.custodian, 'app_hr_leave_preview', E.e2, 'annual', '2027-03-19', '2027-03-24', null);
+  // Annual leave counts the holiday as an extension (not a leave day). For somebody without leave of their own in this
+  // file, so no other check's leave can fall on these days.
+  const pre = await call(U.custodian, 'app_hr_leave_preview', E.e5, 'annual', '2027-03-19', '2027-03-24', null);
   assert.equal(pre.days, 2, 'six calendar days, four of them Eid');
 });
 
@@ -634,7 +647,7 @@ await check('H21 the policy table: HR edits every row with hr.leave.policies, an
   const saved = await call(U.owner, 'app_hr_leave_type_save', 'annual', annual.version, { counting: 'working' });
   assert.equal(saved.counting, 'working'); assert.equal(saved.version, annual.version + 1);
   assert.equal(await refusal(U.owner, 'app_hr_leave_type_save', 'annual', annual.version, { counting: 'calendar' }), 'version_conflict');
-  const wk = await call(U.custodian, 'app_hr_leave_preview', E.e2, 'annual', '2027-04-01', '2027-04-07', null);
+  const wk = await call(U.custodian, 'app_hr_leave_preview', E.e5, 'annual', '2027-04-01', '2027-04-07', null);
   assert.equal(wk.days, 5, 'Friday and Saturday are rest days');
   await call(U.owner, 'app_hr_leave_type_save', 'annual', saved.version, { counting: 'calendar' });
 });
@@ -649,7 +662,7 @@ await check('H22 history: who changed what, never the values of salary, bank or 
 });
 
 await check('H23 Today counts what waits for each person', async () => {
-  const start = day(today, 70);
+  const start = await leaveDay('annual', E.e2, 70);
   await call(U.custodian, 'app_hr_sensitive_save', E.e2, 0, { id_type: 'national_id', id_number: '1000000002', id_expiry: day(today, 20) });
   await call(U.staff, 'app_hr_leave_action', 'request', { type: 'annual', starts_on: start, ends_on: start });
   const lm = await call(U.lineManager, 'app_hr_today');
@@ -807,7 +820,7 @@ await check('H30 Team & Access open Today for their requests; health papers open
 
 await check('H31 nobody decides cover for their own absence; the picker offers only people the reader may name (R23-B-1, U-2)', async () => {
   await call(U.custodian, 'app_hr_assignment_action', 'save', { employee_id: E.mgr, project_id: project, role: 'Project manager', from_date: today });
-  const start = day(today, 84);
+  const start = await leaveDay('annual', E.mgr, 84);
   const r = await call(U.lineManager, 'app_hr_leave_action', 'request', { type: 'annual', starts_on: start, ends_on: day(start, 2) });
   await call(U.owner, 'app_hr_leave_action', 'approve', { id: r.id, version: r.version });
   const av = await call(U.lineManager, 'app_hr_availability', start, day(start, 3));

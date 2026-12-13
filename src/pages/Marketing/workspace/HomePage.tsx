@@ -238,7 +238,7 @@ export function HomePage() {
       <>
         {x.icon}
         <span className="mw-need__text">
-          <span className="mw-need__title"><span>{x.title}</span><bdi className="mw-need__count">{n(ar, x.count)}</bdi></span>
+          <span className="mw-need__title">{x.title}{'\u00a0'}<bdi className="mw-need__count">{n(ar, x.count)}</bdi></span>
           {(name || x.note) && <span className="mw-need__note">{name}{name && x.note && ' · '}{x.note}</span>}
           {!x.mine && x.who && <span className="mw-need__note">{x.who}</span>}
         </span>

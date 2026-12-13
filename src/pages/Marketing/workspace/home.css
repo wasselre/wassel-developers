@@ -21,8 +21,9 @@
 .mw-need--urgent .mw-need__row { padding-inline-start: 8px; border-inline-start: 4px solid var(--standard-danger); }
 .mw-need__row > svg { width: 20px; height: 20px; color: var(--standard-copper); }
 .mw-need__text { display: grid; min-width: 0; }
-.mw-need__title { display: flex; align-items: baseline; gap: var(--standard-space-8); min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
-.mw-need__count { flex: 0 0 auto; font-weight: var(--standard-weight-extra-bold); color: var(--standard-earth); }
+/* One run of text, so a title on two lines keeps its count beside its last word. */
+.mw-need__title { min-width: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.mw-need__count { margin-inline-start: var(--standard-space-4); font-weight: var(--standard-weight-extra-bold); color: var(--standard-earth); }
 .mw-need__note { font-size: var(--standard-text-14); color: var(--standard-earth); overflow-wrap: anywhere; }
 .mw-need__row > a.standard-button { width: 100%; box-sizing: border-box; padding-inline: var(--standard-space-8); }
 .mw-home__calm { display: flex; align-items: center; gap: var(--standard-space-8); margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-medium); color: var(--standard-success); }

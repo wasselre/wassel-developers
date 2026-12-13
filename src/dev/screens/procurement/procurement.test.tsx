@@ -84,7 +84,7 @@ describe('Procurement requests and orders on the design standard', () => {
   });
 
   it('writes money, dates and lateness the standard way', () => {
-    expect(procMoney('1311.00', 'ar')).toBe('\u20661,311.00\u2069\u00a0ر.س');
+    expect(procMoney('1311.00', 'ar')).toBe('\u2067\u20661,311.00\u2069\u00a0ر.س\u061c\u2069');
     expect(procMoney('1140.50', 'en')).toBe('SAR\u00a01,140.50');
     expect(procMoney(null, 'ar')).toBe('—');
     const now = new Date('2026-11-12T09:00:00+03:00');

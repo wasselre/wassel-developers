@@ -224,7 +224,7 @@ export default function MarketMap({
 
       {/* Legend */}
       <div className="absolute bottom-3 inset-s-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-xs">
-        <div className="mb-1 font-bold text-charcoal">
+        <div className="riyal-unit mb-1 font-bold text-charcoal">
           {metric === 'price_per_sqm' ? (isAr ? 'متوسط ر.س/م²' : 'Median SAR/m²')
             : metric === 'our_units' ? (isAr ? 'وحداتنا' : 'Our units')
             : (isAr ? 'طلب العملاء' : 'Client demand')}
@@ -248,7 +248,7 @@ export default function MarketMap({
           <div className="font-bold text-charcoal">{isAr ? hover.district_name : (hover.district_name_en || hover.district_name)}</div>
           <div className="text-charcoal/55">{hover.city_name}</div>
           <div className="mt-1 space-y-0.5">
-            <div>{isAr ? 'متوسط ر.س/م²' : 'Median SAR/m²'}: <b>{hover.median_price_per_sqm ? Math.round(hover.median_price_per_sqm).toLocaleString('en-US') : '—'}</b></div>
+            <div className="riyal-unit">{isAr ? 'متوسط ر.س/م²' : 'Median SAR/m²'}: <b>{hover.median_price_per_sqm ? Math.round(hover.median_price_per_sqm).toLocaleString('en-US') : '—'}</b></div>
             <div>{isAr ? 'إعلانات' : 'Listings'}: {hover.listing_count.toLocaleString('en-US')}</div>
             <div>{isAr ? 'وحداتنا' : 'Our units'}: {hover.our_units.toLocaleString('en-US')}</div>
             <div>{isAr ? 'عملاء يبحثون هنا' : 'Clients looking here'}: {hover.demand_clients.toLocaleString('en-US')}</div>

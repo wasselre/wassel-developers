@@ -413,7 +413,7 @@ async function checkCommissions(page, origin, width, lang) {
   await dialog(page).locator('.brokers-facts').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-basis`, width, 1);
   await dialog(page).getByLabel('النسبة (%)').fill('2.75');
-  if (!(await dialog(page).textContent()).includes('\u206634,375.00\u2069\u00a0ر.س')) throw new Error(`${label}: the commission after review is not worked out to the halala`);
+  if (!(await dialog(page).textContent()).includes('\u2067\u206634,375.00\u2069\u00a0ر.س\u061c\u2069')) throw new Error(`${label}: the commission after review is not worked out to the halala`);
   await dialog(page).getByRole('button', { name: 'اعتماد الأساس المصحح', exact: true }).click();
   if (!(await dialog(page).textContent()).includes('اكتب السبب')) throw new Error(`${label}: a corrected basis went through without a reason`);
   await dialog(page).getByLabel('السبب (مطلوب)').fill('خصم متفق عليه');

@@ -3,13 +3,13 @@
    these values: they carry the company's own identity (src/lib/companyProfile). */
 @font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-/* The app's own copy of Tajawal: it draws the official Saudi riyal symbol where a screen writes "SAR" or «ر.س» as a word
-   (owner decision, 13 December 2026; scripts/fonts/make_riyal_font.py). Documents, PDFs and messages name plain Tajawal
+/* The app's own copy of Tajawal: it draws the official Saudi riyal symbol beside an amount the app wrote and in its labels
+   (format.ts; owner decision, 13 December 2026; scripts/fonts/make_riyal_font.py). Documents, PDFs and messages name plain Tajawal
    above, so they keep the letters. */
 @font-face { font-family: 'Wassel Tajawal'; src: url("/brand/fonts/WasselTajawal-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Wassel Tajawal'; src: url("/brand/fonts/WasselTajawal-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
 /* Letters, not the symbol: what a person types, and a text shown as its reader outside the app will see it. */
-input, textarea, select, [contenteditable="true"], .currency-letters, .currency-letters * { font-variant-ligatures: no-common-ligatures; }
+input, textarea, select, [contenteditable="true"], .currency-letters, .currency-letters * { font-variant-ligatures: no-common-ligatures !important; font-feature-settings: normal !important; }
 @font-face { font-family: Amiri; src: url("/brand/fonts/Amiri-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 
 :root { --wassel-cream: #F8F5E9; --wassel-sand: #E8D9C0; --wassel-copper: #B8734F; --wassel-earth: #6B4226; --wassel-shade: #302820; }

@@ -25,14 +25,14 @@ const nodeText = (value: unknown): string => typeof value === 'string' || typeof
 
 describe('ad spend statement', () => {
   it('writes money with Latin digits and no VAT', () => {
-    expect(spendMoney(1234.5, true)).toBe('\u20661,234.50\u2069\u00a0ر.س');
+    expect(spendMoney(1234.5, true)).toBe('\u2067\u20661,234.50\u2069\u00a0ر.س\u061c\u2069');
     expect(spendMoney(1234.5, false)).toBe('SAR\u00a01,234.50');
     expect(spendMoney(1234.5, true)).not.toMatch(/[٠-٩]/);
   });
 
   it('isolates only the figure, so the unit follows the Arabic sentence', () => {
     const html = renderToStaticMarkup(<Money value={1234.5} ar />);
-    expect(html).toBe('<bdi>\u20661,234.50\u2069\u00a0ر.س</bdi>');
+    expect(html).toBe('<bdi>\u2067\u20661,234.50\u2069\u00a0ر.س\u061c\u2069</bdi>');
     expect(html).not.toContain('dir="ltr"');
   });
 
@@ -187,7 +187,7 @@ describe('ad spend statement', () => {
       expect(help).toContain('ما صرفته المنصات على حملاتك.');
       expect(help).toContain('لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.');
       expect(help).not.toContain('رسوم');
-      expect(boxes).toEqual([['إجمالي الإنفاق', '\u2066100.00\u2069\u00a0ر.س', ''], ['النقرات', '5', ''], ['مرات الظهور', '100', '']]);
+      expect(boxes).toEqual([['إجمالي الإنفاق', '\u2067\u2066100.00\u2069\u00a0ر.س\u061c\u2069', ''], ['النقرات', '5', ''], ['مرات الظهور', '100', '']]);
       expect(json).not.toContain('رسوم');
       expect(json).not.toContain('30%');
     });
@@ -203,7 +203,7 @@ describe('ad spend statement', () => {
       expect(title).toBe('إنفاق الإعلانات ورسوم وصل');
       expect(headers).toEqual(['الحملة', 'إنفاق المنصة', 'رسوم خدمة الإعلانات من وصل (12.5%)', 'الإجمالي', 'النقرات', 'مرات الظهور']);
       expect(tiles).toContain('رسوم خدمة الإعلانات من وصل (12.5%)');
-      expect(boxes.slice(0, 3)).toEqual([['إنفاق المنصة', '\u2066100.00\u2069\u00a0ر.س', ''], ['رسوم خدمة الإعلانات من وصل', '\u206612.50\u2069\u00a0ر.س', '12.5%'], ['الإجمالي', '\u2066112.50\u2069\u00a0ر.س', '']]);
+      expect(boxes.slice(0, 3)).toEqual([['إنفاق المنصة', '\u2067\u2066100.00\u2069\u00a0ر.س\u061c\u2069', ''], ['رسوم خدمة الإعلانات من وصل', '\u2067\u206612.50\u2069\u00a0ر.س\u061c\u2069', '12.5%'], ['الإجمالي', '\u2067\u2066112.50\u2069\u00a0ر.س\u061c\u2069', '']]);
       expect(boxes[3]!.slice(0, 2)).toEqual(['النقرات', '5']);
       // Header, tile and phone line each carry the percentage in its own <bdi>.
       expect(bdis.filter(text => text === '12.5%')).toHaveLength(3);

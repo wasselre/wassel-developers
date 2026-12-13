@@ -110,10 +110,10 @@ export default function PropertyGroupModal({ group, onOpenListing, onClose }: Pr
                 the same price, say the price once. */}
             {spread === null
               ? isAr
-                ? `${group.members.length} إعلانات لنفس العقار، جميعها بسعر ${fmtPrice(group.priceMin, isAr)} ر.س`
+                ? `${group.members.length} إعلانات لنفس العقار، جميعها بسعر ${fmtPrice(group.priceMin, isAr)}\u00a0ر.س\u061c`
                 : `${group.members.length} listings for the same property, all at SAR\u00a0${fmtPrice(group.priceMin, isAr)}`
               : isAr
-                ? `${group.members.length} إعلانات لنفس العقار، من ${fmtPrice(group.priceMin, isAr)} إلى ${fmtPrice(group.priceMax, isAr)} ر.س`
+                ? `${group.members.length} إعلانات لنفس العقار، من ${fmtPrice(group.priceMin, isAr)} إلى ${fmtPrice(group.priceMax, isAr)}\u00a0ر.س\u061c`
                 : `${group.members.length} listings for the same property, SAR\u00a0${fmtPrice(group.priceMin, isAr)} to ${fmtPrice(group.priceMax, isAr)}`}
             {spread !== null && (
               <span className="text-copper font-bold">

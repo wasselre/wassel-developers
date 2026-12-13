@@ -248,11 +248,11 @@ export function TextField({
         {(() => {
           const content = (
             <>
-              {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
+              {prefix && <span className={`standard-field__affix standard-field__affix--prefix${prefix === 'SAR' ? ' riyal-unit' : ''}`}>{prefix}</span>}
               {textarea
                 ? <textarea {...shared} ref={setInput} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
                 : <input {...shared} ref={setInput} id={id} type={type} className="standard-field__input" />}
-              {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
+              {suffix && <span className={`standard-field__affix standard-field__affix--suffix${suffix === 'ر.س' ? ' riyal-unit' : ''}`}>{suffix}</span>}
             </>
           );
           return groupDir ? <span className="standard-field__group" dir={groupDir}>{content}</span> : content;

@@ -3,7 +3,7 @@ import { amountWords, bucketText, dayText, formatAmountInput, instantText, lastT
 
 describe('Plan display and top-up arithmetic', () => {
   it('uses Western digits in Arabic and rounds money to the halala', () => {
-    expect(money(100.015, true)).toBe('\u2066100.02\u2069\u00a0ر.س');
+    expect(money(100.015, true)).toBe('\u2067\u2066100.02\u2069\u00a0ر.س\u061c\u2069');
     expect(money(100.015, false)).toBe('SAR\u00a0100.02');
     expect(money(0.004, false)).toContain('under 0.01');
     expect(westernDigits(String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => 1632 + index)))).toBe('0123456789');
@@ -43,8 +43,8 @@ describe('Plan display and top-up arithmetic', () => {
 describe('Plan formatting review fixes', () => {
   it('removes locale direction marks so positive and negative Arabic amounts align identically', () => {
     expect(money(-590, false)).toBe('SAR\u00a0-590.00');
-    expect(money(-125.5, true)).toBe('\u2066-125.50\u2069\u00a0ر.س');
-    expect(money(125.5, true)).toBe('\u2066125.50\u2069\u00a0ر.س');
+    expect(money(-125.5, true)).toBe('\u2067\u2066-125.50\u2069\u00a0ر.س\u061c\u2069');
+    expect(money(125.5, true)).toBe('\u2067\u2066125.50\u2069\u00a0ر.س\u061c\u2069');
     for (const amount of [money(-590, true), money(590, true)]) expect(amount).not.toMatch(/[\u200e\u200f\u061c]/u);
   });
 

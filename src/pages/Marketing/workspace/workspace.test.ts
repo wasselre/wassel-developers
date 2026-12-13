@@ -124,7 +124,7 @@ describe('facts as a developer reads them', () => {
   });
   it('writes a rule condition in words', () => {
     expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR\u00a040.00 over the last 7 days');
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من \u206640.00\u2069\u00a0ر.س خلال آخر 14 يومًا');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من \u2067\u206640.00\u2069\u00a0ر.س\u061c\u2069 خلال آخر 14 يومًا');
     expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من 3 خلال آخر 7 أيام');
     expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر % أقل من 1% خلال آخر يومين');
   });

@@ -225,7 +225,7 @@ export default function MapTab({ isAr }: { isAr: boolean }) {
                   className="flex w-full items-center justify-between px-3 py-2 text-start text-[13px] hover:bg-cream">
                   <span>{isAr ? d.district_name : (d.district_name_en || d.district_name)}</span>
                   <span className="text-[11px] text-charcoal/45">
-                    {d.median_price_per_sqm ? `${Math.round(d.median_price_per_sqm).toLocaleString('en-US')} ر.س/م²` : '—'}
+                    {d.median_price_per_sqm ? `${Math.round(d.median_price_per_sqm).toLocaleString('en-US')}\u00a0ر.س\u061c/م²` : '—'}
                   </span>
                 </button>
               ))}

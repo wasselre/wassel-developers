@@ -252,7 +252,7 @@ function Stat({ label, value, strong }: { label: string; value: string; strong?:
   return (
     <div>
       <div className={`${strong ? 'text-xl' : 'text-lg'} font-bold text-charcoal`}>{value}</div>
-      <div className="text-[11px] text-charcoal/55">{label}</div>
+      <div className="riyal-unit text-[11px] text-charcoal/55">{label}</div>
     </div>
   );
 }

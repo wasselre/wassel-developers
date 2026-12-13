@@ -199,7 +199,7 @@ describe('Add a WhatsApp line, in both languages', () => {
     expect(out).toContain('SAR\u00a075.00 a month');
     expect(out).toContain('SAR\u00a0140.00 a month');
     f.language = 'ar';
-    expect(html(null, initial)).toContain('\u206675.00\u2069\u00a0ر.س شهرياً');
+    expect(html(null, initial)).toContain('\u2067\u206675.00\u2069\u00a0ر.س\u061c\u2069 شهرياً');
     expect(out).not.toContain('Price set by Wassel before the first charge');
   });
 

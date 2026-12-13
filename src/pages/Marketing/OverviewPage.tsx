@@ -590,7 +590,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
               {num(Math.round(spent), isAr)}
             </span>
             <span style={{ fontSize: 11.5, color: 'var(--mute)' }}>
-              {isAr ? `من ${num(Math.round(budget), true)} ر.س` : `of SAR\u00a0${num(Math.round(budget), false)}`}
+              {isAr ? `من ${num(Math.round(budget), true)}\u00a0ر.س\u061c` : `of SAR\u00a0${num(Math.round(budget), false)}`}
             </span>
           </div>
           <div className="meter" style={{ marginTop: 8 }}>
@@ -600,7 +600,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
             /* Lifetime BESIDE the period, never instead of it. */
             <div className="lbl" style={{ marginTop: 6, color: 'var(--mute)' }}>
               {isAr
-                ? `إجمالي الإنفاق حتى الآن على كل الحملات: ${num(Math.round(lifetime), true)} ر.س`
+                ? `إجمالي الإنفاق حتى الآن على كل الحملات: ${num(Math.round(lifetime), true)}\u00a0ر.س\u061c`
                 : `All campaigns, to date: SAR\u00a0${num(Math.round(lifetime), false)}`}
             </div>
           )}

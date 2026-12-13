@@ -164,7 +164,7 @@ describe('review round 1 corrections', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     await click(view, 'مراجعة التكلفة');
     const words = text(view.root);
-    expect(words).toContain('\u20660.25\u2069\u00a0ر.س ≈ \u20660.50\u2069\u00a0ر.س');
+    expect(words).toContain('\u2067\u20660.25\u2069\u00a0ر.س\u061c\u2069 ≈ \u2067\u20660.50\u2069\u00a0ر.س\u061c\u2069');
     expect(words).toContain('تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية.');
     expect(words).not.toMatch(/المسار 3|في هذا النشر|[٠-٩]/);
   });

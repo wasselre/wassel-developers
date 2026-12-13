@@ -72,7 +72,7 @@ describe('the issued order sheet', () => {
 
 describe('amounts and changes inside Arabic (R17-U-3, U-4)', () => {
   it('keeps an amount whole: isolated, with a no-break space before the currency', () => {
-    expect(procSar('1311.25', true)).toBe('\u2068\u20661,311.25\u2069\u00a0ر.س\u2069');
+    expect(procSar('1311.25', true)).toBe('\u2068\u2067\u20661,311.25\u2069\u00a0ر.س\u061c\u2069\u2069');
     expect(procSar('-40', false)).toBe('\u2068SAR\u00a0-40.00\u2069');
     expect(procSar(null, true)).toBe('—');
   });

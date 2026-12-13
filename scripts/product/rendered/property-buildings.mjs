@@ -413,7 +413,7 @@ async function checkAskingRent(page, origin, width, lang) {
   const label = `buildings-${width}-${lang}-asking-rent`;
   const en = lang === 'en' ? '&lang=en' : '';
   const full = (n) => (n.includes('.') ? n.padEnd(n.indexOf('.') + 3, '0') : `${n}.00`);
-  const money = (n) => (lang === 'ar' ? `\u2066${full(n)}\u2069\u00a0ر.س` : `SAR\u00a0${full(n)}`);
+  const money = (n) => (lang === 'ar' ? `\u2067\u2066${full(n)}\u2069\u00a0ر.س\u061c\u2069` : `SAR\u00a0${full(n)}`);
   const card = 'section[aria-labelledby="pm-unit-details"]';
   const line = () => page.locator(`${card} .pm-props__asking`);
   const editName = W('تعديل الإيجار المطلوب', 'Edit the asking rent', lang), setName = W('تحديد الإيجار المطلوب', 'Set the asking rent', lang);

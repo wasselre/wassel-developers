@@ -136,7 +136,7 @@ export function RulesPage() {
         <MarketingButton type="button" className="app-btn" disabled={busy !== null || reading} onClick={() => void load()} busy={Boolean(busy)}>{text('أعد المحاولة', 'Try again')}</MarketingButton>
       </div>}
       {reading && <LoadingShapes variant="list" rows={2} label={text('جارٍ تحميل القواعد…', 'Loading rules…')} />}
-      {rules && rules.length === 0 && <div className="rules-card"><h2>{text('لا قواعد بعد', 'No rules yet')}</h2><p className="rules-quiet">{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة 50 ريالًا خلال أسبوع لحملة أنفقت 200 ر.س على الأقل.', 'Example: tell me when a campaign that spent at least SAR\u00a0200 pays more than SAR\u00a050 per conversation over a week.')}</p></div>}
+      {rules && rules.length === 0 && <div className="rules-card"><h2>{text('لا قواعد بعد', 'No rules yet')}</h2><p className="rules-quiet">{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة 50 ريالًا خلال أسبوع لحملة أنفقت 200\u00a0ر.س\u061c على الأقل.', 'Example: tell me when a campaign that spent at least SAR\u00a0200 pays more than SAR\u00a050 per conversation over a week.')}</p></div>}
       {rules && rules.length > 0 && (
         <div className="rules-list">
           <DataList rows={rules as Array<Rule & Record<string, unknown>>} columns={columns} totalShownElsewhere phoneFactColumns={1} rowActions={canManage ? (r) => [

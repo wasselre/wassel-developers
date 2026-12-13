@@ -210,7 +210,7 @@ async function checkBillsList(page, origin, width, lang) {
   const edge = phone ? await first.evaluate((e) => getComputedStyle(e).borderInlineStartColor) : await first.locator('td').first().evaluate((e) => getComputedStyle(e).boxShadow + getComputedStyle(e).borderInlineStartColor);
   if (!edge.includes(DANGER)) throw new Error(`${label}: the bill on hold has no red edge (${edge})`);
   if (!/(موقوفة: كمية|On hold: Quantity)/.test(await first.textContent())) throw new Error(`${label}: the hold is not said in words`);
-  if (!(await page.locator('body').textContent()).includes(ar ? '\u206611,500.00\u2069\u00a0ر.س' : 'SAR\u00a011,500.00')) throw new Error(`${label}: money is not written with its unit`);
+  if (!(await page.locator('body').textContent()).includes(ar ? '\u2067\u206611,500.00\u2069\u00a0ر.س\u061c\u2069' : 'SAR\u00a011,500.00')) throw new Error(`${label}: money is not written with its unit`);
   // FIN-UI-3: on a phone the inbox is a closed summary card above the list.
   if (phone) {
     const summary = page.locator('.fin-std__summary');
@@ -363,7 +363,7 @@ async function checkRegister(page, origin, width) {
   if (!(await fixed.textContent()).includes('مؤسسة التبريد التجريبية') || await page.locator('.standard-search-picker').filter({ hasText: 'المورد' }).count()) throw new Error(`${label}: the contractor is not the fixed supplier`);
   const amountBox = page.getByLabel('المبلغ قبل الضريبة (ر.س)');
   if (await amountBox.inputValue() !== '') throw new Error(`${label}: the repair amount was filled in`);
-  if (!(await page.locator('body').textContent()).includes('المعتمد للصيانة قبل الضريبة: \u20662,000.00\u2069\u00a0ر.س')) throw new Error(`${label}: the approved amount is not a hint`);
+  if (!(await page.locator('body').textContent()).includes('المعتمد للصيانة قبل الضريبة: \u2067\u20662,000.00\u2069\u00a0ر.س\u061c\u2069')) throw new Error(`${label}: the approved amount is not a hint`);
   await page.getByLabel('رقم فاتورة المورد').fill('REP-1');
   await checkBasics(page, `${label}-repair`, width, 1);
   await open(page, origin, width, '?register=1');
@@ -456,14 +456,14 @@ async function checkPayments(page, origin, width, lang) {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'اعتماد', exact: true }).click();
   await dialog(page).waitFor({ state: 'visible' });
-  if (!(await dialog(page).textContent()).includes('\u20661,000.00\u2069\u00a0ر.س')) throw new Error(`${label}: the confirmation does not name the amount`);
+  if (!(await dialog(page).textContent()).includes('\u2067\u20661,000.00\u2069\u00a0ر.س\u061c\u2069')) throw new Error(`${label}: the confirmation does not name the amount`);
   await checkBasics(page, `${label}-approve`, width, 0);
   await dialog(page).getByRole('button', { name: 'نعم، اعتمد السداد', exact: true }).click();
   const decided = await waitForCall(page, 'decidePayment', label);
   if (decided.args[0] !== 'pr1' || decided.args[1] !== 'approve' || decided.args[3] !== 1) throw new Error(`${label}: decidePayment(${decided.args})`);
   await dialog(page).waitFor({ state: 'detached' });
   // F-4: a pinned line says what happened and who is next.
-  if (!(await page.locator('.fin-std__notice').textContent()).includes('اعتُمد سداد \u20661,000.00\u2069\u00a0ر.س للطلب PR-00001')) throw new Error(`${label}: no line after approving`);
+  if (!(await page.locator('.fin-std__notice').textContent()).includes('اعتُمد سداد \u2067\u20661,000.00\u2069\u00a0ر.س\u061c\u2069 للطلب PR-00001')) throw new Error(`${label}: no line after approving`);
   // FIN-UI-7: the line is on screen where the person acted, and focus did not move to it.
   await settle(page, `${label}-notice-visible`);
   const noticeBox = await page.locator('.fin-std__notice').boundingBox();

@@ -621,8 +621,8 @@ function TopUp({ api, data, isAr }: { api: AiUsageApi; data: AiUsage; isAr: bool
       `يُضاف الرصيد إلى ميزانية هذا الشهر الحالية عندما يكون السقف المضبوط مساوياً للمشمول أو أعلى منه؛ أما إذا كان أقل من المشمول فلا يُضاف. ويبقى الرصيد غير المستخدم حتى يُستخدم. تُضاف ضريبة القيمة المضافة ${data.vat_pct}٪ عند الدفع.`)}>
     {failure && <ReadFailure message={t('The payment could not start. Your entry is still here; try again.', 'تعذّر بدء الدفع. ما أدخلته ما زال هنا؛ أعد المحاولة.')} retry={() => go(failure === 'topup' ? undefined : failure)} dismiss={() => setFailure(null)} />}
     <div className="flex flex-wrap items-end gap-3 mb-4">
-      <div className="w-full sm:w-64"><TextField label={t('Amount (SAR, before VAT)', 'المبلغ (ر.س، قبل الضريبة)')} value={amount} disabled={busy} inputMode="decimal" dir="ltr" onChange={setAmount} hint={t(`From SAR\u00a0${data.topup.min_sar} to ${data.topup.max_sar}.`, `من ${data.topup.min_sar} إلى ${data.topup.max_sar} ر.س.`)} /></div>
-      <Button busy={busy} disabledReason={!valid ? t(`Enter an amount from SAR\u00a0${data.topup.min_sar} to ${data.topup.max_sar}.`, `أدخل مبلغاً من ${data.topup.min_sar} إلى ${data.topup.max_sar} ر.س.`) : undefined} onClick={() => void go()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
+      <div className="w-full sm:w-64"><TextField label={t('Amount (SAR, before VAT)', 'المبلغ (ر.س، قبل الضريبة)')} value={amount} disabled={busy} inputMode="decimal" dir="ltr" onChange={setAmount} hint={t(`From SAR\u00a0${data.topup.min_sar} to ${data.topup.max_sar}.`, `من ${data.topup.min_sar} إلى ${data.topup.max_sar}\u00a0ر.س\u061c.`)} /></div>
+      <Button busy={busy} disabledReason={!valid ? t(`Enter an amount from SAR\u00a0${data.topup.min_sar} to ${data.topup.max_sar}.`, `أدخل مبلغاً من ${data.topup.min_sar} إلى ${data.topup.max_sar}\u00a0ر.س\u061c.`) : undefined} onClick={() => void go()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
     </div>
     {data.open_invoices.length > 0 && <ul className="text-base space-y-2">{data.open_invoices.map((i) => <li key={i.id} className="flex flex-wrap items-center gap-3">
       <span>{t('Invoice', 'فاتورة')} <bdi>{i.number}</bdi>: <bdi>{money(i.total_sar)}</bdi></span>
@@ -681,7 +681,7 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
     return `${note} ${t(`For future use, once Wassel raises it, AI pauses at ${money(value)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(value)} كل شهر.`)}`;
   };
   const typedValid = Number.isFinite(typed) && typed >= 0 && typed <= 10_000_000 && typed === Math.round(typed * 100) / 100;
-  const typedRange = typedValid ? '' : t('Enter SAR\u00a00 to 10,000,000, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ر.س، حتى الهللة، أو اتركه فارغاً.');
+  const typedRange = typedValid ? '' : t('Enter SAR\u00a00 to 10,000,000, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000\u00a0ر.س\u061c، حتى الهللة، أو اتركه فارغاً.');
   const typedMaximum = typedValid && typed > allowance ? Math.max(Number(data.max_extra_sar ?? 0), typed - allowance) : 0;
   const providerUncovered = typedValid && providerNote(typedCurrentBudget) !== '';
   const belowUsedAdvice = typedValid && data.is_current && typedCurrentBudget < data.used_sar
@@ -717,7 +717,7 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
       if (value !== null && !Number.isFinite(value)) throw new Error(t('Enter the ceiling in riyals, or leave it empty.', 'أدخل السقف بالريال، أو اتركه فارغاً.'));
       if (value !== null && value < 0) throw new Error(t('Enter 0 or more, or leave it empty.', 'أدخل صفرًا أو أكثر، أو اتركه فارغًا.'));
       if (value !== null && value !== Math.round(value * 100) / 100) throw new Error(t('Use at most 2 decimals (halalas).', 'استخدم منزلتين عشريتين بحد أقصى (الهللات).'));
-      if (value !== null && value > 10_000_000) throw new Error(t('The ceiling can be at most SAR\u00a010,000,000.', 'أقصى سقف 10,000,000 ر.س.'));
+      if (value !== null && value > 10_000_000) throw new Error(t('The ceiling can be at most SAR\u00a010,000,000.', 'أقصى سقف 10,000,000\u00a0ر.س\u061c.'));
       const saved = await api.saveSettings(value, shares, people, settings.version);
       if (!currentActor()) return false;
       dirty.current = false; removeDraft(draftKey); setSavedFlash(true); setError('');

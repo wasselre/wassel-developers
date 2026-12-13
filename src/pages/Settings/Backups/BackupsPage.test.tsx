@@ -115,7 +115,7 @@ describe('Settings → Backups', () => {
     capability.enabled = true;
     const priced = { ...baseStatus, monthlyPriceSar: 487.5 };
     const arabic = renderToStaticMarkup(page(fakeApi(priced), priced));
-    expect(arabic).toContain('<bdi>\u2066487.50\u2069\u00a0ر.س</bdi> شهرياً + ضريبة القيمة المضافة');
+    expect(arabic).toContain('<bdi>\u2067\u2066487.50\u2069\u00a0ر.س\u061c\u2069</bdi> شهرياً + ضريبة القيمة المضافة');
     expect(arabic).not.toContain('a month');
     appStore.language = 'en';
     const english = renderToStaticMarkup(page(fakeApi(priced), priced));

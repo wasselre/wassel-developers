@@ -342,7 +342,7 @@ export function blockedText(b: AiBlocked | null, isAr: boolean, feature?: string
 export function aiSaveRefusal(message: string, isAr: boolean): string | null {
   if (message.includes('version_mismatch')) return isAr ? 'غيّر شخص آخر هذه الإعدادات. حدّث الصفحة وحاول مرة أخرى.' : 'Someone else changed this. Refresh and try again.';
   if (message.startsWith('Permission required')) return isAr ? 'لم يُحفظ: صلاحية إدارة استخدام الذكاء الاصطناعي مطلوبة.' : 'Not saved: permission to manage AI use is required.';
-  if (message === 'The ceiling is 0 to 10,000,000 riyals, to the halala') return isAr ? 'السقف من 0 إلى 10,000,000 ر.س، حتى الهللة.' : `${message}.`;
+  if (message === 'The ceiling is 0 to 10,000,000 riyals, to the halala') return isAr ? 'السقف من 0 إلى 10,000,000\u00a0ر.س\u061c، حتى الهللة.' : `${message}.`;
   if (message === 'Choose active people only') return isAr ? 'اختر أشخاصًا نشطين فقط.' : `${message}.`;
   return null;
 }
@@ -395,7 +395,7 @@ export function classText(c: AiCallClass, isAr: boolean): string {
 /** Riyals as the AI pages show them: a real amount below one halala reads as such, never as 0. */
 export function aiSar(v: unknown, isAr: boolean): string {
   const n = Number(v);
-  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01\u00a0ر.س' : 'under SAR\u00a00.01';
+  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01\u00a0ر.س\u061c' : 'under SAR\u00a00.01';
   return sar(v, isAr);
 }
 

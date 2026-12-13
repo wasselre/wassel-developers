@@ -1,6 +1,27 @@
 /* The one link look (owner UI rule 7) comes with the standard, on every entry that loads it. */
 @import './Link.css';
 
+/* The riyal symbol as a unit (format.ts, B6.2): written "SAR" / «ر.س», drawn as the official symbol. Labels and headers draw
+   it only for a unit in brackets, «المتأخر (ر.س)»; `riyal-unit` draws it for a unit standing alone. It is off everywhere
+   else, so a currency's name, company text and typed text stay letters. */
+th,
+dt,
+label,
+legend,
+figcaption,
+h2,
+h3,
+.standard-field__label,
+.standard-key-figure__label,
+.standard-key-figure__hint,
+.riyal-label {
+  font-feature-settings: 'ss01';
+}
+
+.riyal-unit {
+  font-feature-settings: 'ss02';
+}
+
 :root {
   --standard-cream: #F8F5E9;
   --standard-white: #FFFFFF;

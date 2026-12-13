@@ -463,7 +463,7 @@ async function checkOrders(page, origin, width) {
   const confirm = page.getByRole('dialog', { name: 'إصدار الأمر', exact: true });
   await confirm.waitFor({ state: 'visible' });
   if (!(await confirm.textContent()).includes('لا يمكن التراجع عن الإصدار.')) throw new Error(`${label}: the confirmation does not say it cannot be undone`);
-  if (!/1,311\.00\u2069\u00a0ر\.س/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ر.س`);
+  if (!/1,311\.00\u2069\u00a0ر\.س\u061c/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ر.س`);
   await checkBasics(page, `${label}-confirm`, width, 1);
   await confirm.locator('button[data-tone="danger"]').click();
   await confirm.waitFor({ state: 'detached' });

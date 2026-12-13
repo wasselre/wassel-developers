@@ -694,16 +694,16 @@ export function pmError(e: unknown, isAr: boolean): string {
   // The amounts after the colon: the repair's bills together, and the approved quote or what is billed.
   const amounts = [...rest.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
   if (code === 'bill_over_approved' && amounts.length >= 2) {
-    return `${known[isAr ? 0 : 1]} ${isAr ? `(المجموع ${amounts[0]}، والمعتمد ${amounts[1]} ر.س)` : `(together ${amounts[0]}, approved SAR\u00a0${amounts[1]})`}`;
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(المجموع ${amounts[0]}، والمعتمد ${amounts[1]}\u00a0ر.س\u061c)` : `(together ${amounts[0]}, approved SAR\u00a0${amounts[1]})`}`;
   }
   if (code === 'bill_partly_paid' && amounts.length >= 1) {
-    return `${known[isAr ? 0 : 1]} ${isAr ? `(مدفوع ${amounts[0]} ر.س)` : `(paid SAR\u00a0${amounts[0]})`}`;
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(مدفوع ${amounts[0]}\u00a0ر.س\u061c)` : `(paid SAR\u00a0${amounts[0]})`}`;
   }
   if (code === 'charge_over' && amounts.length >= 1) {
-    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed SAR\u00a0${amounts[0]})`}`;
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]}\u00a0ر.س\u061c)` : `(billed SAR\u00a0${amounts[0]})`}`;
   }
   if (code === 'quote_below_billed' && amounts.length >= 1) {
-    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed SAR\u00a0${amounts[0]})`}`;
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]}\u00a0ر.س\u061c)` : `(billed SAR\u00a0${amounts[0]})`}`;
   }
   return known[isAr ? 0 : 1];
 }

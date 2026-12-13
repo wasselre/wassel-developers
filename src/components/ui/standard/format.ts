@@ -21,32 +21,39 @@ const EXACT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximum
 /**
  * The riyal beside a value, in a label or in a column header (B6.2; owner decision, 13 December 2026). This is the one
  * place for it. The text is letters, "SAR" / «ر.س», and the app's font draws the official riyal symbol in their place
- * (scripts/fonts/make_riyal_font.py). So a copied price, a screen reader and any text that leaves the app have letters.
+ * (scripts/fonts/make_riyal_font.py), only where the app itself wrote an amount or a unit:
+ * - beside an amount, by the invisible signs withRiyal leaves (a no-break space after SAR, the Arabic letter mark after ر.س);
+ * - alone in a label, a column header or an amount box, by the class `riyal-unit` or a shared label piece (tokens.css).
+ * A currency's name, company text and anything a person typed stay letters, and so does every text that leaves the app.
  */
 export function riyalUnit(language: StandardLanguage = 'ar') {
   return language === 'ar' ? 'ر.س' : 'SAR';
 }
 
+const AR_UNIT = 'ر.س\u061c';
+
 /**
  * An amount already written, with its unit. The symbol stands left of the number in both languages, as the Saudi Central
- * Bank requires: "SAR 36,000.00" and «36,000.00 ر.س» (read from the right). The space never breaks, and the number keeps
- * its minus on its own left inside Arabic.
+ * Bank requires: "SAR 36,000.00" and «36,000.00 ر.س» (read from the right). The space never breaks. The Arabic piece keeps
+ * its own direction, and the number its minus, wherever it stands.
  */
 export function withRiyal(amount: string, language: StandardLanguage = 'ar') {
-  return language === 'ar' ? `\u2066${amount}\u2069\u00a0${riyalUnit('ar')}` : `${riyalUnit('en')}\u00a0${amount}`;
+  return language === 'ar' ? `\u2067\u2066${amount}\u2069\u00a0${AR_UNIT}\u2069` : `SAR\u00a0${amount}`;
 }
 
 /** A short amount with a word, «1.34 مليون ر.س» / "SAR 1.34m": the symbol stands left of the whole. */
 export function shortWithRiyal(amount: string, language: StandardLanguage = 'ar') {
-  return language === 'ar' ? `${amount}\u00a0${riyalUnit('ar')}` : withRiyal(amount, 'en');
+  return language === 'ar' ? `\u2067${amount}\u00a0${AR_UNIT}\u2069` : withRiyal(amount, 'en');
 }
 
 /**
- * A text that was written with its unit last, "850,000 – 1,200,000 SAR", with the unit on the left of the amount. For
- * ranges and other amounts whose words are also used outside the app; Arabic needs no change.
+ * A text the app composed with the unit last, "850,000 – 1,200,000 SAR" / «850,000 – 1,200,000 ر.س», as a screen shows it.
+ * For ranges and other amounts whose words are also used outside the app. Never for text a person typed.
  */
 export function riyalFirst(text: string) {
-  return text.replace(/(\d[\d,.]*\s?[KMkm]?(?:\s?[–—-]\s?\d[\d,.]*\s?[KMkm]?)?\+?)\s+SAR(?![A-Za-z])/g, 'SAR\u00a0$1');
+  return text
+    .replace(/(\d[\d,.]*\s?[KMkm]?(?:\s?[–—-]\s?\d[\d,.]*\s?[KMkm]?)?\+?)\s+SAR(?![A-Za-z])/g, 'SAR\u00a0$1')
+    .replace(/([\d\u0660-\u0669][^\s]*)\s+ر\.س(?![\u0600-\u06ff])/g, `$1\u00a0${AR_UNIT}`);
 }
 
 /** The unit inside an amount box, on its left in both languages: props for TextField. */

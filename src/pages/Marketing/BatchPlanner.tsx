@@ -80,6 +80,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const problemsId = useId(), postId = useId();
+  // «تم» brings the person back to the post in its day, the button they pressed to open it.
+  const closePost = (post: string) => { document.querySelector<HTMLElement>(`[data-post="${post}"]`)?.focus(); setOpenPost(null); };
   // On a phone the details stand under all seven days: the window moves to them, and not at all when they already show.
   useEffect(() => { if (openPost) document.getElementById(postId)?.scrollIntoView?.({ block: 'nearest' }); }, [openPost, postId]);
   const operation = useRef(false), failedAction = useRef<"preview" | "create">("preview");
@@ -169,7 +171,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const opened = openPost ? (plan.week[String(openPost.wd) as keyof WeekPattern] ?? [])[openPost.i] : undefined;
   const timeInput = (post: PlannedPost, onChange: (time: string | undefined) => void) => (
     <MarketingFieldControl label={s.text("الوقت", "Time")} child={<input aria-label={s.text("الوقت", "Time")} type="time" className="text-[11px] border border-sand rounded px-1" value={post.time ?? ""}
-      title={s.text(`فارغ = ${plan.time}`, `Empty = ${plan.time}`)} onChange={(e) => onChange(e.target.value || undefined)} />} />
+      title={s.text(`بلا اختيار: ${formatTime(plan.time, "ar")}`, `Left empty: ${formatTime(plan.time, "en")}`)} onChange={(e) => onChange(e.target.value || undefined)} />} />
   );
 
   return (
@@ -236,7 +238,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
               {posts.map((post, i) => {
                 const on = openPost?.wd === wd && openPost.i === i;
                 return (
-                  <button key={i} type="button" className="rq-post" aria-expanded={on} aria-controls={on ? postId : undefined} onClick={() => setOpenPost(on ? null : { wd, i })}>
+                  <button key={i} type="button" className="rq-post" data-post={`${wd}-${i}`} aria-expanded={on} aria-controls={on ? postId : undefined} onClick={() => setOpenPost(on ? null : { wd, i })}>
                     <span><strong>#{i + 1} · <bdi>{formatTime(post.time || plan.time, s.ar ? "ar" : "en")}</bdi></strong><span>{post.placements.map(placeName).join(s.ar ? "، " : ", ") || s.text("اختر المنصات", "Choose the platforms")}</span></span>
                     <ChevronDown aria-hidden="true" />
                   </button>
@@ -256,7 +258,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
               {timeInput(opened, (time) => update({ ...opened, time }))}
               <span>
                 <MarketingButton className="app-btn" onClick={() => { changePosts({ ...plan, week: { ...plan.week, [String(wd)]: posts.filter((_, j) => j !== i) } }); setOpenPost(null); }}><Trash2 size={20} />{s.text("حذف المنشور", "Remove the post")}</MarketingButton>
-                <MarketingButton className="app-btn" onClick={() => setOpenPost(null)}>{s.text("تم", "Done")}</MarketingButton>
+                <MarketingButton className="app-btn" onClick={() => closePost(`${wd}-${i}`)}>{s.text("تم", "Done")}</MarketingButton>
               </span>
             </div>
             {postEditor(opened, update)}

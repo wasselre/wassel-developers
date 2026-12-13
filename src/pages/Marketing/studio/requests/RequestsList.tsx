@@ -37,10 +37,10 @@ export function RequestsList({ items }: { items: Content[] }) {
     const due = t?.due_at ?? c.due_at;
     return {
       id: c.id, c, title: c.title, project: c.project_id ? s.projectName(c.project_id) : s.text('بلا مشروع', 'No project'),
-      purpose: c.purpose === 'both' ? s.text('مدفوع + عضوي', 'Paid + organic') : c.purpose === 'paid' ? s.text('مدفوع', 'Paid') : s.text('عضوي', 'Organic'),
+      purpose: c.purpose === 'both' ? s.text('مدفوع +\u00a0عضوي', 'Paid +\u00a0organic') : c.purpose === 'paid' ? s.text('مدفوع', 'Paid') : s.text('عضوي', 'Organic'),
       stage: ready ? s.text('معتمد', 'Approved') : step ? (s.ar ? step.label_ar : step.label_en) : t?.step_key ?? s.text('بلا مهمة', 'No open task'),
       tone: ready ? 'success' : t?.blocked ? 'danger' : 'sand',
-      owner: s.personName(t?.assignee_user_id ?? null), due: dateText(due, s.ar),
+      owner: t?.assignee_user_id ? s.personName(t.assignee_user_id) : s.personName(null).replace(/ /g, '\u00a0'), due: dateText(due, s.ar),
       late: due && overdue(c, s.data.tasks, now) ? lateWords(now - Date.parse(due), s.ar ? 'ar' : 'en') : '',
       blocked: t?.blocked ? t.blocked_reason || s.text('متوقف', 'Blocked') : '',
     };

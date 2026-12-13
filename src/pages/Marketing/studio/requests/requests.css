@@ -29,9 +29,9 @@
 /* A long title is cut at its own end, whichever language it is in, and starts where the page's lines start. */
 :root[dir='ltr'] :is(.rq-title__name, .rq-why) { text-align: left; }
 :root[dir='rtl'] :is(.rq-title__name, .rq-why) { text-align: right; }
-.rq-title__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq-title__name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .rq-list .standard-data-list__table .rq-title__words { line-height: 1.25; }
-.rq-list .standard-data-list__table .rq-title__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; white-space: normal; }
+.rq-list .standard-data-list__table .rq-title__name { -webkit-line-clamp: 3; }
 .rq-title__ref { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
 .rq-picture { box-sizing: border-box; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 44px; height: 44px; overflow: hidden; border-radius: 8px; background: var(--standard-cream); }
 .rq-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -145,6 +145,8 @@
   .rq-page[data-tight] .marketing-filter-row { gap: var(--standard-space-8); }
   .rq-page[data-tight] .marketing-filter-row > .standard-list-controls__search { flex: 1 0 100%; }
   .rq-page[data-tight] .marketing-filter-row > .marketing-filter { flex: 1 1 calc(33.333% - var(--standard-space-8)); width: auto; }
+  .rq-page[data-tight] .marketing-filter .standard-picker-trigger__value { padding-inline: var(--standard-space-8) 32px; }
+  .rq-page[data-tight] .marketing-filter .standard-picker-trigger__icon { inset-inline-end: var(--standard-space-8); }
   .rq-page[data-tight] .marketing-filter-row__count { margin-inline-start: auto; }
 }
 /* A 1280 px laptop beside the side menu: the project takes two lines before anything is cut. */
@@ -153,3 +155,5 @@
   .rq-list .standard-data-list__table .app-project { min-width: 0; }
   .rq-list .standard-data-list__table .rq-why { width: 104px; }
 }
+/* The search gives way a little, so «المزيد من التصفية» keeps its place on the first row in Arabic too. */
+@media (min-width: 768px) { .rq-page:not([data-tight]) .marketing-filter-row > .standard-list-controls__search { flex-basis: 256px; } }

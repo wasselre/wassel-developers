@@ -37,14 +37,11 @@
 
 /* ── the post in the phone or the laptop ────────────────────────────── */
 .publication-preview { display: grid; justify-items: center; gap: var(--standard-space-12); width: 100%; min-width: 0; }
-/* The whole phone, with the switch over it and the way to the caption under it, fits beside the form on a short screen. */
-.publication-preview__device { --device-tall: clamp(400px, calc(100dvh - 372px), 560px); }
-/* The caption starts on the first screen of the phone, under the whole picture: never over it, never cut off it. */
-.publication-preview [data-device='phone'] .standard-post[data-layout='feed'] .standard-post__media { max-height: calc(100cqh - 160px); }
-.publication-preview .standard-post__media video { object-fit: contain; }
-.publication-preview .standard-post__caption { white-space: pre-wrap; }
-/* A long caption scrolls in the phone, and says so. */
-.publication-preview .standard-device__screen { scrollbar-width: thin; scrollbar-color: var(--standard-border-30) transparent; }
+/* The whole phone, with the switch over it and the caption under it, fits beside the form on a short screen. */
+.publication-preview__device { --device-tall: clamp(400px, calc(100dvh - 424px), 560px); --device-phone: calc(var(--device-tall) / 2); }
+/* The words that will be sent, in full: a long caption scrolls here. */
+.publication-preview__caption { box-sizing: border-box; width: 100%; max-height: 64px; margin: 0; overflow: hidden auto; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.publication-preview__caption:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .publication-preview__waiting { margin: 0; padding: var(--standard-space-16); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
 
 /* ── the readiness check: compact rows, two across ──────────────────── */
@@ -114,6 +111,8 @@ div.publish-days { gap: var(--standard-space-8); }
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions .standard-button { height: auto; white-space: normal; }
   .publish-schedule, .publish-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .publication-preview__device { --device-tall: 560px; }
+  .publication-preview__caption { max-height: none; }
   .publish-schedule__preview, .publish-details__preview { position: static; grid-column: 1; grid-row: auto; }
   .publish-schedule__form .app-fields { grid-template-columns: minmax(0, 1fr); }
 }

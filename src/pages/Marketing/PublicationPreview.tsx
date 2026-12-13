@@ -24,12 +24,13 @@ export const previewFile = (asset: Asset): PreviewFile => ({
 const FORMATS: readonly string[] = ["4:5", "9:16", "1:1", "16:9", "1.91:1", "16:19"];
 
 /**
- * How the post is laid out. A story fills the screen and shows no caption. Everything else, a Reel and a TikTok video
- * too, is drawn as a post with its words under the picture, so nothing lies over the file that will be sent.
+ * Which of the app's screens the post is on. A TikTok video is drawn as a post, not as a full-screen Reel: nothing may lie
+ * over the exact video a person agrees to send.
  */
-export function previewLayout(placement: Pick<Placement, "aspect" | "shows_caption"> | undefined): { kind: PreviewKind; format?: PreviewFormat } {
+export function previewLayout(placement: Pick<Placement, "key" | "platform" | "aspect" | "shows_caption"> | undefined): { kind: PreviewKind; format?: PreviewFormat } {
   const format = placement && FORMATS.includes(placement.aspect) ? (placement.aspect as PreviewFormat) : undefined;
-  return { kind: placement?.shows_caption === false && format === "9:16" ? "story" : "feed", format };
+  if (!placement || format !== "9:16" || placement.platform === "tiktok") return { kind: "feed", format };
+  return { kind: placement.shows_caption === false ? "story" : /reel|short/.test(placement.key) ? "reel" : "feed", format };
 }
 
 /** Each file's size and kind, as the library has them: what decides which of a post's files a placement takes. */
@@ -110,7 +111,8 @@ export function PublicationPreview({ platform, placement, account, caption, file
         <PostPreview
           {...previewLayout(placement)}
           platform={isPlatformKey(platform) ? platform : undefined}
-          account={{ name: account }}
+          // The account as the platform names it: a Page name has spaces, so it is no web address.
+          account={{ name: account, handle: /\s/.test(account) ? undefined : account }}
           // A carousel with a missing picture is not shown as if it were whole.
           media={waiting || failed ? [] : media}
           mediaSlot={mediaSlot}
@@ -118,6 +120,8 @@ export function PublicationPreview({ platform, placement, account, caption, file
           caption={caption}
         />
       </DevicePreview>
+      {/* The app cuts a long caption, as the real one does; what will be sent is read here, whole. */}
+      {caption && <p className="publication-preview__caption" dir="auto" tabIndex={0} aria-label={s.text("النص كاملاً", "The full caption")} role="group">{caption}</p>}
       {failed && (
         <MarketingButton type="button" className="app-btn" onClick={signed.retry}>
           {s.text("إعادة تحميل المعاينة", "Reload preview")}

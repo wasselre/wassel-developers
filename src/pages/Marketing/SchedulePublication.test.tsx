@@ -76,6 +76,7 @@ async function open(contentId?: string) {
     node: () => (root.findByType('video') as unknown as { _fiber: { stateNode: object } })._fiber.stateNode,
     panel: () => root.findAllByProps({ 'data-panel': true }),
     reason: () => words(root.findByProps({ id: 'schedule-blocked-reason' })),
+    caption: () => root.findAll((node) => node.type === 'p' && node.props.className === 'publication-preview__caption'),
     blocked: () => root.findAllByProps({ id: 'schedule-blocked-reason' }).length > 0,
   };
 }
@@ -146,10 +147,10 @@ describe('what the preview shows', () => {
     const post = view.root.findByType('article');
     expect(post.findByType('img').props.src).toBe('https://files.invalid/slide-1');
     expect(words(post)).toContain('Picture 1 of 2');
-    expect(post.findByProps({ className: 'standard-post__caption' }).children).toEqual(['Two lines\n  kept as written']);
+    expect(view.caption()[0]!.children).toEqual(['Two lines\n  kept as written']);
     // No invented «@» before a Page's name.
-    expect(words(post.findByType('header'))).toContain('Waha Homes');
-    expect(words(post.findByType('header'))).not.toContain('@');
+    expect(words(post)).toContain('Waha Homes');
+    expect(words(post)).not.toContain('@');
     // One signing request per set of files.
     expect(read.signed).toEqual([['slide-1', 'slide-2']]);
   });
@@ -158,7 +159,7 @@ describe('what the preview shows', () => {
     const view = await open('story');
     const post = view.root.findByType('article');
     expect(post.props['data-layout']).toBe('story');
-    expect(post.findAllByProps({ className: 'standard-post__caption' })).toHaveLength(0);
+    expect(view.caption()).toHaveLength(0);
   });
 
   it('says a closed platform\'s reason once, with the way to fix it', async () => {

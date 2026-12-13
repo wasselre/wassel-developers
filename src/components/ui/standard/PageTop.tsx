@@ -332,16 +332,19 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
       <div ref={rowRef} className="standard-page-top__row standard-page-top__row--one">
         <div className="standard-page-top__heading">
           <div className="standard-page-top__title-line">
-            <h1>
-              {title}
-              {count !== undefined && <> <Num className="standard-page-top__count">{count}</Num></>}
-            </h1>
-            {help && (
-              <HelpButton topic={help.topic} className="standard-page-top__help">
-                {help.content}
-                {phoneNote && <p className="standard-page-top__help-note">{phoneNote}</p>}
-              </HelpButton>
-            )}
+            {/* Together: a long title takes a second line with its ⓘ beside it; the ⓘ never drops to a line alone. */}
+            <div className="standard-page-top__title-words">
+              <h1>
+                {title}
+                {count !== undefined && <> <Num className="standard-page-top__count">{count}</Num></>}
+              </h1>
+              {help && (
+                <HelpButton topic={help.topic} className="standard-page-top__help">
+                  {help.content}
+                  {phoneNote && <p className="standard-page-top__help-note">{phoneNote}</p>}
+                </HelpButton>
+              )}
+            </div>
             {kind && <span className="standard-page-top__kind">{kind}</span>}
             {shownTags.length > 0 && (
               <span className="standard-page-top__tags">

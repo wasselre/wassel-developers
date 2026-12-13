@@ -23,6 +23,10 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { UnsavedLinkGuard } from '@/pages/Records/unsavedLinkGuard';
 import { salesRpc } from '@/lib/appSales/client';
+import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
+import { blocking, fullPhone, useColleagueClient, useOwnerChoices } from '@/lib/appSales/colleagueClient';
+import { COLLEAGUE_TEXT, ColleagueClientNote } from './components/ColleagueClientNote';
+import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 
 /**
  * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start — and, if
@@ -71,7 +75,9 @@ const TEXT = {
     ownerLater: 'يُحدَّد حين تُوزَّع أول مهمة',
     ownerCreator: 'العميل الذي تضيفه يبقى لك (إعدادات المبيعات ← التوزيع).',
     ownerRouted: 'يوزّع النظام العميل حسب المشروع والطاقة.',
-    makeMe: 'اجعلني المسؤول',
+    owner: 'المسؤول',
+    ownerSearch: 'اسم الموظف',
+    ownerChosen: 'اخترت المسؤول بنفسك، ولن يغيّره التوزيع.',
     keepRouting: 'اترك التوزيع يختار',
   },
   en: {
@@ -114,7 +120,9 @@ const TEXT = {
     ownerLater: 'Set when the first task is routed',
     ownerCreator: 'A client you add stays yours (Sales settings → routing).',
     ownerRouted: 'Routing picks the owner from the project and capacity.',
-    makeMe: 'Make me the owner',
+    owner: 'Owner',
+    ownerSearch: 'Employee name',
+    ownerChosen: 'You chose the owner. Routing will not change it.',
     keepRouting: 'Let routing choose',
   },
 } as const;
@@ -225,16 +233,25 @@ export default function ManualClientPage() {
   const values = saved?.values ?? draft;
   const currentUserId = useAppStore((s) => s.currentUserId);
   const owner = useOwnerPreview(values.project, values.action);
-  // «أنا»: routing would give the client to someone else and this person may own clients (BW-S7-3).
-  const [ownMe, setOwnMe] = useState(false);
-  const canTakeIt = !!owner && owner.rule !== 'creator' && !owner.is_me && owner.me_can_own && !!currentUserId;
+  // A manager chooses the owner, the system's choice filled in (owner, 13 Dec 2026). Nobody else may: the server refuses.
+  const ownerChoices = useOwnerChoices();
+  const [chosenOwner, setChosenOwner] = useState('');
+  // The number has a client already (a colleague's, one with no owner, a retired one or this person's own): one client
+  // per number, so none is created here.
+  const taken = useColleagueClient(values.phone, !saved);
+  const atColleague = blocking(taken);
+  const ownClientId = useMemo(
+    () => (taken?.state === 'yours' && model ? resolveClientLink(fullPhone(values.phone) ?? '', records[model.id] ?? [], phoneFieldSlugs(model)) : null),
+    [taken, model, records, values.phone],
+  );
+  const [visitOpen, setVisitOpen] = useState(false);
   const update = <K extends keyof ManualClientDraft>(key: K, value: ManualClientDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
   /** True when the client was saved (or queued); false when the form or the save stopped it. */
   const save = async (): Promise<boolean> => {
-    if (saving || saved) return false;
+    if (saving || saved || taken) return false;
     // A restored draft can hold a call time that has passed since: it counts as missing (P2.6).
     const scheduled = draft.action === 'scheduled_call';
     const whenPast = scheduled && Boolean(draft.when) && callTimeHasPassed(draft.when);
@@ -250,7 +267,7 @@ export default function ManualClientPage() {
         client_name: typed.name.trim(),
         phone_number: normalizePhone(typed.phone) ?? typed.phone,
         creation_source: 'manual',
-        ...(ownMe && canTakeIt ? { client_owner: currentUserId } : {}),
+        ...(chosenOwner ? { client_owner: chosenOwner } : {}),
         main_project_id: typed.project || null,
         // Only what was filled is saved, in the shape the follow-up page gives these preferences.
         ...(budgetField && typed.budget ? { budget: bookingSinglePreference('budget', typed.budget) } : {}),
@@ -317,10 +334,13 @@ export default function ManualClientPage() {
   const projectValue = values.project || UNRESOLVED;
   const chooseProject = (value: string) => update('project', value === UNRESOLVED ? '' : value);
 
+  const ownerOptions = ownerChoices.map((choice) => ({ value: choice.user_id, label: (isAr ? choice.name_ar : choice.name_en) || choice.name_en }));
+
   const saveButton = (
     <Button
       fullWidth={narrow}
       busy={saving}
+      disabledReason={taken ? COLLEAGUE_TEXT[language].registered : undefined}
       result={saved ? 'saved' : undefined}
       onResultEnd={() => { if (saved && !exited.current) navigate(saved.to); }}
       onClick={() => { void save(); }}
@@ -394,6 +414,18 @@ export default function ManualClientPage() {
                 required
               />
             </FormRow>
+            {taken && (
+              <ColleagueClientNote
+                client={taken}
+                action={taken.state === 'yours' ? ownClientId && (
+                  <Button tone="secondary" onClick={() => tryExit(() => navigate(`/model/clients/${ownClientId}`))}>{COLLEAGUE_TEXT[language].open}</Button>
+                ) : taken.state !== 'retired' && (
+                  <Button tone="secondary" onClick={() => setVisitOpen(true)}>
+                    {taken.state === 'colleague' ? COLLEAGUE_TEXT[language].notifyOwner : COLLEAGUE_TEXT[language].notifyManager}
+                  </Button>
+                )}
+              />
+            )}
             {projectChoices.length > MAX_BUTTONS ? (
               <SearchPicker
                 label={t.project}
@@ -452,27 +484,45 @@ export default function ManualClientPage() {
               />
               <p className="standard-field__hint">{t.help}</p>
             </div>
-            {owner && (
-              <div className="standard-field flex flex-col gap-2" role="status" aria-live="polite">
-                <p className="text-base text-brand-shade">
-                  <b>{t.ownerIs}</b>{' '}
-                  {ownMe && canTakeIt ? t.ownerMe
-                    : owner.is_me ? t.ownerMe
-                      : owner.user_id ? (isAr ? owner.name_ar : owner.name_en) ?? t.ownerLater
-                        : t.ownerLater}
+            {ownerOptions.length > 0 && !taken && (
+              <div className="flex flex-col gap-2" data-owner-choice="">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-[200px] max-w-[460px] flex-1">
+                    <SearchPicker
+                      label={t.owner}
+                      options={ownerOptions}
+                      value={chosenOwner || owner?.user_id || ''}
+                      // The system may choose someone who is not in the list any more: their name still shows.
+                      valueLabel={!chosenOwner && owner?.user_id ? (isAr ? owner.name_ar : owner.name_en) ?? undefined : undefined}
+                      onChange={setChosenOwner}
+                      noRecent
+                      placeholder={t.ownerLater}
+                      searchPlaceholder={t.ownerSearch}
+                      disabled={Boolean(saved)}
+                    />
+                  </div>
+                  {chosenOwner && !saved && <Button tone="secondary" onClick={() => setChosenOwner('')}>{t.keepRouting}</Button>}
+                </div>
+                <p className="standard-field__hint" role="status">
+                  {chosenOwner ? t.ownerChosen : owner?.rule === 'creator' ? t.ownerCreator : t.ownerRouted}
                 </p>
-                {owner.rule !== 'creator' && !ownMe && owner.first_call_user_id && (
+              </div>
+            )}
+            {owner && !taken && (ownerOptions.length === 0 || (!chosenOwner && owner.rule !== 'creator' && owner.first_call_user_id)) && (
+              <div className="standard-field flex flex-col gap-2" role="status" aria-live="polite">
+                {ownerOptions.length === 0 && (
+                  <p className="text-base text-brand-shade">
+                    <b>{t.ownerIs}</b>{' '}
+                    {owner.is_me ? t.ownerMe : owner.user_id ? (isAr ? owner.name_ar : owner.name_en) ?? t.ownerLater : t.ownerLater}
+                  </p>
+                )}
+                {owner.rule !== 'creator' && !chosenOwner && owner.first_call_user_id && (
                   <p className="text-base text-brand-shade">
                     <b>{t.firstCall}</b>{' '}
                     {owner.first_call_is_me ? t.ownerMe : (isAr ? owner.first_call_name_ar : owner.first_call_name_en) ?? t.ownerLater}
                   </p>
                 )}
-                <p className="standard-field__hint">{owner.rule === 'creator' ? t.ownerCreator : t.ownerRouted}</p>
-                {canTakeIt && !saved && (
-                  <div>
-                    <Button tone="secondary" onClick={() => setOwnMe((v) => !v)}>{ownMe ? t.keepRouting : t.makeMe}</Button>
-                  </div>
-                )}
+                {ownerOptions.length === 0 && <p className="standard-field__hint">{owner.rule === 'creator' ? t.ownerCreator : t.ownerRouted}</p>}
               </div>
             )}
             {values.action === 'scheduled_call' && (
@@ -493,6 +543,19 @@ export default function ManualClientPage() {
           </StandardForm>
         </div>
       </ScreenState>
+      {visitOpen && atColleague && (
+        <QuickVisitModal
+          colleague={{ client: atColleague, phone: fullPhone(values.phone) ?? values.phone, project: values.project || undefined }}
+          clientId={null}
+          clientName={null}
+          phone={null}
+          salesRep={currentUserId}
+          followupId={null}
+          onClose={() => setVisitOpen(false)}
+          // The client was registered all along: nothing is left to create here.
+          onSaved={() => { exited.current = true; clearDraft(); navigate(backTarget); }}
+        />
+      )}
       {narrow && status === 'ready' && (
         <>
           {/* Keeps the last box clear of the fixed save bar (L4.3, P1.7). */}

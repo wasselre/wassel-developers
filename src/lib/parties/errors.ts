@@ -81,6 +81,13 @@ const SAVE_STOPS: Array<[RegExp, [ar: string, en: string]]> = [
 /** The sales rules' own refusals (app_private.sales_save) that a record form can meet, worded. */
 const SALES_RULES: Array<[RegExp, [ar: string, en: string]]> = [
   [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل موجود؛ افتح سجله، أو اطلب من مسؤوله أو المدير إن لم تستطع فتحه.', "This phone already belongs to a client; open that record, or ask its owner or a manager if you can't."]],
+  [/^Choose an active sales employee/i, ['اختر موظف مبيعات نشطاً ليكون المسؤول.', 'Choose an active sales employee as the owner.']],
+  [/^Look the number up again/i, ['أعد كتابة الرقم ثم سجّل الزيارة.', 'Type the number again, then log the visit.']],
+  [/already recorded for that day/i, ['زيارة هذا العميل لهذا المشروع مسجّلة في ذلك اليوم.', "This client's visit to this project is already recorded for that day."]],
+  [/^Choose the project that was visited/i, ['اختر المشروع الذي تمت زيارته.', 'Choose the project that was visited.']],
+  [/^Choose the time of the visit/i, ['اختر وقت الزيارة، خلال آخر 31 يوماً.', 'Choose the time of the visit, within the last 31 days.']],
+  [/^Choose the result of the visit/i, ['اختر نتيجة الزيارة من القائمة.', 'Choose the result of the visit from the list.']],
+  [/^Choose the units that were visited/i, ['اختر الوحدات التي تمت زيارتها.', 'Choose the units that were visited.']],
   [/^Choose the appointment project/i, ['اختر مشروع الموعد.', "Choose the appointment's project."]],
   [/^Choose the appointment client/i, ['اختر عميل الموعد.', "Choose the appointment's client."]],
   [/^Choose the appointment date and time/i, ['اختر تاريخ الموعد ووقته.', "Choose the appointment's date and time."]],

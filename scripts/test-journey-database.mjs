@@ -8,7 +8,7 @@
 // is sent: "auto" steps only write held outbox rows.
 import { PGlite } from '@electric-sql/pglite';
 import { byType, catalogAfterLaterMigrations, laterTypes } from './lib/sales-catalog-chain.mjs';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const db = new PGlite();
@@ -996,6 +996,172 @@ await test('the catalog validator checks the stage by loss reason; a company\'s 
   const result = await catalogAfterLaterMigrations(db, own);
   assert.deepEqual(outcomeOf(result, 'whatsapp_follow_up', 'not_interested').client_update_preview, { stage: 'يريد إيجار', status: 'غير مهتم' });
   assert.equal(outcomeOf(result, 'appointment_booking_call', 'not_interested').client_update_preview.stage, 'خاسر');
+});
+
+// ---------------------------------------------------------------- 20261214110000: a client who is with a colleague
+// sales_save as it stands live before it: the two later migrations that change it, taken from their own files. Who may
+// edit a client is stood in for (its own migration needs the whole permission chain): clients.edit, as there.
+await db.exec(`CREATE FUNCTION app_private.sales_edit_allowed(p_action text, p_model text, p_id uuid, p_data jsonb, p_creator uuid) RETURNS boolean
+  LANGUAGE sql STABLE AS $$ SELECT p_model <> 'clients' OR app_private.has('sales', 'clients.edit') $$;`);
+for (const suffix of ['_model_grants.sql', '_feature_permissions.sql']) {
+  const sql = file(suffix);
+  const patch = sql.match(/SELECT pg_temp\.fn_patch\('app_private\.sales_save\([\s\S]*?\);\r?\n(?=\r?\n|SELECT)/)[0];
+  await db.exec(sql.match(/CREATE OR REPLACE FUNCTION pg_temp\.fn_patch[\s\S]*?END \$\$;/)[0] + patch);
+}
+const SALES_SAVE = () => scalar("select pg_get_functiondef('app_private.sales_save(uuid,uuid,jsonb,uuid,integer)'::regprocedure)");
+const saveBefore = await SALES_SAVE();
+if (process.env.SALES_SAVE_OUT) writeFileSync(process.env.SALES_SAVE_OUT, saveBefore);
+await q(`update models set schema='{"sections":[{"id":"s","fields":[{"id":"r","name":"visit_result","type":"dropdown","options":[{"id":"1","value":"interested"},{"id":"2","value":"considering"}]}]}]}' where name='visits'`);
+await load('_client_with_colleague.sql');
+const look = async (user, number) => { await as(user); try { return await scalar('select public.app_sales_client_with_colleague($1)', [number]); } finally { await reset(); } };
+const logVisit = async (user, visitId, number, d = {}) => { await as(user); try { return await scalar('select public.app_sales_colleague_visit($1,$2,$3)', [visitId, number, JSON.stringify({ scheduled_datetime: new Date().toISOString(), project_id: P1, ...d })]); } finally { await reset(); } };
+const noticesFor = async (user) => q(`select title_en, title_ar, body_en, url from notifications where user_id=$1 and kind='colleague_visit' order by created_at`, [user]);
+const numberOf = async (c) => (await data(c)).phone_number;
+
+await test('a colleague\'s client: only the owner\'s name, only for a full number, and every new number is logged', async () => {
+  const c = await client({ client_owner: U.nora, client_name: 'Synthetic secret name', client_stage: 'زيارة', preference_notes: 'private', budget: { max: 5 } });
+  const number = await numberOf(c);
+  const answer = await look(U.yusuf, number);
+  assert.deepEqual(answer, { state: 'colleague', owner_name_ar: 'nora', owner_name_en: 'nora' }, 'nothing else about the client leaves');
+  assert.deepEqual(await look(U.yusuf, '+966' + number.slice(1)), answer, 'the same number written another way');
+  for (const part of ['', null, '05', number.slice(0, 9), number + '1', '+44 20', 'abc']) assert.deepEqual(await look(U.yusuf, part), { state: 'incomplete' }, String(part));
+  assert.equal((await look(U.yusuf, '0599999999')).state, 'free');
+  assert.equal((await look(U.nora, number)).state, 'yours');
+  assert.equal((await look(U.manager, number)).state, 'yours', 'a manager opens the client');
+  const none = await client({ client_name: 'No owner' });
+  await q(`update records set data=data-'client_owner' where id=$1`, [none]);
+  assert.deepEqual(await look(U.yusuf, await numberOf(none)), { state: 'no_owner' });
+  const gone = await client({ client_owner: U.nora, is_retired: true });
+  assert.deepEqual(await look(U.yusuf, await numberOf(gone)), { state: 'retired' });
+  // Two clients with one number: the one in use answers, not the older retired one.
+  const twice = phone();
+  const older = await client({ client_owner: U.salma, is_retired: true, phone_number: twice });
+  await q(`update records set created_at = created_at - interval '1 year' where id=$1`, [older]);
+  const newer = await client({ client_owner: U.nora, phone_number: '+966' + twice.slice(1) });
+  assert.deepEqual(await look(U.yusuf, twice), answer, 'not "retired"');
+  assert.equal(await scalar('select client_id from app_sales_phone_lookups where user_id=$1 order by id desc limit 1', [U.yusuf]), newer);
+  await q(`update records set data=data||'{"is_retired":true}' where id=$1`, [newer]);
+  assert.deepEqual(await look(U.yusuf, twice), { state: 'retired' }, 'both retired');
+  await q('delete from app_sales_phone_lookups where client_id in ($1,$2)', [older, newer]);
+  const log = await q('select last_digits, state, client_id from app_sales_phone_lookups where user_id=$1 order by id', [U.yusuf]);
+  assert.deepEqual(log.map((l) => l.state), ['colleague', 'free', 'no_owner', 'retired'], 'one line per number, however it is written');
+  assert.equal(log[0].client_id, c); assert.equal(log[0].last_digits, number.slice(-4));
+  assert.ok(!JSON.stringify(await q('select * from app_sales_phone_lookups')).includes(number.slice(1)), 'the whole number is not kept');
+});
+
+await test('lookups have a limit per person, and only Sales people who may add clients look up', async () => {
+  for (let i = 0; i < 30; i++) await look(U.ahmed, '05100000' + String(i).padStart(2, '0'));
+  assert.equal(await scalar('select count(*)::int from app_sales_phone_lookups where user_id=$1', [U.ahmed]), 20);
+  assert.deepEqual(await look(U.ahmed, '0510000029'), { state: 'limit' });
+  assert.equal((await look(U.ahmed, '0510000001')).state, 'free', 'a number already asked still answers');
+  assert.equal((await look(U.yusuf, '0510000029')).state, 'free', 'each person has their own limit');
+  await q(`update app_sales_phone_lookups set at = at - interval '11 minutes' where user_id=$1`, [U.ahmed]);
+  assert.equal((await look(U.ahmed, '0510000029')).state, 'free', 'after ten minutes');
+  await q(`insert into app_sales_phone_lookups(user_id, number_key, last_digits, state, at) select $1, 'k' || i, '0000', 'free', now() - interval '5 hours' from generate_series(1, 79) i`, [U.ahmed]);
+  assert.deepEqual(await look(U.ahmed, '0510000028'), { state: 'limit' }, '100 in a day');
+  await assert.rejects(look(U.outsider, '0510000001'), /Permission required/);
+  await db.exec('SET ROLE anon'); await assert.rejects(scalar(`select public.app_sales_client_with_colleague('0510000001')`), /permission denied/); await reset();
+  await as(U.owner); await assert.rejects(q('select * from app_sales_phone_lookups'), /permission denied/); await reset();
+});
+
+await test('the visit is logged on the colleague\'s client: the owner keeps the client and the after-visit call, and is told once', async () => {
+  const c = await client({ client_owner: U.nora, client_name: 'Synthetic walk-in', client_stage: 'مهتم' });
+  const number = await numberOf(c); const visitId = crypto.randomUUID();
+  await assert.rejects(logVisit(U.yusuf, visitId, number), /Look the number up again/, 'never without a lookup');
+  await look(U.yusuf, number);
+  await assert.rejects(logVisit(U.yusuf, visitId, number, { project_id: null }), /Choose the project/);
+  await assert.rejects(logVisit(U.yusuf, visitId, number, { scheduled_datetime: 'soon' }), /time of the visit/);
+  await assert.rejects(logVisit(U.yusuf, visitId, number, { units: [crypto.randomUUID()] }), /Choose the units/);
+  for (const result of ['Any other text', 'reserved', ['interested']]) await assert.rejects(logVisit(U.yusuf, visitId, number, { visit_result: result }), /Choose the result/, 'only what the form offers');
+  const before = (await noticesFor(U.nora)).length;
+  assert.deepEqual(await logVisit(U.yusuf, visitId, number, { visit_result: 'interested', client_owner: U.yusuf, client_id: 'x', rating: 5 }), { status: 'saved', visit_id: visitId, told: 'owner' });
+  assert.deepEqual(await logVisit(U.yusuf, visitId, number), { status: 'saved', visit_id: visitId, again: true }, 'pressed twice');
+  const visit = await data(visitId);
+  assert.deepEqual([visit.client_id, visit.sales_representative, visit.received_for_colleague, visit.project_id, visit.client_owner, visit.rating], [c, U.yusuf, true, P1, undefined, undefined]);
+  assert.equal((await data(c)).client_owner, U.nora, 'the client stays');
+  const call = (await openOf(c)).find((t) => typeOf(t) === 'follow_up_call_after_visit');
+  assert.ok(call, 'the after-visit call exists');
+  assert.notEqual(call.data.sales_rep, U.yusuf, 'and is not the receiver\'s');
+  const told = (await noticesFor(U.nora)).slice(before);
+  assert.deepEqual(told.map((n) => [n.title_en, n.url]), [['yusuf received your client Synthetic walk-in', '/model/clients/' + c]]);
+  assert.equal((await look(U.yusuf, number)).state, 'colleague', 'the receiver still cannot open the client');
+  await assert.rejects(logVisit(U.yusuf, crypto.randomUUID(), number), /already recorded for that day/);
+});
+
+await test('the owner is away: their cover is told; no owner: the manager; another person\'s lookup is not enough', async () => {
+  const c = await client({ client_owner: U.nora });
+  await q(`insert into app_member_absences(workspace_id,user_id,starts_at,ends_at,cover_user_id) values($1,$2,now()-interval '1 day',now()+interval '1 day',$3)`, [SALES, U.nora, U.salma]);
+  await look(U.yusuf, await numberOf(c));
+  await assert.rejects(logVisit(U.ahmed, crypto.randomUUID(), await numberOf(c)), /Look the number up again/);
+  assert.equal((await logVisit(U.yusuf, crypto.randomUUID(), await numberOf(c))).told, 'cover');
+  assert.match((await noticesFor(U.salma)).at(-1).title_en, /of the colleague you cover/);
+  await q('delete from app_member_absences where user_id=$1', [U.nora]);
+  const none = await client({}); await q(`update records set data=data-'client_owner' where id=$1`, [none]);
+  await look(U.yusuf, await numberOf(none));
+  assert.equal((await logVisit(U.yusuf, crypto.randomUUID(), await numberOf(none))).told, 'manager');
+});
+
+await test('a manager chooses the owner of a new client from the active sales employees; nobody else chooses', async () => {
+  const choices = async (user) => { await as(user); try { return await scalar('select public.app_sales_owner_choices()'); } finally { await reset(); } };
+  const names = (await choices(U.manager)).map((c) => c.name_en);
+  assert.ok(names.includes('nora') && names.includes('yusuf') && !names.includes('outsider'), names.join());
+  assert.deepEqual(await choices(U.yusuf), []);
+  const clients = await model('clients');
+  const add = async (user, owner, action = 'none') => { const id = crypto.randomUUID(); await as(user); try { await scalar('select app_private.sales_save($1,$2,$3,$4,$5)', [clients, id, JSON.stringify({ client_name: 'New', phone_number: phone(), creation_source: 'manual', initial_action: action, client_owner: owner }), user, null]); } finally { await reset(); } return id; };
+  await db.exec('GRANT USAGE ON SCHEMA app_private TO authenticated; GRANT EXECUTE ON FUNCTION app_private.sales_save(uuid,uuid,jsonb,uuid,integer) TO authenticated');
+  assert.equal((await data(await add(U.manager, U.nora))).client_owner, U.nora);
+  assert.equal((await data(await add(U.manager, U.nora, 'call'))).client_owner, U.nora, 'routing keeps the chosen owner');
+  await assert.rejects(add(U.manager, U.outsider), /Choose an active sales employee/);
+  await assert.rejects(add(U.yusuf, U.nora), /assigned automatically/);
+
+  // The key alone decides: two roles that differ only by clients.reassign, neither of them a manager.
+  const person = async (n, name, permissions) => {
+    await q('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [uuid(n), name, `${name}@example.test`, uuid(100)]);
+    await as(U.owner);
+    await access('role_save', { name_en: name, name_ar: name, permissions });
+    await access('member_save', { user_id: uuid(n), role_ids: [await scalar('select id from app_workspace_roles where workspace_id=$1 and name_en=$2', [SALES, name])] });
+    await reset();
+    return uuid(n);
+  };
+  const basic = [{ key: 'clients.view', scope: 'own' }, { key: 'clients.edit', scope: 'own' }];
+  const chooser = await person(41, 'chooser', [...basic, { key: 'clients.reassign' }]);
+  const plain = await person(42, 'plain', basic);
+  const isManager = async (user) => { await as(user); try { return await scalar('select app_private.sales_manager()'); } finally { await reset(); } };
+  assert.deepEqual([await isManager(chooser), await isManager(plain)], [false, false]);
+  assert.ok((await choices(chooser)).length > 0); assert.deepEqual(await choices(plain), []);
+  assert.equal((await data(await add(chooser, U.nora))).client_owner, U.nora);
+  assert.equal((await data(await add(chooser, U.nora, 'call'))).client_owner, U.nora);
+  await assert.rejects(add(chooser, U.outsider), /Choose an active sales employee/);
+  await assert.rejects(add(plain, U.nora), /assigned automatically/);
+  assert.equal((await data(await add(plain, undefined))).client_owner, plain, 'without the key the client stays theirs');
+});
+
+await test('an old client whose owner has left or can no longer take clients is still edited and saved; a new client with such an owner is refused', async () => {
+  const clients = await model('clients');
+  const save = async (user, id, d, version) => { await as(user); try { return await scalar('select app_private.sales_save($1,$2,$3,$4,$5)', [clients, id, JSON.stringify(d), user, version]); } finally { await reset(); } };
+  const row = async (id) => (await q('select data, version from records where id=$1', [id]))[0];
+  const gone = {
+    'left the company': [() => q('update users set is_active=false where id=$1', [U.nora]), () => q('update users set is_active=true where id=$1', [U.nora])],
+    'left Sales': [() => q(`update app_workspace_members set status='removed' where workspace_id=$1 and user_id=$2`, [SALES, U.nora]), () => q(`update app_workspace_members set status='active' where workspace_id=$1 and user_id=$2`, [SALES, U.nora])],
+  };
+  for (const [how, [go, back]] of Object.entries(gone)) {
+    const old = await client({ client_owner: U.nora, client_name: 'Synthetic old client' });
+    await go();
+    const before = await row(old);
+    assert.equal(before.data.client_owner, U.nora);
+    // The form sends the whole record back, its owner untouched.
+    await save(U.manager, old, { ...before.data, client_name: 'Synthetic, corrected' }, before.version);
+    const after = await row(old);
+    assert.equal(after.data.client_name, 'Synthetic, corrected', how);
+    assert.equal(after.data.client_owner, U.nora, 'the owner is as it was');
+    await assert.rejects(save(U.manager, crypto.randomUUID(), { client_name: 'New', phone_number: phone(), creation_source: 'manual', initial_action: 'none', client_owner: U.nora }, null), /Choose an active sales employee/, how);
+    await back();
+  }
+});
+
+await test('this migration adds only the owner check to sales_save', async () => {
+  const added = (await SALES_SAVE()).split('\n').filter((line) => !saveBefore.split('\n').includes(line));
+  assert.equal(added.length, 1); assert.match(added[0], /sales_routable.*Choose an active sales employee as the owner/);
 });
 
 console.log(`\n${passed} sales journey database checks passed. Embedded PostgreSQL, synthetic data only; nothing is sent.`);

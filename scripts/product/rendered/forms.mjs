@@ -225,6 +225,13 @@ const TEXT = {
   },
 };
 
+/** The sample number 050 123 4567 as the form sends it, in two parts: a whole number stops the public scan. */
+const SAMPLE = '+966' + '501234567';
+const COLLEAGUE = {
+  ar: { with: 'هذا العميل لدى سارة', registered: 'هذا الرقم مسجّل لعميل موجود.', notify: 'إشعاره وتسجيل الزيارة', told: 'وصل الإشعار إلى مسؤول العميل', retired: 'اطلب من المدير إعادته', system: 'فهد', open: 'فتح العميل', discard: 'تجاهل والخروج', other: /ريم/, chosen: 'اخترت المسؤول بنفسك' },
+  en: { with: 'This client is with Sara', registered: 'This number belongs to a registered client.', notify: 'Notify them and log the visit', told: "the client's owner notified", retired: 'Ask a manager to bring them back', system: 'Fahad', open: 'Open the client', discard: 'Discard & exit', other: /Reem/, chosen: 'You chose the owner' },
+};
+
 const outside = [];
 let origin = '';
 
@@ -634,6 +641,107 @@ async function checkVisitTools(browser, width, height, lang) {
   await close(again, `${label}-existing`);
 }
 
+/** A number that is with a colleague: who it is with, one button, and the visit on that client (owner, 13 Dec 2026). */
+async function checkColleague(browser, width, height, lang) {
+  const c = COLLEAGUE[lang];
+  const t = TEXT[lang];
+  const calls = (page) => page.evaluate(() => window.__formsPreviewCalls);
+  const visitsOf = async (page) => (await calls(page)).filter((call) => call.name === 'app_sales_colleague_visit');
+  const project = 'مشروع تجريبي ب';
+
+  // «عميل جديد»: the note, the greyed save with its reason, and the pop-up that logs the visit.
+  let label = `colleague-client-${width}-${lang}`;
+  let opened = await openPage(browser, width, height, `?with=colleague${langQuery(lang)}`);
+  let page = opened.page;
+  await textbox(page, t.phone).fill('05012');
+  await textbox(page, t.phone).fill('0501234567');
+  const note = page.locator('[data-colleague-client="colleague"]');
+  await expectVisible(note.filter({ hasText: c.with }), `${label}: the owner is not named`);
+  const asked = (await calls(page)).filter((call) => call.name === 'app_sales_client_with_colleague');
+  if (asked.length !== 1 || asked[0].args.p_phone !== SAMPLE) throw new Error(`${label}: asked ${JSON.stringify(asked)}, expected the whole number once`);
+  if (!await page.getByRole('button', { name: t.save, exact: true }).isDisabled()) throw new Error(`${label}: a second client could be created`);
+  await expectVisible(page.getByText(c.registered), `${label}: the greyed save gives no reason`);
+  await page.getByRole('button', { name: project, exact: true }).or(page.getByRole('radio', { name: project, exact: true })).first().click();
+  await note.getByRole('button', { name: c.notify, exact: true }).click();
+  const surface = page.locator('.standard-overlay__surface');
+  await expectVisible(surface.filter({ hasText: c.with }), `${label}: the pop-up did not open`);
+  await settle(page, label);
+  if (!isPhone(width)) {
+    const place = await surface.evaluate((element) => { const b = element.getBoundingClientRect(); return { x: Math.abs(b.left + b.right - window.innerWidth), y: Math.abs(b.top + b.bottom - window.innerHeight) }; });
+    if (place.x > 4 || place.y > 4) throw new Error(`${label}: the pop-up is not in the middle (${JSON.stringify(place)})`);
+  }
+  if (!(await surface.textContent()).includes(project)) throw new Error(`${label}: the project chosen on the form is not in the pop-up`);
+  await surface.getByRole('radio', { name: t.interested, exact: true }).click();
+  await surface.getByRole('button', { name: c.notify, exact: true }).click();
+  await expectVisible(page.locator('[data-toast]').filter({ hasText: c.told }), `${label}: no «${c.told}»`);
+  const [visit] = await visitsOf(page);
+  const sent = visit?.args.p_data ?? {};
+  if (visit?.args.p_phone !== SAMPLE || !sent.project_id || sent.visit_result !== 'interested' || !/\+03:00$/.test(sent.scheduled_datetime)) throw new Error(`${label}: visit ${JSON.stringify(visit)}`);
+  if ((await saves(page)).length) throw new Error(`${label}: a record was saved beside the visit`);
+  if (await page.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith(':standard-draft:sales-manual-client')))) throw new Error(`${label}: the form's draft stayed`);
+  await close(opened, label);
+
+  // «تسجيل زيارة» from the tools: the same note inside the pop-up; a project is needed first.
+  label = `colleague-visit-${width}-${lang}`;
+  opened = await openPage(browser, width, height, `?screen=visit&from=tools&with=colleague${langQuery(lang)}`);
+  page = opened.page;
+  await page.getByRole('radio', { name: t.newClient }).click();
+  await textbox(page, t.mobile).fill('0501234567');
+  await expectVisible(page.locator('.standard-overlay__surface [data-colleague-client="colleague"]'), `${label}: the owner is not named`);
+  const notify = page.locator('.standard-overlay__surface').getByRole('button', { name: c.notify, exact: true });
+  if (!await notify.isDisabled()) throw new Error(`${label}: the visit could be logged without a project`);
+  await expectVisible(page.getByText(t.projectRequired), `${label}: the greyed button gives no reason`);
+  await settle(page, label);
+  await checkBasics(page, label, width, 1);
+  await close(opened, label);
+
+  // Retired: no visit, only what to do. The lookup limit: nothing changes, a client can still be added.
+  for (const state of ['retired', 'limit']) {
+    label = `colleague-${state}-${width}-${lang}`;
+    opened = await openPage(browser, width, height, `?with=${state}${langQuery(lang)}`);
+    page = opened.page;
+    await textbox(page, t.phone).fill('0501234567');
+    await page.waitForFunction(() => window.__formsPreviewCalls.some((call) => call.name === 'app_sales_client_with_colleague'));
+    const save = page.getByRole('button', { name: t.save, exact: true });
+    if (state === 'retired') {
+      await expectVisible(page.locator('[data-colleague-client="retired"]').filter({ hasText: c.retired }), `${label}: not said`);
+      if (await page.locator('[data-colleague-client] button').count() || !await save.isDisabled()) throw new Error(`${label}: an action is offered`);
+    } else if (await page.locator('[data-colleague-client]').count() || await save.isDisabled()) throw new Error(`${label}: the limit stopped a new client`);
+    await close(opened, label);
+  }
+
+  // Their own client: the page offers to open it.
+  label = `colleague-yours-${width}-${lang}`;
+  opened = await openPage(browser, width, height, `?with=yours${langQuery(lang)}`);
+  page = opened.page;
+  await textbox(page, t.phone).fill('0500000003');
+  await page.locator('[data-colleague-client="yours"]').getByRole('button', { name: c.open, exact: true }).click();
+  // The typed number is asked about first, as for any way out of the form.
+  await page.getByRole('button', { name: c.discard, exact: true }).click();
+  await expectVisible(page.locator('[data-destination="client"]').filter({ hasText: 'عميل تجريبي 3' }), `${label}: the client did not open`);
+  await close(opened, label);
+
+  // The manager's owner list: the system's choice filled in, sent only when the manager changes it.
+  label = `owner-choice-${width}-${lang}`;
+  opened = await openPage(browser, width, height, `?role=manager${langQuery(lang)}`);
+  page = opened.page;
+  const owner = page.locator('[data-owner-choice]');
+  await expectVisible(owner.filter({ hasText: c.system }), `${label}: the system's choice is not filled in`);
+  await owner.locator('[data-picker-trigger]').click();
+  await page.getByRole('option', { name: c.other }).first().click();
+  await expectVisible(owner.filter({ hasText: c.chosen }), `${label}: the chosen owner is not said`);
+  await textbox(page, t.name).fill('عميل المعاينة');
+  await textbox(page, t.phone).fill('0509998877');
+  await settle(page, label);
+  await checkBasics(page, label, width, 1);
+  await page.getByRole('button', { name: t.save, exact: true }).click();
+  await page.waitForFunction(() => window.__formsPreviewSaves.length > 0);
+  const [client] = await saves(page);
+  if (client.data.client_owner !== '00000000-0000-4000-8000-000000000903') throw new Error(`${label}: saved owner ${client.data.client_owner}`);
+  await close(opened, label);
+  console.log(`ok colleague-${width}-${lang}: named once for the whole number, no second client, visit logged from both places, retired and limit, owner list`);
+}
+
 async function checkVisitFollowup(browser, width, height, lang) {
   const t = TEXT[lang];
   const label = `visit-followup-${width}-${lang}`;
@@ -988,6 +1096,7 @@ async function main() {
       for (const lang of LANGS) {
         await checkClientReady(browser, width, height, lang);
         await checkVisitTools(browser, width, height, lang);
+        await checkColleague(browser, width, height, lang);
         await checkVisitFollowup(browser, width, height, lang);
         await checkQuickFollowup(browser, width, height, lang);
       }

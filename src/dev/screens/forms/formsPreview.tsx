@@ -6,6 +6,7 @@ import { backIcon } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
+import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import QuickFollowupModal, { installCoveragePreview, type CoverageWindow, type LoadCoverage } from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
@@ -33,6 +34,9 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
+ *   ?with=colleague|no_owner|retired|limit|yours what the server says about the number 050 123 4567 (free otherwise); with it
+ *                                          the sample owner of a new client shows too
+ *   ?role=manager                          may choose a new client's owner, the system's choice filled in
  *   ?projects=many                         more than seven projects, so the project is a search picker
  *   ?menu=1                                a stand-in side-menu link beside the new-client page (DHI-BW-2: leaving
  *                                          a typed form through it asks first)
@@ -79,6 +83,34 @@ installAccessPreviewRpc(async (name) => {
   throw new Error(`The design preview has no ${name}.`);
 });
 useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+
+// What the server says about a typed number and about a new client's owner. Names are samples.
+const withWhom = params.get('with');
+const manager = params.get('role') === 'manager';
+const employees = [
+  { user_id: '00000000-0000-4000-8000-000000000901', name_ar: 'سارة · تجريبي', name_en: 'Sara · sample' },
+  { user_id: '00000000-0000-4000-8000-000000000902', name_ar: 'فهد · تجريبي', name_en: 'Fahad · sample' },
+  { user_id: '00000000-0000-4000-8000-000000000903', name_ar: 'ريم · تجريبي', name_en: 'Reem · sample' },
+];
+const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+(window as unknown as { __formsPreviewCalls: typeof calls }).__formsPreviewCalls = calls;
+installSalesPreviewRpc((name, args) => {
+  calls.push({ name, args });
+  if (name === 'app_sales_client_with_colleague') {
+    // «yours» is one of the sample clients, so the page can open it.
+    const state = withWhom && String(args.p_phone).endsWith(withWhom === 'yours' ? '500000003' : '501234567') ? withWhom : 'free';
+    return state === 'colleague' ? { state, owner_name_ar: employees[0]!.name_ar, owner_name_en: employees[0]!.name_en } : { state };
+  }
+  if (name === 'app_sales_colleague_visit') {
+    if (saveMode === 'refuse') throw new Error("This client's visit to this project is already recorded for that day");
+    return { status: 'saved', visit_id: args.p_visit, told: withWhom === 'no_owner' ? 'manager' : 'owner' };
+  }
+  if (name === 'app_sales_owner_choices') return manager ? employees : [];
+  if (name === 'app_sales_new_client_owner' && (manager || withWhom)) {
+    return { rule: 'routing', is_me: false, me_can_own: false, ...employees[1], first_call_user_id: employees[1]!.user_id, first_call_is_me: false, first_call_name_ar: employees[1]!.name_ar, first_call_name_en: employees[1]!.name_en };
+  }
+  throw new Error(`The design preview has no ${name}.`);
+});
 
 const saves: AppRecord[] = [];
 (window as unknown as { __formsPreviewSaves: AppRecord[] }).__formsPreviewSaves = saves;

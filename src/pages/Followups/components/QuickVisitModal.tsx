@@ -16,6 +16,8 @@ import type { AppRecord, ModelField } from '@/types';
 import { riyadhNowWithOffset, withRiyadhOffset } from '@/lib/time/riyadhInput';
 import { normalizePhone, splitPhone } from '@/lib/phone';
 import { saveRefusalReason } from '@/lib/parties/errors';
+import { blocking, saveColleagueVisit, useColleagueClient, type BlockingClient } from '@/lib/appSales/colleagueClient';
+import { COLLEAGUE_TEXT, ColleagueClientNote } from '@/pages/Sales/components/ColleagueClientNote';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -121,9 +123,11 @@ interface QuickVisitModalProps {
   pickClient?: boolean;
   /** A reported visit must explicitly identify the visited project. */
   requireProject?: boolean;
+  /** Opened from «عميل جديد» on a number that is with a colleague: the visit goes on that client and the owner is told. */
+  colleague?: { client: BlockingClient; phone: string; project?: string };
 }
 
-export default function QuickVisitModal({ clientId, clientName, phone, salesRep, followupId, onClose, onSaved, pickClient = false, requireProject = false }: QuickVisitModalProps) {
+export default function QuickVisitModal({ clientId, clientName, phone, salesRep, followupId, onClose, onSaved, pickClient = false, requireProject = false, colleague }: QuickVisitModalProps) {
   const { models, records, saveRecord, addToast, currentUserId } = useAppStore();
   const language = useStandardLanguage();
   const isAr = language === 'ar';
@@ -144,6 +148,14 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     if (clientId) p.client_id = clientId;
     if (clientName) p.name = clientName;
     if (phone) p.phone = phone;
+    if (colleague?.project) {
+      // «عميل جديد» names an All Projects entry; a company whose visits look up Our Projects needs the entry that links to it.
+      const our = models.find((m) => m.name === 'our_projects');
+      const lookup = visitsModel?.schema.sections.flatMap((s) => s.fields).find((field) => field.name === 'project_id')?.lookup_model_id;
+      p.project_id = our && lookup === our.id
+        ? (records[our.id] ?? []).find((r) => [r.data.project].flat()[0] === colleague.project)?.id
+        : colleague.project;
+    }
     return p;
   });
   const [saving, setSaving] = useState(false);
@@ -165,6 +177,12 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     const id = resolveClientLink(newE164, list, phoneFieldSlugs(clientsModel));
     return id ? list.find((r) => r.id === id) ?? null : null;
   }, [newClient, newE164, clientsModel, records]);
+
+  // A number this person can't open: with a colleague, without an owner, or retired. The server says which, and the
+  // visit is logged on that client instead of making a second one.
+  const lookedUp = useColleagueClient(newPhone, pickClient && newClient && !existingForPhone && !createdClientId);
+  const taken = colleague?.client ?? blocking(lookedUp);
+  const takenPhone = colleague?.phone ?? newE164;
 
   // Tools flow: the clients the person can see (the store is RLS-scoped), found by name or any phone number.
   // The phone under each name is isolated left-to-right so «050 000 0001» never reverses in Arabic (B6.6).
@@ -214,9 +232,31 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   const setField = (slug: string, value: unknown) => setData((d) => ({ ...d, [slug]: value }));
   const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
+  /** The visit of a client who is with a colleague: one call logs it and tells the owner. */
+  const saveOnColleague = async (): Promise<boolean> => {
+    if (!taken || taken.state === 'retired' || !takenPhone || !data.project_id) return false;
+    setSaving(true);
+    try {
+      const result = await saveColleagueVisit(recordId, takenPhone, {
+        scheduled_datetime: withRiyadhOffset(data.scheduled_datetime), project_id: data.project_id, units: data.units, visit_result: data.visit_result,
+      });
+      setFailure(null);
+      addToast(COLLEAGUE_TEXT[language].told[result.told ?? 'none'], 'success');
+      onSaved?.(recordId);
+      onClose();
+      return true;
+    } catch (e) {
+      fail(t.visitRefused(saveRefusalReason({ message: e instanceof Error ? e.message : String(e) }, isAr)));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   /** True when the visit was saved; false when a box or the save stopped it (the pop-up stays). */
   const save = async (): Promise<boolean> => {
     if (saving) return false;
+    if (taken) return saveOnColleague();
     if (requireProject && !data.project_id) return false;
     const missingClient = pickClient && !newClient && !picked;
     setClientError(missingClient ? t.pickClient : undefined);
@@ -329,9 +369,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
         onClose={onClose}
         title={t.title}
         primary={{
-          label: t.save,
+          label: taken?.state === 'colleague' ? COLLEAGUE_TEXT[language].notifyOwner : taken?.state === 'no_owner' ? COLLEAGUE_TEXT[language].notifyManager : t.save,
           busy: saving,
-          disabledReason: requireProject && !data.project_id ? t.projectRequired : undefined,
+          disabledReason: taken?.state === 'retired' ? COLLEAGUE_TEXT[language].retiredNext
+            : (requireProject || taken) && !data.project_id ? t.projectRequired : undefined,
           onClick: async () => { await save(); },
         }}
         secondary={{ label: t.cancel, onClick: () => { if (!saving) onClose(); } }}
@@ -347,6 +388,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                 onClose={() => setFailure(null)}
               />
             )}
+            {colleague && <ColleagueClientNote client={colleague.client} />}
             {pickClient && (
               <div className="flex flex-col gap-3">
                 <ChoiceCards
@@ -357,14 +399,17 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                 />
                 {newClient ? (
                   <>
-                    <TextField
-                      label={t.clientName}
-                      value={newName}
-                      onChange={setNewName}
-                      validate={(value) => (value.trim() ? undefined : t.clientNameError)}
-                      disabled={!!createdClientId}
-                      required
-                    />
+                    {/* A registered client keeps their own name: nothing to type. */}
+                    {!taken && (
+                      <TextField
+                        label={t.clientName}
+                        value={newName}
+                        onChange={setNewName}
+                        validate={(value) => (value.trim() ? undefined : t.clientNameError)}
+                        disabled={!!createdClientId}
+                        required
+                      />
+                    )}
                     <PhoneField
                       label={t.mobile}
                       value={newPhone}
@@ -373,9 +418,11 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                       disabled={!!createdClientId}
                       required
                     />
-                    <p className={`text-base ${existingForPhone ? 'font-bold text-brand-shade' : 'text-brand-earth'}`}>
-                      {existingForPhone ? t.existingFor(String(existingForPhone.data.client_name ?? '')) : t.createdWith}
-                    </p>
+                    {taken ? <ColleagueClientNote client={taken} /> : (
+                      <p className={`text-base ${existingForPhone ? 'font-bold text-brand-shade' : 'text-brand-earth'}`}>
+                        {existingForPhone ? t.existingFor(String(existingForPhone.data.client_name ?? '')) : t.createdWith}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <div className="flex flex-col gap-1">

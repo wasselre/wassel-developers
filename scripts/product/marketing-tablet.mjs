@@ -27,6 +27,7 @@ export const TABLET_PAGES = [
   { name: 'campaign-plan', route: CAMPAIGN, query: '&campaign=created', ready: '.campaign-form .campaign-actions button' },
   { name: 'campaign-results', route: CAMPAIGN, query: '&campaign=linked', ready: '.campaign-fold--figures tbody tr' },
   { name: 'campaigns', route: '/m/campaigns', ready: '.mw-page .pa-actions' },
+  { name: 'publishing', route: '/m/publishing', ready: '.publish-agenda button' },
   { name: 'spend', route: '/m/spend', ready: '.spend-statement', press: '.spend-filter > summary', said: '.spend-filter__chosen' },
 ];
 

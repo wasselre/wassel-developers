@@ -47,7 +47,8 @@ import { isStopConfirmation, STOP_CONFIRMATION_TEXT as STOP_CONFIRMATION } from 
 import { uuidV5FromWidSync } from '../chatIngest';
 import { handleWahaWebhook } from '../../webhook/waha';
 import { handleWhatsAppCloudWebhook } from '../../webhook/whatsapp-cloud';
-import { afterInbound } from './automation';
+import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
+import { afterInbound, broadcastsOn } from './automation';
 import { advanceRun, flowsOnInbound, runDueFlows, startFlowByPerson } from './flows';
 import { runClaimedAgent } from '../appAgent/runtime';
 import type { CloudLineRecord } from './lines';
@@ -65,7 +66,9 @@ const as = async <T>(user: string, run: () => Promise<T>): Promise<T> => {
 // Made-up numbers: +1 202 555 01xx, with digits after them so that each test has its own.
 let seq = 100;
 const number = () => `1202555${String((seq += 1)).padStart(4, '0')}@c.us`;
-const second = () => Math.floor(Date.now() / 1000) * 1000;
+/** One moment for a whole test: a message sent again carries the time it had, however long the test took to get there. */
+let moment = Math.floor(Date.now() / 1000) * 1000;
+const second = () => moment;
 const at = (secondsAgo: number) => new Date(second() - secondsAgo * 1000);
 /** A client with one conversation per number. */
 async function client(numbers = 1, owner?: string) {
@@ -153,6 +156,7 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(async () => { await db?.close(); });
 beforeEach(async () => {
+  moment = Math.floor(Date.now() / 1000) * 1000;
   f.broken.clear();
   f.beforeMeta = null;
   f.gateway.mockReset().mockImplementation(async () => ({ wid: `true_out_${(events += 1)}`, status: 'sent', reference: null }));
@@ -523,7 +527,7 @@ describe('the confirmation', () => {
 });
 
 describe('the official line', () => {
-  it('saves for every chat, answers once in its own words, and start goes through the way back', async () => {
+  it('saves for every chat, answers once in the same words as every line, and start goes through the way back', async () => {
     const c = await client(2);
     await official(c.chat, 'stop', 30);
     for (const chat of c.chats) expect(await stop(chat)).not.toBeNull();
@@ -534,6 +538,29 @@ describe('the official line', () => {
     await official(c.chat, 'start', 10);
     for (const chat of c.chats) expect(await stop(chat)).toBeNull();
     expect(await scalar('select how from app_whatsapp_opt_backs where chat_wid=$1', [c.chat])).toBe('keyword');
+  });
+  it('answers once also for a company without broadcasts, and that switches nothing else on', async () => {
+    const was = { ...whatsappCloudCapability };
+    Object.assign(whatsappCloudCapability, { broadcastsEnabled: false, templateSendingEnabled: false });
+    try {
+      const c = await client();
+      await official(c.chat, 'stop', 30);
+      await official(c.chat, 'stop', 20);
+      expect(sentByMeta()).toEqual([STOP_CONFIRMATION]);
+      expect(broadcastsOn()).toBe(false);
+    } finally { Object.assign(whatsappCloudCapability, was); }
+  });
+  it('saves the stop and sends nothing, on no line, while sending is off for the company', async () => {
+    const was = { ...whatsappCloudCapability };
+    Object.assign(whatsappCloudCapability, { sendingEnabled: false });
+    try {
+      const c = await client();
+      await official(c.chat, 'stop', 30);
+      expect(await stop(c.chat)).not.toBeNull();
+      expect(f.meta).not.toHaveBeenCalled();
+      expect(f.gateway).not.toHaveBeenCalled();
+      expect(await scalar(`select count(*)::int from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toBe(0);
+    } finally { Object.assign(whatsappCloudCapability, was); }
   });
 });
 

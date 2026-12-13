@@ -147,7 +147,7 @@ const results: SocialResultsApi = {
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((f) => f());
 const spec = (name_ar: string, name_en: string, note: string) => cleanProfileSpec({
-  name_ar, name_en, description_ar: `${note} يناسب مشروعًا لديه ما يعرضه.`, description_en: `${note} Suits a project with plenty to show.`,
+  name_ar, name_en, description_ar: `${note} يناسب مشروعًا لديه ما يعرضه.`, description_en: 'A short headline, then a clear list. Suits a project with plenty to show.',
   job: { goals_suited: ['space', 'price', 'design'], goal_notes: [{ goal: 'price', note: 'Lead with the starting price.', note_ar: 'ابدأ بالسعر.' }], default_cta: 'اطلب التفاصيل' },
   design: { guide: 'VOICE: plain and warm.\nHEADLINES: one idea in six words.', guide_ar: 'الأسلوب: بسيط ودافئ.\nالعناوين: فكرة واحدة في ست كلمات.', pieces: [
     { key: 'headline', label_en: 'Headline', label_ar: 'العنوان', what: 'The idea in one line.', count_min: 1, count_max: 1, words_max: 6, required: true },

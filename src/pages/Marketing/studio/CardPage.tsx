@@ -1,21 +1,33 @@
 import { useMarketingAction as useAct } from '../MarketingFeedback';
 import { useMarketingDraft } from '../MarketingFeedback';
-import { MultiSelectField } from '@/components/ui/standard/SelectField';
 import { useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../MarketingFeedback';
-import { MarketingButton } from '../StandardControls';
-import { MarketingPageTitle } from '../StandardControls';
-import { useMemo, useState, useRef } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { MarketingButton, MarketingSaveBar } from '../StandardControls';
+import { MarketingPageHead } from '../MarketingPageHead';
+import { useEffect, useMemo, useState, useRef } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { AlertCircle, ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Sparkles } from "lucide-react";
+import { FailureBanner } from "@/components/ui/standard/FailureBanner";
+import { StandardLink } from "@/components/ui/standard/Link";
+import { SelectField } from "@/components/ui/standard/SelectField";
+import { StepBar } from "@/components/ui/standard/StageBar";
+import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { useHas } from "@/lib/access/useAccess";
 import { approved, openTask } from "@/lib/marketingOS/app";
 import { useWriterLive, writerAttentionText, type ProfileRow, type WritingCard } from "@/lib/studioWriter/client";
 import { cleanBrief, profilePiecesToLines, type BrandCta, type CardBrief, type CardDraft, type PostGoal } from "@/lib/studioWriter/core";
 import { resolveBrand } from "@/lib/studioWriter/core";
-import { ProjectChip, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
+import { Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
 import { useLoad } from "./common";
-import { stepLabel } from "./WriterHome";
+import { readUnsavedBrief, type UnsavedBrief } from "./NewCardSave";
+import { StudioCard, StudioColumns, StudioFacts, useStudioAccount, type StudioAccount } from "./pieces";
+import { typedDir } from "./typedDir";
+import { BriefFields, BriefPhone, Said, WriterPhone } from "./writerBrief";
+import "./writer.css";
+
+/** Where a card is on its way: brief, writing, review, approved, sent. */
+export const cardStage = (card: Pick<WritingCard, "step" | "content_id">): number =>
+  (card.step === "approved" && card.content_id ? 4 : { brief: 0, writing: 1, words: 2, approved: 3 }[card.step]);
 
 /**
  * One card, from its brief to approved words. The writing is a job: pressing Write
@@ -27,113 +39,144 @@ export function CardPage() {
   const s = useStudio();
   const api = useWriterApi();
   const { cardId = "" } = useParams();
+  const location = useLocation();
+  const nav = useNavigate();
   const card = useLoad(() => api.card(cardId), [cardId]);
   const profiles = useLoad(() => api.profiles());
   const brand = useLoad(async () => resolveBrand(await api.brand(), await api.company()));
+  const account = useStudioAccount();
   useWriterLive(["mos_writing_cards", "mos_writing_jobs"], () => void card.reload());
+  const unsaved = useMemo(() => readUnsavedBrief(location.state), [location.state]);
   const c = card.data;
   return (
-    <>
-      <Link className="app-back" to="/m/studio">
-        {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل البطاقات", "All cards")}
-      </Link>
-      {!c && <MarketingPageTitle>{s.text("بطاقة كتابة", "Writing card")}</MarketingPageTitle>}
+    <div className="wr-page">
+      <div className="wr-head">
+        <Link className="app-back wr-back" to="/m/studio" aria-label={s.text("كل البطاقات", "All cards")} title={s.text("كل البطاقات", "All cards")}>
+          {s.ar ? <ArrowRight size={20} aria-hidden="true" /> : <ArrowLeft size={20} aria-hidden="true" />}
+        </Link>
+        <div className="wr-head__top">
+          <MarketingPageHead title={s.text("بطاقة كتابة", "Writing card")} views={c && (
+            <div className="wr-stages">
+              <StepBar label={s.text("مراحل البطاقة", "The card's stages")} current={cardStage(c)} steps={[
+                s.text("الموجز", "Brief"), s.text("الكتابة", "Writing"), s.text("المراجعة", "Review"), s.text("معتمدة", "Approved"), s.text("أُرسلت", "Sent"),
+              ]} />
+            </div>
+          )} />
+        </div>
+        {c && (
+          <Link className="standard-button standard-button--secondary wr-project" to={`/model/all_projects/${c.project_id}`}>
+            <span className="standard-button__content"><bdi>{s.projectName(c.project_id)}</bdi><ArrowUpRight size={20} aria-hidden="true" /></span>
+          </Link>
+        )}
+      </div>
       <MarketingReadFeedback reads={[card, profiles, brand]} />
       {c && (
         <>
-          <div className="app-section-head">
-            <MarketingPageTitle>{s.text("بطاقة كتابة", "Writing card")}</MarketingPageTitle>
-            <div>
-              <Status tone={c.step === "approved" ? "success" : "attention"}>{stepLabel(c.step, s.text)}</Status>
-              <div style={{ marginTop: 8 }}><ProjectChip id={c.project_id} /></div>
-            </div>
-          </div>
-          {c.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(c.attention, s.ar)}</span></div>}
-          {c.step === "brief" && <BriefForm key={c.id} card={c} profiles={profiles.data ?? []} goals={brand.data?.goals ?? []} ctas={brand.data?.ctas ?? []} onChange={() => void card.reload()} />}
-          {c.step === "writing" && (
-            <section className="app-card sec-working" role="status">
-              <Sparkles size={22} className="app-spin" />
-              <div>
-                <strong>{s.text("يكتب الملف الآن", "The profile is writing now")}</strong>
-                <p className="app-muted">{s.text("يمكنك مغادرة الصفحة؛ ستجد الكلمات هنا عند انتهائها.", "You can leave this page; the words will be here when they are done.")}</p>
-              </div>
-            </section>
-          )}
-          {(c.step === "words" || c.step === "approved") && c.draft && <WordsView key={c.id} card={c} draft={c.draft} onChange={() => void card.reload()} />}
+          {c.attention && <div className="wr-issue wr-issue--error" role="alert"><AlertCircle aria-hidden="true" /><span>{writerAttentionText(c.attention, s.ar)}</span></div>}
+          {c.step === "brief" && <BriefForm key={c.id} card={c} account={account} profiles={profiles.data ?? []} ready={Boolean(profiles.data)} goals={brand.data?.goals ?? []} ctas={brand.data?.ctas ?? []}
+            unsaved={unsaved} onUnsavedKept={() => nav(`${location.pathname}${location.search}`, { replace: true, state: null })} onChange={() => void card.reload()} />}
+          {c.step === "writing" && <WritingView card={c} account={account} profiles={profiles.data ?? []} goals={brand.data?.goals ?? []} />}
+          {(c.step === "words" || c.step === "approved") && c.draft && <WordsView key={c.id} card={c} draft={c.draft} account={account} onChange={() => void card.reload()} />}
         </>
       )}
       {!c && !card.loading && !card.error && !card.denied && <StudioEmpty title={s.text("البطاقة غير متاحة", "Card unavailable")} description={s.text("قد تكون مؤرشفة.", "It may be archived.")} />}
-    </>
+    </div>
   );
 }
 
-function BriefForm({ card, profiles, goals, ctas, onChange }: { card: WritingCard; profiles: ProfileRow[]; goals: PostGoal[]; ctas: BrandCta[]; onChange: () => void }) {
+function BriefForm({ card, account, profiles, ready, goals, ctas, unsaved, onUnsavedKept, onChange }: {
+  card: WritingCard; account: StudioAccount; profiles: ProfileRow[]; ready: boolean; goals: PostGoal[]; ctas: BrandCta[];
+  /** What was typed in New card when its second save failed: it becomes this card's draft, once. */
+  unsaved: UnsavedBrief | null; onUnsavedKept: () => void; onChange: () => void;
+}) {
   const s = useStudio();
   const api = useWriterApi();
   const canMake = useHas("marketing", "studio.make");
   const { busy, bind, feedback, notice } = useAct();
   const [brief, setBrief, clearBrief] = useMarketingDraft<CardBrief>(`writing-card-brief:${card.id}`, cleanBrief(card.brief), { ready: true, canEdit: canMake, version: card.updated_at, clean: cleanBrief });
   const [purpose, setPurpose, clearPurpose] = useMarketingDraft(`writing-card-purpose:${card.id}`, card.purpose, { ready: true, canEdit: canMake, version: card.updated_at, clean: (value) => value === 'organic' ? 'organic' as const : 'paid' as const });
+  const [notSaved, setNotSaved] = useState(false);
+  const handed = useRef<UnsavedBrief | null>(null);
+  useEffect(() => {
+    if (!unsaved || !canMake || handed.current === unsaved) return;
+    handed.current = unsaved;
+    setBrief(cleanBrief(unsaved.brief, cleanBrief(card.brief))); setPurpose(unsaved.purpose); setNotSaved(true);
+    onUnsavedKept();
+  });
   const usable = profiles.filter((p) => p.status === "approved");
+  const ids = usable.map((p) => p.id);
+  const versions = useLoad(async () => (ids.length ? api.currentVersions(ids) : []), [ids.join()]);
   const set = (patch: Partial<CardBrief>) => setBrief((b) => ({ ...b, ...patch }));
   const acknowledgedBrief = useRef('');
+  const save = bind("studio/CardPage.tsx:7486", async () => { await api.act("card_brief", { card_id: card.id, brief, purpose }); clearBrief(brief); clearPurpose(purpose); setNotSaved(false); acknowledgedBrief.current = JSON.stringify([brief, purpose]); onChange(); }, s.text("حُفظ الموجز.", "Brief saved."), Boolean(busy));
   const write = bind('write-card', async () => {
     const fingerprint = JSON.stringify([brief, purpose]);
     if (acknowledgedBrief.current !== fingerprint) {
       await api.act('card_brief', { card_id: card.id, brief, purpose });
-      acknowledgedBrief.current = fingerprint; clearBrief(brief); clearPurpose(purpose);
+      acknowledgedBrief.current = fingerprint; clearBrief(brief); clearPurpose(purpose); setNotSaved(false);
     }
     await api.act('card_write', { card_id: card.id }); onChange();
   }, undefined, busy || !canMake || !brief.goals.length || !brief.writing_profile_id);
+  const missing = !brief.goals.length && !brief.writing_profile_id ? s.text("اختر هدفاً وملف كتابة أولاً.", "Choose a goal and a writing profile first.")
+    : !brief.goals.length ? s.text("اختر هدفاً أولاً.", "Choose a goal first.") : !brief.writing_profile_id ? s.text("اختر ملف كتابة أولاً.", "Choose a writing profile first.") : undefined;
 
   return (
-    <section className="app-card">{feedback}{notice}
-      <h3 className="app-panel-title">{s.text("الموجز", "The brief")}</h3>
-      <fieldset className="marketing-form-fields" disabled={!canMake || busy}>
-      <div className="app-fields">
-        <div className="marketing-standard-field full"><MultiSelectField label={s.text('الأهداف (الأول يتقدم)', 'Goals (the first leads)')} value={brief.goals} options={goals.map((goal) => ({ value: goal.key, label: s.ar ? goal.label_ar : goal.label_en }))} onChange={(selected) => set({ goals: selected as CardBrief['goals'] })} /></div>
-        <Field full label={s.text("ملف الكتابة", "Writing profile")}>
-          <select value={brief.writing_profile_id ?? ""} onChange={(e) => set({ writing_profile_id: e.target.value || null })}>
-            <option value="">{s.text("اختر ملفاً معتمداً", "Choose an approved profile")}</option>
-            {usable.map((p) => <option key={p.id} value={p.id}>{p.profile_no} · {s.ar ? p.name_ar : p.name_en}</option>)}
-          </select>
-        </Field>
-        <Field label={s.text("النوع", "Kind")}>
-          <select value={purpose} onChange={(e) => setPurpose(e.target.value as "paid" | "organic")}>
-            <option value="paid">{s.text("إعلان مدفوع", "Paid ad")}</option>
-            <option value="organic">{s.text("منشور عضوي", "Organic post")}</option>
-          </select>
-        </Field>
-        <Field label={s.text("الدعوة إلى الإجراء", "Call to action")}>
-          <select value={brief.cta ?? ""} onChange={(e) => set({ cta: e.target.value || null })}>
-            <option value="">{s.text("بلا دعوة", "None")}</option>
-            {brief.cta && !ctas.some((c) => (c.ar || c.en) === brief.cta) && <option value={brief.cta}>{brief.cta}</option>}
-            {ctas.map((c) => <option key={c.ar || c.en} value={c.ar || c.en}>{s.ar ? c.ar || c.en : c.en || c.ar}</option>)}
-          </select>
-        </Field>
-        <Field full label={s.text("التركيز (اختياري)", "Focus (optional)")}>
-          <input value={brief.focus ?? ""} maxLength={600} onChange={(e) => set({ focus: e.target.value || null })} />
-        </Field>
-        <Field full label={s.text("ملاحظة للكاتب (اختياري)", "A note for the writer (optional)")}>
-          <textarea rows={2} value={brief.writer_note ?? ""} maxLength={600} onChange={(e) => set({ writer_note: e.target.value || null })} />
-        </Field>
-      </div>
-      {!usable.length && <p className="app-muted">{s.text("لا يوجد ملف معتمد بعد. اعتمد ملفاً من «ملفات الكتابة».", "There is no approved profile yet. Approve one in Writing profiles.")}</p>}
+    <>
+      <Said>{feedback ?? (notSaved && <FailureBanner attempt={1} onClose={() => setNotSaved(false)} onRetry={async () => { if (!await save()) throw new Error('brief_refused'); }}
+        message={s.text("أُنشئت البطاقة، لكن موجزها لم يُحفظ. ما كتبته ما زال هنا.", "The card was made, but its brief was not saved. What you typed is still here.")} />)}{notice}</Said>
+      {!canMake && <p className="wr-quiet">{s.text("يمكنك قراءة الموجز. يكمله من يملك صلاحية إعداد البطاقات.", "You can read this brief. Someone who can make cards completes it.")}</p>}
+      <StudioColumns stickySide className={canMake ? undefined : "wr-locked"}
+        main={<BriefFields brief={brief} purpose={purpose} set={set} setPurpose={setPurpose} goals={goals} ctas={ctas} profiles={usable} versions={versions.data ?? []} ready={ready} disabled={!canMake || busy} />}
+        side={<BriefPhone account={account} brief={brief} purpose={purpose} profiles={usable} versions={versions.data} versionsFailed={Boolean(versions.error)} />} />
       {canMake && (
-        <div className="app-meta-row">
-          <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:7486", async () => { await api.act("card_brief", { card_id: card.id, brief, purpose }); clearBrief(brief); clearPurpose(purpose); acknowledgedBrief.current = JSON.stringify([brief, purpose]); onChange(); }, s.text("حُفظ الموجز.", "Brief saved."), Boolean(busy))} busy={Boolean(busy)}>{s.text("حفظ", "Save")}</MarketingButton>
-          <MarketingButton className="app-btn primary" disabled={busy || !brief.goals.length || !brief.writing_profile_id} onClick={() => void write()} busy={Boolean(busy)}>{s.text("اكتب", "Write")}</MarketingButton>
+        <div className="wr-bar">
+          <MarketingSaveBar>
+            <MarketingButton className="app-btn primary" disabledReason={busy ? undefined : missing} onClick={() => void write()} busy={Boolean(busy)}>{s.text("اكتب", "Write")}</MarketingButton>
+            <MarketingButton className="app-btn" disabled={busy} onClick={save} busy={Boolean(busy)}>{s.text("حفظ", "Save")}</MarketingButton>
+          </MarketingSaveBar>
         </div>
       )}
-      </fieldset>
-    </section>
+    </>
   );
 }
 
-function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDraft; onChange: () => void }) {
+/** While the profile writes: what it writes from, and any words that are being replaced. */
+function WritingView({ card, account, profiles, goals }: { card: WritingCard; account: StudioAccount; profiles: ProfileRow[]; goals: PostGoal[] }) {
+  const s = useStudio();
+  const profile = profiles.find((p) => p.id === card.brief.writing_profile_id);
+  const goalNames = card.brief.goals.map((key) => goals.find((goal) => goal.key === key)).flatMap((goal) => (goal ? [s.ar ? goal.label_ar : goal.label_en] : []));
+  const facts = [
+    { label: s.text("النوع", "Kind"), value: card.purpose === "paid" ? s.text("إعلان مدفوع", "Paid ad") : s.text("منشور عضوي", "Organic post") },
+    { label: s.text("الأهداف", "Goals"), value: goalNames.join(s.text("، ", ", ")) },
+    { label: s.text("ملف الكتابة", "Writing profile"), value: profile && (s.ar ? profile.name_ar : profile.name_en) },
+    { label: s.text("الدعوة إلى الإجراء", "Call to action"), value: card.brief.cta },
+    { label: s.text("التركيز", "Focus"), value: card.brief.focus },
+    { label: s.text("ملاحظة للكاتب", "A note for the writer"), value: card.brief.writer_note },
+  ].filter((fact) => fact.value);
+  return (
+    <StudioColumns
+      main={<>
+        <section className="st-card" role="status">
+          <div className="wr-working">
+            <Sparkles className="app-spin" aria-hidden="true" />
+            <div>
+              <strong>{s.text("يكتب الملف الآن", "The profile is writing now")}</strong>
+              <p className="wr-quiet">{s.text("يمكنك مغادرة الصفحة؛ ستجد الكلمات هنا عند انتهائها.", "You can leave this page; the words will be here when they are done.")}</p>
+            </div>
+          </div>
+        </section>
+        <StudioCard level={2} title={s.text("الموجز", "The brief")}><StudioFacts items={facts} /></StudioCard>
+      </>}
+      side={<WriterPhone account={account} purpose={card.purpose} cta={card.brief.cta} words={card.draft ?? {}} label={s.text("كيف سيظهر المنشور", "How the post will look")}
+        note={card.draft ? s.text("هذه الكلمات السابقة، وتُستبدل عند انتهاء الكتابة.", "These are the earlier words. New ones replace them when the writing is done.") : s.text("تظهر الكلمات هنا عند انتهاء الكتابة.", "The words appear here when the writing is done.")} />} />
+  );
+}
+
+function WordsView({ card, draft, account, onChange }: { card: WritingCard; draft: CardDraft; account: StudioAccount; onChange: () => void }) {
   const s = useStudio();
   const api = useWriterApi();
   const nav = useNavigate();
+  const phone = useNarrowScreen();
   const canMake = useHas("marketing", "studio.make");
   const canApprove = useHas("marketing", "studio.approve");
   const { busy, bind, feedback, notice } = useAct();
@@ -150,86 +193,81 @@ function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDr
   const lines = useMemo(() => profilePiecesToLines(draft.profile.pieces, pieces), [draft.profile.pieces, pieces]);
   const openContent = s.data.content.filter((c) => c.project_id === card.project_id && !approved(c, s.data.tasks) && openTask(c, s.data.tasks));
   const errors = draft.issues.filter((i) => i.severity === "error"), warnings = draft.issues.filter((i) => i.severity === "warning");
+  const approve = bind("studio/CardPage.tsx:13344", async () => { await api.act("card_approve", { card_id: card.id }); onChange(); }, s.text("اعتُمدت الكلمات.", "Words approved."), Boolean(busy || dirty));
+  const send = bind("studio/CardPage.tsx:14704", async () => { await api.act("card_send", { card_id: card.id, content_id: content }); onChange(); nav(`/m/content/${content}`); }, undefined, Boolean(busy || !content || !openContent.some((item) => item.id === content)));
+  const canSend = card.step === "approved" && !card.content_id && openContent.length > 0 && canMake;
+  // The page's one main button: in its card on a computer, in the bottom bar on a phone (P13.S9.2).
+  const main = card.step === "words" && canApprove
+    ? <MarketingButton className="app-btn primary" disabledReason={!busy && dirty ? s.text("احفظ التعديل أولاً.", "Save the edit first.") : undefined} onClick={approve} busy={Boolean(busy)}>{s.text("اعتماد الكلمات", "Approve the words")}</MarketingButton>
+    : canSend
+      ? <MarketingButton className="app-btn primary" disabledReason={!busy && !openContent.some((item) => item.id === content) ? s.text("اختر المحتوى أولاً.", "Choose the content first.") : undefined} onClick={send} busy={Boolean(busy)}>{s.text("أرسل الكلمات", "Send the words")}</MarketingButton>
+      : null;
   return (
-    <div className="sec-two">{feedback}{notice}
-      <section className="app-card">
-        <div className="app-card-top">
-          <h3 className="app-panel-title">{s.text("الكلمات", "The words")}</h3>
-          <span className="app-muted">{s.ar ? draft.profile.name_ar : draft.profile.name_en} · v{draft.profile.version}</span>
-        </div>
-        {draft.profile.pieces.map((p) => {
-          const label = s.ar ? p.label_ar || p.label_en : p.label_en;
-          const v = pieces[p.key];
-          return (
-            <Field key={p.key} full label={label}>
-              {p.count_max > 1
-                ? <textarea rows={Math.max(2, Array.isArray(v) ? v.length : 2)} readOnly={!editable || busy} value={Array.isArray(v) ? v.join("\n") : String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value.split("\n") })} />
-                : <input readOnly={!editable || busy} value={String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value })} />}
-            </Field>
-          );
-        })}
-        <Field full label={s.text("الكابشن", "Caption")}>
-          <textarea rows={7} readOnly={!editable || busy} value={caption} onChange={(e) => setCaption(e.target.value)} />
-        </Field>
-        {editable && dirty && (
-          <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:10365", async () => { await api.act("card_words", { card_id: card.id, pieces, caption }); clearPieces(pieces); clearCaption(caption); setAcknowledgedWords(JSON.stringify([caption, pieces])); onChange(); }, s.text("حُفظ التعديل.", "Edit saved."), Boolean(busy))} busy={Boolean(busy)}>{s.text("حفظ التعديل", "Save the edit")}</MarketingButton>
-        )}
-        {draft.edited && <p className="app-sidebar-note">{s.text("عُدلت الكلمات بعد الكاتب؛ الفحص أدناه كان على النص الأصلي.", "The words were edited after the writer; the checks below ran on the original.")}</p>}
-      </section>
-      <aside className="app-stack">
-        <section className="sec-preview" aria-label={s.text("معاينة النص", "Text preview")}>
-          <div className="sec-preview-art">
-            <strong>{lines.headline || s.text("بلا كلمات على التصميم", "No words on the design")}</strong>
-            {lines.sub && <span>{lines.sub}</span>}
-            {lines.benefits.length > 0 && <ul>{lines.benefits.map((b, i) => <li key={i}>{b}</li>)}</ul>}
-          </div>
-          <p>{s.text("معاينة للنص فقط: المصمم لم يُبنَ بعد.", "A preview of the text only: the designer is not built yet.")}</p>
-        </section>
-        <section className="app-card">
-          <h3 className="app-panel-title">{s.text("الفحص", "The checks")}</h3>
-          {!draft.issues.length && <Status tone="success">{s.text("لا ملاحظات", "No issues found")}</Status>}
-          {errors.map((i, k) => <div key={k} className="app-notice danger"><AlertCircle size={16} /><span>{s.ar ? i.message_ar : i.message_en}</span></div>)}
-          {warnings.map((i, k) => <div key={k} className="app-notice"><span>{s.ar ? i.message_ar : i.message_en}</span></div>)}
-          {(draft.gap || draft.gap_ar) && <div className="app-notice"><span>{s.ar ? draft.gap_ar || draft.gap : draft.gap}</span></div>}
-          <details>
-            <summary>{s.text("ما اطّلع عليه الكاتب", "What the writer read")}</summary>
-            {draft.shown.length ? draft.shown.map((x) => <p key={x.id} className="sec-example">{x.text}</p>) : <p className="app-muted">{s.text("لا أمثلة: هذا ملف جاهز بلا منشورات.", "No examples: this is a starter profile with no posts.")}</p>}
-          </details>
-        </section>
-        {card.step === "words" && (
-          <section className="app-card">
-            <h3 className="app-panel-title">{s.text("القرار", "The decision")}</h3>
-            {canMake && (
-              <>
-                <Field full label={s.text("ما الذي تريد تغييره؟", "What do you want changed?")}><textarea disabled={busy} rows={2} value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} /></Field>
-                <MarketingButton className="app-btn" disabled={busy || !note.trim()} onClick={bind("studio/CardPage.tsx:12982", async () => { await api.act("card_write", { card_id: card.id, rewrite_note: note }); clearNote(''); onChange(); }, undefined, Boolean(busy || !note.trim()))} busy={Boolean(busy)}>{s.text("أعد الكتابة", "Write it again")}</MarketingButton>
-              </>
-            )}
-            {canApprove
-              ? <MarketingButton className="app-btn primary" disabled={busy || dirty} onClick={bind("studio/CardPage.tsx:13344", async () => { await api.act("card_approve", { card_id: card.id }); onChange(); }, s.text("اعتُمدت الكلمات.", "Words approved."), Boolean(busy || dirty))} busy={Boolean(busy)}>{s.text("اعتماد الكلمات", "Approve the words")}</MarketingButton>
-              : <p className="app-sidebar-note">{s.text("يعتمدها من يملك صلاحية اعتماد الكتابة.", "Someone who can approve writing approves these.")}</p>}
-          </section>
-        )}
-        {card.step === "approved" && (
-          <section className="app-card">
-            <h3 className="app-panel-title">{s.text("إلى المحتوى", "To production")}</h3>
-            {card.content_id
-              ? <Link className="app-project" to={`/m/content/${card.content_id}`}>{s.text("أُرسلت إلى المحتوى", "Sent to production")}</Link>
-              : openContent.length > 0 && canMake ? (
+    // A message sits above the columns: inside the grid it would take a column and push the words across.
+    <><Said>{feedback}{notice}</Said>
+    <StudioColumns stickySide
+      main={<>
+        <StudioCard className={editable ? undefined : "wr-locked"} level={2} title={s.text("الكلمات", "The words")} tools={<span className="wr-quiet">{s.ar ? draft.profile.name_ar : draft.profile.name_en} · v{draft.profile.version}</span>}>
+          {draft.profile.pieces.map((p) => {
+            const label = s.ar ? p.label_ar || p.label_en : p.label_en;
+            const v = pieces[p.key];
+            return (
+              <Field key={p.key} full label={label}>
+                {p.count_max > 1
+                  ? <textarea dir={typedDir(Array.isArray(v) ? v.join("\n") : String(v ?? ""))} rows={Math.max(2, Array.isArray(v) ? v.length : 2)} readOnly={!editable || busy} value={Array.isArray(v) ? v.join("\n") : String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value.split("\n") })} />
+                  : <input dir={typedDir(String(v ?? ""))} readOnly={!editable || busy} value={String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value })} />}
+              </Field>
+            );
+          })}
+          <Field full label={s.text("الكابشن", "Caption")}>
+            <textarea dir={typedDir(caption)} rows={5} readOnly={!editable || busy} value={caption} onChange={(e) => setCaption(e.target.value)} />
+          </Field>
+          {editable && dirty && (
+            <div><MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:10365", async () => { await api.act("card_words", { card_id: card.id, pieces, caption }); clearPieces(pieces); clearCaption(caption); setAcknowledgedWords(JSON.stringify([caption, pieces])); onChange(); }, s.text("حُفظ التعديل.", "Edit saved."), Boolean(busy))} busy={Boolean(busy)}>{s.text("حفظ التعديل", "Save the edit")}</MarketingButton></div>
+          )}
+          {draft.edited && <p className="wr-quiet">{s.text("عُدلت الكلمات بعد الكاتب؛ الفحص أدناه كان على النص الأصلي.", "The words were edited after the writer; the checks below ran on the original.")}</p>}
+        </StudioCard>
+        <div className="wr-two">
+          <StudioCard level={2} title={s.text("الفحص", "The checks")}>
+            {!draft.issues.length && <div><Status tone="success">{s.text("لا ملاحظات", "No issues found")}</Status></div>}
+            {errors.map((i, k) => <div key={k} className="wr-issue wr-issue--error"><AlertCircle aria-hidden="true" /><span>{s.ar ? i.message_ar : i.message_en}</span></div>)}
+            {warnings.map((i, k) => <div key={k} className="wr-issue"><span>{s.ar ? i.message_ar : i.message_en}</span></div>)}
+            {(draft.gap || draft.gap_ar) && <div className="wr-issue"><span>{s.ar ? draft.gap_ar || draft.gap : draft.gap}</span></div>}
+            <details className="wr-read">
+              <summary>{s.text("ما اطّلع عليه الكاتب", "What the writer read")}<ChevronDown aria-hidden="true" /></summary>
+              {draft.shown.length ? draft.shown.map((x) => <p key={x.id} dir="auto">{x.text}</p>) : <p className="wr-quiet">{s.text("لا أمثلة: هذا ملف جاهز بلا منشورات.", "No examples: this is a starter profile with no posts.")}</p>}
+            </details>
+          </StudioCard>
+          {card.step === "words" && (
+            <StudioCard level={2} title={s.text("القرار", "The decision")} foot={phone ? undefined : main}>
+              {canMake && (
                 <>
-                  <Field full label={s.text("المحتوى", "Content")}>
-                    <select value={content} onChange={(e) => setContent(e.target.value)}>
-                      <option value="">{s.text("اختر محتوى مفتوحاً", "Choose open content")}</option>
-                      {openContent.map((c) => <option key={c.id} value={c.id}>{c.ref} · {c.title}</option>)}
-                    </select>
-                  </Field>
-                  <MarketingButton className="app-btn primary" disabled={busy || !content || !openContent.some((item) => item.id === content)} onClick={bind("studio/CardPage.tsx:14704", async () => { await api.act("card_send", { card_id: card.id, content_id: content }); onChange(); nav(`/m/content/${content}`); }, undefined, Boolean(busy || !content || !openContent.some((item) => item.id === content)))} busy={Boolean(busy)}>{s.text("أرسل الكلمات", "Send the words")}</MarketingButton>
+                  <Field full label={s.text("ما الذي تريد تغييره؟", "What do you want changed?")}><textarea dir={typedDir(note)} disabled={busy} rows={2} value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} /></Field>
+                  <div><MarketingButton className="app-btn" disabledReason={!busy && !note.trim() ? s.text("اكتب ما تريد تغييره أولاً.", "Say what to change first.") : undefined} onClick={bind("studio/CardPage.tsx:12982", async () => { await api.act("card_write", { card_id: card.id, rewrite_note: note }); clearNote(''); onChange(); }, undefined, Boolean(busy || !note.trim()))} busy={Boolean(busy)}>{s.text("أعد الكتابة", "Write it again")}</MarketingButton></div>
                 </>
-              ) : <p className="app-sidebar-note">{s.text("لا محتوى مفتوحاً لهذا المشروع.", "There is no open content for this project.")}</p>}
-            {canApprove && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:15185", async () => { await api.act("card_reopen", { card_id: card.id }); onChange(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("إعادة فتح", "Reopen")}</MarketingButton>}
-          </section>
-        )}
-      </aside>
-    </div>
+              )}
+              {!canApprove && <p className="wr-quiet">{s.text("يعتمدها من يملك صلاحية اعتماد الكتابة.", "Someone who can approve writing approves these.")}</p>}
+            </StudioCard>
+          )}
+          {card.step === "approved" && (
+            <StudioCard level={2} title={s.text("إلى المحتوى", "To production")} foot={<>
+              {!phone && main}
+              {canApprove && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:15185", async () => { await api.act("card_reopen", { card_id: card.id }); onChange(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("إعادة فتح", "Reopen")}</MarketingButton>}
+            </>}>
+              {card.content_id
+                ? <p><StandardLink tap to={`/m/content/${card.content_id}`}>{s.text("أُرسلت إلى المحتوى", "Sent to production")}</StandardLink></p>
+                : canSend ? (
+                  <SelectField label={s.text("المحتوى", "Content")} value={content} onChange={setContent} options={[
+                    { value: "", label: s.text("اختر محتوى مفتوحاً", "Choose open content") }, ...openContent.map((c) => ({ value: c.id, label: `${c.ref} · ${c.title}` })),
+                  ]} />
+                ) : <p className="wr-quiet">{s.text("لا محتوى مفتوحاً لهذا المشروع.", "There is no open content for this project.")}</p>}
+            </StudioCard>
+          )}
+        </div>
+      </>}
+      side={<WriterPhone account={account} purpose={card.purpose} cta={card.brief.cta} words={{ ...lines, caption }} label={s.text("معاينة النص", "Text preview")}
+        note={s.text("هذه المعاينة تعرض الكلمات فقط، وليست التصميم النهائي.", "This preview shows the words only, not the finished design.")} />} />
+    {phone && main && <MarketingSaveBar>{main}</MarketingSaveBar>}
+    </>
   );
 }

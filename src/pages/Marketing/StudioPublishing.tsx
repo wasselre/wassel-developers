@@ -146,7 +146,7 @@ function timeText(value: string | null, ar: boolean) {
 /** A day and its hour: a narrow column breaks between the two, never inside "6:00 pm" and never before the dot. */
 const whenText = (value: string | null, ar: boolean) => dateText(value, ar, true).replace(/(\d{1,2}:\d{2}) /, "$1\u00a0").replace(" · ", "\u00a0· ");
 /** An account's name as it is kept; one we only know by a number is called by its platform, never by that number. */
-const shownAccount = (platform: string, raw: string | null | undefined, ar: boolean) => (raw ? (accountName(platform as SocialPlatform, raw) ? raw : platformName(platform, ar)) : null);
+const shownAccount = (platform: string, raw: string | null | undefined, ar: boolean) => (raw ? (accountName(platform, raw) ? raw : platformName(platform, ar)) : null);
 /** A way out that stays a link (its own address, a new tab) and looks exactly like the shared secondary Button. */
 const LINK_BUTTON = "standard-button standard-button--secondary publish-link";
 /** Each state's shape, so colour is never alone. */
@@ -387,7 +387,7 @@ export function SchedulePublication({
               </Field>
             )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
-              <input readOnly dir="ltr" value={(handle ? accountName(platform as SocialPlatform, handle) ?? platformName(platform, s.ar) : null) ?? s.text("لم يُربط بعد", "Not connected yet")} />
+              <input readOnly dir="ltr" value={(handle ? accountName(platform, handle) ?? platformName(platform, s.ar) : null) ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
               full={placed}

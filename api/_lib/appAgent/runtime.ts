@@ -61,7 +61,7 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
     // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
     // confirmed to the customer. `stopped` is false when the customer had already come back after that message.
-    // It never fails the saved turn: confirmStop catches its own failures and takes ten seconds at most.
+    // It never fails the saved turn: confirmStop catches its own failures and takes fifteen seconds at most.
     const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
     if (result?.stopped && asked)
         await confirmStop(context.session, context.chat_wid, asked);

@@ -99,9 +99,11 @@ export async function confirmStop(session: string, chatWid: string, messageId: s
 
 /** The gateway may take 20 seconds to answer; the assistant's round and the webhook wait for this, so it gets less. */
 const SEND_LIMIT_MS = 10_000;
-async function withinLimit<T>(work: Promise<T>): Promise<T> {
+/** The one for a stop that came in meanwhile gets less again, so that both together take fifteen seconds at most. */
+const NEXT_LIMIT_MS = 5_000;
+async function withinLimit<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${SEND_LIMIT_MS / 1000} seconds`)), SEND_LIMIT_MS); });
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${ms / 1000} seconds`)), ms); });
   try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
 }
 
@@ -115,20 +117,34 @@ async function send(session: string, chatWid: string, reference: string): Promis
   return { wid: (await sendOnCloudLine(line, { phone, body: STOP_CONFIRMATION_TEXT, reference })).wid, body: STOP_CONFIRMATION_TEXT };
 }
 
-/**
- * A failed confirmation is logged and not tried again; the stop stands, and the customer's next stop is answered.
- * One that ran out of time may still have gone: the customer may then hear it twice, never not at all.
- */
-async function sendConfirmation(session: string, chatWid: string, messageId: string): Promise<void> {
+interface Asked { session: string; chatWid: string; messageId: string }
+
+/** Sends one confirmation and records it; false when it did not go, or ran out of time. */
+async function trySend({ session, chatWid, messageId }: Asked, ms: number): Promise<boolean> {
   const reference = `optout:${messageId}`;
   try {
-    const { wid, body } = await withinLimit(send(session, chatWid, reference));
+    const { wid, body } = await withinLimit(send(session, chatWid, reference), ms);
     await recordOutboundMessage({ chatWid, deviceId: session, body, reference, sendSource: 'opt_out', messageWid: wid, outcome: 'accepted' });
+    return true;
   } catch (err) {
     console.error(`[whatsapp-stop] confirmation on ${session} failed:`, err instanceof Error ? err.message : String(err));
-    const { error } = await getServiceSupabase().rpc('app_wa_opt_out_confirm_failed', { p_chat_wid: chatWid, p_message_id: messageId });
-    if (error) console.error('[whatsapp-stop] the failed confirmation was not noted:', error.message);
+    return false;
   }
+}
+
+/**
+ * A failed confirmation is logged; the stop stands. A stop the customer wrote while it was being sent is answered then,
+ * once, where they wrote it; with none, their next stop is answered. One that ran out of time may still have gone: the
+ * customer may then hear it twice, never not at all.
+ */
+async function sendConfirmation(session: string, chatWid: string, messageId: string): Promise<void> {
+  if (await trySend({ session, chatWid, messageId }, SEND_LIMIT_MS)) return;
+  const { data, error } = await getServiceSupabase().rpc('app_wa_opt_out_confirm_next', { p_chat_wid: chatWid, p_message_id: messageId });
+  if (error) { console.error('[whatsapp-stop] the failed confirmation was not noted:', error.message); return; }
+  const next = data as { session: string; chat_wid: string; message_id: string } | null;
+  if (!next || await trySend({ session: next.session, chatWid: next.chat_wid, messageId: next.message_id }, NEXT_LIMIT_MS)) return;
+  const { error: noted } = await getServiceSupabase().rpc('app_wa_opt_out_confirm_failed', { p_chat_wid: next.chat_wid, p_message_id: next.message_id });
+  if (noted) console.error('[whatsapp-stop] the failed confirmation was not noted:', noted.message);
 }
 
 const ECHO_MINUTES = 10;

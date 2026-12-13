@@ -551,6 +551,109 @@ describe('the confirmation', () => {
       await gateway(c.chats[0]!, { text: 'stop', ago: 20 });
       expect(c.chats.map(told)).toEqual([1, 0]);
     });
+    describe('when the one being sent fails', () => {
+      /** The first confirmation is being sent on the first chat; `meanwhile` happens, and then it fails. */
+      const firstFails = async (chats: string[], meanwhile: () => Promise<unknown>) => {
+        f.gateway.mockImplementationOnce(async () => { await meanwhile(); throw new Error('line down'); });
+        return gateway(chats[0]!, { text: 'stop', ago: 20 });
+      };
+      it.each([['the same chat', 0], ['their other number', 1]] as const)('a stop written meanwhile on %s is answered there, once', async (_name, on) => {
+        const c = await client(2);
+        let second = '';
+        await firstFails(c.chats, async () => { second = (await gateway(c.chats[on]!, { text: 'stop', ago: 10 })).id; });
+        expect(f.gateway).toHaveBeenCalledTimes(2);
+        expect(f.gateway.mock.calls[1]![0]).toMatchObject({ deviceId: LINE, phone: c.chats[on] });
+        expect(await stop(c.chats[on]!)).toMatchObject({ confirmation_ref: `optout:${second}` });
+        // Told now: nothing more, whoever asks and wherever they write.
+        await gateway(c.chats[on]!, { text: 'stop', ago: 10, id: second });
+        await confirmStop(LINE, c.chats[on]!, second);
+        for (const chat of c.chats) await gateway(chat, { text: 'stop', ago: 5 });
+        expect(f.gateway).toHaveBeenCalledTimes(2);
+      });
+      it('of several, the newest is answered, once', async () => {
+        const c = await client(3);
+        await firstFails(c.chats, async () => {
+          await gateway(c.chats[2]!, { text: 'stop', ago: 5 });
+          await gateway(c.chats[1]!, { text: 'stop', ago: 10 });
+        });
+        expect(c.chats.map(told)).toEqual([1, 0, 1]);
+        expect(await q('select 1 from app_whatsapp_opt_outs where chat_wid = any ($1) and confirmation_waiting is not null', [c.chats])).toEqual([]);
+      });
+      it('a stop the assistant saved and asked for meanwhile is answered', async () => {
+        const c = await client(2);
+        await firstFails(c.chats, async () => {
+          const { id } = await gateway(c.chats[1]!, { text: 'please do not write to me again', ago: 10 });
+          await assistantStops(c.chats, 10);
+          await confirmStop(LINE, c.chats[1]!, id);
+        });
+        expect(c.chats.map(told)).toEqual([1, 1]);
+      });
+      it('an older stop that comes late meanwhile is answered too', async () => {
+        const c = await client(2);
+        await firstFails(c.chats, async () => { await gateway(c.chats[1]!, { text: 'stop', ago: 30 }); });
+        expect(c.chats.map(told)).toEqual([1, 1]);
+      });
+      it('on an official line it is answered on that line', async () => {
+        const c = await client(2);
+        await firstFails(c.chats, async () => {
+          expect(await meta([{ chat: c.chats[1]!, text: 'stop', ago: 10, id: 'wamid.meanwhile' }])).toBe(200);
+        });
+        expect(sentByMeta()).toEqual([STOP_CONFIRMATION]);
+        expect(f.gateway).toHaveBeenCalledTimes(1);
+      });
+      it('nobody is answered after they came back meanwhile', async () => {
+        const c = await client(2);
+        await firstFails(c.chats, async () => {
+          await gateway(c.chats[1]!, { text: 'stop', ago: 10 });
+          await gateway(c.chats[1]!, { text: 'start', ago: 5 });
+        });
+        expect(f.gateway).toHaveBeenCalledTimes(1);
+        for (const chat of c.chats) expect(await stop(chat)).toBeNull();
+      });
+      it('the same message delivered again meanwhile is not a second one', async () => {
+        const c = await client(2);
+        f.gateway.mockImplementationOnce(async () => {
+          await gateway(c.chat, { text: 'stop', ago: 20, id: 'first' });
+          await confirmStop(LINE, c.chat, 'first');
+          throw new Error('line down');
+        });
+        await gateway(c.chat, { text: 'stop', ago: 20, id: 'first' });
+        expect(f.gateway).toHaveBeenCalledTimes(1);
+        expect(await stop(c.chat)).toMatchObject({ confirmation_ref: 'failed:first' });
+      });
+      it('failing again is tried no third time, and the next stop is answered', async () => {
+        const c = await client(2);
+        f.gateway.mockImplementationOnce(async () => { await gateway(c.chats[1]!, { text: 'stop', ago: 10 }); throw new Error('line down'); })
+          .mockImplementationOnce(async () => { await gateway(c.chats[0]!, { text: 'stop', ago: 5 }); throw new Error('line down'); });
+        await gateway(c.chats[0]!, { text: 'stop', ago: 20 });
+        expect(f.gateway).toHaveBeenCalledTimes(2);
+        await gateway(c.chats[0]!, { text: 'stop' });
+        expect(f.gateway).toHaveBeenCalledTimes(3);
+      });
+      it('the second one gets five seconds at most', async () => {
+        const c = await client(2);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          f.gateway.mockImplementationOnce(async () => { await gateway(c.chats[1]!, { text: 'stop', ago: 10 }); throw new Error('line down'); }).mockImplementationOnce(() => new Promise(() => {}));
+          let done = false;
+          const work = gateway(c.chats[0]!, { text: 'stop', ago: 20 }).then(() => { done = true; });
+          await vi.waitFor(() => { if (f.gateway.mock.calls.length < 2) throw new Error('not sent yet'); }, { interval: 1 });
+          await vi.advanceTimersByTimeAsync(4_900);
+          expect(done).toBe(false);
+          await vi.advanceTimersByTimeAsync(200);
+          await work;
+        } finally { vi.useRealTimers(); }
+        expect((await stop(c.chats[1]!))!.confirmation_ref).toMatch(/^failed:/);
+      });
+      it('one that went out hands over to nobody', async () => {
+        const c = await client(2);
+        f.gateway.mockImplementationOnce(async () => { await gateway(c.chats[1]!, { text: 'stop', ago: 10 }); return { wid: 'true_went', status: 'sent', reference: null }; });
+        const { id } = await gateway(c.chats[0]!, { text: 'stop', ago: 20 });
+        expect(await scalar('select public.app_wa_opt_out_confirm_next($1,$2)', [c.chats[0], 'another'])).toBeNull();
+        expect(await stop(c.chats[0]!)).toMatchObject({ confirmation_ref: `optout:${id}` });
+        expect(f.gateway).toHaveBeenCalledTimes(1);
+      });
+    });
     it.each([['the same stop', 10], ['an older one', 20], ['a newer one', 5]])('the assistant saving %s late, after the server filed and confirmed it, brings no second message', async (_name, secondsAgo) => {
       const c = await client(2);
       await gateway(c.chat, { text: 'stop', ago: 10 });
@@ -794,7 +897,7 @@ describe('the migration', () => {
     const before = await q('select * from app_whatsapp_opt_outs order by chat_wid');
     await db.exec(STOP_MIGRATION());
     expect(await q('select * from app_whatsapp_opt_outs order by chat_wid')).toEqual(before);
-    for (const call of ["app_wa_opt_out_file('x', null, 'm', now(), 'n')", "app_wa_opt_out_confirm('x', 'm')", "app_wa_opt_out_confirm_failed('x', 'm')", 'app_whatsapp_flow_runs_due(1)']) {
+    for (const call of ["app_wa_opt_out_file('x', null, 'm', now(), 'n')", "app_wa_opt_out_confirm('x', 'm')", "app_wa_opt_out_confirm_failed('x', 'm')", "app_wa_opt_out_confirm_next('x', 'm')", 'app_whatsapp_flow_runs_due(1)']) {
       await expect(as(PEOPLE.owner, () => q(`select public.${call}`))).rejects.toThrow(/permission denied/);
     }
     await db.exec('SET ROLE service_role');

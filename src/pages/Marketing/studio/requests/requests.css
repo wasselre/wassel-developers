@@ -93,19 +93,19 @@
 .rq-files li span { color: var(--standard-earth); }
 
 /* The same choices in a narrow card, such as one day of a batch: marks alone, and one short row for each size. */
-.rq-spec--compact { gap: var(--standard-space-8); }
-.rq-spec--compact .rq-platforms { gap: var(--standard-space-4); }
-.rq-spec--compact .rq-platform { padding-inline: var(--standard-space-4); }
-.rq-spec--compact .standard-formats__choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); gap: var(--standard-space-4); }
-.rq-spec--compact .standard-formats__choice { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: var(--standard-space-8); min-height: 56px; padding: var(--standard-space-4) var(--standard-space-8); text-align: start; }
-.rq-spec--compact .standard-formats__text { justify-items: start; padding: 0; }
-.rq-spec--compact .standard-formats__phone { width: 25px; height: 45px; padding: 2px; border-radius: 4px; }
-.rq-spec--compact .standard-formats__screen { gap: 2px; padding-block: 3px; border-radius: 3px; }
-.rq-spec--compact .standard-formats__line { height: 2px; margin-inline: 2px; }
-.rq-spec--compact .standard-formats__name { font-size: var(--standard-text-14); }
-.rq-spec--compact .standard-formats__buttons,
-.rq-spec--compact .standard-formats__size ~ .standard-formats__size,
-.rq-spec--compact .standard-formats__note:not([role='status']) { display: none; }
+.rq-spec.rq-spec--compact { gap: var(--standard-space-8); }
+.rq-spec.rq-spec--compact .rq-platforms { gap: var(--standard-space-4); }
+.rq-spec.rq-spec--compact .rq-platform { padding-inline: var(--standard-space-4); }
+.rq-spec.rq-spec--compact .standard-formats__choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); gap: var(--standard-space-4); }
+.rq-spec.rq-spec--compact .standard-formats__choice { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: var(--standard-space-8); min-height: 56px; padding: var(--standard-space-4) var(--standard-space-8); text-align: start; }
+.rq-spec.rq-spec--compact .standard-formats__text { justify-items: start; padding: 0; }
+.rq-spec.rq-spec--compact .standard-formats__phone { width: 25px; height: 45px; padding: 2px; border-radius: 4px; }
+.rq-spec.rq-spec--compact .standard-formats__screen { gap: 2px; padding-block: 3px; border-radius: 3px; }
+.rq-spec.rq-spec--compact .standard-formats__line { height: 2px; margin-inline: 2px; }
+.rq-spec.rq-spec--compact .standard-formats__name { font-size: var(--standard-text-14); }
+.rq-spec.rq-spec--compact .standard-formats__buttons,
+.rq-spec.rq-spec--compact .standard-formats__size ~ .standard-formats__size,
+.rq-spec.rq-spec--compact .standard-formats__note:not([role='status']) { display: none; }
 
 @media (max-width: 767px) {
   /* Two sizes to a row; the pixels are in the files needed, right under them. */

@@ -90,10 +90,10 @@ const MarketingRules = lazy(() => import('@/pages/Marketing/workspace/RulesPage'
 const MarketingRule = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulePage })));
 const MarketingReadiness = lazy(() => import('@/pages/Marketing/workspace/ReadinessPage').then((m) => ({ default: m.ReadinessPage })));
 const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
-const CampaignDetail = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.CampaignDetail })));
+const CampaignDetail = lazy(() => import('@/pages/Marketing/CampaignDetail').then((m) => ({ default: m.CampaignDetail })));
 const SocialAccounts = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialAccounts })));
 const SocialResults = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialResults })));
-const ContentTasks = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.ContentTasks })));
+const ContentTasks = lazy(() => import('@/pages/Marketing/studio/requests/ContentTasks').then((m) => ({ default: m.ContentTasks })));
 const MarketingStudioSettings = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.MarketingStudioSettings })));
 const ContentDetail = lazy(() => import('@/pages/Marketing/StudioContent').then((m) => ({ default: m.ContentDetail })));
 const OrganicPublishing = lazy(() => import('@/pages/Marketing/StudioPublishing').then((m) => ({ default: m.OrganicPublishing })));

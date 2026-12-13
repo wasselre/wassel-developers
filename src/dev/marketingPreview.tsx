@@ -16,7 +16,9 @@ import { EMPTY_BRAND, cleanProfileSpec, splitPastedPosts, type BrandSettings, ty
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import StudioWorkspace, { MarketingLanding, type StudioShellApi } from '../pages/Marketing/StudioWorkspace';
-import { CampaignDetail, ContentTasks, MarketingStudioSettings } from '../pages/Marketing/StudioPages';
+import { MarketingStudioSettings } from '../pages/Marketing/StudioPages';
+import { CampaignDetail } from '../pages/Marketing/CampaignDetail';
+import { ContentTasks } from '../pages/Marketing/studio/requests/ContentTasks';
 import { OrganicPublishing } from '../pages/Marketing/StudioPublishing';
 import { PaidAdsPage } from '../pages/Marketing/paidAds/PaidAdsPage';
 import { SocialAccounts, SocialResults, type SocialResultsApi } from '../pages/Marketing/social/SocialPage';
@@ -344,7 +346,7 @@ if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoo
 
 /** Additive DEV-only reuse for the isolated controls acceptance page; default preview behavior is unchanged. */
 export const marketingStudioFixture = {
-  shell, writer, designer, roles: ROLES,
+  shell, writer, designer, paidAds: paidApi, roles: ROLES,
   snapshot: () => structuredClone({ data, cards, profiles, versions, posts, types, run, brand, setup, designSetup, designVersions, designProfiles, designs }),
   restore: (saved: ReturnType<typeof studioFixtureSnapshot>) => {
     Object.assign(data, saved.data); cards.splice(0, cards.length, ...saved.cards); profiles.splice(0, profiles.length, ...saved.profiles);

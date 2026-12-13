@@ -27,6 +27,7 @@ automatic checks.
 | B1.6 | "Late", "failed" and "danger" are `#8E2F22` on `#F6DED8`; "on track", "done" and "accepted" are `#2F5634` on `#E2ECDF`; nothing else uses red or green. |
 | B1.7 | Quiet grey `#8A7A6C` appears only on text of 16 px or larger; smaller quiet text uses earth `#6B4226`. |
 | B1.8 | No colour outside this list (plus the dark shade band `#302820` for the undo bar, the call screen and dark headers), and no gradients. |
+| B1.9 | Hint brown `#7C6D60` is used only for the example text inside an empty box (P7.8) and the words of a button that cannot be pressed yet (P1.8). |
 
 Recorded owner decision, 13 December 2026 (Saad): the device frames in the shared preview, and the post drawn inside them, use realistic device colours (21st.dev iPhone 16 Pro and MacBook Pro by Ali Imam) instead of the B1 palette. B1 still applies to everything around them.
 
@@ -101,8 +102,11 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P1.5 | A disabled button stays visible with its reason under it (W7); never hide the only way forward; in an actions menu an action that cannot be used yet stays listed, greyed, with its reason, and only a missing permission removes it. |
 | P1.6 | Do not use a link-styled text for an action that changes data; use a quiet button. |
 | P1.7 | On a phone the main button of a task screen is full width and 48 to 52 px tall, within thumb reach. |
+| P1.8 | A button that cannot be pressed yet has no fill, a border at 14% and its words in hint brown (B1.9), whatever its kind; its reason stays under it (P1.5, W7). |
 
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 3, 8 and 11): P1.1 changed from "The family is: main (earth fill, cream text), secondary (white, earth border and text), quiet (earth text only), danger (`#8E2F22` fill, white text), icon button (44 × 44, `aria-label`)." to the text above, so a quiet button reads as a button and not as a link. P1.5 changed from "A disabled button stays visible with its reason under it (W7); never hide the only way forward." to the text above: several secondary buttons side by side become one actions menu, the shared `ActionsMenu` (`src/components/ui/standard/ActionsMenu.tsx`), and the menu never hides an action only because it cannot be used yet.
+
+Recorded owner decision, 13 December 2026 (Saad, "yes to all nine", after seeing before and after pictures in English and Arabic): P1.8 and B1.9 added. Before, a button that could not be pressed had a cream fill and earth words, close to the quiet button, so it looked as if it could be pressed. The pictures showed `#7F7063`, which is 4.4:1 on the cream page ground; `#7C6D60` looks the same and keeps A1 (4.5:1) on white and on cream. The look is drawn once in the shared button (`src/components/ui/standard/Button.css`); no page draws its own.
 
 ### P2 Date and time (version 2 quick picks, version 3 free times)
 | Rule | |
@@ -166,8 +170,11 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P7.5 | On a computer boxes sit two or three per row, chosen by their width; on a phone they sit in one column, except related boxes (من / إلى), which share a row. |
 | P7.6 | Creating a record is one task screen with sections and a progress bar, its picks and details together; the one-question-per-step form is not used, not even the first time. |
 | P7.7 | Every box has a real `<label>`; placeholders never replace labels. |
+| P7.8 | Example text inside an empty box is hint brown (B1.9), so it never looks typed in. Where the example could pass for a real answer, such as a name, it starts with "For example:" («مثال:»). Typed text stays shade. |
 
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, Prototype 1 «rule B»): P7.1 changed from "The label sits inside the box and moves to its top when filled; the box is at least 56 px tall." to the text above, for shorter forms that read at a glance. It is built once in the shared field and picker (`src/components/ui/standard/Field.css`, `Pickers.css`); no screen sets its own field box size, and `scripts/product/check-design.mjs` (`no-field-size-copies`) refuses a stylesheet that does. Errors stay under the box (P7.4).
+
+Recorded owner decision, 13 December 2026 (Saad, "yes to all nine", after seeing before and after pictures in English and Arabic): P7.8 and B1.9 added. He chose both proposals: the lighter text everywhere, through the one rule of the shared field (`src/components/ui/standard/Field.css`), and "For example:" where the example could pass for a real answer. A short hint that is not an example, such as «اختياري», "Search…" or "Choose a date", gets the lighter text only.
 
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 6 and 10): P7.5 changed from "On a computer boxes sit two per row; related boxes (من / إلى) share a row on a phone too." and P7.6 from "The guided one-question-per-step form is used only the first time someone does a task (first client, first project setup), never for daily work." to the text above. A form uses several columns, chosen by each box's width, not one full-width box per row. Section 8's «import steps: guided, P7.6» predates this decision.
 

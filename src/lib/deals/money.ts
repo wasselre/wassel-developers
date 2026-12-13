@@ -36,6 +36,8 @@ export interface DealMoneyFull {
   totals: { deposit: number; deposit_known: boolean; payments: number; paid: number; refunded: number; kept: number; moved: number; moved_in: number; waiting: number; available: number;
     reservation_amount: number | null; own_deposit: number };
   evidence_file_id: string | null;
+  /** Nobody confirmed the payment: what stands behind it. Null once it is confirmed, or when nothing says money arrived. */
+  unconfirmed?: Unconfirmed | null;
   moved_in: Array<{ id: string; amount: number; from: DealLabel; to_deposit: number; unplaced: number; approved_at: string }>;
   targets: MoneyTarget[]; deposit_checks: DepositCheck[]; reversed_payments: ReversedPayment[];
   settlement: { decision: 'refund' | 'keep' | 'move' | null; reason: string | null; at: string; by: PersonNames | null; deposit_source: 'confirmed' | 'typed' | 'before_rules'; deposit_note: string | null; deposit_agreed: boolean } | null;
@@ -74,6 +76,19 @@ export const supabaseDealMoneyApi: DealMoneyApi = {
   saveRules: (rules) => call('app_refund_settings_save', { p_settings: rules }),
 };
 export const DealMoneyApiContext = createContext<DealMoneyApi>(supabaseDealMoneyApi);
+
+export type Unconfirmed = 'cheque' | 'receipt' | 'none';
+export const UNCONFIRMED: Record<Unconfirmed, Words> = {
+  cheque: ['تم استلام الشيك ولم يتم تأكيده بعد', 'Cheque received, not confirmed yet'],
+  receipt: ['أُرفق إيصال ولم يتم تأكيد الدفعة بعد', 'Receipt attached, payment not confirmed yet'],
+  none: ['لم يتم تأكيد الدفعة بعد، ولا إيصال لها', 'Payment not confirmed yet, and no receipt'],
+};
+/** Before anybody decides, the line says how the deal ended and whether its money is sure. */
+export const undecidedLine = (status: string | null | undefined, unconfirmed: Unconfirmed | null | undefined): Words => {
+  const [ar, en] = status === 'expired' ? ['انتهت مدة الحجز', 'Expired'] : ['أُلغيت الصفقة', 'Cancelled'];
+  return unconfirmed === 'cheque' ? [`${ar} والشيك غير مؤكد`, `${en}, the cheque isn’t confirmed`]
+    : unconfirmed ? [`${ar} والدفعة غير مؤكدة`, `${en}, the payment isn’t confirmed`] : [`${ar} وفيها مبلغ`, `${en}, with money in it`];
+};
 
 /** Where the deal's money is now, and what it waits for: the card's chip and the two lines of a deal card. */
 export const MONEY_STATE: Record<MoneyState, { now: Words; waiting: Words | null }> = {
@@ -116,6 +131,7 @@ export const unitLabel = (d: Pick<DealLabel, 'unit_number' | 'project_name' | 'n
   [d?.unit_number ? (isAr ? `وحدة ${d.unit_number}` : `Unit ${d.unit_number}`) : d?.number, d?.project_name].filter(Boolean).join(' · ') || (isAr ? 'صفقة أخرى' : 'Another deal');
 
 /** Does a typed deposit wait for a colleague? The same rule as the database, to say so before the press. */
-export const typedNeedsColleague = (typed: number, ownDeposit: number, agreed?: number): boolean => typed !== agreed && (ownDeposit <= 0 || typed < ownDeposit || typed < (agreed ?? 0));
+export const typedNeedsColleague = (typed: number, ownDeposit: number, unconfirmed: Unconfirmed | null | undefined, agreed?: number): boolean =>
+  typed !== agreed && !(ownDeposit > 0 && typed === ownDeposit && typed >= (agreed ?? 0) && (unconfirmed ?? 'receipt') === 'receipt');
 /** The reversed payments that still take money away from the client. */
 export const openReversals = (m: DealMoneyFull): ReversedPayment[] => m.reversed_payments.filter((p) => p.status === 'waiting' || p.status === 'refused');

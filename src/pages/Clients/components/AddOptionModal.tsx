@@ -13,6 +13,8 @@ import {
   type ProjectStoreSlices,
 } from '@/lib/projects/projectView';
 import { buildOptionFacts } from '@/lib/matching/optionFacts';
+import { unitWithProject } from '@/lib/matching/optionName';
+import { unitNames, unitSearchText } from '@/lib/projects/unitTitle';
 import type { AppModel, AppRecord } from '@/types';
 import { saveConflictText } from '@/lib/parties/errors';
 
@@ -109,11 +111,6 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
     if (!m || needsQuery) return [];
     const q = query.trim().toLowerCase();
     const ap = modelByName(models, 'all_projects');
-    const projName = (id: string | null): string => {
-      if (!id || !ap) return '';
-      const p = (records[ap.id] ?? []).find((r) => r.id === id);
-      return p ? asString((p.data as Record<string, unknown>).project_name) ?? '' : '';
-    };
 
     const out: Candidate[] = [];
     for (const rec of records[m.id] ?? []) {
@@ -131,10 +128,8 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
           .filter(Boolean).join('، ');
         price = shown(rollupByKind(ap, d, 'price_range') ?? d.price_range);
       } else if (tab === 'unit') {
-        const code = asString(d.unit_code) ?? asString(d.unit_number) ?? '';
-        const parent = projName(firstId(d.project_id));
-        name = [parent, code].filter(Boolean).join(' — ') || L('وحدة بدون رقم', 'Unnamed unit');
-        searchable = `${code} ${parent}`;
+        name = unitWithProject(store, rec, isAr);
+        searchable = `${name} ${unitSearchText(unitNames(d))}`;
         location = asString(d.unit_model) ?? '';
         price = shown(d.total_price);
       } else {
@@ -166,7 +161,8 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
       clientId,
       sourceType: tab,
       sourceId: c.rec.id,
-      sourceName: c.name,
+      // As saveUnitOption.ts: the saved name is a fallback, always in the records' own language.
+      sourceName: tab === 'unit' ? unitWithProject({ models, records }, c.rec, true) : c.name,
       facts: buildOptionFacts(store, tab, c.rec),
       addedFrom: 'manual',
       status: 'suitable',

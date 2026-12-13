@@ -334,7 +334,7 @@ export async function buildUnitsTablePdf({
       const bg = i % 2 ? '#ffffff' : `${BRAND.cream}55`;
       const status = optLabel(u.status, isAr);
       return `<tr style="border-top:1px solid ${BRAND.sand}55;background:${bg}">
-        <td style="${num(isAr ? 'right' : 'left')};font-weight:700;color:${BRAND.chocolate}">${esc(u.code) || `#${u.id.slice(0, 6)}`}</td>
+        <td style="${num(isAr ? 'right' : 'left')};font-weight:700;color:${BRAND.chocolate}">${esc(u.title)}</td>
         <td style="${num(isAr ? 'right' : 'left')};color:${BRAND.charcoal}99">${esc(u.developerCode) || '—'}</td>
         <td style="${num(isAr ? 'right' : 'left')}">${esc(optLabel(u.type, isAr)) || '—'}</td>
         <td style="${num(isAr ? 'left' : 'right')}">${u.area != null ? `${fmt(u.area)}` : '—'}</td>
@@ -358,7 +358,7 @@ export async function buildUnitsTablePdf({
     <div style="padding:22px 32px">
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid ${BRAND.sand}66">
         <thead><tr style="background:${BRAND.cream};color:${BRAND.chocolate};font-weight:700">
-          <th style="${th(isAr ? 'right' : 'left')}">${isAr ? 'الكود' : 'Code'}</th>
+          <th style="${th(isAr ? 'right' : 'left')}">${isAr ? 'الوحدة' : 'Unit'}</th>
           <th style="${th(isAr ? 'right' : 'left')}">${isAr ? 'رمز المطور' : 'Dev. code'}</th>
           <th style="${th(isAr ? 'right' : 'left')}">${isAr ? 'النوع' : 'Type'}</th>
           <th style="${th(isAr ? 'left' : 'right')}">${isAr ? 'المساحة (م²)' : 'Area (m²)'}</th>
@@ -477,7 +477,7 @@ async function unitSheetSections({
   // that is still «على الخارطة» has to say so on its own sheet too.
   const delivery = resolveProjectDelivery((project.raw.data ?? {}) as Record<string, unknown>);
   const deliveryPhrase = isAr ? delivery.phrase?.ar ?? null : delivery.phrase?.en ?? null;
-  const unitTitle = esc(unit.unitNumber ?? unit.code) || `#${unit.id.slice(0, 8)}`;
+  const unitTitle = esc(unit.title);
 
   const left = [
     factRow(isAr ? 'النوع' : 'Type', optLabel(unit.type, isAr), isAr),
@@ -504,7 +504,7 @@ async function unitSheetSections({
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
         <div>
           <div style="font-size:22px;font-weight:700;color:${BRAND.chocolate}">${unitTitle}</div>
-          ${unit.developerCode ? `<div style="font-size:12px;color:${BRAND.charcoal}99;margin-top:2px">${isAr ? 'رمز المطور' : 'Dev. code'}: ${esc(unit.developerCode)}</div>` : ''}
+          ${unit.developerLine ? `<div style="font-size:12px;color:${BRAND.charcoal}99;margin-top:2px">${esc(unit.developerLine)}</div>` : ''}
         </div>
         <div style="text-align:${isAr ? 'left' : 'right'}">
           <div style="font-size:20px;font-weight:700;color:${BRAND.copper}">${esc(sar(unit.totalPrice)) || NA}</div>
@@ -534,7 +534,7 @@ async function unitSheetSections({
   // ── page 2 — the floor plan, given the whole sheet ──
   const planPage = planUri
     ? sheet(`
-      ${headerHtml(project, isAr, isAr ? `مخطط الوحدة ${unit.unitNumber ?? unit.code ?? ''}`.trim() : `Floor plan · ${unit.unitNumber ?? unit.code ?? ''}`.trim())}
+      ${headerHtml(project, isAr, `${isAr ? 'مخطط' : 'Floor plan'} · ${unit.title}`)}
       <div style="padding:22px 32px">
         <div style="font-size:16px;font-weight:700;color:${BRAND.chocolate};border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
           ${isAr ? 'المخطط' : 'Floor plan'}
@@ -547,7 +547,7 @@ async function unitSheetSections({
   const entryDown = entryDownPayment(planRows);
   const paymentsPage = planRows.length
     ? sheet(`
-      ${headerHtml(project, isAr, isAr ? `خطط سداد الوحدة ${unit.unitNumber ?? unit.code ?? ''}`.trim() : `Payment plans · ${unit.unitNumber ?? unit.code ?? ''}`.trim())}
+      ${headerHtml(project, isAr, `${isAr ? 'خطط السداد' : 'Payment plans'} · ${unit.title}`)}
       <div style="padding:24px 32px">
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
           <div style="font-size:20px;font-weight:700;color:${BRAND.chocolate}">${isAr ? 'خطط السداد' : 'Payment plans'}</div>
@@ -556,7 +556,6 @@ async function unitSheetSections({
           </div>
         </div>
         <div style="margin-bottom:12px;font-size:13px">
-          <span style="color:${BRAND.charcoal}88">${isAr ? 'الوحدة' : 'Unit'}:</span>
           <b style="color:${BRAND.chocolate}">${unitTitle}</b>
           ${unit.totalPrice != null ? `<span style="color:${BRAND.charcoal}88"> · ${isAr ? 'السعر' : 'Price'}:</span> <b style="color:${BRAND.copper}">${esc(sar(unit.totalPrice))}</b>` : ''}
           ${deliveryPhrase ? `<span style="color:${BRAND.charcoal}88"> · ${isAr ? 'الحالة' : 'Status'}:</span> <b style="color:${BRAND.chocolate}">${esc(deliveryPhrase)}</b>` : ''}
@@ -716,5 +715,5 @@ export function unitSheetsPdfFilename(count: number): string {
 
 export function unitPdfFilename(project: ProjectView, unit: UnitView): string {
   const proj = slug(project.projectId ?? project.name, project.id.slice(0, 8));
-  return `app-unit-${proj}-${slug(unit.unitNumber ?? unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
+  return `app-unit-${proj}-${slug([unit.titleHasBuilding && unit.building, unit.unitNumber ?? unit.developerCode ?? unit.code].filter(Boolean).join('-'), unit.id.slice(0, 8))}.pdf`;
 }

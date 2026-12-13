@@ -129,7 +129,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
         : undefined;
   const retryReason = retry === 'custom' && !retryAt(retry, customRetry) ? (isAr ? 'اختر وقت المحاولة التالية.' : 'Choose when to try again.') : undefined;
   const projectValue = picker.projectName
-    ? `${picker.projectName}${picker.withUnits ? ` · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}` : ''}`
+    ? `${picker.projectName}${picker.withUnits ? ` · ${picker.unitLabels.length > 0 ? picker.unitLabels.join(isAr ? '، ' : ', ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}` : ''}`
     : '';
   const title = missed ? (isAr ? 'مكالمة فائتة' : 'Missed call') : (isAr ? 'مكالمة واردة' : 'Incoming call');
 

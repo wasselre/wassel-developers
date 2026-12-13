@@ -22,7 +22,7 @@ const hind: UserRef = { id: uid(3), en: 'Hind · sample', ar: 'هند · نمو�
 const team = Array.from({ length: 14 }, (_, i): UserRef => ({ id: uid(100 + i), en: `Agent ${i + 1} · sample`, ar: `موظف ${i + 1} · نموذج` }));
 const everyone = [mona, fahad, hind, ...team];
 
-export function buildBoardFixture({ role, status, now = Date.now() }: { role: BoardRole; status: BoardStatus; now?: number }) {
+export function buildBoardFixture({ role, status, now = Date.now(), many = false, technical = false }: { role: BoardRole; status: BoardStatus; now?: number; many?: boolean; /** May manage connections, so the server's own error is readable. */ technical?: boolean }) {
   const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
   const empty = status === 'empty';
   const alarm = (id: string, rule: string, urgency: BoardAlarm['urgency'], o: Partial<BoardAlarm> = {}): BoardAlarm => ({
@@ -39,6 +39,11 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
     alarm('6', 'financing_stalled', 'today', { is_deal: true, subject_type: 'reservation', status: 'disputed', dispute: { reason: 'البنك طلب أسبوعاً إضافياً', by: fahad, at: ago(2), ruling: null, ruling_note: null } }),
     alarm('7', 'task_postponed', 'today', { status: 'snoozed', exception: { reason: 'customer_travelling', note: null, until: ago(-72), by: fahad, at: ago(5), ruling: null } }),
   ];
+  // ?many=1: the 349 items of a board nobody cleared for a while, handed over in no order.
+  const crowd = (count: number, make: (i: number) => BoardAlarm) => Array.from({ length: count }, (_, i) => make((i * 37) % count));
+  const owners = [fahad, hind, mona];
+  if (many) active.push(...crowd(120, (i) => alarm(`m${i}`, i % 2 ? 'customer_waiting' : 'task_overdue', i % 2 ? 'now' : 'today', { owner: owners[i % 3], occurred_at: ago(400 - i), escalated_at: ago(300 - i), escalation_reason: 'time' })));
+  const lateTasks = many ? Array.from({ length: 221 }, (_, k) => (k * 37) % 221).map((i) => ({ task_id: `late${i}`, client_id: `cl${i}`, client_name: `عميل نموذج ${1000 + i}`, type: 'whatsapp_follow_up', due_at: ago(600 - i), age_minutes: (600 - i) * 60, assignee: owners[i % 3]! })) : [];
   const mine = (a: BoardAlarm) => role === 'manager' || a.owner?.id === fahad.id;
   const report = (measured: boolean): LevelZeroReport => ({
     from: ago(168), to: ago(0), now: ago(0), timezone: 'Asia/Riyadh', is_manager: role === 'manager',
@@ -73,7 +78,7 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
   const attention = (): Attention => ({
     generated_at: ago(0), last_sweep_at: ago(0.05), answers_enabled: true, capture_enabled: !empty, escalation_mode: 'log_only', scope: role === 'manager' ? 'all' : 'own',
     rulings: empty || role !== 'manager' ? [] : active.filter((a) => a.status !== 'open'), escalations: empty ? [] : active.filter((a) => a.escalated_at && mine(a)),
-    overdue: empty ? [] : [{ task_id: 't9', client_id: 'c9', client_name: 'عميل نموذج 9', type: 'whatsapp_follow_up', due_at: ago(7), age_minutes: 420, assignee: fahad }],
+    overdue: empty ? [] : [{ task_id: 't9', client_id: 'c9', client_name: 'عميل نموذج 9', type: 'whatsapp_follow_up', due_at: ago(7), age_minutes: 420, assignee: fahad }, ...lateTasks],
     faults: { channels: empty || role !== 'manager' ? [] : [{ channel_key: 'wa', label_en: 'WhatsApp line 2', label_ar: 'خط واتساب 2', status: 'error', last_ok_at: ago(4), error: 'session stopped' }],
       // UI-SI-07: a known kind and one the app has no words for; neither code may reach the screen.
       alerts: empty || role !== 'manager' ? [] : [
@@ -138,8 +143,10 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
     allocations: empty ? [] : [
       { task_id: 'f1', agent_id: fahad.id, working_day: today, reason: 'owner' }, { task_id: 'f2', agent_id: fahad.id, working_day: today, reason: 'project' },
       { task_id: 'f3', agent_id: hind.id, working_day: today, reason: 'overflow' },
+      // Someone who left: not in the user list any more.
+      { task_id: 'f4', agent_id: uid(77), working_day: today, reason: 'owner' },
     ],
-    workload_agents: [{ user_id: fahad.id, available: true, capacity_per_day: 10 }, { user_id: hind.id, available: false, capacity_per_day: null }],
+    workload_agents: [{ user_id: fahad.id, available: true, capacity_per_day: 10 }, { user_id: hind.id, available: false, capacity_per_day: null }, { user_id: uid(77), available: false, capacity_per_day: null }],
     policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 3, after_visit_attempt_cap: 3, no_show_hours: 2, unknown_project: 'any_available', cancelled_tasks_count: false },
   };
   const salesRpc = (name: string): unknown => {
@@ -155,7 +162,8 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
       : { 'board.attention.view': 'own', 'board.performance.view': 'own', 'board.alarms.view': 'own', 'board.alarms.answer': 'own' };
   const access: MyAccess = {
     user_id: role === 'manager' ? MANAGER_ID : AGENT_ID, is_owner: false, kinds: [], model_grants: [],
-    workspaces: [{ id: uid(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions }],
+    workspaces: [{ id: uid(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions },
+      ...(technical ? [{ id: uid(31), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions: { 'connections.manage': 'all' } }] : [])],
   } as unknown as MyAccess;
   const stamp = ago(24 * 120);
   const users = [

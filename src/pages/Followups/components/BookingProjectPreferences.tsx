@@ -18,6 +18,7 @@ import { resolveUnitView } from '@/lib/projects/unitView';
 import { saveProjectToClient, saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import type { SaveOptionResult } from '@/lib/matching/clientOptions';
 import { soldSentence } from '@/lib/projects/soldUnits';
+import { UnitName } from '@/components/projects/UnitName';
 import { unitsSoldNow } from '@/lib/projects/soldCheck';
 import ProjectsUnitsBrowser from '@/pages/Chats/components/ProjectsUnitsBrowser';
 import ProjectDetailPage from '@/pages/Projects/ProjectDetailPage';
@@ -125,7 +126,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   useEffect(() => {
     onSelectionChange?.({ projectId: project?.id ?? null, unitIds: JSON.parse(selectedUnitIdsKey) as string[] });
   }, [project?.id, selectedUnitIdsKey, onSelectionChange]);
-  const soldChosen = selectedUnits.filter((unit) => unit.status?.value === 'sold').map((unit) => unit.unitNumber ?? unit.code ?? '');
+  const soldChosen = selectedUnits.filter((unit) => unit.status?.value === 'sold').map((unit) => unit.title);
   const unavailable = selectedUnits.length !== unitIds.length || selectedUnits.some(unit => unit.status?.value !== 'available');
   const openUnit = views.find(unit => unit.id === openUnitId) ?? null;
   const openUnitProject = projects.find(p => p.id === openUnit?.projectId);
@@ -225,7 +226,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
         : suggestions.length === 0 ? <p className="fu-text">{L('لا توجد وحدة متاحة تطابق هذه التفضيلات. عدّل التفضيلات أو تصفح المخزون.', 'No available unit meets these preferences. Adjust the preferences or browse inventory.')}</p>
           : <div className="fu-suggestion__grid">{suggestions.slice(0, 3).map(({ project: p, bestUnit, matchingUnitCount, locationFit, amenitiesToConfirm }) => <button type="button" key={p.id} disabled={saving} onClick={() => setBrowserSeed({ projectId: p.id, unitIds: [bestUnit.id] })} className="fu-suggestion">
             <strong>{name(p)}</strong>
-            <span>{L('الوحدة المقترحة', 'Suggested unit')}: <Num>{bestUnit.code ?? bestUnit.unitNumber ?? bestUnit.id}</Num></span>
+            <span>{L('الوحدة المقترحة', 'Suggested unit')}: <UnitName text={bestUnit.title} /></span>
             <span><Num>{bestUnit.bedrooms ?? '—'}</Num> {L('غرف', 'bedrooms')} · <Num>{bestUnit.area ?? '—'}</Num> {L('م²', 'm²')} · <Num>{matchingUnitCount}</Num> {L('وحدة مناسبة', 'suitable units')}</span>
             {bestUnit.totalPrice != null && <span className="fu-strong"><Num>{money(bestUnit.totalPrice, lang)}</Num></span>}
             {locationFit === 'unverified' && <span>{L('الموقع يحتاج تأكيداً قبل عرضه على العميل', 'Confirm location before offering to the client')}</span>}
@@ -240,7 +241,8 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
         {!readOnly && <Button tone="quiet" disabled={saving} onClick={() => setBrowserSeed({ projectId, unitIds })}>{L('تعديل الاختيار', 'Edit selection')}</Button>}
       </div>
       {selectedUnits.length > 0 && <div className="fu-suggestion__grid">{selectedUnits.map(unit => <button type="button" key={unit.id} onClick={() => setOpenUnitId(unit.id)} className="fu-suggestion">
-        <strong><Num>{unit.code ?? unit.unitNumber ?? unit.id}</Num></strong>
+        <strong><UnitName text={unit.title} /></strong>
+        {unit.developerLine && <span><UnitName text={unit.developerLine} /></span>}
         <span><Num>{unit.bedrooms ?? '—'}</Num> {L('غرف', 'bedrooms')} · <Num>{unit.area ?? '—'}</Num> {L('م²', 'm²')}</span>
         <span className="fu-strong">{L('التفاصيل والمخطط', 'Details & plan')}</span>
       </button>)}</div>}

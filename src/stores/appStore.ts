@@ -69,6 +69,9 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { applyDeviceModules, resetModules } from '@/lib/modules/useModules';
 import type { MyAccess } from '@/lib/access/types';
 import { isRetiredModel } from '@/lib/featureFlags';
+import { unitRecordTitle } from '@/lib/projects/unitTitle';
+import { watchUnitsLanding } from './unitsLanding';
+import { rowById } from '@/lib/records/largeCollections';
 import type {
   TrackedLinkEngagement,
   TrackedInterestRow,
@@ -2257,25 +2260,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       running: Number(r.running) || 0,
       value: r.value === null ? null : Number(r.value),
     }));
-    // Unit ids → unit codes, so the timeline says which unit was opened.
-    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const unitIds = [...new Set(rows
-      .filter((r) => (r.kind === 'unit_open' || r.kind === 'sent') && r.item && UUID.test(r.item))
-      .map((r) => r.item as string))];
-    const labels = new Map<string, string>();
-    for (let i = 0; i < unitIds.length; i += 200) {
-      const { data: units, error: uErr } = await supabase
-        .from('records')
-        .select('id, code:data->>unit_code')
-        .in('id', unitIds.slice(i, i + 200));
-      if (uErr) {
-        // Codes are a nicety — the timeline still renders without them.
-        console.error('[loadInterestTimeline] unit code read failed:', uErr.message);
-        break;
-      }
-      for (const u of (units ?? []) as unknown as Array<{ id: string; code: string | null }>) if (u.code) labels.set(u.id, u.code);
-    }
-    return rows.map((r) => ({ ...r, unit_label: r.item ? labels.get(r.item) ?? null : null }));
+    // Which unit was opened, by its one name. The whole units list has to be in first: the name says the building only
+    // when the project has several. No list (nothing to see, or it did not load): the line says "the unit".
+    const unitsModel = get().models.find((m) => m.name === 'units');
+    if (!unitsModel || !rows.some((r) => r.item && (r.kind === 'unit_open' || r.kind === 'sent')) || !(await whenModelIdsLanded([unitsModel.id]))) return rows;
+    const { records, language } = get(), units = records[unitsModel.id];
+    return rows.map((r) => {
+      const unit = r.kind === 'unit_open' || r.kind === 'sent' ? rowById(units, r.item) : undefined;
+      return { ...r, unit_label: unit ? unitRecordTitle(units, unit, language === 'ar') : null };
+    });
   },
   webhookSlugs: [],
   webhookPayloads: [],
@@ -7058,3 +7051,5 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
 }));
+
+watchUnitsLanding(useAppStore);

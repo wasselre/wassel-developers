@@ -1,0 +1,2 @@
+/* Where a name has to break, it breaks between its parts ("Unit 105 ·" / "Building A"), never in a number or code. */
+.unit-name-part { white-space: nowrap; }

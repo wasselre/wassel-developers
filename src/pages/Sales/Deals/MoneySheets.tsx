@@ -90,7 +90,7 @@ export function CorrectSheet({ m, waiting, onOpenReceipt, onSubmit, onClose }: {
           validate={(v) => (v === '' ? t('اكتب المبلغ.', 'Write the amount.') : undefined)} />
         <TextField label={t('السبب', 'Reason')} value={reason} onChange={setReason} maxLength={500} required dir="auto" disabled={busy}
           validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />
-        <Note>{t('المبلغ الأقل من مبلغ الحجز، أو الأقل مما يُحسب الآن، يوافق عليه زميل آخر أولاً.', 'An amount below the reservation amount, or below what counts now, waits for a colleague.')}</Note>
+        <Note>{t('لم يؤكد أحد هذه الدفعة، فيوافق زميل آخر على المبلغ الجديد أولاً، ولا يُعتمد شيء ولا يُصرف قبل ذلك.', 'Nobody confirmed this payment, so a colleague agrees to the new amount first. Nothing is approved or paid out before that.')}</Note>
       </StandardForm>
     </Overlay>
   );

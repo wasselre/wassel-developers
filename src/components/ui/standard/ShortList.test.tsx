@@ -14,6 +14,7 @@ afterEach(() => {
   renderer = null;
 });
 
+const focusable = Array.from({ length: 9 }, () => ({ tabIndex: 0, focus: vi.fn() }));
 const rows = (n: number) => Array.from({ length: n }, (_, index) => ({ id: `r${index + 1}`, name: `ورقة ${index + 1}` }));
 const base = { label: 'الأوراق', itemKey: (row: { id: string }) => row.id, renderItem: (row: { name: string }) => <span>{row.name}</span> };
 const count = (html: string) => (html.match(/standard-short-list__row"/g) ?? []).length;
@@ -28,6 +29,20 @@ describe('ShortList (P13.S4.3)', () => {
     act(() => more.props.onClick());
     expect(rowsShown()).toBe(8);
     expect(renderer!.root.findAllByType(Button)).toHaveLength(0);
+  });
+
+  it('once opened shows every row, also one added later, and the button stays away', () => {
+    act(() => { renderer = create(<ShortList {...base} items={rows(8)} />, { createNodeMock: () => ({ children: focusable }) }); });
+    act(() => renderer!.root.findByType(Button).props.onClick());
+    // The focus goes to the first row the press opened, the sixth.
+    expect(focusable.map((row) => row.focus.mock.calls.length)).toEqual([0, 0, 0, 0, 0, 1, 0, 0, 0]);
+    act(() => renderer!.update(<ShortList {...base} items={rows(9)} />));
+    const list = renderer!.root.findAllByType('li');
+    expect(list).toHaveLength(9);
+    expect(list[8]!.findByType('span').props.children).toBe('ورقة 9');
+    expect(renderer!.root.findAllByType(Button)).toHaveLength(0);
+    // Adding a row moves nobody's focus.
+    expect(focusable.reduce((sum, row) => sum + row.focus.mock.calls.length, 0)).toBe(1);
   });
 
   it('takes ten rows for a home page card, and shows no «عرض المزيد» when everything fits', () => {

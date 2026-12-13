@@ -16,6 +16,7 @@ import type { AppRecord } from '@/types';
 import type { ClientPageStatus } from '../clientpage/fixture';
 import { aiActivitySample, buildClientTabsFixture, CLIENT_LATE_CALL, CLIENT_NO_NEXT, portalSample } from './fixture';
 import '@/index.css';
+import { sampleUnitNames } from '@/dev/unitNamesSample';
 import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
 import '../clientpage/preview.css';
@@ -82,6 +83,7 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildClientTabsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit' });
+sampleUnitNames(fixture);
 // The Files AI review page opens with files.ai_review (AI-21); a view-only person has only files.search.
 fixture.access.workspaces.push({
   id: '00000000-0000-4000-8000-000000000031', kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false,

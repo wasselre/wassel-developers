@@ -54,7 +54,7 @@ export default function BoardTools() {
     catch (e) { setRetryFailure((f) => ({ message: t(`Unassigned work was not retried: ${message(e)}. Nothing changed.`, `لم تُعد محاولة التوزيع: ${message(e)}. لم يتغير شيء.`), attempt: (f?.attempt ?? 0) + 1 })); }
     finally { setRetrying(false); }
   };
-  const name = (id: string) => { const u = users.find((x) => x.id === id); return (isAr ? u?.name_ar : u?.name_en) ?? id; };
+  const name = (id: string) => { const u = users.find((x) => x.id === id); return (isAr ? u?.name_ar || u?.name_en : u?.name_en || u?.name_ar) || t('Former employee', 'موظف سابق'); };
   return (
     <>
       <BoardSection title={t('Daily allocations', 'التخصيص اليومي')} label={t('Daily allocations', 'التخصيص اليومي')}>

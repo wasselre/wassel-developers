@@ -271,6 +271,9 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     deal('ماجد السبيعي · نموذج', '36', 'cancelled', { cancelled_at: ago(1), confirmed_at: null, unit: { id: 'u8', number: '36', status: 'available' } }),
     deal('لمى العنزي · نموذج', '39', 'cancelled', { cancelled_at: ago(30), unit: { id: 'u9', number: '39', status: 'available' } }),
     deal('رنا الغامدي · نموذج', '42', 'cancelled', { cancelled_at: ago(12), unit: { id: 'u10', number: '42', status: 'available' } }),
+    // Requests that ran out with a cheque nobody confirmed: one undecided, one with an amount a colleague typed.
+    deal('هدى السبيعي · نموذج', '45', 'expired', { receipt_at: null, unit: { id: 'u11', number: '45', status: 'available' }, unconfirmed: 'cheque' }),
+    deal('ماجد الشمري · نموذج', '48', 'expired', { receipt_at: null, unit: { id: 'u12', number: '48', status: 'available' } }),
   ];
   const funds = sampleMoney(deals.map((d) => ({ id: d.row.id, unit: d.row.unit.number ?? '', status: d.row.status })));
   const moneyApi = moneyApiOf(funds, role === 'manager' ? { request: true, approve: true, pay: true } : { request: false, approve: false, pay: false }, (work) => write(work));

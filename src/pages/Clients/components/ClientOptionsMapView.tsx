@@ -1,6 +1,7 @@
 import { rowById } from '@/lib/records/largeCollections';
 import { useMemo, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
+import { optionName } from '@/lib/matching/optionName';
 import {
   buildColoredPinIcon, buildPillIcon,
 } from '@/lib/locationUtils';
@@ -95,7 +96,7 @@ export default function ClientOptionsMapView({ options, isAr, renderCard, height
       if (lat == null || lng == null) continue;
       const status = d.status as ClientOptionStatus;
       const isMain = d.is_main === true;
-      const name = typeof d.source_name === 'string' && d.source_name ? d.source_name : L('بدون اسم', 'Untitled');
+      const name = optionName({ models, records }, r, isAr) ?? L('بدون اسم', 'Untitled');
       out.push({
         id: r.id,
         lat,

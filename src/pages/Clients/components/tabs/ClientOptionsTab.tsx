@@ -27,6 +27,8 @@ import ContactAdvertiserButton from '@/components/market/ContactAdvertiserButton
 import QualityBadge from '@/components/market/QualityBadge';
 import DeliveryPill from '@/components/matching/DeliveryPill';
 import { resolveDeliveryStatus } from '@/lib/matching/deliveryStatus';
+import { optionName, optionSearchText } from '@/lib/matching/optionName';
+import { UnitName } from '@/components/projects/UnitName';
 import AddOptionModal from '../AddOptionModal';
 import LogUnansweredRequestModal from '../LogUnansweredRequestModal';
 import ClientOptionsMapView from '../ClientOptionsMapView';
@@ -485,7 +487,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       if (sourceFilter !== 'all' && r.data.source_type !== sourceFilter) return false;
       if (q) {
         const f = (r.data.facts ?? {}) as Record<string, unknown>;
-        const hay = [r.data.source_name, f.district, f.city, f.external_id]
+        const hay = [optionSearchText({ models, records }, r, isAr), f.district, f.city, f.external_id]
           .filter((x): x is string => typeof x === 'string')
           .join(' ')
           .toLowerCase();
@@ -573,7 +575,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     return res;
   }
 
-  const nameOf = (r: AppRecord) => String(r.data.source_name || L('الخيار', 'the option'));
+  const nameOf = (r: AppRecord) => optionName({ models, records }, r, isAr) || L('الخيار', 'the option');
   const statusWord = (status: ClientOptionStatus) => (isAr ? CLIENT_OPTION_STATUS_META[status].ar : CLIENT_OPTION_STATUS_META[status].en);
 
   function onToggleMain(r: AppRecord) {
@@ -629,16 +631,17 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   }
 
   // ── Units PDF (unit options) ─────────────────────────────────────────────
-  // unit record id → the option's display name (for the dialog title).
+  // unit record id → the option's display name in both languages (for the dialog title and the message).
   const optionByUnitId = useMemo(() => {
-    const m = new Map<string, string>();
+    const m = new Map<string, { ar: string; en: string }>();
     for (const r of options) {
       if (r.data.source_type === 'unit' && typeof r.data.source_id === 'string') {
-        m.set(r.data.source_id, String(r.data.source_name || r.data.source_id));
+        const name = (ar: boolean) => optionName({ models, records }, r, ar) ?? (ar ? 'وحدة' : 'Unit');
+        m.set(r.data.source_id, { ar: name(true), en: name(false) });
       }
     }
     return m;
-  }, [options]);
+  }, [options, models, records]);
   // Unit record ids of the currently selected UNIT options (bulk send).
   const selectedUnitIds = useMemo(
     () => options
@@ -718,23 +721,24 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   /** The units as tracked-link targets (project + label). A unit that is not
    *  loaded or has no project is left out of the LINK choice — it would still
    *  go in the PDF, which throws loudly for it. Null when none resolve. */
-  const trackedUnitsFor = (ids: string[]): Array<{ projectId: string; unitId: string; label: string }> | null => {
+  const trackedUnitsFor = (ids: string[]): Array<{ projectId: string; unitId: string; labelFor: (ar: boolean) => string }> | null => {
     const st = useAppStore.getState();
     const um = modelByName(st.models, 'units');
     const unitRecs = new Map((um ? st.records[um.id] ?? [] : []).map((r) => [r.id, r]));
-    const out: Array<{ projectId: string; unitId: string; label: string }> = [];
+    const out: Array<{ projectId: string; unitId: string; labelFor: (ar: boolean) => string }> = [];
     for (const id of ids) {
       const rec = unitRecs.get(id);
       const pid = rec ? (rec.data as Record<string, unknown>).project_id : null;
       if (typeof pid !== 'string' || !pid) return null;
-      out.push({ projectId: pid, unitId: id, label: optionByUnitId.get(id) ?? id.slice(0, 8) });
+      out.push({ projectId: pid, unitId: id, labelFor: (ar) => optionByUnitId.get(id)?.[ar ? 'ar' : 'en'] ?? (ar ? 'وحدة' : 'Unit') });
     }
     return out.length > 0 ? out : null;
   };
 
-  const unitNamesFor = (ids: string[]): string => {
-    const names = ids.map((id) => optionByUnitId.get(id)).filter(Boolean) as string[];
-    return names.length <= 3 ? names.join('، ') : `${names.slice(0, 3).join('، ')}…`;
+  const unitNamesFor = (ids: string[], ar = isAr): string => {
+    const names = ids.map((id) => optionByUnitId.get(id)?.[ar ? 'ar' : 'en']).filter(Boolean) as string[];
+    const comma = ar ? '، ' : ', ';
+    return names.length <= 3 ? names.join(comma) : `${names.slice(0, 3).join(comma)}…`;
   };
 
   // ── Multi-select + bulk actions ──────────────────────────────────────────
@@ -814,7 +818,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     if (!deleteTarget) return;
     const res = deleteClientOption(deleteTarget.id);
     if (!res.ok) throw new UserFacingError(`${L('لم يُحذف الخيار.', 'The option was not deleted.')} ${saveResultFailure(res, isAr)}`);
-    const name = String(deleteTarget.data.source_name || L('الخيار', 'the option'));
+    const name = nameOf(deleteTarget);
     setSelectedIds((prev) => { const n = new Set(prev); n.delete(deleteTarget.id); return n; });
     setCardResult(deleteTarget.id, { tone: 'done', text: L(`حذفنا «${name}» من خيارات العميل.`, `We removed «${name}» from the client’s list.`), index: cardIndex(deleteTarget.id), name });
     setDeleteTarget(null);
@@ -923,7 +927,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           : interest.message_level === 'rejected' ? L('قال إنه لا يناسبه', 'Said it does not suit them') : null,
     ].filter(Boolean).join(' · ') : '';
     const events = d.source_type === 'project' ? eventsByProject.get(String(d.source_id ?? '')) ?? [] : [];
-    const name = d.source_name || L('بدون اسم', 'Untitled');
+    const name = optionName({ models, records }, r, isAr) || L('بدون اسم', 'Untitled');
     const live = qualityBySourceId.get(String(d.source_id ?? ''));
     const grade = (typeof f.quality_grade === 'string' && f.quality_grade) ? f.quality_grade : live?.grade;
     const qualityScore = (typeof f.quality_score === 'number' && Number.isFinite(f.quality_score)) ? f.quality_score : live?.score;
@@ -948,7 +952,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
             />
           )}
           <div className="client-tab__option-name">
-            <h3 id={`option-${r.id}-name`} className="client-tab__option-title">{name}</h3>
+            <h3 id={`option-${r.id}-name`} className="client-tab__option-title">{d.source_type === 'unit' ? <UnitName text={name} /> : name}</h3>
             <p className="client-tab__meta client-tab__inline-icon">
               <MapPin aria-hidden="true" />
               {[district, city].filter(Boolean).join('، ') || L('الموقع غير محدد', 'Location not set')}
@@ -1338,12 +1342,12 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           clientName={chatPdf.clientName}
           clientPhone={chatPdf.clientPhone}
           titleFor={(a) => (unitPdfIds.length === 1
-            ? (a ? `وحدة ${unitNamesFor(unitPdfIds)}` : `Unit ${unitNamesFor(unitPdfIds)}`)
+            ? unitNamesFor(unitPdfIds, a)
             : (a ? `${unitPdfIds.length} وحدات` : `${unitPdfIds.length} units`))}
-          subtitleFor={() => unitNamesFor(unitPdfIds)}
+          subtitleFor={(a) => (unitPdfIds.length === 1 ? '' : unitNamesFor(unitPdfIds, a))}
           filenameFor={() => unitPdfFilename(unitPdfIds)}
           captionFor={(a) => (unitPdfIds.length === 1
-            ? (a ? `تفاصيل الوحدة ${unitNamesFor(unitPdfIds)}` : `Unit details — ${unitNamesFor(unitPdfIds)}`)
+            ? (a ? `تفاصيل ${unitNamesFor(unitPdfIds, true)}` : `Unit details: ${unitNamesFor(unitPdfIds, false)}`)
             : (a ? `تفاصيل ${unitPdfIds.length} وحدات` : `Details of ${unitPdfIds.length} units`))}
           buildFor={(a) => buildUnitSheetsPdf({ items: unitSheetItems(unitPdfIds, a), isAr: a })}
           trackedUnits={trackedUnitsFor(unitPdfIds)}

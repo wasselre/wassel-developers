@@ -226,16 +226,16 @@ export function messageMoney(v: number, isAr: boolean): string {
   return `${nf.format(Math.round(v))} ${isAr ? 'ر.س' : 'SAR'}`;
 }
 
-/** Short money: 1.37M / 1.37 مليون — for cards. */
+/** Short money: 1.37M / 1.37 مليون — for cards. One amount never breaks; a range breaks only between its two. */
 export function fmtMoneyShort(v: number | null | undefined, isAr: boolean): string {
   if (v == null || !Number.isFinite(v)) return '—';
   if (v >= 1_000_000) {
     const m = (v / 1_000_000).toFixed(v >= 10_000_000 ? 1 : 2).replace(/\.?0+$/, '');
-    return shortWithRiyal(isAr ? `${m} مليون` : `${m}M`, isAr ? 'ar' : 'en');
+    return shortWithRiyal(isAr ? `${m}\u00a0مليون` : `${m}M`, isAr ? 'ar' : 'en');
   }
   if (v >= 1_000) {
     const k = Math.round(v / 1_000);
-    return shortWithRiyal(isAr ? `${k} ألف` : `${k}K`, isAr ? 'ar' : 'en');
+    return shortWithRiyal(isAr ? `${k}\u00a0ألف` : `${k}K`, isAr ? 'ar' : 'en');
   }
   return fmtMoneyRounded(v, isAr);
 }

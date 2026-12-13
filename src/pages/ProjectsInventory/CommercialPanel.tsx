@@ -20,6 +20,7 @@ import {
   hasPermission,
 } from "@/lib/permissions";
 import { modelByName, fieldByCandidates } from "@/lib/projects/projectView";
+import { useUnitTitle } from "@/lib/projects/useUnitTitle";
 import {
   activeOffer,
   commercialStatus,
@@ -57,6 +58,7 @@ export default function CommercialPanel(props: CommercialProps) {
 function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor }: CommercialProps) {
   const store = useAppStore();
   const inventory = useInventoryState();
+  const unitTitleOf = useUnitTitle(isAr);
   const navigate = useNavigate();
   const [form, setForm] = useState<"offer" | "reservation" | null>(null);
   const [draftId, setDraftId] = useState<string | undefined>();
@@ -697,7 +699,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
             {askForm(r.id)}
             {cancelled?.id === r.id && <p role="status" className="inventory-metadata">{cancelled.text}</p>}
             {cancelling === r.id && <CancelReservation id={r.id} onClose={() => setCancelling(null)}
-              context={[clientName(r.data.client_id), unit.data.unit_number && txt(`وحدة ${unit.data.unit_number}`, `Unit ${unit.data.unit_number}`)].filter(Boolean).join(' · ')}
+              context={[clientName(r.data.client_id), unitTitleOf(unit.id)].filter(Boolean).join(' · ')}
               onCancel={async (payload, after) => {
                 if (!canUnit || !can(rm, 'edit')) throw new UserFacingError(txt('الإجراء لم يعد متاحاً. راجع الصلاحيات والحالة الحالية.', 'This action is no longer available. Check the current permissions and status.'));
                 await inventoryAction('cancel_reservation', unit.id, r.id, payload);

@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import CardView from './CardView';
+import { unitTitleById } from '@/lib/projects/unitTitle';
 import type { AppRecord, ModelField } from '@/types';
 
 interface UnitPickerFieldProps {
@@ -97,7 +98,6 @@ export default function UnitPickerField({ field, value, onChange, recordData }: 
   }, [value, field.is_multi]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const unitLabel = (u: AppRecord) => firstString(u.data, ['unit_code', 'unit_number', 'unit_model']) ?? u.id.slice(0, 8);
   const projectLabel = (p: AppRecord) => firstString(p.data, ['project_name', 'name']) ?? p.id.slice(0, 8);
 
   const toggleUnit = (id: string) => {
@@ -154,14 +154,13 @@ export default function UnitPickerField({ field, value, onChange, recordData }: 
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {selectedIds.map((id) => {
-            const u = allUnits.find((x) => x.id === id);
             return (
               <span
                 key={id}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-copper/10 text-copper"
               >
                 <Home size={11} />
-                {u ? unitLabel(u) : isAr ? 'وحدة محذوفة' : 'Deleted unit'}
+                {unitTitleById(allUnits, id, isAr) ?? (isAr ? 'وحدة' : 'Unit')}
                 <button type="button" onClick={() => removeUnit(id)} className="records-chip-x" aria-label={isAr ? 'إزالة' : 'Remove'}>
                   <X size={12} />
                 </button>

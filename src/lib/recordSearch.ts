@@ -2,6 +2,7 @@ import { rowById } from './records/largeCollections.js';
 import type { AppModel, AppRecord, ModelField, User } from '@/types';
 import { resolveLookupDisplayValue, resolveMirror } from './mirrorResolver';
 import { collectViewFields, readExpandedValue, type ExpandedField } from './sectionMirrorExpand';
+import { unitNames, unitSearchText } from './projects/unitTitle.js';
 
 /**
  * Convert Arabic-Indic (٠-٩, U+0660–U+0669) and Extended / Persian Arabic-Indic
@@ -274,8 +275,8 @@ function collectFieldSearchParts(
       return;
     }
     case 'unit_picker': {
-      // Stored as unit id(s); index each unit's code/number so a search for a
-      // unit code matches the parent record.
+      // Stored as unit id(s); index each unit's number, developer's code and our
+      // code, so a search for any of them matches the parent record.
       const unitModelId = field.unit_picker_unit_model_id ?? ctx.models.find((m) => m.name === 'units')?.id ?? null;
       if (!unitModelId) return;
       const targets = ctx.records[unitModelId] ?? [];
@@ -284,8 +285,8 @@ function collectFieldSearchParts(
         if (typeof id !== 'string') continue;
         const target = rowById(targets, id);
         if (!target) continue;
-        const dv = target.data['unit_code'] ?? target.data['unit_number'];
-        if (dv !== null && dv !== undefined && dv !== '') out.push(String(dv));
+        const numbers = unitSearchText(unitNames(target.data));
+        if (numbers) out.push(numbers);
       }
       return;
     }

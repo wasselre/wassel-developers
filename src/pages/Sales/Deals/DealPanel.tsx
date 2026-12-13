@@ -29,7 +29,7 @@ import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 import BuyerNationalAddress from './BuyerNationalAddress';
 import ClientMoney from './ClientMoney';
 import { MoneyDecision } from './MoneyDecision';
-import { DealMoneyApiContext, MONEY_STATE, type DealMoney } from '@/lib/deals/money';
+import { DealMoneyApiContext, MONEY_STATE, undecidedLine, type DealMoney } from '@/lib/deals/money';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -131,6 +131,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
     expires_at: (r.expires_at as string) ?? row.expires_at,
     payment_method: (r.payment_method as DealRow['payment_method']) ?? null,
     money_state: money?.state ?? null,
+    unconfirmed: money?.visible ? money.unconfirmed : row.unconfirmed,
     handover: { planned_date: r.handover_planned_date as string | undefined, completed_at: r.handover_completed_at as string | undefined, report_file_id: r.handover_report_file_id as string | undefined },
     financing: state.financing ? { id: state.financing.id, status: state.financing.financing_status as FinancingStatus, bank_name: (state.financing.bank_name as string) ?? null, last_step_at: (state.financing.last_step_at as string) ?? null } : null,
     transfer: state.transfer ? { id: state.transfer.id, status: state.transfer.transfer_status as never, transfer_date: (state.transfer.transfer_date as string) ?? null, last_step_at: (state.transfer.last_step_at as string) ?? null } : null,
@@ -174,7 +175,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
               : stage === 'financing' ? { title: t('سجّل خطوة التمويل التالية', 'Record the next financing step'), section: 'deal-financing' }
                 : stage === 'transfer' ? { title: t('سجّل خطوة الإفراغ التالية', 'Record the next transfer step'), section: 'deal-transfer' }
                   : { title: plannedHandover ? t('سلّم المفاتيح وسجّل من استلمها', 'Hand over the keys and record who received them') : t('حدد الموعد، ثم سلّم المفاتيح', 'Set the date, then hand over the keys'), section: 'deal-handover' };
-  const why = stage === 'refund' && money?.state ? MONEY_STATE[money.state].now[isAr ? 0 : 1] : flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
+  const why = stage === 'refund' && money?.state ? (money.state === 'decision' ? undecidedLine(live.status, live.unconfirmed) : MONEY_STATE[money.state].now)[isAr ? 0 : 1] : flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
   const rep = isAr ? row.sales_rep.name_ar : row.sales_rep.name_en ?? row.sales_rep.name_ar;
 
   return (
@@ -218,7 +219,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         failed={{ message: loadFailure?.message ?? '', attempt: loadFailure?.attempt ?? 1, onRetry: () => reload() }}
       >
         {state && <>
-          {money && (money.state || (money.visible && (money.settlement || money.moved_in.length > 0))) && <ClientMoney tx={row.id} money={money} methods={money.visible ? money.payment_methods : []}
+          {money && (money.state || (money.visible && (money.settlement || money.moved_in.length > 0))) && <ClientMoney tx={row.id} status={live.status} unconfirmed={live.unconfirmed} money={money} methods={money.visible ? money.payment_methods : []}
             onChanged={async () => { await reload().catch(() => undefined); onChanged(); }} />}
           <Section id="deal-reservation" title={t('الحجز', 'Reservation')}>
             {unitTaken && <p role="alert" className="brokers-note brokers-note--danger">

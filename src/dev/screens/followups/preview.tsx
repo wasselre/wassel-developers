@@ -24,6 +24,7 @@ import { useAppStore } from '@/stores/appStore';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
 import { installUnitReadPreview } from '@/lib/projects/soldCheck';
+import { sampleUnitNames } from '@/dev/unitNamesSample';
 import type { AppRecord } from '@/types';
 import {
   buildFollowupsFixture,
@@ -95,6 +96,7 @@ window.WebSocket = class {
 
 setDistrictShapeSource(async () => sampleDistricts());
 const fixture = buildFollowupsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit', many: ['many', 'wide'].includes(params.get('projects') ?? ''), wide: params.get('projects') === 'wide' });
+sampleUnitNames(fixture);
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

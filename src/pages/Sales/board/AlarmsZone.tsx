@@ -9,6 +9,8 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { loadAlarmBoard, type AlarmBoard, type BoardAlarm } from '@/lib/salesBoard/client';
+import { sortAlarms } from '@/lib/salesBoard/order';
+import { BoardGroup } from './BoardGroup';
 import { ruleTitle, URGENCIES, urgencyLabel } from '@/lib/salesBoard/labels';
 import AlarmRow from './AlarmRow';
 import { BoardSection, useBoardWords } from './BoardParts';
@@ -33,8 +35,8 @@ export default function AlarmsZone({ timeZone, from, to, person, version, onChan
       .catch((e) => { if (!cancelled) failed(e); });
     return () => { cancelled = true; };
   }, [from, to, person, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = useMemo(() => (board?.active ?? []).filter((a) => a.status === 'open'), [board]);
-  const answered = useMemo(() => (board?.active ?? []).filter((a) => a.status !== 'open'), [board]);
+  const open = useMemo(() => sortAlarms((board?.active ?? []).filter((a) => a.status === 'open')), [board]);
+  const answered = useMemo(() => sortAlarms((board?.active ?? []).filter((a) => a.status !== 'open')), [board]);
   const byRule = useMemo(() => { const m = new Map<string, number>(); for (const a of open) m.set(a.rule, (m.get(a.rule) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); }, [open]);
   const reload = async () => { const b = await loadAlarmBoard(from, to, person); setBoard(b); setFailure(null); };
 
@@ -62,13 +64,7 @@ export default function AlarmsZone({ timeZone, from, to, person, version, onChan
       {tab === 'open' && <>
         {byRule.length > 0 && <div className="board__chips">{byRule.map(([rule, count]) => <StatusChip key={rule} tone="quiet">{ruleTitle(rule, isAr)} <bdi>{n(count)}</bdi></StatusChip>)}</div>}
         {!open.length && <EmptyState message={t('No open alarms.', 'لا تنبيهات مفتوحة.')} />}
-        {URGENCIES.map((u) => {
-          const items = open.filter((a) => a.urgency === u);
-          return items.length ? <div key={u} className="board__section">
-            <h3 className="board__panel-kicker">{urgencyLabel(u, isAr)} · <bdi>{n(items.length)}</bdi></h3>
-            <ul className="board__items">{items.map(row)}</ul>
-          </div> : null;
-        })}
+        {URGENCIES.map((u) => <BoardGroup key={u} group={u} title={urgencyLabel(u, isAr)} items={open.filter((a) => a.urgency === u)} itemKey={(a) => a.id} renderItem={row} />)}
       </>}
       {tab === 'resolved' && <>
         {!resolved.length && <EmptyState message={t('No alarm was resolved in this period.', 'لم يُعالج تنبيه في هذه الفترة.')} />}
@@ -76,7 +72,7 @@ export default function AlarmsZone({ timeZone, from, to, person, version, onChan
         {moreFailure && <FailedState message={t(`More did not load: ${moreFailure.message}.`, `لم يُحمّل المزيد: ${moreFailure.message}.`)} attempt={moreFailure.attempt} onRetry={loadMore} />}
         {resolved.length < board.resolved_total && <Button tone="secondary" busy={loadingMore} onClick={() => void loadMore()}>{t('Show more', 'عرض المزيد')}</Button>}
       </>}
-      {tab === 'answers' && (answered.length ? <ul className="board__items">{answered.map(row)}</ul> : <EmptyState message={t('No exceptions or disputes.', 'لا استثناءات ولا اعتراضات.')} />)}
+      {tab === 'answers' && (answered.length ? <BoardGroup group="answers" title={t('Exceptions and disputes', 'استثناءات واعتراضات')} items={answered} itemKey={(a) => a.id} renderItem={row} /> : <EmptyState message={t('No exceptions or disputes.', 'لا استثناءات ولا اعتراضات.')} />)}
     </BoardSection>
   );
 }

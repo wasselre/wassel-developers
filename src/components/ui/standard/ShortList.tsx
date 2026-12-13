@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { navigateOnClick } from './frameLinks';
 import { standardDirection, useStandardLanguage } from './language';
@@ -34,40 +34,64 @@ export interface ShortListProps<T> {
   /** What shows when there is nothing: one quiet line (EmptyLine, P13.S4.5). */
   empty?: ReactNode;
   className?: string;
+  /**
+   * Opens this many more rows at a time instead of all the rest, for a list that can be hundreds long; the button then
+   * says how many are left, which a screen reader hears too. With `all`, step and shown do nothing.
+   */
+  step?: number;
+  /** How many rows show now, when the page keeps it (an address, a list that loads again); with onShown. */
+  shown?: number;
+  onShown?: (shown: number) => void;
+  /** renderItem returns exactly one <li>, for a page with its own cards (focus goes to the list's n-th child); rowsClassName then lays them out. */
+  ownRows?: boolean;
+  rowsClassName?: string;
 }
 
-export function ShortList<T>({ label, items, itemKey, renderItem, limit = 5, total, all, empty = null, className = '' }: ShortListProps<T>) {
+export function ShortList<T>({ label, items, itemKey, renderItem, limit = 5, total, all, empty = null, className = '', step, shown: shownByPage, onShown, ownRows = false, rowsClassName = '' }: ShortListProps<T>) {
   const language = useStandardLanguage();
   const ar = language === 'ar';
-  const [expanded, setExpanded] = useState(false);
-  const firstNew = useRef<HTMLLIElement>(null);
-  const focusNew = useRef(false);
+  const [open, setOpen] = useState(limit);
+  const list = useRef<HTMLUListElement>(null);
+  /** The index of the first row a press opened. */
+  const focusNew = useRef<number | null>(null);
+  const visible = all ? limit : Math.max(limit, shownByPage ?? open);
   const count = Math.max(total ?? items.length, items.length);
-  const shown = expanded && !all ? items : items.slice(0, limit);
+  const shown = items.slice(0, visible);
+  const left = items.length - shown.length;
+  const openMore = () => {
+    // Without a step, opened means every row, also one added later.
+    const next = step ? shown.length + step : Infinity;
+    focusNew.current = shown.length;
+    setOpen(next);
+    onShown?.(next);
+  };
   useEffect(() => {
-    if (!expanded || !focusNew.current) return;
-    focusNew.current = false;
+    const first = focusNew.current;
+    if (first === null) return;
+    // Cleared in every case: a later change of the list must not take the focus from somebody who is typing.
+    focusNew.current = null;
+    const row = list.current?.children[first] as HTMLElement | undefined;
+    if (!row) return;
     // The rows that just opened start where the list stopped: focus goes there, not back to the top.
-    firstNew.current?.focus({ preventScroll: false });
-  }, [expanded]);
+    row.tabIndex = -1;
+    row.focus({ preventScroll: false });
+  }, [visible]);
   if (items.length === 0) return <>{empty}</>;
   return (
     <div className={`standard-short-list ${className}`.trim()} dir={standardDirection(language)}>
-      <ul className="standard-short-list__rows" aria-label={label}>
-        {shown.map((item, index) => (
-          <li key={itemKey(item)} className="standard-short-list__row" ref={index === limit ? firstNew : undefined} tabIndex={index === limit ? -1 : undefined}>
-            {renderItem(item)}
-          </li>
-        ))}
+      <ul ref={list} className={`${ownRows ? 'standard-short-list__own' : 'standard-short-list__rows'} ${rowsClassName}`.trim()} aria-label={label}>
+        {shown.map((item) => (ownRows
+          ? <Fragment key={itemKey(item)}>{renderItem(item)}</Fragment>
+          : <li key={itemKey(item)} className="standard-short-list__row">{renderItem(item)}</li>))}
       </ul>
       {all && count > shown.length && (
         <a className={standardLinkClassName('standard-short-list__more', true)} href={all.href} onClick={navigateOnClick(all.href, all.onNavigate)}>
           {ar ? 'عرض الكل' : 'Show all'} (<Num>{count}</Num>)
         </a>
       )}
-      {!all && !expanded && items.length > limit && (
-        <Button tone="quiet" className="standard-short-list__more" onClick={() => { focusNew.current = true; setExpanded(true); }}>
-          {ar ? 'عرض المزيد' : 'Show more'}
+      {!all && left > 0 && (
+        <Button tone="quiet" className="standard-short-list__more" onClick={openMore}>
+          {step ? <>{ar ? 'عرض المزيد · بقي' : 'Show more ·'} <Num>{left}</Num>{ar ? '' : ' left'}</> : ar ? 'عرض المزيد' : 'Show more'}
         </Button>
       )}
     </div>

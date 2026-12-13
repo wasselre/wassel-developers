@@ -13,6 +13,7 @@ import { Num } from '@/components/ui/standard/Num';
 import type { LocationFit } from '@/lib/matching/bookingGeography';
 import { formatRange, type NumericRange, type ProjectView } from '@/lib/projects/projectView';
 import type { UnitView } from '@/lib/projects/unitView';
+import { UnitName } from './UnitName';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import '@/pages/Followups/followups.css';
 import './projectCard.css';
@@ -118,7 +119,7 @@ export default function ProjectCard({ v, facts, units = null, unitTotal = 0, pla
           <p className="fu-text fu-strong">{L('وحدات تناسب العميل', 'Units that suit the client')}: <Num>{units.length}</Num></p>
           {units.length === 0 && <p className="fu-text">{L('لا توجد وحدة متاحة تطابق كل طلبات العميل.', 'No available unit meets all the client’s wishes.')}</p>}
           {units.slice(0, FIRST_UNITS).map((unit) => <div key={unit.id} className="fu-unit">
-            <span className="fu-unit__code"><Num>{unit.unitNumber ?? unit.code ?? L('وحدة', 'Unit')}</Num></span>
+            <span className="fu-unit__code"><UnitName text={unit.title} /></span>
             {unit.bedrooms !== null && <span className="fu-unit__fact"><BedDouble aria-hidden="true" /><Num>{unit.bedrooms}</Num><span className="standard-visually-hidden">{L(' غرف', ' bedrooms')}</span></span>}
             {unit.area !== null && <span className="fu-unit__fact"><Ruler aria-hidden="true" /><Num>{`${number(unit.area)} ${L('م²', 'm²')}`}</Num></span>}
             {unit.floor && <span className="fu-unit__fact"><Layers aria-hidden="true" />{isAr ? unit.floor.label_ar : unit.floor.label_en}</span>}

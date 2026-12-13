@@ -193,7 +193,7 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
       : !data.appointment_date ? (isAr ? 'اختر تاريخ ووقت الموعد' : 'Pick the appointment date and time')
         : undefined;
   const projectValue = picker.projectName
-    ? `${picker.projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}`
+    ? `${picker.projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join(isAr ? '، ' : ', ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}`
     : '';
 
   return (

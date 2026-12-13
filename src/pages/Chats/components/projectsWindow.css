@@ -42,3 +42,5 @@
 .projects-window__unit:empty { display: none; }
 .projects-window__unit { position: absolute; z-index: 5; inset: 0; background: var(--standard-cream); }
 .projects-window__surface:has(> .projects-window__unit:not(:empty)) > :not(.projects-window__unit) { visibility: hidden; }
+/* The units table fits the window on a tablet: a column may be as narrow as its words. */
+.projects-window .projects-window__surface table :is(th, td) { min-width: 0; }

@@ -13,6 +13,7 @@
 
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
+import { unitNames, unitRecordTitle, unitSearchText } from '@/lib/projects/unitTitle';
 import type { AppModel, AppRecord } from '@/types';
 
 export interface DocumentLink {
@@ -99,6 +100,7 @@ const TITLE_SLUGS = [
  *  to the model label + short id so the UI always has something clickable. */
 export function recordTitle(model: AppModel | undefined, record: AppRecord, isAr: boolean): string {
   const data = record.data ?? {};
+  if (model?.name === 'units' && unitSearchText(unitNames(data))) return unitRecordTitle(useAppStore.getState().records[model.id], record, isAr);
   for (const slug of TITLE_SLUGS) {
     const v = data[slug];
     if (typeof v === 'string' && v.trim()) return v.trim();

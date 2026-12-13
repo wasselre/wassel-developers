@@ -14,6 +14,17 @@
   margin: 0;
 }
 
+/* On a phone the window is the whole screen, and the shared window leaves scrolling to what is in it. */
+.standard-overlay__surface--full-screen .deal-money-window {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.standard-overlay__surface--full-screen .deal-money-window > * {
+  flex-shrink: 0;
+}
+
 /* What was paid on one side, the decision on the other. */
 .deal-money-columns {
   display: grid;

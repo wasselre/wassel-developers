@@ -3,7 +3,7 @@ import type { AppRecord } from '@/types';
 
 const merged = vi.hoisted(() => ({ rows: [] as string[] }));
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
-vi.mock('@/stores/appStore', () => ({ useAppStore: { setState: vi.fn() } }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: { getState: () => ({ records: {}, language: 'ar' }), setState: vi.fn() } }));
 vi.mock('@/lib/realtime/mergeHandlers', () => ({ mergeRecordBatch: (events: Array<{ row: AppRecord }>) => { merged.rows.push(...events.map((e) => e.row.id)); return []; } }));
 import { installUnitReadPreview, unitsSoldNow } from './soldCheck';
 
@@ -13,7 +13,7 @@ afterEach(() => { installUnitReadPreview(null); vi.useRealTimers(); vi.restoreAl
 
 it('names the sold units and tells the open lists', async () => {
   installUnitReadPreview(async () => [unit('a', 'sold'), unit('b', 'available')]);
-  expect(await unitsSoldNow(['a', 'b'])).toEqual([{ id: 'a', label: 'A' }]);
+  expect(await unitsSoldNow(['a', 'b'])).toEqual([{ id: 'a', label: 'وحدة A' }]);
   expect(merged.rows).toEqual(['a']);
 });
 

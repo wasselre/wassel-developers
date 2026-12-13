@@ -283,7 +283,7 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
         <div key={u.id} className="overflow-hidden rounded-xl border border-sand/60 bg-white">
           <button type="button" onClick={() => void toggle(u)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start">
             <span className="min-w-0">
-              <span className="block truncate font-medium text-charcoal">{unitTitle(u, isAr)}</span>
+              <span className="block wrap-break-word font-medium leading-snug text-charcoal">{unitTitle(u, isAr)}</span>
               {u.floor && <span className="block text-xs text-charcoal/60">{tr('floor', isAr)}: {u.floor}</span>}
             </span>
             <span className="shrink-0 font-semibold text-copper"><Num>{money(u.price, isAr)}</Num></span>

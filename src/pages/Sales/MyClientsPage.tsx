@@ -17,6 +17,8 @@ import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig, wantsToBuySho
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
+import { unitNames, unitSearchText } from '@/lib/projects/unitTitle';
+import { useUnitTitle } from '@/lib/projects/useUnitTitle';
 import { normalizePhone, telUrl } from '@/lib/phone';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
@@ -679,6 +681,7 @@ export default function MyClientsPage() {
 
   // Project and unit names straight from their records (BW-4): a chip never shows an id, even when the scope
   // no longer holds a client with that project.
+  const unitTitleOf = useUnitTitle(isAr);
   const names = useMemo(() => {
     const recordsOf = (modelName: string) => {
       const m = models.find((x) => x.name === modelName);
@@ -693,16 +696,16 @@ export default function MyClientsPage() {
     const unitRecords = recordsOf('units');
     const unitProject = (id: string) => str(unitRecords.get(id)?.project_id);
     const unitName = (id: string) => {
-      const u = unitRecords.get(id);
-      const code = str(u?.unit_code) ?? (u?.unit_number != null ? String(u.unit_number) : null) ?? (isAr ? 'وحدة' : 'Unit');
+      const title = unitTitleOf(id) ?? (isAr ? 'وحدة' : 'Unit');
       const project = unitProject(id);
-      return project ? `${projectName(project)} · ${code}` : code;
+      return project ? `${projectName(project)} — ${title}` : title;
     };
     const companyProjects = [...projectRecords.keys()]
       .map((id) => ({ id, name: projectName(id) }))
       .sort((a, b) => a.name.localeCompare(b.name, isAr ? 'ar' : 'en'));
-    return { projectName, unitName, unitProject, companyProjects };
-  }, [models, records, sales, isAr]);
+    const unitNumbers = (id: string) => unitSearchText(unitNames(unitRecords.get(id)));
+    return { projectName, unitName, unitNumbers, unitProject, companyProjects };
+  }, [models, records, sales, isAr, unitTitleOf]);
 
   // Filter value sources. Stage / status / preference values come from the
   // live schema; projects, units, places and next actions from the scoped set.
@@ -765,7 +768,7 @@ export default function MyClientsPage() {
       lostReason: lostReasons,
       nextAction: nextActions,
       projects: withCounts(projectCounts, names.projectName),
-      units: withCounts(unitCounts, names.unitName),
+      units: withCounts(unitCounts, names.unitName).map((o) => ({ ...o, keywords: names.unitNumbers(o.value) })),
       // Schema tag options in their defined order, plus any stray stored value.
       tags: [
         ...toOpts('tags'),

@@ -5,6 +5,8 @@ import type { ClientFilters, LifecycleSegment } from '../lib/clientFilters';
 export interface FilterOption {
   value: string;
   label: string;
+  /** Other words a search finds it by (a unit's codes). */
+  keywords?: string;
 }
 
 export interface FilterOptionSources {

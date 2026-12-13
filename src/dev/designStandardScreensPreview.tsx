@@ -12,6 +12,7 @@ import MyClientsPage from '@/pages/Sales/MyClientsPage';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientsScreenFixture, type ScreenFixtureStatus, type ScreenRole } from './designStandardScreensFixture';
 import '@/index.css';
+import { sampleUnitNames } from './unitNamesSample';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
 import './designStandardScreensPreview.css';
@@ -48,6 +49,7 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildClientsScreenFixture({ role, status });
+sampleUnitNames(fixture);
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

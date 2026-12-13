@@ -125,7 +125,7 @@ function describe(s: TimelineStep, isAr: boolean): string {
   switch (s.kind) {
     case 'sent': {
       const what = s.focus === 'unit'
-        ? L(`رابط الوحدة${s.unitLabel ? ` ${s.unitLabel}` : ''}`, `a link to unit${s.unitLabel ? ` ${s.unitLabel}` : ''}`)
+        ? L(`رابط ${s.unitLabel ?? 'الوحدة'}`, `a link to ${s.unitLabel ?? 'the unit'}`)
         : s.focus === 'units' ? L('رابط قائمة الوحدات', 'a units-list link') : L('رسالة المشروع', 'the project message');
       const via = VIA[s.sentVia]?.[isAr ? 'ar' : 'en'] ?? s.sentVia;
       return L(`أرسلنا ${what} (${via})`, `We sent ${what} (${via})`);
@@ -139,7 +139,7 @@ function describe(s: TimelineStep, isAr: boolean): string {
     case 'video_play': return L('شغّل فيديو', 'Played a video');
     case 'video_progress': return L(`شاهد ${Math.round(s.value)}% من الفيديو`, `Watched ${Math.round(s.value)}% of the video`);
     case 'brochure_page': return s.value > 0 ? L(`وصل للصفحة ${s.value} من البروشور`, `Reached brochure page ${s.value}`) : L('تصفّح البروشور', 'Paged through the brochure');
-    case 'unit_open': return L(`فتح الوحدة${s.unitLabel ? ` ${s.unitLabel}` : ''}`, `Opened unit${s.unitLabel ? ` ${s.unitLabel}` : ''}`);
+    case 'unit_open': return L(`فتح ${s.unitLabel ?? 'الوحدة'}`, `Opened ${s.unitLabel ?? 'the unit'}`);
     case 'units_filter': return L(`بحث في الوحدات: ${filterText(s.item, true)}`, `Filtered units: ${filterText(s.item, false)}`);
     case 'map_open': return L('فتح الموقع في الخريطة', 'Opened the location in Maps');
   }

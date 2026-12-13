@@ -15,6 +15,15 @@
   list-style: none;
 }
 
+.standard-short-list__own {
+  width: 100%;
+}
+
+.standard-short-list__own > li:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
 .standard-short-list__row {
   display: flex;
   min-width: 0;

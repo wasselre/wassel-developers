@@ -11,6 +11,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { linkedId } from '@/lib/inventory/commercial';
 import { inventoryAction } from '@/lib/inventory/client';
 import { modelByName } from '@/lib/projects/projectView';
+import { unitRecordTitle } from '@/lib/projects/unitTitle';
 import ReservationGates from '@/pages/ProjectsInventory/ReservationGates';
 
 const OPEN = ['draft', 'confirmed'];
@@ -28,7 +29,7 @@ export default function ClientReservationsPanel({ clientId, isAr }: { clientId: 
   const unitLabel = (unitId: unknown) => {
     const unit = um ? (store.records[um.id] ?? []).find((u) => u.id === linkedId(unitId)) : undefined;
     const project = pm && unit ? (store.records[pm.id] ?? []).find((p) => p.id === linkedId(unit.data.project_id)) : undefined;
-    return [project?.data.project_name, unit ? t(`وحدة ${String(unit.data.unit_number ?? '')}`, `Unit ${String(unit.data.unit_number ?? '')}`) : null].filter(Boolean).join(' · ');
+    return [project?.data.project_name, unit && um ? unitRecordTitle(store.records[um.id], unit, isAr) : null].filter(Boolean).join(' · ');
   };
   const run = async (action: string, id: string, payload: Record<string, unknown> = {}) => {
     const row = rows.find((r) => r.id === id);

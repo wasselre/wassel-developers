@@ -339,6 +339,40 @@ async function checkGridRoom(page, origin, lang) {
   console.log(`ok ${label}: the grid has the whole ${room.content} px (${room.scroll}/${room.width}, no sideways scroll) with no empty panel, and a cell opens its list beside it`);
 }
 
+/**
+ * A board with 349 items (?many=1): ten of each group first, every item in the counts, 20 more at a press with the focus on
+ * the first new one, the same after a refresh and after opening an item and coming back, and a counter reaches its whole kind.
+ */
+async function checkLongLists(page, origin, width, height, lang) {
+  const label = `managerboard-${width}-${lang}-long-lists`;
+  await open(page, origin, width, height, `?role=manager&many=1${lang === 'en' ? '&lang=en' : ''}`);
+  const group = page.locator('[data-board-group="overdue"]'), rows = group.locator('.board__item'), more = group.getByRole('button', { name: lang === 'ar' ? /عرض المزيد/ : /Show more/ });
+  await rows.first().waitFor({ state: 'visible' });
+  const says = async (count, wanted) => { if (count !== wanted) throw new Error(`${label}: ${count}, expected ${wanted}`); };
+  const names = () => rows.locator('.board__item-title').allTextContents();
+  const counters = (await page.locator('.board__counter-number').allTextContents()).map(Number), total = counters.reduce((a, b) => a + b, 0);
+  const heads = (await page.locator('[data-board-group] > .board__panel-kicker bdi').allTextContents()).map(Number);
+  await says(heads.reduce((a, b) => a + b, 0), total); await says(heads.join(), counters.join()); await says(await rows.count(), 10);
+  if (total < 340) throw new Error(`${label}: the long board has only ${total} items`);
+  const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+  const first = await names();
+  await checkBasics(page, label, width, 1);
+  if (!(await more.textContent()).includes(String(counters[1] - 10))) throw new Error(`${label}: the button does not say how many are left`);
+  // The address keeps how far it is open, so the rows follow a moment after the press.
+  await more.click(); await rows.nth(29).waitFor({ state: 'visible' }); await says(await rows.count(), 30);
+  const focused = await rows.nth(10).evaluate((el) => el === document.activeElement);
+  if (!focused) throw new Error(`${label}: the focus is not on the first new item`);
+  const opened = await names(); await says(opened.slice(0, 10).join('|'), first.join('|'));
+  await page.getByRole('button', { name: WORDS[lang].refresh, exact: true }).first().click(); await page.waitForTimeout(400);
+  await says((await names()).join('|'), opened.join('|'));
+  await rows.nth(20).getByRole('button').first().click(); await page.waitForFunction(() => window.location.pathname.includes('/model/followups/'));
+  await page.goBack(); await rows.first().waitFor({ state: 'visible' }); await says((await names()).join('|'), opened.join('|'));
+  await page.locator('.board__counter').nth(1).click(); await page.waitForFunction(() => document.querySelectorAll('[data-board-group]').length === 1);
+  for (let open = 50; await more.count(); open += 20) { await more.click(); await rows.nth(Math.min(open, counters[1]) - 1).waitFor({ state: 'visible' }); }
+  await says(await rows.count(), counters[1]);
+  console.log(`ok ${label}: ${total} items, 10 of each group first (${tall} px), 20 more at a press with the focus, kept after refresh and coming back, all ${counters[1]} of one kind reached`);
+}
+
 /** A tablet beside the side menu: about 430 px are left with the menu open, 630 px folded. The four figures keep their words whole. */
 async function checkCounters(page, origin, lang) {
   for (const room of [430, 634, 820]) {
@@ -434,6 +468,7 @@ async function main() {
     page.on('pageerror', (error) => errors.push(String(error)));
     for (const [width, height] of SIZES) {
       for (const lang of ['ar', 'en']) await checkReady(page, server.origin, width, height, lang);
+      for (const lang of ['ar', 'en']) await checkLongLists(page, server.origin, width, height, lang);
       await checkAgent(page, server.origin, width, height);
       await checkDeals(page, server.origin, width, height);
       for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);

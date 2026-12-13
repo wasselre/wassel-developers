@@ -13,6 +13,8 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { activeOffer, activeReservation, inventoryTotals, isOpenForSale, linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { inventoryAction, useInventoryState } from '@/lib/inventory/client';
 import type { ProjectView } from '@/lib/projects/projectView';
+import { unitRecordTitle } from '@/lib/projects/unitTitle';
+import { UnitName } from '@/components/projects/UnitName';
 import type { AppRecord } from '@/types';
 import { inventoryText, timeLeft } from './inventoryText';
 import type { InventoryNav } from './types';
@@ -25,7 +27,7 @@ interface AttentionItem {
   id: string;
   kind: 'reservation' | 'offer';
   unitId: string;
-  unitNumber: string;
+  unitName: string;
   projectName: string | null;
   at: number | null;
   raw: string;
@@ -91,7 +93,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
       id: r.id,
       kind,
       unitId,
-      unitNumber: latinDigits(String(unit?.data.unit_number ?? '—')),
+      unitName: unit ? latinDigits(unitRecordTitle(units, unit, language === 'ar')) : '—',
       projectName: projectName(unit),
       at: moment.at,
       raw: moment.text,
@@ -122,7 +124,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
             {items.map((entry) => (
               <li key={entry.id} className="inventory-attention__row">
                 <div className="inventory-attention__text">
-                  <span className="inventory-attention__unit">{t.unit} <Num>{entry.unitNumber}</Num></span>
+                  <span className="inventory-attention__unit"><UnitName text={entry.unitName} /></span>
                   {entry.projectName && <span className="inventory-attention__project">{entry.projectName}</span>}
                   <span className="inventory-attention__when">
                     {entry.kind === 'reservation' ? t.expiresAt : t.validUntil} <Num>{entry.raw}</Num>
@@ -133,7 +135,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
                 </div>
                 <Button
                   tone="secondary"
-                  aria-label={t.openUnitOf(entry.unitNumber)}
+                  aria-label={t.openUnitOf(entry.unitName)}
                   onClick={() => nav.openUnit(entry.unitId)}
                 >
                   {t.openUnit}

@@ -10,6 +10,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { installInventoryPreviewRpc } from '@/lib/inventory/client';
 import InventoryHome from '@/pages/ProjectsInventory/InventoryHome';
 import { useAppStore } from '@/stores/appStore';
+import { sampleUnitNames } from '@/dev/unitNamesSample';
 import { buildInventoryFixture, type InventoryFixtureStatus, type InventoryRole } from './inventoryFixture';
 import '@/index.css';
 import '@/lib/i18n';
@@ -64,6 +65,7 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildInventoryFixture({ role, status });
+sampleUnitNames(fixture);
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

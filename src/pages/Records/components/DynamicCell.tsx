@@ -21,6 +21,7 @@ function Badge({ label, color }: { label: string; color?: string }) {
 import WhatsAppIcon from '@/components/ui/WhatsAppIcon';
 import { telUrl, whatsappUrl } from '@/lib/phone';
 import { resolveMirror, resolveLookupDisplayValue, resolveLookupLabel } from '@/lib/mirrorResolver';
+import { unitTitleById } from '@/lib/projects/unitTitle';
 import { formatRangeValue } from './RangeField';
 import { formatFormulaValue, isFormulaErrorValue } from '@/lib/formulaEngine';
 import {
@@ -604,7 +605,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
     }
 
     case 'unit_picker': {
-      // Stored value is unit id(s); display each as its unit_code chip,
+      // Stored value is unit id(s); display each by its one name,
       // resolved against the units model (configurable, defaults to `units`).
       const unitModelId = field.unit_picker_unit_model_id ?? models.find((m) => m.name === 'units')?.id ?? null;
       if (!unitModelId) return <span className="text-brand-earth">—</span>;
@@ -615,12 +616,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           ? [value]
           : [];
       if (ids.length === 0) return <span className="text-brand-earth">—</span>;
-      const labelFor = (id: string): string => {
-        const r = rowById(unitRecords, id);
-        if (!r) return isAr ? 'محذوف' : 'Deleted';
-        const v = r.data['unit_code'] ?? r.data['unit_number'];
-        return v !== undefined && v !== null && v !== '' ? String(v) : id.slice(0, 8);
-      };
+      const labelFor = (id: string): string => unitTitleById(unitRecords, id, isAr) ?? (isAr ? 'وحدة' : 'Unit');
       return (
         <div className="flex flex-wrap gap-1">
           {ids.map((id) => (

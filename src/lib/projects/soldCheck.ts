@@ -2,6 +2,7 @@ import type { AppRecord } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
+import { unitRecordTitle } from './unitTitle';
 
 /** Longer than this and the save goes on as if nothing was asked: a slow connection never blocks an appointment. */
 const READ_LIMIT_MS = 3_000;
@@ -37,7 +38,8 @@ export async function unitsSoldNow(ids: string[]): Promise<Array<{ id: string; l
     ]);
     const sold = rows.filter((row) => ids.includes(row.id) && row.data.unit_status === 'sold');
     if (sold.length) mergeRecordBatch(sold.map((row) => ({ event: 'UPDATE' as const, row })), useAppStore.setState as Parameters<typeof mergeRecordBatch>[1]);
-    return sold.map((row) => ({ id: row.id, label: String(row.data.unit_number || row.data.unit_code || '') }));
+    const { records, language } = useAppStore.getState();
+    return sold.map((row) => ({ id: row.id, label: unitRecordTitle(records[row.model_id], row, language === 'ar') }));
   } catch (error) {
     console.warn('[units] status not read before saving:', error instanceof Error ? error.message : error);
     return [];

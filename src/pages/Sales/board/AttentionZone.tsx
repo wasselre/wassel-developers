@@ -3,8 +3,9 @@
  * faults and open rulings, live, whatever the period. "Nothing needs you" is said only when the
  * checks have really run; while calls and messages are not captured the screen says so.
  *
- * On the standard (L3): four counters first (red only for late work), then one list, late first
- * (escalations, then overdue tasks, then rulings and faults). A counter filters the list to its kind;
+ * On the standard (L3): four counters first (red only for late work), then one group per kind, late first
+ * (escalations, then overdue tasks, then rulings and faults). A group's heading counts all its items and shows the first
+ * 10, then 20 more at a time (BoardGroup): one company had 349 items drawn at once. A counter leaves only its kind;
  * the person chips narrow it to that person's items (display only: the database already chose what
  * this role may see).
  */
@@ -16,6 +17,8 @@ import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import type { Attention, BoardAlarm, OverdueRow } from '@/lib/salesBoard/client';
 import { attentionState } from '@/lib/salesBoard/labels';
+import { sortAlarms, sortOverdue } from '@/lib/salesBoard/order';
+import { BoardGroup } from './BoardGroup';
 import { useHas } from '@/lib/access/useAccess';
 import AlarmRow from './AlarmRow';
 import { alertWords, channelWords } from './alertWords';
@@ -36,9 +39,9 @@ interface Props {
 export function attentionFor(data: Attention, person: string | null) {
   const mine = (owner: { id: string } | null) => !person || owner?.id === person;
   return {
-    escalations: data.escalations.filter((a) => mine(a.owner)),
-    overdue: data.overdue.filter((o) => mine(o.assignee)),
-    rulings: data.rulings.filter((a) => mine(a.owner)),
+    escalations: sortAlarms(data.escalations.filter((a) => mine(a.owner))),
+    overdue: sortOverdue(data.overdue.filter((o) => mine(o.assignee))),
+    rulings: sortAlarms(data.rulings.filter((a) => mine(a.owner))),
     channels: data.faults.channels,
     alerts: data.faults.alerts,
   };
@@ -83,31 +86,34 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
       facts={[{ key: 'due', label: <>{t('Due', 'موعدها')} <bdi>{when(o.due_at, timeZone, isAr)}</bdi></> }]}
       actions={<Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(`/model/followups/${o.task_id}`)}>{t('Open the task', 'افتح المهمة')}</Button>} />;
   };
-  const items = data ? [
-    ...(show('escalations') ? view!.escalations.map(alarm) : []),
-    ...(show('overdue') ? view!.overdue.map(overdue) : []),
-    ...(show('rulings') ? view!.rulings.map(alarm) : []),
-    ...(show('faults') ? data.faults.channels.map((h) => {
+  const channel = (h: Attention['faults']['channels'][number]) => {
       const words = channelWords(h.status, isAr, canConnect);
       const settings = canConnect && /wa|whatsapp/i.test(h.channel_key) ? '/settings/whatsapp' : null;
       return <BoardItem key={`ch-${h.channel_key}`}
         chips={<StatusChip tone="danger">{HEALTH_LABELS[h.status][isAr ? 1 : 0]}</StatusChip>}
         title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{isAr ? h.label_ar : h.label_en}</span>}
         reason={<>{words.what} {words.todo}{canConnect && h.error && (
-          <details className="board__details"><summary>{t('تفاصيل تقنية', 'Technical details')}</summary><bdi dir="ltr">{h.error}</bdi></details>
+          <details className="board__details"><summary>{t('Technical details', 'تفاصيل تقنية')}</summary><bdi dir="ltr">{h.error}</bdi></details>
         )}</>}
         ownerLabel={t('Owner', 'المسؤول')}
         facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : [])]}
         actions={settings ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(settings)}>{t('Open WhatsApp settings', 'افتح إعدادات واتساب')}</Button> : undefined} />;
-    }) : []),
+  };
     // UI-SI-07 / BW-FS-4: the alert in plain words, what to do and where; never its code.
-    ...(show('faults') ? data.faults.alerts.map((a) => { const words = alertWords(a.kind, isAr, a.detail); return <BoardItem key={`al-${a.id}`}
+  const alert = (a: Attention['faults']['alerts'][number]) => { const words = alertWords(a.kind, isAr, a.detail); return <BoardItem key={`al-${a.id}`}
       title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{t('System alert', 'تنبيه نظام')}</span>}
       reason={<>{words.what} {words.todo}</>}
       ownerLabel={t('Owner', 'المسؤول')}
       facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]}
-      actions={words.link ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(words.link!.to)}>{words.link.label}</Button> : undefined} />; }) : []),
-  ] : [];
+      actions={words.link ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(words.link!.to)}>{words.link.label}</Button> : undefined} />; };
+  const shown = view ? (['escalations', 'overdue', 'rulings', 'faults'] as const).filter((k) => show(k) && (k === 'faults' ? view.channels.length + view.alerts.length : view[k].length) > 0) : [];
+  const groups = view && <>
+    {shown.includes('escalations') && <BoardGroup group="escalations" title={t('Escalated alarms', 'تنبيهات مصعّدة')} items={view.escalations} itemKey={(a) => a.id} renderItem={alarm} />}
+    {shown.includes('overdue') && <BoardGroup group="overdue" title={t('Tasks overdue past the line', 'مهام تأخرت عن الحد')} items={view.overdue} itemKey={(o) => o.task_id} renderItem={overdue} />}
+    {shown.includes('rulings') && <BoardGroup group="rulings" title={t('Waiting for a ruling', 'بانتظار الحكم')} items={view.rulings} itemKey={(a) => a.id} renderItem={alarm} />}
+    {shown.includes('faults') && <BoardGroup group="faults" title={t('Connection faults', 'أعطال الربط')}
+      items={[...view.channels.map((h) => ({ key: `ch-${h.channel_key}`, draw: () => channel(h) })), ...view.alerts.map((a) => ({ key: `al-${a.id}`, draw: () => alert(a) }))]} itemKey={(f) => f.key} renderItem={(f) => f.draw()} />}
+  </>;
 
   return (
     <BoardSection title={t('What needs you now', 'ما يحتاجك الآن')} label={t('What needs you now', 'ما يحتاجك الآن')}
@@ -117,8 +123,8 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
       {data && !data.capture_enabled && <Notice>{t('Calls and messages are not being captured, so nothing here covers them.', 'تسجيل المكالمات والرسائل متوقف، فلا يشملها شيء هنا.')}</Notice>}
       {state === 'nothing' && <Notice tone="success" role="status">{t('Nothing needs you', 'لا شيء يحتاجك الآن')}</Notice>}
       {state === 'not_checked' && <Notice>{t('The checks have not run recently, so this may be missing something.', 'لم تعمل الفحوصات مؤخراً، فقد يفوت هذا العرض شيء.')}</Notice>}
-      {data && state === 'needs_you' && (items.length
-        ? <ul className="board__items">{items}</ul>
+      {data && state === 'needs_you' && (shown.length
+        ? groups
         : <p className="board__meta">{t('Nothing here for this choice. Clear the counter or the person to see the rest.', 'لا شيء هنا لهذا الاختيار. ألغِ العداد أو الشخص لترى الباقي.')}</p>)}
     </BoardSection>
   );

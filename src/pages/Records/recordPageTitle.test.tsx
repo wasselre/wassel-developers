@@ -9,7 +9,7 @@ const record = (data: Record<string, unknown>) => ({ id: '12345678-aaaa', data }
 describe('recordPageTitle', () => {
   it('names a record by its own name, never «تعديل السجل — <model>»', () => {
     const units = model('units', 'الوحدات', 'Units');
-    expect(recordPageTitle(units, record({ unit_number: 'A-101' }), true)).toBe('A-101');
+    expect(recordPageTitle(units, record({ unit_number: 'A-101' }), true)).toBe('وحدة A-101');
     expect(recordPageTitle(units, record({ title: 'شقة تجريبية' }), false)).toBe('شقة تجريبية');
     expect(recordPageTitle(units, record({}), true)).toBe('وحدة');
   });

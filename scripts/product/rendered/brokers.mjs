@@ -628,6 +628,33 @@ async function checkMoney(page, origin, width, lang) {
   await card.waitFor({ state: 'visible' });
   await says(card, t('المُسترد', 'Refunded (SAR)'), '50,000', t('المنقول', 'Moved (SAR)'), '40,000', '30,000');
   await whole('d10');
+  // A cheque nobody confirmed: the card says so beside its zeros, the window asks whether it was cleared, and even the whole amount waits for a colleague.
+  await open(page, origin, width, at('d11'));
+  await card.waitFor({ state: 'visible' });
+  await says(card, t('تم استلام الشيك ولم يتم تأكيده بعد', 'Cheque received, not confirmed yet'));
+  await says(page.locator('main, body').first(), t('انتهت مدة الحجز والشيك غير مؤكد', 'Expired, the cheque isn’t confirmed'));
+  await press(card, 'اتخاذ القرار', 'Decide');
+  await says(dialog(page), t('هل صُرف الشيك', 'Has the cheque been cleared at the bank?'));
+  await dialog(page).getByLabel(t(/المبلغ الذي وصل/, /Amount that arrived/)).fill('20000');
+  await says(dialog(page), t('لم يؤكد أحد هذا الشيك، فيوافق زميل آخر', 'Nobody confirmed this cheque, so a colleague agrees'));
+  await checkBasics(page, `${label}-cheque`, width, 1);
+  // Every box can be reached by scrolling as a person does, down to the reason, the last one.
+  await dialog(page).getByRole('radio', { name: t(/استرداد للعميل/, /Refund the client/) }).click();
+  const last = dialog(page).getByLabel(t(/^السبب/, /^Reason/)).last(), save = dialog(page).getByRole('button', { name: t('حفظ القرار', 'Save the decision'), exact: true });
+  await page.mouse.move(width / 2, 400); await page.mouse.wheel(0, 3000); await page.waitForTimeout(300);
+  const box = await last.boundingBox(), end = await save.boundingBox();
+  if (box.y < 0 || box.y + box.height > end.y) throw new Error(`${label}: the reason cannot be scrolled into view (${Math.round(box.y)} to ${Math.round(box.y + box.height)}, the buttons start at ${Math.round(end.y)})`);
+  // The colleague is told, and nothing is approved before they agree.
+  await open(page, origin, width, at('d12'));
+  await card.waitFor({ state: 'visible' });
+  const approve = card.getByRole('button', { name: t('مراجعة الطلب', 'Review the request'), exact: true });
+  if (await approve.getAttribute('aria-disabled') !== 'true' && !await approve.isDisabled()) throw new Error(`${label}: a refund can be approved before the cheque's amount is agreed`);
+  await press(card, 'مراجعة المبلغ', 'Review the amount');
+  await says(dialog(page), t('لم يؤكد أحد هذا الشيك. وافق فقط إذا رأيت المبلغ', 'Nobody confirmed this cheque. Agree only if you saw the money'));
+  await checkBasics(page, `${label}-cheque-colleague`, width, 1);
+  await press(dialog(page), 'أوافق على المبلغ', 'Agree to the amount');
+  await dialog(page).waitFor({ state: 'detached' });
+  if (await approve.getAttribute('aria-disabled') === 'true' || await approve.isDisabled()) throw new Error(`${label}: the refund still waits after the amount was agreed`);
   await open(page, origin, width, at('d7'));
   await card.waitFor({ state: 'visible' });
   await press(card, 'مراجعة الطلب', 'Review the request');

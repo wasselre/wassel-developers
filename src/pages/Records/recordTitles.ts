@@ -3,6 +3,7 @@
  * «سجل جديد / تعديل السجل — <the model>» and never an id.
  */
 import { resolveLookupLabel } from '@/lib/mirrorResolver';
+import { unitNames, unitRecordTitle, unitSearchText } from '@/lib/projects/unitTitle';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import type { AppModel, AppRecord } from '@/types';
 
@@ -65,6 +66,8 @@ export function recordPageTitle(
     return known ? known[isAr ? 'ar' : 'en'] : (isAr ? `إضافة إلى ${modelLabel}` : `Add to ${modelLabel}`);
   }
   const data = record.data ?? {};
+  // A unit has one name on every screen (Sales review, point 20).
+  if (model.name === 'units' && unitSearchText(unitNames(data))) return unitRecordTitle(context.records?.[model.id], record, isAr);
   const fields = model.schema.sections.flatMap((section) => section.fields);
   const titleField = model.card_config?.title_field_id ? fields.find((f) => f.id === model.card_config.title_field_id) : undefined;
   // A choice is named by its option's label (D1-UI-3 optional), not its stored value.

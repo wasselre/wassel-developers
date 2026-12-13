@@ -26,6 +26,7 @@ import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
 import { resolveLookupLabel } from '@/lib/mirrorResolver';
+import { unitNames, unitRecordTitle, unitSearchText } from '@/lib/projects/unitTitle';
 import { rowById } from '@/lib/records/largeCollections';
 import { riyadhInputValue } from '@/lib/time/riyadhInput';
 import { formatDate, formatTime } from '@/components/ui/standard/dates';
@@ -133,6 +134,7 @@ export function recordRowName(
   isAr: boolean,
 ): string {
   const fallback = isAr ? 'السجل' : 'record';
+  if (ctx.model?.name === 'units' && unitSearchText(unitNames(record.data))) return unitRecordTitle(ctx.allRecords[ctx.model.id], record, isAr);
   const own = titleField && !TIME_FIELD_TYPES.has(titleField.type) ? fieldName(record, titleField, ctx, isAr) : null;
   if (own) return own;
   // DHI-UI-2: the record's own name (a unit's unit_number …) before the client and before «السجل», as recordPageTitle.

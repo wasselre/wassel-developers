@@ -218,10 +218,10 @@ describe('rows that share a name are told apart by their own name, type and time
 
   it('a unit with no title reads as its own number, as its page does, not «السجل»', () => {
     const ctx = { models: SEED_MODELS, allRecords: {}, model: units };
-    expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe('105');
-    expect(recordRowName(unit({ unit_number: 106 }), unitTitle, ctx, false)).toBe('106');
+    expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe('وحدة 105');
+    expect(recordRowName(unit({ unit_number: 106 }), unitTitle, ctx, false)).toBe('Unit 106');
     expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe(recordPageTitle(units, unit({ unit_number: '105' }), true));
-    expect(recordRowName(unit({ unit_name: 'A-12', unit_number: '105' }), unitTitle, ctx, true)).toBe('A-12');
+    expect(recordRowName(unit({ unit_name: 'A-12' }), unitTitle, ctx, true)).toBe('A-12');
     expect(recordRowName(unit({}), unitTitle, ctx, true)).toBe('السجل');
   });
 

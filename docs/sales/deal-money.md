@@ -22,7 +22,7 @@ deal is **settled** only when nothing is available and nothing waits.
 | `money_state` | Meaning |
 | --- | --- |
 | null | The deal is open, or closed with no money in it |
-| `decision` | Cancelled with money, and nobody decided what happens to it |
+| `decision` | Cancelled or expired with money, or with a payment nobody confirmed, and nobody decided what happens to it |
 | `deposit_check` | A typed deposit waits for a second person |
 | `deposit_retype` | That person did not agree; type it again |
 | `reversal_check` | An instalment payment was reversed and not recorded again; a second person agrees to it |
@@ -101,13 +101,19 @@ Reversing a move gives everything back, except:
 Typing 0, or 20,000 when 100,000 arrived, would keep a client's money without a second person. So a typed
 amount waits for somebody else (`app_deal_deposit_checks`) when it is:
 
-- below the reservation amount, 0 included;
+- anything but the reservation amount: less, 0 included, or more;
 - lower than the amount that counts now;
-- any amount, when the reservation amount is 0 or missing.
+- any amount, when the reservation amount is 0 or missing;
+- any amount at all, when the payment is a cheque or has no receipt (20261215210000). A picture of a cheque is not
+  money in the bank.
+
+So a typed amount counts at once in one case only: a receipt is attached, it is not a cheque, and the amount is the
+reservation's. A payment that was confirmed on the reservation is never typed, a cheque included. `unconfirmed`
+(`cheque`, `receipt`, `none`) tells the card, the window and the list what stands behind a payment nobody confirmed.
 
 It needs a note. The approver sees the typed amount, the reservation amount, the note and the receipt. Until
-they agree, the deal is not settled, stays in the list and on the board, and no refund is recorded as paid
-(`deposit_waiting`). A first amount they do not agree to is typed again; a correction they do not agree to
+they agree, the deal is not settled, stays in the list and on the board, and no refund, move or «no refund» is
+approved or recorded as paid (`deposit_waiting`). A first amount they do not agree to is typed again; a correction they do not agree to
 leaves the old amount. A new amount replaces one still waiting. Each typed amount is kept.
 
 ## A payment reversed on the deal

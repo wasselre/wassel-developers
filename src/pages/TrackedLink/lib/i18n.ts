@@ -72,5 +72,5 @@ export const roundMoney = (v: number, isAr: boolean) => moneyRounded(v, isAr ? '
 
 export function sqm(v: number | null | undefined, isAr: boolean): string {
   if (v === null || v === undefined) return '';
-  return `${Math.round(v)} ${tr('sqm', isAr)}`;
+  return `${Math.round(v)}\u00a0${tr('sqm', isAr)}`;
 }

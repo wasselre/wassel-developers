@@ -15,6 +15,7 @@ import { rowById } from '@/lib/records/largeCollections';
 
 import type { AppModel, AppRecord, ModelField, User } from '@/types';
 import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
+import { unitRecordTitle } from '@/lib/projects/unitTitle';
 
 export interface SortCtx {
   isAr: boolean;
@@ -133,7 +134,7 @@ export function buildSortKey(
       return Array.isArray(value) ? value.length : 0;
 
     case 'unit_picker': {
-      // Sort by the linked units' codes (same text the cell shows), not UUIDs.
+      // Sort by the linked units' names (same text the cell shows), not UUIDs.
       const unitModelId = field.unit_picker_unit_model_id ?? models.find((m) => m.name === 'units')?.id ?? null;
       if (!unitModelId) return null;
       const units = allRecords[unitModelId] ?? [];
@@ -141,8 +142,7 @@ export function buildSortKey(
       const labels = ids
         .map((id) => {
           const rec = rowById(units, id);
-          const dv = rec?.data['unit_code'] ?? rec?.data['unit_number'];
-          return dv !== null && dv !== undefined && typeof dv !== 'object' ? String(dv) : '';
+          return rec ? unitRecordTitle(units, rec, uiLang === 'ar') : '';
         })
         .filter(Boolean);
       return labels.length ? labels.join(', ') : null;

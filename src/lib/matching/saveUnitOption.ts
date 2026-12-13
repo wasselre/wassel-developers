@@ -17,6 +17,7 @@
 import { useAppStore } from '@/stores/appStore';
 import { modelByName, asString } from '@/lib/projects/projectView';
 import { buildOptionFacts } from '@/lib/matching/optionFacts';
+import { unitWithProject } from '@/lib/matching/optionName';
 import {
   saveClientOption,
   type ClientOptionAddedFrom, type SaveOptionResult,
@@ -53,10 +54,8 @@ export async function saveUnitToClient(
   const projRec = projectId && ap ? (state.records[ap.id] ?? []).find((r) => r.id === projectId) : undefined;
   const projectName = projRec ? asString((projRec.data as Record<string, unknown>).project_name) : null;
 
-  // Unit display name: "Project — U-0001" (falls back gracefully), matching the
-  // manual Add-option picker so the two surfaces name a unit identically.
-  const code = asString(data.unit_code) ?? asString(data.unit_number) ?? '';
-  const unitName = [projectName, code].filter(Boolean).join(' — ');
+  // The saved name is only a fallback for a unit that is gone: screens work the name out from the unit (optionName.ts).
+  const unitName = unitWithProject(store, unitRec, true);
 
   // The unit option and its parent-project option are two independent records
   // (different source_type, different rows), so their writes never race. Run

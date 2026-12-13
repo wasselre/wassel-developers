@@ -170,7 +170,7 @@ export function ConditionFilter({ fieldKey, label, condition, options, nameOf, o
             label={label}
             labelledBy={headingId}
             placeholder={pickerPlaceholder(plain, chosen.length, language)}
-            options={options.filter((o) => !chosen.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
+            options={options.filter((o) => !chosen.includes(o.value)).map((o) => ({ value: o.value, label: o.label, keywords: o.keywords }))}
             value=""
             onChange={(value) => choose([...chosen.filter((v) => v !== value), value])}
             recentKey={`sales-clients-filter-${fieldKey}`}

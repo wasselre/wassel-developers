@@ -156,11 +156,10 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
     resolveProjectLocationLink((unit.raw.data ?? {}) as Record<string, unknown>)
     ?? (project ? resolveProjectLocationLink((project.raw.data ?? {}) as Record<string, unknown>) : null);
   const locationMessage = locationLink
-    ? buildLocationMessage(project?.name ?? projectName ?? null, locationLink, isAr, unit.code)
+    ? buildLocationMessage(project?.name ?? projectName ?? null, locationLink, isAr, unit.title)
     : '';
   const L = (ar: string, en: string) => (isAr ? ar : en);
-  const title = unit.unitNumber ?? unit.code ?? L('تفاصيل الوحدة', 'Unit details');
-  const shownTitle = unit.unitNumber ? L(`وحدة ${unit.unitNumber}`, `Unit ${unit.unitNumber}`) : title;
+  const codeLine = unit.developerLine && `${unit.developerLine}${calc('code_generated')}`;
   const fact = (label: string, value: React.ReactNode) => <div><dt>{label}</dt><dd>{value}</dd></div>;
 
   // Only what has a value: no line and no group of dashes.
@@ -168,7 +167,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
   const groups: Array<{ title: string; rows: Array<[string, React.ReactNode]>; link?: string | null }> = [
     { title: L('الأسعار والرموز', 'Prices and codes'), rows: [
       [L('السعر شامل الضريبة', 'Price with tax'), typeof unit.raw.data.price_with_tax === 'number' ? `${SAR(unit.raw.data.price_with_tax, isAr)}${calc('price_with_tax_calculated')}` : null],
-      [L('رمز المطور', 'Developer’s code'), unit.developerCode && `${unit.developerCode}${calc('code_generated')}`],
+      [L('رمز المطور', 'Developer’s code'), !unit.developerLine && unit.developerCode && `${unit.developerCode}${calc('code_generated')}`],
       [L('الكود الداخلي', 'Internal code'), unit.code],
     ] },
     { title: L('التصميم', 'Layout'), rows: [
@@ -194,6 +193,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
         </a>}
         <div className="unit-card__main">
           {!place && projectName && <p className="unit-card__project">{projectName}</p>}
+          {!place && codeLine && <p className="unit-card__project"><bdi>{codeLine}</bdi></p>}
           <div className="unit-card__chips">
             <StatusChip tone={unit.status?.value === 'sold' ? 'quiet' : 'sand'}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>
             {unit.type && <StatusChip tone="quiet">{lab(unit.type)}</StatusChip>}
@@ -204,7 +204,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
             {unit.bedrooms !== null && fact(L('الغرف', 'Bedrooms'), unit.bedrooms)}
             {unit.bathrooms !== null && fact(L('دورات المياه', 'Bathrooms'), unit.bathrooms)}
             {unit.floor && fact(L('الطابق', 'Floor'), lab(unit.floor))}
-            {unit.building && fact(L('المبنى', 'Building'), unit.building)}
+            {unit.building && !unit.titleHasBuilding && fact(L('المبنى', 'Building'), unit.building)}
             {unit.pricePerM2 !== null && fact(L('سعر المتر', 'Price / m²'), <bdi>{moneyRounded(unit.pricePerM2, isAr ? 'ar' : 'en')}</bdi>)}
           </dl>
           {!planUrl && <p className="unit-card__no-plan">{L('لا يوجد مخطط لهذه الوحدة بعد.', 'No floor plan yet for this unit.')}</p>}
@@ -378,13 +378,13 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           chatWid={chatPdf.chatWid}
           clientName={chatPdf.clientName}
           clientPhone={chatPdf.clientPhone}
-          titleFor={(a) => (a ? `وحدة ${unit.code ?? ''}`.trim() : `Unit ${unit.code ?? ''}`.trim())}
+          titleFor={(a) => (unitByLang(a) ?? unit).title}
           subtitleFor={(a) => {
             const u = unitByLang(a) ?? unit;
             return [projectNameForLang(a), u.type ? (a ? u.type.label_ar : u.type.label_en) : null].filter(Boolean).join(' · ');
           }}
           filenameFor={() => unitPdfFilename(project, unit)}
-          captionFor={(a) => (a ? `تفاصيل الوحدة ${unit.code ?? ''} — ${projectNameForLang(true)}`.trim() : `Unit ${unit.code ?? ''} — ${projectNameForLang(false)}`.trim())}
+          captionFor={(a) => `${a ? 'تفاصيل ' : ''}${(unitByLang(a) ?? unit).title} — ${projectNameForLang(a)}`}
           buildFor={(a) => buildUnitPdf({ project: projectByLang(a) ?? project, unit: unitByLang(a) ?? unit, isAr: a })}
           trackedLink={unit.projectId ? { projectId: unit.projectId, unitId: unit.id } : null}
         />
@@ -393,10 +393,10 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
 
   // Inside a window that gave its place: the unit replaces what the window shows, with Back to the list.
   if (place) return createPortal(
-    <UnitPage title={shownTitle} project={projectName ?? ''} isAr={isAr} onBack={onClose} onCloseWindow={place.close}
+    <UnitPage title={unit.title} project={projectName ?? ''} code={codeLine} isAr={isAr} onBack={onClose} onCloseWindow={place.close}
       foot={place.choice && <UnitChoice chosen={place.choice.ids.includes(unit.id)} sold={place.choice.soldLocked && unit.status?.value === 'sold'} isAr={isAr} onChange={(chosen) => { place.choice?.set(unit.id, chosen); onClose(); }} />}>{body}{pdfWindow}</UnitPage>, place.element);
   return (
-    <Overlay open title={shownTitle} onClose={onClose} size="wide" phonePresentation="full-screen"
+    <Overlay open title={unit.title} onClose={onClose} size="wide" phonePresentation="full-screen"
       secondary={{ label: L('إغلاق', 'Close'), onClick: onClose }}>
       {body}
       {pdfWindow}
@@ -412,7 +412,7 @@ function UnitChoice({ chosen, sold, isAr, onChange }: { chosen: boolean; sold: b
 }
 
 /** The unit in the window's own place. Focus starts on Back, and Escape goes back to the list, not out of the window. */
-function UnitPage({ title, project, isAr, onBack, onCloseWindow, foot, children }: { title: string; project: string; isAr: boolean; onBack: () => void; onCloseWindow: () => void; foot: React.ReactNode; children: React.ReactNode }) {
+function UnitPage({ title, project, code, isAr, onBack, onCloseWindow, foot, children }: { title: string; project: string; code: string | null; isAr: boolean; onBack: () => void; onCloseWindow: () => void; foot: React.ReactNode; children: React.ReactNode }) {
   const page = useRef<HTMLElement>(null), back = useRef(onBack);
   const opener = useRef<HTMLElement | null>(null);
   back.current = onBack;
@@ -439,7 +439,7 @@ function UnitPage({ title, project, isAr, onBack, onCloseWindow, foot, children 
     <section ref={page} className="unit-page" aria-label={title}>
       <header className="unit-page__head">
         <IconButton label={isAr ? 'رجوع إلى قائمة الوحدات' : 'Back to the units list'} icon={<BackIcon aria-hidden="true" />} onClick={onBack} />
-        <div><h2>{title}</h2>{project && <p>{project}</p>}</div>
+        <div><h2>{title}</h2>{(code || project) && <p>{code && <bdi>{code}</bdi>}{code && project && ' · '}{project}</p>}</div>
         <IconButton className="unit-page__close" label={isAr ? 'إغلاق' : 'Close'} icon={<X aria-hidden="true" />} onClick={onCloseWindow} />
       </header>
       <div className="unit-page__body">{children}</div>

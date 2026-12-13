@@ -315,6 +315,35 @@ async function checkProjectOrder(page, origin, width, lang) {
   if (!(await plain.textContent()).includes(w.add) || (await plain.textContent()).includes(w.suits)) throw new Error(`${label}: without preferences the list does not say why nothing is marked`);
 }
 
+/**
+ * Units that share a number (Sales review, point 20): two units "105" are told apart in the list without opening them, no
+ * column is cut beside the tag, and in the follow-up a chosen unit's number or code never breaks.
+ */
+async function checkUnitNames(page, origin, width, lang) {
+  const ar = lang === 'ar', label = `followups-unit-names-${width}-${lang}`;
+  await open(page, origin, width, q(lang, `names=buildings${isPhone(width) ? '' : '&menu=open'}`));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('button', { name: ar ? 'تصفح المشاريع والوحدات' : 'Browse projects & units', exact: true }).click();
+  const sheet = page.getByRole('dialog').first();
+  await sheet.locator('[data-project]').filter({ hasText: 'مشروع الشمال' }).getByRole('button', { name: ar ? /التفاصيل/ : /Details/ }).click();
+  await sheet.locator('.inventory-unit-name').first().waitFor();
+  const rows = await sheet.locator('.inventory-unit-name').evaluateAll((all) => all.map((node) => node.innerText.replace(/\s+/g, ' ').trim()));
+  if (rows.length !== 4 || rows.filter((row) => row.includes('105')).length !== 2 || new Set(rows).size !== 4) throw new Error(`${label}: two units look the same in the list: ${rows.join(' | ')}`);
+  for (const building of ar ? ['مبنى A', 'مبنى B'] : ['Building A', 'Building B']) if (!rows.some((row) => row.includes('105') && row.includes(building))) throw new Error(`${label}: no unit 105 names its ${building}: ${rows.join(' | ')}`);
+  if (!rows.some((row) => row.includes(ar ? 'تناسب العميل' : 'Suits the client'))) throw new Error(`${label}: no unit carries the tag`);
+  const cut = await sheet.locator('.standard-data-list__table').evaluateAll((tables) => tables.map((table) => table.scrollWidth - table.parentElement.clientWidth)).then((all) => Math.max(0, ...all));
+  if (cut > 1) throw new Error(`${label}: the units table is ${cut} px wider than its place`);
+  for (const at of [0, 1]) await sheet.getByRole('checkbox').nth(at).click();
+  await page.getByRole('button', { name: isPhone(width) ? (ar ? /^اختيار$/ : /^Choose$/) : (ar ? /اختيار المشروع \+/ : /Choose project \+/) }).first().click();
+  const names = page.locator('.fu-booking .fu-suggestion');
+  await names.first().waitFor();
+  // Arabic and digits in one name are several boxes on one line; only a second line is a break.
+  const broken = await names.locator('.unit-name-part').evaluateAll((parts) => parts.filter((part) => new Set([...part.getClientRects()].map((box) => Math.round(box.top / 8))).size > 1 || part.getBoundingClientRect().right > part.closest('.fu-suggestion').getBoundingClientRect().right + 1 || part.getBoundingClientRect().left < part.closest('.fu-suggestion').getBoundingClientRect().left - 1).map((part) => part.textContent));
+  if (broken.length) throw new Error(`${label}: a unit's number or code breaks or runs out of its box: ${broken.join(', ')}`);
+  const narrow = await names.evaluateAll((boxes) => Math.min(...boxes.map((box) => box.getBoundingClientRect().width)));
+  if (narrow < 180) throw new Error(`${label}: a chosen unit's box is ${narrow} px wide`);
+}
+
 /** The map answers a move late: its pins stand where they stay once nothing has moved for a moment. */
 async function mapAtRest(page) {
   const where = () => page.locator('.place-pin button').evaluateAll((all) => all.map((el) => { const box = el.getBoundingClientRect(); return `${el.textContent}${Math.round(box.left)},${Math.round(box.top)}`; }).join(' '));
@@ -883,6 +912,8 @@ async function main() {
         await checkTaskKinds(page, server.origin, width, lang);
         console.log(`ok followups-kinds-${width}-${lang}: who called with a refusal, WhatsApp send phase, recovery card, read-only task`);
         await checkProjectOrder(page, server.origin, width, lang);
+        // A tablet beside the side menu too: the narrowest table.
+        for (const at of isPhone(width) ? [width] : [width, 820]) await checkUnitNames(page, server.origin, at, lang);
         console.log(`ok followups-project-order-${width}-${lang}: units that suit first, then the others, then payment plans; one tick from each part; no preferences`);
         await checkSoldMeanwhile(page, server.origin, width, lang);
         console.log(`ok followups-sold-meanwhile-${width}-${lang}: a unit sold after it was ticked leaves the choice, the follow-up and the appointment`);

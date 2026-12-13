@@ -31,7 +31,7 @@ interface Props {
   trackedLink?: { projectId: string; unitId?: string | null } | null;
   /** Several units in one message — one tracked link per unit. Takes the place
    *  of `trackedLink` (pass one or the other). */
-  trackedUnits?: Array<{ projectId: string; unitId: string; label: string }> | null;
+  trackedUnits?: Array<{ projectId: string; unitId: string; labelFor: (isAr: boolean) => string }> | null;
   /** Units list only, when the rep has filters on: the dialog ASKS whether to
    *  send every available unit or only the filtered ones (no default — the rep
    *  must pick). Counts are AVAILABLE units, since that is what the page shows. */
@@ -129,7 +129,7 @@ export default function SendUnitsPdfModal({
       void (async () => {
         try {
           if (trackedUnits && trackedUnits.length > 0) {
-            await sendTrackedUnitLinks({ chatWid, units: trackedUnits, lang: docLang, caption: cap, deliverAt });
+            await sendTrackedUnitLinks({ chatWid, units: trackedUnits.map(({ labelFor, ...unit }) => ({ ...unit, label: labelFor(docAr) })), lang: docLang, caption: cap, deliverAt });
           } else if (trackedLink) {
             await sendTrackedUnitsLink({
               chatWid, projectId: trackedLink.projectId, unitId: trackedLink.unitId ?? null,

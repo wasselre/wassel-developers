@@ -158,7 +158,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
     const kept = new Set(initialSelectedIds ?? []), gone = allUnits.filter((unit) => selected.has(unit.id) && unit.status?.value === 'sold' && !kept.has(unit.id));
     if (!gone.length) return;
     setSelected((before) => new Set([...before].filter((id) => !gone.some((unit) => unit.id === id))));
-    setSoldNotice(soldSentence(gone.map((unit) => unit.unitNumber ?? unit.code ?? ''), isAr, true));
+    setSoldNotice(soldSentence(gone.map((unit) => unit.title), isAr, true));
   }, [soldLocked, allUnits, selected, initialSelectedIds, isAr]);
   useEffect(() => {
     onSelectionChange?.([...selected]);
@@ -261,6 +261,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
           u.code,
           u.developerCode,
           u.unitNumber,
+          u.title,
           u.model,
           u.building,
           u.block,
@@ -455,9 +456,11 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
       : <TaskPage title={isAr ? 'مسودة الحجز' : 'Reservation draft'} onClose={closeCommercialEditor}><p role="alert">{isAr ? 'هذه الوحدة أو المسودة غير متاحة في هذا العرض.' : 'This unit or draft is unavailable in this view.'}</p></TaskPage>;
   }
   // The window shows one project (its name is the title): what decides comes first, and a fact no unit has is left out.
-  const arrange = (columns: Array<DataColumn<UnitRow>>) => !windowed ? columns
-    : ['unit', 'price', 'status', 'area', 'type', 'floor', 'building'].flatMap((key) => columns.filter((column) => column.key === key))
-      .filter(({ key }) => (key !== 'building' || allUnits.some((unit) => unit.building)) && (key !== 'floor' || allUnits.some((unit) => unit.floor)));
+  // A building the number's own line already says needs no column (P13.S2.1).
+  const buildingColumn = allUnits.some((unit) => unit.building && !unit.titleHasBuilding);
+  const arrange = (columns: Array<DataColumn<UnitRow>>) => !windowed ? columns.filter(({ key }) => key !== 'building' || buildingColumn)
+    : ['unit', 'price', 'status', 'area', 'type', 'floor'].flatMap((key) => columns.filter((column) => column.key === key))
+      .filter(({ key }) => (key !== 'floor' || allUnits.some((unit) => unit.floor)));
   const typeFilter = (
         <InventorySelect className={selectCls(!!type)} value={type} onChange={(e) => setType(e.target.value)} title={isAr ? 'النوع' : 'Type'}>
           <option value="">{isAr ? 'كل الأنواع' : 'All types'}</option>
@@ -678,9 +681,15 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
           resetKey={JSON.stringify([search, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey])}
           selectionActions={[...(selectionChoose ? [{ key: 'choose', label: selectionChoose.label, onClick: selectionChoose.onClick }] : []), { key: 'compare', tone: selectionChoose ? 'quiet' : 'secondary', label: isAr ? 'مقارنة' : 'Compare', disabledReason: (rows) => rows.length < 2 ? isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.' : undefined, onClick: (rows) => { if (rows.length >= 2) setCompareOpen(true); } }]}
           onOpen={({ unit }) => onOpenUnit ? onOpenUnit(unit) : setDrawerUnitId(unit.id)} columns={arrange([
-            { key: 'unit', label: isAr ? 'رقم الوحدة' : 'Unit number', kind: 'text', primary: true, phone: 'title', value: ({ unit }) => unit.unitNumber ?? unit.code ?? '—',
-              // Beside the number, so it is seen without scrolling the table sideways.
-              render: suitable.size ? ({ unit }) => <span className="inline-flex flex-nowrap items-center gap-2 whitespace-nowrap"><bdi>{unit.unitNumber ?? unit.code ?? '—'}</bdi>{suitable.has(unit.id) && <StatusChip tone="success">{isAr ? 'تناسب العميل' : 'Suits the client'}</StatusChip>}</span> : undefined },
+            { key: 'unit', label: isAr ? 'رقم الوحدة' : 'Unit number', kind: 'text', primary: true, phone: 'title', value: ({ unit }) => unit.title,
+              // The number alone under its heading with the building under it, the whole name on a phone's card (unitCard.css).
+              // The tag stands beside it, so it is seen without scrolling the table sideways. The window has no building column:
+              // it would not fit a tablet.
+              render: ({ unit }) => (
+                <span className="inventory-unit-name"><span><bdi className="inventory-unit-name__number">{unit.listNumber.number}</bdi><bdi className="inventory-unit-name__title">{unit.title}</bdi>
+                  {suitable.has(unit.id) && <StatusChip tone="success">{isAr ? 'تناسب العميل' : 'Suits the client'}</StatusChip>}</span>
+                  {unit.listNumber.line && <small className="inventory-unit-name__number"><bdi>{unit.listNumber.line}</bdi></small>}{unit.developerLine && <small className="inventory-unit-name__title"><bdi>{unit.developerLine}</bdi></small>}</span>
+              ) },
             { key: 'project', label: isAr ? 'المشروع' : 'Project', kind: 'text', phone: 'fact', value: ({ unit }) => projectViews.get(unit.projectId ?? '')?.name ?? '—' },
             { key: 'building', label: isAr ? 'المبنى' : 'Building', kind: 'text', value: ({ unit }) => unit.building ?? '—' },
             { key: 'type', label: isAr ? 'النوع' : 'Type', kind: 'text', phone: 'fact', value: ({ unit }) => unit.type ? isAr ? unit.type.label_ar : unit.type.label_en : '—' },

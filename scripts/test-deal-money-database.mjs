@@ -128,6 +128,9 @@ await load(db, '_deal_money.sql');
   await refused(inv(P.manager, 'cancel_reservation', d.u, d.tx, { reason: 'x', money: { kind: 'move', request_id: crypto.randomUUID() } }), 'WS422', /move_not_ready/);
 }
 await load(db, '_deal_moves.sql');
+const BEFORE_190000 = await q('select id, data, version from records order by id');
+await load(db, '_unconfirmed_payment.sql');
+assert.deepEqual(await q('select id, data, version from records order by id'), BEFORE_190000, 'the rule for payments nobody confirmed changes no record');
 await db.exec(`ALTER TABLE public.files ENABLE ROW LEVEL SECURITY; GRANT SELECT ON public.files TO authenticated;`);
 
 // One refund permission each, and a person who cancels only through the inventory permission.
@@ -218,7 +221,9 @@ await test('4: a deposit saved as 0 or never confirmed is typed, with its limits
   await refused(act(P.asker, 'correct_deposit', full.tx, { received_amount: 10000, reason: 'Bank statement' }), 'WS409', /deposit_used/);
   await refused(act(P.asker, 'correct_deposit', full.tx, { received_amount: 25000 }), 'WS422', /reason_required/);
   await act(P.asker, 'correct_deposit', full.tx, { received_amount: 25000, reason: 'Bank statement' });
-  assert.deepEqual(await totals(full.tx), [25000, 0, 0, 20000, 5000], 'raising it above the reservation amount counts at once');
+  assert.equal(await state(full.tx), 'deposit_check', 'nobody confirmed more than the reservation amount either');
+  await act(P.approver, 'approve_deposit', full.tx, { check_id: await lastCheck(full.tx) });
+  assert.deepEqual(await totals(full.tx), [25000, 0, 0, 20000, 5000]);
   const sure = await cancel(await confirmed(), decision('refund'));
   await refused(act(P.asker, 'correct_deposit', sure.tx, { received_amount: 1, reason: 'x' }), 'WS409', /deposit_confirmed/);
 });
@@ -252,14 +257,13 @@ await test('28: a smaller amount refunded in full waits too; not agreed to, it i
   await cancel(d, typed(20000));
   assert.deepEqual(await totals(d.tx), [20000, 0, 0, 20000, 0]);
   const [s] = await steps(d.tx);
-  await act(P.approver, 'approve', d.tx, { step_id: s.id });
-  await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /deposit_waiting/);
+  await refused(act(P.approver, 'approve', d.tx, { step_id: s.id }), 'WS409', /deposit_waiting/);
   assert.equal(await state(d.tx), 'deposit_check');
   await refused(act(P.approver, 'reject_deposit', d.tx, { check_id: await lastCheck(d.tx) }), 'WS422', /reason_required/);
   await act(P.approver, 'reject_deposit', d.tx, { check_id: await lastCheck(d.tx), reason: 'The bank shows 100,000' });
   assert.equal(await state(d.tx), 'deposit_retype');
   await unsettled(d.tx);
-  await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /deposit_waiting/);
+  await refused(act(P.approver, 'approve', d.tx, { step_id: s.id }), 'WS409', /deposit_waiting/);
   // Typed again, still below: it waits again. Then the whole amount: nobody else is needed.
   await act(P.asker, 'correct_deposit', d.tx, { received_amount: 60000, reason: 'Another statement' });
   const stale = await lastCheck(d.tx);
@@ -267,6 +271,7 @@ await test('28: a smaller amount refunded in full waits too; not agreed to, it i
   await act(P.asker, 'correct_deposit', d.tx, { received_amount: 100000, reason: 'It did arrive' });
   await refused(act(P.approver, 'approve_deposit', d.tx, { check_id: stale }), 'WS409', /money_state/);
   assert.deepEqual(await totals(d.tx), [100000, 0, 0, 20000, 80000]);
+  await act(P.approver, 'approve', d.tx, { step_id: s.id });
   await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
   assert.equal(await state(d.tx), 'open');
   assert.deepEqual((await q('select amount::int a, status from app_deal_deposit_checks where reservation_id=$1 order by requested_at', [d.tx])).map((c) => [c.a, c.status]), [[20000, 'rejected'], [60000, 'replaced']]);
@@ -274,7 +279,8 @@ await test('28: a smaller amount refunded in full waits too; not agreed to, it i
 
 await test('28: lowering an amount later waits for somebody else; until then the old one counts', async () => {
   for (const who of [P.manager, P.owner]) {
-    const d = await cancel(await requested(), decision('refund', { received_amount: 50000, amount: 5000 }), who);
+    const d = await cancel(await requested(), typed(50000, { amount: 5000 }), who);
+    await act(P.approver, 'approve_deposit', d.tx, { check_id: await lastCheck(d.tx) });
     assert.equal(await state(d.tx), 'to_approve');
     await act(who, 'correct_deposit', d.tx, { received_amount: 30000, reason: 'Typed too much' });
     assert.equal(await state(d.tx), 'deposit_check', 'above the reservation amount, but lower than before');
@@ -356,6 +362,99 @@ await test('30: money may have arrived with no receipt on the deal: cancelling a
   assert.equal(await state(none.tx), null);
 });
 
+// A payment nobody confirmed (20261215210000).
+const CHEQUE = { payment_status: 'cheque_received' };
+await test('unconfirmed: what counts without a colleague, and what waits for one', async () => {
+  const cases = [ // what stands behind the payment, the amount typed on a reservation of 20,000, whether a colleague is needed
+    ['receipt', true, {}, 20000, false], ['receipt', true, {}, 19999, true], ['receipt', true, {}, 20001, true], ['receipt', true, {}, 0, true],
+    ['cheque', true, CHEQUE, 20000, true], ['cheque', true, CHEQUE, 5000, true], ['cheque', true, CHEQUE, 30000, true], ['cheque', true, CHEQUE, 0, true],
+    ['cheque', false, CHEQUE, 20000, true], ['cheque', false, CHEQUE, 0, true], ['none', false, { payment_status: 'paid' }, 20000, true],
+  ];
+  for (const [behind, receipt, patch, amount, waits] of cases) {
+    const label = `${behind}, receipt ${receipt}, ${amount}`, d = await requested({ receipt }); await setData(d.tx, patch);
+    assert.equal((await money(P.manager, d.tx)).unconfirmed, behind, label);
+    const p = { received_amount: amount, ...(amount ? { kind: 'refund', amount, request_id: crypto.randomUUID() } : {}) };
+    if (waits) await refused(cancel(d, { reason: 'x', money: p }), 'WS422', /received_note/);
+    await cancel(d, { reason: 'x', money: { ...p, ...(waits ? { received_note: 'Bank statement' } : {}) } });
+    assert.equal(await state(d.tx), waits ? 'deposit_check' : 'to_approve', label);
+    const m = await money(P.approver, d.tx); assert.equal(m.unconfirmed, behind, 'whoever agrees or approves is told');
+    if (!waits) continue;
+    const [s] = await steps(d.tx), check_id = await lastCheck(d.tx);
+    for (const user of [P.approver, P.manager]) if (s) await refused(act(user, 'approve', d.tx, { step_id: s.id }), 'WS409', /deposit_waiting/);
+    await refused(act(P.manager, 'approve_deposit', d.tx, { check_id }), 'WS403', /two_people_request/);
+    await act(P.approver, 'approve_deposit', d.tx, { check_id });
+    if (!s) { assert.equal(await state(d.tx), null, 'nothing arrived: nothing is left'); continue; }
+    await act(P.approver, 'approve', d.tx, { step_id: s.id }); await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+    assert.equal(await state(d.tx), 'settled', label);
+  }
+});
+await test('unconfirmed: more than the deal\'s price is refused, and a refused amount lets nothing through', async () => {
+  const d = await requested(); await setData(d.tx, CHEQUE);
+  await refused(cancel(d, typed(800000.01)), 'WS422', /received_amount/);
+  await cancel(d, typed(20000)); const [s] = await steps(d.tx);
+  await act(P.approver, 'reject_deposit', d.tx, { check_id: await lastCheck(d.tx), reason: 'It bounced' });
+  assert.equal(await state(d.tx), 'deposit_retype');
+  await refused(act(P.approver, 'approve', d.tx, { step_id: s.id }), 'WS409', /deposit_waiting/);
+});
+await test('unconfirmed: a move or «no refund» is not approved before the colleague agrees either', async () => {
+  for (const kind of ['move', 'keep']) {
+    const a = await requested(), b = await confirmed({ c: a.c }); await setData(a.tx, CHEQUE);
+    await cancel(a, { reason: 'x', money: { kind, received_amount: 20000, received_note: 'Bank statement', reason: 'r', request_id: crypto.randomUUID(), ...(kind === 'move' ? { amount: 20000, target_reservation_id: b.tx } : {}) } });
+    const [s] = await steps(a.tx), yes = { step_id: s.id, ...(kind === 'move' ? { target_reservation_id: b.tx } : {}) };
+    await refused(act(P.approver, 'approve', a.tx, yes), 'WS409', /deposit_waiting/);
+    assert.equal(Number((await money(P.manager, b.tx)).totals.moved_in), 0, 'nothing reached the other deal');
+    await act(P.approver, 'approve_deposit', a.tx, { check_id: await lastCheck(a.tx) });
+    await act(P.approver, 'approve', a.tx, yes); assert.equal(await state(a.tx), 'settled');
+  }
+});
+await test('unconfirmed: a changed amount needs the colleague again, also a higher one, and stops what was approved', async () => {
+  const d = await requested(); await setData(d.tx, CHEQUE); await cancel(d, typed(20000, { amount: 5000 })); const [s] = await steps(d.tx);
+  await act(P.approver, 'approve_deposit', d.tx, { check_id: await lastCheck(d.tx) }); await act(P.approver, 'approve', d.tx, { step_id: s.id });
+  for (const amount of [25000, 15000]) {
+    await act(P.manager, 'correct_deposit', d.tx, { received_amount: amount, reason: 'The bank says so' });
+    assert.equal(await state(d.tx), 'deposit_check');
+    await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /deposit_waiting/);
+    await refused(act(P.manager, 'approve_deposit', d.tx, { check_id: await lastCheck(d.tx) }), 'WS403', /two_people_request/);
+    await act(P.approver, 'approve_deposit', d.tx, { check_id: await lastCheck(d.tx) });
+  }
+  await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+  assert.deepEqual(await totals(d.tx), [15000, 0, 5000, 0, 10000]);
+});
+await test('the rule itself, asked directly: true or false, never unknown', async () => {
+  const ask = (typed_, reservation, agreed, d) => scalar('select app_private.deal_deposit_needs_check($1,$2,$3,$4)', [typed_, reservation, agreed, JSON.stringify(d)]);
+  const sure = { payment_confirmed_at: '2026-12-01T09:00:00Z' }, receipt = { payment_status: 'paid', payment_evidence_file_id: 'x' }, cheque = { payment_status: 'cheque_received', payment_evidence_file_id: 'x' };
+  for (const [args, want] of [[[20000, 20000, null, sure], false], [[20000, 20000, null, { ...sure, ...cheque }], false], [[12500, 0, null, sure], true], [[20000, 20000, null, receipt], false], [[20000, 20000, null, cheque], true],
+    [[20000, 20000, null, {}], true], [[0, 20000, null, receipt], true], [[20000, null, null, receipt], true], [[20000, 20000, 20000, cheque], false], [[20000, 20000, 25000, receipt], true], [[null, null, null, receipt], false]]) {
+    assert.equal(await ask(...args), want, JSON.stringify(args));
+  }
+});
+await test('a closed reservation takes neither another payment status nor a receipt, so a cheque stays a cheque', async () => {
+  for (const status of ['cancelled', 'expired']) {
+    const d = await requested({ receipt: false }); await setData(d.tx, { ...CHEQUE, reservation_status: status });
+    const before = await data(d.tx), file = crypto.randomUUID(); await q(`insert into files(id, mime_type, record_id, uploaded_by_user_id) values($1,'application/pdf',$2,$3)`, [file, d.tx, P.manager]);
+    await assert.rejects(inv(P.manager, 'attach_reservation_file', d.u, d.tx, { kind: 'payment_evidence', file_id: file }), /requested reservation/);
+    await assert.rejects(inv(P.manager, 'draft_reservation', d.u, d.tx, { client_id: d.c, sales_rep: P.yusuf, agreed_price: 800000, reservation_amount: 20000, payment_status: 'paid', expires_at: '2030-01-01T00:00:00Z', expected_version: 1 }), /Only drafts|Draft changed/);
+    await assert.rejects(asUser(P.manager, () => scalar('select public.record_save($1,$2,$3,$4,$5)', [before.model_id ?? null, d.tx, JSON.stringify({ ...before, payment_status: 'paid' }), P.manager, null])));
+    assert.deepEqual(await data(d.tx), before);
+  }
+});
+await test('a confirmed payment goes exactly as before: no amount is typed, no colleague agrees to it, cheque or not', async () => {
+  for (const patch of [{}, CHEQUE, { payment_evidence_file_id: null }]) {
+    const d = await confirmed(); await setData(d.tx, patch);
+    assert.equal((await money(P.manager, d.tx)).unconfirmed, null);
+    await cancel(d, decision('refund')); const [s] = await steps(d.tx);
+    assert.equal(await state(d.tx), 'to_approve'); assert.deepEqual((await money(P.approver, d.tx)).deposit_checks, []); assert.equal((await money(P.approver, d.tx)).unconfirmed, null);
+    await act(P.approver, 'approve', d.tx, { step_id: s.id }); await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+    assert.equal(await state(d.tx), 'settled');
+  }
+});
+await test('the deals list says what stands behind the payment while nobody has decided', async () => {
+  const d = await requested({ receipt: false }); await setData(d.tx, { ...CHEQUE, reservation_status: 'expired', expired_at: '2026-12-10T00:00:00Z' });
+  const listed = async () => (await deals(P.manager)).find((x) => x.id === d.tx)?.unconfirmed ?? null;
+  assert.equal(await listed(), 'cheque');
+  await act(P.manager, 'decide', d.tx, { received_amount: 0, received_note: 'It never cleared' }); assert.equal(await listed(), null);
+});
+
 await test('30: an old request that ran out with "cheque received" on it: back in the list, and closed whether the cheque arrived or not', async () => {
   for (const arrived of [0, 20000]) {
     const d = await requested({ receipt: false });
@@ -363,7 +462,14 @@ await test('30: an old request that ran out with "cheque received" on it: back i
     assert.equal(await state(d.tx), 'decision'); await unsettled(d.tx);
     const m = await money(P.manager, d.tx);
     assert.deepEqual([m.totals.deposit_known, Number(m.totals.paid), m.evidence_file_id ?? null], [false, 0, null], 'the amount is asked for, not assumed');
-    if (arrived) { await act(P.manager, 'decide', d.tx, { received_amount: arrived, kind: 'refund', amount: arrived, reason: 'x', request_id: crypto.randomUUID() }); assert.equal(await state(d.tx), 'to_approve'); continue; }
+    if (arrived) {
+      const all = { received_amount: arrived, kind: 'refund', amount: arrived, reason: 'x', request_id: crypto.randomUUID() };
+      await refused(act(P.manager, 'decide', d.tx, all), 'WS422', /received_note/);
+      await act(P.manager, 'decide', d.tx, { ...all, received_note: 'Cleared, bank statement of 2 November' });
+      assert.equal(await state(d.tx), 'deposit_check', 'the whole amount too: nobody confirmed the cheque');
+      await act(P.approver, 'approve_deposit', d.tx, { check_id: (await check(P.approver, d.tx)).id });
+      assert.equal(await state(d.tx), 'to_approve'); continue;
+    }
     await act(P.manager, 'decide', d.tx, { received_amount: 0, received_note: 'The cheque never arrived' });
     assert.equal(await state(d.tx), 'deposit_check');
     await act(P.approver, 'approve_deposit', d.tx, { check_id: (await check(P.approver, d.tx)).id });

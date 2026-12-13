@@ -56,16 +56,16 @@ export function buildLocationMessage(
   projectName: string | null,
   link: string,
   isAr: boolean,
-  /** Set → the label names the UNIT («موقع وحدة A-12 — مشروع X») instead of the project. */
-  unitCode?: string | null,
+  /** Set → the label names the UNIT by its one name (unitTitle.ts: «موقع وحدة 105 — مشروع X») instead of the project. */
+  unitName?: string | null,
 ): string {
   const name = projectName?.trim();
-  const unit = unitCode?.trim();
+  const unit = unitName?.trim();
   let label: string;
   if (unit) {
     label = isAr
-      ? name ? `📍 موقع وحدة ${unit} — مشروع ${name}` : `📍 موقع وحدة ${unit}`
-      : name ? `📍 Location of unit ${unit} — ${name}` : `📍 Location of unit ${unit}`;
+      ? name ? `📍 موقع ${unit} — مشروع ${name}` : `📍 موقع ${unit}`
+      : name ? `📍 Location of ${unit} — ${name}` : `📍 Location of ${unit}`;
   } else {
     label = isAr
       ? name ? `📍 موقع مشروع ${name}` : '📍 موقع المشروع'

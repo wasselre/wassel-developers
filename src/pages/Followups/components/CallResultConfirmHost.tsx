@@ -34,6 +34,7 @@ import { useLocation } from 'react-router-dom';
 import { Bell, Loader2, Phone, Sparkles, X } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
+import { optionName } from '@/lib/matching/optionName';
 import { useModelsPending } from '@/lib/bootReadiness';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -200,7 +201,7 @@ export default function CallResultConfirmHost() {
     );
     const toCard = (r: AppRecord): OptionCard => ({
       id: r.id,
-      name: String(r.data.source_name ?? '—'),
+      name: optionName({ models, records }, r, isAr) ?? '—',
       status: (r.data.status as string) ?? null,
       isMain: r.data.is_main === true || r.data.status === 'main_focus',
       score: typeof r.data.match_score === 'number' ? r.data.match_score : Number(r.data.match_score) || null,

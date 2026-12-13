@@ -15,8 +15,8 @@ import { useHas } from '@/lib/access/useAccess';
 import { CollectionsApiContext } from '@/lib/commerce/collections';
 import { dealMoneyError } from '@/lib/deals/errors';
 import {
-  BLOCKED_REASON, DealMoneyApiContext, MONEY_STATE, stepStatus, stepTitle, unitLabel, type DealMoney, type DealMoneyFull, type DepositCheck, type MoneyAction, type MoneyStep,
-  type PersonNames, type ReversedPayment,
+  BLOCKED_REASON, DealMoneyApiContext, MONEY_STATE, stepStatus, stepTitle, undecidedLine, UNCONFIRMED, unitLabel, type DealMoney, type DealMoneyFull, type DepositCheck, type MoneyAction, type MoneyStep,
+  type PersonNames, type ReversedPayment, type Unconfirmed,
 } from '@/lib/deals/money';
 import { Code, dayLabel, Facts, FailureInView, moneyText, nextFailure, Note, Num, ReasonSheet, refusalText, Section, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import { MoneyDecision, personName } from './MoneyDecision';
@@ -37,14 +37,14 @@ const isOpen = (s: MoneyStep) => s.status === 'requested' || (s.kind === 'refund
 /** An amount under a label that names its unit (B6.2). */
 const bare = (v: unknown) => amountOnly(Number(v ?? 0));
 
-interface Props { tx: string; methods: PaymentMethod[]; onChanged: () => Promise<void> | void }
+interface Props { tx: string; status?: string; unconfirmed?: Unconfirmed | null; methods: PaymentMethod[]; onChanged: () => Promise<void> | void }
 
 export default function ClientMoney({ money, ...props }: Props & { money: DealMoney }) {
   const { isAr, t } = useWords();
   if (money.visible) return <Full m={money} {...props} />;
   if (!money.state) return null;
   return (
-    <Section id="deal-money" title={t('مبلغ العميل', 'Client’s money')} actions={<StatusChip tone={money.state === 'settled' ? 'success' : 'sand'}>{MONEY_STATE[money.state].now[isAr ? 0 : 1]}</StatusChip>}>
+    <Section id="deal-money" title={t('مبلغ العميل', 'Client’s money')} actions={<StatusChip tone={money.state === 'settled' ? 'success' : 'sand'}>{(money.state === 'decision' ? undecidedLine(props.status, props.unconfirmed) : MONEY_STATE[money.state].now)[isAr ? 0 : 1]}</StatusChip>}>
       <Note>{t('المبالغ لمن يرى دفعات هذا العميل أو يعمل على استردادها.', 'The amounts are for people who see this client’s instalments or work on refunds.')}</Note>
     </Section>
   );
@@ -121,13 +121,16 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
       : <Button tone="secondary" disabled={!!reason} disabledReason={reason} onClick={() => setSheet({ kind: 'agree_reversal', payment: p })}>{t('الموافقة على العكس', 'Agree to the reversal')}</Button>);
   };
 
-  const amountOpen = m.state === 'deposit_check' || m.state === 'deposit_retype' ? t('يُتفق أولاً على المبلغ الذي وصل.', 'The amount that arrived is agreed first.')
+  const depositOpen = m.state === 'deposit_check' || m.state === 'deposit_retype' ? t('يُتفق أولاً على المبلغ الذي وصل.', 'The amount that arrived is agreed first.') : undefined;
+  // Nobody confirmed the payment, and no colleague has agreed to what arrived.
+  const doubt = m.unconfirmed && !m.deposit_checks.some((c) => c.status === 'approved') ? m.unconfirmed : null;
+  const amountOpen = depositOpen ? depositOpen
     : m.state === 'reversal_check' || m.state === 'reversal_record' ? t('تُحسم أولاً الدفعة المعكوسة.', 'The reversed payment is settled first.') : undefined;
   const stepRow = (s: MoneyStep) => {
     const blocked = s.blocked && w(BLOCKED_REASON[s.blocked]);
     const noTarget = s.kind === 'move' && s.status === 'requested' && !s.target;
     const action = noTarget && m.can.request ? go(t('اختيار الصفقة', 'Choose the deal'), { kind: 'target', step: s })
-      : s.status === 'requested' && m.can.approve ? go(t('مراجعة الطلب', 'Review the request'), { kind: 'approve', step: s }, blocked || (noTarget ? t('تُختار الصفقة أولاً.', 'The deal is chosen first.') : undefined))
+      : s.status === 'requested' && m.can.approve ? go(t('مراجعة الطلب', 'Review the request'), { kind: 'approve', step: s }, blocked || depositOpen || (noTarget ? t('تُختار الصفقة أولاً.', 'The deal is chosen first.') : undefined))
         : s.kind === 'refund' && s.status === 'approved' && m.can.pay ? go(t('تسجيل الصرف', 'Record the payout'), { kind: 'pay', step: s }, blocked || amountOpen) : null;
     const items: ActionsMenuItem[] = [
       ...(s.target && s.status === 'requested' && m.can.request ? [{ key: 'target', label: t('تغيير الصفقة', 'Change the deal'), onClick: () => setSheet({ kind: 'target', step: s }) }] : []),
@@ -182,6 +185,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
           ...(moved > 0 ? [{ key: 'moved', label: t('المنقول (ر.س)', 'Moved (SAR)'), value: bare(moved) }] : []),
           { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`بانتظار ${bare(waiting)}`, `${bare(waiting)} waiting`) : undefined },
         ]} />
+        {doubt && m.state !== null && m.state !== 'settled' && <Note tone="warn">{w(UNCONFIRMED[doubt])}</Note>}
         {movedInto}
         {rows.length > 0 && <ul className="deal-money-steps">{rows}</ul>}
       </div>
@@ -192,7 +196,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
       {sheet?.kind === 'correct' && <CorrectSheet m={m} waiting={checks.find((c) => c.status === 'requested')} onOpenReceipt={open} onSubmit={(p) => act('correct_deposit', p)} onClose={close} />}
       {sheet?.kind === 'target' && <TargetSheet m={m} step={sheet.step} onSubmit={(p) => act('choose_target', { step_id: sheet.step.id, ...p })} onClose={close} />}
       {sheet?.kind === 'pay' && <PayoutSheet step={sheet.step} methods={methods} upload={api.uploadReceipt} onSubmit={(p) => act('pay', { step_id: sheet.step.id, ...p })} onClose={close} />}
-      {sheet?.kind === 'approve' && <ApproveStep step={sheet.step} twoPeople={m.two_people} onClose={close} onRefuse={() => setSheet({ kind: 'reject', step: sheet.step })}
+      {sheet?.kind === 'approve' && <ApproveStep step={sheet.step} doubt={doubt} twoPeople={m.two_people} onClose={close} onRefuse={() => setSheet({ kind: 'reject', step: sheet.step })}
         onSubmit={() => act('approve', { step_id: sheet.step.id, ...(sheet.step.kind === 'move' ? { target_reservation_id: sheet.step.target?.id, transfer_reference: sheet.step.transfer_reference ?? '' } : {}) })} />}
       {sheet?.kind === 'approve_deposit' && <ReviewSheet title={t('المبلغ الذي وصل', 'The amount that arrived')} action={t('أوافق على المبلغ', 'Agree to the amount')} refuse={t('لا أوافق', 'Don’t agree')}
         onSubmit={() => act('approve_deposit', { check_id: sheet.check.id })} onRefuse={() => setSheet({ kind: 'reject_deposit', check: sheet.check })} onClose={close}>
@@ -202,6 +206,9 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
           sheet.check.before === undefined ? { label: t('كتبه', 'Typed by'), value: personName(sheet.check.requested_by, isAr) } : { label: t('المحسوب الآن', 'Counted now'), value: amount(sheet.check.before) },
           { label: t('كيف عرفه', 'How they know'), value: sheet.check.note, wide: true },
         ]} />
+        {m.unconfirmed && sheet.check.amount > 0 && <Note tone="warn">{m.unconfirmed === 'cheque'
+          ? t('لم يؤكد أحد هذا الشيك. وافق فقط إذا رأيت المبلغ في حساب الشركة؛ صورة الشيك لا تكفي.', 'Nobody confirmed this cheque. Agree only if you saw the money in the company’s bank account; a picture of the cheque is not enough.')
+          : t('لم يؤكد أحد هذه الدفعة. وافق فقط إذا رأيت المبلغ في حساب الشركة.', 'Nobody confirmed this payment. Agree only if you saw the money in the company’s bank account.')}</Note>}
         {m.evidence_file_id ? <div><Button tone="secondary" icon={<icons.fileText />} onClick={() => open(m.evidence_file_id!)}>{t('عرض الإيصال', 'View the receipt')}</Button></div>
           : <Note tone="warn">{t('لا إيصال على هذا الحجز.', 'This reservation has no receipt.')}</Note>}
       </ReviewSheet>}
@@ -246,7 +253,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
 }
 
 /** What an approver sees before saying yes: the amount, who asked and why, who receives it, or where a move lands. */
-function ApproveStep({ step, twoPeople, onSubmit, onRefuse, onClose }: { step: MoneyStep; twoPeople: boolean; onSubmit: () => Promise<void>; onRefuse: () => void; onClose: () => void }) {
+function ApproveStep({ step, doubt, twoPeople, onSubmit, onRefuse, onClose }: { step: MoneyStep; doubt: Unconfirmed | null; twoPeople: boolean; onSubmit: () => Promise<void>; onRefuse: () => void; onClose: () => void }) {
   const { lang, isAr, t } = useWords();
   return (
     <ReviewSheet title={stepTitle(step)[isAr ? 0 : 1]} action={t('اعتماد', 'Approve')} refuse={t('رفض', 'Reject')} onSubmit={onSubmit} onRefuse={onRefuse} onClose={onClose}>
@@ -260,6 +267,8 @@ function ApproveStep({ step, twoPeople, onSubmit, onRefuse, onClose }: { step: M
         step.reason ? { label: t('السبب', 'Reason'), value: step.reason, wide: true } : null,
         step.evidence ? { label: t('البند أو الإثبات', 'Clause or evidence'), value: step.evidence, wide: true } : null,
       ]} />
+      {doubt && <Note tone="warn">{doubt === 'receipt' ? t('لم يؤكد أحد هذه الدفعة؛ راجع الإيصال أولاً.', 'Nobody confirmed this payment; check the receipt first.')
+        : t('لم يؤكد أحد هذه الدفعة؛ تأكد من وصولها أولاً.', 'Nobody confirmed this payment; make sure it arrived first.')}</Note>}
       {step.payee && <Note tone="warn">{t('المستلم ليس العميل. لا يتغير بعد الاعتماد.', 'The receiver is not the client. It cannot change after the approval.')}</Note>}
       {step.preview && <Landing p={step.preview} />}
       <Note>{step.kind === 'refund' ? (twoPeople ? t('بعد اعتمادك يسجّل الصرف زميل آخر.', 'After you approve, a colleague records the payout.') : t('بعد الاعتماد يُسجَّل الصرف مع إثباته.', 'After the approval, the payout is recorded with its proof.'))

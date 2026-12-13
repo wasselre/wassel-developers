@@ -912,9 +912,10 @@
   gap: var(--standard-space-8);
 }
 
+/* At most three in a row, and never narrower than a unit's name needs: beside the side menu on a tablet two fit. */
 @media (min-width: 768px) {
   .fu-suggestion__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(184px, (100% - 2 * var(--standard-space-8)) / 3)), 1fr));
   }
 }
 

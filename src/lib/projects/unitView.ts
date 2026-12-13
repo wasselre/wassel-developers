@@ -9,6 +9,7 @@
 
 import type { AppRecord } from '@/types';
 import { commercialStatus, STATUS_OPTIONS } from '@/lib/inventory/commercial';
+import { unitDeveloperLine, unitListLine, unitNames, unitNumberText, unitRecordTitle, unitTells } from './unitTitle';
 import { componentsWithCounts, validComponentCounts } from './unitComponentCounts';
 import {
   type ProjectStoreSlices,
@@ -27,7 +28,15 @@ export interface UnitView {
   id: string;
   raw: AppRecord;
   projectId: string | null;
-  code: string | null; // our internal unit code (unit_code, e.g. U-1234)
+  /** The unit's one name, in the language asked for: "Unit 105 · Building A" (unitTitle.ts). */
+  title: string;
+  /** The small line under it: "Developer's code: JAW2-A05"; null when there is none or it already is the name. */
+  developerLine: string | null;
+  /** The name says the building, so a screen need not say it again. */
+  titleHasBuilding: boolean;
+  /** For a column headed "Unit number": the number alone, and the line that goes under it and tells it apart. Show both. */
+  listNumber: { number: string; line: string | null };
+  code: string | null; // our internal unit code (unit_code, e.g. U-1234): details and search only
   developerCode: string | null; // the developer's own code for the unit (developer_unit_code)
   unitNumber: string | null;
   model: string | null;
@@ -135,13 +144,20 @@ export function resolveUnitView(
     label_en: levels.map(level => level.label_en).join(' + '),
   } : null;
 
+  const names = unitNames(data);
+  const units = um && store.records[um.id], tells = unitTells(units, record.id);
+
   return {
     id: record.id,
     raw: record,
     projectId,
-    code: asString(data.unit_code) ?? asString(data.unit_number),
-    developerCode: asString(data.developer_unit_code),
-    unitNumber: data.unit_number != null ? String(data.unit_number) : null,
+    title: unitRecordTitle(units, record, opts.isAr !== false),
+    developerLine: unitDeveloperLine(names, opts.isAr !== false, tells),
+    titleHasBuilding: tells.building,
+    listNumber: { number: unitNumberText(names, opts.isAr !== false), line: unitListLine(names, opts.isAr !== false, tells) },
+    code: names.code,
+    developerCode: names.developerCode,
+    unitNumber: names.number,
     model: tr('unit_model', asString(data.unit_model)),
     developer: lookupNameLocalized(store, developerField, developerField ? data[developerField.name] : null, opts),
     type: optionFor(typeField, typeField ? data[typeField.name] : null),

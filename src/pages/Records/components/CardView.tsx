@@ -1,4 +1,6 @@
 import { rowById } from '@/lib/records/largeCollections';
+import { unitTitleById } from '@/lib/projects/unitTitle';
+import { UnitName } from '@/components/projects/UnitName';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -61,11 +63,7 @@ function resolveFieldDisplay(
         ? [raw]
         : [];
     const labels = ids
-      .map((id) => {
-        const r = rowById(unitRecords, id);
-        const v = r?.data['unit_code'] ?? r?.data['unit_number'];
-        return v !== undefined && v !== null && v !== '' ? String(v) : null;
-      })
+      .map((id) => unitTitleById(unitRecords, id, isAr))
       .filter((x): x is string => !!x);
     return labels.length > 0 ? labels.join(isAr ? '، ' : ', ') : '—';
   }
@@ -233,7 +231,7 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
         const isSelected = selectionEnabled && selectedIds!.has(record.id);
         const name = rowName(record);
         const shownTitle = titleEf ? displayExpandedField(titleEf, record, allRecords, models, model, isAr) : null;
-        const title = typeof shownTitle === 'string' && shownTitle.trim() && shownTitle.trim() !== '—' ? shownTitle : name;
+        const title = model.name === 'units' ? name : typeof shownTitle === 'string' && shownTitle.trim() && shownTitle.trim() !== '—' ? shownTitle : name;
         let created = '';
         try { created = formatDate(toDateValue(new Date(record.created_at)), new Date(), isAr ? 'ar' : 'en'); } catch { created = ''; }
 
@@ -262,7 +260,7 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
             </div>
 
             <button type="button" className="records-record-card__open" data-record-open={record.id} onClick={() => onCardClick(record)}>
-              <span className="records-record-card__title">{title}</span>
+              <span className="records-record-card__title">{model.name === 'units' ? <UnitName text={title} /> : title}</span>
               {subtitleEf && (
                 <span className="records-record-card__subtitle">
                   {displayExpandedField(subtitleEf, record, allRecords, models, model, isAr)}

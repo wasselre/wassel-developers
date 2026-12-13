@@ -12,6 +12,7 @@ import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { DealsApiContext, type DealsApi } from '@/lib/deals/deals';
 import { installBoardPreviewRpc } from '@/lib/salesBoard/client';
 import ManagerBoard from '@/pages/Sales/board/ManagerBoard';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { buildBoardFixture, type BoardRole, type BoardStatus } from './fixture';
@@ -27,6 +28,9 @@ if (!import.meta.env.DEV) throw new Error('The manager board preview is developm
  *   ?role=agent|manager                      who is looking (the manager sees everyone, rulings, tools and settings)
  *   ?status=loading|empty|failed|no-access   the five states, through the board's own preview seams
  *   ?lang=en                                 English
+ *   ?menu=open|closed                        beside the app's real side menu
+ *   ?many=1                                  349 items that need the manager, for the groups' «عرض المزيد»
+ *   ?technical=1                             the manager also looks after the connections
  *   ?view=performance|deals|alarms&deal=     the board's own view and deal link
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -52,7 +56,7 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildBoardFixture({ role, status });
+const fixture = buildBoardFixture({ role, status, many: params.get('many') === '1', technical: params.get('technical') === '1' });
 const wait = <T,>(answer: () => T): Promise<T> => (status === 'loading'
   ? new Promise<T>(() => undefined)
   : status === 'failed'
@@ -120,13 +124,13 @@ function Preview() {
               ? `معاينة محلية · بيانات نموذجية · ${role === 'manager' ? 'مدير' : 'موظف مبيعات'} · لا اتصال بالشبكة`
               : `Local preview · sample data · ${role === 'manager' ? 'manager' : 'salesperson'} · no network`}
           </p>
-          <main className="board-preview__main">
+          <PreviewMenuFrame className="board-preview__main" workspace>
             <Routes>
               <Route path="/model/clients/:id" element={<Destination kind="client" />} />
               <Route path="/model/followups/:id" element={<Destination kind="followup" />} />
               <Route path="*" element={<ManagerBoard />} />
             </Routes>
-          </main>
+          </PreviewMenuFrame>
         </div>
       </DealsApiContext.Provider>
     </BrowserRouter>

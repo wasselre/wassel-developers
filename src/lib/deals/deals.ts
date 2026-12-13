@@ -7,7 +7,7 @@
 import { money as riyals } from '@/components/ui/standard/format';
 import { createContext } from 'react';
 import { supabase } from '@/lib/supabase';
-import { MONEY_STATE, type MoneyState } from './money';
+import { MONEY_STATE, undecidedLine, type MoneyState, type Unconfirmed } from './money';
 
 export type ReservationStatus = 'draft' | 'confirmed' | 'sold' | 'expired' | 'cancelled';
 export type FinancingStatus = 'documents_required' | 'bank_submitted' | 'valuation' | 'approval' | 'checks' | 'contract' | 'completed' | 'rejected' | 'valuation_below_price';
@@ -34,6 +34,8 @@ export interface DealRow {
   refund_amount: number | string | null;
   /** Where a cancelled deal's money is (docs/sales/deal-money.md); null: nothing was paid, or the deal is open. */
   money_state?: MoneyState | null;
+  /** While nobody has decided: what stands behind a payment nobody confirmed. */
+  unconfirmed?: Unconfirmed | null;
   hold_extended_at: string | null;
   handover: { planned_date?: string; completed_at?: string; report_file_id?: string };
   client: { id: string | null; name: string | null; phone: string | null };
@@ -236,7 +238,7 @@ export function dealLines(d: DealRow, now: Date = new Date()): { now: Words; wai
       : !d.client_signed_at ? ['توقيع العميل', 'The client’s signature']
         : !d.receipt_at ? ['إيصال الدفع من العميل', 'The client’s payment receipt'] : ['تأكيد استلام الدفعة', 'Confirming the payment'] };
   }
-  if (stage === 'refund' && d.money_state) return MONEY_STATE[d.money_state];
+  if (stage === 'refund' && d.money_state) return d.money_state === 'decision' ? { ...MONEY_STATE.decision, now: undecidedLine(d.status, d.unconfirmed) } : MONEY_STATE[d.money_state];
   if (stage === 'closed') {
     if (d.money_state === 'settled') return MONEY_STATE.settled;
     const closed: Words = d.status === 'expired' ? ['انتهت مدة الحجز', 'Reservation expired'] : ['أُلغي الحجز', 'Reservation cancelled'];

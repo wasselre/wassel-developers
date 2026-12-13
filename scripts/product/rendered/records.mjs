@@ -1075,7 +1075,7 @@ async function checkAppointmentNames(page, origin, width) {
 }
 
 /**
- * DHI-UI-2: units with only a number read as that number, never «السجل»; two follow-ups of one client, one type and
+ * DHI-UI-2: units with only a number read as «وحدة 105» (the one unit name, src/lib/projects/unitTitle.ts), never «السجل»; two follow-ups of one client, one type and
  * one day are told apart by their time.
  */
 async function checkRepeatedNames(page, origin, width) {
@@ -1087,7 +1087,7 @@ async function checkRepeatedNames(page, origin, width) {
     const names = await rowButtonNames(page, unit);
     if (!names.length || names.some((name) => name.includes('السجل'))) throw new Error(`${label}-units-${mode}: a unit reads «السجل» (${names.slice(0, 3).join(' | ')})`);
     for (const number of ['105', '106', '107']) {
-      if (!names.includes(`فتح ${number}`) && !names.includes(`تحديد ${number}`)) throw new Error(`${label}-units-${mode}: no row is named «${number}» (${names.slice(0, 3).join(' | ')})`);
+      if (!names.includes(`فتح وحدة ${number}`) && !names.includes(`تحديد وحدة ${number}`)) throw new Error(`${label}-units-${mode}: no row is named «وحدة ${number}» (${names.slice(0, 3).join(' | ')})`);
     }
   }
   await open(page, origin, width, '?list=followups');

@@ -3,10 +3,10 @@
  * the «مبلغ العميل» card without a database. The real rules and their checks are in the migrations and
  * scripts/test-deal-money-database.mjs; nothing here is a second source of them.
  */
-import type { DealLabel, DealMoneyApi, DealMoneyFull, DepositCheck, MoneyState, MoneyStep, PersonNames, ReversedPayment } from '@/lib/deals/money';
+import { typedNeedsColleague, type DealLabel, type DealMoneyApi, type DealMoneyFull, type DepositCheck, type MoneyState, type MoneyStep, type PersonNames, type ReversedPayment, type Unconfirmed } from '@/lib/deals/money';
 
 export interface SampleMoney {
-  closed: boolean; fee: number; confirmed: boolean; deposit: number | null; payments: number;
+  closed: boolean; fee: number; confirmed: boolean; behind?: Unconfirmed; deposit: number | null; payments: number;
   settlement: DealMoneyFull['settlement']; steps: MoneyStep[]; checks: DepositCheck[]; reversed: ReversedPayment[]; movedIn: DealMoneyFull['moved_in']; targets: DealMoneyFull['targets'];
 }
 const ME: PersonNames = { name_ar: 'يوسف · نموذج', name_en: 'Yousef · sample' };
@@ -23,7 +23,7 @@ const decided = (decision: 'refund' | 'keep' | 'move', source: 'confirmed' | 'ty
 export function sampleMoney(deals: Array<{ id: string; unit: string; status: string }>): Record<string, SampleMoney> {
   const at = (number: string) => deals.find((d) => d.unit === number)?.id ?? '';
   const other = (number: string, need: number, same = true) => ({ ...unit(`t-${number}`, number, same ? undefined : 'مشروع نموذج الجنوب'), need, same_project: same });
-  const all: Record<string, SampleMoney> = Object.fromEntries(deals.map((d) => [d.id, blank({ closed: d.status === 'cancelled', confirmed: d.status !== 'draft' })]));
+  const all: Record<string, SampleMoney> = Object.fromEntries(deals.map((d) => [d.id, blank({ closed: d.status === 'cancelled' || d.status === 'expired', confirmed: d.status !== 'draft' })]));
   // Cancelling: a confirmed deal with an instalment paid, one reversed, and two other reservations to move to.
   Object.assign(all[at('21')] ?? {}, { payments: 100_000, targets: [other('30', 780_000), other('B-07', 615_000, false)],
     reversed: [{ id: 'rv1', amount: 35_000, paid_on: ago(9).slice(0, 10), method: 'bank_transfer', reference: 'IN-22', instalment_id: 'i1', recorded_by: LINA, reversed_at: ago(6), reversed_by: OMAR, reason: 'سُجّلت على الصفقة الخطأ', status: 'waiting' }] } satisfies Partial<SampleMoney>);
@@ -46,6 +46,11 @@ export function sampleMoney(deals: Array<{ id: string; unit: string; status: str
   // Cancelled before anybody decided.
   const undecided = all[at('39')];
   if (undecided) Object.assign(undecided, blank({ closed: true, targets: [other('30', 780_000)] }));
+  // Ran out with a cheque nobody confirmed: undecided, and with the whole amount typed by a colleague.
+  Object.assign(all[at('45')] ?? {}, { confirmed: false, behind: 'cheque', targets: [other('30', 780_000)] } satisfies Partial<SampleMoney>);
+  Object.assign(all[at('48')] ?? {}, { confirmed: false, behind: 'cheque', deposit: 20_000, settlement: decided('refund', 'typed', LINA, false),
+    checks: [{ id: 'c2', amount: 20_000, reservation_amount: 20_000, note: 'كشف حساب 2 ديسمبر', status: 'requested', requested_at: ago(1), requested_by: LINA }],
+    steps: [{ id: 's11', kind: 'refund', amount: 20_000, reason: 'العميل غيّر رأيه', status: 'requested', requested_at: ago(1), requested_by: LINA }] as MoneyStep[] } satisfies Partial<SampleMoney>);
   // Settled, with every kind of step behind it: 50,000 refunded, 40,000 moved, the rest kept.
   const done = all[at('42')];
   if (done) Object.assign(done, blank({ closed: true, payments: 100_000, settlement: decided('refund'), steps: [
@@ -72,7 +77,7 @@ function answer(m: SampleMoney, twoPeople: boolean, can: DealMoneyFull['can']): 
       : m.steps.some((s) => s.kind === 'move' && s.status === 'requested' && !s.target) ? 'choose_target' : m.steps.some((s) => s.status === 'requested') ? 'to_approve'
         : m.steps.some((s) => s.kind === 'refund' && s.status === 'approved') ? 'to_pay' : available > 0 ? 'open' : 'settled';
   return {
-    visible: true, state, two_people: twoPeople, evidence_file_id: 'receipt', moved_in: m.movedIn, targets: m.targets, deposit_checks: m.checks, reversed_payments: m.reversed, settlement: m.settlement, can,
+    visible: true, state, two_people: twoPeople, evidence_file_id: m.behind === 'cheque' ? null : 'receipt', unconfirmed: m.confirmed ? null : m.behind ?? 'receipt', moved_in: m.movedIn, targets: m.targets, deposit_checks: m.checks, reversed_payments: m.reversed, settlement: m.settlement, can,
     totals: { deposit, deposit_known: known, payments: m.payments, paid, refunded, kept, moved, moved_in: movedIn, waiting, available, reservation_amount: m.fee, own_deposit: movedIn ? 0 : m.fee },
     steps: m.steps.map((s) => (s.kind === 'move' && s.status === 'requested' && s.target ? { ...s, preview: { to_deposit: Math.min(20_000, s.amount), unplaced: 0,
       lines: s.amount > 20_000 ? [{ label_ar: 'الدفعة الأولى', label_en: 'First instalment', due_date: ago(-30).slice(0, 10), amount: s.amount - 20_000 }] : [] } } : s)),
@@ -85,11 +90,11 @@ export function decideSample(m: SampleMoney, p: Record<string, unknown> | undefi
   const typed = !m.confirmed && !m.settlement;
   if (!p && (typed || m.payments > 0 || m.confirmed)) throw new Error('money_decision_required: x');
   if (!p) { m.closed = true; return; }
-  const received = Number(p.received_amount ?? 0);
+  const received = Number(p.received_amount ?? 0), waits = typed && typedNeedsColleague(received, m.fee, m.behind ?? 'receipt');
   if (typed) m.deposit = received;
   m.closed = true;
-  m.settlement = { decision: (p.kind as 'refund') ?? null, reason: String(p.reason ?? ''), at: now(), by: ME, deposit_source: typed ? 'typed' : 'confirmed', deposit_note: String(p.received_note ?? '') || null, deposit_agreed: !typed || received >= m.fee };
-  if (typed && received < m.fee) m.checks.unshift({ id: id(), amount: received, reservation_amount: m.fee, note: String(p.received_note ?? ''), status: 'requested', requested_at: now(), requested_by: ME, mine: true, blocked: 'own_request' });
+  m.settlement = { decision: (p.kind as 'refund') ?? null, reason: String(p.reason ?? ''), at: now(), by: ME, deposit_source: typed ? 'typed' : 'confirmed', deposit_note: String(p.received_note ?? '') || null, deposit_agreed: !waits };
+  if (waits) m.checks.unshift({ id: id(), amount: received, reservation_amount: m.fee, note: String(p.received_note ?? ''), status: 'requested', requested_at: now(), requested_by: ME, mine: true, blocked: 'own_request' });
   if (p.kind) request(m, p);
 }
 function request(m: SampleMoney, p: Record<string, unknown>) {

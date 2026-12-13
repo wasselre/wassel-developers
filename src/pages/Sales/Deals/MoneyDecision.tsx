@@ -80,7 +80,7 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const nothingArrived = mode !== 'request' && all === 0;
   const amount = typedAmount ?? (kind === 'deduction' ? '' : all ? String(all) : '');
   const recorded = Number(totals?.own_deposit ?? 0);
-  const colleague = typedDeposit && received !== '' && typedNeedsColleague(Number(received), recorded);
+  const colleague = typedDeposit && received !== '' && typedNeedsColleague(Number(received), recorded, money?.unconfirmed);
   const decides = hasMoney && !nothingArrived;
   const needsOwnReason = decides && (mode !== 'cancel' || kind === 'keep');
   const kindMissing = decides && !kind;
@@ -133,12 +133,14 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
     <h3 className="deal-money-paid__title">{mode === 'request' ? t('المتاح الآن', 'Available now') : t('ما دفعه العميل', 'What the client paid')}</h3>
     {mode === 'request' ? <p className="deal-money-paid__total"><Num>{moneyText(totals.available, lang)}</Num></p> : <>
       <dl className="deal-money-lines">
-        <div><dt>{t('العربون', 'Deposit')}</dt><dd>{typedDeposit ? t('لم يتأكد', 'Not confirmed') : <Num>{moneyText(totals.deposit, lang)}</Num>}</dd></div>
+        <div><dt>{t('العربون', 'Deposit')}</dt><dd>{typedDeposit ? money.unconfirmed === 'cheque' ? t('شيك غير مؤكد', 'Cheque, not confirmed') : t('لم يتأكد', 'Not confirmed') : <Num>{moneyText(totals.deposit, lang)}</Num>}</dd></div>
         {Number(totals.payments) > 0 && <div><dt>{t('الدفعات', 'Instalments')}</dt><dd><Num>{moneyText(totals.payments, lang)}</Num></dd></div>}
         {Number(totals.moved_in) > 0 && <div><dt>{t('منقول من صفقة أخرى', 'Moved from another deal')}</dt><dd><Num>{moneyText(totals.moved_in, lang)}</Num></dd></div>}
         {!typedDeposit && <div className="deal-money-lines__total"><dt>{t('المجموع', 'Total')}</dt><dd><Num>{moneyText(totals.paid, lang)}</Num></dd></div>}
       </dl>
-      {typedDeposit && <Note tone="warn">{t('لم يؤكد أحد وصول العربون. اكتب المبلغ الذي وصل فعلاً إلى الحساب.', 'Nobody confirmed that the deposit arrived. Write how much really reached the account.')}</Note>}
+      {typedDeposit && <Note tone="warn">{money.unconfirmed === 'cheque'
+        ? t('هل صُرف الشيك ودخل حساب الشركة؟ اكتب المبلغ الذي دخل، أو 0 إن لم يُصرف بعد.', 'Has the cheque been cleared at the bank? Write the amount that reached the company’s account, or 0 if it hasn’t been.')
+        : t('لم يؤكد أحد وصول العربون. اكتب المبلغ الذي وصل فعلاً إلى الحساب.', 'Nobody confirmed that the deposit arrived. Write how much really reached the account.')}</Note>}
       {money.evidence_file_id && onOpenReceipt && <div><Button tone="secondary" icon={<icons.fileText />} onClick={() => onOpenReceipt(money.evidence_file_id!)}>{t('عرض الإيصال', 'View the receipt')}</Button></div>}
     </>}
     {mode !== 'request' && reversed.length > 0 && <div className="deal-money-reversed" role="note">
@@ -159,7 +161,9 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
       <TextField label={t('كيف عرفت؟', 'How do you know?')} value={receivedNote} onChange={(v) => { if (v.trim()) written.current.add('ReceivedNote'); setReceivedNote(v); }} maxLength={500} dir="auto" disabled={busy} required={colleague}
         validate={colleague ? needs('ReceivedNote', t('اكتب كيف عرفت المبلغ، مثل كشف الحساب.', 'Write how you know it, such as the bank statement.')) : undefined} />
     </div>}
-    {colleague && <Note tone="warn">{recorded > 0 ? t(`هذا أقل من مبلغ الحجز ${moneyText(recorded, lang)}، فيوافق عليه زميل آخر أولاً.`, `This is less than the reservation amount of ${moneyText(recorded, lang)}, so a colleague agrees to it first.`)
+    {colleague && <Note tone="warn">{money?.unconfirmed === 'cheque' ? t('لم يؤكد أحد هذا الشيك، فيوافق زميل آخر على المبلغ أولاً.', 'Nobody confirmed this cheque, so a colleague agrees to the amount first.')
+      : recorded > 0 && Number(received) >= recorded ? t('لم يؤكد أحد هذه الدفعة، فيوافق زميل آخر على المبلغ أولاً.', 'Nobody confirmed this payment, so a colleague agrees to the amount first.')
+      : recorded > 0 ? t(`هذا أقل من مبلغ الحجز ${moneyText(recorded, lang)}، فيوافق عليه زميل آخر أولاً.`, `This is less than the reservation amount of ${moneyText(recorded, lang)}, so a colleague agrees to it first.`)
       : t('لا مبلغ حجز مسجّل على هذه الصفقة، فيوافق زميل آخر على هذا المبلغ أولاً.', 'No reservation amount is recorded on this deal, so a colleague agrees to this amount first.')}</Note>}
     {mayDecide && decides && <>
       {mode === 'request'

@@ -15,6 +15,8 @@ The section opens for anyone who holds one zone. Actions have their own keys: `b
 
 Seeded: every zone with **all** to roles that held `workspace.reports.view`, and with **own** to roles that work follow-ups. Ruling and settings go to roles with `workspace.settings.manage`. The owner changes this per role.
 
+**Long lists.** Each group under "What needs you now" and in the alarms shows its first 10 items, most urgent first, then the oldest, then by id, and «عرض المزيد» adds 20 (`BoardGroup`, on the shared `ShortList`). Headings and counters count every item, shown or not. How far a group is open stays in the address (`?more=overdue-30`), so an action, a refresh or coming back does not close it.
+
 **Scope.** `app_private.board_people(key, person)` turns a key into the people a read may show: nobody extra for all, the team for team, the caller for own. Asking for a person outside that is refused (WS403). An alarm nobody owns, and a connection fault, belong to an all view. The tables have no grants; every read and write goes through a function.
 
 ## "No data"

@@ -23,6 +23,7 @@ import { Building2, Pencil } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { recordTitle } from '@/lib/documents/links';
 import { modelByName, fieldByCandidates } from '@/lib/projects/projectView';
+import { unitRecordTitle, unitTitleById } from '@/lib/projects/unitTitle';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 
 const ProjectsUnitsBrowser = lazy(() => import('@/pages/Chats/components/ProjectsUnitsBrowser'));
@@ -90,18 +91,14 @@ export function useProjectUnitsPicker({
 
   const unitLabels = useMemo(() => {
     if (!unitsModel || unitIds.length === 0) return [];
-    const byId = new Map((records[unitsModel.id] ?? []).map((r) => [r.id, r]));
-    return unitIds.map((id) => {
-      const u = byId.get(id);
-      const code = u ? (u.data as Record<string, unknown>).unit_code : null;
-      return typeof code === 'string' && code ? code : u ? recordTitle(unitsModel, u, isAr) : id.slice(0, 8);
-    });
+    const units = records[unitsModel.id];
+    return unitIds.map((id) => unitTitleById(units, id, isAr) ?? (isAr ? 'وحدة' : 'Unit'));
   }, [unitsModel, records, unitIds, isAr]);
 
   const soldUnits = useMemo(() => {
     if (!soldLocked || !unitsModel) return [];
     return (records[unitsModel.id] ?? []).filter((r) => unitIds.includes(r.id) && r.data.unit_status === 'sold')
-      .map((r) => ({ id: r.id, label: String(r.data.unit_number || r.data.unit_code || recordTitle(unitsModel, r, isAr)) }));
+      .map((r) => ({ id: r.id, label: unitRecordTitle(records[unitsModel.id], r, isAr) }));
   }, [soldLocked, unitsModel, records, unitIds, isAr]);
 
   const handlePick = ({ projectId, unitIds: picked }: { projectId: string; unitIds: string[] }) => {

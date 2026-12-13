@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react';
 import { BedDouble, Bath, Ruler, Layers } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { unitsForProject, resolveUnitView } from '@/lib/projects/unitView';
+import { UnitName } from '@/components/projects/UnitName';
 import { matchingUnits } from '@/lib/matching/unitScore';
 import type { MatchRequirementsInput } from '@/lib/matching/requirements';
 import type { FinderMatch } from '@/lib/matching/projectFinder';
@@ -78,11 +79,10 @@ export default function SuggestedUnits({
       {shown.map((unit) => {
         const price = unit.totalPrice != null ? money(unit.totalPrice, lang) : null;
         const area = unit.area != null ? `${fmtNum(unit.area)} ${L('م²', 'm²')}` : null;
-        const label = unit.code || unit.unitNumber || L('وحدة', 'Unit');
         const type = unit.type ? (isAr ? unit.type.label_ar : unit.type.label_en) : null;
         return (
           <div key={unit.id} className="fu-unit">
-            <span className="fu-unit__code"><Num>{label}</Num></span>
+            <span className="fu-unit__code"><UnitName text={unit.title} /></span>
             {type && <span className="fu-unit__fact">{type}</span>}
             {unit.bedrooms != null && <span className="fu-unit__fact"><BedDouble aria-hidden="true" /><Num>{unit.bedrooms}</Num><span className="standard-visually-hidden">{L(' غرف', ' bedrooms')}</span></span>}
             {unit.bathrooms != null && <span className="fu-unit__fact"><Bath aria-hidden="true" /><Num>{unit.bathrooms}</Num><span className="standard-visually-hidden">{L(' دورات مياه', ' bathrooms')}</span></span>}

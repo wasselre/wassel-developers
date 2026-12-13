@@ -316,7 +316,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
 
   const projectName = picker.projectName;
   const projectValue = projectName
-    ? `${projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : t.noUnits}`
+    ? `${projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join(isAr ? '، ' : ', ') : t.noUnits}`
     : '';
 
   const renderField = (field: ModelField) => {

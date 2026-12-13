@@ -22,6 +22,7 @@ const SIZES = [[820, 1180], [1200, 900]];
 export const TABLET_PAGES = [
   { name: 'rules', route: '/m/rules', ready: '.rules-list tbody button', press: '.rules-list tbody button', said: '.mw-page .app-notice[role="alert"]' },
   { name: 'rule', route: '/m/rules', open: '.rules-list tbody a.rules-name', ready: '.rules-results tbody tr' },
+  { name: 'spend', route: '/m/spend', ready: '.spend-statement', press: '.spend-filter > summary', said: '.spend-filter__chosen' },
 ];
 
 const read = (wide) => {

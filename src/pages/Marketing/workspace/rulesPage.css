@@ -1,0 +1,83 @@
+/* /m/rules and one rule: layout only, in the standard's tokens. Every class starts with `rules-`. */
+.rules-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
+.rules-page p { margin: 0; }
+.rules-page h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
+.rules-page h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+
+/* One row: back, title and its explanation, then the main action. */
+.rules-head { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); }
+.rules-head__title { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); }
+.rules-head__title h1 { overflow-wrap: anywhere; }
+.rules-head .app-btn { flex: 0 0 auto; white-space: nowrap; font-size: var(--standard-text-16); }
+
+.rules-note { display: flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); }
+.rules-note svg { flex: 0 0 auto; color: var(--standard-copper); }
+.rules-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.rules-warn { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.rules-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-12); }
+.rules-confirm > :first-child { flex: 1 0 100%; }
+.rules-page .app-notice { margin: 0; }
+.rules-alert > p { flex: 1 1 320px; }
+
+/* The list: name and what it watches, state, last check, actions. */
+.rules-name { display: inline-flex; min-height: var(--standard-tap-computer); align-items: center; gap: var(--standard-space-4); }
+.rules-name svg { flex: 0 0 auto; }
+.rules-list .standard-data-list__table :is(th, td), .rules-results .standard-data-list__table :is(th, td) { min-width: 0; }
+.rules-list .standard-data-list__table .standard-data-list__identifying, .rules-results .standard-data-list__table .standard-data-list__identifying { min-width: 168px; }
+/* The page scrolls, not the table inside it; the status column keeps to its tag. */
+.rules-list .standard-data-list__table-scroll, .rules-results .standard-data-list__table-scroll { max-height: none; }
+.rules-list .standard-data-list__table :is(th, td):nth-child(3) { width: 136px; }
+.rules-figure { white-space: nowrap; }
+.rules-list .standard-data-list__row-actions { gap: var(--standard-space-8); align-items: flex-start; }
+.rules-list .standard-data-list__row-actions .standard-button { width: max-content; align-self: flex-start; justify-self: start; }
+.rules-list .standard-data-list__row-actions .standard-button__reason { max-width: 176px; }
+.rules-list .standard-button__content > span { display: inline-flex; align-items: center; gap: var(--standard-space-8); }
+.rules-list .standard-data-list__action-icon { display: inline-flex; }
+.rules-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-8); }
+.rules-run { display: block; font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.rules-run .app-muted { color: var(--standard-earth); font-size: inherit; }
+
+/* One rule: the form in the main column, the last check and the versions beside it. */
+.rules-columns { display: grid; min-width: 0; gap: var(--standard-space-16); align-items: start; }
+.rules-side { display: grid; min-width: 0; gap: var(--standard-space-16); }
+.rules-card { display: flex; min-width: 0; box-sizing: border-box; flex-direction: column; gap: var(--standard-space-12); padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.rules-results { display: grid; min-width: 0; gap: var(--standard-space-12); }
+.rules-form { gap: var(--standard-space-24); }
+.rules-fields { display: grid; min-width: 0; gap: var(--standard-space-16); align-items: start; }
+.rules-fields > .rules-include { grid-column: 1 / -1; }
+.rules-group { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: var(--standard-space-12); margin: 0; padding: 0; border: 0; }
+.rules-group > legend { padding: 0; margin-block-end: var(--standard-space-12); font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.rules-condition { display: flex; width: 100%; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-12) var(--standard-space-16); }
+.rules-condition > :first-child { flex: 1 1 200px; max-width: 320px; }
+.rules-condition__value { display: flex; align-items: flex-end; gap: var(--standard-space-8); }
+.rules-condition__value > :first-child { width: 120px; }
+.rules-condition__value > .rules-quiet { line-height: var(--standard-tap-computer); }
+.rules-remove { display: inline-flex; width: var(--standard-tap-computer); height: var(--standard-tap-computer); align-items: center; justify-content: center; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); cursor: pointer; }
+.rules-remove:hover { background: var(--standard-divider-10); }
+.rules-remove:focus-visible, .rules-confirm:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.rules-people { display: grid; width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--standard-space-8) var(--standard-space-16); }
+.rules-form .marketing-savebar { justify-content: flex-start; margin-block: 0; }
+.rules-form .marketing-savebar:empty { display: none; }
+.rules-confirm { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); box-sizing: border-box; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+
+@media (min-width: 768px) {
+  .rules-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rules-form--wide .rules-fields:not(.rules-fields--notices) { grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); }
+  .rules-form--wide .rules-fields > .rules-include { grid-column: auto; align-self: end; }
+  .rules-form--wide .rules-fields--notices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  .rules-form--wide .rules-fields:not(.rules-fields--notices) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .rules-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  .rules-condition > :first-child { max-width: none; flex-basis: 100%; }
+  .rules-remove { width: var(--standard-tap-phone); height: var(--standard-tap-phone); }
+  .rules-condition__value > .rules-quiet { line-height: var(--standard-tap-phone); }
+  .rules-name { min-height: var(--standard-tap-phone); }
+  /* The fixed save bar is at the screen's end, so its room goes at the page's end, not inside the form. */
+  .rules-form > div[aria-hidden] { display: none; }
+  .rules-page:has(.standard-frame__phone-action) { padding-block-end: calc(88px + var(--standard-phone-action-extra, 0px)); }
+}

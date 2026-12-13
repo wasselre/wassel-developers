@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { find, notStarted, reason, runAll } from './database-tests.mjs';
@@ -17,6 +19,17 @@ describe('which database tests the nightly run takes', () => {
     expect(all.length).toBeGreaterThan(list.length);
     expect(list.length).toBeGreaterThan(0);
     expect(list.every((name) => all.includes(name))).toBe(true);
+  });
+});
+
+describe('the fixed clock', () => {
+  it('moves the test and its database to one moment, and time still runs', () => {
+    const script = "import { PGlite } from '@electric-sql/pglite'; const db = new PGlite(); const { rows } = await db.query('select now() as at'); const a = Date.now(); await new Promise((r) => setTimeout(r, 20)); console.log(JSON.stringify([rows[0].at.toISOString().slice(0, 13), new Date().toISOString().slice(0, 13), Date.now() > a, new Date('2020-01-02').getFullYear(), new Date() instanceof Date])); process.exit(0)";
+    const run = spawnSync(process.execPath, ['--import', './scripts/ci/fixed-clock.mjs', '--input-type=module', '-e', script], { cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8', timeout: 60_000 });
+    expect(JSON.parse(run.stdout)).toEqual(['2026-12-14T07', '2026-12-14T07', true, 2020, true]);
+  }, 60_000);
+  it('is loaded for every test of the run', () => {
+    expect(readFileSync(new URL('./database-tests.mjs', import.meta.url), 'utf8')).toContain("['--import', './scripts/ci/fixed-clock.mjs', join('scripts', name)]");
   });
 });
 

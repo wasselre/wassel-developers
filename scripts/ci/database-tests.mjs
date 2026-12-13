@@ -7,7 +7,8 @@
  * A test counts as started when a unit test (*.test.mjs, *.test.ts, *.test.tsx) or a workflow names its file outside a
  * comment; so a new database test joins this run by itself, and leaves it when it gets its own unit test.
  * Every test runs even after one fails. The run fails when a test fails, or when there is nothing to run: a search
- * that finds nothing must not pass quietly.
+ * that finds nothing must not pass quietly. Each test runs at the same fixed moment (fixed-clock.mjs), so the result
+ * does not depend on when GitHub starts the run.
  *
  *   node scripts/ci/database-tests.mjs          runs them
  *   node scripts/ci/database-tests.mjs --list   only names them
@@ -79,7 +80,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--list')) { console.log(list.join('\n')); process.exit(list.length ? 0 : 1); }
   const { lines, ok } = runAll(list, {
     say: (line) => console.log(line),
-    run: (name) => { const r = spawnSync(process.execPath, [join('scripts', name)], { cwd: root, encoding: 'utf8', timeout: ONE_TEST_MS, maxBuffer: 1 << 28 }); return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }; },
+    run: (name) => { const r = spawnSync(process.execPath, ['--import', './scripts/ci/fixed-clock.mjs', join('scripts', name)], { cwd: root, encoding: 'utf8', timeout: ONE_TEST_MS, maxBuffer: 1 << 28 }); return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }; },
   });
   // One line for the issue (.github/workflows/database-nightly.yml, job report).
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `failed=${lines.join(' ').slice(0, 3000)}\n`);

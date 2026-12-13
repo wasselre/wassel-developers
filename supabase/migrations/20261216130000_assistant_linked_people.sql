@@ -21,9 +21,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
   SELECT coalesce(app_private.chat_number(p_chat),
     (SELECT public.ksa_phone_canon(r.data->>'phone') FROM public.records r WHERE r.id = ANY (app_private.wa_chat_records(p_chat)) AND nullif(r.data->>'phone', '') IS NOT NULL LIMIT 1))
 $$;
+-- Also after the link was removed, until that person writes again: our own table still names the client there. Not when
+-- the number is the client's second one, when somebody linked the chat to the client again, or when the person has a
+-- client profile of their own.
 CREATE OR REPLACE FUNCTION app_private.wa_chat_linked_person(p_chat text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT coalesce(app_private.linked_person_only(app_private.wa_chat_phone(p_chat)), false)
+  SELECT coalesce(app_private.linked_person_only(n.phone), false) OR EXISTS (
+      SELECT 1 FROM public.app_wa_agent_conversations a
+        JOIN public.app_client_people p ON p.client_id = a.client_id AND p.phone = n.phone AND p.removed_at IS NOT NULL
+        JOIN public.records c ON c.id = a.client_id
+       WHERE a.chat_wid = p_chat AND public.ksa_phone_canon(c.data->>'other_phone') IS DISTINCT FROM n.phone
+         AND NOT EXISTS (SELECT 1 FROM public.records own WHERE own.model_id = c.model_id AND public.ksa_phone_canon(own.data->>'phone_number') = n.phone)
+         AND NOT EXISTS (SELECT 1 FROM public.records r WHERE r.id = ANY (app_private.wa_chat_records(p_chat)) AND app_private.lz_uuid(app_private.sales_id(r.data->'client_link')) = a.client_id))
+    FROM (SELECT app_private.wa_chat_phone(p_chat) AS phone) n
 $$;
 REVOKE ALL ON FUNCTION app_private.wa_chat_phone(text), app_private.wa_chat_linked_person(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.wa_chat_phone(text), app_private.wa_chat_linked_person(text) TO service_role;

@@ -124,6 +124,32 @@ await test('a client profile of their own: the assistant starts fresh there, wit
   assert.equal(JSON.stringify(context).includes('SECRET'), false, 'nothing of the first client reaches the model');
 });
 
+await test('the link is removed: until that person writes again, their chat is still not the client\'s', async () => {
+  const c = await client(), wife = phone();
+  const own = await chat(c.number, c.id), hers = await chat(wife, c.id);
+  const person = await link(c.id, wife);
+  await q(`update app_wa_agent_conversations set updated_at=now()+interval '1 minute' where chat_wid=$1`, [hers.id]);
+  await as(U.nora, () => q('select public.app_client_person_remove($1,$2)', [person.id, person.version]));
+  assert.equal(await block(hers.id), 'linked_person');
+  assert.equal(await followup(c.id), own.id, 'the client\'s reminder still has its chat');
+  assert.deepEqual(await covers(hers.id), [hers.id]);
+  assert.deepEqual(await covers(own.id), [own.id]);
+  // Linked by mistake: somebody gives the chat back to the client.
+  await q(`update records set data = data || jsonb_build_object('client_link',$2::text) where id=$1`, [hers.record, c.id]);
+  assert.equal(await block(hers.id), 'paused', 'the client\'s again; a person switches the assistant on');
+  assert.deepEqual(await covers(own.id), [own.id, hers.id].sort());
+});
+
+await test('the link is removed and the number is the client\'s second one: the chat is the client\'s again', async () => {
+  const c = await client(), second = phone();
+  const its = await chat(second, c.id);
+  await quietly(`update records set data = data || jsonb_build_object('other_phone',$2::text) where id=$1`, [c.id, `+${second}`]);
+  const person = await link(c.id, second);
+  assert.equal(await block(its.id), 'linked_person');
+  await as(U.nora, () => q('select public.app_client_person_remove($1,$2)', [person.id, person.version]));
+  assert.equal(await block(its.id), 'paused');
+});
+
 await test('any other change of a chat\'s client is refused as before', async () => {
   const c = await client(), other = await client(), number = phone();
   const some = await chat(number, c.id);

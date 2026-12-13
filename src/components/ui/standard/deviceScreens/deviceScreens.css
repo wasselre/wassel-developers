@@ -29,6 +29,8 @@
 .drawn-count { position: absolute; inset-inline-end: 12px; padding: 4px 10px; border-radius: 20px; background: rgba(15, 20, 25, 0.75); color: #ffffff; font-size: 12px; }
 .drawn-empty { position: absolute; box-sizing: border-box; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 28px; background: #efefef; color: #666666; font-size: 16px; text-align: center; }
 .drawn-empty strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; color: #0f1419; font-size: 24px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.drawn-empty[data-low] { gap: 8px; padding: 12px 20px; }
+.drawn-empty[data-low] strong { font-size: 20px; }
 .drawn-dark .drawn-empty { background: #262626; color: #c4c4c4; }
 .drawn-dark .drawn-empty strong { color: #ffffff; }
 /* The next post, only as grey shapes. */

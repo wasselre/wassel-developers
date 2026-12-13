@@ -64,6 +64,16 @@ describe('each platform’s own look', () => {
     }
   });
 
+  it('gives a title without a picture only the lines that fit, so a long one ends in “…”', async () => {
+    const lines = async (format: '1.91:1' | '4:5') => {
+      await drawn({ platform: 'x', kind: 'feed', format, media: [], headline: 'Three rooms over the garden, ready in spring, close to the school' });
+      const box = view!.root.findByProps({ className: 'drawn-empty' });
+      return { low: box.props['data-low'], lines: box.findByType('strong').props.style.WebkitLineClamp };
+    };
+    expect(await lines('1.91:1')).toEqual({ low: true, lines: 2 });
+    expect(await lines('4:5')).toEqual({ low: undefined, lines: 4 });
+  });
+
   it('speaks Arabic in the Arabic app', async () => {
     useAppStore.setState({ language: 'ar' });
     expect(await drawn({ platform: 'tiktok' })).toContain('لك');

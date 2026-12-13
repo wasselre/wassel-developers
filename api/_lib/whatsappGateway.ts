@@ -399,6 +399,17 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
 }
 
 /**
+ * An answer the customer asked for by writing a word (a stop's confirmation), on exactly the line they wrote to.
+ * It asks none of the assistant's checks: it goes whoever has the chat. For gateway lines only.
+ */
+export async function sendAnswerOnLine(input: { deviceId: string; phone: string; body: string; reference: string }): ReturnType<typeof waha.sendMessage> {
+  if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
+  assertSendingEnabled();
+  await assertLineUp(input.deviceId);
+  return sendThrough(input);
+}
+
+/**
  * An automated send: exactly the line its checks cleared. A person's send may move to the
  * active default when a line was retired (sendDeviceId); the assistant's never moves,
  * because the line is part of what was checked. A send that got no answer stays what it was:

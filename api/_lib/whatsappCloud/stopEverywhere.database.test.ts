@@ -1,0 +1,592 @@
+/**
+ * A customer's stop ends every automatic message (migration 20261214100100, whatsappStop.ts, the gateway's webhook,
+ * the official line and the flow runner), on the real migrations in a throwaway database. The gateway and Meta are
+ * recorded, nothing is sent. Synthetic data only.
+ */
+import { createHmac } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PGlite } from '@electric-sql/pglite';
+
+const f = vi.hoisted(() => ({
+  db: null as unknown, client: null as unknown, broken: new Set<string>(),
+  gateway: vi.fn(), meta: vi.fn(), bump: vi.fn(), beforeMeta: null as null | (() => Promise<void>),
+  official: { session: 'app_cloud_a', active: true, phoneNumberId: '1', purpose: 'sales' },
+}));
+vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => f.client }));
+vi.mock('../activityLogger.js', () => ({ logWebhookReceipt: vi.fn(), logServerActivity: vi.fn() }));
+vi.mock('../whatsappLine.js', () => ({ observeLine: vi.fn(async () => true) }));
+vi.mock('../leadPortals.js', () => ({ wakeWorker: vi.fn() }));
+vi.mock('../transcription/voiceNotes.js', () => ({ queueGatewayVoiceNote: vi.fn(async () => 'queued') }));
+vi.mock('../whatsappConnection.js', async (original) => ({ ...await original<object>(), assertInboundEnabled: () => {}, requireRegisteredSession: vi.fn(async () => ({ expected_phone: null })) }));
+vi.mock('../whatsappGateway.js', async () => {
+  const waha = await vi.importActual<typeof import('../waha')>('../waha');
+  return {
+    resolveWahaCounterpartyPhone: waha.resolveWahaCounterpartyPhone, recoverWahaText: waha.recoverWahaText, extractAdReferral: () => null,
+    resolveLidToPhone: async () => null, mirrorWahaHostedMedia: async () => null, getGroupSubject: async () => null, sendAnswerOnLine: f.gateway,
+  };
+});
+vi.mock('../chatIngest.js', async (original) => ({
+  ...await original<object>(), bumpConversationRecord: f.bump, attachAdResolution: vi.fn(),
+  upsertChatMessage: async (row: Record<string, unknown>) => {
+    const keep = ['id', 'chat_wid', 'conversation_record_id', 'device_id', 'flow', 'kind', 'body', 'date'];
+    const { rows } = await (f.db as PGlite).query(`insert into chat_messages(${keep.join(',')}) values (${keep.map((_, i) => `$${i + 1}`).join(',')}) on conflict (id) do nothing returning id`, keep.map((k) => row[k]));
+    return { isNew: rows.length === 1 };
+  },
+}));
+vi.mock('./lines.js', () => {
+  const line = async (session: string) => (session === 'app_cloud_a' ? f.official : null);
+  return { cloudLineForSend: line, cloudLineBySession: line };
+});
+vi.mock('./send.js', () => ({ sendOnCloudLine: f.meta, sendCloudButtons: f.meta, sendCloudList: f.meta, sendCloudMessage: f.meta, sendCloudTemplate: f.meta }));
+
+// @ts-expect-error A plain script helper, shared with no build.
+import { PEOPLE } from '../../../scripts/lib/assistant-database.mjs';
+import { bootBeforeStop, STOP_MIGRATION, supabaseOver } from './stopTestDatabase';
+import { confirmStop, OFFICIAL_STOP_CONFIRMATION } from '../whatsappStop';
+import { isStopConfirmation, STOP_CONFIRMATION_TEXT as STOP_CONFIRMATION } from '../../../src/lib/whatsappAgent/builtInWords';
+import { uuidV5FromWidSync } from '../chatIngest';
+import { handleWahaWebhook } from '../../webhook/waha';
+import { afterInbound } from './automation';
+import { advanceRun, flowsOnInbound, runDueFlows, startFlowByPerson } from './flows';
+import type { CloudLineRecord } from './lines';
+
+const OFFICIAL = f.official as unknown as CloudLineRecord;
+const LINE = 'app_sales';
+let db: PGlite;
+const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows;
+const scalar = async <T = unknown>(sql: string, args: unknown[] = []): Promise<T> => Object.values((await q<Record<string, T>>(sql, args))[0] ?? { v: null })[0] as T;
+const as = async <T>(user: string, run: () => Promise<T>): Promise<T> => {
+  await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
+  try { return await run(); } finally { await db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`); }
+};
+
+// Made-up numbers: +1 202 555 01xx, with digits after them so that each test has its own.
+let seq = 100;
+const number = () => `1202555${String((seq += 1)).padStart(4, '0')}@c.us`;
+const second = () => Math.floor(Date.now() / 1000) * 1000;
+const at = (secondsAgo: number) => new Date(second() - secondsAgo * 1000);
+/** A client with one conversation per number. */
+async function client(numbers = 1, owner?: string) {
+  const id = crypto.randomUUID();
+  await q(`insert into records(id,model_id,data) select $1,id,$2::jsonb from models where name='clients'`, [id, JSON.stringify({ client_name: 'Test client', initial_action: 'none', ...(owner ? { client_owner: owner } : {}) })]);
+  const chats: string[] = [];
+  for (let i = 0; i < numbers; i += 1) {
+    const wid = number();
+    await q(`insert into records(id,model_id,data) select $1,id,$2::jsonb from models where name='chats'`, [uuidV5FromWidSync(wid), JSON.stringify({ wid, client_link: id })]);
+    chats.push(wid);
+  }
+  return { id, chats, chat: chats[0]! };
+}
+
+let events = 0;
+interface Says { text?: string; ago?: number; id?: string; session?: string; out?: boolean; payload?: Record<string, unknown>; event?: string }
+/** One delivery from the gateway, signed as it signs them. */
+async function gateway(chat: string, says: Says): Promise<{ status: number; id: string }> {
+  const id = says.id ?? `${says.out ? 'true' : 'false'}_${chat}_T${(events += 1)}`;
+  const body = JSON.stringify({
+    event: says.event ?? 'message.any', id: `e${(events += 1)}`, session: says.session ?? LINE,
+    payload: { id, from: chat, fromMe: says.out === true, body: says.text ?? null, timestamp: at(says.ago ?? 0).getTime() / 1000, ...says.payload },
+  });
+  const res = await handleWahaWebhook(new Request('https://app.invalid/api/webhook/waha', { method: 'POST', body, headers: { 'x-webhook-hmac': createHmac('sha512', 'fixture-secret').update(body).digest('hex') } }));
+  return { status: res.status, id };
+}
+const wrote = (chat: string, text: string) => q(`insert into chat_messages(id,device_id,chat_wid,flow,kind,body,date) values ($1,'app_cloud_a',$2,'in','text',$3,now())`, [`stored.${(events += 1)}`, chat, text]);
+/** One message on the official line, stored first as the webhook stores it. */
+const official = async (chat: string, text: string, ago = 0) => {
+  await wrote(chat, text);
+  await afterInbound(OFFICIAL, { type: 'text', text, messageId: `wamid.${(events += 1)}`, fromPhone: chat.split('@')[0], sentAt: at(ago).toISOString(), profileName: 'Test' } as never, chat);
+};
+const stop = async (chat: string) => (await q<{ source: string; opted_out_at: Date; confirmation_ref: string | null }>('select source, opted_out_at, confirmation_ref from app_whatsapp_opt_outs where chat_wid=$1', [chat]))[0] ?? null;
+const told = (chat: string) => f.gateway.mock.calls.filter(([m]) => m.phone === chat).length;
+const sentByMeta = () => f.meta.mock.calls.map((call) => call[1].body);
+const near = (date: Date, secondsAgo: number) => expect(Math.abs(date.getTime() - at(secondsAgo).getTime())).toBeLessThan(3000);
+
+const GRAPH = { version: 1, start: 'a', nodes: [{ id: 'a', type: 'text', text: 'One', next: 'b' }, { id: 'b', type: 'text', text: 'Two', next: 'c' }, { id: 'c', type: 'text', text: 'Three', next: null }] };
+let flow = '';
+let start: unknown;
+const run = (chat: string, status: string, startedAgo: number, dueAgo: number | null = null) => scalar<string>(`insert into app_whatsapp_flow_runs(flow_id,flow_version,session_name,chat_wid,trigger,status,state,started_at,wake_at)
+  values ($1,1,'app_cloud_a',$2,'first_message',$3,$4,$5,$6) returning id`, [flow, chat, status, JSON.stringify(start), at(startedAgo).toISOString(), dueAgo === null ? null : at(dueAgo).toISOString()]);
+const runOf = async (id: string) => (await q(`select status, last_error, ended_at is not null as ended, wake_at, lease_until, lease_token from app_whatsapp_flow_runs where id=$1`, [id]))[0]!;
+const ENDED = { status: 'stopped', last_error: 'opted_out', ended: true, wake_at: null, lease_until: null, lease_token: null };
+const OLD_STOP = '12025550100@c.us';
+
+beforeAll(async () => {
+  process.env.WAHA_WEBHOOK_SECRET = 'fixture-secret';
+  db = await bootBeforeStop();
+  f.db = db;
+  f.client = supabaseOver(() => db, f.broken);
+  await q(`insert into app_whatsapp_opt_outs(chat_wid, source) values ($1, 'keyword')`, [OLD_STOP]);
+  await db.exec(STOP_MIGRATION());
+  await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES ('${LINE}','+12025550190','sales',true,'+12025550190',true);
+    INSERT INTO whatsapp_numbers(device_id, phone, session_name, is_operations) VALUES ('${LINE}','+12025550190','${LINE}',false),('app_ops','+12025550191','app_ops',true);
+    CREATE TABLE IF NOT EXISTS office_outreach_settings(id int, device_id text); INSERT INTO office_outreach_settings VALUES (1,'app_outreach');`);
+  await q(`update app_wa_agent_policy set config=config||'{"mode":"on","schedule_mode":"always","max_turns":20}'`);
+  const project = crypto.randomUUID();
+  await q(`insert into records(id,model_id,data) select $1,id,'{"project_name":"Synthetic Project"}' from models where name='all_projects'`, [project]);
+  await q('insert into app_wa_agent_projects(project_id,enabled) values($1,true)', [project]);
+  flow = await scalar(`insert into app_whatsapp_flows(name_en,status,published_graph,published_triggers,published_version) values ('Test','active',$1,$2,1) returning id`,
+    [JSON.stringify(GRAPH), JSON.stringify([{ type: 'keyword', match: 'exact', keywords: ['prices'] }, { type: 'manual' }])]);
+  const { newRunState } = await import('../../../src/lib/whatsappFlows/engine');
+  start = newRunState(GRAPH as never);
+  const sales = await scalar<string>("select id from app_workspaces where kind='sales'");
+  const role = await scalar<string>("select id from app_workspace_roles where workspace_id=$1 and key='agent'", [sales]);
+  for (const person of [PEOPLE.agent, PEOPLE.other]) await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [sales, 'member_save', JSON.stringify({ user_id: person, role_ids: [role] })]));
+}, 180_000);
+afterAll(async () => { await db?.close(); });
+beforeEach(async () => {
+  f.broken.clear();
+  f.beforeMeta = null;
+  f.gateway.mockReset().mockImplementation(async () => ({ wid: `true_out_${(events += 1)}`, status: 'sent', reference: null }));
+  f.meta.mockReset().mockImplementation(async () => { await f.beforeMeta?.(); return { wid: `wamid.out.${(events += 1)}` }; });
+  f.bump.mockReset().mockResolvedValue(undefined);
+  await db.exec('DELETE FROM app_whatsapp_flow_runs');
+});
+
+describe('a stop on a gateway line', () => {
+  it.each(['stop', 'STOP!', 'إيقاف', 'ايقاف.', 'unsubscribe', 'إلغاء الاشتراك'])('«%s» is saved at the time it was sent and confirmed once', async (text) => {
+    const c = await client();
+    const { status, id } = await gateway(c.chat, { text, ago: 30 });
+    expect(status).toBe(200);
+    const saved = (await stop(c.chat))!;
+    expect(saved).toMatchObject({ source: 'keyword', confirmation_ref: `optout:${id}` });
+    near(saved.opted_out_at, 30);
+    expect(f.gateway.mock.calls).toEqual([[{ deviceId: LINE, phone: c.chat, body: STOP_CONFIRMATION, reference: `optout:${id}` }]]);
+    expect(await q(`select send_source, body from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toEqual([{ send_source: 'opt_out', body: STOP_CONFIRMATION }]);
+  });
+
+  it('answers with the approved words', () => {
+    expect(STOP_CONFIRMATION).toBe("تم إيقاف رسائلنا التلقائية لك. للعودة اكتب: اشتراك\nWe've stopped our automatic messages to you. To get them again, reply START.");
+    // The assistant tells both confirmations from an answer of its own by how they open.
+    for (const text of [STOP_CONFIRMATION, OFFICIAL_STOP_CONFIRMATION]) {
+      expect(text.startsWith('تم إيقاف رسائلنا ')).toBe(true);
+      expect(isStopConfirmation(text)).toBe(true);
+    }
+  });
+
+  it.each<[string, (chat: string) => Promise<unknown>]>([
+    ['the assistant has the chat', async () => {}],
+    ['the assistant is off', () => q(`update app_wa_agent_policy set config=config||'{"mode":"off"}'`)],
+    ['the assistant is in test mode', () => q(`update app_wa_agent_policy set config=config||'{"mode":"test"}'`)],
+    ['the assistant is in the emergency stop', () => q('update app_wa_agent_policy set runtime_enabled=false')],
+    ['the assistant is paused', (chat) => q(`update app_wa_agent_conversations set status='paused' where chat_wid=$1`, [chat])],
+    ['a colleague has the chat', (chat) => gateway(chat, { text: 'I am with you', out: true })],
+  ])('is saved and confirmed while %s', async (_name, prepare) => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    await prepare(c.chat);
+    try {
+      expect((await gateway(c.chat, { text: 'stop' })).status).toBe(200);
+      expect(await stop(c.chat)).not.toBeNull();
+      expect(told(c.chat)).toBe(1);
+    } finally { await q(`update app_wa_agent_policy set runtime_enabled=true, config=config||'{"mode":"on"}'`); }
+  });
+
+  it('covers every chat of the customer, with one answer, where they wrote', async () => {
+    const c = await client(3);
+    await gateway(c.chats[1]!, { text: 'stop' });
+    for (const chat of c.chats) expect(await stop(chat)).not.toBeNull();
+    expect(f.gateway).toHaveBeenCalledTimes(1);
+    expect(told(c.chats[1]!)).toBe(1);
+    // Already stopped: the other number gets no answer either.
+    await gateway(c.chats[0]!, { text: 'stop' });
+    expect(f.gateway).toHaveBeenCalledTimes(1);
+  });
+
+  it('is seen by the salesperson on every chat of their client, and by nobody without the client', async () => {
+    const c = await client(2, PEOPLE.agent);
+    await gateway(c.chat, { text: 'stop', ago: 20 });
+    const seen = (person: string) => as(person, async () => (await q<{ chat_wid: string }>('select chat_wid from app_whatsapp_opt_outs where chat_wid = any ($1) order by chat_wid', [c.chats])).map((r) => r.chat_wid));
+    expect(await seen(PEOPLE.agent)).toEqual([...c.chats].sort());
+    expect(await seen(PEOPLE.other)).toEqual([]);
+    // A row saved without its record is repaired by the next stop.
+    await q('update app_whatsapp_opt_outs set chat_record_id=null where chat_wid = any ($1)', [c.chats]);
+    expect(await seen(PEOPLE.agent)).toEqual([]);
+    await gateway(c.chat, { text: 'stop' });
+    expect(await seen(PEOPLE.agent)).toEqual([...c.chats].sort());
+    // Also by one that is not newer, which changes nothing else.
+    const before = await stop(c.chat);
+    await q('update app_whatsapp_opt_outs set chat_record_id=null where chat_wid = any ($1)', [c.chats]);
+    await gateway(c.chat, { text: 'stop', ago: 15 });
+    expect(await seen(PEOPLE.agent)).toEqual([...c.chats].sort());
+    expect(await stop(c.chat)).toEqual(before);
+    expect(told(c.chat)).toBe(1);
+  });
+
+  it('works for a number with no client', async () => {
+    const chat = number();
+    await gateway(chat, { text: 'stop' });
+    expect(await stop(chat)).not.toBeNull();
+  });
+
+  const inside = (key: string, value: unknown): Says => ({ text: 'stop', payload: { _data: { Message: { [key]: value } } } });
+  it.each<[string, Says, string?]>([
+    ['a longer message', { text: 'stop by tomorrow' }],
+    ['a longer Arabic message', { text: 'إيقاف الموعد' }],
+    ['our own message', { text: 'stop', out: true }],
+    ['the operations line', { text: 'stop', session: 'app_ops' }],
+    ['the outreach line', { text: 'stop', session: 'app_outreach' }],
+    ['a picture with the word', { text: 'stop', payload: { hasMedia: true, media: { mimetype: 'image/jpeg' } } }],
+    ['a voice note', { text: 'stop', payload: { hasMedia: true, media: { mimetype: 'audio/ogg' } } }],
+    ['a tapped button', inside('buttonsResponseMessage', { selectedDisplayText: 'stop' })],
+    ['a template button', inside('templateButtonReplyMessage', { selectedDisplayText: 'stop' })],
+    ['a list row', inside('listResponseMessage', { title: 'stop' })],
+    ['a list row in a disappearing chat', inside('ephemeralMessage', { message: { listResponseMessage: { title: 'stop' } } })],
+    ['an edit that arrives as a message', inside('editedMessage', { message: { conversation: 'stop' } })],
+    ['a group', { text: 'stop' }, '120363000000000001@g.us'],
+  ])('does not count in %s', async (_name, says, group) => {
+    const chat = group ?? (await client()).chat;
+    await gateway(chat, says);
+    expect(await stop(chat)).toBeNull();
+    expect(f.gateway).not.toHaveBeenCalled();
+  });
+  it('does not count as a reaction or an edit', async () => {
+    const c = await client();
+    const { id } = await gateway(c.chat, { text: 'Hello' });
+    await gateway(c.chat, { event: 'message.reaction', payload: { reaction: { text: 'stop', messageId: id } } });
+    await gateway(c.chat, { event: 'message.edited', payload: { editedMessageId: id, body: 'stop' } });
+    expect(await stop(c.chat)).toBeNull();
+  });
+  it('counts in a typed message WhatsApp wraps', async () => {
+    const c = await client();
+    await gateway(c.chat, inside('ephemeralMessage', { message: { extendedTextMessage: { text: 'stop' } } }));
+    expect(await stop(c.chat)).not.toBeNull();
+  });
+
+  it('reads the company\'s own words, and the built-in ones when those cannot be read', async () => {
+    const c = await client();
+    await q(`update app_wa_agent_rule_settings set opt_out_exact = opt_out_exact || array['كافي رسائل']`);
+    f.broken.add('app_wa_agent_rule_settings');
+    // A minute later than the last reading, so it is read again.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    try {
+      await gateway(c.chat, { text: 'كافي رسائل', ago: 70 });
+      expect(await stop(c.chat)).toBeNull();
+      f.broken.clear();
+      await gateway(c.chat, { text: 'كافي رسائل', ago: 70 });
+      expect(await stop(c.chat)).not.toBeNull();
+    } finally { clock.mockRestore(); }
+    const d = await client();
+    f.broken.add('app_wa_agent_rule_settings');
+    await gateway(d.chat, { text: 'stop' });
+    expect(await stop(d.chat)).not.toBeNull();
+  });
+});
+
+describe('when saving fails', () => {
+  it('keeps the message, tells the assistant, asks for it again, and then saves the stop', async () => {
+    const c = await client();
+    f.broken.add('app_wa_opt_out_file');
+    const first = await gateway(c.chat, { text: 'stop', ago: 5 });
+    expect(first.status).toBe(503);
+    expect(await scalar('select body from chat_messages where id=$1', [first.id])).toBe('stop');
+    expect(await scalar('select count(*)::int from app_wa_agent_jobs where chat_wid=$1', [c.chat])).toBe(1);
+    expect(await stop(c.chat)).toBeNull();
+    f.broken.clear();
+    expect((await gateway(c.chat, { text: 'stop', ago: 5, id: first.id })).status).toBe(200);
+    expect(await stop(c.chat)).not.toBeNull();
+    expect(told(c.chat)).toBe(1);
+    // Delivered once more: saved already, and told already.
+    await gateway(c.chat, { text: 'stop', ago: 5, id: first.id });
+    expect(told(c.chat)).toBe(1);
+  });
+  it('a failed confirmation undoes nothing, is not tried again by itself, and the next stop is answered', async () => {
+    const c = await client();
+    f.gateway.mockRejectedValueOnce(new Error('line down'));
+    const { status, id } = await gateway(c.chat, { text: 'stop', ago: 20 });
+    expect(status).toBe(200);
+    expect(await stop(c.chat)).toMatchObject({ confirmation_ref: `failed:${id}` });
+    await gateway(c.chat, { text: 'stop', ago: 20, id });
+    await confirmStop(LINE, c.chat, id);
+    expect(told(c.chat)).toBe(1);
+    await gateway(c.chat, { text: 'stop', ago: 10 });
+    expect(told(c.chat)).toBe(2);
+    await gateway(c.chat, { text: 'stop' });
+    expect(told(c.chat)).toBe(2);
+  });
+});
+
+describe('a confirmation that cannot go', () => {
+  it.each(['The line is not linked', 'WhatsApp sending has not been activated.'])('(%s) leaves the stop saved and the webhook content', async (why) => {
+    const c = await client();
+    f.gateway.mockRejectedValueOnce(new Error(why));
+    const { status, id } = await gateway(c.chat, { text: 'stop' });
+    expect(status).toBe(200);
+    expect(await stop(c.chat)).toMatchObject({ confirmation_ref: `failed:${id}` });
+    expect(await q(`select 1 from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toEqual([]);
+  });
+  it.each([['gateway', 'a gateway line'], ['meta', 'an official line']] as const)('waits ten seconds at most (%s)', async (kind) => {
+    const c = await client();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      f[kind].mockImplementationOnce(() => new Promise(() => {}));
+      let done = false;
+      const work = (kind === 'gateway' ? gateway(c.chat, { text: 'stop' }) : official(c.chat, 'stop')).then(() => { done = true; });
+      await vi.waitFor(() => { if (f[kind].mock.calls.length === 0) throw new Error('not sent yet'); }, { interval: 1 });
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      await work;
+    } finally { vi.useRealTimers(); }
+    expect((await stop(c.chat))!.confirmation_ref).toMatch(/^failed:/);
+  });
+  it('but went out after its time ran out is still ours when its echo comes', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    f.gateway.mockRejectedValueOnce(new Error('no answer within 10 seconds'));
+    await gateway(c.chat, { text: 'stop' });
+    await gateway(c.chat, { text: STOP_CONFIRMATION, out: true });
+    expect(await scalar('select count(*)::int from app_wa_agent_conversations where chat_wid=$1 and status=$2', [c.chat, 'human'])).toBe(0);
+    expect(await q(`select send_source from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toEqual([{ send_source: 'opt_out' }]);
+  });
+});
+
+describe('stop and start', () => {
+  it('start brings the customer back on every chat, and an older stop that comes late is ignored', async () => {
+    const c = await client(2);
+    await gateway(c.chat, { text: 'stop', ago: 60 });
+    await gateway(c.chat, { text: 'اشتراك', ago: 30 });
+    for (const chat of c.chats) expect(await stop(chat)).toBeNull();
+    await gateway(c.chat, { text: 'stop', ago: 45 });
+    expect(await stop(c.chat)).toBeNull();
+    expect(told(c.chat)).toBe(1);
+    await gateway(c.chat, { text: 'stop', ago: 10 });
+    expect(await stop(c.chat)).not.toBeNull();
+    expect(told(c.chat)).toBe(2);
+  });
+  it('a start that comes before its older stop still wins, and an old start does not lift a newer stop', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'start', ago: 10 });
+    await gateway(c.chat, { text: 'stop', ago: 40 });
+    expect(await stop(c.chat)).toBeNull();
+    expect(told(c.chat)).toBe(0);
+    await gateway(c.chat, { text: 'stop', ago: 5 });
+    await gateway(c.chat, { text: 'start', ago: 8 });
+    expect(await stop(c.chat)).not.toBeNull();
+  });
+  it('a second stop renews the time, and an older one does not turn it back', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'stop', ago: 100 });
+    await gateway(c.chat, { text: 'stop', ago: 10 });
+    const renewed = (await stop(c.chat))!.opted_out_at;
+    near(renewed, 10);
+    await gateway(c.chat, { text: 'stop', ago: 50 });
+    expect((await stop(c.chat))!.opted_out_at).toEqual(renewed);
+    expect(told(c.chat)).toBe(1);
+  });
+  it('a clock running ahead cannot put a stop in the future', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'stop', ago: -600 });
+    expect(await scalar('select opted_out_at <= now() from app_whatsapp_opt_outs where chat_wid=$1', [c.chat])).toBe(true);
+  });
+  it('stays undone by a colleague when the same stop comes again, and a new stop after it counts', async () => {
+    const undo = (chat: string) => as(PEOPLE.agent, () => scalar('select public.app_wa_opt_back_staff($1)', [chat]));
+    const c = await client(2, PEOPLE.agent);
+    const first = await gateway(c.chat, { text: 'stop', ago: 40 });
+    await undo(c.chat);
+    await gateway(c.chat, { text: 'stop', ago: 40, id: first.id });
+    for (const chat of c.chats) expect(await stop(chat)).toBeNull();
+    await gateway(c.chat, { text: 'stop', ago: 30 });
+    await gateway(c.chat, { text: 'stop', ago: 20 });
+    await undo(c.chat);
+    await gateway(c.chat, { text: 'stop', ago: 30 });
+    expect(await stop(c.chat)).toBeNull();
+    // One second after the newest stop undone: the very same time as the way back, and it counts.
+    await gateway(c.chat, { text: 'stop', ago: 19 });
+    expect(await stop(c.chat)).not.toBeNull();
+  });
+  it('a stop and a start both still reach the assistant, after they are saved', async () => {
+    const c = await client();
+    const order: string[] = [];
+    const real = f.client as { rpc: (name: string, args: Record<string, unknown>) => unknown };
+    f.client = { ...real, rpc: (name: string, args: Record<string, unknown>) => { order.push(name); return real.rpc(name, args); } };
+    try {
+      await gateway(c.chat, { text: 'stop', ago: 20 });
+      await gateway(c.chat, { text: 'start' });
+    } finally { f.client = real; }
+    expect(order).toEqual(['app_wa_opt_out_file', 'app_wa_agent_enqueue', 'app_wa_opt_back_keyword', 'app_wa_agent_enqueue']);
+  });
+  it('after a start the assistant may answer again', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    await gateway(c.chat, { text: 'stop', ago: 30 });
+    await gateway(c.chat, { text: 'start' });
+    expect(await scalar(`select count(*)::int from app_wa_agent_jobs where chat_wid=$1 and status='queued'`, [c.chat])).toBe(1);
+  });
+  it('a start that cannot be saved is asked for again', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'stop', ago: 20 });
+    f.broken.add('app_wa_opt_back_keyword');
+    const back = await gateway(c.chat, { text: 'start' });
+    expect(back.status).toBe(503);
+    f.broken.clear();
+    expect((await gateway(c.chat, { text: 'start', id: back.id })).status).toBe(200);
+    expect(await stop(c.chat)).toBeNull();
+  });
+});
+
+describe('the confirmation', () => {
+  it('asked for by the assistant goes once, and never to someone already stopped', async () => {
+    const c = await client();
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at) values ($1,'keyword',now() - interval '1 minute')`, [c.chat]);
+    await Promise.all([confirmStop(LINE, c.chat, 'm1'), confirmStop(LINE, c.chat, 'm1'), confirmStop(LINE, c.chat, 'm2')]);
+    expect(told(c.chat)).toBe(1);
+    await q('update app_whatsapp_opt_outs set opted_out_at=now() where chat_wid=$1', [c.chat]);
+    await confirmStop(LINE, c.chat, 'm3');
+    expect(told(c.chat)).toBe(1);
+    // A stop from before this release, and one a person recorded.
+    await confirmStop(LINE, OLD_STOP, 'm4');
+    const p = await client();
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at) values ($1,'person',now() - interval '1 minute')`, [p.chat]);
+    await confirmStop(LINE, p.chat, 'm5');
+    await gateway(p.chat, { text: 'stop' });
+    expect(f.gateway).toHaveBeenCalledTimes(1);
+  });
+  it('filed by the webhook is not sent again by the assistant', async () => {
+    const c = await client();
+    const { id } = await gateway(c.chat, { text: 'stop' });
+    await confirmStop(LINE, c.chat, id);
+    expect(told(c.chat)).toBe(1);
+  });
+  it('coming back as an echo is not a colleague writing', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    const before = await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [c.chat]);
+    // The echo is here before the send is recorded.
+    f.gateway.mockImplementationOnce(async () => {
+      const { id } = await gateway(c.chat, { text: STOP_CONFIRMATION, out: true });
+      return { wid: id, status: 'sent', reference: null };
+    });
+    await gateway(c.chat, { text: 'stop' });
+    expect(before).toBe('active');
+    expect(await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [c.chat])).toBe('active');
+    expect(await q(`select send_source, reference like 'optout:%' as ours from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toEqual([{ send_source: 'opt_out', ours: true }]);
+  });
+  it('coming back after its send was recorded is not a colleague writing either', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    f.gateway.mockResolvedValueOnce({ wid: `true_${c.chat}_ECHO`, status: 'sent', reference: null });
+    await gateway(c.chat, { text: 'stop' });
+    await gateway(c.chat, { text: STOP_CONFIRMATION, out: true, id: `true_${c.chat}_ECHO` });
+    expect(await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [c.chat])).toBe('active');
+    expect(await q(`select send_source from chat_messages where chat_wid=$1 and flow='out'`, [c.chat])).toEqual([{ send_source: 'opt_out' }]);
+  });
+  it('copied by a colleague with no stop there is a colleague writing', async () => {
+    const c = await client();
+    await gateway(c.chat, { text: 'Hello', ago: 60 });
+    await gateway(c.chat, { text: STOP_CONFIRMATION, out: true });
+    expect(await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [c.chat])).toBe('human');
+  });
+});
+
+describe('the official line', () => {
+  it('saves for every chat, answers once in its own words, and start goes through the way back', async () => {
+    const c = await client(2);
+    await official(c.chat, 'stop', 30);
+    for (const chat of c.chats) expect(await stop(chat)).not.toBeNull();
+    await official(c.chat, 'stop', 20);
+    expect(f.meta).toHaveBeenCalledTimes(1);
+    expect(f.meta.mock.calls[0]![1]).toMatchObject({ phone: `+${c.chat.split('@')[0]}`, body: OFFICIAL_STOP_CONFIRMATION });
+    near((await stop(c.chat))!.opted_out_at, 20);
+    await official(c.chat, 'start', 10);
+    for (const chat of c.chats) expect(await stop(chat)).toBeNull();
+    expect(await scalar('select how from app_whatsapp_opt_backs where chat_wid=$1', [c.chat])).toBe('keyword');
+  });
+});
+
+describe('flows', () => {
+  it('waiting for an answer, on a timer or running end with the stop, on every chat of the customer', async () => {
+    const c = await client(3);
+    const runs = [await run(c.chats[0]!, 'waiting_reply', 60), await run(c.chats[1]!, 'waiting_timer', 60, -600), await run(c.chats[2]!, 'running', 60, 10)];
+    const other = await run((await client()).chat, 'waiting_reply', 60);
+    await gateway(c.chat, { text: 'stop' });
+    for (const id of runs) expect(await runOf(id)).toEqual(ENDED);
+    expect(await runOf(other)).toMatchObject({ status: 'waiting_reply', ended: false });
+  });
+  it('end whoever wrote the stop, also when it is renewed', async () => {
+    const c = await client();
+    const first = await run(c.chat, 'waiting_reply', 60);
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at) values ($1,'person',now() - interval '30 seconds')`, [c.chat]);
+    expect(await runOf(first)).toEqual(ENDED);
+    const again = await run(c.chat, 'waiting_reply', 10);
+    await q(`update app_whatsapp_opt_outs set note='x' where chat_wid=$1`, [c.chat]);
+    expect(await runOf(again)).toMatchObject({ status: 'waiting_reply' });
+    await q('update app_whatsapp_opt_outs set opted_out_at = now() where chat_wid=$1', [c.chat]);
+    expect(await runOf(again)).toEqual(ENDED);
+  });
+  it('started by the customer after their stop are answered and run on', async () => {
+    const c = await client();
+    await official(c.chat, 'stop', 30);
+    f.meta.mockClear();
+    await official(c.chat, 'prices', 10);
+    expect(sentByMeta()).toEqual(['One', 'Two', 'Three']);
+    const waiting = await run(c.chat, 'waiting_timer', 10, 1);
+    expect(await runDueFlows()).toBe(1);
+    expect(await runOf(waiting)).toMatchObject({ status: 'done' });
+  });
+  it('left over from before the stop are ended by the timer, not handed out', async () => {
+    const c = await client();
+    await official(c.chat, 'stop', 30);
+    const left = await run(c.chat, 'waiting_timer', 60, 1);
+    f.meta.mockClear();
+    expect(await runDueFlows()).toBe(0);
+    expect(await runOf(left)).toEqual(ENDED);
+    expect(f.meta).not.toHaveBeenCalled();
+  });
+  it('in the middle of sending do not send the next step, nor write anything back', async () => {
+    const c = await client();
+    const id = await run(c.chat, 'running', 60, 1);
+    await wrote(c.chat, 'Hello');
+    let sends = 0;
+    f.beforeMeta = async () => { sends += 1; if (sends === 2) { f.beforeMeta = null; await official(c.chat, 'stop'); } };
+    await runDueFlows();
+    expect(sentByMeta()).toEqual(['One', 'Two', OFFICIAL_STOP_CONFIRMATION]);
+    expect(await runOf(id)).toEqual(ENDED);
+  });
+  it('count from the customer\'s message: one delivered late does not outlive the stop', async () => {
+    const c = await client();
+    await wrote(c.chat, 'prices');
+    f.beforeMeta = async () => { f.beforeMeta = null; await official(c.chat, 'stop', 5); };
+    await flowsOnInbound({ line: OFFICIAL, chatWid: c.chat, chatRecordId: null, contactName: null, messageId: 'm', sentAt: at(60).toISOString(), text: 'prices', choiceId: null, buttonPayload: null, adId: null, fromAd: false });
+    expect(sentByMeta()).toEqual(['One', OFFICIAL_STOP_CONFIRMATION]);
+    expect(await q('select status, last_error from app_whatsapp_flow_runs where chat_wid=$1', [c.chat])).toEqual([{ status: 'stopped', last_error: 'opted_out' }]);
+  });
+  it('made for an earlier message while the stop was being saved send nothing', async () => {
+    const c = await client();
+    await wrote(c.chat, 'prices');
+    await official(c.chat, 'stop', 5);
+    f.meta.mockClear();
+    // The earlier message is handled only now: its run is older than the stop, and the stop could not see it.
+    await flowsOnInbound({ line: OFFICIAL, chatWid: c.chat, chatRecordId: null, contactName: null, messageId: 'm', sentAt: at(20).toISOString(), text: 'prices', choiceId: null, buttonPayload: null, adId: null, fromAd: false });
+    expect(f.meta).not.toHaveBeenCalled();
+    expect(await q('select status, last_error, ended_at is not null as ended, lease_token from app_whatsapp_flow_runs where chat_wid=$1', [c.chat])).toEqual([{ status: 'stopped', last_error: 'opted_out', ended: true, lease_token: null }]);
+  });
+  it('started by a colleague count from now, and a wrong clock never puts a start in the future', async () => {
+    const c = await client();
+    await wrote(c.chat, 'Hello');
+    await startFlowByPerson(flow, OFFICIAL, c.chat, null);
+    const d = await client();
+    await official(d.chat, 'prices', -600);
+    for (const chat of [c.chat, d.chat]) expect(await scalar(`select started_at between now() - interval '5 seconds' and now() + interval '1 second' from app_whatsapp_flow_runs where chat_wid=$1`, [chat])).toBe(true);
+  });
+  it('send nothing on a lease that is no longer this runner\'s', async () => {
+    const c = await client();
+    await advanceRun(await run(c.chat, 'running', 60, 1), crypto.randomUUID(), { type: 'none' });
+    expect(f.meta).not.toHaveBeenCalled();
+  });
+});
+
+describe('the migration', () => {
+  it('runs twice, changes no stop, and only the server may call its functions', async () => {
+    const before = await q('select * from app_whatsapp_opt_outs order by chat_wid');
+    await db.exec(STOP_MIGRATION());
+    expect(await q('select * from app_whatsapp_opt_outs order by chat_wid')).toEqual(before);
+    for (const call of ["app_wa_opt_out_file('x', null, 'm', now(), 'n')", "app_wa_opt_out_confirm('x', 'm')", "app_wa_opt_out_confirm_failed('x', 'm')", 'app_whatsapp_flow_runs_due(1)']) {
+      await expect(as(PEOPLE.owner, () => q(`select public.${call}`))).rejects.toThrow(/permission denied/);
+    }
+    await db.exec('SET ROLE service_role');
+    try {
+      expect(await scalar("select public.app_wa_opt_out_confirm('none', 'm')")).toBe(false);
+      expect(await scalar(`select public.app_wa_opt_out_file('${number()}', null, 'm', now(), 'n')`)).toEqual({ stopped: true, confirm: true });
+    } finally { await db.exec('RESET ROLE'); }
+  });
+});

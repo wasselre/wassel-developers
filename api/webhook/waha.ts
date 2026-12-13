@@ -41,6 +41,7 @@ import { wakeWorker } from '../_lib/leadPortals.js';
 import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
 import { observeLine } from '../_lib/whatsappLine.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
+import { fileStopWord, isConfirmationEcho } from '../_lib/whatsappStop.js';
 import { queueGatewayVoiceNote } from '../_lib/transcription/voiceNotes.js';
 
 export const config = {
@@ -438,10 +439,24 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     group: groupWid ? { name: () => getGroupSubject(session, groupWid) } : null,
   });
 
+  // A stop or start word, whoever has the chat and before the assistant hears of it. Not tied to isNew: a message
+  // whose word was not saved comes again. The failure waits until the rest is done, so it costs only the resend.
+  let wordNotSaved: unknown = null;
+  const typed = flow === 'in' && inFunnel && kind === 'text' ? typedText(p, row.body ?? null) : null;
+  if (typed) {
+    try {
+      await fileStopWord({ session, chatWid, messageId: row.id, text: typed, at: ts ? date : null });
+    } catch (err) {
+      console.error('[waha-webhook] stop or start word not saved:', err instanceof Error ? err.message : String(err));
+      wordNotSaved = err;
+    }
+  }
+  const ownConfirmation = flow === 'out' && inFunnel && await isConfirmationEcho(chatWid, row.id, row.body ?? null);
+
   // Await durable enqueue on retries too: persisted message IDs provide dedupe.
   // The database kill switch blocks generation without discarding human observations.
   // When this integration is disabled, enqueue also checks prior human history at restart.
-  if (agentConfig.enabled && inFunnel && !groupWid) {
+  if (agentConfig.enabled && inFunnel && !groupWid && !ownConfirmation) {
     await queueForAgent(session, { flow }, row.id);
   }
 
@@ -511,6 +526,19 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // wa-agent worker, not here.
   // Automated replies use only app_wa_agent_enqueue above; no generic source bot is invoked.
 
+  if (wordNotSaved) throw wordNotSaved;
+}
+
+/** What the customer typed: not a tapped button or list row, an edit, or anything else that carries text of ours. */
+const NOT_TYPED = ['buttonsresponsemessage', 'listresponsemessage', 'templatebuttonreplymessage', 'interactiveresponsemessage', 'editedmessage', 'protocolmessage', 'reactionmessage', 'pollupdatemessage'];
+const ENVELOPES = ['ephemeralmessage', 'viewoncemessage', 'viewoncemessagev2'];
+function typedText(p: WahaMessageRaw, text: string | null): string | null {
+  const typed = (node: unknown): boolean => !node || typeof node !== 'object' || Object.entries(node).every(([key, value]) => {
+    const name = key.toLowerCase();
+    if (!value || (typeof value === 'object' && Object.keys(value).length === 0)) return true;
+    return !NOT_TYPED.includes(name) && (!ENVELOPES.includes(name) || typed((value as { message?: unknown; Message?: unknown }).message ?? (value as { Message?: unknown }).Message));
+  });
+  return text?.trim() && typed(p._data?.Message) && typed(p._data?.RawMessage) ? text : null;
 }
 
 /**

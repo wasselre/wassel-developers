@@ -10,6 +10,7 @@ const f = vi.hoisted(() => ({
   authorize: vi.fn(),
   cloudLine: vi.fn(),
   cloudSend: vi.fn(),
+  sendingOn: vi.fn(),
 }));
 vi.mock('../waha', () => {
   class WahaError extends Error { constructor(public status: number, message: string, public body?: unknown) { super(message); } }
@@ -17,7 +18,7 @@ vi.mock('../waha', () => {
 });
 vi.mock('../whatsappCloud/lines', () => ({ cloudLineForSend: f.cloudLine }));
 vi.mock('../whatsappCloud/send', () => ({ sendOnCloudLine: f.cloudSend }));
-vi.mock('../whatsappConnection', () => ({ assertSendingEnabled: () => undefined }));
+vi.mock('../whatsappConnection', () => ({ assertSendingEnabled: f.sendingOn }));
 vi.mock('../serviceClient', () => ({
   makeServiceClient: () => ({
     rpc: f.rpc,
@@ -32,7 +33,7 @@ vi.mock('../auth', () => ({
 vi.mock('../isolation', () => ({ isolatedHandler: (handler: unknown) => handler }));
 vi.mock('../whatsappSendAuth', () => ({ authorizeWhatsappSend: f.authorize, recordOutboundMessage: f.record, logSendAttempt: f.log, findPriorSendByReference: async () => null }));
 
-import { readLine, sendMessage, sendOnLine, WhatsAppLineDownError } from '../whatsappGateway';
+import { readLine, sendAnswerOnLine, sendMessage, sendOnLine, WhatsAppLineDownError } from '../whatsappGateway';
 import { refusedLineStatus } from '../whatsappLine';
 import { HaberchatError } from '../whatsappTypes';
 import { WahaError } from '../waha';
@@ -57,6 +58,27 @@ beforeEach(() => {
   f.status.mockResolvedValue({ name: 'app_sales', status: 'WORKING', me: null, activityTs: null });
   f.authorize.mockResolvedValue({ ok: true, chatWid: '966500000001@c.us', clientId: null, conversationId: null });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+describe('an answer the customer asked for (a stop\'s confirmation)', () => {
+  const answer = { deviceId: 'app_sales', phone: '12025550123@c.us', body: 'Stopped', reference: 'optout:m1' };
+  it('goes on exactly that line, whoever has the chat', async () => {
+    await sendAnswerOnLine(answer);
+    expect(f.send).toHaveBeenCalledWith(answer);
+    expect(f.rpc.mock.calls.map(([name]) => name)).not.toContain('app_wa_agent_block');
+  });
+  it('is not sent on a line that is not linked', async () => {
+    state(LINE);
+    f.status.mockResolvedValue({ name: 'app_sales', status: 'SCAN_QR_CODE', me: null, activityTs: null });
+    await expect(sendAnswerOnLine(answer)).rejects.toBeInstanceOf(WhatsAppLineDownError);
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('is not sent while sending is off for the company, nor to a group', async () => {
+    f.sendingOn.mockImplementationOnce(() => { throw new Error('WhatsApp sending has not been activated.'); });
+    await expect(sendAnswerOnLine(answer)).rejects.toThrow(/not been activated/);
+    await expect(sendAnswerOnLine({ ...answer, phone: '1@g.us' })).rejects.toThrow(/direct client/);
+    expect(f.send).not.toHaveBeenCalled();
+  });
 });
 
 describe('what a refusal from the gateway means', () => {

@@ -461,7 +461,7 @@ export default function ConnectionsPage() {
   const readdResultKind = readdResult?.health === 'connected' ? 'connected'
     : readdResult?.health === 'revoked' && readdResult.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED ? 'not_listed' : null;
 
-  return <div className="connections-page" dir={ar ? 'rtl' : 'ltr'}>
+  return <div className="mw-page connections-page" dir={ar ? 'rtl' : 'ltr'}>
     <MarketingPageHead title={text('حسابات التواصل والإعلانات', 'Social and advertising accounts')}
       help={<p>{text('اربط حسابات شركتك وتحقق من حالتها. لا يظهر رمز الوصول هنا، ولا يبدأ الربط نشراً أو إنفاقاً.', 'Connect your company accounts and review their status. Access tokens never appear here, and connecting does not publish or spend.')}</p>}
       secondary={{ label: text('تحديث الحالة', 'Refresh status'), busy: loading, onClick: () => void load(),

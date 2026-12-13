@@ -13,6 +13,7 @@
 import type { ChannelsView, PublishRouteReason, PublishRouteView, SocialPlatform } from '@/lib/marketingOS/instagram';
 import type { ResultPost, SocialResultsApi } from '@/pages/Marketing/social/SocialPage';
 import { day, uuid, type Lane } from '../base';
+import { campaign } from './campaign';
 import { channels as usualChannels, publishing, samplePosts } from './planning';
 
 const numbers = [
@@ -89,4 +90,4 @@ const state = STATES[new URLSearchParams(window.location.search).get('accounts')
 // The routes come with the workspace every page shares, so a chosen state replaces them there.
 if (state) Object.assign(publishing, { routes: state.routes, error: state.error });
 export const channels = state ? state.load ?? (async () => ready) : usualChannels;
-export const accounts: Lane = { name: 'accounts' };
+export const accounts: Lane = { ...campaign, name: 'accounts' };

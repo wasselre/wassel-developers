@@ -80,6 +80,11 @@ export interface PageRowParts {
    * the person's permissions refuse, so the menu does not come and go as the record moves (owner UI rule 3).
    */
   menu?: readonly ActionsMenuItem[];
+  /**
+   * When the row cannot hold everything, the views take the line under the title and the buttons stay beside it, instead
+   * of the buttons standing alone under the views. Marketing's pages ask for it (MarketingPageHead).
+   */
+  viewsGiveWay?: boolean;
 }
 
 interface PageTopBase {
@@ -215,7 +220,7 @@ export function PageTop(props: PageTopProps) {
  * one tag, the views and the refresh icon, with the note inside the ⓘ (under the title without one); the main button and
  * the menu (the secondary button first) go to the fixed bottom bar.
  */
-function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, note, refresh, primary, secondaryButton, menu = [] }: PageRowInput) {
+function PageRow({ title, count, subtitle, action, phone = false, help, kind, tags = [], views, note, refresh, primary, secondaryButton, menu = [], viewsGiveWay = false }: PageRowInput) {
   const language = useStandardLanguage();
   const givenAction = action !== undefined && action !== null && action !== false;
   // Beside `help` alone the old action keeps its place at the row's end on a computer (the page draws it on a phone).
@@ -272,8 +277,15 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
   // 162 px «More actions»), the menu shows its ⋯ icon alone before anything goes to a second line. The fit only steps
   // down; it is measured again from the words whenever the row widens, its text changes or the fonts arrive.
   const rowRef = useRef<HTMLDivElement>(null);
+  // With `viewsGiveWay` there is one step more after it: the views go under the title. When even that
+  // leaves the buttons no room beside the title, the views come back up: two lines, never three.
   const fitMenu = Boolean(actions) && !keptAction && menu.length > 0;
-  const [compactMenu, setCompactMenu] = useState(false);
+  const fitViews = viewsGiveWay && Boolean(actions) && !keptAction && Boolean(views);
+  const fitSteps = Number(fitMenu) + Number(fitViews);
+  const [fitStep, setFitStep] = useState(0);
+  const compactMenu = fitMenu && fitStep > 0;
+  const viewsUnder = fitViews && fitStep === fitSteps;
+  const lastFitStep = fitSteps + Number(fitViews);
   const [fitPass, setFitPass] = useState(0);
   // Words that change (a language switch, a new label or tag) are measured again in full.
   const fitText = [language, typeof title === 'string' ? title : '', count ?? '', kind ?? '', note ?? '', primary?.label ?? '',
@@ -282,21 +294,21 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
   useLayoutEffect(() => {
     if (measuredText.current !== fitText) {
       measuredText.current = fitText;
-      if (compactMenu) { setCompactMenu(false); return; }
+      if (fitStep > 0) { setFitStep(0); return; }
     }
     const row = rowRef.current;
-    if (!fitMenu || compactMenu || !row) return;
+    if (fitStep >= lastFitStep || !row) return;
     const heading = row.querySelector('.standard-page-top__heading');
     const end = row.querySelector('.standard-page-top__actions');
     if (!heading || !end) return;
-    if (end.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 1) setCompactMenu(true);
-  }, [fitMenu, compactMenu, fitPass, fitText]);
+    if (end.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 1) setFitStep(fitStep + 1);
+  }, [lastFitStep, fitStep, fitPass, fitText]);
   useEffect(() => {
     const row = rowRef.current;
-    if (!fitMenu || !row) return;
+    if (fitSteps === 0 || !row) return;
     let width = row.getBoundingClientRect().width;
     let live = true;
-    const again = () => { if (live) { setCompactMenu(false); setFitPass((pass) => pass + 1); } };
+    const again = () => { if (live) { setFitStep(0); setFitPass((pass) => pass + 1); } };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
       const next = row.getBoundingClientRect().width;
       if (Math.abs(next - width) < 1) return;
@@ -307,7 +319,7 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
     observer?.observe(row);
     if (typeof document !== 'undefined') void document.fonts?.ready.then(again);
     return () => { live = false; observer?.disconnect(); };
-  }, [fitMenu]);
+  }, [fitSteps]);
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
   useEffect(() => {
@@ -341,9 +353,9 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
           {phoneNote && !help && <p className="standard-page-top__note standard-page-top__note--line">{phoneNote}</p>}
         </div>
         {phone && reload && <div className="standard-page-top__phone-tools">{reload}</div>}
-        {views && <div className="standard-page-top__views">{views}</div>}
+        {views && !viewsUnder && <div key="views" className="standard-page-top__views">{views}</div>}
         {actions && (
-          <div className="standard-page-top__action standard-page-top__actions">
+          <div key="actions" className="standard-page-top__action standard-page-top__actions">
             {keptAction ? action : (
               <>
                 {quiet}
@@ -355,6 +367,8 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
             )}
           </div>
         )}
+        {/* After the buttons in the page too, so the keyboard goes the way the eye does. */}
+        {views && viewsUnder && <div key="views" className="standard-page-top__views standard-page-top__views--under">{views}</div>}
       </div>
       {/* At the end of the page, after its content (P13.S9.1), with the space the fixed bar covers kept clear under it.
           The space sits right before the bar, so it also grows with a greyed button's reason line (Frame.css). */}

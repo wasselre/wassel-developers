@@ -36,7 +36,7 @@ export interface MarketingPageHeadProps {
 export function MarketingPageHead({ title, back, help, kind, tags, views, primary, secondary, menu, refresh, note }: MarketingPageHeadProps) {
   const ar = useStandardLanguage() === 'ar';
   const top = (
-    <PageTop title={title} phone={useNarrowScreen()} kind={kind} tags={tags} views={views} primary={primary} secondaryButton={secondary} menu={menu} refresh={refresh} note={note}
+    <PageTop title={title} phone={useNarrowScreen()} kind={kind} tags={tags} views={views} primary={primary} viewsGiveWay secondaryButton={secondary} menu={menu} refresh={refresh} note={note}
       help={help ? { topic: ar ? `صفحة ${title}` : `${title} page`, content: help } : undefined} />
   );
   return back ? <div className="marketing-head"><div className="marketing-head__row">{back}{top}</div></div> : top;

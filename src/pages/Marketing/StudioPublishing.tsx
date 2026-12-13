@@ -704,7 +704,7 @@ export function OrganicPublishing() {
   const Back = s.ar ? ChevronRight : ChevronLeft;
   const Forward = s.ar ? ChevronLeft : ChevronRight;
   return (
-    <div className="mw-page publish-page">
+    <div className="mw-page publish-page" data-tight={(area > 0 && area < 600) || undefined}>
       <MarketingPageHead title={s.text("النشر لدى المنصات", "Publishing to the platforms")}
         help={<p>
           {s.text(

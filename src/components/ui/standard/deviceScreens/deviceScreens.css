@@ -141,7 +141,7 @@
 .ig-comment small { color: #737373; font-size: 12px; font-weight: 600; }
 .ig-comment small:first-child { color: #0f1419; font-size: 12.5px; font-weight: 400; }
 .ig-comment small i { color: #737373; font-style: normal; }
-.ig-face .drawn-avatar { background: var(--face); }
+.ig-face .drawn-avatar { background: var(--face); color: #ffffff; }
 .ig-sheet-back { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); color: #0f1419; }
 .ig-sheet { position: absolute; inset: 250px 0 0; display: flex; flex-direction: column; border-radius: 16px 16px 0 0; background: #ffffff; }
 .ig-sheet__grip { width: 38px; height: 4px; margin: 9px auto 0; border-radius: 2px; background: #c7c7c7; }

@@ -127,7 +127,7 @@
 .publish-list tr > :first-child { padding-inline-start: var(--standard-space-12); }
 .publish-list td:last-child .standard-button { min-width: max-content; }
 .publish-list td:nth-child(3) { min-width: 140px; }
-.publish-list td:nth-child(4) { min-width: 164px; }
+.publish-list td:nth-child(4) { min-width: 164px; text-wrap: balance; }
 .publish-list .app-project { white-space: nowrap; }
 
 .publish-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }

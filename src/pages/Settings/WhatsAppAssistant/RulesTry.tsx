@@ -110,7 +110,7 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
     {/* On the shared phone (Saad, 13 Dec 2026): the customer's messages on one side, the assistant's in green on the other. */}
     <DevicePreview className="wa-try__chat" label={t('Test chat', 'محادثة التجربة')} caption={null}>
       <WhatsAppPreview readable language={ar ? 'ar' : 'en'} log={t('Test chat', 'محادثة التجربة')} business={{ name: (ar ? company.display_name_ar : company.display_name_en) || t('Your company', 'شركتك') }}
-        emptyText={t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}
+        emptyText={t('Write a message above, as a customer would.', 'اكتب رسالة بالأعلى كما يكتبها العميل.')}
         lines={chat.map((b, i) => ({ key: String(i), side: b.from === 'customer' ? 'in' as const : 'out' as const, note: b.from === 'ai', content: b.text }))} />
     </DevicePreview>
     {fullError && <p role="alert" className="wa-problem">{fullError}</p>}

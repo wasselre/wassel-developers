@@ -21,6 +21,7 @@ import { installFollowupPreviewApis } from '@/pages/Followups/lib/previewApis';
 import SuggestedProjectsPage from '@/pages/Followups/SuggestedProjectsPage';
 import { useTrackPageTrail } from '@/lib/navigation/returnOrigin';
 import { useAppStore } from '@/stores/appStore';
+import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
 import type { AppRecord } from '@/types';
 import {
   buildFollowupsFixture,
@@ -206,6 +207,13 @@ useAppStore.setState({
     const state = useAppStore.getState();
     const m = state.models.find((x) => x.name === modelName);
     return m ? state.records[m.id] ?? [] : [];
+  },
+  /** Someone else sells the unit: the changed row arrives the way the live feed brings it. */
+  sell: (unitNumber: string) => {
+    const unit = Object.values(useAppStore.getState().records).flat().find((r) => r.data.unit_code === unitNumber || r.data.unit_number === unitNumber);
+    if (!unit) throw new Error(`no unit ${unitNumber} in the preview`);
+    const row = { ...unit, updated_at: new Date(Date.now() + 60_000).toISOString(), data: { ...unit.data, unit_status: 'sold' } };
+    return mergeRecordBatch([{ event: 'UPDATE', row }], useAppStore.setState as Parameters<typeof mergeRecordBatch>[1])[0];
   },
 };
 

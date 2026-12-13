@@ -328,6 +328,74 @@ async function mapAtRest(page) {
 }
 
 /**
+ * A unit ticked here and sold by someone else meanwhile (Saad, 13 Dec 2026) must leave the choice by itself: in the open
+ * list, when the sale lands in the same moment as the tick or as «choose», and in an appointment that already holds it.
+ */
+async function checkSoldMeanwhile(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `followups-sold-meanwhile-${width}-${lang}`;
+  const sheet = page.locator('.projects-window');
+  const box = sheet.getByRole('checkbox', { name: /N-102/ });
+  const openUnits = async () => {
+    await sheet.waitFor();
+    const details = sheet.locator('[data-project]').filter({ hasText: 'مشروع الشمال' }).getByRole('button', { name: ar ? /التفاصيل/ : /Details/ });
+    // An appointment of this project opens on its units already.
+    await box.or(details).first().waitFor();
+    if (!await box.isVisible()) await details.click();
+    await box.waitFor();
+  };
+  const openBrowser = async () => {
+    await open(page, origin, width, q(lang));
+    await page.getByRole('button', { name: ar ? 'تصفح المشاريع والوحدات' : 'Browse projects & units', exact: true }).click();
+    await openUnits();
+  };
+  const sell = () => preview(page, () => window.followupsPreview.sell('N-102'));
+  const choose = () => isPhone(width) ? page.locator('.standard-data-list__selection').getByRole('button', { name: ar ? 'اختيار' : 'Choose', exact: true })
+    : page.getByRole('button', { name: ar ? /^اختيار المشروع/ : /^Choose project/ });
+  const left = async (when) => {
+    await page.locator('.inventory-sold-notice').filter({ hasText: 'N-102' }).waitFor({ timeout: 10000 }).catch(() => { throw new Error(`${label}: ${when}: no line says the unit was sold`); });
+    if (await box.isChecked()) throw new Error(`${label}: ${when}: a sold unit stays chosen`);
+    if (!await box.isDisabled()) throw new Error(`${label}: ${when}: a sold unit can be ticked again`);
+  };
+
+  await openBrowser();
+  await box.click();
+  if (!await box.isChecked()) throw new Error(`${label}: the unit was not ticked`);
+  if (await sell() !== 'applied') throw new Error(`${label}: the preview did not take the sale`);
+  await left('sold after the tick');
+
+  await openBrowser();
+  await box.evaluate((node) => { node.click(); window.followupsPreview.sell('N-102'); });
+  await left('sold with the tick');
+
+  // Sold in the moment it is chosen: the follow-up names it and does not save it.
+  await openBrowser();
+  await box.click();
+  await choose().evaluate((node) => { window.followupsPreview.sell('N-102'); node.click(); });
+  await sheet.waitFor({ state: 'detached' });
+  const card = page.locator('.fu-booking');
+  if (/N-102/.test(await card.textContent())) {
+    await card.getByText(ar ? /N-102 مباعة/ : /N-102 is sold/).first().waitFor({ timeout: 10000 }).catch(() => { throw new Error(`${label}: the follow-up does not say the chosen unit is sold`); });
+    if (await card.getByRole('button', { name: ar ? 'حفظ الاختيار' : 'Save selection' }).getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: the follow-up can save a sold unit`);
+  }
+
+  await open(page, origin, width, q(lang));
+  await page.getByRole('button', { name: ar ? 'المواعيد والزيارات' : 'Appointments & visits' }).last().click();
+  await page.getByRole('button', { name: ar ? 'حجز موعد' : 'Book an appointment' }).last().click();
+  const form = page.locator('.standard-overlay__surface');
+  await form.locator('[data-picker-trigger]').filter({ hasText: ar ? /مشروع/ : /Project/i }).first().click();
+  await openUnits();
+  await box.click();
+  await choose().click();
+  await sheet.waitFor({ state: 'detached' });
+  const trigger = form.locator('[data-picker-trigger]').filter({ hasText: 'N-102' });
+  await trigger.waitFor();
+  await sell();
+  await trigger.waitFor({ state: 'detached', timeout: 10000 }).catch(() => { throw new Error(`${label}: a sold unit stays in the appointment`); });
+  if (!/N-102/.test(await form.textContent())) throw new Error(`${label}: the appointment does not say which unit was sold`);
+}
+
+/**
  * The projects map (Sales review, point 14), on Google's stand-in and on Esri's: a pin's card opens above or below it and
  * inside the map, at its full size; the pin under the mouse comes before its neighbours; the card stays open on the way to
  * it; a click keeps it; Escape closes the card and not the window. A tap on a phone.
@@ -750,6 +818,8 @@ async function main() {
         console.log(`ok followups-kinds-${width}-${lang}: who called with a refusal, WhatsApp send phase, recovery card, read-only task`);
         await checkProjectOrder(page, server.origin, width, lang);
         console.log(`ok followups-project-order-${width}-${lang}: units that suit first, then the others, then payment plans; one tick from each part; no preferences`);
+        await checkSoldMeanwhile(page, server.origin, width, lang);
+        console.log(`ok followups-sold-meanwhile-${width}-${lang}: a unit sold after it was ticked leaves the choice, the follow-up and the appointment`);
         for (const service of ['google', 'esri', 'esri-refused']) {
           esri.refuse = service === 'esri-refused';
           await checkProjectMap(page, server.origin, width, lang, service);

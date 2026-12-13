@@ -1,13 +1,14 @@
 /**
  * Lane: the Ads section (Officer: Google Ads): Connections, Campaigns, Rules and Spend.
  *
- * ?connections=<n> shows the Connections page in one of the 20 card states of the lane's plan:
+ * ?connections=<n> shows the Connections page in one of the 21 card states of the lane's plan:
  *   1 loading · 2 the list failed · 3 a platform that is off, nothing stored · 4 off, accounts still stored · 5 nothing
  *   connected, may manage · 6 no permission (open it with &role=analyst) · 7 a pending row · 8 only old disconnected
  *   accounts · 9 connecting (press Connect: the sample never answers) · 10 all healthy · 11 one of several needs
  *   reconnecting · 12 a Meta sign-in whose ad accounts are missing · 13 needs reconnect · 14 Google's sign-in refused ·
  *   15 X Ads sign-in alone · 16 more than five accounts · 17 a Wassel-managed account · 18 old Google accounts that can
- *   come back · 19 disconnect refused because campaigns run · 20 delete stored data (confirm it; the sample answers with a code)
+ *   come back · 19 disconnect refused because campaigns run · 20 delete stored data (confirm it; the sample answers with a code) ·
+ *   21 just back from Meta, nothing chosen yet (open it with #/m/connections?connected=meta)
  */
 import type { GoogleCampaignsView } from '@/lib/googleAds/client';
 import type { Connection } from '@/lib/socialConnections';
@@ -47,7 +48,7 @@ const STATES: Record<string, Connection[]> = {
   '17': [connection(12, 'meta', 'business', 'Wassel for Waha Homes', { mode: 'wassel_managed', connected_by: null })],
   '18': [googleLogin, connection(13, 'google_ads', 'customer', 'Old branch 300-400-5001', revoked), connection(14, 'google_ads', 'customer', 'Old branch 300-400-5002', { ...revoked, health_detail: HEALTH_DETAIL_GOOGLE_READD }),
     connection(15, 'google_ads', 'customer', 'Old branch 300-400-5003', { ...revoked, health_detail: HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED }), connection(16, 'google_ads', 'customer', 'Old branch 300-400-5004', { ...revoked, health_detail: HEALTH_DETAIL_GOOGLE_NOT_LISTED })],
-  '19': usual, '20': usual,
+  '19': usual, '20': usual, '21': usual,
 };
 const state = new URLSearchParams(window.location.search).get('connections') ?? '10';
 
@@ -64,7 +65,7 @@ const metaChoices: MetaAdAccountList = {
   blockers: [], managedPresent: false,
 };
 /** States 12 and 13: the choices say what their cards say, that Meta must be connected again. */
-const choicesNow = (): MetaAdAccountList => state === '12' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => a.chosen ? { ...a, chosenHealth: 'needs_reconnect' } : a) }
+const choicesNow = (): MetaAdAccountList => state === '21' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => ({ ...a, chosen: false, chosenHealth: null })), identities: metaChoices.identities.map((i) => ({ ...i, chosen: false })) } : state === '12' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => a.chosen ? { ...a, chosenHealth: 'needs_reconnect' } : a) }
   : state === '13' ? { ...metaChoices, accounts: metaChoices.accounts.map((a) => ({ ...a, loginHealth: 'needs_reconnect', chosenHealth: a.chosen ? 'needs_reconnect' : null })), identities: metaChoices.identities.map((i) => ({ ...i, health: 'needs_reconnect' })) } : metaChoices;
 const googleChoices: GoogleAdsAccountOption[] = [
   { id: googleCustomer.id, displayName: 'Waha Homes', customerId: '123-456-7890', manager: false, currency: 'SAR', readable: true, connected: true, chosen: true },

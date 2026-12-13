@@ -179,7 +179,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
       {invalidRange && <p className="spend-range__wrong" role="alert">{text('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.', 'Choose a start date that does not follow the end date.')}</p>}
     </section>
 
-    {ready && <KeyFigures className={`spend-figures${fee.show ? '' : ' spend-figures--three'}`} label={text('أرقام الفترة', 'Figures for the range')} items={figures} />}
+    {ready && <KeyFigures className={`spend-figures spend-figures--${fee.show ? 'four' : 'three'}`} label={text('أرقام الفترة', 'Figures for the range')} items={figures} />}
 
     {/* The statements and, when the company pays Meta itself, that account beside them (on a phone, after the first). The account's card keeps its place
         in the tree while the statement loads, so Meta's window and its notices are never lost. */}
@@ -198,7 +198,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
               : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
           </div>
           <Link className="app-btn" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
-        </section> : <section className={fee.show ? 'spend-statement--fee' : undefined} aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
+        </section> : <section className={`spend-statement${fee.show ? ' spend-statement--fee' : ''}`} aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
           <div className="spend-table">
             <table>
               <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>

@@ -92,7 +92,7 @@ export default function ClientOwnedSpend({ range, ar, read = readClientOwnedSpen
       {owedBack > 0 && <p><span className="font-bold">{text('مستحق لك بعد أن خفّضت ميتا الإنفاق: ', 'Owed back to you after Meta lowered the spend: ')}<Money value={owedBack} ar={ar} /></span> {text('— يُعاد إلى محفظتك تلقائياً.', '— returned to your wallet automatically.')}</p>}
       {notChargeable > 0 && <p><span className="font-bold">{text('رسوم لن تُخصم: ', 'Fee that will not be charged: ')}<Money value={notChargeable} ar={ar} /></span> {text('— الحملة لم تعد ضمن رسوم وصل (صارت مدفوعة من وصل أو تغيّر الحساب أو العملة).', '— the campaign is no longer under Wassel\'s fee (now paid by Wassel, or the account or currency changed).')}</p>}
     </div>}
-    <div className="spend-table">
+    <div className="spend-statement spend-statement--own"><div className="spend-table">
       <table>
         <thead><tr>{columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.external_campaign_id}>
@@ -112,6 +112,6 @@ export default function ClientOwnedSpend({ range, ar, read = readClientOwnedSpen
         {Number(row.fee_not_charged) > 0 && <div><dt>{columns[3]}</dt><dd><Money value={row.fee_not_charged} ar={ar} /></dd></div>}
         {Number(row.fee_owed_back) > 0 && <div><dt>{columns[4]}</dt><dd><Money value={row.fee_owed_back} ar={ar} /></dd></div>}
       </dl>
-    </article>)}</div>
+    </article>)}</div></div>
   </section>;
 }

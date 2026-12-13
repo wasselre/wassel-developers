@@ -64,6 +64,8 @@
 .spend-facts--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .spend-facts--pair > div, .spend-facts--four > div { display: flex; min-width: 0; flex-direction: column; justify-content: space-between; }
 
+/* A table only where all its columns fit in the room there is; otherwise one card per campaign. */
+.spend-statement { container: spend-statement / inline-size; }
 .spend-table { display: none; max-width: 100%; overflow-x: auto; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .spend-table table { width: 100%; border-collapse: collapse; text-align: start; }
 .spend-table thead th { height: 44px; padding: var(--standard-space-4) var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; }
@@ -71,20 +73,27 @@
 .spend-table th:first-child { position: sticky; inset-inline-start: 0; background: var(--standard-white); }
 .spend-table tbody th > span { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 20px; }
 .spend-cards { display: grid; gap: var(--standard-space-12); }
+.spend-main .spend-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+@container spend-statement (min-width: 460px) {
+  .spend-statement:not(.spend-statement--fee, .spend-statement--own) > .spend-table { display: block; }
+  .spend-statement:not(.spend-statement--fee, .spend-statement--own) > .spend-cards { display: none; }
+}
+@container spend-statement (min-width: 620px) {
+  .spend-statement > .spend-table { display: block; }
+  .spend-statement > .spend-cards { display: none; }
+}
 .mw-page .spend-cards h2 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--standard-space-12); font-size: var(--standard-text-18); }
 .mw-page .spend-cards h2 > span { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
 .spend-cards .spend-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--standard-space-12); }
 .spend-cards .spend-facts dt { flex: 1 1 0; min-width: 50%; }
 
-@media (min-width: 768px) {
-  .spend-table { display: block; }
-  .spend-cards { display: none; }
+@media (min-width: 1024px) {
   .spend-facts--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-/* With the fee there are six columns, too many for a tablet: each campaign is a card there, two in a row. */
-@media (min-width: 768px) and (max-width: 1199px) {
-  .spend-statement--fee .spend-table { display: none; }
-  .spend-statement--fee .spend-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Beside the side menu a tablet has room for two, not four. */
+@media (max-width: 1023px) {
+  .spend-figures--four { --standard-key-figures-columns: 2; }
+  .spend-facts--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1200px) {
   /* The last row takes what is left, so a tall account card never spreads the statements apart. */
@@ -98,5 +107,4 @@
   .spend-figures--three > :first-child { grid-column: 1 / -1; }
   .spend-range__dates { flex: 1 0 100%; }
   .spend-range__shown { flex-basis: 100%; }
-  .spend-facts--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

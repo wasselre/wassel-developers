@@ -43,6 +43,9 @@
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link { min-height:24px; line-height:24px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
  .pm-money-scope .standard-data-list td .pm-money__stack .pm-money__link + .pm-money__link { font-size:var(--standard-text-14); font-weight:var(--standard-weight-medium, 500); line-height:20px; min-height:20px; }
  .pm-money-scope .standard-data-list td .pm-money__stack { line-height:24px; }
+ /* «15,000.00 من 15,000.00» stays on one line (P13.S5.1): with two decimals it needs its full width, and the tenant and unit
+    cells, which share the room left over, give it. */
+ .pm-money-scope .standard-data-list td .pm-money__stack > span:first-child { white-space:nowrap; }
  /* RV-P13Q-1: the unit and building links end in «…» at 12ch (the full place is the cell's title), so long place names on
     live data do not push Collections past the app's 972 px room. */
  /* RV-P13Q2-1: the place cell shares the room left over with the tenant cell instead of a fixed 12ch, so a building's

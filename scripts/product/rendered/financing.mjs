@@ -117,7 +117,9 @@ async function run(page,origin,width,lang){
   const loan=Math.max(0,p-d),total=loan+loan*rate*y;
   for(const [key,value] of Object.entries({monthly:money(total/(12*y)),loan:money(loan),total:money(total),rate:(rate*100).toFixed(2)+'%'})){
    const actual=await page.locator(`[data-financing-output=${key}]`).innerText();
-   assert(actual===value+(key==='rate'?'':ar?' ر.س':' SAR'),`${label}: ${key} ${actual} differs from original flat calculation ${value}`);
+   // The exact text of the shared form: the unit left of the number in both languages, with the signs the font needs (B6.2).
+   const expected=key==='rate'?value:ar?`\u2067\u2066${value}\u2069\u00a0ر.س\u061c\u2069`:`SAR\u00a0${value}`;
+   assert(actual===expected,`${label}: ${key} ${actual} differs from original flat calculation ${value}`);
   }
  };
  const banks=()=>page.evaluate(()=>window.financingBankRows);

@@ -16,6 +16,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { appFontsLoaded, withAppFonts } from '../app-fonts.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/property-management-preview.html';
@@ -91,9 +92,11 @@ async function run(browser, origin, width, height, lang) {
   const phone = width < 768;
   const label = `${lang} ${width}×${height}`;
   const { page, context } = await openSteadyPage(browser, { viewport: { width, height }, locale: ar ? 'ar-SA' : 'en-US' });
+  // Rows and cards are measured in the app's own font, which draws the riyal symbol, never in the machine's (app-fonts.mjs).
+  await withAppFonts(context);
   const foreign = [];
   page.on('request', (request) => { const url = new URL(request.url()); if (url.origin !== origin && !url.protocol.startsWith('data') && !url.protocol.startsWith('blob')) foreign.push(url.href); });
-  const open = async (query) => { await page.goto(`${origin}${PREVIEW}?lang=${lang}&rent=1&${query}`); await page.waitForLoadState('networkidle'); await settle(page, label); };
+  const open = async (query) => { await page.goto(`${origin}${PREVIEW}?lang=${lang}&rent=1&${query}`); await page.waitForLoadState('networkidle'); await appFontsLoaded(page, label); await settle(page, label); };
   const text = (value) => page.getByText(value, { exact: false }).first();
 
   // Today: money first.

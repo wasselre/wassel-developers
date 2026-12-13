@@ -78,7 +78,7 @@
 .rq-owners__toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 .rq-owners__list:not([hidden]) { display: grid; gap: var(--standard-space-12); }
 /* The phone stays in view under the app's own top bar while the form scrolls. */
-@container st-cols (min-width: 720px) { .standard-task-page .rq-new .st-stack--sticky { top: calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); } }
+@media (min-width: 1064px) { .standard-task-page .rq-new .st-stack--sticky { top: calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); } }
 .rq-preview { display: grid; justify-items: center; gap: var(--standard-space-8); }
 .rq-preview__size { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); text-align: center; }
 

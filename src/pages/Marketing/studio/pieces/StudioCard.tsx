@@ -49,7 +49,7 @@ export function StudioCard({ title, level = 3, icon, help, tools, foot, children
   );
 }
 
-/** Two thirds and one third, side by side where the content is at least 720 px wide; one column below that (P13.K1). */
+/** Two thirds and one third, side by side from a 1064 px screen (720 px of content beside the side menu); one column below that (P13.K1). */
 export function StudioColumns({ main, side, stickySide, className }: {
   main: ReactNode;
   side: ReactNode;

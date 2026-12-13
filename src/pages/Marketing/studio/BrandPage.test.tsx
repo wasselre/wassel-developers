@@ -2,6 +2,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CTA_PRESETS, EMPTY_BRAND, POST_GOALS, type BrandSettings } from '@/lib/studioWriter/core';
 import { standardTokens } from '@/components/ui/standard/tokens';
+import { PostPreview } from '@/components/ui/standard/PostPreview';
 import { BrandPage } from './BrandPage';
 import { colourCodeOk, tidyColourCode } from './brand/colourCode';
 
@@ -44,6 +45,7 @@ const boxes = (name: string) => {
   return ids.flatMap((id) => renderer.root.findAll((n) => n.type === 'input' && n.props.id === id));
 };
 const type = (box: ReactTestInstance, value: string) => act(async () => { box.props.onChange({ target: { value }, currentTarget: { value } }); });
+const sample = () => renderer.root.findByType(PostPreview).props;
 const save = () => button('Save the brand');
 
 describe('the brand board', () => {
@@ -59,7 +61,7 @@ describe('the brand board', () => {
     await mount(); await press('Edit: The company'); await type(boxes('Name in English')[0]!, 'New name'); await press('Done: The company');
     expect(boxes('Name in English')).toHaveLength(0);
     expect(page()).toContain('Not saved yet');
-    expect(words(renderer.root.findByProps({ className: 'standard-post__name' }))).toBe('New name');
+    expect(sample().account.name).toBe('New name');
     expect(save().props.disabled).toBe(false);
   });
   it('opens the card of an unfinished edit on coming back, with its words', async () => {
@@ -99,7 +101,7 @@ describe('the brand board', () => {
   it('shows the ready-made calls to action until the company has its own, never on the sample, with 30 characters each', async () => {
     api.brand.mockResolvedValue(EMPTY_BRAND); await mount();
     for (const cta of CTA_PRESETS) expect(page()).toContain(cta.en);
-    expect(renderer.root.findAllByProps({ className: 'standard-post__cta' })).toHaveLength(0);
+    expect(sample().cta).toBeUndefined();
     await press('Edit: Calls to action'); expect(boxes('In English').map((n) => n.props.maxLength)).toEqual(CTA_PRESETS.map(() => 30));
     await type(boxes('In English')[0]!, 'Our own'); await press('Save the brand');
     expect(api.saveBrand.mock.calls[0]![0].ctas).toEqual([{ ...CTA_PRESETS[0], en: 'Our own' }, ...CTA_PRESETS.slice(1)]);
@@ -118,7 +120,7 @@ describe('the brand board', () => {
     const input = renderer.root.findAll((n) => n.type === 'input' && n.props.type === 'file')[0]!;
     await act(async () => { input.props.onChange({ target: { files: ['picture'] } }); });
     expect(uploadFile).toHaveBeenCalledWith('picture'); expect(api.saveBrand).not.toHaveBeenCalled();
-    expect(renderer.root.findAllByProps({ src: 'signed:logo-1' }).length).toBeGreaterThanOrEqual(2);
+    expect(renderer.root.findAllByProps({ src: 'signed:logo-1' }).length).toBeGreaterThanOrEqual(2); expect(sample().account.avatarUrl).toBe('signed:logo-1');
     await press('Save the brand'); expect(api.saveBrand.mock.calls[0]![0].logo_file_id).toBe('logo-1');
   });
   it('is whole and read only without studio.brand, in Arabic too', async () => {

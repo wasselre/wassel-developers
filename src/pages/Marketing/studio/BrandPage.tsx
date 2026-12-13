@@ -7,7 +7,8 @@ import { privateFileUrl } from '@/lib/files/privateUrls';
 import { CTA_PRESETS, EMPTY_BRAND, type BrandGoalChange, type BrandSettings, type CompanyFacts } from '@/lib/studioWriter/core';
 import { supabase } from '@/lib/supabase';
 import { marketingBrandDraft, marketingFailure, MarketingReadFeedback, useMarketingAction as useAct, useMarketingDraft, useMarketingFence, useMarketingRead, useMarketingWriterApi as useWriterApi } from '../MarketingFeedback';
-import { MarketingButton, MarketingPageTitle, MarketingSaveBar } from '../StandardControls';
+import { MarketingPageHead } from '../MarketingPageHead';
+import { MarketingButton, MarketingSaveBar } from '../StandardControls';
 import { useStudio } from '../StudioWorkspace';
 import type { BrandPart } from './brand/BrandCard';
 import { BrandSample } from './brand/BrandSample';
@@ -80,19 +81,15 @@ export function BrandPage() {
   const saveBar = canEdit && (
     <div className="br-save">
       <MarketingSaveBar>
+        {notice}
         <MarketingButton disabled={busy || !dirty} onClick={() => { clearDraft(serverBrand); setEditing([]); }}>{s.text("تجاهل التغييرات", "Discard changes")}</MarketingButton>
         <MarketingButton className="app-btn primary" disabled={stop} disabledReason={badColour && !busy ? s.text("صحّح رمز اللون أولاً.", "Fix the colour code first.") : undefined} result={resultFor("studio/BrandPage.tsx:10058")} onClick={bind("studio/BrandPage.tsx:10058", async () => { const saved = await api.saveBrand(b); setAcknowledgedBrand(saved); clearDraft(saved); setEditing([]); }, s.text("حُفظت الهوية.", "Brand saved."), stop)} busy={Boolean(busy)}>{s.text("حفظ الهوية", "Save the brand")}</MarketingButton>
       </MarketingSaveBar>
     </div>
   );
   return (
-    <>{feedback}{notice}
-      <div className="app-section-head">
-        <div>
-          <MarketingPageTitle>{s.text("الهوية", "Brand")}</MarketingPageTitle>
-          <p>{s.text("اسم الشركة وألوانها وخطوطها وقواعدها. يكتب بها الكاتب، ولن يذكر غيرها.", "The company's name, colours, fonts and rules. The writer writes as this company and names no other.")}</p>
-        </div>
-      </div>
+    <>{feedback}
+      <MarketingPageHead title={s.text("الهوية", "Brand")} help={s.text("اسم الشركة وألوانها وخطوطها وقواعدها. يكتب بها الكاتب، ولن يذكر غيرها.", "The company's name, colours, fonts and rules. The writer writes as this company and names no other.")} />
       <MarketingReadFeedback reads={[q, logoRead]} />
       {q.data && !q.denied && <fieldset className="marketing-form-fields br-page" disabled={busy}>
         <StudioColumns stickySide side={<BrandSample look={look} />} main={<>

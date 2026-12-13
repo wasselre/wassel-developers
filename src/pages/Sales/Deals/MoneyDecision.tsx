@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { icons } from '@/components/ui/standard/icons';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { DEDUCTION_LABEL, openReversals, typedNeedsColleague, unitLabel, type DealMoneyFull, type DeductionType, type MoneyTarget, type PersonNames } from '@/lib/deals/money';
-import { commerceError } from '@/lib/commerce/errors';
+import { dealMoneyError } from '@/lib/deals/errors';
 import { Choice, dayLabel, FailureInView, moneyText, nextFailure, Note, Num, refusalText, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import './DealMoney.css';
 
@@ -43,7 +43,8 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   /** Null: this person does not see the deal's amounts. Cancelling then asks only for its reason, and the database refuses if there is money. */
   money: DealMoneyFull | null;
   title: string; context?: string;
-  onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+  /** `after`: what waits now, for the message once it is saved. Empty when there was no money to decide on. */
+  onSubmit: (payload: Record<string, unknown>, after: string) => Promise<void>;
   onOpenReceipt?: (id: string) => void;
   onClose: () => void;
 }) {
@@ -78,7 +79,8 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
   const all = mode === 'request' ? Number(totals?.available ?? 0) : typedDeposit ? Number(received || 0) + Number(totals?.payments ?? 0) + Number(totals?.moved_in ?? 0) : Number(totals?.paid ?? 0);
   const nothingArrived = mode !== 'request' && all === 0;
   const amount = typedAmount ?? (kind === 'deduction' ? '' : all ? String(all) : '');
-  const colleague = typedDeposit && received !== '' && typedNeedsColleague(Number(received), Number(totals?.own_deposit ?? 0));
+  const recorded = Number(totals?.own_deposit ?? 0);
+  const colleague = typedDeposit && received !== '' && typedNeedsColleague(Number(received), recorded);
   const decides = hasMoney && !nothingArrived;
   const needsOwnReason = decides && (mode !== 'cancel' || kind === 'keep');
   const kindMissing = decides && !kind;
@@ -95,12 +97,20 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
     }
     return mode === 'cancel' ? { reason: why.trim(), notes: why.trim(), ...(asks ? { money: body } : {}) } : body;
   };
+  const after = () => {
+    if (!decides || !kind) return '';
+    const sum = moneyText(kind === 'keep' ? all : amount, lang), first = colleague ? t('يوافق زميل أولاً على المبلغ الذي وصل.', 'A colleague first agrees to the amount that arrived.') + ' ' : '';
+    const approver = money?.two_people ? t('زميل آخر', 'a colleague') : t('من يعتمد قرارات المبالغ', 'somebody who approves money decisions');
+    return first + (kind === 'refund' ? t(`لم يُصرف استرداد ${sum} بعد: يعتمده من يملك صلاحية الاعتماد، ثم يُسجَّل الصرف.`, `The refund of ${sum} is not paid yet: somebody who approves refunds approves it, then the payout is recorded.`)
+      : kind === 'move' ? t(`لم يُنقل مبلغ ${sum} بعد: يعتمده ${approver} أولاً.`, `${sum} has not moved yet: ${approver} approves it first.`)
+        : t(`الاحتفاظ بمبلغ ${sum} ينتظر: يعتمده ${approver} أولاً.`, `Keeping ${sum} waits: ${approver} approves it first.`));
+  };
   const submit = async () => {
     setTried(true);
     if (busy || !form.check() || kindMissing || (kind === 'deduction' && !deduction)) return;
     setBusy(true);
-    try { await onSubmit(payload()); setFailure(null); }
-    catch (e) { setFailure((f) => nextFailure(f, `${refusalText(e, isAr, 'save', commerceError)} ${t('ما كتبته ما زال هنا.', 'What you wrote is still here.')}`)); }
+    try { await onSubmit(payload(), after()); setFailure(null); }
+    catch (e) { setFailure((f) => nextFailure(f, `${refusalText(e, isAr, 'save', dealMoneyError)} ${t('ما كتبته ما زال هنا.', 'What you wrote is still here.')}`)); }
     finally { setBusy(false); }
   };
 
@@ -142,7 +152,8 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
       <TextField label={t('كيف عرفت؟', 'How do you know?')} value={receivedNote} onChange={setReceivedNote} maxLength={500} dir="auto" disabled={busy} required={colleague}
         validate={(v) => (colleague && !v.trim() ? t('اكتب كيف عرفت المبلغ، مثل كشف الحساب.', 'Write how you know it, such as the bank statement.') : undefined)} />
     </div>}
-    {colleague && <Note tone="warn">{t('المبلغ أقل من مبلغ الحجز أو لا مبلغ حجز مسجّل، فيوافق عليه زميل آخر قبل صرف أي مبلغ.', 'It is less than the reservation amount, or no amount is recorded, so a colleague agrees to it before anything is paid out.')}</Note>}
+    {colleague && <Note tone="warn">{recorded > 0 ? t(`هذا أقل من مبلغ الحجز ${moneyText(recorded, lang)}، فيوافق عليه زميل آخر أولاً.`, `This is less than the reservation amount of ${moneyText(recorded, lang)}, so a colleague agrees to it first.`)
+      : t('لا مبلغ حجز مسجّل على هذه الصفقة، فيوافق زميل آخر على هذا المبلغ أولاً.', 'No reservation amount is recorded on this deal, so a colleague agrees to this amount first.')}</Note>}
     {mayDecide && decides && <>
       {mode === 'request'
         ? <Choice label={t('ماذا يحدث للمبلغ؟', 'What happens to it?')} value={kind} disabled={busy} onChange={(v) => { setKind(v as Kind); setTypedAmount(null); }}
@@ -166,6 +177,7 @@ export function MoneyDecision({ mode, money, title, context, onSubmit, onOpenRec
       </div>}
       {kind && needsOwnReason && <TextField label={kind === 'keep' ? t('سبب عدم الاسترداد', 'Why it is not refunded') : t('السبب', 'Reason')} value={reason} onChange={setReason} maxLength={500} required dir="auto" disabled={busy}
         validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />}
+      {kind === 'keep' && <p className="brokers-sheet__consequence">{t(`تحتفظ الشركة بمبلغ ${moneyText(all, lang)}.`, `The company keeps ${moneyText(all, lang)}.`)}</p>}
       {next && <Note>{next}</Note>}
     </>}
     {mode === 'cancel' && <p className="brokers-sheet__consequence">{t('تعود الوحدة متاحة للبيع، ولا يعود هذا الحجز.', 'The unit goes back on sale, and this reservation does not come back.')}</p>}

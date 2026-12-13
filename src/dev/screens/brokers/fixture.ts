@@ -338,13 +338,18 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
   const collectionsApi: CollectionsApi = {
     list: async () => { throw new Error('The design preview has no collections list.'); },
     schedule: async (id) => ({
-      reservation: { id, status: 'confirmed', handover_planned_date: null }, deal_value: 1_250_000, fee_deducted: 20_000, target: 1_230_000, schedule: { id: `s-${id}`, source: 'manual', version: 1, updated_at: now() },
+      reservation: { id, status: funds[id]?.closed ? 'cancelled' : 'confirmed', handover_planned_date: null }, deal_value: 1_250_000, fee_deducted: 20_000, target: 1_230_000, schedule: { id: `s-${id}`, source: 'manual', version: 1, updated_at: now() },
       totals: { instalments: 1, scheduled: 1_230_000, paid: 0, waived: 0, outstanding: 1_230_000, due_count: 1, due_amount: 1_230_000, overdue_count: 0, overdue_amount: 0, next_due_date: day(30) },
       lines: [{ id: `l-${id}`, kind: 'custom', label_ar: 'دفعة واحدة', label_en: 'One instalment', due_date: day(30), amount: 1_230_000, paid: 0, outstanding: 1_230_000, status: 'due', days_late: 0, waive_reason: null, payments: [] }],
       plans: [], rules: { grace_days: 0, deduct_reservation_fee: true, schedule_must_match_deal: true, default_interval_months: 3, reminders_enabled: false, reminder_days_before: [], reminder_days_after: [], payment_methods: [{ value: 'bank_transfer', label_ar: 'تحويل بنكي', label_en: 'Bank transfer', needs_reference: true }] },
     } as DealSchedule),
     preview: async () => { throw new Error('The design preview has no schedule preview.'); },
-    action: async () => { throw new Error('The design preview does not change schedules.'); },
+    // Only a payment whose reversal was refused, recorded again from the money card.
+    action: async (action, tx, p) => {
+      const back = action === 'payment_record' ? funds[tx]?.reversed.find((r) => r.status === 'refused' && r.instalment_id === p?.instalment_id && r.amount === p?.amount) : undefined;
+      if (!back) throw new Error('The design preview does not change schedules.');
+      await write(() => { back.status = 'replaced'; funds[tx]!.payments += back.amount; });
+    },
     rules: async () => { throw new Error('none'); },
     saveRules: async () => { throw new Error('none'); },
     reminderStatus: async () => { throw new Error('none'); },

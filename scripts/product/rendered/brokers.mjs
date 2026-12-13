@@ -575,9 +575,42 @@ async function checkDeal(page, origin, width) {
   if (await page.locator('main button[data-tone="danger"]').count()) throw new Error(`${label}: a red button on the record itself`);
   await page.locator('#deal-reservation').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'إلغاء الحجز', exact: true }).click();
-  await checkDangerSheet(page, `${label}-cancel`, width, 'تأكيد الإلغاء');
+  await checkDangerSheet(page, `${label}-cancel`, width, 'إلغاء الحجز');
   await closeSheet(page);
   console.log(`ok ${label}: opened from its card and back with focus on it; the current step is the main button; handover needs a name; cancel asks`);
+}
+
+/** The client's money on a deal (docs/sales/deal-money.md): cancelling decides on it, then each step waits for its person. */
+async function checkMoney(page, origin, width, lang) {
+  const t = (ar, en) => (lang === 'en' ? en : ar), label = `deal-money-${width}-${lang}`, at = (id) => `?screen=deals&deal=${id}${lang === 'en' ? '&lang=en' : ''}`;
+  const card = page.locator('#deal-money'), press = (where, ar, en) => where.getByRole('button', { name: t(ar, en), exact: true }).first().click();
+  const says = async (where, ...words) => { const text = (await where.textContent()) ?? ''; for (const word of words) if (!text.includes(word)) throw new Error(`${label}: «${word}» is missing from: ${text.slice(0, 300)}`); };
+  // Cancelling: the reason alone is not enough when the client paid.
+  await open(page, origin, width, at('d4'));
+  await press(page, 'إلغاء الحجز', 'Cancel the reservation');
+  await says(dialog(page), '20,000', '100,000', '120,000');
+  await dialog(page).getByRole('textbox').first().fill('نموذج');
+  await dialog(page).locator('button[data-tone="danger"]').click();
+  await says(dialog(page), t('اختر ما يحدث للمبلغ.', 'Choose what happens to the money.'));
+  await dialog(page).getByRole('radio', { name: t(/استرداد للعميل/, /Refund the client/) }).click();
+  await checkBasics(page, `${label}-cancel`, width, 0);
+  await dialog(page).locator('button[data-tone="danger"]').click();
+  await dialog(page).waitFor({ state: 'detached' });
+  await card.waitFor({ state: 'visible' });
+  await says(card, '120,000', t('بانتظار الاعتماد', 'Waiting for approval'));
+  await says(page.locator('#deal-reservation'), t('لم يُصرف استرداد', 'is not paid yet'));
+  // A request is seen whole before it is approved, and whoever approved a refund does not pay it.
+  await open(page, origin, width, at('d7'));
+  await card.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-card`, width, 1);
+  await press(card, 'مراجعة الطلب', 'Review the request');
+  await says(dialog(page), '15,000');
+  await checkBasics(page, `${label}-approve`, width, 1);
+  await press(dialog(page), 'اعتماد', 'Approve');
+  await dialog(page).waitFor({ state: 'detached' });
+  const pay = card.getByRole('button', { name: t('تسجيل الصرف', 'Record the payout'), exact: true });
+  for (let i = 0; i < await pay.count(); i++) if (await pay.nth(i).getAttribute('aria-disabled') !== 'true' && !await pay.nth(i).isDisabled()) throw new Error(`${label}: whoever approved a refund can record its payout`);
+  console.log(`ok ${label}: cancelling asks what happens to the money; a request is reviewed whole; its approver does not pay it`);
 }
 
 const STATES = { brokers: ['loading', 'empty', 'failed', 'no-access'], commissions: ['loading', 'failed', 'no-access'] };
@@ -625,6 +658,7 @@ async function main() {
       for (const lang of ['ar', 'en']) await checkCommissions(page, server.origin, width, lang);
       await checkRefusals(page, server.origin, width);
       await checkDeal(page, server.origin, width);
+      for (const lang of ['ar', 'en']) await checkMoney(page, server.origin, width, lang);
       for (const [screen, list] of Object.entries(STATES)) for (const status of list) await checkStatus(page, server.origin, width, screen, status);
     }
     await checkTabletCommissions(page, server.origin);

@@ -5,13 +5,13 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { commerceError } from '@/lib/commerce/errors';
+import { dealMoneyError } from '@/lib/deals/errors';
 import { DealMoneyApiContext, type DealMoney } from '@/lib/deals/money';
 import { FailureInView, nextFailure, refusalText, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import { MoneyDecision } from './MoneyDecision';
 
 export function CancelReservation({ id, context, onCancel, onClose }: {
-  id: string; context?: string; onCancel: (payload: Record<string, unknown>) => Promise<void>; onClose: () => void;
+  id: string; context?: string; onCancel: (payload: Record<string, unknown>, after: string) => Promise<void>; onClose: () => void;
 }) {
   const { isAr, t } = useWords();
   const api = useContext(DealMoneyApiContext);
@@ -20,7 +20,7 @@ export function CancelReservation({ id, context, onCancel, onClose }: {
   const title = t('إلغاء الحجز', 'Cancel the reservation');
   const load = useCallback(async () => {
     try { setMoney(await api.load(id)); setFailure(null); }
-    catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'load', commerceError))); }
+    catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'load', dealMoneyError))); }
   }, [api, id, isAr]);
   useEffect(() => { void load(); }, [load]);
   if (!money) return (

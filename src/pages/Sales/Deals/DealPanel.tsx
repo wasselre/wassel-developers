@@ -24,13 +24,12 @@ import {
   CLIENT_EVENTS, DealsApiContext, dealFlags, dealStage, eventLabel, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
   riyadhDay, type DealAction, type DealFlag, type DealRow, type DealStage, type FinancingStatus,
 } from '@/lib/deals/deals';
-import { dealError } from '@/lib/deals/errors';
+import { dealError, dealMoneyError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 import BuyerNationalAddress from './BuyerNationalAddress';
 import ClientMoney from './ClientMoney';
 import { MoneyDecision } from './MoneyDecision';
 import { DealMoneyApiContext, MONEY_STATE, type DealMoney } from '@/lib/deals/money';
-import { commerceError } from '@/lib/commerce/errors';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -315,12 +314,12 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
 
       {cancelling && <MoneyDecision mode="cancel" money={money?.visible ? money : null} title={t('إلغاء الحجز', 'Cancel the reservation')}
         context={[row.client.name, row.unit.number && t(`وحدة ${row.unit.number}`, `Unit ${row.unit.number}`)].filter(Boolean).join(' · ')}
-        onOpenReceipt={(id) => { void moneyApi.openFile(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', commerceError)))); }}
-        onSubmit={async (payload) => {
+        onOpenReceipt={(id) => { void moneyApi.openFile(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', dealMoneyError)))); }}
+        onSubmit={async (payload, after) => {
           setBusy(true); setDone(null);
           try {
             await runInventory('cancel_reservation', row.id, payload); setFailure(null); setCancelling(false);
-            setDone({ text: t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), at: 'deal-reservation' });
+            setDone({ text: [t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), after].filter(Boolean).join(' '), at: 'deal-reservation' });
           } finally { setBusy(false); }
         }}
         onClose={() => setCancelling(false)} />}

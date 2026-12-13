@@ -10,7 +10,7 @@ import { StandardForm, TextField, useStandardForm } from '@/components/ui/standa
 import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { icons } from '@/components/ui/standard/icons';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { commerceError } from '@/lib/commerce/errors';
+import { dealMoneyError } from '@/lib/deals/errors';
 import type { DealMoneyFull, DepositCheck, MoneyStep } from '@/lib/deals/money';
 import { Choice, ChosenFile, dayLabel, Facts, FailureInView, moneyText, nextFailure, Note, Num, refusalText, riyadhToday, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import { TargetFields } from './MoneyDecision';
@@ -28,7 +28,7 @@ export function ReviewSheet({ title, action, refuse, children, onSubmit, onRefus
   const submit = async () => {
     if (busy) return;
     setBusy(true);
-    try { await onSubmit(); } catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'save', commerceError))); setBusy(false); }
+    try { await onSubmit(); } catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'save', dealMoneyError))); setBusy(false); }
   };
   return (
     <Overlay open title={title} closeBlocked={busy} onClose={() => { if (!busy) onClose(); }} primary={{ label: action, busy, onClick: submit }}
@@ -62,7 +62,7 @@ function useSubmit(onSubmit: Submit) {
     if (busy || !form.check()) return;
     setBusy(true);
     try { await onSubmit(await payload()); }
-    catch (e) { setFailure((f) => nextFailure(f, `${refusalText(e, isAr, 'save', commerceError)} ${t('ما كتبته ما زال هنا.', 'What you wrote is still here.')}`)); setBusy(false); }
+    catch (e) { setFailure((f) => nextFailure(f, `${refusalText(e, isAr, 'save', dealMoneyError)} ${t('ما كتبته ما زال هنا.', 'What you wrote is still here.')}`)); setBusy(false); }
   };
   return { form, busy, send, banner: failure && <FailureInView failure={failure} onClose={() => setFailure(null)} /> };
 }
@@ -135,7 +135,7 @@ export function PayoutSheet({ step, methods, upload, onSubmit, onClose }: {
       primary={{ label: t('تأكيد الصرف', 'Confirm the payout'), busy, onClick: submit }} secondary={{ label: t('تراجع', 'Back'), onClick: () => { if (!busy) onClose(); } }}>
       <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
         {banner}
-        <Note tone={step.payee ? 'warn' : undefined}>{t('يستلمه', 'Goes to')}: {step.payee ? <><strong>{step.payee}</strong> · {step.payee_reason}</> : t('العميل', 'the client')}</Note>
+        <Note tone={step.payee ? 'warn' : undefined}>{t('يستلمه', 'Goes to')}: {step.payee ? <><bdi><strong>{step.payee}</strong></bdi> · <bdi>{step.payee_reason}</bdi></> : t('العميل', 'the client')}</Note>
         <DatePicker label={t('تاريخ الصرف', 'Paid on')} value={paidOn} allowPast max={riyadhToday()} onChange={setPaidOn} />
         <Choice label={t('طريقة الصرف', 'How it was paid')} value={method} onChange={setMethod} disabled={busy} options={methods.map((x) => ({ value: x.value, label: isAr ? x.label_ar : x.label_en }))} />
         <TextField label={t('رقم الحوالة أو المرجع', 'Transfer number or reference')} value={reference} maxLength={120} onChange={setReference} dir="auto" disabled={busy}

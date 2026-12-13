@@ -3,14 +3,16 @@
  * (docs/sales/deal-money.md). An action this person cannot take yet stays, greyed, with its reason; only a missing
  * permission hides it. Every figure and every refusal is the database's.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useState, type ReactNode } from 'react';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { icons } from '@/components/ui/standard/icons';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
-import { commerceError } from '@/lib/commerce/errors';
+import { useHas } from '@/lib/access/useAccess';
+import { CollectionsApiContext } from '@/lib/commerce/collections';
+import { dealMoneyError } from '@/lib/deals/errors';
 import {
   BLOCKED_REASON, DealMoneyApiContext, MONEY_STATE, stepStatus, stepTitle, unitLabel, type DealMoney, type DealMoneyFull, type DepositCheck, type MoneyAction, type MoneyStep,
   type PersonNames, type ReversedPayment,
@@ -24,7 +26,9 @@ type Sheet =
   | { kind: 'decide' | 'request' | 'correct' }
   | { kind: 'approve' | 'pay' | 'target' | 'reject' | 'withdraw' | 'reverse'; step: MoneyStep }
   | { kind: 'approve_deposit' | 'reject_deposit'; check: DepositCheck }
-  | { kind: 'agree_reversal' | 'refuse_reversal'; payment: ReversedPayment };
+  | { kind: 'agree_reversal' | 'refuse_reversal'; payment: ReversedPayment }
+  // One id for the sheet, so a second press records nothing twice.
+  | { kind: 'record_again'; payment: ReversedPayment; request: string };
 
 const TONE: Record<MoneyStep['status'], 'sand' | 'success' | 'quiet'> = { requested: 'sand', approved: 'success', paid: 'success', rejected: 'quiet', reversed: 'quiet' };
 const isOpen = (s: MoneyStep) => s.status === 'requested' || (s.kind === 'refund' && s.status === 'approved');
@@ -48,6 +52,8 @@ export default function ClientMoney({ money, ...props }: Props & { money: DealMo
 function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const { lang, isAr, t } = useWords();
   const api = useContext(DealMoneyApiContext);
+  const collections = useContext(CollectionsApiContext);
+  const records = useHas('sales', 'collections.record');
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const w = (pair: [string, string]) => pair[isAr ? 0 : 1];
@@ -55,13 +61,15 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const text = (v: unknown) => moneyText(v, lang);
   const amount = (v: unknown) => <Num>{text(v)}</Num>;
   const who = (label: [string, string], p: PersonNames | undefined, at: string | undefined) => (at ? `${w(label)} ${personName(p, isAr)} · ${dayLabel(at, lang)}` : '');
-  const line = (...parts: Array<string | undefined | false>) => { const text = parts.filter(Boolean).join(' · '); return text && <span className="deal-money-step__meta"><Num>{text}</Num></span>; };
+  // Each part keeps its own direction: an Arabic name or reason in an English line stays in its place.
+  const apart = (...parts: Array<string | undefined | false>) => parts.filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<bdi>{part}</bdi></Fragment>);
+  const line = (...parts: Array<string | undefined | false>) => parts.some(Boolean) && <span className="deal-money-step__meta">{apart(...parts)}</span>;
   const close = () => setSheet(null);
   const open = (id: string) => {
-    void api.openFile(id).then(() => setFailure(null)).catch((e) => setFailure((f) => nextFailure(f, refusalText(e, isAr, 'load', commerceError))));
+    void api.openFile(id).then(() => setFailure(null)).catch((e) => setFailure((f) => nextFailure(f, refusalText(e, isAr, 'load', dealMoneyError))));
   };
   const act = async (action: MoneyAction, payload: Record<string, unknown>) => {
-    try { await api.action(action, tx, payload); } catch (e) { throw new UserFacingError(refusalText(e, isAr, 'save', commerceError)); }
+    try { await api.action(action, tx, payload); } catch (e) { throw new UserFacingError(refusalText(e, isAr, 'save', dealMoneyError)); }
     close(); await onChanged();
   };
 
@@ -90,7 +98,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
       <StatusChip tone={waits ? 'sand' : c.status === 'approved' ? 'success' : 'quiet'}>{waits ? t('بانتظار موافقة زميل', 'Waiting for a colleague') : c.status === 'approved' ? t('تمت الموافقة', 'Agreed') : t('لم يُوافق عليه', 'Not agreed to')}</StatusChip></>,
     <>
       <span className="deal-money-step__meta">{t('مبلغ الحجز', 'Reservation amount')}: {c.reservation_amount ? amount(c.reservation_amount) : t('غير مسجّل', 'not recorded')}
-        {c.before !== undefined && <> · {t('المحسوب الآن', 'Counted now')}: {amount(c.before)}</>} · {c.note}</span>
+        {c.before !== undefined && <> · {t('المحسوب الآن', 'Counted now')}: {amount(c.before)}</>}{c.note && <> · <bdi>{c.note}</bdi></>}</span>
       {line(who(['كتبه', 'Typed by'], c.requested_by, c.requested_at), who(c.status === 'approved' ? ['وافق', 'Agreed by'] : ['رفضه', 'Refused by'], c.closed_by, c.closed_at), c.close_reason)}
     </>,
     waits && m.can.approve ? go(t('مراجعة المبلغ', 'Review the amount'), { kind: 'approve_deposit', check: c }, c.blocked && w(BLOCKED_REASON[c.blocked]))
@@ -105,9 +113,10 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
     <>
       {line(`${t('تاريخ الدفعة', 'Paid on')} ${dayLabel(p.paid_on, lang)}`, p.reason)}
       {line(who(['عكسها', 'Reversed by'], p.reversed_by, p.reversed_at), p.answer && who(p.answer.agreed ? ['وافق', 'Agreed by'] : ['رفض العكس', 'Refused by'], p.answer.by, p.answer.at), p.answer?.reason)}
-      {p.status === 'refused' && <span className="deal-money-step__meta"><strong>{t('سجّلها من جديد في جدول الدفعات أدناه بالمبلغ نفسه، ثم قرّر المبلغ.', 'Record it again in the instalment schedule below, at the same amount, then decide on the money.')}</strong></span>}
+      {p.status === 'refused' && <span className="deal-money-step__meta"><strong>{records ? t('سجّلها من جديد كما كانت، ثم قرّر المبلغ.', 'Record it again as it was, then decide on the money.') : t('يسجّلها من جديد من يسجّل الدفعات، ثم يُقرَّر المبلغ.', 'Somebody who records payments records it again, then the money is decided on.')}</strong></span>}
     </>,
-    !m.can.approve || p.status === 'agreed' ? null : waits ? go(t('مراجعة العكس', 'Review the reversal'), { kind: 'agree_reversal', payment: p }, reason)
+    p.status === 'refused' && records ? <Button tone={m.state === 'reversal_record' ? 'main' : 'secondary'} onClick={() => setSheet({ kind: 'record_again', payment: p, request: crypto.randomUUID() })}>{t('تسجيل الدفعة من جديد', 'Record the payment again')}</Button>
+      : !m.can.approve || p.status === 'agreed' ? null : waits ? go(t('مراجعة العكس', 'Review the reversal'), { kind: 'agree_reversal', payment: p }, reason)
       : <Button tone="secondary" disabled={!!reason} disabledReason={reason} onClick={() => setSheet({ kind: 'agree_reversal', payment: p })}>{t('الموافقة على العكس', 'Agree to the reversal')}</Button>);
   };
 
@@ -128,9 +137,9 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
     ];
     return row(s.id, <>{w(stepTitle(s))} {amount(s.amount)} <StatusChip tone={TONE[s.status]}>{noTarget ? t('تُختار الصفقة', 'Choose the deal') : w(stepStatus(s))}</StatusChip></>,
       <>
-        {s.target && <span className="deal-money-step__meta">{t('إلى', 'To')} {unitLabel(s.target, isAr)}{s.transfer_reference && <> · {t('مرجع التحويل', 'transfer')} <Code>{s.transfer_reference}</Code></>}</span>}
-        {s.payee && <span className="deal-money-step__meta">{t('يستلمه', 'Goes to')} <strong>{s.payee}</strong>: {s.payee_reason}</span>}
-        {(s.reason || s.evidence) && <span className="deal-money-step__meta">{[s.reason, s.evidence].filter(Boolean).join(' · ')}</span>}
+        {s.target && <span className="deal-money-step__meta">{t('إلى', 'To')} <bdi>{unitLabel(s.target, isAr)}</bdi>{s.transfer_reference && <> · {t('مرجع التحويل', 'transfer')} <Code>{s.transfer_reference}</Code></>}</span>}
+        {s.payee && <span className="deal-money-step__meta">{t('يستلمه', 'Goes to')} <bdi><strong>{s.payee}</strong></bdi>: <bdi>{s.payee_reason}</bdi></span>}
+        {(s.reason || s.evidence) && <span className="deal-money-step__meta">{apart(s.reason, s.evidence)}</span>}
         {line(who(['طلبه', 'Asked by'], s.requested_by, s.requested_at), who(['اعتمده', 'Approved by'], s.approved_by, s.approved_at), who(['صرفه', 'Paid by'], s.paid_by, s.paid_on ?? s.paid_at),
           who(s.status === 'reversed' ? ['عكسه', 'Reversed by'] : ['رفضه', 'Rejected by'], s.closed_by, s.closed_at), s.close_reason)}
         {s.reference && <span className="deal-money-step__meta">{t('مرجع الصرف', 'Payout reference')} <Code>{s.reference}</Code></span>}
@@ -153,7 +162,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const refunded = Number(m.totals.refunded), moved = Number(m.totals.moved), movedIn = Number(m.totals.moved_in), waiting = Number(m.totals.waiting);
 
   // What came from this client's other deals, and where it went here.
-  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{amount(k.amount)} {t('من', 'from')} {unitLabel(k.from, isAr)}{k.to_deposit > 0 && <> · {amount(k.to_deposit)} {t('للعربون', 'for the deposit')}</>}
+  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{amount(k.amount)} {t('من', 'from')} <bdi>{unitLabel(k.from, isAr)}</bdi>{k.to_deposit > 0 && <> · {amount(k.to_deposit)} {t('للعربون', 'for the deposit')}</>}
     {k.unplaced > 0 && <> · {amount(k.unplaced)} {t('ينتظر جدول الدفعات', 'waits for the instalment schedule')}</>}</Note>);
   // An open deal has nothing to settle: only what was moved into it.
   if (!closed) return <Section id="deal-money" title={t('مبلغ منقول إلى هذه الصفقة', 'Money moved into this deal')}>{movedInto}</Section>;
@@ -166,7 +175,8 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
         <KeyFigures label={t('أرقام مبلغ العميل', 'The client’s money in figures')} items={[
           { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), value: bare(m.totals.paid), hint: movedIn > 0 ? t(`منقول ${bare(movedIn)}`, `${bare(movedIn)} moved in`) : undefined },
           { key: 'kept', label: t('المحتجز (ر.س)', 'Kept (SAR)'), value: bare(m.totals.kept) },
-          { key: 'out', label: t('المصروف (ر.س)', 'Paid out (SAR)'), value: bare(refunded + moved), hint: moved > 0 ? t(`منقول ${bare(moved)}`, `${bare(moved)} moved`) : undefined },
+          { key: 'out', label: t('مُسترد أو منقول (ر.س)', 'Refunded or moved (SAR)'), value: bare(refunded + moved), hint: refunded > 0 && moved > 0 ? t(`مُسترد ${bare(refunded)} · منقول ${bare(moved)}`, `${bare(refunded)} refunded · ${bare(moved)} moved`)
+            : refunded > 0 ? t('مُسترد', 'Refunded') : moved > 0 ? t('منقول', 'Moved') : undefined },
           { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`بانتظار ${bare(waiting)}`, `${bare(waiting)} waiting`) : undefined },
         ]} />
         {movedInto}
@@ -202,6 +212,19 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
         ]} />
         <Note tone="warn">{t('إذا وافقت فلن يُحسب هذا المبلغ مدفوعاً من العميل.', 'If you agree, this amount does not count as paid by the client.')}</Note>
       </ReviewSheet>}
+      {sheet?.kind === 'record_again' && <ReviewSheet title={t('تسجيل الدفعة من جديد', 'Record the payment again')} action={t('تسجيل الدفعة', 'Record the payment')} onRefuse={close} onClose={close}
+        onSubmit={async () => {
+          const p = sheet.payment;
+          await collections.action('payment_record', tx, { instalment_id: p.instalment_id, amount: p.amount, paid_on: p.paid_on, method: p.method, reference: p.reference, receipt_file_id: p.receipt_file_id, request_id: sheet.request });
+          close(); onChanged();
+        }}>
+        <Facts items={[
+          { label: t('المبلغ', 'Amount'), value: amount(sheet.payment.amount) },
+          { label: t('تاريخ الدفعة', 'Paid on'), value: <Num>{dayLabel(sheet.payment.paid_on, lang)}</Num> },
+          sheet.payment.reference ? { label: t('المرجع', 'Reference'), value: <Num>{sheet.payment.reference}</Num> } : null,
+        ]} />
+        <Note>{t('تعود الدفعة كما كانت، ويُحسب مبلغها مدفوعاً من العميل.', 'The payment is back as it was, and counts as paid by the client.')}</Note>
+      </ReviewSheet>}
       {(sheet?.kind === 'reject' || sheet?.kind === 'withdraw' || sheet?.kind === 'reverse') && (() => {
         const { kind, step } = sheet;
         const label = kind === 'reject' ? t('رفض الطلب', 'Reject the request') : kind === 'withdraw' ? t('سحب الطلب', 'Withdraw the request') : t('عكس الخطوة', 'Reverse the step');
@@ -230,7 +253,7 @@ function ApproveStep({ step, twoPeople, onSubmit, onRefuse, onClose }: { step: M
         { label: t('التاريخ', 'Date'), value: <Num>{dayLabel(step.requested_at, lang)}</Num> },
         step.target ? { label: t('ينتقل إلى', 'Moves to'), value: unitLabel(step.target, isAr), wide: true } : null,
         step.transfer_reference ? { label: t('مرجع التحويل بين المشروعين', 'Transfer between the projects'), value: <Code>{step.transfer_reference}</Code>, wide: true } : null,
-        step.kind === 'refund' ? { label: t('يستلمه', 'Goes to'), value: step.payee ? `${step.payee}: ${step.payee_reason}` : t('العميل', 'The client'), wide: true } : null,
+        step.kind === 'refund' ? { label: t('يستلمه', 'Goes to'), value: step.payee ? <><bdi>{step.payee}</bdi>: <bdi>{step.payee_reason}</bdi></> : t('العميل', 'The client'), wide: true } : null,
         step.reason ? { label: t('السبب', 'Reason'), value: step.reason, wide: true } : null,
         step.evidence ? { label: t('البند أو الإثبات', 'Clause or evidence'), value: step.evidence, wide: true } : null,
       ]} />

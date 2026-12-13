@@ -69,7 +69,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
   const lastCommand = useRef<{ action: string; id?: string; payload: Record<string, unknown> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The reservation being cancelled: its window also decides on the money paid (docs/sales/deal-money.md).
-  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null), [cancelled, setCancelled] = useState<{ id: string; text: string } | null>(null);
   // Actions that need their reason or evidence first (docs/sales/lead-to-keys.md):
   // approving a discount (a reason) and recording the sale (the deed or sale contract number).
   const [ask, setAsk] = useState<{ action: string; id: string; field: "reason" | "deed_number" } | null>(null);
@@ -695,12 +695,13 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
               </div>
             )}
             {askForm(r.id)}
+            {cancelled?.id === r.id && <p role="status" className="inventory-metadata">{cancelled.text}</p>}
             {cancelling === r.id && <CancelReservation id={r.id} onClose={() => setCancelling(null)}
               context={[clientName(r.data.client_id), unit.data.unit_number && txt(`وحدة ${unit.data.unit_number}`, `Unit ${unit.data.unit_number}`)].filter(Boolean).join(' · ')}
-              onCancel={async (payload) => {
+              onCancel={async (payload, after) => {
                 if (!canUnit || !can(rm, 'edit')) throw new UserFacingError(txt('الإجراء لم يعد متاحاً. راجع الصلاحيات والحالة الحالية.', 'This action is no longer available. Check the current permissions and status.'));
                 await inventoryAction('cancel_reservation', unit.id, r.id, payload);
-                if (mounted.current) setCancelling(null);
+                if (mounted.current) { setCancelling(null); setCancelled({ id: r.id, text: [txt('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), after].filter(Boolean).join(' ') }); }
               }} />}
             <ReservationGates
               reservation={r}

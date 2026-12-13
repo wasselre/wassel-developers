@@ -28,6 +28,7 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { money } from '@/components/ui/standard/format';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { dealError } from '@/lib/deals/errors';
 
 export interface ReservationFile { id: string; name: string; mime?: string }
@@ -104,6 +105,7 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
   const current = () => mounted.current && useAppStore.getState().authUid === actor && useAppStore.getState().currentUserId === me;
   const assertCurrent = () => { if (!current()) throw new UserFacingError(t('انتهت هذه الجلسة.', 'This session has changed.')); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; readTicket.current++; filesTicket.current++; }; }, []);
+  const narrow = useNarrowScreen();
   const [shownLink, setShownLink] = useState<string | null>(null);
   // Withdrawing the customer link needs a reason, kept with who and when (Nuzul audit D02).
   const [withdrawing, setWithdrawing] = useState(false);
@@ -231,7 +233,7 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
   };
   const panel = (content: ReactNode, withdrawal?: ReactNode, withdraw?: () => void) => <>
     <InventoryButton type="button" onClick={() => setExpanded(true)}>{t('مراحل الحجز', 'Reservation progress')}</InventoryButton>
-    <Overlay replace open={expanded} title={withdrawing ? t('سحب رابط العميل', 'Withdraw the client link') : t('مراحل الحجز', 'Reservation progress')} closeBlocked={busy}
+    <Overlay replace open={expanded} size={status === 'draft' && d.payment_evidence_file_id && !withdrawing && !narrow ? 'wide' : 'default'} title={withdrawing ? t('سحب رابط العميل', 'Withdraw the client link') : t('مراحل الحجز', 'Reservation progress')} closeBlocked={busy}
       onClose={() => { if (!busy) { if (withdrawing) setWithdrawing(false); else setExpanded(false); } }}
       primary={withdrawing && withdraw ? { label: t('سحب الرابط', 'Withdraw the link'), tone: 'danger', busy, disabledReason: !withdrawReason.trim() ? t('اكتب سبب سحب الرابط.', 'Write why the link is withdrawn.') : undefined, onClick: withdraw } : undefined}
       secondary={{ label: withdrawing ? t('تراجع', 'Back') : t('إغلاق', 'Close'), initialFocus: withdrawing, onClick: () => { if (!busy) { if (withdrawing) setWithdrawing(false); else setExpanded(false); } } }}>

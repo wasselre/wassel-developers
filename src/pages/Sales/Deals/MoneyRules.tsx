@@ -5,7 +5,7 @@
 import { useContext, useState } from 'react';
 import { Switch } from '@/components/ui/standard/Field';
 import { ScreenState } from '@/components/ui/standard/States';
-import { commerceError } from '@/lib/commerce/errors';
+import { dealMoneyError } from '@/lib/deals/errors';
 import { DealMoneyApiContext } from '@/lib/deals/money';
 import { FailureInView, nextFailure, refusalText, screenStatus, useLoad, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 
@@ -21,7 +21,7 @@ export function MoneyRules() {
     if (busy) return;
     setBusy(true); setNotice(false);
     try { setSaved((await api.saveRules({ two_people: two })).two_people); setFailure(null); setNotice(true); }
-    catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'save', commerceError))); }
+    catch (e) { setFailure((f) => nextFailure(f, refusalText(e, isAr, 'save', dealMoneyError))); }
     finally { setBusy(false); }
   };
   return (

@@ -81,7 +81,7 @@ export const MONEY_STATE: Record<MoneyState, { now: Words; waiting: Words | null
   deposit_check: { now: ['المبلغ الذي وصل مكتوب يدوياً', 'The amount that arrived was typed'], waiting: ['موافقة زميل على المبلغ', 'A colleague to agree to the amount'] },
   deposit_retype: { now: ['لم يُوافق على المبلغ المكتوب', 'The typed amount was not agreed to'], waiting: ['كتابة المبلغ الذي وصل من جديد', 'Typing the amount that arrived again'] },
   reversal_check: { now: ['في الصفقة دفعة معكوسة', 'A payment was reversed on this deal'], waiting: ['موافقة زميل على عكسها', 'A colleague to agree to the reversal'] },
-  reversal_record: { now: ['لم يُوافق على عكس دفعة', 'A reversal was not agreed to'], waiting: ['تسجيل الدفعة من جديد في التحصيل', 'Recording the payment again in Collections'] },
+  reversal_record: { now: ['لم يُوافق على عكس دفعة', 'A reversal was not agreed to'], waiting: ['تسجيل الدفعة من جديد', 'Recording the payment again'] },
   choose_target: { now: ['طُلب نقل المبلغ', 'A move was requested'], waiting: ['اختيار الصفقة التي ينتقل إليها', 'Choosing the deal it goes to'] },
   to_approve: { now: ['طلب بانتظار الاعتماد', 'A request was made'], waiting: ['اعتماد الطلب', 'Approving the request'] },
   to_pay: { now: ['اعتُمد الاسترداد', 'The refund was approved'], waiting: ['صرف المبلغ للعميل', 'Paying the client'] },

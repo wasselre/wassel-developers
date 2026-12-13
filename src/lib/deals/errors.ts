@@ -4,6 +4,8 @@
  * code ("unit_taken: …"); the English text after it is the database's own. A message this does not
  * know is shown as it came, so a refusal is never hidden or reworded into something it is not.
  */
+import { commerceError } from '@/lib/commerce/errors';
+
 const ARABIC: Record<string, string> = {
   // Reasons (Nuzul audit D02)
   'Write why the reservation is cancelled': 'اكتب سبب إلغاء الحجز.',
@@ -47,4 +49,18 @@ export function dealError(e: unknown, isAr: boolean): string {
   }
   if (!isAr) return text;
   return ARABIC[text.replace(/\.$/, '')] ?? raw;
+}
+
+/**
+ * A refusal in the windows about a deal's money (docs/sales/deal-money.md), in words for the person: the coded ones, the
+ * reservation's older sentences, and for anything else a plain sentence. The server's own text is never shown.
+ */
+export function dealMoneyError(e: unknown, isAr: boolean): string {
+  const raw = e instanceof Error ? e.message : String(e ?? '');
+  const coded = commerceError(e, isAr);
+  if (coded !== raw) return coded;
+  if (dealError(e, true) !== raw) return dealError(e, isAr);
+  if (/42501|permission denied|row-level security|\b403\b/i.test(raw)) return isAr ? 'ليست لديك صلاحية إكمال هذا الإجراء.' : 'You do not have permission to complete this action.';
+  console.error('An unworded refusal about a deal’s money', raw);
+  return isAr ? 'لم يكتمل الإجراء، ولم يُحفظ شيء. حاول مرة أخرى.' : 'The action did not finish, and nothing was saved. Try again.';
 }

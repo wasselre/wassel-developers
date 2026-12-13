@@ -204,8 +204,9 @@ describe('a lost client who still wants to buy', () => {
   it('says why they said no, with the employee\'s newest words under it, and only for them', () => {
     const html = render({ client: CLIENT_WANTS });
     expect(html).toContain('يريد الشراء. رفض بسبب السعر');
-    expect(html.match(/data-wants-to-buy[\s\S]*?<\/div>/)![0]).toContain('السعر أعلى من ميزانيته');
-    expect(html.match(/data-wants-to-buy[\s\S]*?<\/div>/)![0]).not.toContain('كلام قديم');
+    expect(html.match(/data-wants-to-buy[\s\S]*?<\/section>/)![0]).toContain('السعر أعلى من ميزانيته');
+    expect(html.indexOf('data-wants-to-buy'), 'above the next step').toBeLessThan(html.indexOf('client-next-title'));
+    expect(html.match(/data-wants-to-buy[\s\S]*?<\/section>/)![0]).not.toContain('كلام قديم');
     expect(render({ client: CLIENT_WANTS, language: 'en' })).toContain('Wants to buy. Said no because of the price');
     expect(render({ client: CLIENT_LATE_CALL })).not.toContain('data-wants-to-buy');
   });

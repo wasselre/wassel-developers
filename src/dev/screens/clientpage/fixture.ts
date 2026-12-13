@@ -25,6 +25,8 @@ export const CLIENT_RETIRED = id(204);
 export const CLIENT_COLLEAGUE = id(205);
 /** A lost client who still wants to buy: refused the price twice, the second time with other words. */
 export const CLIENT_WANTS = id(206);
+/** The same, stopped by a financing problem. */
+export const CLIENT_FINANCING = id(207);
 /** A client nobody has (the empty state: not found). */
 export const CLIENT_MISSING = id(299);
 
@@ -97,6 +99,12 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_stage: 'خاسر', client_status: 'غير مهتم', lost_reason: 'price', lost_at: at(-72), lifecycle_health: 'closed',
     preferred_unit_type: ['فيلا'], budget: { min: null, max: 1_200_000 }, last_activity_at: at(-72),
   });
+  row('clients', 207, {
+    client_name: 'ريم · عميلة تجريبية', client_id: 'TEST-207', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'خاسر', client_status: 'غير مهتم', lost_reason: 'financing_issue', lost_at: at(-120), lifecycle_health: 'closed',
+    preferred_unit_type: ['شقة'], budget: { min: 700_000, max: 900_000 }, last_activity_at: at(-120),
+  });
+  row('followups', 308, { client_id: id(207), followup_type: ['follow_up_call_after_visit'], followup_status: 'completed', call_result: 'not_interested', lost_reason: 'financing_issue', outcome_notes: 'البنك وافق على 600 ألف فقط، وتبحث عن دفعة أولى أكبر.', actual_datetime: at(-120), sales_rep: CLIENT_PAGE_REP_ID });
   row('followups', 306, { client_id: id(206), followup_type: ['whatsapp_follow_up'], followup_status: 'completed', call_result: 'not_interested', lost_reason: 'location', outcome_notes: 'كلام قديم', actual_datetime: at(-240), sales_rep: CLIENT_PAGE_REP_ID });
   row('followups', 307, { client_id: id(206), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'not_interested', lost_reason: 'price', outcome_notes: 'أعجبته الفيلا لكن السعر أعلى من ميزانيته بمئة ألف. يرغب إن نزل السعر.', actual_datetime: at(-72), sales_rep: CLIENT_PAGE_REP_ID });
 

@@ -411,7 +411,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     const line = 'يريد الشراء · رفض السعر';
     const html = render({ role: 'manager', search: `?clients-x-stage=any:${encodeURIComponent('خاسر')}` });
     expect(html).toContain(line);
-    expect(html).toContain('يريد الشراء · رفض الوحدة');
+    expect(html).toContain('يريد الشراء · الوحدة لا تناسبه');
     // Lost for another reason: no line. «خاسر» stays the only stage chip on every row.
     const rows = [...html.matchAll(/<tr\b[\s\S]*?<\/tr>/g)].map((match) => match[0]).filter((row) => row.includes('عميل تجريبي'));
     expect(rows).toHaveLength(7);

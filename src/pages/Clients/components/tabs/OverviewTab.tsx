@@ -10,7 +10,7 @@ import { CLIENT_OPTION_STATUS_META, type ClientOptionStatus } from '@/lib/matchi
 import { followupChannel } from '@/pages/Sales/lib/myWork';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
-import { formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
+import { formatDate, formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
 import { moneyShort } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
@@ -400,19 +400,21 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
   const wants = wantsSentence(view, language);
   const saidNo = wantsToBuyReason(view);
   const words = saidNo && lostWords(ctx, view.id);
+  const lostOn = saidNo && view.lostAt && Number.isFinite(Date.parse(view.lostAt)) ? new Date(view.lostAt) : null;
 
   return (
     <div className="client-page__overview">
+      {saidNo && (
+        <section className="client-page__card client-page__note" data-wants-to-buy="">
+          <p className="client-page__sentence">{wantsToBuyLine(saidNo, language)}</p>
+          {words && <p className="client-page__note-words" dir="auto">{words}</p>}
+          {lostOn && <p className="client-page__meta"><Num>{formatDate(toDateValue(lostOn), new Date(now), language)}</Num></p>}
+        </section>
+      )}
       <NextStep view={view} ctx={ctx} canEdit={canEdit} now={now} phoneHref={phoneHref} onWhatsApp={onWhatsApp} onOpenFollowup={onOpenFollowup} onNewFollowup={onNewFollowup} onUnretire={onUnretire} />
 
       <section className="client-page__card" aria-labelledby="client-wants-title">
         <h2 id="client-wants-title" className="client-page__kicker">{t.wants}</h2>
-        {saidNo && (
-          <div data-wants-to-buy="">
-            <p className="client-page__sentence">{wantsToBuyLine(saidNo, language)}</p>
-            {words && <p className="client-page__meta" dir="auto">{words}</p>}
-          </div>
-        )}
         {wants
           ? <p className="client-page__sentence">{wants}</p>
           : <p className="client-page__empty">{t.wantsUnknown}</p>}

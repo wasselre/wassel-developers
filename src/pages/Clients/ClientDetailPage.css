@@ -144,6 +144,20 @@
   line-height: var(--standard-line-paragraph);
 }
 
+/* A lost client who still wants to buy: the note comes first, on sand. */
+.client-page__note {
+  gap: var(--standard-space-4);
+  background: var(--standard-sand);
+}
+
+.client-page__note-words {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+}
+
 .client-page__sentence {
   font-weight: var(--standard-weight-bold);
 }

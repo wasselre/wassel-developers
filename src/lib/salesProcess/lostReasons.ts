@@ -31,13 +31,13 @@ export function stageWords(catalog: Pick<SalesProcessConfig, 'stages'>, preview:
 
 type WantsToBuyReason = (typeof WANTS_TO_BUY_REASONS)[number];
 
-/** Why they said no, after «رفض» / "Said no". */
-const SAID_NO: Record<WantsToBuyReason, { ar: string; en: string; short: { ar: string; en: string } }> = {
-  price: { ar: 'بسبب السعر', en: 'because of the price', short: { ar: 'السعر', en: 'price' } },
-  location: { ar: 'بسبب الموقع', en: 'because of the location', short: { ar: 'الموقع', en: 'location' } },
-  unit_not_suitable: { ar: 'لأن الوحدة لم تناسبه', en: 'because the unit did not suit them', short: { ar: 'الوحدة', en: 'unit' } },
-  timing_issue: { ar: 'بسبب التوقيت', en: 'because of the timing', short: { ar: 'التوقيت', en: 'timing' } },
-  financing_issue: { ar: 'بسبب التمويل', en: 'because of financing', short: { ar: 'التمويل', en: 'financing' } },
+/** What stopped them, as a person would say it: a full sentence for the client's page, a few words for a list. */
+const STOPPED_BY: Record<WantsToBuyReason, Record<'line' | 'short', { ar: string; en: string }>> = {
+  price: { line: { ar: 'رفض بسبب السعر', en: 'Said no because of the price' }, short: { ar: 'رفض السعر', en: 'refused: price' } },
+  location: { line: { ar: 'رفض لأن الموقع لا يناسبه', en: 'Said no because of the location' }, short: { ar: 'الموقع لا يناسبه', en: 'wrong location' } },
+  unit_not_suitable: { line: { ar: 'رفض لأن الوحدة لا تناسبه', en: 'Said no because the unit did not suit them' }, short: { ar: 'الوحدة لا تناسبه', en: 'unit didn’t fit' } },
+  timing_issue: { line: { ar: 'رفض لأن التوقيت لا يناسبه', en: 'Said no because the timing was not right' }, short: { ar: 'التوقيت لا يناسبه', en: 'bad timing' } },
+  financing_issue: { line: { ar: 'لم يكمل بسبب مشكلة في التمويل', en: 'Stopped because of a financing problem' }, short: { ar: 'مشكلة في التمويل', en: 'financing problem' } },
 };
 
 /**
@@ -51,10 +51,10 @@ export function wantsToBuyReason(client: { stage: string | null; lostReason: str
 
 /** «يريد الشراء. رفض بسبب السعر» / "Wants to buy. Said no because of the price". */
 export function wantsToBuyLine(reason: WantsToBuyReason, lang: 'ar' | 'en'): string {
-  return lang === 'ar' ? `يريد الشراء. رفض ${SAID_NO[reason].ar}` : `Wants to buy. Said no ${SAID_NO[reason].en}`;
+  return `${lang === 'ar' ? 'يريد الشراء' : 'Wants to buy'}. ${STOPPED_BY[reason].line[lang]}`;
 }
 
 /** The same for a list, always one line: «يريد الشراء · رفض السعر» / "Wants to buy · refused: price". */
 export function wantsToBuyShort(reason: WantsToBuyReason, lang: 'ar' | 'en'): string {
-  return lang === 'ar' ? `يريد الشراء · رفض ${SAID_NO[reason].short.ar}` : `Wants to buy · refused: ${SAID_NO[reason].short.en}`;
+  return `${lang === 'ar' ? 'يريد الشراء' : 'Wants to buy'} · ${STOPPED_BY[reason].short[lang]}`;
 }

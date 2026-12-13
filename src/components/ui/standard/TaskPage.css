@@ -136,4 +136,11 @@ body:has(.standard-task-host) { overflow:hidden; }
   .standard-task-page__phone-actions > :first-child { flex:1 1 0%; }
   .standard-task-page__phone-actions > .standard-button-wrap:not(:first-child) { flex:0 0 auto; min-width:0; max-width:50%; }
   .standard-task-page__phone-actions > .standard-button-wrap > .standard-button { height:100%; }
+  /* A reason has the bar's whole width above the buttons, so the second one stands level with a greyed main one instead of
+     stretching beside its reason. The buttons share one line, so they stay one height when a label wraps. */
+  .standard-task-page__phone-actions:has(> .standard-button-wrap > .standard-button__reason) { flex-wrap:wrap; row-gap:var(--standard-space-4); }
+  .standard-task-page__phone-actions:has(> .standard-button-wrap > .standard-button__reason) > .standard-button-wrap { display:contents; }
+  .standard-task-page__phone-actions > .standard-button-wrap > .standard-button__reason { order:-1; flex:0 0 100%; max-width:100%; }
+  .standard-task-page__phone-actions:has(> .standard-button-wrap > .standard-button__reason) > .standard-button-wrap:first-child > .standard-button { flex:1 1 0%; width:auto; height:auto; }
+  .standard-task-page__phone-actions:has(> .standard-button-wrap > .standard-button__reason) > .standard-button-wrap:not(:first-child) > .standard-button { flex:0 0 auto; max-width:50%; height:auto; }
 }

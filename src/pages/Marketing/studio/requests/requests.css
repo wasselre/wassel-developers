@@ -6,7 +6,6 @@
 .rq-page p { margin: 0; }
 /* The search box draws its own focus ring around the whole box. */
 .rq-page .standard-list-controls__search input:focus-visible { outline: none; }
-.rq-more { display: grid; gap: var(--standard-space-16); }
 
 /* One quiet line that applies now (P13.S7.4). */
 .rq-note { display: flex; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
@@ -14,6 +13,8 @@
 .rq-note ul { margin: 0; padding-inline-start: var(--standard-space-16); }
 
 /* The list. A row is 56 to 64 px (P13.S5.1): a 44 px picture with 8 px above and below it. */
+/* The page scrolls, not a box inside it, so no row is cut in half. */
+.rq-list .standard-data-list__table-scroll { max-height: none; }
 .rq-list .standard-data-list__row-open { display: flex; width: 100%; padding-block: 0; }
 .rq-list .standard-data-list__table :is(th, td) { min-width: 0; line-height: 1.4; }
 .rq-list .app-project { line-height: 1.4; }
@@ -31,7 +32,11 @@
 .rq-why { display: -webkit-box; width: 152px; text-align: match-parent; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--standard-text-14); line-height: 1.4; overflow-wrap: anywhere; }
 .rq-due { white-space: nowrap; }
 .rq-late { display: block; white-space: nowrap; color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
-@media (max-width: 767px) { .rq-title__name, .rq-due { white-space: normal; } }
+/* A phone's card: the stage and its reason on the second line, the project and the owner on the third. */
+.rq-list .standard-data-list__card-fact:has(.rq-who) { flex: 1 0 100%; }
+.rq-list .standard-data-list__card-fact:has(> strong:empty) { display: none; }
+.rq-list .standard-data-list__card-fact strong { font-weight: var(--standard-weight-medium); }
+.rq-who { color: var(--standard-earth); }
 
 .rq-empty { display: grid; justify-items: start; gap: var(--standard-space-8); padding: var(--standard-space-24); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .rq-empty h2 { margin: 0; font-family: inherit; font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); }
@@ -87,23 +92,27 @@
 .rq-files li { padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-cream); overflow-wrap: anywhere; }
 .rq-files li span { color: var(--standard-earth); }
 
-.rq-spec:not(.rq-spec--compact) .standard-formats__choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-
 /* The same choices in a narrow card, such as one day of a batch: marks alone, and one short row for each size. */
 .rq-spec--compact { gap: var(--standard-space-8); }
 .rq-spec--compact .rq-platforms { gap: var(--standard-space-4); }
 .rq-spec--compact .rq-platform { padding-inline: var(--standard-space-4); }
 .rq-spec--compact .standard-formats__choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); gap: var(--standard-space-4); }
-.rq-spec--compact .standard-formats__choice { grid-template-columns: 24px minmax(0, 1fr); align-content: center; justify-items: start; column-gap: var(--standard-space-8); min-height: 56px; padding: var(--standard-space-4) var(--standard-space-8); text-align: start; }
-.rq-spec--compact .standard-formats__phone { grid-row: 1 / span 2; width: 24px; height: 44px; margin: 0; padding: 2px; border-radius: 4px; }
-.rq-spec--compact .standard-formats__screen { gap: 2px; padding-block: 4px; border-radius: 4px; }
+.rq-spec--compact .standard-formats__choice { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: var(--standard-space-8); min-height: 56px; padding: var(--standard-space-4) var(--standard-space-8); text-align: start; }
+.rq-spec--compact .standard-formats__text { justify-items: start; padding: 0; }
+.rq-spec--compact .standard-formats__phone { width: 25px; height: 45px; padding: 2px; border-radius: 4px; }
+.rq-spec--compact .standard-formats__screen { gap: 2px; padding-block: 3px; border-radius: 3px; }
 .rq-spec--compact .standard-formats__line { height: 2px; margin-inline: 2px; }
-.rq-spec--compact .standard-formats__name { font-size: var(--standard-text-14); text-align: start; }
+.rq-spec--compact .standard-formats__name { font-size: var(--standard-text-14); }
 .rq-spec--compact .standard-formats__buttons,
 .rq-spec--compact .standard-formats__size ~ .standard-formats__size,
 .rq-spec--compact .standard-formats__note:not([role='status']) { display: none; }
 
 @media (max-width: 767px) {
-  .rq-spec:not(.rq-spec--compact) .standard-formats__choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Two sizes to a row; the pixels are in the files needed, right under them. */
+  .rq-spec:not(.rq-spec--compact) .standard-formats__choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8); }
+  .rq-spec:not(.rq-spec--compact) .standard-formats__choice { gap: var(--standard-space-8); padding: var(--standard-space-8); }
+  .rq-spec:not(.rq-spec--compact) .standard-formats__text { padding: 0; }
+  .rq-spec:not(.rq-spec--compact) .standard-formats__tick { inset-block: auto 8px; }
+  .rq-spec:not(.rq-spec--compact) .standard-formats__size ~ .standard-formats__size { display: none; }
   .rq-platform, .rq-owners__toggle { min-width: var(--standard-tap-phone); min-height: var(--standard-tap-phone); }
 }

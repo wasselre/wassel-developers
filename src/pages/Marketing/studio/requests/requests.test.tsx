@@ -21,6 +21,7 @@ vi.mock('./RequestsList', () => ({ RequestsList: ({ items }: { items: Content[] 
 import { PostSpecEditor } from '../../PlacementPicker';
 import { Studio, type StudioContext } from '../../StudioWorkspace';
 import { takeNewContent } from './address';
+import { blockedWords } from './blockedWords';
 import { ContentTasks } from './ContentTasks';
 import { openView, pressFigure } from './figures';
 import { finishedFile } from './RequestPicture';
@@ -128,6 +129,16 @@ describe('the figures are the filters', () => {
     expect(renderer!.root.findAll((node) => node.type === 'p' && node.props['data-batches'])).toHaveLength(1);
     expect(renderer!.root.findAll((node) => String(node.props.className).includes('standard-key-figure'))).toHaveLength(0);
     expect(renderer!.root.findAll((node) => node.type === 'input')).toHaveLength(0);
+  });
+});
+
+describe('the blocked line', () => {
+  it('agrees with its number in both languages', () => {
+    expect(blockedWords(1, false)).toMatch(/^1 item is blocked\. Open it /);
+    expect(blockedWords(2, false)).toMatch(/^2 items are blocked\. Open them /);
+    const said = (n: number) => blockedWords(n, true).split(' لعرض')[0];
+    expect([1, 2, 3, 10, 11, 99, 100, 103].map(said)).toEqual(['عنصر واحد متوقف. افتحه', 'عنصران متوقفان. افتحهما', '3 عناصر متوقفة. افتحها', '10 عناصر متوقفة. افتحها',
+      '11 عنصراً متوقفاً. افتحها', '99 عنصراً متوقفاً. افتحها', '100 عنصر متوقف. افتحها', '103 عناصر متوقفة. افتحها']);
   });
 });
 

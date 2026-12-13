@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
 import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
@@ -9,11 +10,19 @@ import '@/components/ui/standard/tokens.css';
 import './components/chats.css';
 
 /**
+ * The narrowest page that holds the list and an open conversation side by side: the list's 360 px and about 560 px,
+ * the least in which the conversation's name, number, buttons, task bar and message box are all whole in both
+ * languages. Below it the page shows one of them, as a phone does. A 1280 px laptop with the side menu open has 936.
+ */
+const BOTH_PANES_WIDTH = 920;
+
+/**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
  * ChatDetailPage — routes `/model/chats` and `/model/chats/:recordId`
- * both land here. The left pane is always visible on desktop; on mobile
- * it collapses to show whichever pane the URL indicates (list when no
- * recordId, detail otherwise).
+ * both land here. Both panes show where the page itself has room for them;
+ * on a phone, and on a page narrower than BOTH_PANES_WIDTH (a tablet), only
+ * the one the URL indicates shows (list when no recordId, detail otherwise).
+ * The panes keep their place in the tree, so what was typed survives a turn.
  *
  * Mount lifecycle: subscribes to Supabase Realtime on the whole
  * `chat_messages` table (no filter) for as long as the user is on this
@@ -35,6 +44,9 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
   const [searchParams] = useSearchParams();
   const line = searchParams.get('line');
   const language = useStandardLanguage();
+  const phone = useNarrowScreen();
+  const [pageRef, squeezed] = useNarrowPage(BOTH_PANES_WIDTH);
+  const onePane = phone || squeezed > 0;
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
   const unsubscribeFromAllChats = useAppStore((s) => s.unsubscribeFromAllChats);
 
@@ -60,19 +72,19 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
     : `-mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] chats-split--framed-md`;
 
   return (
-    <div className={`chats-split ${layout} flex flex-col overflow-hidden`} dir={standardDirection(language)} lang={language}>
+    <div ref={pageRef} className={`chats-split ${layout} flex flex-col overflow-hidden`} dir={standardDirection(language)} lang={language}>
       {/* Inside the split, so the two panes shrink for it on every layout. */}
       <WhatsAppLineBanner className="border-x-0 border-t-0" />
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Left: list. Hidden on mobile when a chat is selected. */}
-        <div className={`chats-split__list w-full md:w-[360px] shrink-0 flex-col ${recordId ? 'hidden md:flex' : 'flex'}`}>
+        {/* Left: list. Hidden when there is room for one pane and a chat is selected. */}
+        <div className={`chats-split__list shrink-0 flex-col ${onePane ? 'w-full' : 'w-[360px]'} ${onePane && recordId ? 'hidden' : 'flex'}`}>
           <ChatList selectedRecordId={recordId ?? null} />
         </div>
 
-        {/* Right: detail or placeholder. Hidden on mobile when no chat selected. */}
-        <div className={`chats-split__detail flex-1 min-w-0 flex-col ${!recordId ? 'hidden md:flex' : 'flex'}`}>
+        {/* Right: detail or placeholder. Hidden when there is room for one pane and no chat is selected. */}
+        <div className={`chats-split__detail flex-1 min-w-0 flex-col ${onePane && !recordId ? 'hidden' : 'flex'}`}>
           {recordId ? (
-            <ChatDetail key={`${recordId}:${line ?? ''}`} recordId={recordId} line={line} />
+            <ChatDetail key={`${recordId}:${line ?? ''}`} recordId={recordId} line={line} onePane={onePane} />
           ) : (
             <ChatDetailEmptyPane isAr={language === 'ar'} />
           )}

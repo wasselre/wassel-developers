@@ -155,16 +155,20 @@ const TEXT = {
  * the composer's send is the one main button (P1.2). A record opened over the chat is a history entry (C1) and the
  * title takes focus when a conversation opens (C2).
  */
-export default function ChatDetail({ recordId, line = null }: {
+export default function ChatDetail({ recordId, line = null, onePane }: {
   recordId: string;
   /** Which per-number chat of this contact is open (`?line=`). Null = the
    *  whole conversation, as before (old links, single-number setups). */
   line?: string | null;
+  /** The page has room for one pane (a phone, or a tablet's page): the compact header with the way back to the list.
+   *  Left out in a pop-up, which has no list beside it: then a phone's screen decides. */
+  onePane?: boolean;
 }) {
   const navigate = useNavigate();
   const chatsBase = useChatsBasePath();
   const isMobile = useIsMobile();
-  const narrow = useNarrowScreen();
+  const phoneScreen = useNarrowScreen();
+  const narrow = onePane ?? phoneScreen;
   const language = useStandardLanguage();
   const isAr = language === 'ar';
   const t = TEXT[language];
@@ -591,6 +595,15 @@ export default function ChatDetail({ recordId, line = null }: {
     if (active && active !== document.body && !(active instanceof HTMLElement && active.closest('[data-chat-row]'))) return;
     titleRef.current.focus({ preventScroll: true });
   }, [record]);
+  // Turning a tablet or folding the side menu changes the header's buttons and may hide the list: focus that was on
+  // a part now gone moves to the title; focus anywhere else (the message box) stays.
+  const shownNarrow = useRef(narrow);
+  useLayoutEffect(() => {
+    if (shownNarrow.current === narrow) return;
+    shownNarrow.current = narrow;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.getClientRects().length === 0) titleRef.current?.focus({ preventScroll: true });
+  }, [narrow]);
 
   if (!record) {
     if (!initialized) {
@@ -679,7 +692,7 @@ export default function ChatDetail({ recordId, line = null }: {
       {/* Header — compact messaging-style bar. On a phone the CRM stack and the status move OUT of the bar (into
           the actions sheet) so the thread owns the screen; a computer keeps the full inline header. */}
       <header className="chats-head safe-top">
-        {/* Back (phone only — a computer shows the split view) */}
+        {/* Back, where the list is not beside the conversation (a phone, a narrow page) */}
         {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
         {openClientProfile ? (
           <button type="button" onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-label={t.viewClient}>

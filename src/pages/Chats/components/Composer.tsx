@@ -174,10 +174,28 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 
   useEffect(() => {
     const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const maxHeight = 6 * 24;
-    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+    if (!el) return undefined;
+    const row = el.parentElement;
+    const fit = () => {
+      // The row keeps its height while the box is measured: a moment's collapse would move the thread above it off its
+      // newest message.
+      if (row) row.style.minHeight = `${row.offsetHeight}px`;
+      el.style.height = 'auto';
+      const maxHeight = 6 * 24;
+      el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+      if (row) row.style.minHeight = '';
+    };
+    fit();
+    // The same words take more or fewer lines when the box's width changes (a tablet turned, the side menu folded).
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [text]);
 
   // ─── Draft persistence ────────────────────────────────────────────

@@ -46,6 +46,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
  *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo
+ *   ?late=1               the records and messages arrive a moment after the page, as on a slow connection
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused and every
  * store action that would call the server is answered from fixture.ts.
@@ -189,6 +190,11 @@ useAppStore.setState({
   addToast: (message: string) => { (window as unknown as { __previewToasts: string[] }).__previewToasts.push(message); },
 } as never);
 (window as unknown as { __previewToasts: string[] }).__previewToasts = [];
+if (params.has('late')) {
+  useAppStore.setState({ initialized: false, records: {}, chatMessages: {} });
+  window.setTimeout(() => useAppStore.setState({ initialized: true, records: fixture.records }), 900);
+  window.setTimeout(() => useAppStore.setState({ chatMessages: fixture.messages }), 1500);
+}
 const showToasts = params.get('toast') === 'sync';
 // DC-UI-1: the message appStore's sync reporter shows on TEST when clearing the unread count is refused.
 if (showToasts) useAppStore.setState({ toasts: [{ id: 'sample-sync', type: 'error', message: 'Server sync failed (records): new row violates row-level security policy for table "records" (sample)' }] } as never);

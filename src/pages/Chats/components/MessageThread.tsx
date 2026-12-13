@@ -114,6 +114,7 @@ export default function MessageThread({
   // Scrolling up unpins so reading history is never yanked away.
   const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
+  const lastSizeRef = useRef('');
 
   // Initial load on mount / chat switch. Resets loading / error state so a
   // page reused via React key doesn't keep stale flags.
@@ -208,6 +209,7 @@ export default function MessageThread({
       if (pinnedRef.current && prevScrollHeightRef.current == null) {
         el.scrollTop = el.scrollHeight;
       }
+      lastSizeRef.current = `${el.scrollHeight}:${el.clientHeight}`;
     });
     observer.observe(content);
     // The container too: the card is 60vh, so a window resize changes
@@ -223,15 +225,20 @@ export default function MessageThread({
   // block the ResizeObserver from re-anchoring (live bug 2026-07-04 — a
   // hard refresh re-downloaded the webfont, the post-pin reflow fired exactly
   // such an event, and the newest message stayed below the fold).
+  // A scroll that comes with a new size is the browser's own too: a turned
+  // tablet or a folded side menu changes both the thread and its bubbles.
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     const prev = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
+    const size = `${el.scrollHeight}:${el.clientHeight}`;
+    const resized = size !== lastSizeRef.current;
+    lastSizeRef.current = size;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (dist < 60) {
       pinnedRef.current = true;
-    } else if (el.scrollTop < prev - 1) {
+    } else if (el.scrollTop < prev - 1 && !resized) {
       pinnedRef.current = false;
     }
   };

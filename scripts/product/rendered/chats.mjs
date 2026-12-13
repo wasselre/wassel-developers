@@ -12,6 +12,8 @@
  * On a laptop (1280×800 and 1366×768, inside the app's own side menu, top bar and Sales section bar) the
  * conversation keeps at least 280 px of messages, with the top section hidden and shown (BW-W3A-1); the task bar's
  * «+1 مفتوحة · متأخرة …» opens the client's open tasks (BW-W3A-9); log interaction opens on WhatsApp (BW-W3A-8).
+ * On a tablet (820 wide, the side menu open and closed) the page shows the list or the conversation, whole, with the way
+ * back; typed text, focus and the newest message survive folding the menu and turning the tablet (checkTablet).
  * CHATS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as
  * a slow CI machine would.
  */
@@ -862,7 +864,7 @@ async function checkStopLine(page, origin, [width, height], lang, frame = false)
   const apart = boxes.text.right <= boxes.button.left + 0.5 || boxes.button.right <= boxes.text.left + 0.5 || boxes.text.bottom <= boxes.button.top + 0.5;
   if (!apart) throw new Error(`${label}: the button covers the words ${JSON.stringify(boxes)}`);
   if (boxes.composer.bottom > boxes.screen + 0.5 || boxes.composer.top < boxes.line.bottom - 0.5) throw new Error(`${label}: the message box is off the screen or covered ${JSON.stringify(boxes)}`);
-  // The tablet's chat column with the side menu open is another job; there only the line itself is measured.
+  // The tablet's conversation inside the side menu is checked by checkTablet; here only the line itself is measured.
   if (!frame) {
     if (boxes.line.height > 56) throw new Error(`${label}: the line is ${Math.round(boxes.line.height)} px tall (at most 56)`);
     await checkBasics(page, label, width, 1);
@@ -896,6 +898,155 @@ async function checkStopLine(page, origin, [width, height], lang, frame = false)
   await line.waitFor({ state: 'visible' });
   if (await undo.count()) throw new Error(`${label}: a person who may not send can undo`);
   console.log(`ok ${label}: the line is whole (${Math.round(boxes.line.height)} px) above the message box; undo asks, says a refusal and takes the line away; no undo without the right to send`);
+}
+
+/**
+ * A tablet inside the app's own side menu: the page shows the list or the conversation, never a strip of one. Every
+ * control of the shown pane is whole and at least 40 px tall, nothing scrolls sideways, and the way back is in view.
+ * The records arrive after the page (?late=1), as on a slow connection.
+ */
+async function checkTablet(page, origin, menu, lang) {
+  const label = `chats-tablet-820-${menu}-${lang}`;
+  const en = lang === 'en';
+  const draft = en ? 'A typed sample message that takes more than one line in a narrow message box.' : 'رسالة تجريبية مكتوبة تحتاج أكثر من سطر واحد في صندوق رسالة ضيق على الجهاز اللوحي.';
+  const list = page.locator('.chats-split__list');
+  const chat = page.locator('.chats-split__detail');
+  const box = page.locator('.chats-composer__input');
+  const menuButton = (open) => page.locator('.sidebar').getByRole('button', { name: open ? (en ? 'Collapse menu' : 'طي القائمة') : (en ? 'Expand menu' : 'توسيع القائمة'), exact: true });
+  const shows = async (which, step) => {
+    await until(page, ([l, c]) => {
+      const seen = (s) => !!document.querySelector(s)?.getClientRects().length;
+      return seen('.chats-split__list') === l && seen('.chats-split__detail') === c;
+    }, [which !== 'chat', which !== 'list'], `${label}: ${step}: expected ${which}, the list is ${await list.isVisible()} and the conversation ${await chat.isVisible()}`);
+    await settle(page, `${label}-${step}`);
+  };
+  const whole = async (step) => {
+    const m = await page.evaluate(() => {
+      const split = document.querySelector('.chats-split').getBoundingClientRect();
+      const bad = [];
+      let controls = 0;
+      for (const e of document.querySelectorAll('.chats-split :is(button, a[href], textarea, input, .standard-status-chip, .chats-head__number, .chats-head__name, [data-stop-line])')) {
+        // The preference chips are one sideways row (as on a phone); a list row's long name ends in «…» (P13.S5.7).
+        if (e.closest('.chats-prefs--row') || e.matches('input[type="file"]')) continue;
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height || e.closest('.standard-visually-hidden')) continue;
+        const name = (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 30);
+        const pane = e.closest('.chats-split__list, .chats-split__detail')?.getBoundingClientRect() ?? split;
+        if (r.left < pane.left - 0.5 || r.right > pane.right + 0.5) bad.push(`${name} leaves its pane`);
+        else if (!e.matches('textarea, .chats-chip--clip, [data-chat-row]') && e.scrollWidth > e.clientWidth + 1) bad.push(`${name} is cut`);
+        if (e.matches('button:not(.chats-head__name-button), a[href], textarea')) { controls += 1; if (r.height < 39.5) bad.push(`${name} is ${Math.round(r.height)} px tall`); }
+      }
+      return { bad, controls, page: Math.round(split.width), sideways: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    if (m.bad.length) throw new Error(`${label}: ${step}: ${m.bad.slice(0, 6).join(' | ')}`);
+    if (m.sideways > 0) throw new Error(`${label}: ${step}: sideways scroll of ${m.sideways} px`);
+    return m;
+  };
+  const threadGap = () => page.locator('.chats-thread__scroll').evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
+  const kept = async (step) => {
+    if (await box.inputValue() !== draft) throw new Error(`${label}: ${step}: the typed text is gone`);
+    if (!new URL(page.url()).pathname.endsWith(address)) throw new Error(`${label}: ${step}: the open chat's address changed to ${page.url()}`);
+    await until(page, () => { const e = document.querySelector('.chats-thread__scroll'); return e.scrollHeight - e.scrollTop - e.clientHeight < 60; }, undefined, `${label}: ${step}: the thread is ${await threadGap()} px from its newest message`);
+    const over = await box.evaluate((e) => e.scrollHeight - e.clientHeight);
+    // The box's own 2 px border is not text.
+    if (over > 2 && await box.evaluate((e) => e.offsetHeight) < 140) throw new Error(`${label}: ${step}: the message box hides ${over} px of the typed text`);
+  };
+
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  await open(page, origin, 820, `?frame=sales&late=1&stop=1${en ? '&lang=en' : ''}`, 1180);
+  if (menu === 'closed') await menuButton(true).click();
+  await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  await shows('list', 'the list');
+  const listRoom = await whole('the list');
+
+  // A row opens the conversation in the list's place, with the title focused and the way back first.
+  const row = page.locator('[data-chat-row]', { hasText: 'سارة' });
+  await row.click();
+  await shows('chat', 'an opened chat');
+  await until(page, () => document.activeElement?.classList.contains('chats-head__name'), undefined, `${label}: the conversation title did not take focus`);
+  await page.locator('[data-stop-line]').waitFor({ state: 'visible' });
+  const address = new URL(page.url()).pathname;
+  const chatRoom = await whole('the conversation');
+  const back = page.getByRole('button', { name: en ? 'Back: Chats' : 'رجوع: المحادثات' });
+  await back.waitFor({ state: 'visible' });
+  const emptyBox = await box.evaluate((e) => e.offsetHeight);
+  if (emptyBox > 48) throw new Error(`${label}: the empty message box is ${emptyBox} px tall`);
+
+  // Typed text, focus, the address and the newest message survive folding the menu and turning the tablet.
+  await box.fill(draft);
+  await menuButton(menu === 'open').click();
+  await shows('chat', 'the menu folded or opened');
+  await whole('the menu folded or opened');
+  await kept('the menu folded or opened');
+  await menuButton(menu !== 'open').click();
+  await box.focus();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await shows(menu === 'open' ? 'chat' : 'both', 'turned');
+  await whole('turned');
+  await kept('turned');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await shows('chat', 'turned back');
+  await kept('turned back');
+  if (!await box.evaluate((e) => e === document.activeElement)) throw new Error(`${label}: turning the tablet took the focus from the message box`);
+  // Focus on a part that goes away (the way back, then a row of the list) moves to the conversation's title.
+  await back.focus();
+  await page.setViewportSize({ width: 1366, height: 1024 });
+  await shows('both', 'a wide page');
+  const onTitle = (step) => until(page, () => document.activeElement?.classList.contains('chats-head__name'), undefined, `${label}: ${step}: focus is lost`);
+  await onTitle('the way back went');
+  await row.focus();
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await shows('chat', 'narrow again');
+  await onTitle('the list went');
+
+  // The browser's back and the page's own way back both return to the list, on the row.
+  const onRow = (step) => until(page, () => !!document.activeElement?.closest('[data-chat-row]') && document.activeElement.textContent.includes('سارة'), undefined, `${label}: ${step}: focus did not return to the row`);
+  await page.goBack();
+  await shows('list', 'the browser back');
+  await onRow('the browser back');
+  await row.click();
+  await shows('chat', 'opened again');
+  if (await box.inputValue() !== draft) throw new Error(`${label}: the typed text did not wait for the person's return`);
+  await back.click();
+  await shows('list', 'the way back');
+  await onRow('the way back');
+
+  // An official line's chat keeps its answer window note, whole.
+  await open(page, origin, 820, `?frame=sales&late=1&lines=both${en ? '&lang=en' : ''}`, 1180);
+  await page.locator('.chats-row__line--official').first().click();
+  const note = page.locator('.chats-detail__composer').getByText(en ? /Free replies for|24 hours passed/ : /الرد الحر متاح|مضت 24 ساعة/).first();
+  await note.waitFor({ state: 'visible' });
+  const noteFits = await note.evaluate((e) => { const r = e.getBoundingClientRect(); const p = e.closest('.chats-detail').getBoundingClientRect(); return r.left >= p.left && r.right <= p.right && e.scrollWidth <= e.clientWidth + 1; });
+  if (!noteFits) throw new Error(`${label}: the official line's answer window note is cut`);
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  console.log(`ok ${label}: a page of ${listRoom.page} px shows the list (${listRoom.controls} controls) or the conversation (${chatRoom.controls}), each whole; the way back, typed text, focus, the address and the newest message survive the menu and a turn; the answer window note is whole`);
+}
+
+/** The limit itself (BOTH_PANES_WIDTH, 920 px of page): one pixel under shows one pane; at it both show and the name, number and buttons are whole. */
+async function checkBothPanes(page, origin, lang) {
+  const label = `chats-both-panes-${lang}`;
+  const seen = () => page.evaluate(() => {
+    const at = (s) => document.querySelector(s).getClientRects().length > 0;
+    const pane = document.querySelector('.chats-detail').getBoundingClientRect();
+    const cut = [...document.querySelectorAll('.chats-detail :is(button, .chats-head__name, .chats-head__number, .standard-status-chip:not(.chats-chip--clip))')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && (r.left < pane.left - 0.5 || r.right > pane.right + 0.5 || e.scrollWidth > e.clientWidth + 1);
+    }).map((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 30));
+    return { page: Math.round(document.querySelector('.chats-split').getBoundingClientRect().width), list: at('.chats-split__list'), chat: at('.chats-split__detail'), name: Math.round(document.querySelector('.chats-head__name').getBoundingClientRect().width), cut };
+  });
+  for (const [room, both] of [[919, false], [920, true]]) {
+    await open(page, origin, 1280, `?frame=sales&open=client&lines=both${lang === 'en' ? '&lang=en' : ''}`, 900);
+    await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+    const now = await seen();
+    if (!now.list || !now.chat) throw new Error(`${label}: a 1280 px laptop with the side menu open does not show both`);
+    await page.setViewportSize({ width: 1280 - now.page + room, height: 900 });
+    await until(page, (want) => (document.querySelector('.chats-split__list').getClientRects().length > 0) === want, both, `${label}: ${room} px of page ${both ? 'does not show both' : 'shows both'}`);
+    await settle(page, `${label}-${room}`);
+    const m = await seen();
+    if (m.page !== room || !m.chat) throw new Error(`${label}: expected ${room} px of page, found ${JSON.stringify(m)}`);
+    if (m.cut.length || m.name < 80) throw new Error(`${label}: ${room} px: cut: ${m.cut.join(' | ')} (name ${m.name} px)`);
+  }
+  console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either`);
 }
 
 async function main() {
@@ -937,6 +1088,8 @@ async function main() {
       for (const size of [[390, 844], [1366, 900]]) await checkStopLine(page, server.origin, size, lang);
       await checkStopLine(page, server.origin, [820, 1180], lang, true);
     }
+    for (const menu of ['open', 'closed']) for (const lang of ['ar', 'en']) await checkTablet(page, server.origin, menu, lang);
+    for (const lang of ['ar', 'en']) await checkBothPanes(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkPageFits(page, server.origin, size, lang);

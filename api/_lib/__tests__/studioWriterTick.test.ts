@@ -67,7 +67,9 @@ describe('the writer tick route', () => {
 
 describe('the writer tick capability', () => {
   it('is served and may call the model only while the writer is switched on', () => {
-    expect(JSON.parse(readFileSync('config/studio-writer.json', 'utf8')).activation.enabled, 'the reviewed switch stays off').toBe(false);
+    // On since 13 December 2026 (Saad). Each company still has its own switch, off until its AI manager turns it on.
+    expect(JSON.parse(readFileSync('config/studio-writer.json', 'utf8')).activation, 'the writer alone is switched on').toEqual({ enabled: true, scope: 'writer-only' });
+    for (const other of ['designer', 'brochures']) expect(JSON.parse(readFileSync(`config/studio-${other}.json`, 'utf8')).activation.enabled, `${other} stays off`).toBe(false);
     s.enabled = false;
     expect(studioWriterPathEnabled('/api/studio-writer-tick')).toBe(false);
     expect(studioWriterPathEnabled('/api/marketing-studio')).toBe(true);

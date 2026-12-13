@@ -69,9 +69,21 @@ describe('what each action needs', () => {
   });
 });
 
-describe('with the writer off', () => {
-  const ctx = { svc: {} as SupabaseClient, user: {} as SupabaseClient, actor: 'user-1', body: { card_id: '00000000-0000-4000-8000-000000000001', run_id: '00000000-0000-4000-8000-000000000002', profile_id: '00000000-0000-4000-8000-000000000003', project_id: '00000000-0000-4000-8000-000000000004' } };
+/** A company's database that holds only its writer switch; anything else it is asked for fails the test. */
+const company = (is_enabled: boolean) => {
+  const asked: string[] = [];
+  const row = { select: () => row, eq: () => row, maybeSingle: async () => ({ data: { is_enabled, default_profile_id: null }, error: null }) };
+  return { asked, svc: { from: (table: string) => { asked.push(table); if (table !== 'mos_writing_settings') throw new Error(`asked for ${table}`); return row; } } as unknown as SupabaseClient };
+};
+
+describe('with the company\'s own writer switch off', () => {
+  const { svc, asked } = company(false);
+  const ctx = { svc, user: {} as SupabaseClient, actor: 'user-1', body: { card_id: '00000000-0000-4000-8000-000000000001', run_id: '00000000-0000-4000-8000-000000000002', profile_id: '00000000-0000-4000-8000-000000000003', project_id: '00000000-0000-4000-8000-000000000004' } };
   it.each(['run_start', 'profiles_build', 'profile_samples', 'card_write'])('%s queues nothing', async (action) => {
     await expect(STUDIO_ACTIONS[action]!.run(ctx)).rejects.toMatchObject({ code: 'writer_off', status: 409 });
+    expect(new Set(asked)).toEqual(new Set(['mos_writing_settings']));
+  });
+  it('and only with it on does the action go further', async () => {
+    await expect(STUDIO_ACTIONS.card_write!.run({ ...ctx, svc: company(true).svc })).rejects.toThrow(/asked for/);
   });
 });

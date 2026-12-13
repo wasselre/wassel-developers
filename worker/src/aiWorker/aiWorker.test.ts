@@ -381,10 +381,11 @@ describe('lane switches', () => {
     expect(() => chooseLanes({ ...env, SUPABASE_URL: 'https://other0project000000.supabase.co' }, on, on, read, () => {})).toThrow();
   });
 
-  it('the designer and the writer stay off in the shipped configs', () => {
+  it('the designer and the brochures stay off in the shipped configs, the writer is on', () => {
     const shipped = keys(switchedOnLanes());
     expect(shipped).not.toContain('studioDesigner');
-    expect(shipped).not.toContain('writerBackup');
+    expect(shipped).not.toContain('brochures');
+    expect(shipped).toContain('writerBackup');
   });
 
   it('asks the plan for each lane\'s feature; a missing function or a failed read leaves it to each job\'s own hold', async () => {

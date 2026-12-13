@@ -116,7 +116,7 @@ export const studioWriter = {
     "/api/marketing-studio"
   ],
   "activation": {
-    "enabled": false,
+    "enabled": true,
     "scope": "writer-only"
   },
   "credentials": {

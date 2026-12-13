@@ -37,6 +37,8 @@
 import { switchActor, text } from './sql.mjs';
 
 const ACTOR = 'Review · Sales manager';
+/** Records a refund's payout: the two-person rule wants somebody other than its approver. */
+const PAYER = 'Review · System owner';
 const PHONE_BASE = 0;
 const CONTACT_PHONE = 850;
 const CLIENT_PHONE_LAST = 849;
@@ -283,7 +285,7 @@ DECLARE
   steps text[] := ARRAY[${DEAL_STEPS.map(text).join(', ')}];
   c record; u record; tx uuid; act text; amount numeric; deposit numeric; owner uuid; k int := 0; f_signed uuid; f_all uuid[]; tpl jsonb;
   ready boolean := coalesce((SELECT bool_and(ready) FROM sales_gate), false); rules jsonb; target numeric;
-  used uuid[] := '{}'; offs int[]; npaid int; amts numeric[]; line record;
+  used uuid[] := '{}'; offs int[]; npaid int; amts numeric[]; line record; step uuid; claims text;
 BEGIN
   SELECT id INTO f_signed FROM sales_files ORDER BY signed DESC, id LIMIT 1;
   SELECT array_agg(id ORDER BY id) INTO f_all FROM sales_files;
@@ -361,14 +363,18 @@ BEGIN
         END LOOP;
       END IF;
       IF act IN ('res_cancelled', 'res_refund_requested', 'res_refund_paid') THEN
-        PERFORM public.app_inventory_action('cancel_reservation', u.id, tx, jsonb_build_object('reason', pg_temp.seed_note_ar('العميل غيّر رأيه')));
+        -- A receipt is on the deal: the cancellation carries the decision on its money (docs/sales/deal-money.md).
+        PERFORM public.app_inventory_action('cancel_reservation', u.id, tx, jsonb_build_object('reason', pg_temp.seed_note_ar('العميل غيّر رأيه'))
+          || CASE WHEN act <> 'res_cancelled' AND f_all IS NOT NULL THEN jsonb_build_object('money', jsonb_build_object('kind', 'refund', 'received_amount', deposit,
+               'reason', pg_temp.seed_note_ar('استرداد العربون'), 'request_id', gen_random_uuid())) ELSE '{}'::jsonb END);
       END IF;
-      IF act IN ('res_refund_requested', 'res_refund_paid') AND f_all IS NOT NULL THEN
-        PERFORM public.app_inventory_action('request_refund', u.id, tx, jsonb_build_object('refund_amount', deposit, 'notes', pg_temp.seed_note_ar('استرداد العربون')));
-        IF act = 'res_refund_paid' THEN
-          PERFORM public.app_inventory_action('approve_refund', u.id, tx, '{}'::jsonb);
-          PERFORM public.app_inventory_action('mark_refund_paid', u.id, tx, '{}'::jsonb);
-        END IF;
+      IF act = 'res_refund_paid' AND f_all IS NOT NULL THEN
+        step := (public.app_deal_money(tx)->'steps'->0->>'id')::uuid;
+        PERFORM public.app_deal_money_action('approve', tx, jsonb_build_object('step_id', step));
+        claims := current_setting('request.jwt.claims', true);
+        PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT x.auth_uid FROM public.users x WHERE x.name_en = ${text(PAYER)} AND x.is_active), 'role', 'authenticated')::text, true);
+        PERFORM public.app_deal_money_action('pay', tx, jsonb_build_object('step_id', step, 'paid_on', pg_temp.seed_day(0)::text, 'method', 'bank_transfer', 'reference', 'REVIEW-' || k));
+        PERFORM set_config('request.jwt.claims', claims, true);
       END IF;
     ELSE
       -- At the list price an issued offer is sent; below it, it waits for discount approval.

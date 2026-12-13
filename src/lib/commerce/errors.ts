@@ -98,6 +98,30 @@ const WORDS: Record<string, [string, string]> = {
   payment_reference: ['طريقة الدفع هذه تحتاج رقماً مرجعياً.', 'This payment method needs a reference.'],
   payment_voided: ['عُكست هذه الدفعة من قبل.', 'This payment was already reversed.'],
   receipt_missing: ['ارفع الإيصال مرة أخرى.', 'Upload the receipt again.'],
+  void_settled: ['هذا المبلغ مُسترد أو محتجز أو بانتظار الاعتماد؛ ارفض الخطوة أو اعكسها أولاً.', 'This money was already refunded or kept, or is waiting; reject or reverse that step first.'],
+  // A cancelled deal's money (docs/sales/deal-money.md)
+  money_decision_required: ['في هذه الصفقة مبلغ مدفوع. قرّر أولاً: استرداد المبلغ، أو عدم الاسترداد مع السبب.', 'This deal has money paid. Decide first: refund it, or keep it with the reason.'],
+  money_decision: ['اختر ما يحدث للمبلغ.', 'Choose what happens to the money.'],
+  money_decided: ['سبق أن تقرر مصير مبلغ هذه الصفقة؛ حدّث الصفحة.', 'This deal’s money was already decided on; reload it.'],
+  money_nothing: ['لا يوجد مبلغ متبقٍ لتقرير مصيره.', 'There is nothing left to decide on.'],
+  money_amount: ['اكتب المبلغ بالريال، بخانتين عشريتين كحد أقصى.', 'Write the amount in SAR, with at most two decimals.'],
+  money_state: ['تغيّرت حالة هذه الخطوة؛ حدّث الصفحة.', 'This step’s status has changed; reload it.'],
+  money_history: ['الخطوات المسجلة لا تُعدَّل ولا تُحذف؛ اعكسها مع السبب.', 'Recorded steps are not edited or deleted; reverse them with a reason.'],
+  move_not_ready: ['نقل المبلغ إلى وحدة أخرى غير متاح بعد.', 'Moving money to another unit is not available yet.'],
+  deduction_type: ['اختر سبب الخصم.', 'Choose what the deduction is for.'],
+  received_amount: ['اكتب المبلغ الذي وصل فعلاً، من صفر إلى سعر الصفقة.', 'Write how much really arrived, from 0 to the deal’s price.'],
+  received_note: ['اكتب لماذا لم يصل مبلغ الإيصال.', 'Write why the receipt’s money did not arrive.'],
+  deposit_confirmed: ['أُكّد هذا العربون مع الحجز.', 'This deposit was confirmed with the reservation.'],
+  deposit_used: ['خطوات هذه الصفقة تستخدم أكثر من ذلك؛ ارفضها أو اعكسها أولاً.', 'This deal’s steps already use more than that; reject or reverse them first.'],
+  deal_open: ['ألغِ الحجز أولاً.', 'Cancel the reservation first.'],
+  step_not_found: ['هذه الخطوة لم تعد موجودة.', 'This step no longer exists.'],
+  not_yours: ['لا يسحب الطلب إلا من قدّمه.', 'Only the person who asked can withdraw it.'],
+  two_people_request: ['أنت من طلب هذا؛ يعتمده زميل آخر.', 'You asked for this; a colleague approves it.'],
+  two_people_pay: ['أنت من اعتمد هذا الاسترداد؛ يسجّل صرفه زميل آخر.', 'You approved this refund; a colleague records the payout.'],
+  refund_two_people: ['اختر هل يلزم شخصان.', 'Choose whether two people are needed.'],
+  request_required: ['حدّث الصفحة ثم حاول مرة أخرى.', 'Reload the page and try again.'],
+  request_reused: ['سُجّل شيء آخر بهذا الطلب؛ حدّث الصفحة.', 'This request already recorded something else; reload the page.'],
+  use_deal_money: ['الاسترداد أصبح في بطاقة مبلغ العميل؛ حدّث الصفحة.', 'Refunds are on the client’s money card now; reload the page.'],
   // Collection rules
   rules_grace: ['أيام السماح من ٠ إلى ٩٠.', 'Grace days are 0 to 90.'],
   rules_interval: ['الفاصل من ١ إلى ٢٤ شهراً.', 'The interval is 1 to 24 months.'],
@@ -110,6 +134,7 @@ const WORDS: Record<string, [string, string]> = {
 const FIGURES: Record<string, (n: string[], isAr: boolean) => string> = {
   schedule_total: (n, isAr) => (isAr ? `مجموع الدفعات ${n[0]} والصفقة تحتاج ${n[1]}.` : `The instalments add up to ${n[0]}, and the deal needs ${n[1]}.`),
   payment_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتبقي على هذه الدفعة (${n[0]}).` : `The payment is more than what is left on this instalment (${n[0]}).`),
+  money_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتاح (${n[0]}).` : `The amount is more than what is available (${n[0]}).`),
 };
 
 export function commerceError(e: unknown, isAr: boolean): string {

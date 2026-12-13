@@ -209,6 +209,7 @@
         { "kind": "sales", "prefix": "commissions." },
         { "kind": "sales", "prefix": "deal_papers." },
         { "kind": "sales", "prefix": "deals." },
+        { "kind": "sales", "prefix": "refunds." },
         { "kind": "sales", "prefix": "reservation_requests." },
         { "kind": "sales", "prefix": "reservations." },
         { "kind": "sales", "prefix": "national_address." }

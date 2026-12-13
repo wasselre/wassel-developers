@@ -1,0 +1,507 @@
+// Local PGlite checks for 20261213170000 (Sales review points 22 and 23): a cancelled deal's money,
+// its refunds, deductions and the two-person rule. The chain of "from lead to keys", the broker
+// review, the commission timing and, when its file is there, «not interested» (20261213160000), in
+// their release order; then this migration. The numbers in the labels are the test list in the
+// design. Synthetic data only; nothing is sent.
+// Run with: node scripts/test-deal-money-database.mjs
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { bootLeadToKeys, FEATURE, load, U, uuid } from './lib/lead-to-keys-database.mjs';
+
+const db = await bootLeadToKeys();
+for (const file of FEATURE) await load(db, file);
+// What the broker review's chain reads (as in test-broker-campaigns-database.mjs).
+const foundation = readFileSync('supabase/migrations/20261005154822_foundation_02.sql', 'utf8');
+for (const t of ['file_links', 'tracked_links', 'tracked_link_events']) await db.exec(new RegExp(`CREATE TABLE IF NOT EXISTS public\\."${t}" \\([\\s\\S]*?\\n\\);`).exec(foundation)[0]);
+await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS title text, ADD COLUMN IF NOT EXISTS document_type text, ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active',
+  ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS confidentiality text NOT NULL DEFAULT 'internal', ADD COLUMN IF NOT EXISTS usage_rights text,
+  ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'user_upload', ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS width_px integer,
+  ADD COLUMN IF NOT EXISTS height_px integer, ADD COLUMN IF NOT EXISTS duration_seconds numeric, ADD COLUMN IF NOT EXISTS checksum_sha256 text, ADD COLUMN IF NOT EXISTS content_etag text;
+  CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, city_name_ar text, city_name_en text);`);
+for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql', '_commission_timing.sql']) await load(db, s);
+const LOST = existsSync('supabase/migrations/20261213160000_not_interested_lost.sql');
+if (LOST) {
+  // It also changes this function, which the chain above does not have.
+  const links = readdirSync('supabase/migrations').map((file) => /CREATE OR REPLACE FUNCTION public\.client_interest_detect_links[\s\S]*?\n\$function\$;?/.exec(readFileSync('supabase/migrations/' + file, 'utf8'))?.[0]).filter(Boolean);
+  await db.exec(links[links.length - 1]);
+  await load(db, '_not_interested_lost.sql');
+}
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+
+const P = { ...U, manager2: uuid(21), asker: uuid(22), approver: uuid(23), payer: uuid(24), reader: uuid(25), stock: uuid(26), owner2: uuid(27) };
+for (const name of ['manager2', 'asker', 'approver', 'payer', 'reader', 'stock', 'owner2']) {
+  await q('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [P[name], name, `${name}@example.test`, uuid(100)]);
+}
+await q('insert into app_system_owners(user_id) values($1)', [P.owner2]);
+await as(P.owner);
+for (const u of ['manager', 'manager2']) await access('member_save', { user_id: P[u], role_ids: [await role('manager')] });
+await access('member_save', { user_id: P.service, role_ids: [await role('customer_service')] });
+for (const u of ['yusuf', 'nora']) await access('member_save', { user_id: P[u], role_ids: [await role('agent')] });
+await reset();
+await q(`update app_capacity set per_day = 1000`);
+
+const model = async (name) => scalar('select id from models where name=$1', [name]);
+const data = async (id) => scalar('select data from records where id=$1', [id]);
+const insert = async (name, d, id = crypto.randomUUID()) => {
+  await q('insert into records(id,model_id,data) values($1,$2,$3)', [id, await model(name), JSON.stringify(d)]);
+  return id;
+};
+let phoneSeq = 0, unitSeq = 0;
+const client = async (owner) => insert('clients', { client_name: 'Synthetic client ' + (++phoneSeq), phone_number: '05514' + String(10000 + phoneSeq), initial_action: 'none', client_owner: owner });
+const inv = async (user, action, unit, tx, payload = {}) => asUser(user, () => scalar('select public.app_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify(payload)]));
+const setData = async (id, patch) => {
+  await db.exec(`select set_config('app.inventory_action','on',false)`);
+  try { await q('update records set data = data || $2::jsonb where id = $1', [id, JSON.stringify(patch)]); } finally { await db.exec(`select set_config('app.inventory_action','off',false)`); }
+};
+const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
+{
+  const f = await asUser(P.manager, () => scalar('select public.app_reservation_form_get()'));
+  await asUser(P.manager, () => scalar('select public.app_reservation_form_save($1,$2)', [JSON.stringify({ ...f.form, terms: ['Synthetic term'],
+    bank: { name: 'Synthetic bank', account_name: 'Synthetic developer', iban: 'SA' + '0'.repeat(22) }, fee: 20000, days: 30,
+    signatory: { name: 'Synthetic Signatory', title: 'Manager' }, signature_image: PNG }), f.version]));
+}
+const PJ = await insert('all_projects', { project_name: 'Synthetic project one' });
+const mkUnit = async () => insert('units', { project_id: PJ, unit_number: 'M' + (++unitSeq), total_price: 800000, unit_status: 'available', unit_type: 'دور' });
+const file = async (user, record = null, confidentiality = 'internal') => {
+  const id = crypto.randomUUID();
+  await q(`insert into files(id,mime_type,record_id,uploaded_by_user_id,storage_path,confidentiality) values($1,'application/pdf',$2,$3,$4,$5)`, [id, record, user, 'synthetic/' + id, confidentiality]);
+  return id;
+};
+/** A request: sent and signed, with a receipt unless told otherwise. The deposit is 20,000. */
+const requested = async ({ owner = P.yusuf, receipt = true, c = null } = {}) => {
+  const cid = c ?? await client(owner), u = await mkUnit();
+  const tx = (await asUser(owner, () => scalar('select public.app_generate_reservation($1,$2,$3,$4)', [crypto.randomUUID(), u, JSON.stringify({ client_id: cid, sales_rep: owner, agreed_price: 800000,
+    reservation_amount: 20000, reservation_days: 30, payment_status: 'pending', document_fields: { client_id_number: '1000000001', client_phone: '0551234567' } }), JSON.stringify({ type: 'doc', content: [] })]))).transaction_id;
+  await inv(owner, 'mark_reservation_sent', u, tx, { channel: 'other' });
+  await inv(owner, 'attach_reservation_file', u, tx, { kind: 'signed_document', file_id: await file(owner, tx) });
+  if (receipt) await inv(owner, 'attach_reservation_file', u, tx, { kind: 'payment_evidence', file_id: await file(owner, tx) });
+  return { c: cid, u, tx, owner };
+};
+const confirmed = async (o) => { const d = await requested(o); await inv(d.owner, 'confirm_reservation', d.u, d.tx); return d; };
+const collect = async (user, action, tx, p = {}) => asUser(user, () => scalar('select public.app_collection_action($1,$2,$3)', [action, tx, JSON.stringify(p)]));
+const dayFrom = async (n) => scalar('select (app_private.commerce_today() + $1::int)::text', [n]);
+const today = await dayFrom(0);
+/** Instalments of 100,000 and the rest, with the first one paid. */
+const withPayment = async (o, amount = 100000) => {
+  const d = await confirmed(o);
+  await collect(P.manager, 'schedule_save', d.tx, { source: 'manual', rows: [{ due_date: today, amount: 100000, label_en: 'One' }, { due_date: await dayFrom(90), amount: 680000, label_en: 'Two' }] });
+  const line = (await asUser(P.manager, () => scalar('select public.app_deal_schedule($1)', [d.tx]))).lines[0];
+  d.line = line.id;
+  if (amount) d.payment = (await pay(d, amount)).payment_id;
+  return d;
+};
+const pay = async (d, amount) => collect(P.manager, 'payment_record', d.tx, { instalment_id: d.line, amount, paid_on: today, method: 'bank_transfer', reference: 'IN-1', request_id: crypto.randomUUID() });
+
+/** Refused with this code; the message says why; nothing about the deal's money changed. */
+const refused = async (promise, code, pattern) => {
+  await assert.rejects(promise, (e) => { assert.equal(e.code, code, `${e.message} (${e.code})`); if (pattern) assert.match(e.message, pattern); return true; });
+  await reset();
+};
+let passed = 0;
+async function test(label, body) {
+  try { await body(); await reset(); console.log('PASS ' + label); passed++; }
+  catch (e) {
+    console.error('FAIL ' + label); console.error(e.message, e.where ?? '', e.stack?.split('\n').slice(1, 5).join(' | ') ?? '');
+    await reset(); console.error('system alerts:', JSON.stringify(await q(`select kind, detail from system_alerts order by id desc limit 5`)));
+    process.exit(1);
+  }
+}
+
+// ================================================================ before the release
+// Refunds as they were recorded until now, then the migration.
+const OLD = {};
+{
+  const closed = async (d) => { await inv(P.manager, 'cancel_reservation', d.u, d.tx, { reason: 'Client withdrew' }); return d; };
+  OLD.none = await closed(await confirmed());
+  OLD.empty = await closed(await requested({ receipt: false }));
+  OLD.requested = await closed(await confirmed()); await inv(P.manager, 'request_refund', OLD.requested.u, OLD.requested.tx, { refund_amount: 15000, notes: 'Old note' });
+  OLD.approved = await closed(await confirmed()); await inv(P.manager, 'request_refund', OLD.approved.u, OLD.approved.tx, { refund_amount: 20000 }); await inv(P.manager2, 'approve_refund', OLD.approved.u, OLD.approved.tx);
+  OLD.paid = await closed(await confirmed());
+  OLD.left = await closed(await withPayment());
+  for (const d of [OLD.paid, OLD.left]) { await inv(P.manager, 'request_refund', d.u, d.tx, { refund_amount: 20000 }); await inv(P.manager, 'approve_refund', d.u, d.tx); await inv(P.manager, 'mark_refund_paid', d.u, d.tx); }
+  OLD.data = await q(`select id, data from records where data ? 'refund_status' order by id`);
+}
+await load(db, '_deal_money.sql');
+await db.exec(`ALTER TABLE public.files ENABLE ROW LEVEL SECURITY; GRANT SELECT ON public.files TO authenticated;`);
+
+// One refund permission each, and a person who cancels only through the inventory permission.
+await as(P.owner);
+const mkRole = async (name, permissions) => {
+  await access('role_save', { name_en: name, name_ar: name, permissions });
+  return scalar('select id from app_workspace_roles where workspace_id=$1 and name_en=$2', [SALES, name]);
+};
+const sees = { key: 'deals.view', scope: 'all' };
+await access('member_save', { user_id: P.asker, role_ids: [await mkRole('Asker', [sees, { key: 'refunds.request' }])] });
+await access('member_save', { user_id: P.approver, role_ids: [await mkRole('Approver', [sees, { key: 'refunds.approve' }])] });
+await access('member_save', { user_id: P.payer, role_ids: [await mkRole('Payer', [sees, { key: 'refunds.pay' }])] });
+await access('member_save', { user_id: P.reader, role_ids: [await mkRole('Deal reader', [sees])] });
+await reset();
+
+const money = (user, tx) => asUser(user, () => scalar('select public.app_deal_money($1)', [tx]));
+const act = (user, action, tx, p = {}) => asUser(user, () => scalar('select public.app_deal_money_action($1,$2,$3)', [action, tx, JSON.stringify(p)]));
+const ask = (user, d, kind, amount, extra = {}) => act(user, 'request', d.tx, { kind, amount, reason: 'Agreed with the client', request_id: crypto.randomUUID(), ...(kind === 'deduction' ? { deduction_type: 'admin_fee' } : {}), ...extra });
+const PROOF = { paid_on: today, method: 'bank_transfer', reference: 'OUT-1' };
+const decision = (kind, extra = {}) => ({ reason: 'Client withdrew', money: { kind, request_id: crypto.randomUUID(), ...(kind === 'keep' ? { reason: 'The contract keeps it' } : {}), ...extra } });
+const cancel = async (d, payload, user = P.manager) => { await inv(user, 'cancel_reservation', d.u, d.tx, payload); return d; };
+const steps = async (tx) => q('select * from app_deal_money_steps where reservation_id=$1 order by requested_at, id', [tx]);
+const totals = async (tx) => { const t = (await money(P.manager, tx)).totals; return [t.paid, t.kept, t.refunded, t.waiting, t.available].map(Number); };
+const state = async (tx) => (await money(P.manager, tx)).state;
+const deals = async (user) => (await asUser(user, () => scalar('select public.app_deals()'))).deals;
+const row = async (tx, user = P.manager) => (await deals(user)).find((d) => d.id === tx);
+const log = async (id) => q('select action, actor_id, details from app_commerce_log where entity_id=$1 order by id', [id]);
+const settings = (user, two_people) => asUser(user, () => scalar('select public.app_refund_settings_save($1)', [JSON.stringify({ two_people })]));
+
+// ================================================================ the amounts
+await test('1: the worked example, line by line: paid 120,000; 5,000 kept; refunds of 50,000 and 25,000; the rest kept', async () => {
+  const d = await withPayment();
+  await cancel(d, decision('refund', { amount: 50000 }));
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 50000, 70000]);
+  const [first] = await steps(d.tx);
+  const fee = (await ask(P.asker, d, 'deduction', 5000, { evidence: 'Clause 7' })).step_id;
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 55000, 65000], 'what waits holds its amount');
+  await act(P.approver, 'approve', d.tx, { step_id: fee });
+  assert.deepEqual(await totals(d.tx), [120000, 5000, 0, 50000, 65000]);
+  await act(P.approver, 'approve', d.tx, { step_id: first.id });
+  assert.equal(await state(d.tx), 'to_pay');
+  await act(P.payer, 'pay', d.tx, { step_id: first.id, ...PROOF });
+  assert.deepEqual(await totals(d.tx), [120000, 5000, 50000, 0, 65000]);
+  assert.equal(await state(d.tx), 'open');
+  const second = (await ask(P.asker, d, 'refund', 25000)).step_id;
+  await act(P.approver, 'approve', d.tx, { step_id: second });
+  await act(P.payer, 'pay', d.tx, { step_id: second, ...PROOF, reference: 'OUT-2' });
+  const rest = (await ask(P.asker, d, 'keep')).step_id;
+  await act(P.approver, 'approve', d.tx, { step_id: rest });
+  assert.deepEqual(await totals(d.tx), [120000, 45000, 75000, 0, 0]);
+  assert.equal(await state(d.tx), 'settled');
+  assert.equal((await steps(d.tx)).find((s) => s.id === rest).deduction_type, 'no_refund');
+});
+
+await test('2, 3: more than available is refused, to the halala; a rejected request frees its amount', async () => {
+  const d = await cancel(await withPayment(), decision('refund', { amount: 100000 }));
+  await refused(ask(P.asker, d, 'refund', 20000.01), 'WS422', /money_over: .*20000/);
+  for (const bad of [0, -5, 10.005, 'abc', null]) await refused(ask(P.asker, d, 'refund', bad), 'WS422', /money_amount/);
+  const half = (await ask(P.asker, d, 'refund', 19999.99)).step_id;
+  await refused(ask(P.asker, d, 'refund', 0.02), 'WS422', /money_over/);
+  await act(P.approver, 'reject', d.tx, { step_id: half, reason: 'Wrong amount' });
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 100000, 20000]);
+  await ask(P.asker, d, 'refund', 20000);
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 120000, 0]);
+  assert.notEqual(await state(d.tx), 'settled', 'a request that waits is not settled');
+});
+
+await test('4: a deposit saved as 0 or never confirmed is typed, with its limits', async () => {
+  const zero = await confirmed(); await setData(zero.tx, { reservation_amount: 0 });
+  await refused(cancel(zero, decision('refund')), 'WS422', /received_amount/);
+  await refused(cancel(zero, decision('refund', { received_amount: 800000.01 })), 'WS422', /received_amount/);
+  await cancel(zero, decision('refund', { received_amount: 12500 }));
+  assert.deepEqual(await totals(zero.tx), [12500, 0, 0, 12500, 0]);
+  assert.equal((await money(P.manager, zero.tx)).settlement.deposit_source, 'typed');
+  // A receipt whose money never came: 0, with the reason, and the deal is closed.
+  const bounced = await requested();
+  await refused(cancel(bounced, decision('refund')), 'WS422', /received_amount/);
+  await refused(cancel(bounced, decision('refund', { received_amount: 0 })), 'WS422', /received_note/);
+  await cancel(bounced, { reason: 'Client withdrew', money: { received_amount: 0, received_note: 'The transfer bounced' } });
+  assert.equal((await data(bounced.tx)).reservation_status, 'cancelled');
+  assert.deepEqual(await steps(bounced.tx), []);
+  assert.equal(await state(bounced.tx), null);
+  // A wrong typed amount is put right with a reason, never below what is already used.
+  await refused(act(P.asker, 'correct_deposit', zero.tx, { received_amount: 10000, reason: 'Bank statement' }), 'WS409', /deposit_used/);
+  await refused(act(P.asker, 'correct_deposit', zero.tx, { received_amount: 15000 }), 'WS422', /reason_required/);
+  await act(P.asker, 'correct_deposit', zero.tx, { received_amount: 15000, reason: 'Bank statement' });
+  assert.deepEqual(await totals(zero.tx), [15000, 0, 0, 12500, 2500]);
+  const sure = await cancel(await confirmed(), decision('refund'));
+  await refused(act(P.asker, 'correct_deposit', sure.tx, { received_amount: 1, reason: 'x' }), 'WS409', /deposit_confirmed/);
+});
+
+await test('5: the total is the same whether the deposit comes off the first instalments or not', async () => {
+  const rules = await scalar('select app_private.collection_rules($1)', [SALES]);
+  await asUser(P.manager, () => scalar('select public.app_collection_rules_save($1)', [JSON.stringify({ ...rules, deduct_reservation_fee: false, schedule_must_match_deal: false })]));
+  const d = await withPayment();
+  await asUser(P.manager, () => scalar('select public.app_collection_rules_save($1)', [JSON.stringify(rules)]));
+  await cancel(d, decision('refund'));
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 120000, 0]);
+});
+
+await test('6, 7: a payment kept during the cancellation raises what is available; a reversal never takes it below zero', async () => {
+  const d = await cancel(await withPayment(), decision('refund'));
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 120000, 0]);
+  // A payment recorded at the same instant as the cancellation stays on record (app_collection_action).
+  await q(`insert into app_instalment_payments(instalment_id, amount, paid_on, method, reference, request_id, recorded_by) select id, 7000, current_date, 'cash', null, gen_random_uuid(), $2 from app_instalments where id=$1`, [d.line, P.manager]);
+  assert.deepEqual(await totals(d.tx), [127000, 0, 0, 120000, 7000]);
+  assert.equal(await state(d.tx), 'to_approve');
+  await refused(collect(P.manager, 'payment_void', d.tx, { payment_id: d.payment, reason: 'Wrong deal' }), 'WS409', /void_settled/);
+  const [s] = await steps(d.tx);
+  await act(P.approver, 'reject', d.tx, { step_id: s.id, reason: 'Payment was wrong' });
+  await collect(P.manager, 'payment_void', d.tx, { payment_id: d.payment, reason: 'Wrong deal' });
+  assert.deepEqual(await totals(d.tx), [27000, 0, 0, 0, 27000]);
+  // On an open deal a reversal works as before.
+  const open = await withPayment();
+  await collect(P.manager, 'payment_void', open.tx, { payment_id: open.payment, reason: 'Wrong deal' });
+});
+
+// ================================================================ the people
+await test('8: each action needs its own permission, the deal in scope, and a signed-in person', async () => {
+  const d = await cancel(await confirmed(), decision('refund', { amount: 10000 }));
+  const [s] = await steps(d.tx);
+  for (const user of [P.approver, P.payer, P.reader, P.yusuf, P.service]) await refused(ask(user, d, 'refund', 100), 'WS403', /refunds.request/);
+  for (const user of [P.asker, P.payer, P.reader, P.yusuf]) {
+    for (const action of ['approve', 'reject', 'reverse']) await refused(act(user, action, d.tx, { step_id: s.id, reason: 'x' }), 'WS403', /refunds.approve/);
+  }
+  await act(P.approver, 'approve', d.tx, { step_id: s.id });
+  for (const user of [P.asker, P.reader, P.yusuf]) await refused(act(user, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS403', /refunds.pay/);
+  await refused(act(P.outsider, 'request', d.tx, {}), 'WS403');
+  await refused(money(P.outsider, d.tx), 'WS404', /deal_not_found/);
+  await refused(money(P.nora, d.tx), 'WS404', /deal_not_found/);
+  // The key without the deal in scope is not enough.
+  const agent = await role('agent');
+  await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1,'refunds.request','all')`, [agent]);
+  await refused(ask(P.nora, d, 'refund', 100), 'WS404', /deal_not_found/);
+  await ask(P.yusuf, d, 'refund', 100);
+  await q(`delete from app_workspace_role_permissions where role_id=$1 and permission_key='refunds.request'`, [agent]);
+});
+
+await test('9: a refund: the one who asks may approve, the one who approves never records the payout', async () => {
+  for (const who of [P.manager, P.owner, P.owner2]) {
+    const d = await cancel(await confirmed(), decision('refund'), who);
+    const [s] = await steps(d.tx);
+    assert.equal(s.requested_by, who);
+    await act(who, 'approve', d.tx, { step_id: s.id });
+    assert.equal((await money(who, d.tx)).steps[0].blocked, 'own_approval');
+    await refused(act(who, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS403', /two_people_pay/);
+    assert.equal((await money(P.manager2, d.tx)).steps[0].blocked, undefined);
+    await act(P.manager2, 'pay', d.tx, { step_id: s.id, ...PROOF });
+    assert.equal(await state(d.tx), 'settled');
+  }
+});
+
+await test('9: a deduction or «no refund» is approved by somebody else, also when it was decided in the cancel window', async () => {
+  for (const who of [P.manager, P.owner]) {
+    const kept = await cancel(await confirmed(), decision('keep'), who);
+    const [s] = await steps(kept.tx);
+    assert.equal((await money(who, kept.tx)).steps[0].blocked, 'own_request');
+    await refused(act(who, 'approve', kept.tx, { step_id: s.id }), 'WS403', /two_people_request/);
+    assert.deepEqual(await totals(kept.tx), [20000, 0, 0, 20000, 0]);
+    await act(P.manager2, 'approve', kept.tx, { step_id: s.id });
+    assert.equal(await state(kept.tx), 'settled');
+    const part = await cancel(await confirmed(), decision('refund', { amount: 1000 }), who);
+    const fee = (await ask(who, part, 'deduction', 500)).step_id;
+    await refused(act(who, 'approve', part.tx, { step_id: fee }), 'WS403', /two_people_request/);
+    await act(P.manager2, 'approve', part.tx, { step_id: fee });
+  }
+});
+
+await test('9: the switch needs its own permission, is logged with both values, and is read when the step is taken', async () => {
+  for (const user of [P.asker, P.approver, P.payer, P.yusuf]) await refused(settings(user, false), 'WS403', /refunds.settings/);
+  for (const bad of ['false', null, 0]) await refused(settings(P.manager, bad), 'WS422', /refund_two_people/);
+  const d = await cancel(await confirmed(), decision('refund', { amount: 5000 }));
+  const [s] = await steps(d.tx);
+  const fee = (await ask(P.manager, d, 'deduction', 500)).step_id;
+  assert.deepEqual(await settings(P.manager, false), { two_people: false });
+  await act(P.manager, 'approve', d.tx, { step_id: fee });
+  await act(P.manager, 'approve', d.tx, { step_id: s.id });
+  assert.equal((await money(P.manager, d.tx)).steps[0].blocked, undefined);
+  // On again before the payout: it applies again.
+  await settings(P.manager, true);
+  await refused(act(P.manager, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS403', /two_people_pay/);
+  await settings(P.manager, false);
+  await act(P.manager, 'pay', d.tx, { step_id: s.id, ...PROOF });
+  await settings(P.manager, true);
+  const changes = await q(`select actor_id, details from app_commerce_log where action='refund_settings_saved' order by id`);
+  assert.deepEqual(changes.map((c) => [c.actor_id, c.details.two_people_before, c.details.two_people]), [[P.manager, true, false], [P.manager, false, true], [P.manager, true, false], [P.manager, false, true]]);
+  // The other Sales settings are not touched by it.
+  assert.equal((await scalar(`select settings->'refunds' from app_workspaces where id=$1`, [SALES])).two_people, true);
+});
+
+await test('10: whoever sees the deal but not its amounts gets the state, and no figure anywhere', async () => {
+  const d = await cancel(await withPayment(), decision('refund', { amount: 33333 }));
+  assert.deepEqual(await money(P.reader, d.tx), { state: 'to_approve', visible: false });
+  assert.equal((await row(d.tx, P.reader)).money_state, 'to_approve');
+  assert.ok(!JSON.stringify(await row(d.tx, P.reader)).includes('33333'));
+  assert.equal((await money(P.yusuf, d.tx)).visible, true, 'the client\'s agent sees instalments, so the amounts too');
+  const timeline = await q(`select action, details from app_inventory_events where transaction_id=$1`, [d.tx]);
+  assert.ok(!JSON.stringify(timeline).includes('33333'));
+});
+
+// ================================================================ the path
+await test('11: cancelling with money and no decision saves nothing; with nothing paid it works as before', async () => {
+  const d = await withPayment();
+  await refused(cancel(d, { reason: 'Client withdrew' }), 'WS422', /money_decision_required/);
+  await refused(cancel(d, decision('keep', { reason: '  ' })), 'WS422', /reason_required/);
+  await refused(cancel(d, decision('refund', { amount: 120000.01 })), 'WS422', /money_over/);
+  await refused(cancel(d, decision('refund', { amount: 0 })), 'WS422', /money_amount/);
+  await refused(cancel(d, decision('nothing')), 'WS422', /money_decision/);
+  await refused(cancel(d, decision('move')), 'WS422', /move_not_ready/);
+  assert.equal((await data(d.tx)).reservation_status, 'confirmed');
+  assert.equal((await data(d.u)).unit_status, 'reserved');
+  assert.equal(await scalar('select count(*)::int from app_deal_settlements where reservation_id=$1', [d.tx]), 0);
+  await cancel(d, decision('refund'));
+  assert.equal((await data(d.u)).unit_status, 'available');
+  const [s] = await steps(d.tx);
+  assert.deepEqual([Number(s.amount), s.reason], [120000, 'Client withdrew'], 'all of it, with the cancellation\'s own reason');
+  const nothing = await requested({ receipt: false });
+  await cancel(nothing, { reason: 'Client withdrew' });
+  assert.equal(await scalar('select count(*)::int from app_deal_settlements where reservation_id=$1', [nothing.tx]), 0);
+  assert.equal((await row(nothing.tx)).money_state, null);
+});
+
+await test('11: a person who cancels only through the inventory permission cannot decide on money', async () => {
+  const inventory = await scalar(`select id from app_workspaces where kind='inventory'`);
+  await as(P.owner);
+  await scalar('select public.app_access_save($1,$2,$3)', [inventory, 'role_save', JSON.stringify({ name_en: 'Stock', name_ar: 'Stock', permissions: [{ key: 'projects.edit' }] })]);
+  const stockRole = await scalar(`select id from app_workspace_roles where workspace_id=$1 and name_en='Stock'`, [inventory]);
+  await scalar('select public.app_access_save($1,$2,$3)', [inventory, 'member_save', JSON.stringify({ user_id: P.stock, role_ids: [stockRole] })]);
+  await reset();
+  const paid = await confirmed(), empty = await requested({ receipt: false });
+  await refused(cancel(paid, decision('refund'), P.stock), 'WS403', /refunds.request/);
+  assert.equal((await data(paid.tx)).reservation_status, 'confirmed');
+  await cancel(empty, { reason: 'Client withdrew' }, P.stock);
+  assert.equal((await data(empty.tx)).reservation_status, 'cancelled');
+});
+
+await test('12: the steps go in order, once each', async () => {
+  const d = await cancel(await confirmed(), decision('refund', { amount: 8000 }));
+  const [s] = await steps(d.tx);
+  await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /money_state/);
+  await refused(act(P.approver, 'reverse', d.tx, { step_id: s.id, reason: 'x' }), 'WS409', /money_state/);
+  await act(P.approver, 'approve', d.tx, { step_id: s.id });
+  await refused(act(P.approver, 'approve', d.tx, { step_id: s.id }), 'WS409', /money_state/);
+  await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+  await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /money_state/);
+  await refused(act(P.approver, 'reject', d.tx, { step_id: s.id, reason: 'x' }), 'WS409', /money_state/);
+  // Recorded by mistake: reversed with a reason, and the amount is available again.
+  await refused(act(P.approver, 'reverse', d.tx, { step_id: s.id }), 'WS422', /reason_required/);
+  await act(P.approver, 'reverse', d.tx, { step_id: s.id, reason: 'The bank returned it' });
+  assert.deepEqual(await totals(d.tx), [20000, 0, 0, 0, 20000]);
+  // Taking back one's own request, before anybody approved it.
+  const mine = (await ask(P.asker, d, 'refund', 100)).step_id;
+  const others = (await ask(P.manager, d, 'refund', 100)).step_id;
+  await refused(act(P.asker, 'withdraw', d.tx, { step_id: others, reason: 'x' }), 'WS403', /not_yours/);
+  await act(P.asker, 'withdraw', d.tx, { step_id: mine, reason: 'Typed twice' });
+  await refused(act(P.approver, 'approve', d.tx, { step_id: crypto.randomUUID() }), 'WS404', /step_not_found/);
+  const open = await confirmed();
+  await refused(ask(P.manager, open, 'refund', 100), 'WS409', /deal_open/);
+});
+
+await test('13: a payout needs its date, a method and proof of the payer\'s own', async () => {
+  const d = await cancel(await confirmed(), decision('refund'));
+  const [s] = await steps(d.tx);
+  await act(P.approver, 'approve', d.tx, { step_id: s.id });
+  const go = (p) => act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF, ...p });
+  await refused(go({ reference: '  ' }), 'WS422', /payment_proof/);
+  await refused(go({ paid_on: await dayFrom(1) }), 'WS422', /date_future/);
+  await refused(go({ paid_on: '' }), 'WS422', /payment_date/);
+  await refused(go({ method: 'gold' }), 'WS422', /payment_method/);
+  for (const id of [await file(P.manager), await file(P.payer, d.tx), crypto.randomUUID()]) await refused(go({ receipt_file_id: id }), 'WS422', /receipt_missing/);
+  const receipt = await file(P.payer);
+  await go({ reference: '', receipt_file_id: receipt, paid_from: 'Main account', payee: 'The client\'s father' });
+  const [paid] = await steps(d.tx);
+  assert.deepEqual([paid.status, paid.reference, paid.receipt_file_id, paid.paid_from, paid.payee, paid.paid_by], ['paid', null, receipt, 'Main account', 'The client\'s father', P.payer]);
+  const opens = (user) => asUser(user, async () => (await q('select id from files where id=$1', [receipt])).length === 1);
+  for (const [user, can] of [[P.manager, true], [P.approver, true], [P.yusuf, true], [P.nora, false], [P.reader, false], [P.outsider, false]]) assert.equal(await opens(user), can, user);
+});
+
+await test('14: the same press twice is one step; the same request id for something else is refused', async () => {
+  const d = await cancel(await confirmed(), decision('refund', { amount: 1000 }));
+  const p = { kind: 'refund', amount: 2000, reason: 'Again', request_id: crypto.randomUUID() };
+  const a = await act(P.asker, 'request', d.tx, p), b = await act(P.asker, 'request', d.tx, p);
+  assert.equal(a.step_id, b.step_id);
+  assert.equal(b.replayed, true);
+  assert.equal((await steps(d.tx)).length, 2);
+  assert.equal(await scalar(`select count(*)::int from app_inventory_events where transaction_id=$1 and action='money_requested'`, [d.tx]), 1);
+  await refused(act(P.asker, 'request', d.tx, { ...p, amount: 2001 }), 'WS409', /request_reused/);
+  await refused(act(P.asker, 'request', d.tx, { ...p, kind: 'keep' }), 'WS409', /request_reused/);
+  await refused(act(P.asker, 'request', d.tx, { ...p, request_id: null }), 'WS422', /request_required/);
+  const other = await cancel(await confirmed(), decision('refund', { amount: 1000 }));
+  await refused(act(P.asker, 'request', other.tx, p), 'WS409', /request_reused/);
+});
+
+await test('15: the three old refund actions are refused and change nothing', async () => {
+  const d = await cancel(await confirmed(), decision('refund', { amount: 1000 }));
+  const before = await data(d.tx);
+  for (const action of ['request_refund', 'approve_refund', 'mark_refund_paid']) await refused(inv(P.manager, action, d.u, d.tx, { refund_amount: 500 }), 'WS409', /use_deal_money/);
+  assert.deepEqual(await data(d.tx), before);
+});
+
+await test('16: what was recorded is never edited or deleted, whatever path writes', async () => {
+  const d = await cancel(await confirmed(), decision('refund', { amount: 1000 }));
+  const [s] = await steps(d.tx);
+  for (const sql of ['delete from app_deal_money_steps where id=$1', 'update app_deal_money_steps set amount=1 where id=$1', `update app_deal_money_steps set reason='x' where id=$1`,
+    `update app_deal_money_steps set kind='move' where id=$1`, `update app_deal_money_steps set status='paid', reference='x' where id=$1`]) await refused(q(sql, [s.id]), 'WS409', /money_(history|state)/);
+  await refused(q('delete from app_deal_settlements where reservation_id=$1', [d.tx]), 'WS409', /money_history/);
+  for (const t of ['app_deal_money_steps', 'app_deal_settlements']) await refused(asUser(P.owner, () => q(`select * from ${t}`)), '42501');
+  // Removing a person's account only clears their name.
+  await q('update app_deal_money_steps set requested_by=null where id=$1', [s.id]);
+});
+
+// ================================================================ around it
+await test('24, 25: the unit goes back on sale, the commission follows the cancellation, no sale is touched', async () => {
+  const broker = (await asUser(P.manager, () => scalar('select public.app_broker_action($1,$2)', ['broker_save', JSON.stringify({ name: 'Synthetic Broker', phone: '0501112233', commission_percent: 3 })]))).id;
+  const c = await client(P.yusuf);
+  await asUser(P.manager, () => scalar('select public.app_broker_action($1,$2)', ['registration_save', JSON.stringify({ broker_id: broker, client_id: c, project_id: PJ })]));
+  const d = await confirmed({ c });
+  const sold = await scalar(`select count(*)::int from records where data ? 'sold_at'`);
+  await cancel(d, decision('refund'));
+  assert.equal((await data(d.u)).unit_status, 'available');
+  assert.equal(await scalar('select status from app_commissions where reservation_id=$1', [d.tx]), 'cancelled');
+  assert.equal(await scalar(`select count(*)::int from records where data ? 'sold_at'`), sold);
+  const listed = (await asUser(P.manager, () => scalar('select public.app_commission_list()'))).commissions.find((x) => x.reservation_id === d.tx);
+  assert.equal(listed.deal.money_state, 'to_approve');
+});
+
+await test('26: the list and the board keep an unsettled deal however old it is, and let a settled one go', async () => {
+  const d = await cancel(await confirmed(), decision('refund'));
+  const age = async (tx) => { await db.exec('alter table records disable trigger user'); await q(`update records set updated_at = now() - interval '200 days' where id=$1`, [tx]); await db.exec('alter table records enable trigger user'); };
+  await age(d.tx);
+  assert.equal((await row(d.tx)).money_state, 'to_approve');
+  const alarms = async () => (await q(`select subject_id, detail from app_private.board_alarm_conditions($1, now() + interval '30 days') where rule='refund_pending'`, [SALES])).map((r) => [r.subject_id, r.detail.money_state, Number(r.detail.refund_amount)]);
+  assert.deepEqual((await alarms()).find(([id]) => id === d.tx), [d.tx, 'to_approve', 20000]);
+  assert.deepEqual((await alarms()).find(([id]) => id === OLD.none.tx), [OLD.none.tx, 'decision', 20000]);
+  const listed = (await deals(P.manager)).filter((x) => x.money_state && x.money_state !== 'settled').map((x) => x.id).sort();
+  assert.deepEqual((await alarms()).map(([id]) => id).sort(), listed, 'the board and the list name the same deals');
+  const [s] = await steps(d.tx);
+  await act(P.approver, 'approve', d.tx, { step_id: s.id }); await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+  await age(d.tx);
+  assert.equal(await row(d.tx), undefined);
+  assert.equal((await alarms()).find(([id]) => id === d.tx), undefined);
+});
+
+await test('27: refunds recorded before come over as they were, and nothing is refunded twice', async () => {
+  assert.deepEqual(await q(`select id, data from records where data ? 'refund_status' order by id`), OLD.data, 'the old fields stay as they were');
+  const one = async (tx) => (await steps(tx)).map((s) => [s.kind, Number(s.amount), s.status, s.reason, s.before_rules, s.requested_by, s.approved_by, s.paid_by]);
+  assert.deepEqual(await one(OLD.requested.tx), [['refund', 15000, 'requested', 'Old note', true, P.manager, null, null]]);
+  assert.deepEqual(await one(OLD.approved.tx), [['refund', 20000, 'approved', '', true, P.manager, P.manager2, null]]);
+  assert.deepEqual(await one(OLD.paid.tx), [['refund', 20000, 'paid', '', true, P.manager, P.manager, P.manager]]);
+  assert.deepEqual([await state(OLD.requested.tx), await state(OLD.approved.tx), await state(OLD.paid.tx), await state(OLD.left.tx), await state(OLD.none.tx), await state(OLD.empty.tx)],
+    ['to_approve', 'to_pay', 'settled', 'open', 'decision', null]);
+  assert.deepEqual(await totals(OLD.left.tx), [120000, 0, 20000, 0, 100000], 'the instalment paid is still the client\'s');
+  await refused(ask(P.asker, OLD.paid, 'refund', 1), 'WS422', /money_over/);
+  // The one waiting for its payout follows the new rules.
+  const [s] = await steps(OLD.approved.tx);
+  await refused(act(P.manager2, 'pay', OLD.approved.tx, { step_id: s.id, ...PROOF }), 'WS403', /two_people_pay/);
+  await act(P.payer, 'pay', OLD.approved.tx, { step_id: s.id, ...PROOF });
+  // Cancelled before with a receipt and no refund: decided now.
+  await refused(ask(P.asker, OLD.none, 'refund', 1), 'WS409', /money_decision_required/);
+  await act(P.asker, 'decide', OLD.none.tx, { kind: 'refund', request_id: crypto.randomUUID() });
+  assert.deepEqual(await totals(OLD.none.tx), [20000, 0, 0, 20000, 0]);
+  await refused(act(P.asker, 'decide', OLD.none.tx, { kind: 'keep', reason: 'x', request_id: crypto.randomUUID() }), 'WS409', /money_decided/);
+  await refused(act(P.asker, 'decide', OLD.empty.tx, { kind: 'refund', request_id: crypto.randomUUID() }), 'WS409', /money_nothing/);
+});
+
+await test('the log keeps who did each step, when, with the amount and the reason', async () => {
+  const d = await cancel(await confirmed(), decision('refund'));
+  const [s] = await steps(d.tx);
+  await act(P.approver, 'approve', d.tx, { step_id: s.id }); await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+  assert.deepEqual((await log(s.id)).map((l) => [l.action, l.actor_id, Number(l.details.amount)]), [['money_requested', P.manager, 20000], ['money_approved', P.approver, 20000], ['money_paid', P.payer, 20000]]);
+  const settlement = await scalar('select id from app_deal_settlements where reservation_id=$1', [d.tx]);
+  assert.deepEqual((await log(settlement)).map((l) => [l.action, l.details.decision, Number(l.details.deposit)]), [['money_decided', 'refund', 20000]]);
+});
+
+console.log(`\n${passed} deal money checks passed${LOST ? ', with «not interested» loaded before it' : ''}`);

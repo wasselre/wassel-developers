@@ -508,7 +508,7 @@ export default function FollowUpWorkspacePage() {
       {prefsOpenFor !== record.id ? (
         <div>
           <Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} aria-expanded={false} onClick={() => setPrefsOpenFor(record.id)}>
-            {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
+            {isAr ? 'تفضيلات العميل' : 'Client preferences'}
           </Button>
         </div>
       ) : (

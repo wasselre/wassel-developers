@@ -646,7 +646,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         </div>}
 
         {/* Main column */}
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className={`flex-1 min-w-0 space-y-4${material ? ' w-full' : ''}`}>
           {/* Header band — orientation, not chrome. Mirrors Marketing's
               «N مادة · N مشروعًا». Total BYTES is deliberately absent: the RPC
               returns per-page sizes only, and summing the page would print a

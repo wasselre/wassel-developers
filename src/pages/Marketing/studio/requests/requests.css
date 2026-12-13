@@ -21,7 +21,7 @@
 .rq-list .app-project { min-width: 112px; line-height: 1.4; }
 .rq-list .app-project svg { flex: 0 0 auto; }
 /* People find a request by its title: it takes the room the other columns leave, on more lines when it is long. */
-.rq-list .standard-data-list__table .standard-data-list__identifying { width: 100%; min-width: 256px; padding-block: var(--standard-space-4); }
+.rq-list .standard-data-list__table .standard-data-list__identifying { width: 100%; min-width: 248px; padding-block: var(--standard-space-4); }
 /* The four figures stand two to a row where a name would be cut, such as a tablet beside the side menu. */
 .rq-panel > .standard-key-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 .rq-title { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; }
@@ -38,6 +38,8 @@
 .rq-picture__shape { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: min(36px, 36px * var(--rq-shape)); aspect-ratio: var(--rq-shape); border: 1px solid var(--standard-border-30); border-radius: 4px; background: var(--standard-white); }
 .rq-picture__shape svg { width: 14px; height: 14px; color: var(--standard-copper); }
 .rq-why { display: -webkit-box; width: 120px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--standard-text-14); line-height: 1.4; overflow-wrap: anywhere; }
+/* A name with its role takes two lines at most: without a width of its own the title's column squeezes it to a word a line. */
+.rq-owner { display: -webkit-box; width: max-content; max-width: 152px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .rq-due { white-space: nowrap; }
 .rq-late { display: block; white-space: nowrap; color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
 /* A phone's card: the stage and its reason on the second line, the project and the owner on the third. */
@@ -148,11 +150,18 @@
   .rq-page[data-tight] .marketing-filter-row > .marketing-filter { flex: 1 1 auto; width: auto; max-width: 50%; }
   .rq-page[data-tight] .marketing-filter-row__count { margin-inline-start: auto; }
 }
-/* A 1280 px laptop beside the side menu: the project takes two lines before anything is cut. */
-@media (max-width: 1365px) {
-  .rq-list .standard-data-list__table .standard-data-list__identifying { min-width: 224px; }
+/* A laptop beside the side menu: the project takes two lines, and the reason three, before anything is cut. */
+@media (max-width: 1535.98px) {
   .rq-list .standard-data-list__table .app-project { min-width: 0; }
-  .rq-list .standard-data-list__table .rq-why { width: 104px; }
+  .rq-list .standard-data-list__table .rq-why { -webkit-line-clamp: 3; }
+  /* Smaller letters, so a name with its role still takes two lines in less room. */
+  .rq-list .standard-data-list__table .rq-owner { max-width: 120px; font-size: var(--standard-text-14); }
+}
+@media (max-width: 1365.98px) {
+  .rq-list .standard-data-list__table .standard-data-list__identifying { min-width: 224px; }
+  .rq-list .standard-data-list__table .rq-why { width: 92px; }
+  .rq-list .standard-data-list__table .rq-due { font-size: var(--standard-text-14); }
+  .rq-list .standard-data-list__table th, .rq-list .standard-data-list__table th * { white-space: normal; }
 }
 /* The search gives way a little, so «المزيد من التصفية» keeps its place on the first row in Arabic too. */
 @media (min-width: 768px) { .rq-page:not([data-tight]) .marketing-filter-row > .standard-list-controls__search { flex-basis: 256px; } }

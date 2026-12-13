@@ -130,6 +130,7 @@ describe('broadcast cost review and scheduling', () => {
     expect(menu.props.items.find((item: ActionsMenuItem) => item.key === 'cancel')?.disabledReason).toBe('Only a draft can be cancelled.');
     await act(async () => { menu.props.items.find((item: ActionsMenuItem) => item.key === 'stop').onClick(); });
     expect(JSON.stringify(view.toJSON())).toContain('Messages already sent stay sent.');
+    expect(JSON.stringify(view.toJSON())).toContain('Some people in this round may still get it.');
     expect(f.cancelBroadcast).not.toHaveBeenCalled();
     await click(view, 'Stop broadcast');
     expect(f.cancelBroadcast).toHaveBeenCalledWith(draft.id);

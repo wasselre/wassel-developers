@@ -553,6 +553,11 @@ export default function ChatDetail({ recordId, line = null }: {
     const msgs = s.chatMessages[chatWid];
     return msgs && msgs.length > 0 ? msgs[msgs.length - 1]?.id ?? null : null;
   });
+  const newestInboundId = useAppStore((s) => {
+    const msgs = (chatWid && s.chatMessages[chatWid]) || [];
+    for (let i = msgs.length - 1; i >= 0; i -= 1) if (msgs[i]?.flow === 'in') return msgs[i]!.id;
+    return null;
+  });
   // A per-number chat clears only its own numbers' unread. Joined into a key so
   // a fresh array per render does not re-fire the effect.
   const openLineDevices = openLine?.devices.join(',') ?? '';
@@ -804,7 +809,15 @@ export default function ChatDetail({ recordId, line = null }: {
             <IconButton label={t.dismiss} icon={<X />} onClick={() => setDetailNotice(null)} />
           </p>
         )}
-        {chatWid && <StopLine key={chatWid} chatWid={chatWid} newest={`${newestMessageId ?? ''}:${lastMessageAt ?? ''}`} />}
+        {chatWid && (
+          <StopLine
+            key={chatWid}
+            chatWid={chatWid}
+            newest={`${newestMessageId ?? ''}:${lastMessageAt ?? ''}`}
+            inbound={newestInboundId}
+            onUndone={() => detailEl?.querySelector<HTMLElement>('.chats-composer__input')?.focus({ preventScroll: true })}
+          />
+        )}
         {identity.status === 'ready' && chatLineKind === 'official' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}

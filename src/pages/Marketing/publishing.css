@@ -43,10 +43,10 @@
 /* ── the post in the phone or the laptop ────────────────────────────── */
 .publication-preview { display: grid; justify-items: center; gap: var(--standard-space-12); width: 100%; min-width: 0; }
 /* The whole phone, with the switch over it and the caption under it, fits beside the form on a short screen. */
-.publication-preview__device { --device-tall: clamp(360px, calc(100dvh - 432px), 560px); --device-phone: calc(var(--device-tall) / 2); }
+.publication-preview__device { --device-tall: clamp(360px, calc(100dvh - 446px), 560px); --device-phone: calc(var(--device-tall) / 2); }
 /* The words that will be sent, in full. A long caption gets its own box and scrolls there; its last line shows half, so it
    is seen to go on, and nothing under it is pushed away. */
-.publication-preview__caption { box-sizing: border-box; width: 100%; max-height: 92px; margin: 0; overflow: hidden auto; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.publication-preview__caption { box-sizing: border-box; width: 100%; max-height: 82px; margin: 0; overflow: hidden auto; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .publication-preview__caption[data-long] { padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); }
 .publication-preview__caption:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .publication-preview__waiting { margin: 0; padding: var(--standard-space-16); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }

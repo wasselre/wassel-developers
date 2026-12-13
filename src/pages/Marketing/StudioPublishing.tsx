@@ -737,7 +737,7 @@ export function OrganicPublishing() {
             </div>
           )}
           {/* The same filter as the four figures: a pressed figure is named here too, and its count is said once, there. */}
-          <MarketingFilterRow label={s.text("تصفية المنشورات", "Filter the publications")} resultCount={publications.length} totalShownElsewhere
+          <MarketingFilterRow label={s.text("تصفية المنشورات", "Filter the publications")} resultCount={publications.length} totalShownElsewhere onClear={() => setFilter("all")}
             filters={[{ key: "status", label: s.text("حالة المنشور", "Publication status"), value: filter, onChange: setFilter, home: filter === "cancelled" ? "all" : filter,
               options: [{ value: "all", label: s.text("جميع الحالات", "All statuses") }, ...["scheduled", "publishing", "published", "attention", "cancelled"].map((key) => ({ value: key, label: label(key) }))] }]} />
         </div>

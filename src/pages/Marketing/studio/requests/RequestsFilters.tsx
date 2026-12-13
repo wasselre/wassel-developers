@@ -33,6 +33,6 @@ export function RequestsFilters({ value, onChange, count, countSaid }: {
     <MarketingFilterRow label={s.text('تصفية الطلبات', 'Filter requests')}
       search={{ value: value.query, onChange: (query) => onChange({ query }), label: s.text('بحث المحتوى', 'Search content'), placeholder: s.text('ابحث عن محتوى…', 'Search content…') }}
       // A phone keeps them all behind «المزيد», so the list starts higher.
-      filters={narrow ? [] : often} more={narrow ? [...often, type] : [type]} resultCount={count} totalShownElsewhere={countSaid} />
+      filters={narrow ? [] : often} more={narrow ? [...often, type] : [type]} onClear={() => onChange(NO_FILTERS)} resultCount={count} totalShownElsewhere={countSaid} />
   );
 }

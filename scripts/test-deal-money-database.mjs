@@ -1,11 +1,11 @@
-// Local PGlite checks for 20261213170000 (Sales review points 22 and 23): a cancelled deal's money,
+// Local PGlite checks for 20261213210000 (Sales review points 22 and 23): a cancelled deal's money,
 // its refunds, deductions and the two-person rule. The chain of "from lead to keys", the broker
-// review, the commission timing and, when its file is there, «not interested» (20261213160000), in
+// review, the commission timing and, when its file is there, «not interested», in
 // their release order; then this migration. The numbers in the labels are the test list in the
 // design. Synthetic data only; nothing is sent.
 // Run with: node scripts/test-deal-money-database.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { bootLeadToKeys, FEATURE, load, U, uuid } from './lib/lead-to-keys-database.mjs';
 
 const db = await bootLeadToKeys();
@@ -19,7 +19,7 @@ await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS title text, ADD
   ADD COLUMN IF NOT EXISTS height_px integer, ADD COLUMN IF NOT EXISTS duration_seconds numeric, ADD COLUMN IF NOT EXISTS checksum_sha256 text, ADD COLUMN IF NOT EXISTS content_etag text;
   CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, city_name_ar text, city_name_en text);`);
 for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql', '_commission_timing.sql']) await load(db, s);
-const LOST = existsSync('supabase/migrations/20261213160000_not_interested_lost.sql');
+const LOST = readdirSync('supabase/migrations').some((file) => file.endsWith('_not_interested_lost.sql'));
 if (LOST) {
   // It also changes this function, which the chain above does not have.
   const links = readdirSync('supabase/migrations').map((file) => /CREATE OR REPLACE FUNCTION public\.client_interest_detect_links[\s\S]*?\n\$function\$;?/.exec(readFileSync('supabase/migrations/' + file, 'utf8'))?.[0]).filter(Boolean);

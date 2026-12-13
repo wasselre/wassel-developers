@@ -4,7 +4,7 @@ Owner request, 13 Dec 2026 (Sales review, points 22 and 23). Before this, a canc
 refunded once, up to its deposit, by one person and with no proof. Instalments already paid could not be
 refunded, and a deal nobody asked to refund left the list with the client's money in it.
 
-Migration `20261213170000_deal_money.sql`. Moving money to another unit is the next migration; until
+Migration `20261213210000_deal_money.sql`. Moving money to another unit is the next migration; until
 then it is refused (`move_not_ready`).
 
 ## The one rule

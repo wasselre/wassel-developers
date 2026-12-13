@@ -207,11 +207,11 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   };
   return (
     <>
-      <MarketingPageHead title={s.text("النتائج", "Results")}
+      <div className="post-results-head"><MarketingPageHead title={s.text("النتائج", "Results")}
         help={<p>{s.text("المنشورات المنشورة في آخر 30 يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p>}
         views={posts && posts.length > 0 && <ViewSwitch id={VIEWS} panelId={PANEL} label={s.text("عرض النتائج", "Results view")} value={view} onChange={setView}
           items={[{ key: "cards", label: s.text("بطاقات", "Cards") }, { key: "list", label: s.text("قائمة", "List") }]} />}
-        primary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy, onClick: refresh }} />
+        primary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy, onClick: refresh }} /></div>
       <SocialNav />
       {publishingAccountsNeeded ? <div className="app-notice danger" role="alert">
         {canOpenConnections

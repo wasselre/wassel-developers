@@ -32,6 +32,7 @@
 }
 .standard-page-top__tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
 .standard-page-top__views { flex: 0 1 auto; min-width: 0; }
+.standard-page-top__views--under { flex: 1 0 100%; }
 .standard-page-top__actions {
   display: flex;
   flex: 0 1 auto;

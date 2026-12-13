@@ -31,7 +31,8 @@ export interface ActionsMenuProps {
   className?: string;
   /**
    * Only the ⋯ icon shows, 44 × 44 like the refresh icon; the words stay the button's name (read aloud) and its tooltip.
-   * PageTop sets it when its one row would otherwise wrap (UI-P13R8-3); a page does not set it itself.
+   * PageTop sets it when its one row would otherwise wrap (UI-P13R8-3). A page sets it only where the menu repeats once
+   * a row in a list or stands in a tool bar with no room for the words, with an `ariaLabel` naming what it acts on.
    */
   compact?: boolean;
 }

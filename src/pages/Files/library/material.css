@@ -642,3 +642,12 @@
     padding-inline: var(--standard-space-4);
   }
 }
+
+/* A tablet has no hover, so its ticks always show, at the phone's tap size. */
+@media (min-width: 768px) and (hover: none) {
+  .material-tile__select {
+    width: var(--standard-tap-phone);
+    height: var(--standard-tap-phone);
+    opacity: 1;
+  }
+}

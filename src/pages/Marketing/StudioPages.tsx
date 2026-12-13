@@ -57,7 +57,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
         <Status
           tone={
             execution.status === "succeeded"
-              ? "success"
+              ? metaKind ? "attention" : "success" // created in Meta but paused: sand, as everywhere else
               : !waitingForMeta && ["blocked", "failed"].includes(execution.status)
                 ? "attention"
                 : "neutral"

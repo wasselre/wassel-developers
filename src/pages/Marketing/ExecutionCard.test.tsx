@@ -18,6 +18,7 @@ vi.mock('@/lib/access/useAccess', async (importOriginal) => ({
 
 import { ExecutionCard } from './StudioPages';
 import { Status } from './StudioWorkspace';
+import { StatusChip } from '@/components/ui/standard/Chips';
 
 const row = (patch: Partial<Execution>): Execution => ({
   id: '00000000-0000-4000-8000-000000000155', kind: 'meta_ad', subject_id: 's', campaign_id: 'c', content_id: 'content', publication_id: null,
@@ -63,6 +64,13 @@ describe('an approved Meta ad not created in Meta yet (C-155, Video B)', () => {
     const t = await render(row({ status: 'succeeded', reason: null, external_id: '120200000000000155' }));
     expect(textOf(t.root)).toContain('Created · paused');
     expect(textOf(t.root)).toContain('120200000000000155');
+  });
+
+  it('shows a paused Meta ad in sand and a published post in green', async () => {
+    const chip = (t: ReactTestRenderer) => t.root.findAllByType(StatusChip).map((node) => [node.props.tone, textOf(node)]);
+    expect(chip(await render(row({ status: 'succeeded', reason: null })))).toEqual([['sand', 'Created · paused']]);
+    act(() => tree!.unmount());
+    expect(chip(await render(row({ kind: 'organic', status: 'succeeded', reason: null })))).toEqual([['success', 'Created']]);
   });
 
   it('keeps an organic post waiting for its account as before: needs attention, with Recheck', async () => {

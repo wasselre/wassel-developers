@@ -11,3 +11,7 @@
 /* The new building's agreement: two boxes to a line, so a date is whole. */
 .pm-room[data-tight] .pm-props__setup-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pm-room[data-tight] .pm-props__setup-three > :first-child { grid-column: 1 / -1; }
+/* Finance's short rows: the status is read whole, and the name beside it gives way. */
+.pm-room .pm-fin__row > .standard-status-chip { flex: 0 0 auto; max-width: none; }
+/* Collections: space between a message, the search and the first card. */
+.pm-room[data-tight] .pm-money-scope .standard-list-controls { margin-block: var(--standard-space-16); }

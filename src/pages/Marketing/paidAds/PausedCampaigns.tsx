@@ -101,7 +101,7 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
     s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'),
     s.text(`إنفاق ${arName} (30 يوماً)`, `${enName} spend (30 days)`), clicksLabel, s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
   ];
-  return <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+  return <div className="cl-fit"><div className="app-table-wrap pa-table-wrap cl-table-wrap">
     <table className="app-table pa-table cl-table">
       <thead><tr>{headers.map(label => <th key={label}>{label}</th>)}</tr></thead>
       <tbody>{campaigns.map(row => {
@@ -125,5 +125,5 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
         </tr>;
       })}</tbody>
     </table>
-  </div>;
+  </div></div>;
 }

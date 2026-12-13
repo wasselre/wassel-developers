@@ -190,7 +190,7 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
             {s.text('؛ لا يمكن تشغيل حملات جديدة حتى ', '; new campaigns cannot turn on until ')}<bdi>{formatDate(event.clears_on, new Date(), s.ar ? 'ar' : 'en')}</bdi>{s.text('.', '.')}
           </span>)}</ListNotice>}
 
-      {data.campaigns.length > 0 && <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+      {data.campaigns.length > 0 && <div className="cl-fit"><div className="app-table-wrap pa-table-wrap cl-table-wrap">
         <table className="app-table pa-table cl-table">
           <thead><tr>{[
             s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'), s.text('المحجوز', 'Held'),
@@ -228,7 +228,7 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
             </tr>;
           })}</tbody>
         </table>
-      </div>}
+      </div></div>}
     </>}
     {creating && <LinkedInCampaignForm campaigns={availableCampaigns} api={api} onNewLocalCampaign={onNewLocalCampaign} onClose={() => setCreating(false)} onCreated={async () => {
       setCreating(false);

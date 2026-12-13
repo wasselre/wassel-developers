@@ -28,8 +28,9 @@
 .cl-block { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .cl-block p { margin: 0; }
 .cl-block h3 { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
-.cl-head { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; }
-.cl-head__words { flex: 1 1 0; min-width: 0; }
+/* The title keeps 220 px; where the buttons leave it less, they go under it. */
+.cl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); min-width: 0; }
+.cl-head__words { flex: 1 1 220px; min-width: 0; }
 .mw-page .cl-head h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .cl-head__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; }
 .cl-head__actions:empty { display: none; }
@@ -84,29 +85,38 @@
 @media (max-width: 1100px) {
   .cl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Between a phone and a computer the side menu leaves about half the screen: the figures two by two, so an amount is never
-   cut, and the name stays in view while a wide table moves inside its own box (P10.3). */
+/* Between a phone and a computer the side menu leaves about half the screen: two by two, so an amount is never cut. */
 @media (min-width: 768px) and (max-width: 1100px) {
   .cl .cl-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cl .cl-table.pa-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; max-width: 180px; border-inline-end: 1px solid var(--standard-border-14); }
-  .cl .cl-table.pa-table td:first-child { background: var(--standard-white); }
+  .cl-part .app-fields { grid-template-columns: minmax(0, 1fr); }
 }
-/* Phone: each row is one compact card: name and status, then its numbers, then its actions (P13.S9.4). */
 @media (max-width: 767px) {
   .cl .cl-cards { grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); }
-  .cl-head { flex-wrap: wrap; }
   .cl-head__actions { flex: 1 1 100%; justify-content: flex-start; }
   .cl-head__actions > * { flex: 1 1 auto; }
   .cl .app-btn { min-height: var(--standard-tap-phone); }
+}
+
+/* Rows fold by the room the list has, not by the window: beside the side menu a tablet leaves it about 476 px. Each row
+   becomes one compact card: name and status, then its numbers, then its actions, nothing dropped (P13.S9.4). */
+.cl .cl-fit { container: cl-fit / inline-size; min-width: 0; }
+/* A platform's table has more columns, so it folds 60 px sooner: the box measures itself without this strip. */
+.cl .cl-block .cl-fit { padding-inline-end: 60px; }
+.cl .cl-block .cl-fit > .cl-table-wrap { margin-inline-end: -60px; }
+.cl .cl-block .cl-table.pa-table td.app-title-cell { min-width: 100px; }
+@container cl-fit (max-width: 900px) {
   .cl .cl-table-wrap { overflow: visible; border: 0; background: none; }
   .cl .cl-table.pa-table, .cl .cl-table.pa-table tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); white-space: normal; }
   .cl .cl-table.pa-table thead { display: none; }
   .cl .cl-table.pa-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); margin: 0; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
-  .cl .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { box-sizing: border-box; display: block; flex: 0 0 calc((100% - var(--standard-space-8)) / 2); align-self: flex-start; width: auto; max-width: none; min-width: 0; height: auto; padding: 0; text-align: start; overflow-wrap: anywhere; }
-  .cl .cl-table.pa-table td::before { display: block; font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 18px; }
+  .cl .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { box-sizing: border-box; display: block; flex: 0 0 calc((100% - var(--standard-space-8)) / 2); align-self: flex-start; width: auto; max-width: none; min-width: 0; height: auto; padding: 0; border: 0; text-align: start; overflow-wrap: anywhere; }
+  .cl .cl-table.pa-table td::before { content: attr(data-label); display: block; color: var(--standard-earth); font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 18px; }
   .cl .cl-table.pa-table tbody tr td.app-title-cell.app-title-cell:first-child { flex: 1 1 0; align-self: center; min-width: 50%; }
   .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status { flex: 0 0 auto; align-self: center; max-width: 100%; }
   .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status:has(.cl-note) { flex-basis: 100%; }
+  /* The numbers start on their own line, however short the name and status are. */
+  .cl .cl-table.pa-table tbody tr::after { content: ''; order: 1; flex: 0 0 100%; height: 0; }
+  .cl .cl-table.pa-table tbody tr td:not(.app-title-cell, .cl-status) { order: 2; }
   .cl .cl-table.pa-table :is(td.app-title-cell, td.cl-status, td.cl-actions)::before { display: none; }
   .cl .cl-table.pa-table tbody tr td.cl-actions.cl-actions:last-child { flex: 1 1 100%; }
   .cl .cl-table.pa-table tbody tr td.cl-actions:has(> .pa-actions:empty) { display: none; }
@@ -118,4 +128,18 @@
   .cl .cl-block .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { flex-basis: calc((100% - 2 * var(--standard-space-8)) / 3); }
   .cl .cl-block .cl-table.pa-table tr { padding: var(--standard-space-12) 0; border: 0; border-top: 1px solid var(--standard-border-14); border-radius: 0; }
   .cl .cl-block .cl-table.pa-table tbody tr:hover { background: none; }
+  /* Cost per reservation is Results' own table: on this page it takes the rows it has on a phone. */
+  .cl-fit .pa-table-wrap:not(.cl-table-wrap) { overflow: visible; border: 0; background: none; }
+  .cl-fit .pa-table:not(.cl-table), .cl-fit .pa-table:not(.cl-table) tbody { display: block; width: 100%; white-space: normal; }
+  .cl-fit .pa-table:not(.cl-table) thead { display: none; }
+  .cl-fit .pa-table:not(.cl-table) tr { display: block; margin-bottom: var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+  .cl-fit .pa-table:not(.cl-table) td { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); width: 100%; max-width: none; padding: var(--standard-space-4) 0; border: 0; text-align: end; }
+  .cl-fit .pa-table:not(.cl-table) td::before { content: attr(data-label); flex-shrink: 0; color: var(--standard-earth); font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); }
+  .cl-fit .pa-table:not(.cl-table) td > .pa-cell-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .cl-fit .pa-table:not(.cl-table) :is(td.app-title-cell, td:last-child) { display: grid; justify-content: stretch; text-align: start; }
+  .cl-fit .pa-table:not(.cl-table) :is(td.app-title-cell, td:last-child)::before { display: none; }
+}
+/* Folded with room to spare: the numbers stand four to a line. */
+@container cl-fit (min-width: 600px) and (max-width: 900px) {
+  .cl .cl-fit .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child):not(.app-title-cell, .cl-status, .cl-actions) { flex-basis: calc((100% - 3 * var(--standard-space-8)) / 4); }
 }

@@ -205,7 +205,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}
-      {tab === "results" && canCost && <CostPerReservation days={days} />}
+      {tab === "results" && canCost && <div className="cl-fit"><CostPerReservation days={days} /></div>}
       {ads && tab !== "leads" && tab !== "results" && (
         on[tab].length ? (
           <ObjectTable rows={on[tab]} level={tab} ads={ads} f={f} canPush={canPush && management} canActivate={canActivate && spending} canBudget={canBudget && spending}
@@ -264,7 +264,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
   const head = [s.text("الاسم", "Name"), s.text("الحالة", "Status"), s.text("الميزانية", "Budget"),
     ...(ads.results ? [s.text("الإنفاق", "Spend"), s.text("المحادثات", "Conversations"), s.text("العملاء", "Leads")] : []), s.text("الإجراء", "Action")];
   return (
-    <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+    <div className="cl-fit"><div className="app-table-wrap pa-table-wrap cl-table-wrap">
       <table className="app-table pa-table cl-table">
         <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>
@@ -298,7 +298,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
           ))}
         </tbody>
       </table>
-    </div>
+    </div></div>
   );
 }
 
@@ -313,7 +313,7 @@ function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt 
   if (!sorted.length) return <EmptyLine message={`${s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")}. ${s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")}`} />;
   const head = [s.text("الإعلان", "Ad"), s.text("العملاء", "Leads"), s.text("جدد", "New"), s.text("المحادثات", "Conversations"), s.text("الإنفاق", "Spend"), s.text("تكلفة العميل", "Cost per lead")];
   return (
-    <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+    <div className="cl-fit"><div className="app-table-wrap pa-table-wrap cl-table-wrap">
       <table className="app-table pa-table cl-table">
         <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>
@@ -329,7 +329,7 @@ function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt 
           ))}
         </tbody>
       </table>
-    </div>
+    </div></div>
   );
 }
 

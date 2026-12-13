@@ -207,7 +207,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             {event.cost_micros !== '0' && s.text(' عندما يخرج الإنفاق من نافذة 30 يوماً.', ' when that spend leaves the 30-day window.')}
           </span>)}</ListNotice>}
 
-      {data.campaigns.length > 0 && <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+      {data.campaigns.length > 0 && <div className="cl-fit"><div className="app-table-wrap pa-table-wrap cl-table-wrap">
         <table className="app-table pa-table cl-table">
           <thead><tr>{[
             s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'), s.text('المحجوز', 'Held'),
@@ -247,7 +247,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             </tr>;
           })}</tbody>
         </table>
-      </div>}
+      </div></div>}
     </>}
     {creating && <GoogleCampaignForm campaigns={availableCampaigns} api={api} onClose={() => setCreating(false)} onCreated={async () => {
       setCreating(false);

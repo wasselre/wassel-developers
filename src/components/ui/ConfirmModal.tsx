@@ -37,9 +37,11 @@ export default function ConfirmModal({
   onClose,
 }: ConfirmModalProps) {
   const running = standardText[useStandardLanguage()].running;
+  // Closed, there is no window at all: a page that only may ask keeps none waiting behind it.
+  if (!open) return null;
   return (
     <Overlay
-      open={open}
+      open
       onClose={onClose}
       title={title}
       replace

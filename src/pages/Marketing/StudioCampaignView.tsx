@@ -16,7 +16,7 @@ import { useSignedThumb } from '@/lib/files/signedViewUrlBatch';
 import { MarketingFilterRow } from './MarketingFilterRow';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
 import { MarketingButton, MarketingFieldControl } from './StandardControls';
-import { Fragment, createContext, useContext, useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
@@ -52,6 +52,32 @@ export interface CampaignApis {
   attribution: Pick<AdAttributionApi, "links" | "recent" | "save">;
 }
 export const campaignApis: CampaignApis = { meta: metaInsightsApi, ads: dashboardsApi.ads, attribution: adAttributionApi };
+
+/**
+ * A table whose rows fold into cards where its own room is too small for its columns (campaignPage.css), so no column is out
+ * of sight. `labels`: the column names after the first, shown over each value then; the first column is the card's title.
+ */
+export function FoldTable({ room, labels, long = false, children }: { room: "figures" | "wide"; labels: string[]; /** The last two columns hold sentences: they take twice the room. */ long?: boolean; children: ReactNode }) {
+  const names = Object.fromEntries(labels.map((label, index) => [`--fold-${index + 2}`, JSON.stringify(label)]));
+  return <div className={`campaign-fold campaign-fold--${room}${long ? " campaign-fold--long" : ""}`} style={names as CSSProperties}>{children}</div>;
+}
+
+/** Below this width of its own, the page shows ad sets and ads as the cards a phone gets: their eleven columns need more. */
+const CARDS_UNDER = 900;
+function useTightRoom() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const look = () => { if (node.clientWidth) setTight(node.clientWidth < CARDS_UNDER); };
+    const watch = new ResizeObserver(look);
+    watch.observe(node);
+    look();
+    return () => watch.disconnect();
+  }, []);
+  return [ref, tight] as const;
+}
 
 /** The tab re-reads the stored numbers this often while open (Meta's import runs every 15 minutes). */
 const RELOAD_MS = 5 * 60_000;
@@ -211,10 +237,11 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   const shown: Tab = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0];
 
   // Not linked yet: one word, beside the title. Linked: the state, its facts and the period share one card.
+  const [room, tight] = useTightRoom();
   const beside = !!head && !!d.meta && !linked && !d.loading;
 
   return (
-    <div className="app-camp campaign-page">
+    <div className="app-camp campaign-page" ref={room}>
       {head?.(beside ? { key: "state", label: runLabel(state.key, ar), tone: CHIP[state.tone] } : null)}
       {d.feedback}{refreshAction.feedback}
       {!beside && <div className="campaign-status">
@@ -237,11 +264,11 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
       )}
       {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} creativeOf={creativeOf} account={account} startedOn={startedOn} />}
       {shown === "sets" && (
-        <SetsTable rows={view.sets} ads={view.ads} table={setsTable} onTable={setSetsTable} ar={ar} f={f}
+        <SetsTable rows={view.sets} ads={view.ads} table={setsTable} onTable={setSetsTable} cards={tight} ar={ar} f={f}
           onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
       )}
       {shown === "ads" && (
-        <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} table={adsTable} onTable={setAdsTable} ar={ar} f={f}
+        <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} table={adsTable} onTable={setAdsTable} cards={tight} ar={ar} f={f}
           creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} account={account} startedOn={startedOn} onSaved={() => setTick((x) => x + 1)} />
       )}
       {shown === "content" && content}
@@ -397,6 +424,7 @@ function Results({ d, view, period, ar, f, creativeOf, account, startedOn }: { d
       </div>
       <h4>{t("يوماً بيوم", "Day by day")}</h4>
       {days.length ? (
+        <FoldTable room="figures" labels={[t("الصرف", "Spend"), t("الظهور", "Impressions"), t("نقرات الرابط", "Link clicks"), "CTR", "CPM", t("العملاء", "Leads"), t("تكلفة العميل", "Cost per lead")]}>
         <div className="app-table-wrap">
           <table className="app-table app-meta-table">
             <thead>
@@ -420,11 +448,12 @@ function Results({ d, view, period, ar, f, creativeOf, account, startedOn }: { d
             </tbody>
           </table>
         </div>
+        </FoldTable>
       ) : <EmptyLine message={t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")} />}
       {(d.meta?.placements.length ?? 0) > 0 && (
         <>
           <h4>{t("أين ظهرت الإعلانات", "Where the ads showed")}</h4>
-          <Placements rows={d.meta!.placements} ar={ar} f={f} />
+          <FoldTable room="figures" labels={[t("الصرف", "Spend"), t("النسبة", "Share"), t("الظهور", "Impressions"), t("نقرات الرابط", "Link clicks"), "CTR", "CPM"]}><Placements rows={d.meta!.placements} ar={ar} f={f} /></FoldTable>
         </>
       )}
       </div>
@@ -714,10 +743,10 @@ function PhoneNone({ table, onTable, ar }: TableProps & { ar: boolean }) {
     <MarketingButton onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? 'مسح الفلاتر' : 'Clear filters'}</MarketingButton></p>;
 }
 
-function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
+function SetsTable({ rows, ads, table, onTable, cards, ar, f, onAds }: TableProps & { cards: boolean;
   rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void;
 }) {
-  const phone = useNarrowScreen();
+  const phone = useNarrowScreen() || cards;
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
@@ -804,11 +833,11 @@ function AdThumb({ image, alt }: { image: CreativeImage | null; alt: string }) {
   return <Thumb fileId={image?.fileId ?? null} thumbUrl={image?.thumbUrl ?? still} kind={image?.kind ?? "image"} size="md" alt={alt} />;
 }
 
-function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, startedOn, onSaved }: TableProps & {
+function AdsTab({ rows, sets, filter, onFilter, table, onTable, cards, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, startedOn, onSaved }: TableProps & { cards: boolean;
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
   creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; account?: string; startedOn: string | null; onSaved: () => void;
 }) {
-  const phone = useNarrowScreen();
+  const phone = useNarrowScreen() || cards;
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<AdLinkInput | null>(null);
@@ -962,7 +991,7 @@ function AdImagePopup({ name, creative, publishedAt, account, ar, onClose }: { n
 function Arrivals({ campaignId, apis, ar }: { campaignId: string; apis: CampaignApis; ar: boolean }) {
   const api = useMarketingApi(apis.attribution);
   const q = useMarketingRead(() => api.recent({ campaignId, limit: 50 }), [campaignId]);
-  return <><MarketingReadFeedback reads={[q]} />{q.data && <RecentArrivals rows={q.data} ar={ar} />}</>;
+  return <><MarketingReadFeedback reads={[q]} />{q.data && <FoldTable room="wide" long labels={ar ? ["العميل", "الإعلان", "ما حدث", "مهمة الاتصال"] : ["Customer", "Ad", "What happened", "Call task"]}><RecentArrivals rows={q.data} ar={ar} /></FoldTable>}</>;
 
 }
 

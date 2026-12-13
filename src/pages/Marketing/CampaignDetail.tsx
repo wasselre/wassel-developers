@@ -5,7 +5,7 @@ import { MarketingPageTitle } from './StandardControls';
 import { useContext, useRef, useState } from "react";
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow, type ShownAd } from './StudioMetaWorkflow';
-import { AdDevice, approvalOf, CampaignLive, type CampaignApis, type Creative } from './StudioCampaignView';
+import { AdDevice, approvalOf, CampaignLive, FoldTable, type CampaignApis, type Creative } from './StudioCampaignView';
 import { approved } from '@/lib/marketingOS/app';
 import { placementName } from '@/lib/marketingOS/campaignPlacements';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
@@ -112,7 +112,9 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
         content={
           <div className="app-stack">
             {content.length ? (
-              <ContentTable items={content} />
+              <FoldTable room="wide" labels={[s.text("المشروع", "Project"), s.text("الغرض", "Purpose"), s.text("المرحلة", "Stage"), s.text("المسؤول", "Owner"), s.text("الموعد", "Due")]}>
+                <ContentTable items={content} />
+              </FoldTable>
             ) : (
               <div className="campaign-empty"><EmptyLine
                 message={`${s.text("المحتوى الذي تحتاجه الحملة", "The creative your campaign needs")}: ${s.text(

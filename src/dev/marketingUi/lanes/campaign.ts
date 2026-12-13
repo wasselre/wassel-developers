@@ -60,9 +60,11 @@ const enrich: Lane['enrich'] = (data) => {
       data.assets.push({ id: asset, title: item.ar, kind: item.video ? 'video' : 'photo', file_id: fileOf(item, variant), mime_type: item.video ? 'video/mp4' : 'image/png', size_bytes: 2_400_000, duration_seconds: item.video ? 6 : null, aspect_ratio: SIZES[variant].ratio });
       data.links.push({ asset_id: asset, content_id: id, role: variant === 'feed' ? 'final' : 'final_vertical', superseded_at: null });
     }
+    // As the app's own service does: a content's request is done once every ad of it is created at Meta.
+    const made = LINKED.includes(state) || (state === 'verified' && item.n === 2010);
     data.execution.push({
-      id: uuid(item.n + 60), kind: 'meta_ad', subject_id: id, campaign_id: CAMPAIGN, content_id: id, publication_id: null, revision: 1, destination: 'meta', status: LINKED.includes(state) ? 'succeeded' : 'blocked',
-      reason: LINKED.includes(state) ? null : 'meta_not_configured', snapshot: {}, external_id: LINKED.includes(state) ? adOf(item.n) : null, external_url: null, published_at: null, attempts: 1,
+      id: uuid(item.n + 60), kind: 'meta_ad', subject_id: id, campaign_id: CAMPAIGN, content_id: id, publication_id: null, revision: 1, destination: 'meta', status: made ? 'succeeded' : 'blocked',
+      reason: made ? null : 'meta_not_configured', snapshot: {}, external_id: LINKED.includes(state) ? adOf(item.n) : null, external_url: null, published_at: null, attempts: 1,
     });
   }
 };

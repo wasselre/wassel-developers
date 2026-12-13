@@ -124,8 +124,12 @@
 
 /* Where the numbers come from is said over the first of them; a content's name sits just above its number. */
 .app-marketing .campaign-page .app-camp-table .app-meta-band th { text-align: start; }
-/* The name's tap height reaches up into the row's own padding, so name and number sit in the middle of the row. */
-.app-marketing .campaign-page .app-table .app-title-cell a { display: flex; align-items: flex-end; margin-block: calc(1.5em - var(--standard-tap-computer)) 0; line-height: 1.5; }
+/*
+ * The name's link also covers its number's line, which gives it its tap height (B3.2). The link grows with the name, so one
+ * line or three, name and number stay together in the middle of the row and inside it.
+ */
+.app-marketing .campaign-page .app-table .app-title-cell a { box-sizing: border-box; display: block; margin: 0; min-height: var(--standard-tap-computer); padding-block-end: 1.5em; line-height: 1.5; }
+.app-marketing .campaign-page .app-table .app-title-cell a + .app-muted { display: block; margin-block-start: -1.5em; font-size: var(--standard-text-14); line-height: 1.5; pointer-events: none; }
 .app-marketing .campaign-page .app-simple-sub { color: var(--standard-earth); font-size: var(--standard-text-14); }
 .campaign-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); }
 
@@ -133,5 +137,55 @@
 @media (max-width: 767px) {
   .app-marketing .campaign-page .app-table .app-title-cell { min-width: 150px; }
   .app-marketing .campaign-page .app-table :is(th, td) { padding-inline: var(--standard-space-12); }
-  .app-marketing .campaign-page .app-table .app-title-cell a { margin-block-start: calc(1.5em - var(--standard-tap-phone)); }
+  .app-marketing .campaign-page .app-table .app-title-cell a { min-height: var(--standard-tap-phone); }
+  /* The last card stays clear of the bottom bar. */
+  .campaign-page { padding-block-end: var(--standard-space-16); }
 }
+
+/*
+ * Where a table's own room is too small for its columns (a tablet beside the side menu, a phone), each row folds into a card:
+ * its first column, then every other value under its column's name. It follows the room there is, not the screen's width, so
+ * no column is out of sight and nobody scrolls sideways. FoldTable gives the names.
+ */
+.campaign-fold { min-width: 0; }
+.campaign-fold--figures { container: campaign-figures / inline-size; }
+.campaign-fold--wide { container: campaign-wide / inline-size; }
+@container campaign-figures (max-width: 679px) {
+  .campaign-fold--figures .app-table-wrap { overflow: visible; }
+  .campaign-fold--figures .app-table, .campaign-fold--figures .app-table tbody { display: block; min-width: 0; white-space: normal; }
+  .campaign-fold--figures .app-table thead { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .campaign-fold--figures .app-table tbody tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); align-items: start; gap: var(--standard-space-8) var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); border-block-end: 1px solid var(--standard-divider-10); }
+  .campaign-fold--figures .app-table tbody tr:last-child { border-block-end: 0; }
+  .app-marketing .campaign-page .campaign-fold--figures .app-table tbody td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .app-marketing .campaign-page .campaign-fold--figures .app-table tbody td:first-child { grid-column: 1 / -1; font-weight: var(--standard-weight-bold); }
+  .campaign-fold--figures .app-table tbody td:nth-child(2)::before { content: var(--fold-2); }
+  .campaign-fold--figures .app-table tbody td:nth-child(3)::before { content: var(--fold-3); }
+  .campaign-fold--figures .app-table tbody td:nth-child(4)::before { content: var(--fold-4); }
+  .campaign-fold--figures .app-table tbody td:nth-child(5)::before { content: var(--fold-5); }
+  .campaign-fold--figures .app-table tbody td:nth-child(6)::before { content: var(--fold-6); }
+  .campaign-fold--figures .app-table tbody td:nth-child(7)::before { content: var(--fold-7); }
+  .campaign-fold--figures .app-table tbody td:nth-child(8)::before { content: var(--fold-8); }
+  .campaign-fold--figures .app-table tbody td:not(:first-child)::before { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 1.5; }
+}
+@container campaign-wide (max-width: 919px) {
+  .campaign-fold--wide .app-table-wrap { overflow: visible; }
+  .campaign-fold--wide .app-table, .campaign-fold--wide .app-table tbody { display: block; min-width: 0; white-space: normal; }
+  .campaign-fold--wide .app-table thead { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .campaign-fold--wide .app-table tbody tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); align-items: start; gap: var(--standard-space-8) var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); border-block-end: 1px solid var(--standard-divider-10); }
+  .campaign-fold--wide .app-table tbody tr:last-child { border-block-end: 0; }
+  .app-marketing .campaign-page .campaign-fold--wide .app-table tbody td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .app-marketing .campaign-page .campaign-fold--wide .app-table tbody td:first-child { grid-column: 1 / -1; font-weight: var(--standard-weight-bold); }
+  .app-marketing .campaign-page .campaign-fold--long .app-table tbody td:nth-child(n + 4) { grid-column: span 2; }
+  /* A content's number stays quiet under its bold name, and a link's words start on the line the other values start on. */
+  .campaign-fold--wide .app-title-cell .app-muted { font-weight: var(--standard-weight-medium); }
+  .app-marketing .campaign-page .campaign-fold--wide .app-table tbody td:not(.app-title-cell) a[href] { align-items: flex-start; line-height: 1.5; }
+  .campaign-fold--wide .app-table tbody td:nth-child(2)::before { content: var(--fold-2); }
+  .campaign-fold--wide .app-table tbody td:nth-child(3)::before { content: var(--fold-3); }
+  .campaign-fold--wide .app-table tbody td:nth-child(4)::before { content: var(--fold-4); }
+  .campaign-fold--wide .app-table tbody td:nth-child(5)::before { content: var(--fold-5); }
+  .campaign-fold--wide .app-table tbody td:nth-child(6)::before { content: var(--fold-6); }
+  .campaign-fold--wide .app-table tbody td:not(:first-child)::before { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 1.5; }
+}
+
+/* Ad sets and ads as cards, two a row where they fit. */
+.campaign-page .marketing-campaign-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }

@@ -38,14 +38,16 @@
 .spend-range { flex-flow: row wrap; align-items: flex-end; gap: var(--standard-space-12) var(--standard-space-16); }
 /* The choices take only their own width, so the two dates stay beside them. */
 .spend-range > .standard-choice-buttons { flex: 0 1 auto; width: auto; }
-.spend-range__date { flex: 0 1 248px; min-width: 0; }
+/* The two dates move to a new line together, never one under the other. */
+.spend-range__dates { display: flex; min-width: 0; flex: 0 1 512px; align-items: inherit; gap: var(--standard-space-16); }
+.spend-range__date { flex: 1 1 0; min-width: 0; }
 .spend-range__shown { flex: 1 1 200px; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .spend-day { white-space: nowrap; }
 .spend-range__wrong { flex: 1 0 100%; color: var(--standard-danger); }
 
 /* Money is never cut: a long label or amount takes a second line, and narrow boxes use the smaller figure. */
 .spend-figures .standard-key-figure { max-height: none; }
-.spend-figures .standard-key-figure__label, .spend-figures .standard-key-figure__value { white-space: normal; overflow-wrap: anywhere; }
+.spend-figures :is(.standard-key-figure__label, .standard-key-figure__value, .standard-key-figure__hint) { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1199px) { .spend-figures .standard-key-figure__value { font-size: var(--standard-text-18); line-height: 24px; } }
 .spend-figures--three { --standard-key-figures-columns: 3; }
 
@@ -79,6 +81,11 @@
   .spend-cards { display: none; }
   .spend-facts--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+/* With the fee there are six columns, too many for a tablet: each campaign is a card there, two in a row. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .spend-statement--fee .spend-table { display: none; }
+  .spend-statement--fee .spend-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (min-width: 1200px) {
   /* The last row takes what is left, so a tall account card never spreads the statements apart. */
   .spend-columns:has(> .spend-side:not(:empty)) { grid-template: auto auto auto 1fr / minmax(0, 2fr) minmax(0, 1fr); }
@@ -89,7 +96,7 @@
   /* A date that needs two lines never pushes the other one's label down. */
   .spend-range { align-items: flex-start; }
   .spend-figures--three > :first-child { grid-column: 1 / -1; }
-  .spend-range__date { flex: 1 1 calc(50% - var(--standard-space-8)); }
+  .spend-range__dates { flex: 1 0 100%; }
   .spend-range__shown { flex-basis: 100%; }
   .spend-facts--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

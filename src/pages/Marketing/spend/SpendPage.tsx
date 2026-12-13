@@ -170,8 +170,10 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
     <section className="spend-card spend-range" aria-label={text('الفترة', 'Date range')}>
       <ChoiceButtons label={text('فترات سريعة', 'Quick date ranges')} value={quickOn ? String(quickOn) : ''} onChange={days => choose(daysRange(Number(days)))}
         options={QUICK_DAYS.map(days => ({ value: String(days), label: text(`آخر ${days} يوماً`, `Last ${days} days`), disabled: showLoading && quickOn === days }))} />
-      <div className="spend-range__date"><DatePicker label={text('من', 'From')} value={range.from} onChange={from => choose({ ...range, from })} allowPast past /></div>
-      <div className="spend-range__date"><DatePicker label={text('إلى', 'To')} value={range.to} onChange={to => choose({ ...range, to })} allowPast past /></div>
+      <div className="spend-range__dates">
+        <div className="spend-range__date"><DatePicker label={text('من', 'From')} value={range.from} onChange={from => choose({ ...range, from })} allowPast past /></div>
+        <div className="spend-range__date"><DatePicker label={text('إلى', 'To')} value={range.to} onChange={to => choose({ ...range, to })} allowPast past /></div>
+      </div>
       {/* Seen only while the numbers stand for other days than the boxes say (loading, a failed load, an impossible range); always read aloud. */}
       {loaded && <p className={loadedIsChosen ? 'standard-visually-hidden' : 'spend-range__shown'} aria-live="polite">{text('الأرقام المعروضة:', 'Showing:')} <RangeDays from={loaded.from} to={loaded.to} ar={ar} /></p>}
       {invalidRange && <p className="spend-range__wrong" role="alert">{text('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.', 'Choose a start date that does not follow the end date.')}</p>}
@@ -196,7 +198,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
               : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
           </div>
           <Link className="app-btn" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
-        </section> : <section aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
+        </section> : <section className={fee.show ? 'spend-statement--fee' : undefined} aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
           <div className="spend-table">
             <table>
               <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>

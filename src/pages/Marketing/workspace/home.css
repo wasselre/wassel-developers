@@ -1,6 +1,8 @@
 /* Marketing home: figures, then two columns that fill on their own (P13.K3), so a quiet day leaves no hole. */
 .mw-page.mw-home { container: mw-home / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; font-family: var(--standard-font-family); color: var(--standard-shade); line-height: var(--standard-line-interface); }
 .mw-home__cols, .mw-home__col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-content: start; min-width: 0; }
+/* On a tablet the side menu leaves the page under 700 px: two boxes to a row, as on a phone, so no name is cut. */
+@container mw-home (max-width: 700px) { .mw-home .standard-key-figures { --standard-key-figures-columns: 2; } }
 @container mw-home (min-width: 860px) { .mw-home__cols { grid-template-columns: minmax(0, 1.7fr) minmax(360px, 1fr); align-items: start; } }
 
 .mw-home-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }

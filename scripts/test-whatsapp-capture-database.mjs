@@ -474,9 +474,10 @@ await test('nothing is left that names ManyChat', async () => {
   assert.equal(await scalar(`select count(*)::int from pg_trigger t join pg_proc p on p.oid=t.tgfoid where p.proname ~ '^mc_' or t.tgname ~* 'manychat'`), 0);
 });
 
-// Last, so every check above has run. It fails until the rule is put right (found 13 Dec 2026); only the nightly run
-// starts this file, so it holds no release.
-await test('a person’s own line, whoever is on shift: a new client and the first call are the line owner’s', async () => {
+// Saad's rule of 13 Dec 2026 for a new client on a person's own line: the line's owner keeps the client, makes the first
+// call and gets the reply. Off shift, the first call's deadline counts from the owner's next shift. On leave, the client
+// is still the owner's; the cover, or without one the person on duty, gets the first call and the reply.
+await test('a person’s own line: its owner keeps the new client, on shift, off shift and on leave', async () => {
   const name = Object.fromEntries(Object.entries(U).map(([who, id]) => [id, who]));
   const AD = '120252392129360732';
   const capture = (on) => q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', $2::jsonb) where id=$1`, [SALES, JSON.stringify({ enabled: on, since: on ? '2026-01-01T00:00:00Z' : null })]);
@@ -485,12 +486,25 @@ await test('a person’s own line, whoever is on shift: a new client and the fir
     await db.exec('SET ROLE service_role');
     try { await q('select public.app_sales_intake($1,$2,$3)', ['whatsapp:' + id, ad ? 'whatsapp_ad' : 'whatsapp', JSON.stringify({ ...(ad ? { ad_id: ad } : {}), phone: wa(phone), at: ago(6) })]); } finally { await reset(); }
   };
-  const lost = [];
-  let n = 20;
-  for (const [line, when] of [['ahmed', '2026-12-14T18:00'], ['nora', '2026-12-15T18:00'], ['nora', '2026-12-16T10:30']]) {
+  // Nora is on leave on two evenings: Ahmed covers the first (Yusuf is on duty too), nobody the second (Yusuf alone).
+  await as(U.manager);
+  await cover('absence_save', { user_id: U.nora, starts_at: riyadh('2026-12-17T00:00'), ends_at: riyadh('2026-12-18T00:00'), cover_user_id: U.ahmed });
+  await cover('absence_save', { user_id: U.nora, starts_at: riyadh('2026-12-20T00:00'), ends_at: riyadh('2026-12-21T00:00') });
+  await reset();
+  const CASES = [
+    { line: 'ahmed', when: '2026-12-14T18:00', say: 'off shift', call: 'ahmed', due: '2026-12-15T08:05' }, // his shift starts at 08:00; 5 minutes for the call
+    { line: 'nora', when: '2026-12-15T18:00', say: 'on shift', call: 'nora' },
+    { line: 'nora', when: '2026-12-16T10:30', say: 'off shift', call: 'nora', due: '2026-12-16T16:05' }, // hers starts at 16:00 the same day
+    { line: 'nora', when: '2026-12-17T18:00', say: 'on leave, Ahmed covers', call: 'ahmed' },
+    { line: 'nora', when: '2026-12-20T18:00', say: 'on leave, no cover', call: 'yusuf' },
+  ];
+  const wrong = [];
+  let n = 20, cases = 0;
+  for (const { line, when, say, call, due } of CASES) {
     for (const way of ['the queue alone', 'the webhook, then the queue', 'the webhook, capture off', 'an ad, capture off, the queue, then the webhook']) {
       at(when);
       n += 1;
+      cases += 1;
       const phone = `05120000${n}`, ad = way.startsWith('an ad') ? AD : null;
       await capture(!way.includes('capture off'));
       await q('update app_whatsapp_connections set owner_user_id=$1 where session_name=$2', [U[line], OWNED]);
@@ -500,12 +514,17 @@ await test('a person’s own line, whoever is on shift: a new client and the fir
       if (ad) await webhook(id, phone, ad);
       const cid = await clientByPhone(phone);
       assert.ok(cid, `${way}: the client exists`);
-      const owner = (await data(cid)).client_owner, first = (await tasksOf(cid))[0]?.data.sales_rep;
-      if (owner !== U[line] || first !== U[line]) lost.push(`${when.slice(11)}, ${line}'s line (${way}): the client went to ${name[owner] ?? 'nobody'}, the first call to ${name[first] ?? 'nobody'}`);
+      const task = (await tasksOf(cid))[0]?.data, [reply] = await obligationsOf(phone), bad = [];
+      const is = (what, id, person) => { if (id !== U[person]) bad.push(`${what} went to ${name[id] ?? 'nobody'}, not ${person}`); };
+      is('the client', (await data(cid)).client_owner, line);
+      is('the first call', task?.sales_rep, call);
+      if (!way.includes('capture off')) is('the reply', reply?.assigned_user_id, call);
+      if (due && iso(task?.service_due_at) !== riyadh(due)) bad.push(`the first call is due ${iso(task?.service_due_at)}, not ${riyadh(due)}`);
+      if (bad.length) wrong.push(`${line}'s line, ${say} (${way}): ${bad.join(', ')}`);
     }
   }
   await capture(true);
-  assert.deepEqual(lost, [], `KNOWN FAULT, a new client on a salesperson's own WhatsApp line goes to whoever is on shift (${lost.length} of 12 cases): ${lost.join('; ')}`);
+  assert.deepEqual(wrong, [], `a new client on a salesperson's own WhatsApp line (${wrong.length} of ${cases} cases wrong): ${wrong.join('; ')}`);
 });
 
 console.log(`${passed} checks passed`);

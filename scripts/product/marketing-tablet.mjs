@@ -8,7 +8,8 @@
  *   node scripts/product/marketing-tablet.mjs [--origin http://127.0.0.1:5410]   on its own, or on an open preview
  *
  * Add a page to TABLET_PAGES when it is redesigned. `ready` is a row or a button that shows its data has arrived, so an
- * empty page can't pass; `open` is pressed first and leads from `route` to the page. A wide table of figures may scroll
+ * empty page can't pass; `press` is a button whose message (`said`) appears above the rest, after which the page is read
+ * again: Chrome 159 can leave a box that follows its own width blank when something appears before it; `open` is pressed first and leads from `route` to the page. A wide table of figures may scroll
  * only when the page names its box in `wide`, with the reason; it must hold no button and be reachable with the keyboard.
  */
 import { pathToFileURL } from 'node:url';
@@ -17,9 +18,9 @@ import { startMarketingPreview } from './marketing-ui-preview.mjs';
 
 const SIZES = [[820, 1180], [1200, 900]];
 
-/** @type {Array<{ name: string, route: string, open?: string, ready: string, wide?: Array<{ box: string, why: string }> }>} */
+/** @type {Array<{ name: string, route: string, open?: string, ready: string, press?: string, said?: string, wide?: Array<{ box: string, why: string }> }>} */
 export const TABLET_PAGES = [
-  { name: 'rules', route: '/m/rules', ready: '.rules-list tbody button' },
+  { name: 'rules', route: '/m/rules', ready: '.rules-list tbody button', press: '.rules-list tbody button', said: '.mw-page .app-notice[role="alert"]' },
   { name: 'rule', route: '/m/rules', open: '.rules-list tbody a.rules-name', ready: '.rules-results tbody tr' },
 ];
 
@@ -76,12 +77,21 @@ export async function checkTablet(page, origin) {
       await page.goto(`${origin}/marketing-ui-preview.html?lang=${lang}&tablet=${spec.name}-${width}#${spec.route}`, { waitUntil: 'load', timeout: 180_000 });
       if (spec.open) await page.locator(spec.open).first().click({ timeout: 60_000 });
       await page.locator(spec.ready).first().waitFor({ state: 'visible', timeout: 60_000 });
-      await page.evaluate(() => document.fonts.ready);
-      await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300))); }));
-      problems = await page.evaluate(read, (spec.wide ?? []).map(({ box }) => box));
+      const readNow = async () => {
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300))); }));
+        return page.evaluate(read, (spec.wide ?? []).map(({ box }) => box));
+      };
+      problems = await readNow();
+      if (spec.press) {
+        await page.locator(spec.press).first().click({ timeout: 15_000 }).catch(() => { throw new Error(`${spec.press} could not be pressed`); });
+        await page.locator(spec.said).first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => { throw new Error(`no message after pressing ${spec.press}`); });
+        await page.locator(spec.ready).first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => { throw new Error(`the data is gone from the screen after pressing ${spec.press}`); });
+        problems.push(...(await readNow()).map((problem) => `after a press: ${problem}`));
+      }
     } catch (error) { problems = [`could not be read: ${error.message.split('\n')[0]}`]; }
     if (problems.length) { failures.push(`${label}: ${problems.join('; ')}`); console.log(`FAIL ${label}: ${problems.join('; ')}`); }
-    else console.log(`ok ${label}: no table or list wider than its box, every button whole, no sideways scroll`);
+    else console.log(`ok ${label}: no table or list wider than its box, every button whole, no sideways scroll${spec.press ? ', and the same after a press' : ''}`);
   }
   return failures;
 }

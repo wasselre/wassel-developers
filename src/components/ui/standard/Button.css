@@ -156,11 +156,11 @@
   animation: standard-button-spin 700ms linear infinite;
 }
 
-/* The reason takes the button's width and wraps under it, so it neither stretches the button nor pushes the one beside
-   it. Under a short button it may take 176 px, so it never falls to one word a line. */
+/* The reason wraps under its button, so it neither stretches a button nor pushes the one beside it. Only a button shorter
+   than its reason grows, to 176 px at most, so the reason never falls to one word a line. */
 .standard-button__reason {
-  width: 0;
-  min-width: max(100%, 176px);
+  min-width: 100%;
+  max-width: 176px;
   color: var(--standard-earth);
   font-family: var(--standard-font-family);
   font-size: var(--standard-text-14);

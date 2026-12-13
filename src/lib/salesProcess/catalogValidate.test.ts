@@ -59,6 +59,19 @@ describe('browser catalog validator (twin of sales_catalog_validate)', () => {
     expect(problems.find((p) => /Sales timings use follow-up type "gone"/.test(p.en))?.timings).toBe(true);
   });
 
+  it('checks the stage by loss reason: known stages, with the reason required', () => {
+    const closing = (c: SalesProcessConfig) => c.followup_types.find((t) => t.type === 'appointment_booking_call')!.allowed_outcomes.find((o) => o.value === 'not_interested')!;
+    const problems = (edit: (o: ReturnType<typeof closing>) => void) => {
+      const c = clone();
+      edit(closing(c));
+      return validateCatalog(c, { activeTypes: active, roles }).map((p) => p.en);
+    };
+    expect(problems((o) => { o.client_update_preview!.stage_by_lost_reason = { our_own_reason: 'خاسر' }; })).toEqual([]);
+    expect(problems((o) => { o.client_update_preview!.stage_by_lost_reason = { price: 'Gone' as never }; })).toEqual([expect.stringMatching(/stage_by_lost_reason has an unknown stage/)]);
+    expect(problems((o) => { o.requires!.lost_reason = false; })).toEqual([expect.stringMatching(/needs a required loss reason/)]);
+    expect(problems((o) => { o.client_update_preview!.stage_by_lost_reason = 'خاسر' as never; })).toEqual([expect.stringMatching(/must list a stage for each loss reason/)]);
+  });
+
   it('knows which actions leave a next step', () => {
     expect(actionYields2({ kind: 'create_followup', create_followup_type: 'x' })).toBe(true);
     expect(actionYields2({ create_followup_type: 'x' })).toBe(true);

@@ -13,6 +13,7 @@ import { PROCESSES, getProcess, processOfTaskType, type ProcessKey } from '@/lib
 import {
   describeCondition, outcomeLabel, reminderTiming, statusLabel, timingWords, weekdayName, type GraphRole, type Lang, type ProcessNode, type ServiceNodeData,
 } from '@/lib/salesProcess/graph';
+import { stageWords } from '@/lib/salesProcess/lostReasons';
 import {
   SETTINGS, actionDelay, addSequenceStep, getOutcomeConfig, getSetting, parseTargetValue, removeSequenceStep, resolvePart, setFinancingDays, setFinancingStatus,
   setMaxAttempts, setMilestoneTaskTiming, setOnMaxTarget, setOutcomeAskDate, setOutcomeAssignee, setOutcomePriority, setOutcomeTarget, setOutcomeTiming,
@@ -222,8 +223,7 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
   const na = o.next_action_preview;
   const recordsAppointment = !!(o.requires?.appointment_created || o.requires?.new_appointment_datetime);
   const requires = Object.entries(o.requires ?? {}).filter(([, v]) => v).map(([k]) => REQUIRE_LABEL[k]?.[isAr ? 1 : 0] ?? k);
-  const stage = c.stages.find((x) => x.value === o.client_update_preview?.stage);
-  const effect = [o.client_update_preview?.stage && `${T(isAr, 'Stage', 'المرحلة')}: ${stage ? (isAr ? stage.label_ar : stage.label_en) : o.client_update_preview.stage}`,
+  const effect = [o.client_update_preview?.stage && `${T(isAr, 'Stage', 'المرحلة')}: ${stageWords(c, o.client_update_preview, lang(isAr))}`,
     o.client_update_preview?.status && `${T(isAr, 'Status', 'الحالة')}: ${statusLabel(o.client_update_preview.status, lang(isAr))}`].filter(Boolean).join(' · ');
   const set = (fn: (x: Catalog) => Catalog) => p.onCatalog(fn(c));
   const partTarget = (part: ActionPart) => {

@@ -12,6 +12,7 @@ import type {
   NextActionPreview, OutcomeWaiting, SalesProcessConfig,
 } from './types';
 import { choiceLabel, getOutcome } from './outcomes';
+import { stagesOf, stageWords } from './lostReasons';
 import { PROCESSES, getProcess, processOfMilestone, processOfSequence, processOfTaskType, type ProcessDef, type ProcessKey } from './processes';
 import { actionDelay, effectiveVariant, getSetting, partKey, ruleOf, type ActionPart, type ServiceSettings } from './processEdits';
 import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
@@ -432,10 +433,10 @@ function outcomeRow(x: Ctx, t: FollowUpTypeConfig, o: FollowUpOutcomeConfig, sys
   const resolved = o.is_terminal ? null : resolveTargetLabel(x, na);
   const exceptions = na?.variants?.length ? L(x.lang, ` · ${na.variants.length} exception${na.variants.length > 1 ? 's' : ''}`, ` · ${na.variants.length} استثناء`) : '';
   if (o.is_terminal) {
-    const stage = o.client_update_preview?.stage;
-    target = `→ ${stage ? stageLabelOf(x.c, x.lang, stage) : status ? statusLabel(status, x.lang) : L(x.lang, 'Closed', 'مغلق')}`;
-    summary = L(x.lang, `If ${label} → the follow-up ends${stage ? ` (stage ${stageLabelOf(x.c, x.lang, stage)})` : ''}; every open task of the client closes.`,
-      `إذا ${label} ← تنتهي المتابعة${stage ? ` (المرحلة ${stageLabelOf(x.c, x.lang, stage)})` : ''}؛ تُغلق كل مهام العميل المفتوحة.`);
+    const stage = stageWords(x.c, o.client_update_preview, x.lang);
+    target = `→ ${stage ? stage : status ? statusLabel(status, x.lang) : L(x.lang, 'Closed', 'مغلق')}`;
+    summary = L(x.lang, `If ${label} → the follow-up ends${stage ? ` (stage ${stage})` : ''}; every open task of the client closes.`,
+      `إذا ${label} ← تنتهي المتابعة${stage ? ` (المرحلة ${stage})` : ''}؛ تُغلق كل مهام العميل المفتوحة.`);
   } else if (resolved && loopsBack(na, t.type)) {
     loop = true;
     const om = o.on_max_attempts;
@@ -490,6 +491,10 @@ function outcomeEdges(x: Ctx, t: FollowUpTypeConfig) {
       edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: end, style: 'solid', labelAt: 'source', quiet: true,
         label: p?.status ? statusLabel(p.status, x.lang) : L(x.lang, 'closes', 'إغلاق'),
         sentence: L(x.lang, `If ${label} → the follow-up ends; every open task of the client closes.`, `إذا ${label} ← تنتهي المتابعة؛ تُغلق كل مهام العميل المفتوحة.`), ref: ref('primary') });
+      // The loss reason can choose another stage: that one has its line too.
+      for (const stage of stagesOf(p).slice(1)) edge(x, { id: `${id('primary')}:${stage}`, source: src, sourceHandle: handle, target: endNode(x, endStageId(stage)), style: 'solid',
+        labelAt: 'source', quiet: true, label: p?.status ? statusLabel(p.status, x.lang) : L(x.lang, 'closes', 'إغلاق'),
+        sentence: L(x.lang, `If ${label}, for some loss reasons → ${stageLabelOf(x.c, x.lang, stage)}.`, `إذا ${label}، لبعض أسباب الخسارة ← ${stageLabelOf(x.c, x.lang, stage)}.`), ref: ref('primary') });
       continue;
     }
     const r = resolveAction(x, na);

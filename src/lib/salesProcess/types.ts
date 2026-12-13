@@ -107,6 +107,8 @@ export interface OutcomeRequires {
  */
 export interface ClientUpdatePreview {
   stage?: ClientStageValue;
+  /** The stage for a given loss reason, when it is not `stage` (see ./lostReasons). */
+  stage_by_lost_reason?: Record<string, ClientStageValue>;
   status?: ClientStatusValue;
   note_ar?: string;
   note_en?: string;

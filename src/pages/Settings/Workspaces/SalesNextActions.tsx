@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, RotateCcw, Save, Undo2 } from 'lucide-react';
 import { choiceLabel, getOutcome } from '@/lib/salesProcess/outcomes';
 import { channelLabel } from '@/lib/salesProcess/config';
+import { stageWords } from '@/lib/salesProcess/lostReasons';
 import type { DelayUnit, FollowUpOutcomeConfig, FollowUpTypeConfig, NextActionPreview, OutcomeWaiting, SalesProcessConfig } from '@/lib/salesProcess/types';
 import {
   DELAY_UNITS, actionDelay, describeDelay, listCatalogVersions, loadSalesCatalog, outcomeProblem, restoreCatalogVersion,
@@ -143,7 +144,7 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
   const types = catalog.followup_types;
   const problem = outcomeProblem(o, isAr);
   const requires = Object.entries(o.requires ?? {}).filter(([, v]) => v).map(([k]) => REQUIRE_LABEL[k]?.[isAr ? 1 : 0] ?? k);
-  const effect = [o.client_update_preview?.stage && (isAr ? `المرحلة: ${o.client_update_preview.stage}` : `Stage: ${o.client_update_preview.stage}`),
+  const effect = [o.client_update_preview?.stage && `${isAr ? 'المرحلة' : 'Stage'}: ${stageWords(catalog, o.client_update_preview, isAr ? 'ar' : 'en')}`,
     o.client_update_preview?.status && (isAr ? `الحالة: ${o.client_update_preview.status}` : `Status: ${o.client_update_preview.status}`)].filter(Boolean).join(' · ');
   const setAction = (fn: (a: NextActionPreview) => NextActionPreview) => onChange((x) => ({ ...x, next_action_preview: fn(x.next_action_preview ?? { kind: 'none' }) }));
   const setType = (key: string) => onChange((x) => {

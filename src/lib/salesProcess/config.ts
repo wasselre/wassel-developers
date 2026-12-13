@@ -74,6 +74,21 @@ function notInterested(stage: ClientStageValue, status: ClientStatusValue = 'غ�
 }
 
 /**
+ * Reasons that mean the person was never a real buyer: «غير مهتم» with one of them is «غير مؤهل».
+ * Any other reason, a company's own included, is a lost sale: «خاسر» (owner, 13 Dec 2026).
+ */
+export const NOT_QUALIFIED_REASONS = ['not_serious', 'invalid_number', 'duplicate'] as const;
+
+/** Before a visit the reason decides: a real reason is a lost sale, the others were never a buyer. */
+function notInterestedByReason(): FollowUpOutcomeConfig {
+  const lost = notInterested('خاسر');
+  return {
+    ...lost,
+    client_update_preview: { ...lost.client_update_preview, stage_by_lost_reason: Object.fromEntries(NOT_QUALIFIED_REASONS.map((reason) => [reason, 'غير مؤهل' as const])) },
+  };
+}
+
+/**
  * Terminal 'wants rent' — the client wants a RENTAL, which Wassel does not
  * currently offer. Classifies the client into its own «يريد إيجار» stage/status
  * and creates NO further follow-up (like not_interested), but stays a distinct,
@@ -228,7 +243,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       APPOINTMENT_BOOKED,
       recontactLater('appointment_booking_call'),
       noAnswer('appointment_booking_call', 1),
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
       { ...wantsRent(), secondary: true },
       unansweredRequest(),
       { value: 'invalid_number', requires: { ...REQ_ACTUAL, lost_reason: true }, client_update_preview: { stage: 'غير مؤهل', status: 'رقم خاطئ' }, is_terminal: true, secondary: true },
@@ -289,7 +304,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
         client_update_preview: { status: 'إعادة تواصل لاحقًا' },
         next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'whatsapp_follow_up', use_field: 'reschedule_contact_date' },
       },
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
       wantsRent(),
       unansweredRequest(),
       {
@@ -348,7 +363,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
         next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 },
       },
       recontactLater('appointment_confirmation_call'),
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
     ],
   },
   {
@@ -384,7 +399,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'still_interested', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 } },
       recontactLater('no_show_recovery_call'),
       noAnswer('no_show_recovery_call', 1),
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
     ],
   },
   {
@@ -528,7 +543,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       interestedFirstCall(),
       APPOINTMENT_BOOKED,
       recontactLater('appointment_booking_call'),
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
       { ...wantsRent(), secondary: true },
     ],
     system_outcomes: [
@@ -604,7 +619,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'interested', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'مهتم', status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1 } },
       { value: 'no_answer', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'لا يوجد رد' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1, note_en: 'No answer — WhatsApp the next day', note_ar: 'لا يوجد رد — متابعة واتساب في اليوم التالي' } },
       recontactLater('evening_intro_call'),
-      notInterested('غير مؤهل'),
+      notInterestedByReason(),
     ],
   },
   {

@@ -173,8 +173,18 @@ function checkOutcome(o: unknown, type: string, ctx: Ctx, system: boolean, out: 
     add('requires lists known fields as true/false', 'requires قائمة حقول معروفة صح/خطأ');
   if ('client_update_preview' in o) {
     const c = o.client_update_preview;
-    if (!isObj(c) || Object.keys(c).some((k) => !['stage', 'status', 'note_ar', 'note_en'].includes(k))) add('client_update_preview has stage, status and notes only', 'أثر العميل: المرحلة والحالة والملاحظات فقط');
+    if (!isObj(c) || Object.keys(c).some((k) => !['stage', 'stage_by_lost_reason', 'status', 'note_ar', 'note_en'].includes(k))) add('client_update_preview has stage, stage_by_lost_reason, status and notes only', 'أثر العميل: المرحلة والمرحلة حسب سبب الخسارة والحالة والملاحظات فقط');
     else if (str(c.stage) && !ctx.stages.includes(str(c.stage))) add(`unknown stage "${str(c.stage)}"`, `مرحلة غير معروفة «${str(c.stage)}»`);
+    if (isObj(c) && 'stage_by_lost_reason' in c) {
+      const by = c.stage_by_lost_reason;
+      if (!isObj(by)) add('stage_by_lost_reason must list a stage for each loss reason', 'المرحلة حسب سبب الخسارة: مرحلة لكل سبب');
+      else {
+        if (!isObj(o.requires) || o.requires.lost_reason !== true || !str(c.stage))
+          add('stage_by_lost_reason needs a required loss reason and a stage for the other reasons', 'المرحلة حسب سبب الخسارة تحتاج سبباً مطلوباً ومرحلة لبقية الأسباب');
+        if (Object.entries(by).some(([k, v]) => k.length < 1 || k.length > 60 || typeof v !== 'string' || !ctx.stages.includes(v)))
+          add('stage_by_lost_reason has an unknown stage', 'المرحلة حسب سبب الخسارة فيها مرحلة غير معروفة');
+      }
+    }
   }
   if ('is_terminal' in o && typeof o.is_terminal !== 'boolean') add('is_terminal must be true or false', 'is_terminal صح أو خطأ');
   if ('secondary' in o && typeof o.secondary !== 'boolean') add('secondary must be true or false', 'secondary صح أو خطأ');

@@ -11,6 +11,7 @@ import {
   validateFollowUpCompletion,
 } from '@/lib/salesProcess';
 import { choiceLabel } from '@/lib/salesProcess/outcomes';
+import { stageForReason, stageWords } from '@/lib/salesProcess/lostReasons';
 import CallEvidence from './CallEvidence';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import NextActionChoice from './NextActionChoice';
@@ -134,6 +135,9 @@ export default function OutcomePanel(props: OutcomePanelProps) {
   const reachedCap = !!baseOutcome?.max_attempts && Number(draft[baseOutcome.attempt_field ?? 'followup_number'] ?? 1) >= baseOutcome.max_attempts;
   const outcomeCfg = reachedCap && baseOutcome ? { ...baseOutcome, client_update_preview: { ...baseOutcome.client_update_preview, status: baseOutcome.on_max_attempts?.status ?? baseOutcome.client_update_preview?.status },
     next_action_preview: { ...(baseOutcome.on_max_attempts?.next_action ?? { kind: 'none' as const }), note_ar: baseOutcome.on_max_attempts?.note_ar, note_en: baseOutcome.on_max_attempts?.note_en } } : baseOutcome;
+  // «غير مهتم»: the loss reason decides the stage, so it is named once the reason is chosen.
+  const effect = outcomeCfg?.client_update_preview;
+  const stageText = stageWords(salesProcess, effect && draft.lost_reason ? { stage: stageForReason(effect, draft.lost_reason) } : effect, isAr ? 'ar' : 'en');
   const validation = outcomeKey
     ? validateFollowUpCompletion({ followupType: typeKey ?? '', selectedOutcome: outcomeKey, draft, fieldLabels, clientData, config: salesProcess })
     : null;
@@ -385,9 +389,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               {(outcomeCfg?.client_update_preview || outcomeCfg?.next_action_preview) && (
                 <p className="fu-quote fu-text">
                   <span className="fu-strong">{isAr ? 'سيقوم النظام بـ: ' : 'The system will: '}</span>
-                  {outcomeCfg?.client_update_preview?.stage && (
-                    <span>{isAr ? `نقل العميل إلى مرحلة «${outcomeCfg.client_update_preview.stage}». ` : `move the client to "${outcomeCfg.client_update_preview.stage}". `}</span>
-                  )}
+                  {stageText && <span>{isAr ? `نقل العميل إلى مرحلة «${stageText}». ` : `move the client to "${stageText}". `}</span>}
                   {outcomeCfg?.client_update_preview?.status && (
                     <span>{isAr ? `تحديث الحالة إلى «${outcomeCfg.client_update_preview.status}». ` : `set status "${outcomeCfg.client_update_preview.status}". `}</span>
                   )}

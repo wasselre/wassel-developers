@@ -844,5 +844,139 @@ await test('the later migrations end exactly at config/sales-catalog.json, and n
   assert.deepEqual(byType(after), byType(CONFIG));
 });
 
+// ---------------------------------------------------------------- 20261213160000: not interested is Lost, by reason
+// The whole migration on clients recorded under the old rule, with the change history and the triggers
+// that cancel a closed client's tasks and copy the loss reason to the client, all taken from their migrations.
+const fn = (suffix, name) => file(suffix).match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;?`))[0].replace(/;?$/, ';');
+await db.exec('SET check_function_bodies = off');
+for (const name of ['reconcile_superseded_followups', '_sales_followups_model_id', '_sales_clients_model_id', '_followup_client_id_of', '_followup_next_action_type',
+  '_link_client_id_of', 'try_timestamptz', 'tg_records_fill_client_next_action']) await db.exec(fn('_security_boundaries.sql', name));
+await db.exec(fn('_owner_stays.sql', 'recalc_client_derived_data'));
+// The project-interest job, over small stand-ins for the two score views it reads.
+await db.exec(`CREATE TABLE v_client_project_interest(client_id uuid, project_id uuid, score int, message_level text);
+  CREATE TABLE v_project_interest(client_id uuid, project_id uuid, chat_wid text, last_activity_at timestamptz);
+  CREATE TABLE client_project_interest(client_id uuid, project_id uuid, source text, score int, chat_wid text, UNIQUE(client_id, project_id, source));`);
+await db.exec(fn('_security_boundaries.sql', 'client_interest_detect_links'));
+await db.exec(`SET check_function_bodies = on;
+  CREATE TRIGGER records_supersede_followups AFTER INSERT OR UPDATE ON records FOR EACH ROW EXECUTE FUNCTION tg_records_supersede_followups();
+  CREATE TRIGGER records_fill_client_next_action BEFORE INSERT OR UPDATE ON records FOR EACH ROW EXECUTE FUNCTION tg_records_fill_client_next_action();`);
+// The part that writes the history; its reading functions need the later access rules.
+await db.exec(file('_record_history.sql').split('-- Whether the caller may see this client')[0] + 'COMMIT;');
+const REASONS = { price: 'خاسر', location: 'خاسر', unit_not_suitable: 'خاسر', timing_issue: 'خاسر', financing_issue: 'خاسر', bought_elsewhere: 'خاسر', other: 'خاسر',
+  a_company_reason: 'خاسر', not_serious: 'غير مؤهل', invalid_number: 'غير مؤهل', duplicate: 'غير مؤهل' };
+const WANTS = ['price', 'location', 'unit_not_suitable', 'timing_issue', 'financing_issue'];
+const refused = async (reason, type = 'appointment_booking_call', outcome = 'not_interested') => {
+  const c = await client({ client_owner: U.yusuf });
+  await complete(await task(c, type, new Date().toISOString(), crypto.randomUUID()), outcome, { lost_reason: reason, outcome_notes: 'Synthetic words' });
+  return c;
+};
+
+await test('before 20261213160000 every reason gives Not qualified; the migration moves the real ones to Lost and touches nothing else', async () => {
+  const old = {};
+  for (const reason of Object.keys(REASONS)) old[reason] = await refused(reason);
+  for (const c of Object.values(old)) assert.equal((await data(c)).client_stage, 'غير مؤهل');
+  // A wrong number recorded with another reason is still a wrong number.
+  const wrong = await refused('other', 'appointment_booking_call', 'invalid_number');
+  // Refused, then called again: the later task and its result stay as they are.
+  const again = await refused('price');
+  const open = await task(again, 'appointment_booking_call', future(3), crypto.randomUUID());
+  // As in production, where each task change refreshes its client's next action (records_followups_after_write).
+  await q('update records set data=data where model_id=$1', [await model('clients')]);
+  const snapshot = async () => (await q(`select r.id, r.data from records r order by r.id`));
+  const before = await snapshot();
+  const jobs = await scalar('select count(*)::int from app_next_action_events');
+
+  // A failure in the middle (here: the history cannot be written) undoes everything, the paused trigger included.
+  await db.exec('ALTER TABLE records DISABLE TRIGGER zz_alk_record_history');
+  await assert.rejects(db.exec(file('_not_interested_lost.sql')), /clients moved but 0 in the change history/);
+  await db.exec('ROLLBACK; ALTER TABLE records ENABLE TRIGGER zz_alk_record_history');
+  assert.deepEqual(await snapshot(), before, 'nothing moved');
+  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'O', 'the trigger is on again');
+  assert.deepEqual(await scalar('select catalog from app_sales_policy'), SEED);
+  assert.equal(await scalar(`select to_regprocedure('app_private.client_wants_to_buy(jsonb)') is null`), true);
+
+  await load('_not_interested_lost.sql');
+
+  const moved = new Set([...Object.keys(REASONS).filter((r) => REASONS[r] === 'خاسر').map((r) => old[r]), again]);
+  const after = new Map((await snapshot()).map((r) => [r.id, r.data]));
+  for (const { id, data: was } of before) {
+    assert.deepEqual(after.get(id), moved.has(id) ? { ...was, client_stage: 'خاسر' } : was, 'only the stage of the moved clients changed');
+  }
+  assert.equal((await data(wrong)).client_stage, 'غير مؤهل');
+  assert.equal((await data(open)).followup_status, 'open', 'an open task is not cancelled');
+  assert.equal(await scalar('select count(*)::int from app_next_action_events'), jobs);
+  const log = await q(`select record_id, actor_user_id, before->>'client_stage' b, after->>'client_stage' a from app_record_history where 'client_stage' = any(changed) and op='update' and after->>'client_stage'='خاسر'`);
+  assert.deepEqual(new Set(log.map((r) => r.record_id)), moved);
+  assert.ok(log.every((r) => r.b === 'غير مؤهل' && r.actor_user_id === null), 'logged as the system, with the stage before');
+  // The trigger that cancels tasks works again: a client closed today loses the open task.
+  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'O');
+  const closing = await client({ client_owner: U.yusuf });
+  const t = await task(closing, 'whatsapp_follow_up', future(2), crypto.randomUUID());
+  await q(`update records set data=data||'{"client_stage":"خاسر"}'::jsonb where id=$1`, [closing]);
+  assert.equal((await data(t)).followup_status, 'cancelled');
+  // Where that trigger is already off (wd-test), it stays off.
+  const late = await refused('not_serious');
+  await q(`update records set data=data||'{"lost_reason":"price"}'::jsonb where data->>'client_id'=$1 and data->>'call_result'='not_interested'`, [late]);
+  await db.exec('ALTER TABLE records DISABLE TRIGGER records_supersede_followups');
+  await db.exec(file('_not_interested_lost.sql').match(/DO \$clients\$[\s\S]*?END \$clients\$;/)[0]);
+  assert.equal((await data(late)).client_stage, 'خاسر');
+  assert.equal(await scalar(`select tgenabled from pg_trigger where tgname='records_supersede_followups'`), 'D');
+  await db.exec('ALTER TABLE records ENABLE TRIGGER records_supersede_followups');
+});
+
+await test('the project-interest job keeps reading lost clients who still want to buy, and no other lost client', async () => {
+  const people = { price: await refused('price'), bought_elsewhere: await refused('bought_elsewhere'), not_serious: await refused('not_serious'), open: await client({ client_stage: 'مهتم' }), won: await client({ client_stage: 'مغلق ناجح' }) };
+  for (const c of Object.values(people)) await q('insert into v_client_project_interest values($1,$2,80,null)', [c, P1]);
+  const tasks = await scalar(`select count(*)::int from records r join models m on m.id=r.model_id where m.name='followups'`);
+  assert.equal(await scalar('select public.client_interest_detect_links(40)'), 3);
+  assert.deepEqual(new Set((await q('select client_id from client_project_interest')).map((r) => r.client_id)), new Set([people.price, people.not_serious, people.open]));
+  assert.equal(await scalar(`select count(*)::int from records r join models m on m.id=r.model_id where m.name='followups'`), tasks, 'it creates no task');
+});
+
+await test('from now on the loss reason decides, in the preview and in the saved client (five types here; register_call_result is added later, and lostReasons.test.ts checks its rule)', async () => {
+  for (const type of ['appointment_booking_call', 'whatsapp_follow_up', 'appointment_confirmation_call', 'no_show_recovery_call', 'evening_intro_call']) {
+    for (const [reason, stage] of Object.entries(REASONS)) {
+      const c = await refused(reason, type);
+      assert.deepEqual([(await data(c)).client_stage, (await data(c)).client_status, (await data(c)).lost_reason], [stage, 'غير مهتم', reason], `${type} ${reason}`);
+      assert.equal((await openOf(c)).length, 0);
+    }
+  }
+  const c = await client({ client_owner: U.yusuf });
+  const t = await task(c, 'appointment_booking_call', new Date().toISOString(), crypto.randomUUID());
+  const stageOf = async (fields) => (await nextAction(t, 'not_interested', fields, new Date().toISOString())).stage;
+  assert.equal(await stageOf({ lost_reason: 'price' }), 'خاسر');
+  assert.equal(await stageOf({ lost_reason: 'duplicate' }), 'غير مؤهل');
+  assert.equal(await stageOf({}), 'خاسر');
+  // After a visit it was already Lost for every reason.
+  assert.equal((await data(await refused('not_serious', 'follow_up_call_after_visit'))).client_stage, 'خاسر');
+});
+
+await test('client_wants_to_buy: only a lost, active client with one of the five reasons; never null; not callable by people', async () => {
+  const wants = async (d) => scalar('select app_private.client_wants_to_buy($1)', [d === null ? null : JSON.stringify(d)]);
+  for (const reason of Object.keys(REASONS)) assert.equal(await wants(await data(await refused(reason))), WANTS.includes(reason), reason);
+  assert.equal(await wants({ client_stage: 'خاسر', lost_reason: 'price', is_retired: true }), false);
+  assert.equal(await wants({ client_stage: 'مهتم', lost_reason: 'price' }), false);
+  for (const d of [null, {}, { client_stage: 'خاسر' }, { lost_reason: 'price' }, { client_stage: 'خاسر', lost_reason: null }]) assert.equal(await wants(d), false);
+  await as(U.owner);
+  await assert.rejects(scalar(`select app_private.client_wants_to_buy('{}')`), /permission denied/);
+});
+
+await test('the catalog validator checks the stage by loss reason; a company\'s own rule is left alone', async () => {
+  const live = await scalar('select catalog from app_sales_policy');
+  const problems = async (edit) => { const c = structuredClone(live); edit(outcomeOf(c, 'appointment_booking_call', 'not_interested')); return scalar('select app_private.sales_catalog_validate($1)', [JSON.stringify(c)]); };
+  assert.deepEqual(await problems(() => {}), []);
+  assert.deepEqual(await problems((o) => { o.client_update_preview.stage_by_lost_reason.our_own_reason = 'غير مؤهل'; }), []);
+  assert.match(String(await problems((o) => { o.client_update_preview.stage_by_lost_reason.price = 'Gone'; })), /stage_by_lost_reason has an unknown stage/);
+  assert.match(String(await problems((o) => { o.client_update_preview.stage_by_lost_reason = []; })), /must list a stage for each loss reason/);
+  assert.match(String(await problems((o) => { delete o.requires.lost_reason; })), /needs a required loss reason/);
+  assert.match(String(await problems((o) => { o.client_update_preview.mood = 'x'; })), /stage, stage_by_lost_reason, status and notes only/);
+  // Run again on a catalog where the company set its own stage for one type: that one stays.
+  const own = structuredClone(SEED);
+  outcomeOf(own, 'whatsapp_follow_up', 'not_interested').client_update_preview.stage = 'يريد إيجار';
+  const result = await catalogAfterLaterMigrations(db, own);
+  assert.deepEqual(outcomeOf(result, 'whatsapp_follow_up', 'not_interested').client_update_preview, { stage: 'يريد إيجار', status: 'غير مهتم' });
+  assert.equal(outcomeOf(result, 'appointment_booking_call', 'not_interested').client_update_preview.stage, 'خاسر');
+});
+
 console.log(`\n${passed} sales journey database checks passed. Embedded PostgreSQL, synthetic data only; nothing is sent.`);
 await db.close();

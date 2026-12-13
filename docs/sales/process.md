@@ -73,7 +73,7 @@ is added: **Unresponsive / غير متجاوب**.
 
 | Situation | What happens (catalog defaults, all editable) |
 | --- | --- |
-| Qualification call | Main outcomes Interested / Appointment booked / Contact later / No answer / Not interested (lost reason required); Wants rent, Invalid number and Duplicate stay as closing “more outcomes”. |
+| Qualification call | Main outcomes Interested / Appointment booked / Contact later / No answer / Not interested (lost reason required: not serious, wrong number or duplicate → Not qualified, any other reason → Lost); Wants rent, Invalid number and Duplicate stay as closing “more outcomes”. |
 | Customer service records Interested (and is not the owner) | Evening introduction call by the salesperson in the first sales period the same day; then WhatsApp the next day. |
 | A salesperson records Interested | WhatsApp after 2 days, inside the owner's shift. |
 | No answer | The same call in the next shift period; after 2 unanswered calls an introduction message, then WhatsApp on days 7, 14, 21, 28 (sequence `unknown_interest`), then **Unresponsive**. |

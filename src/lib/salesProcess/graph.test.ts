@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SALES_PROCESS } from './config';
+import { stagesOf } from './lostReasons';
 import { PROCESSES, getProcess, type ProcessKey } from './processes';
 import {
   overviewGraph, processSummary, processToGraph, taskId, type GraphRole, type Lang, type ProcessGraph, type TaskNodeData, type ServiceNodeData,
@@ -70,7 +71,7 @@ describe('process canvases (graph derivation)', () => {
     }
   });
 
-  it('every outcome has exactly one primary line (possibly shared), a "↻ again" row, or an explicit "no next step"', () => {
+  it('every outcome has exactly one primary line (possibly shared) for each stage it can set, a "↻ again" row, or an explicit "no next step"', () => {
     for (const p of PROCESSES) {
       const g = graph(p.key);
       for (const type of p.task_types) {
@@ -79,7 +80,9 @@ describe('process canvases (graph derivation)', () => {
         for (const o of [...t.allowed_outcomes.map((x) => [x, false] as const), ...(t.system_outcomes ?? []).map((x) => [x, true] as const)]) {
           const primary = g.edges.filter((e) => (e.refs ?? [e.ref]).some((r) => r.kind === 'outcome' && r.type === type && r.value === o[0].value && r.system === o[1] && r.part === 'primary'));
           const row = node.rows.find((r) => r.value === o[0].value && r.system === o[1])!;
-          expect(primary.length + (row.deadEnd ? 1 : 0) + (row.loop ? 1 : 0), `${type}.${o[0].value}`).toBe(1);
+          // Only a closing outcome whose stage depends on the loss reason has a second line.
+          const lines = o[0].is_terminal ? Math.max(1, stagesOf(o[0].client_update_preview).length) : 1;
+          expect(primary.length + (row.deadEnd ? 1 : 0) + (row.loop ? 1 : 0), `${type}.${o[0].value}`).toBe(lines);
           expect(row.summary).toMatch(/^If /);
         }
       }
@@ -143,6 +146,10 @@ describe('process canvases (graph derivation)', () => {
     expect(toUnqualified[0]!.label).toBe('Not interested · Invalid number · Duplicate');
     const node = g.nodes.find((n) => n.id === taskId('appointment_booking_call'))!.data as TaskNodeData;
     expect(node.rows.map((r) => r.handleId)).toContain('o:duplicate');
+    // «غير مهتم» goes to Lost or Not qualified by the loss reason: a line to each, and the row says so.
+    const toLost = g.edges.filter((e) => e.source === taskId('appointment_booking_call') && e.target === 'end:stage:خاسر');
+    expect(toLost.map((e) => e.ref)).toEqual([{ kind: 'outcome', type: 'appointment_booking_call', value: 'not_interested', system: false, part: 'primary' }]);
+    expect(node.rows.find((r) => r.value === 'not_interested')!.target).toBe('→ Lost or Unqualified, by reason');
     // No two primary lines left with the same source, target and timing.
     for (const p of PROCESSES) {
       const keys = graph(p.key).edges.filter((e) => e.ref.kind === 'outcome' && e.ref.part === 'primary')

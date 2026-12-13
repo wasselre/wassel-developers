@@ -23,6 +23,7 @@ const STEPS = [
   { name: '_company_profile.sql', sql: (sql) => `${neutral(sql)}\n${updates(sql)}` },
   { name: '_collection_reminders.sql', sql: block('catalog'), types: oneType },
   { name: '_assistant_settings.sql', sql: block('sequence') },
+  { name: '_not_interested_lost.sql', sql: block('catalog') },
 ];
 /** Change the catalog only when a manager saves the assistant's settings: nothing for a new company. */
 const ON_SAVE_ONLY = ['_assistant_rules.sql'];

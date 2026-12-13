@@ -11,6 +11,7 @@ import { MarketingButton } from './StandardControls';
  * platforms, then placements; its format follows from them.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { itemWords } from "./studio/requests/blockedWords";
 import { AlertTriangle, CalendarRange, Copy, Plus, Trash2, Undo2 } from "lucide-react";
 import {
   calendarWeeks, copyToWorkdays, expandPlan, MAX_BATCH_DAYS, planProblems, rangeDays, restrictPlan,
@@ -169,14 +170,14 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         <button className="app-btn" onClick={cancel}>{s.text("إلغاء", "Cancel")}</button>
         <button className="app-btn" disabled={working || !canPlan || !catalogRead.data || catalogRead.loading || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
         <button className="app-btn primary" disabled={working || !canPlan || !preview} onClick={() => void run("create")}>
-          {s.text(`إنشاء ${preview?.total ?? total} عنصر`, `Create ${preview?.total ?? total} items`)}
+          {s.text(`إنشاء ${itemWords(preview?.total ?? total, true, true)}`, `Create ${itemWords(preview?.total ?? total, false)}`)}
         </button>
       </>}>
       <MarketingReadFeedback reads={[catalogRead]} /><ErrorNotice error={error} onClose={() => setError(null)} onRetry={async () => { if (!await run(failedAction.current)) throw new Error("batch_retry_refused"); }} />
       <fieldset className="marketing-form-fields marketing-batch-plan" disabled={working || !canPlan || !catalogRead.data}>
       {notice && <p role="status" className="app-notice" style={{ marginBottom: 12 }}>{notice}</p>}
       <div className="app-fields">
-        <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("محتوى نوفمبر العضوي", "November organic")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
+        <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("محتوى الشهر العضوي", "This month's organic posts")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
         <Field label={s.text("المشروع", "Project")}>
           <select value={plan.project_id ?? ""} onChange={(e) => chooseProject(e.target.value)}>
             <option value="">{s.text("بدون مشروع", "No project")}</option>
@@ -247,7 +248,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
       <div className="app-divider" />
       <div className="flex items-center justify-between gap-3 mb-2">
         <h3 className="app-panel-title" style={{ margin: 0 }}><CalendarRange size={16} style={{ display: "inline", marginInlineEnd: 6 }} />{s.text("التقويم", "Calendar")}</h3>
-        <span className="app-muted">{s.text(`${total} عنصر في الفترة`, `${total} items in the range`)}</span>
+        <span className="app-muted">{s.text(`${itemWords(total, true)} في الفترة`, `${itemWords(total, false)} in the range`)}</span>
       </div>
       <div className="marketing-batch-calendar">
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-charcoal/50 mb-1">{WEEKDAYS.map(([en, ar]) => <span key={en}>{s.ar ? ar : en}</span>)}</div>

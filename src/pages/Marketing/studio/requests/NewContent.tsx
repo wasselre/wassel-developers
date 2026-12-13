@@ -84,7 +84,6 @@ export function NewContent({
   const cancel = () => { if (!operation.current) { clearDraft(initial); onClose(); } };
   const placements = spec.placements;
   const catalogError = catalogRead.error;
-  const loadCatalog = () => catalogRead.retry();
   const campaignPlacements =
     purpose !== "organic"
       ? s.data.campaigns.find((c) => c.id === campaign)?.requirements.execution_settings?.placements ?? null
@@ -248,12 +247,8 @@ export function NewContent({
                 </div>
               </Field>
             )}
-            {catalogError && (
-              <div className="app-notice danger" role="alert">
-                <span>{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</span>{" "}
-                <button type="button" className="app-btn" onClick={loadCatalog}>{s.text("أعد المحاولة", "Retry")}</button>
-              </div>
-            )}
+            {/* The page's one failure line, above, says so and reads again; the form is switched off until it has the sizes. */}
+            {catalogError && <p className="rq-spec__line">{s.text("تظهر المنصات والمقاسات هنا بعد تحميلها.", "The platforms and sizes show here once they load.")}</p>}
             {catalog.length > 0 && <PostSpecEditor ar={s.ar} catalog={catalog} value={spec} onChange={chooseSpec} allowed={campaignPlacements} />}
           </StudioCard>
           <StudioCard level={2} title={s.text("متى ومن", "When and who")}>

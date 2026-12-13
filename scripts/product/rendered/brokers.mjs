@@ -462,6 +462,21 @@ async function checkTabletCommissions(page, origin) {
   if (!(await dialog(page).textContent()).includes('سبب إلغاء العمولة')) throw new Error('commissions-820: the menu does not open the cancellation');
   await closeSheet(page);
   console.log('ok commissions-820: no action cut off; the menu holds the rest and works');
+  // The same tablet with the app's side menu open: about 430 px are left for the page.
+  for (const lang of ['', '&lang=en']) for (const [screen, ready] of [['commissions', '[data-tight-actions]'], ['deals', '[data-row-open]']]) {
+    await open(page, origin, 820, `?screen=${screen}${lang}`);
+    await page.locator('.design-brokers__main').evaluate((main) => { main.style.boxSizing = 'border-box'; main.style.width = '458px'; });
+    await page.locator(ready).first().waitFor({ state: 'visible' });
+    await page.waitForTimeout(300);
+    const out = await page.locator('.design-brokers__main').evaluate((main) => {
+      const edge = main.getBoundingClientRect();
+      const bad = [...main.querySelectorAll('button, input')].filter((e) => e.checkVisibility()).filter((e) => { const box = e.getBoundingClientRect(); return box.width > 2 && (box.left < edge.left - 1 || box.right > edge.right + 1); }).map((e) => (e.getAttribute('aria-label') || e.textContent).slice(0, 40));
+      const sideways = [...main.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => String(e.className).slice(0, 40));
+      return [...bad, ...sideways];
+    });
+    if (out.length) throw new Error(`${screen}-820-menu${lang}: past the page's edge or behind a sideways scroll: ${out.join(' | ')}`);
+    console.log(`ok ${screen}-820-menu${lang}: every button whole beside an open side menu`);
+  }
 }
 
 /** Wave 2 lesson 3: a coded refusal is said in words, an unknown code says the server refused, only a real network failure says connection. */

@@ -51,28 +51,31 @@ const stageText = (c: Commission, isAr: boolean) => (c.deal ? STAGE_LABEL[dealSt
 
 /** Narrower than this (a tablet, or beside the side menu) the table would cut off a row's actions. */
 const ROOMY_WIDTH = 1000;
+/** Narrower than this (a tablet with the side menu open) a row is one column: its facts, then its actions. */
+const ONE_COLUMN_WIDTH = 620;
 /** Whether the page itself, not the window, is narrower than the full table needs (as the clients list does). */
 function useTightPage() {
   const ref = useRef<HTMLDivElement>(null);
-  const [tight, setTight] = useState(false);
+  const [width, setWidth] = useState(ROOMY_WIDTH);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const measure = () => setTight(element.getBoundingClientRect().width < ROOMY_WIDTH);
+    const measure = () => setWidth(element.getBoundingClientRect().width);
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return [ref, tight] as const;
+  return [ref, width < ROOMY_WIDTH, width < ONE_COLUMN_WIDTH] as const;
 }
 
 export default function CommissionsPage() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
-  const [pageRef, tightPage] = useTightPage();
+  const [pageRef, tightPage, crampedPage] = useTightPage();
   const tight = tightPage && !narrow;
+  const cramped = crampedPage && !narrow;
   const api = useContext(BrokersApiContext);
   const canApprove = useHas('brokers', 'brokerage.commissions.approve');
   const canPay = useHas('brokers', 'brokerage.commissions.pay');
@@ -164,7 +167,7 @@ export default function CommissionsPage() {
   };
   const anyActions = canReview || canApprove || canPay || canCancel || canRecover;
   // A tight page: the next step as a button and the rest in one menu, so none is cut off (owner UI rule 11).
-  if (tight && anyActions) columns.push({ key: 'rowActions', label: t('إجراءات', 'Actions'), kind: 'text', value: () => '', render: (r) => {
+  const tightActions = (r: CommissionRow) => {
     const actions = rowActions(r);
     const main = actions.find((a) => a.next) ?? actions[0];
     const rest = actions.filter((a) => a !== main);
@@ -173,7 +176,10 @@ export default function CommissionsPage() {
       {rest.length > 0 && <ActionsMenu compact label={t('المزيد', 'More')} ariaLabel={t(`إجراءات أخرى لـ${r.c.broker.name} · ${r.c.client.name ?? ''}`, `More actions for ${r.c.broker.name} · ${r.c.client.name ?? ''}`)}
         items={rest.map((a) => ({ key: a.key, label: typeof a.text === 'string' ? a.text : a.label, disabledReason: a.disabledReason, onClick: () => a.onClick?.() }))} />}
     </span>;
-  } });
+  };
+  if (tight && !cramped && anyActions) columns.push({ key: 'rowActions', label: t('إجراءات', 'Actions'), kind: 'text', value: () => '', render: tightActions });
+  const oneColumn: DataColumn<CommissionRow>[] = [{ key: 'broker', label: t('العمولة', 'Commission'), kind: 'text', primary: true, value: (r) => r.c.broker.name,
+    render: (r) => <span className="brokers-one-column">{columns.map((c) => <span key={c.key}>{c.render?.(r)}</span>)}{anyActions && rowActions(r).length > 0 && tightActions(r)}</span> }];
 
   return (
     <div ref={pageRef} className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
@@ -195,7 +201,7 @@ export default function CommissionsPage() {
           {(data?.recovery_needed ?? 0) > 0 && <button type="button" className="brokers-recovery" aria-pressed={filters.status === 'recovery'} onClick={() => setStatus('recovery')}>
             <Scale aria-hidden="true" size={18} /><Num>{t(`${data?.recovery_needed} عمولة مصروفة أُلغيت صفقتها بانتظار قرار`, `${data?.recovery_needed} paid commission(s) on cancelled deals wait for a decision`)}</Num>
           </button>}
-          <ListControls views={[]} activeView="" onViewChange={() => undefined} search={list.search} onSearchChange={list.setSearch}
+          <div className="brokers-filter"><ListControls views={[]} activeView="" onViewChange={() => undefined} search={list.search} onSearchChange={list.setSearch}
             searchLabel={t('بحث في العمولات', 'Search commissions')} searchPlaceholder={t('الوسيط أو العميل أو المشروع أو الوحدة', 'Broker, client, project or unit')}
             quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} extraFilters={extraFilters}
             moreFiltersLabel={t('المشروع والوسيط', 'Project and broker')}
@@ -203,13 +209,13 @@ export default function CommissionsPage() {
               <SearchPicker label={t('المشروع', 'Project')} options={[{ value: '', label: t('كل المشاريع', 'All projects') }, ...projectOptions]} value={filters.project} recentKey="sales-brokers-project" onChange={(v) => list.setExtra('project', v)} />
               <SearchPicker label={t('الوسيط', 'Broker')} options={[{ value: '', label: t('كل الوسطاء', 'All brokers') }, ...brokerOptions]} value={filters.broker} recentKey="sales-brokers-broker" onChange={(v) => list.setExtra('broker', v)} />
             </div>}
-            resultCount={rows.length} onClearFilters={list.clear} />
+            resultCount={rows.length} onClearFilters={list.clear} /></div>
           {done && !actFailure && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
           {actFailure && <FailureInView failure={actFailure} onClose={() => setActFailure(null)} />}
           {failure && data && failure.attempt !== closed && (
             <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
           )}
-          <DataList rows={rows} columns={columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
+          <DataList rows={rows} columns={cramped ? oneColumn : columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
             onOpen={(r) => setSheet({ kind: 'details', c: r.c })}
             rowActions={anyActions && !tight ? rowActions : undefined} rowActionsLabel={t('إجراءات', 'Actions')}
             quietRow={(r) => r.c.status === 'cancelled'}

@@ -115,7 +115,7 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
               {s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1]} <b className="deals-stage__count"><Num>{counts[s]}</Num></b>
             </button>)}
           </div>
-          <ListControls search={filters.search} onSearchChange={(search) => set({ search })}
+          <div className="deals-filter"><ListControls search={filters.search} onSearchChange={(search) => set({ search })}
             searchLabel={t('بحث في الصفقات', 'Search deals')} searchPlaceholder={t('العميل أو الجوال أو المشروع أو الوحدة', 'Client, phone, project or unit')}
             quickFilters={[{ key: 'action', label: `${t('تحتاج إجراء', 'Needs action')} ${counts.needs_action}` }]}
             activeFilters={filters.needsAction ? ['action'] : []} onActiveFiltersChange={(keys) => set({ needsAction: keys.includes('action') })}
@@ -129,7 +129,7 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
               <Choice label={t('طريقة الدفع', 'Payment method')} value={filters.method} onChange={(m) => set({ method: m as DealFilters['method'] })}
                 options={[{ value: '', label: t('الكل', 'Any') }, { value: 'cash', label: methodWord('cash') }, { value: 'financing', label: methodWord('financing') }]} />
             </div>}
-            resultCount={shown.length} onClearFilters={() => setFilters((f) => ({ ...DEFAULT_FILTERS, stage: f.stage }))} />
+            resultCount={shown.length} onClearFilters={() => setFilters((f) => ({ ...DEFAULT_FILTERS, stage: f.stage }))} /></div>
 
           {failure && list && failure.attempt !== closed && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />}
           {shown.length === 0 && <p className="brokers-note">{rows.length === 0

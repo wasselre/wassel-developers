@@ -590,3 +590,29 @@
   gap: var(--standard-space-4);
   white-space: nowrap;
 }
+
+/* A tablet with the side menu open leaves about 430 px: a commission is one column, its actions under its facts. */
+.brokers-one-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  white-space: normal;
+}
+
+/* The same room has none for the search and the filters side by side: they stack, as on a phone. */
+.brokers-filter {
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .brokers-filter .standard-list-controls__bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .brokers-filter .standard-list-controls__bar > .standard-list-controls__search {
+    flex: 0 0 auto;
+  }
+}

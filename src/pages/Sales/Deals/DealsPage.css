@@ -35,6 +35,11 @@
   outline-offset: 2px;
 }
 
+.deals-list,
+.deals-filter {
+  container-type: inline-size;
+}
+
 .deals-list {
   display: grid;
   gap: var(--standard-space-8);
@@ -117,5 +122,31 @@
     flex-flow: row wrap;
     grid-column: 1 / -1;
     gap: var(--standard-space-8);
+  }
+}
+
+/* A tablet with the side menu open leaves about 430 px: the card and the filter row take their phone shape. */
+@container (max-width: 620px) {
+  .deals-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .deals-card__lines {
+    grid-column: 1 / -1;
+  }
+
+  .deals-card__price {
+    flex-flow: row wrap;
+    grid-column: 1 / -1;
+    gap: var(--standard-space-8);
+  }
+
+  .deals-filter .standard-list-controls__bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .deals-filter .standard-list-controls__bar > .standard-list-controls__search {
+    flex: 0 0 auto;
   }
 }

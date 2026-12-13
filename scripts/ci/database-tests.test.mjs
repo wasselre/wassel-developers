@@ -1,0 +1,38 @@
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { find, notStarted, runAll } from './database-tests.mjs';
+
+describe('which database tests the nightly run takes', () => {
+  const names = ['test-b-database.mjs', 'test-a-database.mjs', 'test-c-database.mjs', 'verify-a.mjs', 'b-database.test.mjs'];
+  it('takes those no unit test and no workflow names, and only database tests', () => {
+    expect(notStarted(names, ["spawnSync(process.execPath, ['scripts/test-b-database.mjs'])", '      - run: node scripts/test-c-database.mjs'])).toEqual(['test-a-database.mjs']);
+    expect(notStarted(names, [])).toEqual(['test-a-database.mjs', 'test-b-database.mjs', 'test-c-database.mjs']);
+  });
+  it('does not take a name in a comment, or inside a longer name, for a start', () => {
+    const starters = ['// see scripts/test-a-database.mjs\nrun("x")', '/**\n * like test-b-database.mjs\n */', '      # - run: node scripts/test-c-database.mjs', "run('scripts/latest-a-database.mjs', 'scripts/pre-test-b-database.mjs')"];
+    expect(notStarted(names, starters)).toEqual(['test-a-database.mjs', 'test-b-database.mjs', 'test-c-database.mjs']);
+  });
+  it('finds this repository\'s own: some run elsewhere, the rest here', () => {
+    const { all, list } = find(fileURLToPath(new URL('../..', import.meta.url)));
+    expect(all.length).toBeGreaterThan(list.length);
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.every((name) => all.includes(name))).toBe(true);
+  });
+});
+
+describe('the run', () => {
+  const said = [];
+  const go = (list, answers) => { said.length = 0; const ran = []; const result = runAll(list, { run: (name) => { ran.push(name); return answers[name]; }, say: (line) => said.push(line), now: () => 0 }); return { ...result, ran }; };
+  it('passes when every test passes', () => {
+    const { ok, lines } = go(['a', 'b'], { a: { status: 0, output: '' }, b: { status: 0, output: '' } });
+    expect([ok, lines]).toEqual([true, ['All 2 database tests passed.']]);
+  });
+  it('goes on after a failure, shows its last lines and names every failure at the end', () => {
+    const { ok, ran, failed } = go(['a', 'b', 'c'], { a: { status: 1, output: 'FAIL the rule\nexpected 1' }, b: { status: 0, output: 'quiet' }, c: { status: null, output: '' } });
+    expect([ok, ran, failed]).toEqual([false, ['a', 'b', 'c'], ['a', 'c']]);
+    expect(said).toContain('    FAIL the rule');
+    expect(said).not.toContain('    quiet');
+    expect(said.slice(-3)).toEqual(['2 of 3 database tests failed:', '- a', '- c']);
+  });
+  it('fails when there is nothing to run', () => expect(go([], {}).ok).toBe(false));
+});

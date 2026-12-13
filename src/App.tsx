@@ -211,6 +211,7 @@ function MarketingAssetLibrary() {
     titleAr: 'مواد التسويق', titleEn: 'Marketing material',
     hintAr: 'التصوير الخام والتصاميم والحقوق. التصميم المعتمد يصبح جاهزاً للعملاء.',
     hintEn: 'Raw footage, designs and rights. An approved design becomes client-ready.',
+    material: true,
   }} />;
 }
 

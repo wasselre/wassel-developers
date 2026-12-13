@@ -168,6 +168,7 @@ const library_ = <FilesLibraryPage basePath="/m/library" defaultView="marketing"
   titleAr: 'مواد التسويق', titleEn: 'Marketing material',
   hintAr: 'التصوير الخام والتصاميم والحقوق. التصميم المعتمد يصبح جاهزاً للعملاء.',
   hintEn: 'Raw footage, designs and rights. An approved design becomes client-ready.',
+  material: true,
 }} />;
 // The same addresses as App.tsx, without its access wrappers (the role above decides what the menus show).
 const PAGES: Array<[string, ReactElement]> = [

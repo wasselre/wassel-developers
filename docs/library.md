@@ -32,6 +32,8 @@ Files stay in one store. Each workspace has a shelf shaped like its job, every f
 
 A shelf is a fixed view in code over the same search (`src/lib/files/views.ts`, `SHELF_VIEWS`), so nobody saves views. The saved-views rail and save controls are gone; existing stored rows are untouched. A system view key in the URL applies that view's fixed filters and defaults on a direct load, while explicit query parameters still take precedence. `business_files_search` opens with any library permission (`app_private.file_library_open`) and still returns only what row security allows. Its new filters: `reach`, `waiting`, `shelf`, `marketing`. Its project scope, and therefore the Sales kit, includes files linked to a project's units as well as files linked directly to the project.
 
+Marketing material (`shelf.material`, `src/pages/Files/library/materialAddress.ts`) always searches with `marketing`, from its first search and after Clear all, and follows the workspace's project picker: `?project=<record id>` is sent as `record_id` (with the `all_projects` `model_id` once the models are loaded). It finds files linked directly to the project in `file_links`, not those linked only to its units.
+
 ## Changing a file
 
 The detail panel leads with who can see the file, its validity, where it is used and its type. Classification, asset nature, production state, owner and the other advanced metadata sit in its collapsed "More details" section; all fields use the same save. Search failures show a short localized reason and Try again, never raw technical text or a stack trace; diagnostics go to the console.

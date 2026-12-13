@@ -31,7 +31,7 @@
  */
 import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Upload } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -69,6 +69,7 @@ import BulkEditModal from './library/BulkEditModal';
 import BulkLinkModal from './library/BulkLinkModal';
 import PostUploadModal from './library/PostUploadModal';
 import UploadDropzone from './components/UploadDropzone';
+import { materialSearchFilters, readMaterialAddress, writeMaterialAddress } from './library/materialAddress';
 
 const SEARCH_DEBOUNCE_MS = 400;
 
@@ -83,7 +84,9 @@ interface FilesLibraryPageProps {
   defaultView?: string | null;
   /** Mounted as a workspace shelf (docs/library.md): the shelf's own title, no Files tabs and
    *  no saved-views rail; `readOnly` also drops upload and the bulk actions. */
-  shelf?: { titleAr: string; titleEn: string; hintAr?: string; hintEn?: string; readOnly?: boolean };
+  shelf?: { titleAr: string; titleEn: string; hintAr?: string; hintEn?: string; readOnly?: boolean;
+    /** Marketing material (/m/library): only marketing files, narrowed by the workspace's project picker. */
+    material?: boolean };
 }
 
 export default function FilesLibraryPage({ basePath = '/files', defaultView = null, shelf }: FilesLibraryPageProps = {}) {
@@ -99,8 +102,34 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // ── Query state, sourced from the URL ───────────────────────────────────
   // The URL is the single source of truth for the query, which is what makes
   // any filtered state a shareable link (spec §6) AND makes Back work.
-  const urlState = useMemo(() => decodeLibraryUrl(location.search, currentUserId), [location.search, currentUserId]);
+  const material = shelf?.material === true;
+  const projectModelId = useAppStore((s) => (material ? s.models.find((m) => m.name === 'all_projects')?.id ?? null : null));
+  const project = material ? new URLSearchParams(location.search).get('project')?.trim() ?? '' : '';
+  // The picker changes only ?project=, so the page number it leaves in the address belongs to the previous project:
+  // it reads as page 1 until the address is put right below. Back and Forward return to a page as it was.
+  const navigationType = useNavigationType();
+  const [paged, setPaged] = useState<{ project: string; staleSearch: string | null }>({ project, staleSearch: null });
+  if (paged.project !== project) {
+    setPaged({ project, staleSearch: navigationType !== 'POP' && /[?&]page=/.test(location.search) ? location.search : null });
+  } else if (paged.staleSearch !== null && paged.staleSearch !== location.search) {
+    setPaged({ project, staleSearch: null });
+  }
+  const stalePage = material && paged.staleSearch === location.search;
+  const address = material ? readMaterialAddress(location.search, currentUserId) : null;
+  if (address && stalePage) address.page = 1;
+  // Two addresses that read the same are one question, so putting the address right asks nothing again.
+  const addressKey = address ? JSON.stringify(address) : location.search;
+  const urlState = useMemo(
+    () => address ?? { ...decodeLibraryUrl(location.search, currentUserId), project: '' },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- addressKey is `address`, or the address bar itself
+    [addressKey, currentUserId],
+  );
   const { view, q, filters, grouping, sort, layout, page } = urlState;
+  /** What is asked of the server: on Marketing material the marketing and project filters are always in it. */
+  const searchFilters = useMemo(
+    () => (material ? materialSearchFilters({ filters, project }, projectModelId) : filters),
+    [material, filters, project, projectModelId],
+  );
 
   /** The live text in the box. Diverges from `q` for one debounce interval. */
   const [searchInput, setSearchInput] = useState(q);
@@ -114,22 +143,33 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     setSearchInput((prev) => (prev.trim() === q.trim() ? prev : q));
   }, [q]);
 
+  // «Clear all» asks for two changes in a row. On Marketing material the second builds on the first, not on the
+  // state this render began with, which would bring the filters back.
+  const latestState = useRef(urlState);
+  latestState.current = urlState;
   const pushState = useCallback(
     (next: Partial<typeof urlState>, replace = false) => {
-      const merged = { ...urlState, ...next };
+      const merged = { ...(material ? latestState.current : urlState), ...next };
       // Any change to WHAT is being asked resets to page 1. Landing on page 4
       // of a two-page result is the classic offset-pagination papercut.
       if (next.page === undefined) merged.page = 1;
-      navigate({ pathname: basePath, search: encodeLibraryUrl(merged) }, { replace });
+      latestState.current = merged;
+      navigate({ pathname: basePath, search: material ? writeMaterialAddress(merged) : encodeLibraryUrl(merged) }, { replace });
     },
-    [navigate, urlState],
+    [navigate, urlState, material],
   );
+
+  useEffect(() => {
+    if (!stalePage) return;
+    navigate({ pathname: basePath, search: writeMaterialAddress({ ...latestState.current, project }) }, { replace: true });
+  }, [stalePage, project, basePath, navigate]);
 
   // When mounted with a default view (the Marketing embed) and NO query at all,
   // open that system view once. After this the URL carries the view + its
   // filters, so the guard (empty search) is false and it never loops.
+  // Marketing material needs no such step: its bare address already is the view.
   useEffect(() => {
-    if (!defaultView) return;
+    if (!defaultView || material) return;
     if (location.search && location.search !== '?') return;
     const v = systemView(defaultView);
     if (!v) return;
@@ -137,7 +177,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       { pathname: basePath, search: encodeLibraryUrl({ ...v.build(currentUserId), page: 1, view: defaultView }) },
       { replace: true },
     );
-  }, [defaultView, location.search, basePath, navigate, currentUserId]);
+  }, [defaultView, material, location.search, basePath, navigate, currentUserId]);
 
   // Debounce ONLY the free text.
   useEffect(() => {
@@ -168,7 +208,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     setLoading(true);
     setError(null);
     try {
-      const res = await searchBusinessFiles({ q, filters, sort, page, pageSize: LIBRARY_PAGE_SIZE });
+      const res = await searchBusinessFiles({ q, filters: searchFilters, sort, page, pageSize: LIBRARY_PAGE_SIZE });
       if (seq !== seqRef.current) return;      // a newer query already answered
       setRows(res.rows ?? []);
       setFacets(res.facets ?? null);
@@ -185,7 +225,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
-  }, [q, filters, sort, page]);
+  }, [q, searchFilters, sort, page]);
 
   useEffect(() => { void runSearch(); }, [runSearch, reloadKey]);
 
@@ -499,7 +539,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const fixedFilters = (sysView?.build(currentUserId).filters ?? {}) as Record<string, unknown>;
   const changedFilters = Object.entries(filters).filter(([key, value]) =>
     JSON.stringify(value) !== JSON.stringify(fixedFilters[key])).length;
-  const activeCount = changedFilters + (q.trim() ? 1 : 0);
+  const activeCount = changedFilters + (q.trim() ? 1 : 0) + (project ? 1 : 0);
   const emptyKey = sysView?.key ?? 'all';
 
   /* The Library shipped with no upload affordance at all: with the flag on, the only way to add a file was to

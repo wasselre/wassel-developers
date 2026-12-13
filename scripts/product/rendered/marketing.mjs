@@ -153,15 +153,20 @@ async function checkPaidAds(page, origin, width, lang) {
   await open(page, origin, width, lang, '?notices=1&coverage=partial', '/m/campaigns');
   await page.locator('.pa-bar [role="tab"]').first().waitFor({ state: 'visible' });
   await page.locator('.app-notice').nth(2).waitFor({ state: 'visible' });
+  // The page head is the shared one-row head: its buttons sit at the row's end, or in the fixed bottom bar on a phone.
+  const headRow = width <= 767 ? '.standard-page-top__phone-bar .standard-frame__phone-action' : '.standard-page-top__row--one';
+  const headItems = width <= 767 ? `${headRow} > *` : `${headRow} .standard-page-top__actions > *`;
+  await page.locator(headItems).first().waitFor({ state: 'visible' });
   await settle(page, label);
   const scroll = await noSidewaysScroll(page, label);
   await nothingClipped(page, label);
-  const outside = await page.evaluate(() => {
+  const outside = await page.evaluate(([headRow, headItems]) => {
     const vw = window.innerWidth;
-    const rows = [['.app-section-head', '.app-section-head .app-actions > *'], ['.pa-bar', '.pa-bar [role="tab"]']];
+    const rows = [[headRow, headItems], ['.pa-bar', '.pa-bar [role="tab"], .pa-bar [data-picker-trigger]']];
     const out = [];
     for (const [rowSelector, itemSelector] of rows) {
       const row = document.querySelector(rowSelector)?.getBoundingClientRect();
+      if (!document.querySelector(itemSelector)) out.push(`nothing in ${rowSelector}`);
       for (const item of document.querySelectorAll(itemSelector)) {
         const box = item.getBoundingClientRect();
         if (!row || box.left < Math.max(0, row.left) - 1 || box.right > Math.min(vw, row.right) + 1) {
@@ -170,7 +175,7 @@ async function checkPaidAds(page, origin, width, lang) {
       }
     }
     return out;
-  });
+  }, [headRow, headItems]);
   if (outside.length) throw new Error(`${label}: clipped header action or tab: ${outside.join(' | ')}`);
   const tabs = await page.locator('.pa-bar [role="tab"]').count();
   if (width > 767 ? tabs !== 5 : tabs < 1 || tabs > 3) throw new Error(`${label}: incorrect visible section count ${tabs}`);
@@ -203,25 +208,63 @@ async function selectPaidSection(page, name) {
   if (await page.getByRole('dialog').count()) throw new Error(`Paid ads ${name}: the More sheet stayed open`);
 }
 
+/** One compact filter of the paid-ads row: its box, the choice it shows, and choosing by name from its opened list. */
+function paidFilter(page, key) {
+  const trigger = page.locator(`.pa-bar .marketing-filter[data-filter="${key}"] [data-picker-trigger]`);
+  const openList = async () => { await trigger.focus(); await trigger.press('Enter'); await page.getByRole('listbox').waitFor({ state: 'visible' }); };
+  return {
+    trigger,
+    shown: async () => (await trigger.locator('.standard-picker-trigger__value').textContent()).trim(),
+    options: async () => {
+      await openList();
+      const options = await page.getByRole('option').evaluateAll((items) => items.map((item) => ({ text: item.textContent.trim(), chosen: item.getAttribute('aria-selected') === 'true' })));
+      await page.keyboard.press('Escape');
+      await page.getByRole('listbox').waitFor({ state: 'detached' });
+      return options;
+    },
+    choose: async (name) => {
+      await openList();
+      const option = page.getByRole('option', { name, exact: true });
+      await option.focus(); await option.press('Enter');
+      await page.getByRole('listbox').waitFor({ state: 'detached' });
+      await trigger.filter({ hasText: name }).waitFor({ state: 'visible' });
+    },
+  };
+}
+
 async function checkPaidAdsControls(page, width, lang, label) {
   if (await page.locator('.pa-bar select').count()) throw new Error(`${label}: native Period/Campaign dropdown remains`);
-  const period = page.getByRole('radiogroup', { name: lang === 'ar' ? 'الفترة' : 'Period', exact: true });
-  if (await period.getByRole('radio').count() !== 3) throw new Error(`${label}: expected three visible period choices`);
+  // One filter mechanism (owner rule 12): the compact boxes, and no pills left beside them.
+  if (await page.locator('.pa-bar').getByRole('radio').count()) throw new Error(`${label}: Period/Campaign pills remain beside the filter row`);
+  if (await page.locator('.pa-bar .marketing-filter').count() !== 2) throw new Error(`${label}: expected the Period and Campaign filters`);
+  const periodWords = (days) => (lang === 'ar' ? `آخر ${days} يوماً` : `Last ${days} days`);
+  const allCampaigns = lang === 'ar' ? 'كل الحملات' : 'All campaigns';
+  const period = paidFilter(page, 'period'), campaign = paidFilter(page, 'campaign');
+  for (const [filter, name] of [[period, lang === 'ar' ? 'الفترة' : 'Period'], [campaign, lang === 'ar' ? 'الحملة' : 'Campaign']]) {
+    // The name is the box's own hidden label, read aloud before its choice; display:none would silence it.
+    const named = await filter.trigger.locator('.standard-picker-trigger__label').evaluate((e) => (getComputedStyle(e).display === 'none' ? '' : e.textContent.trim()));
+    if (named !== name) throw new Error(`${label}: a filter box is named «${named}», not «${name}»`);
+  }
+  if (await period.shown() !== periodWords(30) || await campaign.shown() !== allCampaigns) throw new Error(`${label}: the filters do not start on 30 days and all campaigns`);
+  const periods = await period.options();
+  if (periods.map((p) => p.text).join('|') !== [7, 30, 90].map(periodWords).join('|') || periods.filter((p) => p.chosen).map((p) => p.text).join() !== periodWords(30)) throw new Error(`${label}: expected exactly three period choices with 30 days chosen: ${JSON.stringify(periods)}`);
   for (const days of [7, 90, 30, 7]) {
-    await period.getByRole('radio', { name: lang === 'ar' ? `آخر ${days} يوماً` : `Last ${days} days`, exact: true }).click();
+    await period.choose(periodWords(days));
     await page.waitForFunction((want) => {
       const last = window.__paidAdsPreview?.loads.at(-1);
       return last && (Date.parse(last.to) - Date.parse(last.from)) / 86400000 + 1 === want;
     }, days);
   }
-  const campaign = page.getByRole('radiogroup', { name: lang === 'ar' ? 'الحملة' : 'Campaign', exact: true });
-  if (await campaign.getByRole('radio').count() !== 4) throw new Error(`${label}: expected All campaigns and all three campaign choices`);
-  await campaign.getByRole('radio', { name: 'حملة مشروع الواحة', exact: true }).click();
+  const campaigns = await campaign.options();
+  if (campaigns.length !== 4 || campaigns[0].text !== allCampaigns || !campaigns[0].chosen) throw new Error(`${label}: expected All campaigns and all three campaign choices: ${JSON.stringify(campaigns)}`);
+  await campaign.choose('حملة مشروع الواحة');
   if (await page.locator('.pa-table tbody tr').count() !== 1) throw new Error(`${label}: campaign identity filter did not keep its one matching row`);
   const sections = lang === 'ar' ? ['الحملات', 'المجموعات', 'الإعلانات', 'العملاء حسب الإعلان', 'تكلفة الحجز'] : ['Campaigns', 'Ad sets', 'Ads', 'Leads by ad', 'Cost per reservation'];
   for (const name of [...sections, sections[0]]) {
     await selectPaidSection(page, name);
     await noSidewaysScroll(page, `${label}-${name}`);
+    // The Campaign filter does not apply to Cost per reservation; everywhere else it stays.
+    if (await campaign.trigger.count() !== (name === sections[4] ? 0 : 1)) throw new Error(`${label}-${name}: the Campaign filter is ${name === sections[4] ? 'shown' : 'missing'}`);
     const geometry = await page.locator('.pa-bar .standard-tabs__control').evaluate((element) => {
       const track = element.querySelector('[role="tablist"]'), more = element.querySelector('.standard-tabs__more');
       const box = track.getBoundingClientRect(), end = more?.getBoundingClientRect();
@@ -233,18 +276,20 @@ async function checkPaidAdsControls(page, width, lang, label) {
     });
     if (geometry.overflow || geometry.tabs.some((tab) => tab.height < (width <= 767 ? 44 : 40) || !tab.inside || !tab.clear) || width <= 767 && (geometry.tabs.length > 3 || geometry.moreHeight < 44 || geometry.moreHeight === null)) throw new Error(`${label}-${name}: clipped, undersized or missing standard section control ${JSON.stringify(geometry)}`);
   }
-  if (await period.getByRole('radio', { checked: true }).textContent() !== (lang === 'ar' ? 'آخر 7 يوماً' : 'Last 7 days') || await campaign.getByRole('radio', { checked: true }).textContent() !== 'حملة مشروع الواحة') throw new Error(`${label}: tab changes lost the period or campaign filter`);
-  const small = await page.locator('.pa-filters button').evaluateAll((buttons) => buttons.some((button) => button.getBoundingClientRect().height < 44));
-  if (small) throw new Error(`${label}: filter touch target below44px`);
+  if (await period.shown() !== periodWords(7) || await campaign.shown() !== 'حملة مشروع الواحة') throw new Error(`${label}: tab changes lost the period or campaign filter`);
+  // The standard field box: 44 px on a phone, 40 px on a computer (P7.1, B3.2).
+  const tap = width <= 767 ? 44 : 40;
+  const heights = await page.locator('.pa-bar .marketing-filter [data-picker-trigger]').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().height));
+  if (heights.length !== 2 || heights.some((height) => height + 0.5 < tap)) throw new Error(`${label}: filter touch targets ${heights.map(Math.round).join(', ')}, expected two of at least ${tap}px`);
   const commands = await page.evaluate(() => window.__paidAdsPreview.changes + window.__paidAdsPreview.rechecks);
   if (commands) throw new Error(`${label}: filter/tab navigation invoked a business command`);
-  console.log(`ok ${label}: standard choices, exact7/30/90day reads, all5sections/More/keyboard, preserved campaign identity,44px filters,0business commands`);
+  console.log(`ok ${label}: one compact filter row, exact7/30/90day reads, all5sections/More/keyboard, preserved campaign identity,${tap}px filters,0business commands`);
 }
 
 async function checkManyPaidCampaigns(page, origin, width, lang) {
   const label = `paid-many-campaigns-${width}-${lang}`;
   await open(page, origin, width, lang, '?manyCampaigns=1', '/m/campaigns');
-  const picker = page.locator('.pa-filters [data-select-kind="search"]');
+  const picker = page.locator('.pa-bar .marketing-filter[data-filter="campaign"]');
   await picker.waitFor({ state: 'visible' });
   const trigger = picker.locator('[data-picker-trigger]');
   await trigger.focus(); await trigger.press('Enter');
@@ -637,12 +682,14 @@ async function checkPaidAdsOneMain(page, origin, width, lang) {
   await page.locator('.app-kpis').waitFor({ state: 'visible' });
   await page.locator('.pa-actions').first().waitFor({ state: 'visible' });
   await settle(page, label);
-  // Only the page itself: the preview's old frame around it (its tab row) is not the real MarketingShell.
+  // Only the page itself: the preview's old frame around it (its tab row) is not the real MarketingShell. The shared
+  // head draws its main button in the head's row, or in the fixed bottom bar on a phone (drawn in the body, so named too).
   const fills = await page.evaluate(({ earth }) => {
     const shown = (e) => { const b = e.getBoundingClientRect(); const st = getComputedStyle(e); return b.width > 0 && b.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
-    const head = document.querySelector('.app-section-head');
-    const scope = head?.parentElement ?? document.body;
-    return [...scope.querySelectorAll('*')].filter((e) => shown(e) && !e.closest('.app-tab') && getComputedStyle(e).backgroundColor === earth)
+    const head = document.querySelector('.standard-page-top__row--one');
+    const bar = document.querySelector('.standard-page-top__phone-bar');
+    const scope = head?.closest('.standard-page-top')?.parentElement ?? document.body;
+    return [...scope.querySelectorAll('*'), ...(bar ? bar.querySelectorAll('*') : [])].filter((e) => shown(e) && !e.closest('.app-tab') && getComputedStyle(e).backgroundColor === earth)
       .filter((e, i, all) => !all.some((o) => o !== e && o.contains(e)))
       .map((e) => {
         const control = e.closest('button, a');
@@ -652,7 +699,7 @@ async function checkPaidAdsOneMain(page, origin, width, lang) {
           text: (control ?? e).textContent.trim(),
           control: Boolean(control),
           inRow: Boolean(e.closest('.pa-actions')),
-          inHead: Boolean(e.closest('.app-section-head')),
+          inHead: Boolean(e.closest('.standard-page-top__actions, .standard-page-top__phone-bar')),
         };
       });
   }, { earth: EARTH });

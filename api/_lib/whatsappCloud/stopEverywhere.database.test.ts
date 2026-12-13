@@ -42,7 +42,7 @@ vi.mock('./send.js', () => ({ sendOnCloudLine: f.meta, sendCloudButtons: f.meta,
 // @ts-expect-error A plain script helper, shared with no build.
 import { PEOPLE } from '../../../scripts/lib/assistant-database.mjs';
 import { bootBeforeStop, STOP_MIGRATION, supabaseOver } from './stopTestDatabase';
-import { confirmStop, OFFICIAL_STOP_CONFIRMATION } from '../whatsappStop';
+import { confirmStop } from '../whatsappStop';
 import { isStopConfirmation, STOP_CONFIRMATION_TEXT as STOP_CONFIRMATION } from '../../../src/lib/whatsappAgent/builtInWords';
 import { uuidV5FromWidSync } from '../chatIngest';
 import { handleWahaWebhook } from '../../webhook/waha';
@@ -175,8 +175,8 @@ describe('a stop on a gateway line', () => {
 
   it('answers with the approved words', () => {
     expect(STOP_CONFIRMATION).toBe("تم إيقاف رسائلنا التلقائية لك. للعودة اكتب: اشتراك\nWe've stopped our automatic messages to you. To get them again, reply START.");
-    // The assistant tells both confirmations from an answer of its own by how they open.
-    for (const text of [STOP_CONFIRMATION, OFFICIAL_STOP_CONFIRMATION]) {
+    // The assistant tells a confirmation from an answer of its own by how it opens, also the one official lines sent before.
+    for (const text of [STOP_CONFIRMATION, 'تم إيقاف رسائلنا الجماعية لك. للعودة اكتب: اشتراك\nYou will not receive our broadcasts any more. To join again, reply START.']) {
       expect(text.startsWith('تم إيقاف رسائلنا ')).toBe(true);
       expect(isStopConfirmation(text)).toBe(true);
     }
@@ -529,7 +529,7 @@ describe('the official line', () => {
     for (const chat of c.chats) expect(await stop(chat)).not.toBeNull();
     await official(c.chat, 'stop', 20);
     expect(f.meta).toHaveBeenCalledTimes(1);
-    expect(f.meta.mock.calls[0]![1]).toMatchObject({ phone: `+${c.chat.split('@')[0]}`, body: OFFICIAL_STOP_CONFIRMATION });
+    expect(f.meta.mock.calls[0]![1]).toMatchObject({ phone: `+${c.chat.split('@')[0]}`, body: STOP_CONFIRMATION });
     near((await stop(c.chat))!.opted_out_at, 20);
     await official(c.chat, 'start', 10);
     for (const chat of c.chats) expect(await stop(chat)).toBeNull();
@@ -556,7 +556,7 @@ describe('the official line\'s webhook', () => {
     expect(await meta(delivery)).toBe(200);
     expect(await stop(c.chat)).not.toBeNull();
     // Only the confirmation: the other customer's message starts no second flow, and nobody is queued twice.
-    expect(sentByMeta()).toEqual([OFFICIAL_STOP_CONFIRMATION]);
+    expect(sentByMeta()).toEqual([STOP_CONFIRMATION]);
     expect(await scalar('select count(*)::int from app_whatsapp_flow_runs where chat_wid=$1', [other.chat])).toBe(1);
     expect(await scalar('select count(*)::int from app_wa_agent_jobs where chat_wid = any ($1)', [[c.chat, other.chat]])).toBe(2);
     // Sent once more: saved already, and nothing changes.
@@ -635,7 +635,7 @@ describe('flows', () => {
     let sends = 0;
     f.beforeMeta = async () => { sends += 1; if (sends === 2) { f.beforeMeta = null; await official(c.chat, 'stop'); } };
     await runDueFlows();
-    expect(sentByMeta()).toEqual(['One', 'Two', OFFICIAL_STOP_CONFIRMATION]);
+    expect(sentByMeta()).toEqual(['One', 'Two', STOP_CONFIRMATION]);
     expect(await runOf(id)).toEqual(ENDED);
   });
   it('count from the customer\'s message: one delivered late does not outlive the stop', async () => {
@@ -643,7 +643,7 @@ describe('flows', () => {
     await wrote(c.chat, 'prices');
     f.beforeMeta = async () => { f.beforeMeta = null; await official(c.chat, 'stop', 5); };
     await flowsOnInbound({ line: OFFICIAL, chatWid: c.chat, chatRecordId: null, contactName: null, messageId: 'm', sentAt: at(60).toISOString(), text: 'prices', choiceId: null, buttonPayload: null, adId: null, fromAd: false });
-    expect(sentByMeta()).toEqual(['One', OFFICIAL_STOP_CONFIRMATION]);
+    expect(sentByMeta()).toEqual(['One', STOP_CONFIRMATION]);
     expect(await q('select status, last_error from app_whatsapp_flow_runs where chat_wid=$1', [c.chat])).toEqual([{ status: 'stopped', last_error: 'opted_out' }]);
   });
   it('made for an earlier message while the stop was being saved send nothing', async () => {

@@ -14,12 +14,6 @@ import { sendOnCloudLine } from './whatsappCloud/send.js';
 import { sendAnswerOnLine } from './whatsappGateway.js';
 import { recordOutboundMessage } from './whatsappSendAuth.js';
 
-/**
- * What a customer on an official line is told; on a gateway line it is STOP_CONFIRMATION_TEXT. It opens with the same
- * words, by which the assistant knows a confirmation in the chat's history (isStopConfirmation).
- */
-export const OFFICIAL_STOP_CONFIRMATION = 'تم إيقاف رسائلنا الجماعية لك. للعودة اكتب: اشتراك\nYou will not receive our broadcasts any more. To join again, reply START.';
-
 const RULES_MEMORY_MS = 60_000;
 let rulesMemory: { rules: AssistantRules; until: number } | null = null;
 /** The company's stop words, remembered for a minute. When they can't be read the built-in ones stand: never no stop. */
@@ -111,13 +105,14 @@ async function withinLimit<T>(work: Promise<T>): Promise<T> {
   try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
 }
 
+/** The same words on every line, official or gateway: a stop ends every automatic message, not only broadcasts. */
 async function send(session: string, chatWid: string, reference: string): Promise<{ wid: string; body: string }> {
   const line = await cloudLineForSend(session);
   if (!line) return { wid: (await sendAnswerOnLine({ deviceId: session, phone: chatWid, body: STOP_CONFIRMATION_TEXT, reference })).wid, body: STOP_CONFIRMATION_TEXT };
   const c = whatsappCloudCapability;
   if (!(c.broadcastsEnabled === true && c.sendingEnabled === true && c.templateSendingEnabled === true)) throw new Error('broadcasts are off on official lines');
   const phone = chatWid.startsWith('bsuid:') ? chatWid.slice('bsuid:'.length) : `+${chatWid.split('@')[0] ?? ''}`;
-  return { wid: (await sendOnCloudLine(line, { phone, body: OFFICIAL_STOP_CONFIRMATION, reference })).wid, body: OFFICIAL_STOP_CONFIRMATION };
+  return { wid: (await sendOnCloudLine(line, { phone, body: STOP_CONFIRMATION_TEXT, reference })).wid, body: STOP_CONFIRMATION_TEXT };
 }
 
 /**

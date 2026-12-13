@@ -476,18 +476,36 @@ await test('nothing is left that names ManyChat', async () => {
 
 // Last, so every check above has run. It fails until the rule is put right (found 13 Dec 2026); only the nightly run
 // starts this file, so it holds no release.
-await test('a person’s own line, its owner off shift: a new client and the first call are still theirs', async () => {
+await test('a person’s own line, whoever is on shift: a new client and the first call are the line owner’s', async () => {
   const name = Object.fromEntries(Object.entries(U).map(([who, id]) => [id, who]));
+  const AD = '120252392129360732';
+  const capture = (on) => q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', $2::jsonb) where id=$1`, [SALES, JSON.stringify({ enabled: on, since: on ? '2026-01-01T00:00:00Z' : null })]);
+  // The webhook's own call (api/_lib/chatIngest.ts): it usually asks for the client before the queue runs.
+  const webhook = async (id, phone, ad) => {
+    await db.exec('SET ROLE service_role');
+    try { await q('select public.app_sales_intake($1,$2,$3)', ['whatsapp:' + id, ad ? 'whatsapp_ad' : 'whatsapp', JSON.stringify({ ...(ad ? { ad_id: ad } : {}), phone: wa(phone), at: ago(6) })]); } finally { await reset(); }
+  };
   const lost = [];
-  for (const [line, when, phone] of [['ahmed', '2026-12-14T18:00', '0512000021'], ['nora', '2026-12-15T18:00', '0512000022'], ['nora', '2026-12-16T10:30', '0512000023']]) {
-    at(when);
-    await q('update app_whatsapp_connections set owner_user_id=$1 where session_name=$2', [U[line], OWNED]);
-    await message(OWNED, phone, 'in', ago(6));
-    await drainAll();
-    const cid = await clientByPhone(phone), owner = (await data(cid)).client_owner, first = (await tasksOf(cid))[0]?.data.sales_rep;
-    if (owner !== U[line] || first !== U[line]) lost.push(`${when.slice(11)}: a client wrote to ${line}'s own line; the client went to ${name[owner] ?? 'nobody'}, the first call to ${name[first] ?? 'nobody'}`);
+  let n = 20;
+  for (const [line, when] of [['ahmed', '2026-12-14T18:00'], ['nora', '2026-12-15T18:00'], ['nora', '2026-12-16T10:30']]) {
+    for (const way of ['the queue alone', 'the webhook, then the queue', 'the webhook, capture off', 'an ad, capture off, the queue, then the webhook']) {
+      at(when);
+      n += 1;
+      const phone = `05120000${n}`, ad = way.startsWith('an ad') ? AD : null;
+      await capture(!way.includes('capture off'));
+      await q('update app_whatsapp_connections set owner_user_id=$1 where session_name=$2', [U[line], OWNED]);
+      const id = await message(OWNED, phone, 'in', ago(6), ad ? { meta: { ad: { ad_id: ad, ad_title: 'Synthetic ad', resolved: null } } } : {});
+      if (way.startsWith('the webhook')) await webhook(id, phone, ad);
+      await drainAll();
+      if (ad) await webhook(id, phone, ad);
+      const cid = await clientByPhone(phone);
+      assert.ok(cid, `${way}: the client exists`);
+      const owner = (await data(cid)).client_owner, first = (await tasksOf(cid))[0]?.data.sales_rep;
+      if (owner !== U[line] || first !== U[line]) lost.push(`${when.slice(11)}, ${line}'s line (${way}): the client went to ${name[owner] ?? 'nobody'}, the first call to ${name[first] ?? 'nobody'}`);
+    }
   }
-  assert.deepEqual(lost, [], `KNOWN FAULT, a new client on a salesperson's own WhatsApp line goes to whoever is on shift: ${lost.join('; ')}`);
+  await capture(true);
+  assert.deepEqual(lost, [], `KNOWN FAULT, a new client on a salesperson's own WhatsApp line goes to whoever is on shift (${lost.length} of 12 cases): ${lost.join('; ')}`);
 });
 
 console.log(`${passed} checks passed`);

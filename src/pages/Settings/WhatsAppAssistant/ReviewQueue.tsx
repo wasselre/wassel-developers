@@ -149,8 +149,8 @@ export function ReviewQueue({ feed, t, ar, onReview, onControl, onResolve }: {
   const shown = filter ? rows.filter((r) => r.group === filter) : rows;
   const waiting = rows.filter((r) => r.group !== 'chats').length;
 
-  return <section className="wa-card wa-card--compact wa-card--wide wa-q" aria-labelledby="wa-review-title" id="wa-review">
-    <div className="wa-card__head">
+  return <section className="wa-assistant-card wa-assistant-card--compact wa-assistant-card--wide wa-q" aria-labelledby="wa-review-title" id="wa-review">
+    <div className="wa-assistant-card__head">
       <div className="wa-q__title"><h2 id="wa-review-title">{t('Waiting for the team', 'بانتظار الفريق')}</h2>
         <StatusChip tone={waiting ? 'sand' : 'quiet'}>{ar ? `${waiting} بانتظار` : `${waiting} waiting`}</StatusChip></div>
       <HelpButton topic={t('Waiting for the team', 'بانتظار الفريق')}><p>{t('What the assistant left for a person, urgent first. Marking an item reviewed books nothing and changes no client data.', 'ما تركه المساعد لموظف، العاجل أولاً. «تمت المراجعة» لا يحجز شيئاً ولا يغير بيانات العميل.')}</p></HelpButton>

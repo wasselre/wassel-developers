@@ -234,7 +234,7 @@ async function checkScreen(page, origin, width, lang) {
   await page.locator('#wa-when').waitFor({ state: 'visible' });
   if (!await page.locator('[data-frame="app"] .main-content main .wa-assistant').count()) throw new Error(`${label}: the screen is not inside the app frame`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
-  const ids = await page.locator('.wa-assistant__cards .wa-card[id]').evaluateAll((cards) => cards.map((c) => c.id));
+  const ids = await page.locator('.wa-assistant__cards .wa-assistant-card[id]').evaluateAll((cards) => cards.map((c) => c.id));
   const order = ['wa-when', 'wa-handover', 'wa-followups', 'wa-rules', 'wa-talks', 'wa-asks', 'wa-knows'];
   if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the cards are out of order: ${ids.join(', ')}`);
   if (await page.locator('.wa-assistant h1').count()) throw new Error(`${label}: the screen repeats the tab's title as its own h1`);

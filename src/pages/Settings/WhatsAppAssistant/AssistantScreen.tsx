@@ -403,7 +403,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
 
         {/* P13.S4.5: nothing waiting is one quiet line, not a card. */}
         {nothingWaiting
-          ? <div className="wa-card--wide" id="wa-review"><EmptyLine message={t('Nothing waiting for the team. Questions, visit requests and hand-overs appear here.', 'لا شيء بانتظار الفريق. تظهر هنا الأسئلة وطلبات الزيارة والتحويلات.')} /></div>
+          ? <div className="wa-assistant-card--wide" id="wa-review"><EmptyLine message={t('Nothing waiting for the team. Questions, visit requests and hand-overs appear here.', 'لا شيء بانتظار الفريق. تظهر هنا الأسئلة وطلبات الزيارة والتحويلات.')} /></div>
           : <ReviewQueue feed={feed} t={t} ar={ar} onReview={onReview} onControl={onControl} onResolve={onResolve} />}
       </div>
 

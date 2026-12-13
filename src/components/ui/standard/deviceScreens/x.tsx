@@ -17,7 +17,7 @@ function Head({ facts, lines }: { facts: ScreenFacts; lines: number }) {
     <div className="xx-head">
       <Avatar facts={facts} size={40} />
       <div>
-        <div className="xx-name"><bdi className="drawn-line">{facts.name}</bdi><small>{facts.handle && <bdi dir="ltr">@{facts.handle}</bdi>}{!facts.sponsored && <span>· {when(facts)}</span>}</small>{facts.sponsored && <em>{words.ad}</em>}<Sign name="orbit" size={17} /><Dots size={18} /></div>
+        <div className="xx-name"><bdi className="drawn-line">{facts.name}</bdi><small>{facts.handle && <bdi dir="ltr">@{facts.handle}</bdi>}{when(facts) && <span>· {when(facts)}</span>}</small>{facts.sponsored && <em>{words.ad}</em>}<Sign name="orbit" size={17} /><Dots size={18} /></div>
         {(lines > 0 || titled(facts)) && <div className="xx-text">{titled(facts) && <b className="drawn-line" dir="auto">{facts.headline}</b>}{facts.caption && lines > 0 && <Caption text={facts.caption} lines={lines} more={words.more} />}</div>}
       </div>
     </div>

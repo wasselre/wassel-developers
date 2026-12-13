@@ -129,6 +129,19 @@ describe('a post already out', () => {
       if (app !== 'TikTok' && app !== 'YouTube' && !(app === 'Snapchat' && layout === 'reel')) expect(words, `${app} ${layout}`).toContain('3 Dec 2026');
     }
   });
+  it.each(['TikTok', 'Facebook', 'Snapchat', 'LinkedIn', 'X', 'YouTube'])('%s writes no time on a sponsored post, neither now nor a date, and no dot for one', async (app) => {
+    for (const ar of [false, true]) for (const layout of ['feed', 'story', 'reel'] as const) for (const device of ['phone', 'laptop'] as const) for (const published of [undefined, '3 Dec 2026']) {
+      const screen = lookFor({ ...base, app, ar, layout, view: device, sponsored: true, headline: 'Homes over the garden', cta: 'Ask for details', published });
+      const all = <div>{screen.under}{screen.over}</div>;
+      await act(async () => { if (view) view.update(all); else view = create(all, { createNodeMock: () => ({}) }); });
+      const words = text(view!.root), name = `${app} ${layout} ${device}`;
+      // YouTube calls the account by its handle.
+      expect(words, name).toMatch(/waha[ .]homes/i);
+      expect(words, name).not.toMatch(/just now|الآن|3 Dec 2026/i);
+      // Facebook keeps one dot after its own word, before the globe: who sees the post, not when.
+      expect(words.replace(/(Sponsored|مُموَّل) ·/g, ''), name).not.toContain('·');
+    }
+  });
 });
 
 describe('where the picture lies', () => {

@@ -31,6 +31,7 @@ vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: state.language, users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage, { GOOGLE_READD_SESSION_KEY } from './ConnectionsPage';
+import { startConnection } from './client';
 
 function row(id: string, platform: Connection['platform'], health: Connection['health']): Connection {
   return {
@@ -778,5 +779,87 @@ describe('Connections page', () => {
     await act(async () => { disconnect.props.onClick(); });
     expect(f.json()).toContain('يبقى وصل ظاهراً في حسابك على Google حتى تزيله من هناك.');
     await act(async () => { f.renderer.unmount(); });
+  });
+
+  describe('Connect while Meta is connected', () => {
+    const own = (id: string, platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection =>
+      ({ ...row(id, platform, health), account_kind, mode: 'client_owned' });
+    const connected = () => [own('login', 'meta', 'business'), own('page', 'facebook', 'page'), own('ig', 'instagram', 'ig_account'), own('ads', 'meta', 'ad_account')];
+    const metaCard = (renderer: ReactTestRenderer) => renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+    const buttons = (node: ReactTestRenderer['root'], label: string) => node.findAll(child => child.type === 'button' && textOf(child as unknown as Node).trim() === label);
+
+    it('offers Connect above the accounts, and every account keeps Disconnect', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      const f = await render();
+      const card = metaCard(f.renderer);
+      expect(buttons(card, 'Connect')).toHaveLength(1);
+      expect(buttons(card, 'Connect')[0]!.props['aria-label']).toBe('Connect Meta account');
+      expect(buttons(card, 'Disconnect')).toHaveLength(4);
+      const words = textOf(card as unknown as Node);
+      expect(words.indexOf('Connect', words.indexOf('4 accounts'))).toBeLessThan(words.indexOf('Account page'));
+      await act(async () => { f.renderer.unmount(); });
+    });
+
+    it('asks first, names the accounts and campaigns at risk, and starts nothing when the person keeps the connection', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      state.picker = true;
+      vi.mocked(startConnection).mockClear();
+      const f = await render();
+      // This picker sample asks for a reconnect; without it the card is plainly connected.
+      expect(buttons(metaCard(f.renderer), 'Reconnect')).toHaveLength(1);
+      await act(async () => { f.renderer.unmount(); });
+      state.picker = false;
+      const plain = await render();
+      await act(async () => { buttons(metaCard(plain.renderer), 'Connect')[0]!.props.onClick(); });
+      const words = textOf(plain.renderer.root as unknown as Node);
+      expect(words).toContain('If you cancel at Meta, nothing changes.');
+      expect(words).toContain('Account page, Account ig, Account ads');
+      expect(words).toContain('To keep them, choose all of them again.');
+      expect(startConnection).not.toHaveBeenCalled();
+      const question = plain.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!;
+      await act(async () => { question.props.onClose(); });
+      expect(textOf(plain.renderer.root as unknown as Node)).not.toContain('If you cancel at Meta');
+      expect(startConnection).not.toHaveBeenCalled();
+      await act(async () => { plain.renderer.unmount(); });
+    });
+
+    it('opens Meta only after the question is confirmed', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
+      const f = await render();
+      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
+      await act(async () => { await f.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!.props.onConfirm(); });
+      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
+      expect(textOf(f.renderer.root as unknown as Node)).toContain('no account changed');
+      expect(buttons(metaCard(f.renderer), 'Disconnect')).toHaveLength(4);
+      await act(async () => { f.renderer.unmount(); });
+    });
+
+    it('shows no Connect on a healthy card for accounts Wassel manages, other platforms, or someone who cannot manage', async () => {
+      state.language = 'en';
+      state.rows = [{ ...own('login', 'meta', 'business'), mode: 'wassel_managed' }, own('tik', 'tiktok', 'profile')];
+      const managed = await render();
+      expect(buttons(metaCard(managed.renderer), 'Connect')).toHaveLength(0);
+      expect(buttons(managed.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok'), 'Connect')).toHaveLength(0);
+      await act(async () => { managed.renderer.unmount(); });
+      state.rows = connected();
+      state.canManage = false;
+      const viewer = await render();
+      expect(buttons(metaCard(viewer.renderer), 'Connect')).toHaveLength(0);
+      await act(async () => { viewer.renderer.unmount(); });
+    });
+
+    it('a first connection is not asked about', async () => {
+      state.language = 'en';
+      state.rows = [];
+      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
+      const f = await render();
+      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
+      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
+      await act(async () => { f.renderer.unmount(); });
+    });
   });
 });

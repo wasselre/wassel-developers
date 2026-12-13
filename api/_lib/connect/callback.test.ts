@@ -349,6 +349,29 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.exchange).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the person cancels at Meta', '&error=access_denied', 'access_denied'],
+    ['Meta reports a fault', '&error=server_error', 'platform_error'],
+    ['Meta sends no code', '', 'missing_code'],
+  ])('a healthy Meta connection stays as it is when %s', async (_case, suffix, code) => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    const response = await connectCallbackHandler(await request('meta', 'meta', origin, suffix));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe(code);
+    expect(mocks.rpc.mock.calls.map(call => call[0])).toEqual(['app_connect_nonce_use']);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.setHealth).not.toHaveBeenCalled();
+  });
+
+  it('a healthy Meta connection stays as it is when the sign-in fails after Meta', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    mocks.exchange.mockRejectedValue(new Error('refused'));
+    const response = await connectCallbackHandler(await request());
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe('token_exchange_failed');
+    expect(mocks.rpc.mock.calls.map(call => call[0])).toEqual(['app_connect_nonce_use']);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.setHealth).not.toHaveBeenCalled();
+  });
+
   it('refuses all callback work while a switch is off', async () => {
     socialConnectCapability.connectEnabled = false;
     expect((await connectCallbackHandler(await request())).status).toBe(503);

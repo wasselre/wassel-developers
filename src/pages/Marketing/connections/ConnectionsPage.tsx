@@ -119,6 +119,7 @@ function ConnectionCard({
   onRefreshRows,
   onReaddStart,
   reconnectAnyway = false,
+  connectAgain = false,
   connectedBy,
   onErased,
   onGone,
@@ -137,6 +138,8 @@ function ConnectionCard({
   onReaddStart: () => void;
   /** B7: the Meta login is stored but its ad accounts are missing or need reconnecting, so offer Reconnect anyway. */
   reconnectAnyway?: boolean;
+  /** Meta is connected through the company's own login: offer Connect as well, to sign in again or with another account. */
+  connectAgain?: boolean;
   /** The team member who connected a row, from the team list already loaded (N1); null when unknown. */
   connectedBy?: (connection: Connection) => string | null;
   /** B12: every stored row for an account is gone; show the confirmation code and reload. */
@@ -202,6 +205,12 @@ function ConnectionCard({
       </div>
       <span className={`rounded-full px-3 py-1 text-sm font-bold ${enabled && status === 'connected' ? 'bg-[#E2ECDF] text-[#2F5634]' : enabled && status === 'needs_reconnect' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>{label}</span>
     </div>
+    {/* Above the accounts, so it is seen without scrolling past them; the page asks before it opens Meta. */}
+    {controls && connectAgain && status === 'connected' && !reconnectAnyway && <Button type="button" variant="secondary" className="mt-4 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
+      aria-label={busy === `connect:${card.key}` ? undefined : text(`ربط الحساب في ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
+      <Link2 size={18} aria-hidden="true" />
+      {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : text('ربط الحساب', 'Connect')}
+    </Button>}
     {googleDataUseId && <div className="mt-4 text-base leading-6 text-charcoal">
       <p id={googleDataUseId} className="text-lg leading-normal rtl:leading-[1.75]">{text(
         'تستخدم وصل تسجيل الدخول بحساب Google للعثور على حسابات Google Ads التي يمكنك الوصول إليها. تحفظ وصل تفاصيل الحساب ورموز الوصول المشفّرة في مساحة شركتك. عند تفعيل أدوات الحملات، ترسل وصل تعديلات حملاتك إلى Google وتعرض بيانات الأداء في تقارير مساحة شركتك.',
@@ -293,6 +302,8 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
+  // Connect pressed while Meta is connected: what a new sign-in can replace is said first.
+  const [connectingAgain, setConnectingAgain] = useState(false);
   const [erased, setErased] = useState<{ code: string; name: string } | null>(null);
   const [pickerSummary, setPickerSummary] = useState<PickerSummary | null>(null);
   const [pickerKey, setPickerKey] = useState(0);
@@ -345,13 +356,14 @@ export default function ConnectionsPage() {
   // BW-11: disconnecting a Meta login or ad account leaves its campaigns running in Meta; name them first.
   const disconnectingMeta = Boolean(disconnecting && disconnecting.platform === 'meta'
     && (disconnecting.account_kind === 'business' || disconnecting.account_kind === 'ad_account'));
+  const namesBlockers = disconnectingMeta || connectingAgain;
   useEffect(() => {
     setDisconnectBlockers([]);
-    if (!disconnectingMeta || !serviceOn('/api/connect/ad-accounts')) return;
+    if (!namesBlockers || !serviceOn('/api/connect/ad-accounts')) return;
     let live = true;
     listMetaAdAccounts().then(list => { if (live) setDisconnectBlockers(list.blockers); }).catch(() => undefined);
     return () => { live = false; };
-  }, [disconnectingMeta, disconnecting?.id]);
+  }, [namesBlockers, disconnecting?.id]);
 
   async function connect(card: ConnectionCardDefinition) {
     setBusy(`connect:${card.key}`);
@@ -458,8 +470,8 @@ export default function ConnectionsPage() {
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
       {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
-        onConnect={card => void connect(card)} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
-        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
+        onConnect={card => { if (card.key === 'meta' && metaLoginStored && cardStatus(card, rows) === 'connected' && !pickerSummary?.needsReconnect) setConnectingAgain(true); else void connect(card); }} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectAgain={card.key === 'meta' && metaLoginStored} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }} />)}
     </div>}
@@ -473,6 +485,24 @@ export default function ConnectionsPage() {
     </>}
     {rows && showLinkedinAds && linkedinCard && <LinkedInAdsBillingAdmin key={`linkedin-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(linkedinCard)} reconnecting={busy === 'connect:linkedin'} />}
+    <ConfirmModal
+      open={connectingAgain}
+      danger={false}
+      title={text('ربط Meta مرة أخرى؟', 'Connect Meta again?')}
+      message={<>
+        <span>{text('حساباتك في Meta متصلة الآن. إن ألغيت لدى Meta فلن يتغير شيء.', 'Your Meta accounts are connected now. If you cancel at Meta, nothing changes.')}</span>
+        <span className="mt-3 block">{text('إن سجّلت الدخول بحساب آخر أو اخترت حسابات أقل، فقد يتوقف وصل عن استخدام الحسابات الحالية: ', 'If you sign in with another account or choose fewer accounts, Wassel may stop using the current ones: ')}<bdi className="font-bold">{metaAccounts.filter(account => account.account_kind !== 'business').map(account => accountDisplayName(account, ar)).join(ar ? '، ' : ', ')}</bdi>{text('. للاحتفاظ بها اخترها كلها من جديد.', '. To keep them, choose all of them again.')}</span>
+        {connectingAgain && disconnectBlockers.length > 0 && <span className="mt-3 block rounded-xl bg-[#F6DED8] p-3 text-[#8E2F22]" role="alert">
+          {text('هذه الحملات تعمل على الحساب الحالي أو بقي من ميزانيتها، وستبقى في Meta دون أن يديرها وصل إن استُبدل الحساب:', 'These campaigns run on the current account or have budget left. If the account is replaced, they stay in Meta with nothing in Wassel managing them:')}
+          <span className="mt-1 block">{disconnectBlockers.map(campaign => campaign.name).join(ar ? '، ' : ', ')}</span>
+        </span>}
+      </>}
+      confirmLabel={text('المتابعة إلى Meta', 'Continue to Meta')}
+      cancelLabel={text('إبقاء الربط الحالي', 'Keep the current connection')}
+      busy={Boolean(busy)}
+      onClose={() => setConnectingAgain(false)}
+      onConfirm={() => { setConnectingAgain(false); if (metaCard) void connect(metaCard); }}
+    />
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

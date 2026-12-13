@@ -11,6 +11,8 @@ export const valuesOf = (v: unknown): string[] => (Array.isArray(v) ? v : v == n
 const time = (v: unknown) => typeof v === 'string' && v ? Date.parse(v) : NaN;
 const terminal = new Set(['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار']);
 export const eventRep = (r: AppRecord) => idOf(r.data.sales_rep || r.data.sales_representative);
+/** Who a deal's request, confirmation or sale counts for; empty means the deal's employee (as app_private.deal_credit, docs/sales/client-owner-move.md). */
+export const dealRep = (r: AppRecord, what: 'request' | 'reservation' | 'sale') => idOf(r.data[`${what}_credit`] || r.data.sales_rep);
 export const eventProject = (r: AppRecord) => idOf(r.data.project_id || r.data.main_project_id);
 export function riyadhDate(ms: number) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms); }
 export function dateInRange(value: unknown, f: Filters) {
@@ -36,15 +38,16 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
   const sourceMatches = (r: AppRecord | undefined) => !f.source || (f.source === '__unknown' ? !valuesOf(r?.data.client_sources).length : valuesOf(r?.data.client_sources).includes(f.source));
   const repMatches = (rep: string) => !f.rep || (f.rep === '__unknown' ? !rep : rep === f.rep);
   const clients = activeClients.filter(r => sourceMatches(r) && repMatches(idOf(r.data.client_owner)) && (!f.project || relatedProjectClients.has(r.id)));
-  const events = (name: Exclude<ReportModel, 'clients'>) => data[name].filter(r => {
+  const events = (name: Exclude<ReportModel, 'clients'>, rep = eventRep) => data[name].filter(r => {
     const linked = byClient.get(idOf(r.data.client_id));
     if (idOf(r.data.client_id) && !linked) return false;
-    return sourceMatches(linked) && repMatches(eventRep(r)) && (!f.project || eventProject(r) === f.project);
+    return sourceMatches(linked) && repMatches(rep(r)) && (!f.project || eventProject(r) === f.project);
   });
   const followups = events('followups');
   const appointments = events('appointments');
   const visits = events('visits').filter(r => dateInRange(r.data.scheduled_datetime, f));
-  const reservations = events('reservations');
+  // Each of the three counts for its own person (a client may have moved in between).
+  const reservations = events('reservations', r => dealRep(r, 'request')), confirmations = events('reservations', r => dealRep(r, 'reservation')), sales = events('reservations', r => dealRep(r, 'sale'));
   const periodAppointments = appointments.filter(r => dateInRange(r.data.appointment_date, f));
   const open = followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)));
   // Late = past the end of the assignee's shift covering the due time (owner, 2026-10-20);
@@ -67,9 +70,9 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
   const measured = completed.filter(r => Number.isFinite(time(r.data.actual_datetime)) && Number.isFinite(time(r.data.scheduled_datetime)));
   const onTime = measured.filter(r => time(r.data.actual_datetime) <= time(r.data.scheduled_datetime));
   const reservationPeriod = reservations.filter(r => dateInRange(r.data.reservation_date, f));
-  const confirmed = reservations.filter(r => r.data.reservation_status === 'confirmed' && (!r.data.expires_at || time(r.data.expires_at) > now) && dateInRange(r.data.confirmed_at, f));
+  const confirmed = confirmations.filter(r => r.data.reservation_status === 'confirmed' && (!r.data.expires_at || time(r.data.expires_at) > now) && dateInRange(r.data.confirmed_at, f));
   const expired = reservations.filter(r => r.data.reservation_status === 'expired' || (r.data.reservation_status === 'confirmed' && Number.isFinite(time(r.data.expires_at)) && time(r.data.expires_at) <= now)).filter(r => dateInRange(r.data.expires_at, f));
-  const sold = reservations.filter(r => r.data.reservation_status === 'sold' && Number.isFinite(time(r.data.sold_at)) && dateInRange(r.data.sold_at, f));
+  const sold = sales.filter(r => r.data.reservation_status === 'sold' && Number.isFinite(time(r.data.sold_at)) && dateInRange(r.data.sold_at, f));
   const pricedSold = sold.filter(r => r.data.agreed_price !== '' && r.data.agreed_price != null && Number.isFinite(Number(r.data.agreed_price)) && Number(r.data.agreed_price) > 0);
   const groups = (rows: AppRecord[], field: string) => {
     const map = new Map<string, AppRecord[]>();
@@ -84,8 +87,8 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
   const lostNow = groups(lost.filter(c => dateInRange(c.data.lost_at, f)), 'lost_reason');
   const lostReasons = [...lostNow, ...(lostBefore ?? []).filter(b => !lostNow.some(g => g.key === b.key)).map(b => ({ key: b.key, rows: [] as AppRecord[] }))]
     .map(g => ({ ...g, previous: lostBefore ? lostBefore.find(b => b.key === g.key)?.rows ?? [] : null }));
-  const repIds = new Set([...clients.map(c => idOf(c.data.client_owner)), ...visits.map(eventRep), ...confirmed.map(eventRep), ...sold.map(eventRep), ...measured.map(eventRep)]);
-  const reps = [...repIds].map(id => ({ id, clients: clients.filter(c => idOf(c.data.client_owner) === id), visits: visits.filter(r => eventRep(r) === id), confirmed: confirmed.filter(r => eventRep(r) === id), sold: sold.filter(r => eventRep(r) === id), measured: measured.filter(r => eventRep(r) === id), onTime: onTime.filter(r => eventRep(r) === id) })).sort((a, b) => b.clients.length - a.clients.length);
+  const repIds = new Set([...clients.map(c => idOf(c.data.client_owner)), ...visits.map(eventRep), ...confirmed.map(r => dealRep(r, 'reservation')), ...sold.map(r => dealRep(r, 'sale')), ...measured.map(eventRep)]);
+  const reps = [...repIds].map(id => ({ id, clients: clients.filter(c => idOf(c.data.client_owner) === id), visits: visits.filter(r => eventRep(r) === id), confirmed: confirmed.filter(r => dealRep(r, 'reservation') === id), sold: sold.filter(r => dealRep(r, 'sale') === id), measured: measured.filter(r => eventRep(r) === id), onTime: onTime.filter(r => eventRep(r) === id) })).sort((a, b) => b.clients.length - a.clients.length);
   return { clients, active: clients.filter(c => !terminal.has(String(c.data.client_stage))), unassigned: clients.filter(c => !idOf(c.data.client_owner)), overdueClients, noAction, overdue, open, completed, measured, onTime, appointments: periodAppointments, visits, confirmed, expired, sold, pricedSold, soldValue: pricedSold.reduce((sum, r) => sum + Number(r.data.agreed_price), 0), drafts: reservationPeriod.filter(r => r.data.reservation_status === 'draft'), cancelled: reservationPeriod.filter(r => r.data.reservation_status === 'cancelled'), stages: groups(clients, 'client_stage'), visitResults: groups(visits, 'visit_result'), appointmentResults: groups(periodAppointments, 'appointment_status'), lostReasons, lostPeriod: before, lostUndated: lost.filter(c => !Number.isFinite(time(c.data.lost_at))), unqualifiedReasons: groups(clients.filter(c => c.data.client_stage === 'غير مؤهل'), 'client_status'), searching: clients.filter(c => c.data.client_stage === 'طلب غير مجاب'), reps,
     missingDates: { visits: events('visits').filter(r => !Number.isFinite(time(r.data.scheduled_datetime))).length, appointments: appointments.filter(r => !Number.isFinite(time(r.data.appointment_date))).length, completions: followups.filter(r => r.data.followup_status === 'completed' && !Number.isFinite(time(r.data.actual_datetime))).length } };
 }

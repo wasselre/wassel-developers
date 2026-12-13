@@ -26,7 +26,7 @@ import { useIgnoredClients } from '@/lib/sales/ignoredClients';
 import { Pick } from '@/pages/Sales/Collections/collectionsStandard';
 import { salesDataFromRecords } from './load';
 import { LostReasons } from './LostReasons';
-import { computeSalesReport, eventProject, eventRep, idOf, REPORT_MODELS, valuesOf, type Filters, type SalesData } from './metrics';
+import { computeSalesReport, dealRep, eventProject, eventRep, idOf, REPORT_MODELS, valuesOf, type Filters, type SalesData } from './metrics';
 import './salesReports.css';
 
 const PAGE = 50;
@@ -93,7 +93,7 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reason
   const [search, setSearch] = useState('');
   const invalidRange = !!filters.from && !!filters.to && filters.from > filters.to;
   const report = useMemo(() => computeSalesReport(data, filters, now), [data, filters, now]);
-  const repIds = [...new Set([...data.clients.map(r => idOf(r.data.client_owner)), ...[...data.followups, ...data.visits, ...data.reservations, ...data.appointments].map(eventRep)].filter(Boolean))];
+  const repIds = [...new Set([...data.clients.map(r => idOf(r.data.client_owner)), ...[...data.followups, ...data.visits, ...data.reservations, ...data.appointments].map(eventRep), ...data.reservations.flatMap(r => [dealRep(r, 'request'), dealRep(r, 'reservation'), dealRep(r, 'sale')])].filter(Boolean))];
   const sourceIds = [...new Set(data.clients.flatMap(r => valuesOf(r.data.client_sources)))].sort();
   const projectIds = [...new Set(Object.values(data).flat().map(eventProject).filter(Boolean))];
   const repName = (id: string) => id ? names[id] || t('مسؤول غير معروف', 'Unknown salesperson') : t('غير معيّن', 'Unassigned');

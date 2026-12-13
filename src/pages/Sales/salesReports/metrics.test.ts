@@ -33,6 +33,17 @@ describe('Sales reporting evidence', () => {
     const r = computeSalesReport(data, all, now); expect(r.measured).toHaveLength(1); expect(r.onTime).toHaveLength(0);
     expect(r.reps.find(r => r.id === 'alice')?.visits).toHaveLength(0); expect(r.reps.find(r => r.id === 'bob')?.visits).toHaveLength(1);
   });
+  it('a deal that moved: the request, the confirmation and the sale each count for their own person', () => {
+    const data = empty(); data.clients = [row('c', { client_stage: 'مغلق ناجح', client_owner: 'cora' })];
+    data.reservations = [row('r', { client_id: 'c', sales_rep: 'cora', request_credit: 'alice', reservation_credit: 'bob', sale_credit: null, reservation_status: 'sold', sold_at: '2026-10-05', agreed_price: 100 }),
+      row('kept', { client_id: 'c', sales_rep: 'cora', request_credit: 'alice', reservation_credit: 'alice', sale_credit: 'alice', reservation_status: 'sold', sold_at: '2026-10-05', agreed_price: 50 }),
+      row('held', { client_id: 'c', sales_rep: 'cora', request_credit: 'alice', reservation_credit: 'bob', reservation_status: 'confirmed', confirmed_at: '2026-10-04', expires_at: '2026-12-01' })];
+    const people = Object.fromEntries(computeSalesReport(data, all, now).reps.map((x) => [x.id, [x.confirmed.length, x.sold.length]]));
+    expect(people).toEqual({ cora: [0, 1], alice: [0, 1], bob: [1, 0] });
+    expect(computeSalesReport(data, { ...all, rep: 'alice' }, now).soldValue).toBe(50); expect(computeSalesReport(data, { ...all, rep: 'cora' }, now).soldValue).toBe(100);
+    expect(computeSalesReport(data, { ...all, rep: 'bob' }, now).confirmed.map((x) => x.id)).toEqual(['held']);
+    expect(computeSalesReport(data, all, now).sold).toHaveLength(2);
+  });
   it('filters project/source links without double-counting clients and preserves unknown sources', () => {
     const data = empty(); data.clients = [row('c', { client_sources: ['WhatsApp'], client_stage: 'جديد' }), row('u', { client_stage: 'خاسر', lost_reason: 'price' })];
     data.visits = [row('v1', { client_id: ['c'], project_id: ['p'] }), row('v2', { client_id: 'c', project_id: 'p' })];

@@ -1,65 +1,35 @@
-import { useMarketingAction, useMarketingRead, useMarketingDraft, MarketingReadFeedback } from '../MarketingFeedback';
-import { DatePicker } from '@/components/ui/standard/DatePicker';
-import { TextField } from '@/components/ui/standard/Field';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, FileWarning, Info, Plus, Send, StickyNote } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { formatDate } from '@/components/ui/standard/dates';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
-import { MarketingSelect } from '../StandardControls';
-import { MarketingButton } from '../StandardControls';
-import { MarketingPageTitle } from '../StandardControls';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, FileWarning, Plus, Send, StickyNote, X } from 'lucide-react';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useHas } from '@/lib/access/useAccess';
-import { openTask, publicationState, type Content } from '@/lib/marketingOS/app';
-import { formatDate, formatMonth } from '@/components/ui/standard/dates';
+import type { Content } from '@/lib/marketingOS/app';
+import { ThumbSigner } from '../components/Thumb';
+import { isImageAsset } from '../lib/assetUrls';
+import { MarketingReadFeedback, useMarketingAction, useMarketingDraft, useMarketingRead } from '../MarketingFeedback';
 import { useStudio } from '../StudioWorkspace';
-import { platformName } from '../social/SocialPage';
 import { type Note, type PlanResult } from './api';
+import { CalendarBox, type CalendarBoxState, type NoteDraft } from './CalendarBox';
+import { CalendarDays } from './CalendarDays';
+import { calendarEntries, dayInRange, dayItems, entryState, KIND, lifecycle, MONTH_ITEMS, rangeTitle, shownWeeks, STALE, stepAnchor, undatedWorks, type CalendarEntry, type CalendarView } from './CalendarModel';
+import { CalendarTray } from './CalendarTray';
 import { useCanOpen, useWorkspace } from './context';
-import { blocksRelease, counted, monthWeeks, riyadhDay, riyadhInstant, WORDS } from './facts';
+import { blocksRelease, counted, riyadhDay, riyadhInstant, WORDS } from './facts';
+import { contentAsset, PostChip, type PostTone } from './PostChip';
+import './calendar.css';
 
-type Kind = 'planned' | 'scheduled' | 'published' | 'attention';
-interface Entry { key: string; day: string; kind: Kind; title: string; to: string; content?: Content; platform?: string; url?: string | null; stale: boolean }
-
-const WEEKDAYS: [string, string][] = [['الأحد', 'Sun'], ['الاثنين', 'Mon'], ['الثلاثاء', 'Tue'], ['الأربعاء', 'Wed'], ['الخميس', 'Thu'], ['الجمعة', 'Fri'], ['السبت', 'Sat']];
-const KIND: Record<Kind, [string, string]> = {
-  planned: ['مخطط', 'Planned'], scheduled: ['مجدول لدى المنصة', 'Scheduled at the platform'],
-  published: ['منشور', 'Posted'], attention: ['يحتاج انتباهًا', 'Needs attention'],
-};
 // A shape for every kind, so the calendar never relies on colour alone.
-const ICON: Record<Kind, ReactNode> = {
-  planned: <CalendarClock size={12} aria-hidden />, scheduled: <Send size={12} aria-hidden />,
-  published: <CheckCircle2 size={12} aria-hidden />, attention: <AlertTriangle size={12} aria-hidden />,
-};
-const STALE_ICON = <FileWarning size={12} aria-hidden />;
-
-/** A plan date is kept from a year ago to three years ahead (the database refuses the rest too). */
-function dayInRange(day: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
-  const t = Date.parse(`${day}T09:00:00+03:00`);
-  return Number.isFinite(t) && t >= Date.now() - 365 * 86400_000 && t <= Date.now() + 3 * 365 * 86400_000;
-}
-
-/** A chosen date stays a draft until Save; dismissing a picker never writes a plan. */
-function PlanDateInput({ value, label, recordId, disabled, onCommit, ar }: { value: string; label: string; recordId: string; disabled: boolean; onCommit: (day: string) => Promise<boolean>; ar: boolean }) {
-  const [draft, setDraft, clearDraft] = useMarketingDraft(`marketing-plan-date:${recordId}`, value, { ready: true, canEdit: true, version: value || 'undated', clean: (next) => typeof next === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(next) ? next : value });
-  const [acknowledged, setAcknowledged] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => { setAcknowledged(null); setInvalid(false); }, [value]);
-  const commit = async () => {
-    if (!draft || draft === (acknowledged ?? value)) { setInvalid(false); return; }
-    if (!dayInRange(draft)) { setInvalid(true); return; }
-    setInvalid(false);
-    if (await onCommit(draft)) { clearDraft(draft); setAcknowledged(draft); }
-  };
-  return (
-    <span className="mw-date">
-      <DatePicker value={draft} label={label} disabled={disabled} allowPast clearable={false}
-        onChange={(next) => { setDraft(next); setInvalid(false); }} />
-      {draft && draft !== (acknowledged ?? value) && <MarketingButton type="button" className="app-btn" disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={commit}>{ar ? 'حفظ' : 'Save'}</MarketingButton>}
-      {invalid && <span className="mw-date-error" role="alert">{ar ? 'اختر تاريخًا بين سنة مضت وثلاث سنوات قادمة.' : 'Choose a date from a year ago to three years ahead.'}</span>}
-    </span>
-  );
-}
+const ICON: Record<PostTone, JSX.Element> = { planned: <CalendarClock />, scheduled: <Send />, published: <CheckCircle2 />, attention: <AlertTriangle /> };
+/** More works than one tray row ever shows on a wide screen, so the tray's pictures are asked for once. */
+const TRAY_MOST = 6;
+/** Narrower than this, seven columns cannot hold a name; the days are listed instead, as on a phone. */
+const GRID_LEAST = 640;
 
 /** /m/calendar: the plan. A date here sends nothing; the platform schedule is the Publishing page's. */
 export function CalendarPage() {
@@ -67,48 +37,39 @@ export function CalendarPage() {
   const w = useWorkspace();
   const canOpen = useCanOpen();
   const canPlan = useHas('marketing', 'content.plan');
+  const phone = useNarrowScreen();
+  const navigate = useNavigate();
   const { data, text, ar, instagram } = s;
+  const language = ar ? 'ar' : 'en';
   const today = riyadhDay(new Date().toISOString())!;
-  const [cursor, setCursor] = useState(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 }));
-  const [noteForm, setNoteForm, clearNoteDraft] = useMarketingDraft<{ day: string; body: string; project: string } | null>('marketing-calendar-note', null, { ready: true, canEdit: canPlan, version: 'new-note', clean: (value) => {
+  const [view, setView] = useState<CalendarView>('month');
+  const [anchor, setAnchor] = useState(today);
+  const [box, setBox] = useState<CalendarBoxState | null>(null);
+  const [noteForm, setNoteForm, clearNoteDraft] = useMarketingDraft<NoteDraft | null>('marketing-calendar-note', null, { ready: true, canEdit: canPlan, version: 'new-note', clean: (value) => {
     const row = value && typeof value === 'object' ? value as Record<string, unknown> : {};
     return typeof row.day === 'string' && typeof row.body === 'string' ? { day: row.day, body: row.body.slice(0, 500), project: typeof row.project === 'string' && s.data.projects.some((project) => project.id === row.project) ? row.project : '' } : null;
   } });
   const { busy, run, bind, feedback } = useMarketingAction();
   const undo = useOptionalUndo();
   const [message, setMessage] = useState<string | null>(null);
-  const weeks = useMemo(() => monthWeeks(cursor.year, cursor.month), [cursor]);
+  const [removed, setRemoved] = useState<Note | null>(null);
+
+  const weeks = useMemo(() => shownWeeks(view, anchor), [view, anchor]);
   const from = weeks[0]?.[0] ?? today, to = weeks[weeks.length - 1]?.[6] ?? today;
-
   const notesRead = useMarketingRead(() => w.api.view<Note[]>('notes', { from, to }), [from, to]);
-  const notes = notesRead.data ?? [];
   const loadNotes = notesRead.reload;
+  const notes = useMemo(() => (notesRead.data ?? []).filter((x) => !s.project || !x.project_id || x.project_id === s.project), [notesRead.data, s.project]);
+  const entries = useMemo(() => calendarEntries(data, s.project, w.freshness), [data, s.project, w.freshness]);
+  const undated = useMemo(() => undatedWorks(data, s.project), [data, s.project]);
+  const nothing = !entries.length && !undated.length;
+  const itemsOf = (day: string) => dayItems(day, entries, notes);
 
-  const inScope = (c?: Content) => Boolean(c) && (!s.project || c!.project_id === s.project);
-  const noteInScope = (x: Note) => !s.project || !x.project_id || x.project_id === s.project;
-  const entries = useMemo(() => {
-    const out: Entry[] = [];
-    const posted = new Set<string>();
-    for (const p of data.publications) {
-      if (p.status === 'cancelled') continue;
-      const c = data.content.find((x) => x.id === p.content_id);
-      if (!inScope(c)) continue;
-      posted.add(p.content_id);
-      const state = publicationState(p, data.execution.find((e) => e.publication_id === p.id));
-      const day = riyadhDay(p.published_at ?? p.scheduled_at);
-      if (!day) continue;
-      const kind: Kind = state === 'published' ? 'published' : state === 'attention' ? 'attention' : state === 'draft' ? 'planned' : 'scheduled';
-      out.push({ key: `p-${p.id}`, day, kind, title: c!.title, to: `/m/content/${c!.id}`, content: c, platform: p.platform, url: p.external_url, stale: kind !== 'published' && blocksRelease(w.freshness[c!.id]) });
-    }
-    for (const c of data.content) {
-      if (!inScope(c) || posted.has(c.id) || !c.target_publish_at) continue;
-      const day = riyadhDay(c.target_publish_at);
-      if (day) out.push({ key: `c-${c.id}`, day, kind: 'planned', title: c.title, to: `/m/content/${c.id}`, content: c, stale: blocksRelease(w.freshness[c.id]) });
-    }
-    return out;
-  }, [data, s.project, w.freshness]);
-  const undated = data.content.filter((c) => inScope(c) && !c.target_publish_at && !data.publications.some((p) => p.content_id === c.id && p.status !== 'cancelled'));
+  // The standard's words and Latin digits (B6.1, B6.3): «الأحد 8 نوفمبر», «نوفمبر 2026».
+  const dayName = (day: string) => formatDate(day, new Date(), language);
+  const title = rangeTitle(view, anchor, language);
 
+  /* ── what a person does here ─────────────────────────────────────────── */
+  const open = (next: CalendarBoxState | null) => { setRemoved(null); setBox(next); };
   async function planDate(content: Content, day: string | null) {
     return run(async () => {
       setMessage(null);
@@ -123,144 +84,139 @@ export function CalendarPage() {
       setMessage(parts.join(' '));
     });
   }
+  const afterNote = () => open(box?.kind === 'note' && box.back ? { kind: 'day', day: box.back } : null);
   const addNote = bind('add-calendar-note', async () => {
     if (!noteForm || !noteForm.body.trim() || !dayInRange(noteForm.day) || !canPlan) return;
     await w.api.act('note_add', { day: noteForm.day, body: noteForm.body.trim(), project_id: noteForm.project || null });
-    clearNoteDraft(null); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); await loadNotes();
+    clearNoteDraft(null); afterNote(); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); await loadNotes();
   }, undefined, busy || !canPlan || !noteForm?.body.trim() || !dayInRange(noteForm?.day ?? ''));
+  const restoreNote = (note: Note) => run(async () => { await w.api.act('note_restore', { id: note.id }); setRemoved(null); await loadNotes(); });
   async function archiveNote(note: Note) {
     await run(async () => {
       await w.api.act('note_archive', { id: note.id }); setMessage(null);
-      undo?.show({ message: text('حُذفت الملاحظة.', 'The note was removed.'), duration: 5000, undo: async () => {
-        if (!await run(async () => { await w.api.act('note_restore', { id: note.id }); await loadNotes(); })) throw new Error('note_restore_refused');
-      } });
+      // The undo bar sits under an open pop-up, so a note removed inside the day box is brought back from there.
+      if (box) setRemoved(note);
+      else undo?.show({ message: text('حُذفت الملاحظة.', 'The note was removed.'), duration: 5000, undo: async () => { if (!await restoreNote(note)) throw new Error('note_restore_refused'); } });
       await loadNotes();
     });
   }
-
-  // The standard's words and Latin digits (B6.1, B6.3): «الأحد 8 نوفمبر», «نوفمبر 2026».
-  const dayName = (day: string) => formatDate(day, new Date(), ar ? 'ar' : 'en');
-  const monthName = formatMonth(cursor.year, cursor.month, ar ? 'ar' : 'en');
-  const step = (delta: number) => setCursor(({ year, month }) => { const d = new Date(Date.UTC(year, month + delta, 1)); return { year: d.getUTCFullYear(), month: d.getUTCMonth() }; });
-  const lifecycle = (c?: Content) => !c ? null : openTask(c, data.tasks) ? text('قيد العمل', 'In progress')
-    : c.data.app_approval ? (blocksRelease(w.freshness[c.id]) ? text('معتمد · تغيّرت الحقائق', 'Approved · facts changed') : text('معتمد', 'Approved')) : text('مسودة', 'Draft');
-  const openNote = (day: string) => { setNoteForm({ day, body: '', project: s.project }); setMessage(null); };
-  const entryLink = (x: Entry, meta: ReactNode) => {
-    const body = <>
-      <span className="mw-entry-title">{ICON[x.kind]} {x.title}</span>
-      <span className="mw-entry-meta">{meta}</span>
-      {x.stale && <span className="mw-entry-flag">{STALE_ICON} {text('تغيّرت الحقائق', 'Facts changed')}</span>}
-    </>;
-    return canOpen(x.to)
-      ? <Link key={x.key} to={x.to} className={`mw-entry ${x.kind} ${x.stale ? 'stale' : ''}`}>{body}</Link>
-      : <span key={x.key} className={`mw-entry ${x.kind} ${x.stale ? 'stale' : ''}`}>{body}</span>;
+  /** A note being written keeps its words when the pop-up is closed; opened from a day, it takes that day. */
+  const typed = noteForm?.body.trim() ? noteForm : null;
+  const openNote = (day?: string, back?: string) => {
+    setNoteForm(typed ? { ...typed, day: day ?? typed.day } : { day: day ?? today, body: '', project: s.project });
+    setMessage(null); open({ kind: 'note', back });
   };
-  const noteRow = (note: Note) => (
-    <div key={note.id} className="mw-note"><StickyNote size={12} aria-hidden /> <span>{note.body}</span>
-      {canPlan && <MarketingButton className="mw-icon-btn" disabled={busy} onClick={() => void archiveNote(note)} aria-label={text(`احذف الملاحظة: ${note.body}`, `Remove the note: ${note.body}`)}><X size={14} /></MarketingButton>}
-    </div>
-  );
+  const dropWork = (day: string, id: string) => {
+    const planned = entries.find((x) => x.content.id === id && x.movable);
+    if (!canPlan || busy || (!planned && !undated.some((x) => x.id === id)) || planned?.day === day) return;
+    setMessage(null); open({ kind: 'day', day, offer: id });
+  };
+  const offered = box?.kind === 'day' && box.offer ? data.content.find((x) => x.id === box.offer) : undefined;
 
+  // A saved date can take away the button that opened the pop-up; the result line then takes the focus, not the page's top.
+  const result = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (box || !message) return;
+    const timer = window.setTimeout(() => { if (document.activeElement === document.body) result.current?.focus({ preventScroll: true }); }, 30);
+    return () => window.clearTimeout(timer);
+  }, [box, message]);
+
+  const panel = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setTight(node.clientWidth > 0 && node.clientWidth < GRID_LEAST);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const list = phone || tight;
+
+  /* ── the chips, and one request for the pictures on screen ───────────── */
+  const staleWords = (on: boolean) => on ? text(...STALE) : undefined;
+  const link = (path: string) => canOpen(path) ? path : undefined;
+  const entryChip = (entry: CalendarEntry, size: 'compact' | 'card') => (
+    <PostChip size={size} title={entry.title} asset={entry.asset} platform={entry.platform} icon={ICON[entry.tone]} tone={entry.tone} state={entryState(entry, data, text)} flag={staleWords(entry.stale)} to={link(entry.to)} />
+  );
+  const workChip = (work: Content, size: 'compact' | 'card') => (
+    <PostChip size={size} title={work.title} asset={contentAsset(data, work.id)} tone="planned" state={lifecycle(work, data, text)} flag={staleWords(blocksRelease(w.freshness[work.id]))} to={link(`/m/content/${work.id}`)} />
+  );
+  const pictures = useMemo(() => {
+    const short = view === 'month' && !list, month = anchor.slice(0, 7);
+    const days = weeks.flat().filter((day) => !list || view === 'week' || day.startsWith(month));
+    const items = days.flatMap((day) => dayItems(day, entries, notes).slice(0, short && !(box?.kind === 'day' && box.day === day) ? MONTH_ITEMS : undefined));
+    const works = box?.kind === 'dates' ? undated : phone ? [] : undated.slice(0, TRAY_MOST);
+    return [...items.map((item) => item.kind === 'entry' ? item.entry.asset : null), ...[...works, ...(offered ? [offered] : [])].map((work) => contentAsset(data, work.id))]
+      .filter((asset) => asset && isImageAsset(asset));
+  }, [view, phone, list, anchor, weeks, entries, notes, undated, data, box, offered]);
+
+  const lines = <>{feedback}<div role="status" aria-live="polite" className="cal-live">{message && <p ref={result} tabIndex={-1} className="cal-message">{message}</p>}</div></>;
+  const Back = ar ? ChevronRight : ChevronLeft, Next = ar ? ChevronLeft : ChevronRight;
+  const noteLabel = text('ملاحظة', 'Note');
   return (
-    <div className="mw-page">
-      <div className="mw-section-head">
-        <MarketingPageTitle>{text('التقويم', 'Calendar')}</MarketingPageTitle>
-        <p className="app-muted">{text(
-          'خطّط مواعيد التصاميم والمنشورات هنا. الموعد المخطط لا يرسل شيئًا؛ الإرسال إلى المنصة يتم من صفحة النشر بعد الاعتماد. تغيير الموعد ينقل مواعيد الخطوات المفتوحة المحسوبة منه.',
-          'Plan when designs and posts should go out. A planned date sends nothing; handing a post to the platform happens on Publishing, after approval. Moving a date moves the open steps planned from it.')}</p>
-      </div>
-      {!instagram.activated && <p className="app-notice" role="note">{text('النشر التلقائي غير مفعّل لشركتك. التخطيط والمراجعة يعملان بدون أي حساب متصل.', 'Automatic posting is off for your company. Planning and review work without any connected account.')}</p>}
-      {feedback}<MarketingReadFeedback reads={[notesRead]} />
-      <div role="status" aria-live="polite" className="mw-live">
-        {message && <p className="app-notice">{message}</p>}
+    <ThumbSigner rows={pictures}>
+      <div className="cal">
+        <PageTop title={text('التقويم', 'Calendar')} phone={phone}
+          help={{ topic: text('التقويم', 'Calendar'), content: <>
+            <p>{text(
+              'خطّط مواعيد التصاميم والمنشورات هنا. الموعد المخطط لا يرسل شيئًا؛ الإرسال إلى المنصة يتم من صفحة النشر بعد الاعتماد. تغيير الموعد ينقل مواعيد الخطوات المفتوحة المحسوبة منه.',
+              'Plan when designs and posts should go out. A planned date sends nothing; handing a post to the platform happens on Publishing, after approval. Moving a date moves the open steps planned from it.')}</p>
+            {canPlan && <p>{list
+              ? text('افتح «بلا موعد» لتختار موعد عمل، أو اضغط على يوم لتغيّر موعد ما فيه. لا يُحفظ شيء قبل أن تضغط «حفظ».', 'Open “No date yet” to give a work its date, or press a day to change what is on it. Nothing is saved until you press Save.')
+              : text('اسحب عملًا إلى يوم، أو اختر موعده من زر التاريخ، أو اضغط على رقم اليوم لتفتحه. لا يُحفظ شيء قبل أن تضغط «حفظ».', 'Drag a work onto a day, use its date button, or press a day’s number to open it. Nothing is saved until you press Save.')}</p>}
+          </> }}
+          views={<ViewSwitch id="calendar-view" panelId="calendar-panel" label={text('عرض التقويم', 'Calendar view')} value={view} onChange={(next) => setView(next as CalendarView)}
+            items={[{ key: 'month', label: text('شهر', 'Month') }, { key: 'week', label: text('أسبوع', 'Week') }]} />}
+          secondaryButton={canPlan && !phone ? { label: noteLabel, onClick: () => openNote() } : undefined} />
 
-      </div>
-      <div className="mw-cal-head">
-        <MarketingButton className="app-btn icon" onClick={() => step(-1)} aria-label={text('الشهر السابق', 'Previous month')}>{ar ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}</MarketingButton>
-        <h2>{monthName}</h2>
-        <MarketingButton className="app-btn icon" onClick={() => step(1)} aria-label={text('الشهر التالي', 'Next month')}>{ar ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}</MarketingButton>
-        <ul className="mw-legend" aria-label={text('دليل العلامات', 'Legend')}>
-          {(Object.keys(KIND) as Kind[]).map((k) => <li key={k} className={`mw-entry ${k}`}>{ICON[k]} {text(KIND[k][0], KIND[k][1])}</li>)}
-          <li className="mw-entry planned stale">{STALE_ICON} {text('تغيّرت الحقائق', 'Facts changed')}</li>
-        </ul>
-        {canPlan && <MarketingButton className="app-btn" onClick={() => openNote(today)}><Plus size={14} aria-hidden /> {text('ملاحظة', 'Note')}</MarketingButton>}
-      </div>
-      {canPlan && noteForm && (
-        <div className="mw-note-panel" role="group" aria-label={text('ملاحظة جديدة', 'New note')}>
-          <DatePicker label={text('اليوم', 'Day')} value={noteForm.day} disabled={busy} allowPast onChange={(day) => setNoteForm({ ...noteForm, day })} />
-          {data.projects.length > 0 && (
-            <div className="app-field">
-              <MarketingSelect label={<><span>{text('المشروع', 'Project')}</span></>} value={noteForm.project} onChange={(e) => setNoteForm({ ...noteForm, project: e.target.value })}><option value="">{text('كل المشاريع', 'All projects')}</option>{data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</MarketingSelect></div>
-          )}
-          <TextField label={text('الملاحظة', 'Note')} value={noteForm.body} disabled={busy} maxLength={500} onChange={(body) => setNoteForm({ ...noteForm, body })} placeholder={text('مثال: يوم فتح المبيعات في الموقع', 'Example: sales open at the site')} />
-          <div className="mw-rule-actions">
-            <MarketingButton className="app-btn primary" disabled={busy || !noteForm.body.trim() || !dayInRange(noteForm.day)} onClick={() => void addNote()} busy={Boolean(busy)}>{text('حفظ', 'Save')}</MarketingButton>
-            <MarketingButton className="app-btn" disabled={busy} onClick={() => clearNoteDraft(null)}>{text('إلغاء', 'Cancel')}</MarketingButton>
+        <div className="cal-bar">
+          <div className="cal-step">
+            <IconButton icon={<Back />} onClick={() => setAnchor(stepAnchor(view, anchor, -1, today))} label={view === 'week' ? text('الأسبوع السابق', 'Previous week') : text('الشهر السابق', 'Previous month')} />
+            <h2 aria-live="polite">{title}</h2>
+            <IconButton icon={<Next />} onClick={() => setAnchor(stepAnchor(view, anchor, 1, today))} label={view === 'week' ? text('الأسبوع التالي', 'Next week') : text('الشهر التالي', 'Next month')} />
           </div>
+          <Button tone="secondary" onClick={() => setAnchor(today)}>{text('اليوم', 'Today')}</Button>
+          {!instagram.activated && <p className="cal-off" role="note"><Info aria-hidden /><span>{text('النشر التلقائي غير مفعّل لشركتك. التخطيط والمراجعة يعملان بدون أي حساب متصل.', 'Automatic posting is off for your company. Planning and review work without any connected account.')}</span></p>}
         </div>
-      )}
-      <div className="mw-cal-layout">
-        <div className="mw-cal" role="table" aria-label={monthName}>
-          <div className="mw-cal-row mw-cal-weekdays" role="row">{WEEKDAYS.map(([a, e]) => <div key={e} role="columnheader">{text(a, e)}</div>)}</div>
-          {weeks.map((week) => (
-            <div className="mw-cal-row" role="row" key={week[0]}>
-              {week.map((day) => {
-                const inMonth = Number(day.slice(5, 7)) - 1 === cursor.month;
-                const dayEntries = entries.filter((x) => x.day === day);
-                const dayNotes = notes.filter((x) => x.day === day && noteInScope(x));
-                return (
-                  <div key={day} role="cell" className={`mw-cal-day ${inMonth ? '' : 'outside'} ${day === today ? 'today' : ''}`}>
-                    <div className="mw-cal-date">
-                      <span>{Number(day.slice(8, 10))}</span>
-                      {canPlan && <MarketingButton className="mw-icon-btn" onClick={() => openNote(day)} aria-label={text(`أضف ملاحظة ليوم ${dayName(day)}`, `Add a note for ${dayName(day)}`)}><Plus size={14} /></MarketingButton>}
-                    </div>
-                    {dayNotes.map(noteRow)}
-                    {dayEntries.map((x) => entryLink(x, x.platform ? platformName(x.platform, ar) : lifecycle(x.content)))}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+
+        {(notesRead.error || notesRead.denied) && <MarketingReadFeedback reads={[notesRead]} />}
+        {!box && lines}
+        {typed && !box && canPlan && (
+          <div className="cal-kept"><StickyNote aria-hidden /><span>{text('ملاحظة لم تُحفظ:', 'Unsaved note:')} <bdi>{typed.body}</bdi></span>
+            <Button tone="quiet" onClick={() => openNote()}>{text('أكمل الملاحظة', 'Continue')}</Button></div>
+        )}
+        <CalendarTray works={undated} phone={phone} drag={!list} canPlan={canPlan} busy={busy} text={text} chip={(work) => workChip(work, 'compact')}
+          onDate={(work) => { setMessage(null); open({ kind: 'dates', only: work.id }); }} onAll={() => { setMessage(null); open({ kind: 'dates' }); }}
+          none={nothing ? <EmptyLine message={text('لا أعمال بعد. ما يُصنع في «الطلبات» يظهر هنا.', 'No works yet. What is made in Requests shows here.')} action={canOpen('/m/content') ? { label: text('افتح الطلبات', 'Open Requests'), onClick: () => navigate(s.href('/m/content')) } : undefined} /> : undefined} />
+
+        <div ref={panel} id="calendar-panel" role="tabpanel" aria-labelledby={viewSwitchTabId('calendar-view', view)} aria-busy={notesRead.loading || undefined}>
+          <CalendarDays view={view} weeks={weeks} month={anchor.slice(0, 7)} title={title} today={today} list={list} canPlan={canPlan} busy={busy} text={text} dayName={dayName} itemsOf={itemsOf} chip={entryChip}
+            onDay={(day) => { setMessage(null); open({ kind: 'day', day }); }} onNote={(day) => openNote(day)} onRemoveNote={(note) => void archiveNote(note)} onDropWork={dropWork} />
         </div>
-        {/* On a phone the grid is too narrow to read: the month again, day by day. */}
-        <ol className="mw-agenda" aria-label={text('أيام الشهر', 'The month, day by day')}>
-          {weeks.flat().filter((day) => Number(day.slice(5, 7)) - 1 === cursor.month)
-            .filter((day) => entries.some((x) => x.day === day) || notes.some((x) => x.day === day && noteInScope(x)))
-            .map((day) => (
-              <li key={day}>
-                <span className="mw-agenda-day">{dayName(day)}</span>
-                {notes.filter((x) => x.day === day && noteInScope(x)).map(noteRow)}
-                {entries.filter((x) => x.day === day).map((x) => entryLink(x, <>{text(KIND[x.kind][0], KIND[x.kind][1])}{x.platform ? ` · ${platformName(x.platform, ar)}` : ''}</>))}
-              </li>
-            ))}
-        </ol>
-        <aside className="mw-tray" aria-labelledby="mw-undated">
-          <h3 id="mw-undated">{text('بلا موعد', 'No date yet')}</h3>
-          {undated.length === 0 ? <p className="app-muted">{text('كل الأعمال لها موعد.', 'Everything has a date.')}</p> : (
-            <ul>{undated.map((c) => (
-              <li key={c.id}>
-                {canOpen(`/m/content/${c.id}`) ? <Link to={`/m/content/${c.id}`}>{c.title}</Link> : <span>{c.title}</span>}
-                <span className={`app-muted ${blocksRelease(w.freshness[c.id]) ? 'mw-stale-text' : ''}`}>{lifecycle(c)}</span>
-                {canPlan && <PlanDateInput recordId={c.id} value="" ar={ar} label={text(`موعد ${c.title}`, `Date for ${c.title}`)} disabled={busy} onCommit={(day) => planDate(c, day)} />}
-              </li>
-            ))}</ul>
-          )}
-          {canPlan && entries.some((x) => x.kind === 'planned' && x.key.startsWith('c-')) && (
-            <>
-              <h3>{text('غيّر موعدًا مخططًا', 'Move a planned date')}</h3>
-              <ul>{entries.filter((x) => x.kind === 'planned' && x.content && x.key.startsWith('c-')).map((x) => (
-                <li key={x.key}>
-                  <span>{x.title}</span>
-                  <span className="mw-date-row">
-                    <PlanDateInput recordId={x.content!.id} value={x.day} ar={ar} label={text(`موعد ${x.title}`, `Date for ${x.title}`)} disabled={busy} onCommit={(day) => planDate(x.content!, day)} />
-                    <MarketingButton className="mw-icon-btn" disabled={busy} onClick={() => void planDate(x.content!, null)} aria-label={text(`أزل موعد ${x.title}`, `Clear the date of ${x.title}`)}><X size={14} /></MarketingButton>
-                  </span>
-                </li>
-              ))}</ul>
-            </>
-          )}
-        </aside>
+        <ul className="cal-legend" aria-label={text('دليل العلامات', 'Legend')}>
+          {(Object.keys(KIND) as PostTone[]).map((tone) => <li key={tone} className={tone}><span aria-hidden="true">{ICON[tone]}</span>{text(...KIND[tone])}</li>)}
+          <li className="stale"><FileWarning aria-hidden />{text(...STALE)}</li>
+        </ul>
+
+        {canPlan && phone && <PhoneBar label={noteLabel} onClick={() => openNote()} />}
+        <CalendarBox box={box} onClose={() => open(null)} text={text} dayName={dayName} phone={phone} busy={busy} canPlan={canPlan} lines={lines} itemsOf={itemsOf} undated={undated} offered={offered}
+          chip={(entry) => entryChip(entry, 'card')} workChip={(work) => workChip(work, 'card')} planDate={planDate}
+          onRemoveNote={(note) => void archiveNote(note)} onRestoreNote={removed ? () => void restoreNote(removed) : undefined}
+          note={noteForm} projects={data.projects} setNote={setNoteForm} onSaveNote={() => void addNote()} onCancelNote={() => { clearNoteDraft(null); afterNote(); }} onAddNote={(day) => openNote(day, day)} />
       </div>
-    </div>
+    </ThumbSigner>
   );
+}
+
+/** P13.S9.2: the page's button stays in the app's fixed bottom bar; the undo bar and the page's end keep clear of it. */
+function PhoneBar({ label, onClick }: { label: string; onClick: () => void }) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--standard-frame-bottom', '72px');
+    return () => { root.style.removeProperty('--standard-frame-bottom'); };
+  }, []);
+  return <><div aria-hidden="true" style={{ height: 72 }} />
+    <div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button tone="secondary" icon={<Plus />} fullWidth onClick={onClick}>{label}</Button></div></div></>;
 }

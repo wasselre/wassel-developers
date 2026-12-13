@@ -127,9 +127,10 @@ BEGIN
   -- They stopped again after this START.
   IF p_how = 'keyword' AND v_newest > v_at THEN RETURN '{"back":false,"chats":[]}'; END IF;
   IF v_rows = 0 AND NOT EXISTS (SELECT 1 FROM public.app_wa_agent_conversations c WHERE c.chat_wid = ANY (v_chats) AND c.status = 'stopped') THEN
-    -- Nothing to clear. A START is still remembered, so an older stop that arrives late is over.
+    -- Nothing to clear. A START is still remembered on every chat, so an older stop that arrives late on any is over.
     IF p_how = 'keyword' THEN
-      INSERT INTO public.app_whatsapp_opt_backs(chat_wid, client_id, how, message_id, back_at) VALUES (p_chat, v_client, 'keyword', p_message_id, v_at)
+      INSERT INTO public.app_whatsapp_opt_backs(chat_wid, client_id, how, message_id, back_at)
+      SELECT w, v_client, 'keyword', p_message_id, v_at FROM unnest(v_chats) w ORDER BY w
       ON CONFLICT (chat_wid, message_id) WHERE message_id IS NOT NULL DO NOTHING;
     END IF;
     RETURN '{"back":false,"chats":[]}';

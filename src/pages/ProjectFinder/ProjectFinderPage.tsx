@@ -1154,9 +1154,9 @@ export default function ProjectFinderPage() {
 
       {/* Source overlay — a project opens the rich detail page, a market listing
           the record form. In-page (warm store) instead of a cold-boot new tab;
-          closing returns to the finder with its results intact. */}
+          closing returns to the finder with its results intact. Over the side menu (z-50, earlier in the page). */}
       {sourceView?.type === 'project' && (
-        <div className="fixed inset-0 z-40 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
           <ProjectDetailPage
             recordId={sourceView.id}
             modelName="all_projects"

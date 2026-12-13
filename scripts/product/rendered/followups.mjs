@@ -268,6 +268,17 @@ async function checkProjectOrder(page, origin, width, lang) {
   };
   await open(page, origin, width, q(lang));
   const sheet = await openProject();
+  // The app's side menu stands beside every page; the window lies over it (live fault, 13 Dec 2026).
+  if (!isPhone(width)) {
+    const covered = await page.evaluate(() => {
+      const menu = Object.assign(document.createElement('aside'), { className: 'sidebar' });
+      document.getElementById('root').prepend(menu);
+      const box = menu.getBoundingClientRect(), points = [0.1, 0.5, 0.9].map((at) => document.elementFromPoint(box.left + box.width / 2, box.top + box.height * at));
+      menu.remove();
+      return box.width > 0 && points.every((node) => node?.closest('.projects-window'));
+    });
+    if (!covered) throw new Error(`${label}: the side menu lies over the window`);
+  }
   const rows = await sheet.locator('[data-row-key]').evaluateAll((list, suits) => [...new Map(list.map((row) => [row.dataset.rowKey, row])).values()].map((row) => `${/[NE]-\d{3}/.exec((row.closest('tr, li') ?? row).textContent)?.[0]}${(row.closest('tr, li') ?? row).textContent.includes(suits) ? '*' : ''}`), w.suits);
   if (rows.join(' ') !== 'N-101* N-102* N-090 N-103') throw new Error(`${label}: the units are ${rows.join(' ')}`);
   // The plans arrive on their own, after the units.

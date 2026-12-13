@@ -67,9 +67,9 @@ import type { AppModel, AppRecord } from '@/types';
  * `saveProjectToClient` (the unified Client Property Options engine, same as the
  * Project Finder + the unit save) for "save to the client's options".
  *
- * z-index: the sheet sits at z-40, deliberately BELOW the 50/55/60 modal tiers,
- * so everything it launches (UnitsInventory's unit drawer + compare modal at
- * z-50, ProjectWhatsAppFlow at z-60) stacks correctly above it.
+ * z-index: the window sits at z-50, over the app's side menu (z-50, earlier in
+ * the page). What it launches still comes above it: the old dialogs are z-50 at
+ * the end of the body, ProjectWhatsAppFlow is z-60, a standard Overlay 1000.
  */
 
 interface Props {
@@ -573,7 +573,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
 
   return (
     <div
-      className="projects-window fixed inset-0 z-40 flex"
+      className="projects-window fixed inset-0 z-50 flex"
       data-covered={sendProject || sendTarget || bulkFlow ? '' : undefined}
       dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"

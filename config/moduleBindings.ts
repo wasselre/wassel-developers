@@ -285,6 +285,10 @@ export const modulesConfig = {
         },
         {
           "kind": "sales",
+          "prefix": "outcomes."
+        },
+        {
+          "kind": "sales",
           "prefix": "quality."
         },
         {

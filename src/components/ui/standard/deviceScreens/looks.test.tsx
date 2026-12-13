@@ -168,6 +168,16 @@ describe('where the picture lies', () => {
       expect((box.width * 390) / (box.height * 849), format).toBeCloseTo(ratio, 2);
     }
   });
+  it('keeps no room for a player under words in the picture’s place, and keeps it under a video', async () => {
+    const shade = (name: string) => view!.root.findAll((node) => node.type === 'div' && String(node.props.className).split(' ').includes(name));
+    for (const [platform, name] of [['instagram', 'ig-reel-shade'], ['facebook', 'pf-shade']] as const) {
+      await drawn({ platform, kind: 'reel', format: '9:16', media: undefined, mediaSlot: <div>Words</div> });
+      expect(shade(name), platform).toHaveLength(1);
+      expect(shade(name)[0]!.props['data-video'], platform).toBeUndefined();
+      await drawn({ platform, kind: 'reel', format: '9:16', media: undefined, mediaSlot: <video controls /> });
+      expect(shade(name)[0]!.props['data-video'], platform).toBe(true);
+    }
+  });
   it('stays whole on the screen, clear of the island and the browser, in every format', async () => {
     const long = 'Three bedrooms and a living room that opens to the garden. '.repeat(12);
     for (const platform of ['tiktok', 'facebook', 'snapchat', 'linkedin', 'x', 'youtube'] as const) for (const kind of KINDS) for (const format of ['4:5', '9:16', '1:1', '16:9', '1.91:1'] as const) for (const device of ['phone', 'laptop'] as const) {

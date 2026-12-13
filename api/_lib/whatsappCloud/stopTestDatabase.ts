@@ -6,7 +6,7 @@ import { bootAssistantDatabase } from '../../../scripts/lib/assistant-database.m
 import { prepareSignupDatabase } from './signupTestDatabase';
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8');
-export const STOP_MIGRATION = () => migration('20261214100100_whatsapp_stop_everywhere.sql');
+export const STOP_MIGRATION = () => migration('20261214100100_whatsapp_stop_everywhere.sql') + migration('20261214200100_whatsapp_stop_confirmation_owed.sql');
 
 /** What the assistant's later migrations need and the shared chain leaves out, as retiredClient.test.ts boots it. */
 const ASSISTANT_NEEDS = `

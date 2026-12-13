@@ -489,6 +489,97 @@ describe('the confirmation', () => {
     await gateway(p.chat, { text: 'stop' });
     expect(f.gateway).toHaveBeenCalledTimes(1);
   });
+  describe('owed until someone gives it', () => {
+    /** The assistant's stop as its turn saves it: a row for every chat of the customer, nobody told yet. */
+    const assistantStops = (chats: string[], secondsAgo: number) => q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at) select x, 'keyword', $2 from unnest($1::text[]) x
+      on conflict (chat_wid) do update set opted_out_at = excluded.opted_out_at where app_whatsapp_opt_outs.opted_out_at < excluded.opted_out_at`, [chats, at(secondsAgo).toISOString()]);
+    it('a second stop, filed before the assistant asked, gets it, and the assistant then sends none', async () => {
+      const c = await client(2);
+      await assistantStops(c.chats, 10);
+      const { id } = await gateway(c.chat, { text: 'stop' });
+      expect(told(c.chat)).toBe(1);
+      expect(await stop(c.chat)).toMatchObject({ confirmation_ref: `optout:${id}` });
+      await confirmStop(LINE, c.chat, 'first');
+      expect(f.gateway).toHaveBeenCalledTimes(1);
+    });
+    it('a second stop the assistant saved itself leaves the first one\'s request standing', async () => {
+      const c = await client(2);
+      await assistantStops(c.chats, 10);
+      await assistantStops(c.chats, 5);
+      await Promise.all([confirmStop(LINE, c.chat, 'first'), confirmStop(LINE, c.chat, 'second')]);
+      expect(f.gateway).toHaveBeenCalledTimes(1);
+    });
+    it('never brings a second message on the customer\'s other chats, until they come back', async () => {
+      const c = await client(3);
+      await assistantStops(c.chats, 30);
+      await confirmStop(LINE, c.chats[0]!, 'm1');
+      await gateway(c.chats[1]!, { text: 'stop', ago: 20 });
+      await assistantStops(c.chats, 15);
+      await confirmStop(LINE, c.chats[2]!, 'm3');
+      expect(f.gateway).toHaveBeenCalledTimes(1);
+      await gateway(c.chat, { text: 'start', ago: 10 });
+      await gateway(c.chats[1]!, { text: 'stop' });
+      expect(f.gateway).toHaveBeenCalledTimes(2);
+      expect(told(c.chats[1]!)).toBe(1);
+    });
+    it('a failed one is owed on whichever of their chats they write next, once', async () => {
+      const c = await client(2);
+      await assistantStops(c.chats, 30);
+      f.gateway.mockRejectedValueOnce(new Error('line down'));
+      await confirmStop(LINE, c.chats[0]!, 'm1');
+      await gateway(c.chats[1]!, { text: 'stop', ago: 10 });
+      await gateway(c.chats[0]!, { text: 'stop' });
+      expect(told(c.chats[0]!)).toBe(1);
+      expect(told(c.chats[1]!)).toBe(1);
+    });
+    it('one the server filed and could not confirm is owed on their other number too, once', async () => {
+      const c = await client(3);
+      f.gateway.mockRejectedValueOnce(new Error('line down'));
+      await gateway(c.chats[0]!, { text: 'stop', ago: 30 });
+      await gateway(c.chats[1]!, { text: 'stop', ago: 20 });
+      await gateway(c.chats[2]!, { text: 'stop', ago: 10 });
+      await gateway(c.chats[0]!, { text: 'stop' });
+      expect(c.chats.map(told)).toEqual([1, 1, 0]);
+    });
+    it('one being sent on a chat holds back the others', async () => {
+      const c = await client(2);
+      f.gateway.mockImplementationOnce(async () => {
+        await gateway(c.chats[1]!, { text: 'stop', ago: 10 });
+        await confirmStop(LINE, c.chats[1]!, 'm');
+        return { wid: 'true_slow', status: 'sent', reference: null };
+      });
+      await gateway(c.chats[0]!, { text: 'stop', ago: 20 });
+      expect(c.chats.map(told)).toEqual([1, 0]);
+    });
+    it.each([['the same stop', 10], ['an older one', 20], ['a newer one', 5]])('the assistant saving %s late, after the server filed and confirmed it, brings no second message', async (_name, secondsAgo) => {
+      const c = await client(2);
+      await gateway(c.chat, { text: 'stop', ago: 10 });
+      // A chat that became the customer's in between: the late save gives it a row of its own, nobody told there.
+      const other = number();
+      await q(`insert into records(id,model_id,data) select $1,id,$2::jsonb from models where name='chats'`, [uuidV5FromWidSync(other), JSON.stringify({ wid: other, client_link: c.id })]);
+      await assistantStops([...c.chats, other], secondsAgo);
+      expect(await stop(other)).toMatchObject({ confirmation_ref: null });
+      for (const chat of [...c.chats, other]) await confirmStop(LINE, chat, 'late');
+      expect(f.gateway).toHaveBeenCalledTimes(1);
+      expect(told(c.chat)).toBe(1);
+    });
+    it('is not owed for a stop from before confirmations, on any of their chats', async () => {
+      const c = await client(2);
+      await q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at, confirmation_ref) values ($1,'keyword',now() - interval '1 day','')`, [c.chats[0]]);
+      await gateway(c.chats[0]!, { text: 'stop', ago: 20 });
+      await gateway(c.chats[1]!, { text: 'stop', ago: 10 });
+      await confirmStop(LINE, c.chats[1]!, 'm');
+      expect(f.gateway).not.toHaveBeenCalled();
+    });
+    it('is not owed for a stop a colleague recorded', async () => {
+      const c = await client(2);
+      await q(`insert into app_whatsapp_opt_outs(chat_wid, source, opted_out_at) values ($1,'person',now() - interval '1 minute')`, [c.chat]);
+      await gateway(c.chat, { text: 'stop', ago: 10 });
+      await confirmStop(LINE, c.chat, 'm');
+      await gateway(c.chats[1]!, { text: 'stop' });
+      expect(f.gateway).not.toHaveBeenCalled();
+    });
+  });
   it('filed by the webhook is not sent again by the assistant', async () => {
     const c = await client();
     const { id } = await gateway(c.chat, { text: 'stop' });

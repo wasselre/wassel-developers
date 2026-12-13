@@ -41,6 +41,11 @@
   margin-inline-start: auto;
 }
 
+/* A greyed button's reason hangs under its button: the back arrow, the title and every button keep one line, as without it. */
+.standard-page-top:not(.standard-page-top--phone) .standard-page-top__row--one:has(.standard-button__reason) { align-items: flex-start; }
+.standard-page-top:not(.standard-page-top--phone) .standard-page-top__row--one:has(.standard-button__reason) > :is(.standard-page-top__heading, .standard-page-top__views) { display: flex; align-items: center; min-height: 44px; }
+.standard-page-top__actions:has(.standard-button__reason) { align-items: flex-start; }
+
 /* A few quiet words just before the refresh icon (what the figures stand for, such as the time of the page's read):
    earth, 14 px, on one line, as the kind label beside the title. It is text, not a button (P13.S1.2). It is isolated
    from the row's direction (B6.6), and a note too long for its place ends in «…», never wider than 22rem, with the

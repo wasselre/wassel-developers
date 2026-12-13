@@ -67,6 +67,11 @@
 .mw-tool:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .mw-tool svg { width: 20px; height: 20px; }
 /* Too narrow for icons, names and tools together, the six names keep the line without their icons (P13.F2: one row). */
+/* A tablet beside the side menu: the names stand closer, at their full size, so six Arabic ones stay on one line. */
+@container mw-bar (max-width: 520px) {
+  .mw .mw-bar .mw-tabs { gap: 0; padding: 4px 2px; }
+  .mw .mw-bar .mw-tabs .app-tab { padding: 0 6px; }
+}
 @container mw-bar (max-width: 979px) {
   .mw .mw-tabs .app-tab svg { display: none; }
   .mw .mw-tabs .app-tab { padding: 0 var(--standard-space-8); }

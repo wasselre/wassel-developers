@@ -4,10 +4,13 @@
 // Run with: node scripts/test-lead-to-keys-database.mjs
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { bootLeadToKeys, FEATURE, load, U, uuid } from './lib/lead-to-keys-database.mjs';
+import { bootLeadToKeys, FEATURE, load, loadBeforeMoney, U, uuid } from './lib/lead-to-keys-database.mjs';
 
 const db = await bootLeadToKeys();
 for (const file of FEATURE) if (existsSync('supabase/migrations/' + file)) await load(db, file);
+// A cancelled deal's money came later (docs/sales/deal-money.md): the same journey holds with it.
+await loadBeforeMoney(db);
+for (const suffix of ['_deal_money.sql', '_deal_moves.sql']) await load(db, suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -39,6 +42,8 @@ const insert = async (name, d, id = crypto.randomUUID(), created = null) => {
 let phoneSeq = 0;
 const nextPhone = () => '05513' + String(10000 + ++phoneSeq);
 const client = async (owner, extra = {}) => insert('clients', { client_name: 'Synthetic client ' + (phoneSeq + 1), phone_number: nextPhone(), initial_action: 'none', client_owner: owner, ...extra });
+/** Everything the client paid goes back (docs/sales/deal-money.md). */
+const refundAll = () => ({ money: { kind: 'refund', request_id: crypto.randomUUID() } });
 const inv = async (user, action, unit, tx, payload = {}) => asUser(user, () => scalar('select public.app_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify(payload)]));
 const generate = async (user, unitId, clientId, extra = {}) => {
   // The reservation tool sends the unit's own list price; the database refuses any other.
@@ -134,7 +139,7 @@ await test('I02: two confirmations for one unit give one winner and one clear co
   await assert.rejects(setData(b.tx, { reservation_status: 'confirmed' }), /app_one_confirmed_reservation|duplicate key/);
   // When the winner is cancelled (with its reason) the unit is free again, and the loser can be confirmed.
   await refused(inv(U.manager, 'cancel_reservation', unit, a.tx), 'WS422', /reason_required/);
-  await inv(U.manager, 'cancel_reservation', unit, a.tx, { reason: 'The client withdrew' });
+  await inv(U.manager, 'cancel_reservation', unit, a.tx, { reason: 'The client withdrew', ...refundAll() });
   assert.equal(await unitStatus(unit), 'requested_reservation');
   await confirm(b);
   assert.equal(await unitStatus(unit), 'reserved');
@@ -219,7 +224,10 @@ await test('I03: a confirmed hold that ends keeps the unit for the client until 
 
 await test('I03: cancelling keeps the unit and the reservation consistent, and keeps who, why and when (D02)', async () => {
   const d = await confirmed();
-  await inv(U.manager, 'cancel_reservation', d.u, d.tx, { notes: 'Client asked to stop' });
+  // Its client paid: the cancellation carries the decision on the money, or nothing is cancelled.
+  await refused(inv(U.manager, 'cancel_reservation', d.u, d.tx, { notes: 'Client asked to stop' }), 'WS422', /money_decision_required/);
+  assert.equal((await data(d.tx)).reservation_status, 'confirmed');
+  await inv(U.manager, 'cancel_reservation', d.u, d.tx, { notes: 'Client asked to stop', ...refundAll() });
   const r = await data(d.tx);
   assert.equal(r.reservation_status, 'cancelled');
   assert.equal(r.cancelled_by, U.manager);

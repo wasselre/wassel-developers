@@ -180,3 +180,16 @@ function fnPatchFrom(suffix, signature) {
 /** Every migration of this feature, in order. */
 export const FEATURE = ['20261103300000_reservation_one_winner.sql', '20261103300100_deal_evidence.sql', '20261103300200_collections_exact.sql',
   '20261103300300_reminders_tick_only.sql', '20261103300400_board_rows.sql', '20261103300500_reservation_requests.sql'];
+
+/** Everything between the lead-to-keys feature and a cancelled deal's money: the broker review's chain and the commission timing. */
+export async function loadBeforeMoney(db) {
+  // What the broker review's chain reads (as in test-broker-campaigns-database.mjs).
+  const foundation = readFileSync('supabase/migrations/20261005154822_foundation_02.sql', 'utf8');
+  for (const t of ['file_links', 'tracked_links', 'tracked_link_events']) await db.exec(new RegExp(`CREATE TABLE IF NOT EXISTS public\\."${t}" \\([\\s\\S]*?\\n\\);`).exec(foundation)[0]);
+  await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS title text, ADD COLUMN IF NOT EXISTS document_type text, ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active',
+    ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS confidentiality text NOT NULL DEFAULT 'internal', ADD COLUMN IF NOT EXISTS usage_rights text,
+    ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'user_upload', ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS width_px integer,
+    ADD COLUMN IF NOT EXISTS height_px integer, ADD COLUMN IF NOT EXISTS duration_seconds numeric, ADD COLUMN IF NOT EXISTS checksum_sha256 text, ADD COLUMN IF NOT EXISTS content_etag text;
+    CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, city_name_ar text, city_name_en text);`);
+  for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql', '_commission_timing.sql']) await load(db, s);
+}

@@ -6,19 +6,11 @@
 // Run with: node scripts/test-deal-money-database.mjs
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { bootLeadToKeys, FEATURE, load, U, uuid } from './lib/lead-to-keys-database.mjs';
+import { bootLeadToKeys, FEATURE, load, loadBeforeMoney, U, uuid } from './lib/lead-to-keys-database.mjs';
 
 const db = await bootLeadToKeys();
 for (const file of FEATURE) await load(db, file);
-// What the broker review's chain reads (as in test-broker-campaigns-database.mjs).
-const foundation = readFileSync('supabase/migrations/20261005154822_foundation_02.sql', 'utf8');
-for (const t of ['file_links', 'tracked_links', 'tracked_link_events']) await db.exec(new RegExp(`CREATE TABLE IF NOT EXISTS public\\."${t}" \\([\\s\\S]*?\\n\\);`).exec(foundation)[0]);
-await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS title text, ADD COLUMN IF NOT EXISTS document_type text, ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active',
-  ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS confidentiality text NOT NULL DEFAULT 'internal', ADD COLUMN IF NOT EXISTS usage_rights text,
-  ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'user_upload', ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS width_px integer,
-  ADD COLUMN IF NOT EXISTS height_px integer, ADD COLUMN IF NOT EXISTS duration_seconds numeric, ADD COLUMN IF NOT EXISTS checksum_sha256 text, ADD COLUMN IF NOT EXISTS content_etag text;
-  CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, city_name_ar text, city_name_en text);`);
-for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql', '_commission_timing.sql']) await load(db, s);
+await loadBeforeMoney(db);
 const LOST = readdirSync('supabase/migrations').some((file) => file.endsWith('_not_interested_lost.sql'));
 if (LOST) {
   // It also changes this function, which the chain above does not have.
@@ -724,8 +716,8 @@ const pair = async (b = {}, kind = requested) => {
   await cancel(a, decision('refund', { amount: 1000 }));
   return [a, target];
 };
-const okMove = (user, a, id, b) => act(user, 'approve', a.tx, { step_id: id, target_reservation_id: b.tx });
-const move = async (a, b, amount, extra) => { const id = (await ask(P.asker, a, 'move', amount, moveTo(b, amount, extra))).step_id; await okMove(P.approver, a, id, b); return id; };
+const okMove = (user, a, id, b, transfer_reference) => act(user, 'approve', a.tx, { step_id: id, target_reservation_id: b.tx, transfer_reference });
+const move = async (a, b, amount, extra) => { const id = (await ask(P.asker, a, 'move', amount, moveTo(b, amount, extra))).step_id; await okMove(P.approver, a, id, b, extra?.transfer_reference); return id; };
 const lines = async (tx) => (await asUser(P.manager, () => scalar('select public.app_deal_schedule($1)', [tx]))).lines;
 const plan = (tx, rows) => collect(P.manager, 'schedule_save', tx, { source: 'manual', rows });
 const instalments = async (d) => plan(d.tx, [{ due_date: today, amount: 60000, label_en: 'One' }, { due_date: await dayFrom(90), amount: 720000, label_en: 'Two' }]);
@@ -809,7 +801,12 @@ await test('20: two projects need the reference of the transfer between their ac
   const [a, b] = await pair({ project: PJ2 });
   await refused(ask(P.asker, a, 'move', 5000, moveTo(b, 5000)), 'WS422', /move_transfer/);
   await refused(ask(P.asker, a, 'move', 5000, moveTo(b, 5000, { transfer_reference: ' ' })), 'WS422', /move_transfer/);
-  await move(a, b, 5000, { transfer_reference: 'TR-7' });
+  const id = (await ask(P.asker, a, 'move', 5000, moveTo(b, 5000, { transfer_reference: 'TR-6' }))).step_id;
+  // The same deal, another reference: the approver still has the first one on the screen.
+  await act(P.manager2, 'choose_target', a.tx, { step_id: id, target_reservation_id: b.tx, transfer_reference: 'TR-7' });
+  for (const seen of ['TR-6', undefined, '']) await refused(okMove(P.approver, a, id, b, seen), 'WS409', /stale/);
+  assert.equal(Number((await inB(b.tx)).paid), 0);
+  await okMove(P.approver, a, id, b, 'TR-7');
   const s = (await money(P.manager, a.tx)).steps.find((x) => x.kind === 'move');
   assert.deepEqual([s.transfer_reference, s.status, s.to_deposit], ['TR-7', 'approved', 5000]);
 });
@@ -852,6 +849,24 @@ await test('a covered deposit holds the unit past its expiry, as a receipt does'
   assert.deepEqual([(await data(b.tx)).reservation_status, (await data(d.tx)).reservation_status], ['draft', 'expired']);
   assert.equal(await state(d.tx), 'decision', 'the part that was moved to the one that expired is not lost');
   await inv(P.manager, 'confirm_reservation', b.u, b.tx);
+});
+
+await test('a covered deposit stays covered: nothing raises the reservation amount afterwards', async () => {
+  const [a, b] = await pair(); await move(a, b, 20000);
+  await q('grant select, insert, update, delete on records to authenticated');
+  const raise = `update records set data = data || '{"reservation_amount":90000}' where id=$1`;
+  for (const user of [P.owner, P.manager]) {
+    let changed = 0;
+    try { changed = await asUser(user, async () => (await db.query(raise, [b.tx])).affectedRows ?? 0); } catch (e) { assert.match(e.message, /inventory transaction workflow|permission|policy/i); await reset(); }
+    assert.equal(changed, 0);
+  }
+  await refused(q(raise, [b.tx]), '42501', /inventory transaction workflow/);
+  // Asked for again, and through each step a request still takes: the amount stays what it was.
+  await inv(b.owner, 'mark_reservation_sent', b.u, b.tx, { channel: 'other', reservation_amount: 90000 });
+  await inv(b.owner, 'set_payment_method', b.u, b.tx, { payment_method: 'cash', reservation_amount: 90000 });
+  await inv(b.owner, 'attach_reservation_file', b.u, b.tx, { kind: 'signed_document', file_id: await file(b.owner, b.tx), reservation_amount: 90000 });
+  await inv(P.manager, 'confirm_reservation', b.u, b.tx, { reservation_amount: 90000 });
+  assert.equal(Number((await data(b.tx)).reservation_amount), 20000);
 });
 
 await test('21: deal B cancelled: the moved money is available there, once, and B\'s own rules hold', async () => {

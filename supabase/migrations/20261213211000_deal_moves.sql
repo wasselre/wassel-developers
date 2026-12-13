@@ -72,6 +72,8 @@ END $$;
 
 -- ---------------------------------------------------------------- the one calculation, with moves
 -- What says this reservation's deposit is there: the client's receipt, or a move that covers it.
+-- A covered deposit stays covered: inventory_guard refuses every change to a reservation's amount, and
+-- reversing the move clears deposit_moved_step.
 CREATE FUNCTION app_private.deposit_evidence(p_data jsonb) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(nullif(p_data->>'payment_evidence_file_id', ''), nullif(p_data->>'deposit_moved_step', '')) $$;
@@ -280,8 +282,9 @@ $old$,
   $new$      covers := 0;
       IF k.kind = 'move' THEN
         IF target IS NULL THEN RAISE EXCEPTION 'move_choose: Choose the deal this money goes to first' USING ERRCODE = 'WS409'; END IF;
-        -- The approval is for the deal on the approver's screen.
-        IF app_private.lz_uuid(p->>'target_reservation_id') IS DISTINCT FROM target THEN RAISE EXCEPTION 'stale: Someone else changed this; reload it first' USING ERRCODE = 'WS409'; END IF;
+        -- The approval is for the deal and the bank transfer on the approver's screen.
+        IF app_private.lz_uuid(p->>'target_reservation_id') IS DISTINCT FROM target
+           OR nullif(btrim(coalesce(p->>'transfer_reference', '')), '') IS DISTINCT FROM k.transfer_reference THEN RAISE EXCEPTION 'stale: Someone else changed this; reload it first' USING ERRCODE = 'WS409'; END IF;
         tgt := app_private.deal_move_check(tx, target, k.amount, k.transfer_reference);
         covers := app_private.deal_move_deposit(tgt, k.amount);
       END IF;
@@ -376,7 +379,8 @@ SELECT pg_temp.lk_patch('public.app_deal_schedule(uuid)',
 -- ---------------------------------------------------------------- the card
 CREATE FUNCTION app_private.deal_label(p_tx uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT jsonb_strip_nulls(jsonb_build_object('id', r.id, 'number', r.data->>'reservation_number', 'status', r.data->>'reservation_status', 'unit_id', u.id, 'unit_number', u.data->>'unit_number', 'project_id', app_private.deal_project(r.data)))
+  SELECT jsonb_strip_nulls(jsonb_build_object('id', r.id, 'number', r.data->>'reservation_number', 'status', r.data->>'reservation_status', 'unit_id', u.id, 'unit_number', u.data->>'unit_number', 'project_id', app_private.deal_project(r.data),
+      'project_name', (SELECT j.data->>'project_name' FROM public.records j WHERE j.id = app_private.deal_project(r.data))))
   FROM public.records r LEFT JOIN public.records u ON u.id = app_private.inventory_id(r.data->'unit_id') WHERE r.id = p_tx $$;
 
 -- What a waiting move will do on the other deal, for the person who approves it.

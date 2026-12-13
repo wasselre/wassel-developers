@@ -25,6 +25,16 @@ export interface DownLine {
   time_zone?: string;
 }
 
+export const LINE_OFF_CODE = 'LINE_OFF';
+
+/** A person named a line the company has switched off. It is refused: another line's number would answer instead. */
+export class WhatsAppLineOffError extends HaberchatError {
+  code = LINE_OFF_CODE;
+  constructor() {
+    super(409, 'This WhatsApp line is switched off, so nothing was sent. Choose another line.', { code: LINE_OFF_CODE });
+  }
+}
+
 /** A send that met a dead line. It is not a bad message, so callers treat it apart. */
 export class WhatsAppLineDownError extends HaberchatError {
   code = LINE_DOWN_CODE;
@@ -93,6 +103,12 @@ export function refusedLineStatus(status: number, body: unknown, message: string
 /** What a send endpoint answers. The browser words it in the person's language from `line`. */
 export function lineDownResponse(err: WhatsAppLineDownError, extra: Record<string, unknown> = {}): Response {
   return Response.json({ error: err.message, code: LINE_DOWN_CODE, line: err.line, ...extra }, { status: err.status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** The browser words it in the person's language from `code`; null for any other error. */
+export function lineOffResponse(err: unknown): Response | null {
+  if (!(err instanceof WhatsAppLineOffError)) return null;
+  return Response.json({ error: err.message, code: LINE_OFF_CODE }, { status: err.status, headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**

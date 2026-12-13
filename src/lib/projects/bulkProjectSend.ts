@@ -42,9 +42,10 @@ import { normalizePhone } from '@/lib/phone';
 
 /** Who receives the bulk send. Either an existing conversation, or a phone we
  *  may not have messaged yet (the first text establishes the chat). */
-export type BulkRecipient =
+export type BulkRecipient = (
   | { kind: 'chat'; chatWid: string }
-  | { kind: 'new'; phone: string; clientRecordId?: string };
+  | { kind: 'new'; phone: string; clientRecordId?: string }
+) & { /** The line the whole plan leaves from, its files included (lib/chat/sendLine). */ deviceId?: string | null };
 
 export interface BulkProjectPlanItem {
   projectId: string;
@@ -163,13 +164,14 @@ export async function enqueueBulkProjectSend(
           phone: recipient.phone,
           body: item.text,
           clientRecordId: recipient.clientRecordId,
+          deviceId: recipient.deviceId ?? undefined,
           deliverAt: baseIso,
         });
         chatWid = r.chatWid;
         established = true;
         textOk = true;
       } else if (chatWid) {
-        await sendChatMessage(chatWid, { body: item.text, deliverAt: baseIso });
+        await sendChatMessage(chatWid, { body: item.text, deliverAt: baseIso, deviceId: recipient.deviceId });
         textOk = true;
       } else {
         throw new Error('no conversation to send to');
@@ -193,6 +195,7 @@ export async function enqueueBulkProjectSend(
       const res = await sendProjectImageMessages(chatWid, item.orderedRefs, {
         deliverAt: baseIso,
         staggerSeconds: SPACING_MS / 1000,
+        deviceId: recipient.deviceId,
       });
       queuedMedia += res.sent;
       if (res.failed > 0) firstError ??= 'some media could not be queued';

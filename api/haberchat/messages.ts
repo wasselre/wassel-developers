@@ -24,7 +24,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { sendMessage, resolveDefaultDeviceId, maybeScheduleWaha, HaberchatError, WhatsAppLineDownError } from '../_lib/whatsappGateway.js';
 import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage, findPriorSendByReference } from '../_lib/whatsappSendAuth.js';
-import { lineDownResponse, restrictionResponse } from '../_lib/whatsappLine.js';
+import { lineDownResponse, lineOffResponse, restrictionResponse } from '../_lib/whatsappLine.js';
 import { stopFlowsForPerson } from '../_lib/whatsappCloud/flows.js';
 import { cloudLineForSend } from '../_lib/whatsappCloud/lines.js';
 import { appUserIdFor } from '../_lib/appUser.js';
@@ -96,6 +96,8 @@ async function handler(req: Request): Promise<Response> {
     // Groups and channels are not gated here: the composer refuses them
     // outright, so `phone` is the only reachable send path.
     const source = typeof input.source === 'string' ? input.source : 'composer';
+    // A person's line is never exchanged for another one. A workflow's send keeps the old rule.
+    const named = typeof input.deviceId === 'string' && source !== 'workflow';
 
     if (phone && !group && !channel) {
       // Somebody who only holds this customer's open reply may answer with text, now, on its line.
@@ -141,7 +143,7 @@ async function handler(req: Request): Promise<Response> {
         // rep's file had, which the client's WhatsApp shows on a document.
         const result = await sendMessage({
           deviceId, phone, group, channel, body, mediaFileId, mediaFileName, mediaCaption, quotedWid, reference, deliverAt,
-        });
+        }, { named });
         // The message now exists for the CRM whether or not the echo returns.
         await recordOutboundMessage({
           chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
@@ -179,6 +181,8 @@ async function handler(req: Request): Promise<Response> {
           deviceId, source, outcome: 'failed', reason: lineDown ? 'line_down' : null, hasMedia: !!mediaFileId, error: msg,
         });
         if (lineDown) return lineDownResponse(lineDown);
+        const off = lineOffResponse(err);
+        if (off) return off;
         const restricted = restrictionResponse(err);
         if (restricted) return restricted;
         if (err instanceof HaberchatError) return jsonError(err.status === 401 ? 502 : err.status, err.message);

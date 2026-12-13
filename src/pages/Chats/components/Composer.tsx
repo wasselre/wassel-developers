@@ -12,6 +12,7 @@ import {
 import { sendProjectImageMessages } from '@/lib/projectMessageImages';
 import { holdSendLane, waitForSendLane } from '@/lib/chat/sendLane';
 import { mintTrackedLink } from '@/lib/trackedLinks/client';
+import { openChatLine } from '@/lib/chat/openLine';
 import { serviceOn } from '@/lib/services';
 import { replaceLinksInMessage } from '@/lib/trackedLinks/text';
 import TemplatePickerModal from './TemplatePickerModal';
@@ -332,6 +333,12 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
     deliverAt?: string,
   ) => {
     const wid = sendIdentity.chatWid;
+    // The open chat's line, for the whole message and every file with it, also when the chat closes meanwhile. A chat
+    // whose own line is no longer one of ours names none, and the shared rule decides (lib/chat/sendLine).
+    const { deviceId: own } = sendIdentity;
+    const active = useAppStore.getState().waDevices.filter((d) => d.is_active);
+    // With one line left the chat itself goes on there, as the list shows it.
+    const line = openChatLine(wid) ?? (active.find((d) => d.device_id === own) ?? (active.length === 1 ? active[0] : undefined))?.device_id;
     const { body, files, tmpl, projectImages, projectId: snapProjectId } = snapshot;
     // Did the primary message reach the thread as an optimistic bubble? If it
     // did, a failure is already visible there (red bubble + Retry) and parking
@@ -360,6 +367,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
           mediaMime: up0.mime ?? first.type,
           mediaSize: up0.size ?? first.size,
           deliverAt,
+          deviceId: line,
         });
         const rest = files.slice(1);
         if (rest.length > 0) {
@@ -387,6 +395,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
                     mediaSize: up.size ?? f.size,
                     deliverAt: at,
                     laneBypass: !deliverAt,
+                    deviceId: line,
                   });
                 } catch (e) {
                   addToast(
@@ -432,11 +441,12 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
           mediaMime: tmpl.mime,
           mediaSize: tmpl.size,
           deliverAt,
+          deviceId: line,
           projectId: snapProjectId ?? undefined,
         });
       } else if (body) {
         reachedThread = !deliverAt;
-        await sendChatMessage(wid, { body, deliverAt, projectId: snapProjectId ?? undefined });
+        await sendChatMessage(wid, { body, deliverAt, projectId: snapProjectId ?? undefined, deviceId: line });
       }
       // Project gallery rides along as its own image messages after the text.
       // Scheduled sends stagger each image a few seconds after the text so
@@ -446,7 +456,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
       // inside the lib). Immediate sends surface progress as bubbles landing
       // in the thread; scheduled ones re-sync the strip when it completes.
       if (projectImages.length > 0) {
-        void sendProjectImageMessages(wid, projectImages, { deliverAt }).then(() => {
+        void sendProjectImageMessages(wid, projectImages, { deliverAt, deviceId: line }).then(() => {
           if (deliverAt) setScheduledRefreshKey((k) => k + 1);
         });
         if (!deliverAt) {

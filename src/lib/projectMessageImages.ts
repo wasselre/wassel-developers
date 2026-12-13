@@ -26,47 +26,26 @@
  */
 
 import { openChatLine } from '@/lib/chat/openLine';
+import { conversationData, resolveSendLine, sendLineRefusal } from '@/lib/chat/sendLine';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { startJob, completeJob, failJob, updateJob } from '@/lib/jobs/jobCenter';
 import { holdSendLane } from '@/lib/chat/sendLane';
 
-/** Legacy webhook-created chats can carry the whole device OBJECT in
- *  data.device_id — same guard as appStore's deviceIdString. */
-function deviceIdString(v: unknown): string | null {
-  if (typeof v === 'string' && v.trim()) return v.trim();
-  if (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string') {
-    return (v as { id: string }).id;
-  }
-  return null;
-}
-
-/** Recipient phone + send-from device for a chat wid — mirrors the resolution
- *  in appStore.sendChatMessage (record device → default → any active → live). */
-function resolveChatTarget(chatWid: string): { phone: string; deviceId: string | null } {
+/** Recipient phone and the line to send from, by the one rule of lib/chat/sendLine. Throws, in words, instead of guessing. */
+function resolveChatTarget(chatWid: string, requested?: string | null): { phone: string; deviceId: string } {
   const state = useAppStore.getState();
-  const chatsModel = state.models.find((m) => m.name === 'chats');
-  const record = chatsModel
-    ? (state.records[chatsModel.id] ?? []).find((r) => (r.data as Record<string, unknown>).wid === chatWid)
-    : undefined;
-  const data = (record?.data ?? {}) as Record<string, unknown>;
+  const data = conversationData(state.models, state.records, chatWid) ?? {};
   const phone = typeof data.phone === 'string' && data.phone
     ? data.phone
     // Direct-chat wid is "<digits>@c.us" — recover the phone from it when the
     // record hasn't loaded (defensive; callers normally have the record).
     : chatWid.endsWith('@c.us') ? `+${chatWid.slice(0, -'@c.us'.length).replace(/\D/g, '')}` : '';
-  // The open per-number chat's number first (Chats number switcher), when it
-  // is still an active number.
-  const open = openChatLine(chatWid);
-  const openActive = open && (state.waDevices ?? []).some((d) => d.device_id === open && d.is_active) ? open : null;
-  const deviceId =
-    openActive ??
-    deviceIdString(data.device_id) ??
-    (state.waDevices ?? []).find((d) => d.is_default && d.is_active)?.device_id ??
-    (state.waDevices ?? []).find((d) => d.is_active)?.device_id ??
-    (state.waDevicesLive ?? [])[0]?.id ??
-    null;
-  return { phone, deviceId };
+  const line = resolveSendLine({
+    data, waDevices: state.waDevices, waDevicesLive: state.waDevicesLive, loaded: state.waDevicesLoaded, requested, open: openChatLine(chatWid),
+  });
+  if (line.status !== 'line') throw new Error(sendLineRefusal(line, state.language === 'ar')!);
+  return { phone, deviceId: line.deviceId };
 }
 
 export async function sendProjectImageMessages(
@@ -87,6 +66,8 @@ export async function sendProjectImageMessages(
      * deliverAt) call. Clamped server-side to [3, 60].
      */
     staggerSeconds?: number;
+    /** The line the message before these files left from: all of them go on it. */
+    deviceId?: string | null;
   } = {},
 ): Promise<{ sent: number; failed: number }> {
   const ids = (fileIds ?? []).filter((id): id is string => typeof id === 'string' && id.length > 0);
@@ -121,7 +102,7 @@ export async function sendProjectImageMessages(
   }
 
   try {
-    const { phone, deviceId } = resolveChatTarget(chatWid);
+    const { phone, deviceId } = resolveChatTarget(chatWid, opts.deviceId);
     if (!phone) throw new Error(isAr ? 'المحادثة بلا رقم مستلم' : 'conversation is missing the recipient phone');
 
     const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : null;
@@ -132,7 +113,7 @@ export async function sendProjectImageMessages(
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({
         phone,
-        deviceId: deviceId ?? undefined,
+        deviceId,
         items: ids.map((ref) => ({ ref })),
         ...(opts.deliverAt ? { deliverAt: opts.deliverAt } : {}),
         ...(opts.staggerSeconds != null ? { staggerSeconds: opts.staggerSeconds } : {}),

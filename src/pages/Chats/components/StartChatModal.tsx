@@ -13,14 +13,17 @@ import Button from '@/components/ui/Button';
 import ClientPicker, { type PickedClient, resolveClientSlugs, recordToPickedClient } from './ClientPicker';
 import TemplatePickerModal from './TemplatePickerModal';
 import SchedulePopover, { formatScheduleTime } from './SchedulePopover';
+import { useSendLine } from './useSendLine';
+import { conversationData } from '@/lib/chat/sendLine';
 import type { FollowupReason } from '@/lib/salesProcess/followupReason';
 
 type Mode = 'client' | 'manual';
 
 /**
- * Which line the "Send from" select starts on. A caller that knows the line
- * (a chat opened on one of our numbers) passes it, and it wins when it is one
- * of the active lines; otherwise the company's default line, else the first.
+ * The line a plain new conversation starts on, for somebody we have never
+ * written to: the caller's line when it is one of the active lines, otherwise
+ * the company's default line, else the first. A customer we already talk to,
+ * and a project sent to anybody, follow the rule of lib/chat/sendLine instead.
  */
 export function startChatDefaultDevice<T extends { device_id: string; is_default?: boolean | null }>(
   activeDevices: T[],
@@ -97,7 +100,6 @@ export default function StartChatModal({
   const records = useAppStore((s) => s.records);
 
   const activeDevices = useMemo(() => waDevices.filter((d) => d.is_active), [waDevices]);
-  const defaultDevice = startChatDefaultDevice(activeDevices, initialDeviceId);
 
   // Clients data for the manual-entry "matches a client" hint. Scoped to what
   // the user may see (same as the picker), and the slug resolution + matcher
@@ -117,7 +119,6 @@ export default function StartChatModal({
   ); // E.164 from PhoneInput
   const [client, setClient] = useState<PickedClient | null>(initialClient ?? null);
   const [body, setBody] = useState(initialBody ?? '');
-  const [deviceId, setDeviceId] = useState<string>(defaultDevice?.device_id ?? '');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
@@ -130,6 +131,13 @@ export default function StartChatModal({
   // what actually gets sent.
   const recipientRaw = mode === 'client' ? (client?.phone ?? null) : (manualPhone ?? null);
   const normalizedRecipient = normalizePhone(recipientRaw ?? '');
+  const recipientWid = normalizedRecipient ? `${normalizedRecipient.slice(1)}@c.us` : null;
+  // Somebody new, with nothing prepared to send: the company's own line is the answer, and can be changed.
+  const firstContact = !initialBody && !conversationData(models, records, recipientWid);
+  const line = useSendLine(recipientWid, {
+    requested: firstContact ? startChatDefaultDevice(activeDevices, initialDeviceId)?.device_id : initialDeviceId, offerAll: true,
+  });
+  const sendingNow = useRef(false);
 
   // If the manually-typed number matches an existing client, surface a chip so
   // the user can switch to that client (locked card) instead of messaging a
@@ -149,7 +157,7 @@ export default function StartChatModal({
 
   const messageOk = body.trim().length > 0;
   const recipientOk = !!normalizedRecipient;
-  const canSend = recipientOk && messageOk && !sending;
+  const canSend = recipientOk && messageOk && !sending && !line.blocked;
 
   // Template insertion rules: empty textarea → insert directly; non-empty →
   // append below existing text (blank line between), never overwrite.
@@ -181,7 +189,9 @@ export default function StartChatModal({
   /** Send now (no arg) or schedule (future ISO datetime — the message waits
    *  in Haberchat's delivery queue; the conversation still opens now). */
   const doSend = async (deliverAt?: string) => {
-    if (!canSend || !normalizedRecipient) return;
+    if (!canSend || !normalizedRecipient || sendingNow.current) return;
+    sendingNow.current = true;
+    const deviceId = line.deviceId ?? undefined;
     setSending(true);
     setShowSchedule(false);
     setError(null);
@@ -189,7 +199,7 @@ export default function StartChatModal({
       const result = await startNewChat({
         phone: normalizedRecipient,
         body: body.trim(),
-        deviceId: deviceId || undefined,
+        deviceId,
         // Explicit client selection links the conversation directly; manual
         // entry leaves linking to the phone-match heuristic in startNewChat.
         clientRecordId: mode === 'client' ? client?.recordId : undefined,
@@ -221,7 +231,7 @@ export default function StartChatModal({
         void result.sent.then(({ ok }) => {
           // Text send failed (already toasted) — don't pile images onto it.
           if (!ok) return;
-          return sendProjectImageMessages(chatWid, initialImageFileIds, { deliverAt }).then(({ sent, failed }) => {
+          return sendProjectImageMessages(chatWid, initialImageFileIds, { deliverAt, deviceId }).then(({ sent, failed }) => {
             if (sent > 0 && failed === 0) {
               addToast(
                 deliverAt
@@ -251,6 +261,7 @@ export default function StartChatModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      sendingNow.current = false;
       setSending(false);
     }
   };
@@ -411,29 +422,7 @@ export default function StartChatModal({
               </div>
             )}
 
-            {/* Device picker (only if >1 active) */}
-            {activeDevices.length > 1 && (
-              <div>
-                <label className="block text-xs font-medium text-charcoal/70 mb-1">
-                  {isAr ? 'الإرسال من' : 'Send from'}
-                </label>
-                <select
-                  value={deviceId}
-                  onChange={(e) => setDeviceId(e.target.value)}
-                  className="form-input w-full text-sm"
-                  disabled={sending}
-                >
-                  {activeDevices.map((d) => {
-                    const label = (isAr ? d.friendly_name_ar : d.friendly_name_en) ?? d.phone;
-                    return (
-                      <option key={d.device_id} value={d.device_id}>
-                        {label} — {d.phone}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-            )}
+            {line.picker}
 
             {/* Message */}
             <div>
@@ -469,8 +458,8 @@ export default function StartChatModal({
               </div>
             )}
 
-            {/* Footer */}
-            <div className="flex gap-2 justify-end pt-1">
+            {/* Footer: in view at the bottom of the window while the form scrolls behind it. */}
+            <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 flex justify-end gap-2 border-t border-sand/20 bg-white px-5 py-4">
               <Button type="button" variant="secondary" onClick={onClose} disabled={sending}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </Button>

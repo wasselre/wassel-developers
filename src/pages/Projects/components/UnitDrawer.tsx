@@ -397,6 +397,8 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
       foot={place.choice && <UnitChoice chosen={place.choice.ids.includes(unit.id)} sold={place.choice.soldLocked && unit.status?.value === 'sold'} isAr={isAr} onChange={(chosen) => { place.choice?.set(unit.id, chosen); onClose(); }} />}>{body}{pdfWindow}</UnitPage>, place.element);
   return (
     <Overlay open title={unit.title} onClose={onClose} size="wide" phonePresentation="full-screen"
+      // The sending window is an older one and would open behind this one; this one steps aside for it.
+      suspend={pdfOpen && !!chatPdf && !!project}
       secondary={{ label: L('إغلاق', 'Close'), onClick: onClose }}>
       {body}
       {pdfWindow}

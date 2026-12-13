@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   X, Loader2, AlertTriangle, ArrowUp, ArrowDown, Trash2, Pencil,
   Send, Layers, CheckCircle2, FileText, Image as ImageIcon, CalendarClock,
@@ -8,6 +8,8 @@ import Button from '@/components/ui/Button';
 import ProjectMessageComposeStep from '@/pages/Chats/components/ProjectMessageComposeStep';
 import ProjectFilePickerModal from '@/pages/Chats/components/ProjectFilePickerModal';
 import type { PickedClient } from '@/pages/Chats/components/ClientPicker';
+import { useSendLine } from '@/pages/Chats/components/useSendLine';
+import { normalizePhone } from '@/lib/phone';
 import {
   enqueueBulkProjectSend,
   type BulkEnqueueResult,
@@ -53,6 +55,7 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
+  const addToast = useAppStore((s) => s.addToast);
 
   const allProjectsModel = useMemo(() => models.find((m) => m.name === 'all_projects'), [models]);
   const nameOf = (id: string): string => {
@@ -78,6 +81,10 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
       ? recipient.label || L('المحادثة', 'the conversation')
       : recipient.client.name;
   const recipientPhoneMissing = recipient.kind === 'client' && !recipient.client.phone;
+
+  const phoneDigits = recipient.kind === 'client' ? normalizePhone(recipient.client.phone ?? '')?.slice(1) : null;
+  const line = useSendLine(recipient.kind === 'chat' ? recipient.chatWid : phoneDigits ? `${phoneDigits}@c.us` : null, { active: phase === 'review' && !recipientPhoneMissing });
+  const queued = useRef(false);
 
   const currentId = order[cursor];
 
@@ -146,7 +153,7 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
 
   // ── Review ──────────────────────────────────────────────────────────
   const configuredOrder = order.filter((id) => configs[id]?.text?.trim());
-  const canSend = configuredOrder.length > 0 && !recipientPhoneMissing;
+  const canSend = configuredOrder.length > 0 && !recipientPhoneMissing && !line.blocked;
 
   function editProject(id: string) {
     const idx = order.indexOf(id);
@@ -172,21 +179,30 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
   }
 
   async function sendAll() {
+    if (!canSend || queued.current) return;
+    queued.current = true;
     const plan = configuredOrder.map((id) => {
       const cfg = configs[id]!; // configuredOrder only keeps ids with a config
       return { projectId: id, projectName: nameOf(id), text: cfg.text, orderedRefs: cfg.refs };
     });
     const engineRecipient: BulkRecipient =
       recipient.kind === 'chat'
-        ? { kind: 'chat', chatWid: recipient.chatWid }
-        : { kind: 'new', phone: recipient.client.phone as string, clientRecordId: recipient.client.recordId };
+        ? { kind: 'chat', chatWid: recipient.chatWid, deviceId: line.deviceId }
+        : { kind: 'new', phone: recipient.client.phone as string, clientRecordId: recipient.client.recordId, deviceId: line.deviceId };
 
     // Enqueue only — resolves in ~a second (fast queue inserts, no delivery
     // waits). The worker then delivers in the background.
     setPhase('queuing');
-    const res = await enqueueBulkProjectSend(engineRecipient, plan);
-    setResult(res);
-    setPhase('done');
+    try {
+      setResult(await enqueueBulkProjectSend(engineRecipient, plan));
+      setPhase('done');
+    } catch (err) {
+      // Back to the review with the plan and the chosen line kept, so the person can try again.
+      console.error('[BulkProjectSendFlow] enqueue failed:', err);
+      addToast(L(`لم تُجدول المشاريع — ${err instanceof Error ? err.message : String(err)}`, `The projects were not queued — ${err instanceof Error ? err.message : String(err)}`), 'error');
+      queued.current = false;
+      setPhase('review');
+    }
   }
 
   if (phase === 'review') {
@@ -238,9 +254,10 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
               })}
             </ul>
           )}
+          {line.picker}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-4 mt-1">
+        <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 mt-4 flex items-center justify-between gap-2 border-t border-sand/20 bg-white px-5 py-4">
           <Button variant="secondary" onClick={onClose}>{L('إلغاء', 'Cancel')}</Button>
           <Button variant="primary" onClick={() => void sendAll()} disabled={!canSend}>
             <Send size={14} />

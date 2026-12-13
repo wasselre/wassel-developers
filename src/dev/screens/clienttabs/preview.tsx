@@ -14,8 +14,9 @@ import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import type { ClientPageStatus } from '../clientpage/fixture';
-import { aiActivitySample, buildClientTabsFixture, CLIENT_LATE_CALL, CLIENT_NO_NEXT, portalSample } from './fixture';
+import { aiActivitySample, buildClientTabsFixture, CLIENT_LATE_CALL, CLIENT_NO_NEXT, OPTION_UNIT, portalSample } from './fixture';
 import '@/index.css';
+import { installSendLinePreview } from '@/dev/sendLinePreview';
 import { sampleUnitNames } from '@/dev/unitNamesSample';
 import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -31,6 +32,7 @@ if (!import.meta.env.DEV) throw new Error('The client tabs preview is developmen
  *   ?save=fail                  every save is refused, to show the refusal wording
  *   ?portals=refused|offline    the portal registrations read is refused by the server, or the network fails
  *   ?status=loading|empty|failed|no-access   the client page's own states
+ *   ?lines=one|two|unknown|off|official, ?send=fail   our sample WhatsApp lines, for what the options send (sendLinePreview.ts)
  *   ?lang=en                    English
  * Nothing here reaches Supabase or any network: the two /api reads this page makes are answered here, in memory, and
  * every other request outside this page's own files is refused.
@@ -121,6 +123,14 @@ useAppStore.setState({
   loadClientProjectInterest: async () => [],
   openChatComposer: () => undefined,
 } as never);
+
+if (params.has('lines')) {
+  // The unit option stands for a real sample unit, so it goes out as a link.
+  const options = fixture.models.find((m) => m.name === 'client_property_options')!.id;
+  fixture.records[options] = fixture.records[options]!.map((r) => (r.id === OPTION_UNIT ? { ...r, data: { ...r.data, source_id: '00000000-0000-4000-8000-000000000721' } } : r));
+  useAppStore.setState({ records: fixture.records });
+}
+installSendLinePreview(params, CLIENT_LATE_CALL);
 
 (window as typeof window & { clientTabsPreview?: unknown }).clientTabsPreview = {
   asked,

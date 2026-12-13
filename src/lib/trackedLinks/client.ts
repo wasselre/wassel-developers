@@ -60,6 +60,8 @@ export async function sendTrackedUnitsLink(input: {
   lang: 'ar' | 'en';
   caption: string;
   deliverAt?: string;
+  /** The line chosen for this sending (lib/chat/sendLine). */
+  deviceId?: string | null;
   /** Units list only: send just these units instead of every available one. */
   unitIds?: string[];
 }): Promise<void> {
@@ -79,7 +81,7 @@ export async function sendTrackedUnitsLink(input: {
   }
   const caption = input.caption.trim();
   const body = caption ? `${caption}\n${url}` : url;
-  await useAppStore.getState().sendChatMessage(input.chatWid, { body, deliverAt: input.deliverAt });
+  await useAppStore.getState().sendChatMessage(input.chatWid, { body, deliverAt: input.deliverAt, deviceId: input.deviceId });
 }
 
 /**
@@ -92,6 +94,8 @@ export async function sendTrackedUnitLinks(input: {
   lang: 'ar' | 'en';
   caption: string;
   deliverAt?: string;
+  /** The line chosen for this sending (lib/chat/sendLine). */
+  deviceId?: string | null;
 }): Promise<void> {
   const lines: string[] = [];
   for (const u of input.units) {
@@ -101,5 +105,5 @@ export async function sendTrackedUnitLinks(input: {
   }
   const caption = input.caption.trim();
   const body = [caption, ...lines].filter(Boolean).join('\n\n');
-  await useAppStore.getState().sendChatMessage(input.chatWid, { body, deliverAt: input.deliverAt });
+  await useAppStore.getState().sendChatMessage(input.chatWid, { body, deliverAt: input.deliverAt, deviceId: input.deviceId });
 }

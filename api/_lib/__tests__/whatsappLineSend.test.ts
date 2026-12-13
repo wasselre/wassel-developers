@@ -11,6 +11,7 @@ const f = vi.hoisted(() => ({
   cloudLine: vi.fn(),
   cloudSend: vi.fn(),
   sendingOn: vi.fn(),
+  lineRow: vi.fn((): object | null => ({ is_active: true })),
 }));
 vi.mock('../waha', () => {
   class WahaError extends Error { constructor(public status: number, message: string, public body?: unknown) { super(message); } }
@@ -22,7 +23,7 @@ vi.mock('../whatsappConnection', () => ({ assertSendingEnabled: f.sendingOn }));
 vi.mock('../serviceClient', () => ({
   makeServiceClient: () => ({
     rpc: f.rpc,
-    from: () => { const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { is_active: true }, error: null }) }; return chain; },
+    from: () => { const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: f.lineRow(), error: null }) }; return chain; },
   }),
 }));
 vi.mock('../auth', () => ({
@@ -51,6 +52,7 @@ const post = (body: Record<string, unknown>) => handler(new Request('https://app
 
 beforeEach(() => {
   vi.clearAllMocks();
+  f.lineRow.mockReset().mockReturnValue({ is_active: true });
   state(null);
   f.cloudLine.mockResolvedValue(null);
   f.cloudSend.mockResolvedValue({ wid: 'wamid.sent', status: 'sent', reference: 'ref-1' });
@@ -251,5 +253,33 @@ describe('the send endpoint', () => {
     f.send.mockRejectedValue(new WahaError(500, 'gateway error'));
     await post({ source: 'workflow' });
     expect(failedBubble()).toHaveLength(1);
+  });
+});
+
+describe('a line the company switched off', () => {
+  // The first read is the line's own row, the second the company's active default.
+  const off = () => f.lineRow.mockReturnValueOnce({ is_active: false }).mockReturnValue({ device_id: 'app_default' });
+  it('refuses what a person sends on it, by name, and sends from no other line', async () => {
+    off();
+    const response = await post({});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'LINE_OFF' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('leaves a workflow, a project send and a retired line id as they were: the default line', async () => {
+    off();
+    expect((await post({ source: 'workflow' })).status).toBe(200);
+    off();
+    await sendMessage(input);
+    f.lineRow.mockReturnValueOnce(null).mockReturnValue({ device_id: 'app_default' });
+    expect((await post({})).status).toBe(200);
+    expect(f.send.mock.calls.map(([sent]) => sent.deviceId)).toEqual(['app_default', 'app_default', 'app_default']);
+  });
+  it('is not asked at all for the assistant or a stop\'s confirmation, which never move', async () => {
+    f.lineRow.mockReturnValue({ is_active: false });
+    await sendOnLine({ deviceId: 'app_sales', phone: '+12025550101', body: 'Hi', reference: 'r' });
+    await sendAnswerOnLine({ deviceId: 'app_sales', phone: '+12025550101', body: 'Stopped', reference: 'r' });
+    expect(f.lineRow).not.toHaveBeenCalled();
+    expect(f.send).toHaveBeenCalledTimes(2);
   });
 });

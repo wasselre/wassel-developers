@@ -115,3 +115,9 @@ export function restrictionSendError(err: unknown, isAr: boolean): string | null
     ? `Not sent: new contacts cannot be messaged until ${until}. Replies to existing customers still work.`
     : 'Not sent: new contacts cannot be messaged on this line right now. Replies to existing customers still work.';
 }
+
+/** The sentence for a send on a line the company has switched off, or null for any other error. */
+export function lineOffSendError(err: unknown, isAr: boolean): string | null {
+  if (typeof err !== 'object' || err === null || (err as { code?: unknown }).code !== 'LINE_OFF') return null;
+  return isAr ? 'لم تُرسل: خط واتساب هذا متوقف. اختر خطاً آخر.' : 'Not sent: this WhatsApp line is off. Choose another line.';
+}

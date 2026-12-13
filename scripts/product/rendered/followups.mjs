@@ -17,6 +17,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { checkSendLine, SEND_LINE_CASES } from '../send-line-steps.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-followups-preview.html';
@@ -186,8 +187,8 @@ async function checkBasics(page, label, width, expectedMain, { scope = 'body' } 
 }
 
 const T = {
-  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة', units: 'الوحدات', prefsCircle: 'تفضيلات العميل', waiting: 'بانتظار رد العميل', moved: 'نقلنا المهمة إلى الانتظار', refused: 'رفض الخادم', unchanged: 'لم يتغير شيء', refresh: 'ستُحدَّث الصفحة', viewClient: 'عرض العميل', editFull: 'تعديل التفضيلات الكاملة' },
-  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups', units: 'Units', prefsCircle: 'Client preferences', waiting: 'Waiting for reply', moved: 'Moved to waiting', refused: 'the server refused', unchanged: 'Nothing changed', refresh: 'The page will refresh', viewClient: 'View Client', editFull: 'Edit Full Preferences' },
+  ar: { sendToClient: 'إرسال للعميل', back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة', units: 'الوحدات', prefsCircle: 'تفضيلات العميل', waiting: 'بانتظار رد العميل', moved: 'نقلنا المهمة إلى الانتظار', refused: 'رفض الخادم', unchanged: 'لم يتغير شيء', refresh: 'ستُحدَّث الصفحة', viewClient: 'عرض العميل', editFull: 'تعديل التفضيلات الكاملة' },
+  en: { sendToClient: 'Send to client', back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups', units: 'Units', prefsCircle: 'Client preferences', waiting: 'Waiting for reply', moved: 'Moved to waiting', refused: 'the server refused', unchanged: 'Nothing changed', refresh: 'The page will refresh', viewClient: 'View Client', editFull: 'Edit Full Preferences' },
 };
 const q = (lang, more = '') => `?${[more, lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&')}`;
 const preview = (page, fn, ...args) => page.evaluate(fn, ...args);
@@ -775,6 +776,69 @@ async function checkTaskKinds(page, origin, width, lang) {
   if (await page.getByRole('button', { name: t.corner }).count()) throw new Error(`${label}: a completed task offers the corner actions`);
 }
 
+/**
+ * What leaves from the finder goes from the customer's only line, or from the one the person chose (useSendLine.tsx): a
+ * unit's link and its place from the unit's own page, and a project message written in «إرسال للعميل».
+ */
+async function checkSendingLines(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const t = T[lang];
+  const label = `followups-sending-line-${width}-${lang}`;
+  const card = () => page.locator(`[data-project="${OUR_NORTH}"]`);
+  const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+  const unitPage = async (kind, more = '') => {
+    await open(page, origin, width, q(lang, `screen=finder&lines=${kind}${more}`));
+    await button(card(), t.units).click();
+    await page.locator('.standard-data-list__row-open,.standard-data-list__card-open').first().click();
+    const unit = page.getByRole('dialog').last();
+    await button(unit, ar ? 'إرسال الموقع' : 'Send location').waitFor({ state: 'visible' });
+    return unit;
+  };
+  const link = async (unit) => {
+    await button(unit, ar ? 'إرسال رابط الوحدة للعميل' : 'Send unit link').click();
+    const scope = page.locator('.modal-overlay').last();
+    await button(scope, t.sendToClient).waitFor({ state: 'visible' });
+    await settle(page, label);
+    return { scope, send: button(scope, t.sendToClient) };
+  };
+  const place = async (unit) => {
+    await button(unit, ar ? 'إرسال الموقع' : 'Send location').click();
+    return { scope: unit, send: unit.getByRole('button', { name: ar ? /^تأكيد الإرسال إلى/ : /^Send to / }).last() };
+  };
+  const done = [];
+  for (const kind of SEND_LINE_CASES) {
+    await checkSendLine(page, { label: `${label}-unit-link`, lang, kind, width, ...await link(await unitPage(kind)) });
+    await checkSendLine(page, { label: `${label}-location`, lang, kind, width, inView: false, ...await place(await unitPage(kind)) });
+    done.push(kind);
+  }
+  // A refused place stays on its question with the line still chosen.
+  const unit = await unitPage('two', '&send=fail');
+  const first = await place(unit);
+  await checkSendLine(page, { label: `${label}-location-refused`, lang, kind: 'two', width, inView: false, ...first, again: async () => { await page.waitForTimeout(500); return first; } });
+  // A project message: the person writes it, then the same question before it goes.
+  for (const kind of ['one', 'two', 'unknown', 'off', 'left']) {
+    await open(page, origin, width, q(lang, `screen=finder&lines=${kind}`));
+    await button(card(), t.sendToClient).click();
+    await page.getByRole('button', { name: ar ? /كتابة رسالة|اكتب رسالة/ : /Write a message/ }).click();
+    await page.locator('textarea:visible').first().fill('Sample project message');
+    await page.getByRole('button', { name: ar ? /^التالي/ : /^Next/ }).click();
+    const scope = page.getByRole('dialog').filter({ has: page.locator('form') });
+    await scope.waitFor({ state: 'visible' });
+    const send = button(scope, ar ? 'إرسال' : 'Send');
+    if (kind === 'one') {
+      // The one line is chosen, and may be changed: a new conversation can start on any of ours.
+      const on = scope.locator('[data-send-line] [aria-checked="true"]');
+      if (!(await on.textContent()).includes('0122')) throw new Error(`${label}-project-one: the customer's line is not the one chosen`);
+      await send.evaluate((b) => { b.click(); b.click(); });
+      await page.waitForFunction(() => window.__sent.length > 0);
+      await page.waitForTimeout(400);
+      const from = await page.evaluate(() => window.__sent.map((m) => m.deviceId).join());
+      if (from !== 'app_second') throw new Error(`${label}-project-one: sent from ${from}`);
+    } else await checkSendLine(page, { label: `${label}-project`, lang, kind, width, scope, send });
+  }
+  return done.join(', ');
+}
+
 /** The follow-up's project finder: presented, the result, «تم» to the follow-up, and its other answers. */
 async function checkFinder(page, origin, width, lang) {
   const t = T[lang];
@@ -925,6 +989,7 @@ async function main() {
         esri.refuse = false;
         for (const service of ['google', 'esri']) await checkWideMap(page, server.origin, width, lang, service);
         console.log(`ok followups-wide-map-${width}-${lang}: far places apart in the first view; a press on a gathered pin always comes nearer`);
+        for (const at of isPhone(width) ? [...new Set([360, width])] : [width, 820]) console.log(`ok followups-sending-line-${at}-${lang}: a unit's link, its place and a project message leave from the right line: ${await checkSendingLines(page, server.origin, at, lang)}; a double press sends once; a refused send keeps the choice`);
         await checkFinder(page, server.origin, width, lang);
         console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
         for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);

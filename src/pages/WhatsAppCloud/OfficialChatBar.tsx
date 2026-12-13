@@ -7,7 +7,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability, cloudDatabase } from '@/lib/whatsappCloud/client';
 import {
-  liveFlowRun, loadChatTags, loadFlows, loadOfficialLines, loadTags, loadTemplates, markRead, sendTemplate, setChatTag, startFlow, stopFlowRun, templateBody,
+  lastCustomerMessageAt, liveFlowRun, loadChatTags, loadFlows, loadOfficialLines, loadTags, loadTemplates, markRead, sendTemplate, setChatTag, startFlow, stopFlowRun, templateBody,
   type CloudFlow, type CloudTag, type CloudTemplate, type FlowRun,
 } from '@/lib/whatsappCloud/data';
 import Modal from '@/components/ui/Modal';
@@ -26,15 +26,11 @@ const readMarked = new Set<string>();
 function useLastInbound(chat: OfficialChat, lastMessageAt: string | null): string | null {
   const [at, setAt] = useState<string | null>(null);
   useEffect(() => {
-    const client = cloudDatabase();
-    if (!client) return;
+    if (!cloudDatabase()) return;
     let alive = true;
-    void client.from('chat_messages').select('date').eq('chat_wid', chat.chatWid).eq('device_id', chat.deviceId).eq('flow', 'in')
-      .order('date', { ascending: false }).limit(1)
-      .then(({ data, error }) => {
-        if (error) { console.error('[official-chat] last customer message:', error.message); return; }
-        if (alive) setAt((data as Array<{ date: string }>)[0]?.date ?? null);
-      });
+    void lastCustomerMessageAt(chat.chatWid, chat.deviceId)
+      .then((last) => { if (alive) setAt(last); })
+      .catch((err: unknown) => console.error('[official-chat] last customer message:', err));
     return () => { alive = false; };
   }, [chat.chatWid, chat.deviceId, lastMessageAt]);
   return at;

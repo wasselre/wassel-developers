@@ -8,6 +8,7 @@
  * change said in place, eliminate with a reason, remove asks first; a refused save in plain words; portal registration
  * edit and the refused / offline reads worded apart; activity channels, the assistant history, a timeline row opens its
  * record and back returns). Exits 1 on failure.
+ * A unit sent from the client's options leaves from the customer's only line, or from the one the person chose.
  * CLIENTTABS_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine.
  */
 import { spawn } from 'node:child_process';
@@ -15,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { checkSendLine, SEND_LINE_CASES } from '../send-line-steps.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-clienttabs-preview.html';
@@ -329,6 +331,30 @@ async function checkOptions(page, origin, width, lang) {
   return basics;
 }
 
+/** «إرسال رابط الوحدة» on a unit option: which of our lines it leaves from (useSendLine.tsx). */
+async function checkUnitLink(page, origin, width, lang) {
+  const name = { unit: lang === 'ar' ? 'إرسال رابط الوحدة' : 'Send unit link', send: lang === 'ar' ? 'إرسال للعميل' : 'Send to client' };
+  const label = `clienttabs-${width}-${lang}-unit-link`;
+  const openWindow = async () => {
+    await card(page, OPTION.unit).getByRole('button', { name: name.unit, exact: true }).click();
+    const scope = page.locator('.modal-overlay');
+    await scope.waitFor({ state: 'visible' });
+    await settle(page, label);
+    return { scope, send: scope.getByRole('button', { name: name.send, exact: true }) };
+  };
+  const done = [];
+  for (const kind of SEND_LINE_CASES) {
+    await open(page, origin, width, `?tab=options&lines=${kind}${lang === 'en' ? '&lang=en' : ''}`);
+    done.push(await checkSendLine(page, { label, lang, kind, width, ...await openWindow() }));
+    if (kind === 'two') {
+      await open(page, origin, width, `?tab=options&lines=two&send=fail${lang === 'en' ? '&lang=en' : ''}`);
+      await checkSendLine(page, { label: `${label}-refused`, lang, kind, width, ...await openWindow(), again: async () => { await page.locator('.modal-overlay').waitFor({ state: 'detached' }); await page.waitForTimeout(400); return openWindow(); } });
+      done.push('a refused send keeps the choice');
+    }
+  }
+  return done.join(', ');
+}
+
 async function checkPortals(page, origin, width, lang) {
   const t = T[lang];
   const label = `clienttabs-${width}-${lang}-portals`;
@@ -414,6 +440,7 @@ async function main() {
         try {
           console.log(`ok clienttabs-${width}-${lang}-profile: ${await checkProfile(page, server.origin, width, lang)}; one main with the preference editor open, disabled save says why`);
           console.log(`ok clienttabs-${width}-${lang}-options: ${await checkOptions(page, server.origin, width, lang)}; filters as chips, Arabic digits, status said in place, eliminate with reason, remove asks first, refusal worded, view only`);
+          for (const at of isPhone(width) ? [...new Set([360, width])] : [width, 820]) console.log(`ok clienttabs-${at}-${lang}-unit-link: which line it leaves from: ${await checkUnitLink(page, server.origin, at, lang)}; a double press sends once`);
           console.log(`ok clienttabs-${width}-${lang}-portals: ${await checkPortals(page, server.origin, width, lang)}; history, edit sends the ref, refused and offline worded apart`);
           console.log(`ok clienttabs-${width}-${lang}-activity: ${await checkActivity(page, server.origin, width, lang)}; channels, assistant history, row opens its record and back returns`);
         } finally {

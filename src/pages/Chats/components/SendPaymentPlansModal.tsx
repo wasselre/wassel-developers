@@ -4,6 +4,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
 import { sendPdfToChat, downloadPdf } from '@/lib/projects/sendPdfToChat';
+import { dropSendLine, holdSendLine, useSendLine } from './useSendLine';
 
 /**
  * Send a project's PAYMENT PLANS to the conversation's customer — as a branded
@@ -12,8 +13,7 @@ import { sendPdfToChat, downloadPdf } from '@/lib/projects/sendPdfToChat';
  *
  * Both halves reuse the paths that already exist: the PDF goes through
  * `sendPdfToChat` (upload straight to storage → `sendChatMessage` as a
- * `document`, which resolves the recipient phone + send-from device from the
- * chat record), and the text goes through the store's `sendChatMessage` exactly
+ * `document`), and the text goes through the store's `sendChatMessage` exactly
  * like a typed reply — optimistic bubble, per-conversation send lane, and the
  * store's own failed-bubble + toast on error.
  *
@@ -98,7 +98,9 @@ export default function SendPaymentPlansModal({
     if (!bodyEdited.current) setBody(messageFor(next === 'ar'));
   };
 
-  const canSend = !!chatWid && !!clientPhone && busy === null && (mode === 'pdf' || body.trim().length > 0);
+  const line = useSendLine(chatWid, { active: open && !!chatWid && !!clientPhone });
+  const sent = useRef(false);
+  const canSend = !!chatWid && !!clientPhone && busy === null && (mode === 'pdf' || body.trim().length > 0) && !line.blocked;
 
   const handleDownload = async () => {
     if (busy) return;
@@ -125,7 +127,10 @@ export default function SendPaymentPlansModal({
   };
 
   const handleSendPdf = () => {
-    if (!canSend || !chatWid) return;
+    if (!canSend || !chatWid || sent.current) return;
+    sent.current = true;
+    const { deviceId } = line;
+    holdSendLine(chatWid, deviceId);
     // Close IMMEDIATELY — the build + upload + send runs in the BACKGROUND
     // (html2canvas + jsPDF take several seconds and the build is self-contained,
     // so it survives this modal unmounting). Progress and failures surface via
@@ -136,7 +141,8 @@ export default function SendPaymentPlansModal({
     void (async () => {
       try {
         const blob = await ensureBlob();
-        const res = await sendPdfToChat(chatWid, blob, filename, cap);
+        const res = await sendPdfToChat(chatWid, blob, filename, cap, { deviceId });
+        if (res.ok) dropSendLine(chatWid);
         if (res.ok) addToast(L('تم إرسال خطط السداد إلى العميل', 'Payment plans sent to the client'), 'success');
         // On failure sendPdfToChat already toasted.
       } catch (err) {
@@ -146,10 +152,11 @@ export default function SendPaymentPlansModal({
   };
 
   const handleSendText = async () => {
-    if (!canSend || !chatWid) return;
+    if (!canSend || !chatWid || sent.current) return;
+    sent.current = true;
     setBusy('send');
     try {
-      await sendChatMessage(chatWid, { body: body.trim() });
+      await sendChatMessage(chatWid, { body: body.trim(), deviceId: line.deviceId });
       addToast(L('تم إرسال خطط السداد إلى العميل', 'Payment plans sent to the client'), 'success');
       onClose();
     } catch (err) {
@@ -159,6 +166,7 @@ export default function SendPaymentPlansModal({
       console.error('[SendPaymentPlansModal] send text failed', err);
       addToast(L(`تعذّر إرسال الرسالة — ${msg}`, `Couldn't send the message — ${msg}`), 'error');
     } finally {
+      sent.current = false;
       setBusy(null);
     }
   };
@@ -174,6 +182,7 @@ export default function SendPaymentPlansModal({
       onClose={() => { if (!busy) onClose(); }}
       title={L('إرسال خطط السداد', 'Send payment plans')}
       maxWidth="max-w-lg"
+      footerInView
       footer={
         <>
           <Button variant="secondary" disabled={busy !== null} onClick={onClose}>
@@ -256,6 +265,8 @@ export default function SendPaymentPlansModal({
             </div>
           )}
         </div>
+
+        {line.picker}
 
         {/* Caption (PDF) or the message body (text) */}
         {mode === 'pdf' ? (

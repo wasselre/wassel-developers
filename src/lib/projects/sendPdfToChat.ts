@@ -5,8 +5,8 @@
  * The send reuses the exact refresh-safe path the composer's local-file send
  * uses: upload the bytes straight to storage (`uploadLocalFile` → `wt_<path>`
  * ref, bypassing the ~4.5 MB Vercel body limit) then dispatch through the store
- * (`sendChatMessage`), which resolves the recipient phone + send-from device
- * from the chat record, renders the optimistic bubble, and — for a `document`
+ * (`sendChatMessage`), which takes the recipient phone from the chat record
+ * and the line from the caller (lib/chat/sendLine), renders the optimistic bubble, and — for a `document`
  * kind — routes to WAHA's `/api/sendFile`.
  *
  * Posture (per the Silent-Failures rule): this NEVER throws for the non-scheduled
@@ -45,8 +45,7 @@ const CLIENT_NAME_SLUGS = ['name', 'full_name', 'client_name', 'name_ar', 'name_
  * The conversation wid is derived from the client's phone the SAME way
  * `startNewChat` mints it (`<e164 digits>@c.us`), so it matches the existing
  * chat record when the client has already been messaged. `sendChatMessage`
- * requires that record to exist (it reads the recipient phone + send-from
- * device off it) and otherwise fails with a visible "conversation not found"
+ * requires that record to exist (it reads the recipient phone off it) and otherwise fails with a visible "conversation not found"
  * toast — a graceful degrade, never a silent drop. Returns null when the client
  * has no usable phone (→ the caller shows Download only).
  */
@@ -74,7 +73,7 @@ export async function sendPdfToChat(
   blob: Blob,
   filename: string,
   caption: string,
-  opts: { deliverAt?: string } = {},
+  opts: { deliverAt?: string; /** The line chosen for this sending. */ deviceId?: string | null } = {},
 ): Promise<{ ok: boolean }> {
   const { addToast, language, sendChatMessage } = useAppStore.getState();
   const isAr = language === 'ar';
@@ -109,6 +108,7 @@ export async function sendPdfToChat(
       mediaMime: 'application/pdf',
       mediaSize: uploaded.size ?? blob.size,
       deliverAt: opts.deliverAt,
+      deviceId: opts.deviceId,
     });
 
     completeJob(jobId, { toastMessage: null });

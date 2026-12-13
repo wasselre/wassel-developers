@@ -24,6 +24,7 @@ import { useAppStore } from '@/stores/appStore';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
 import { installUnitReadPreview } from '@/lib/projects/soldCheck';
+import { installSendLinePreview } from '@/dev/sendLinePreview';
 import { sampleUnitNames } from '@/dev/unitNamesSample';
 import type { AppRecord } from '@/types';
 import {
@@ -62,6 +63,7 @@ if (!import.meta.env.DEV) throw new Error('The follow-ups preview is development
  *   ?save=fail                                      every save is refused, to show the failure messages
  *   ?waiting=ok|none|readfail                       «بانتظار رد العميل» moves this task / changes nothing / moves it but
  *                                                   cannot be read back (it is refused otherwise)
+ *   ?lines=one|two|unknown|off|official, ?send=fail our sample WhatsApp lines, for what the finder sends (sendLinePreview.ts)
  *   ?lang=en                                        English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused,
  * except the streets of the projects map (Esri's public map, *.arcgis.com).
@@ -199,6 +201,7 @@ useAppStore.setState({
   },
   openChatComposer: () => undefined,
 } as never);
+installSendLinePreview(params, '00000000-0000-4000-8000-000000000201');
 
 const unitNamed = (unitNumber: string): AppRecord => {
   const unit = Object.values(useAppStore.getState().records).flat().find((r) => r.data.unit_code === unitNumber || r.data.unit_number === unitNumber);

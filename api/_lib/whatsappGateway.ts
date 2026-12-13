@@ -27,7 +27,7 @@ import * as waha from './waha.js';
 import { HaberchatError } from './whatsappTypes.js';
 import { WahaError } from './waha.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
-import { observeLine, readDownLine, refusedLineStatus, WhatsAppLineDownError, type DownLine } from './whatsappLine.js';
+import { observeLine, readDownLine, refusedLineStatus, WhatsAppLineDownError, WhatsAppLineOffError, type DownLine } from './whatsappLine.js';
 import { cloudLineForSend } from './whatsappCloud/lines.js';
 import { sendOnCloudLine, type CloudSendInput } from './whatsappCloud/send.js';
 import { whatsappCloudCapability } from '../../src/lib/isolation/whatsappCloud.js';
@@ -263,8 +263,12 @@ export async function listMessages(
  * decide where a NEW message goes: if the chat's device is not an active row,
  * send on the active default instead. Returns the input unchanged whenever it is
  * active, so multi-number setups keep routing per chat.
+ *
+ * `named`: a person chose this line. One that is still listed but switched off is then refused (14 Dec 2026): the
+ * customer would be answered from a number nobody chose. A retired id that is not listed at all still moves, because
+ * it is an old name of the default number.
  */
-async function sendDeviceId(deviceId: string | null | undefined): Promise<string | null | undefined> {
+async function sendDeviceId(deviceId: string | null | undefined, named: boolean): Promise<string | null | undefined> {
   if (!deviceId) return deviceId;
   const svc = svcClient();
   if (!svc) return deviceId;
@@ -276,6 +280,7 @@ async function sendDeviceId(deviceId: string | null | undefined): Promise<string
         .eq('device_id', deviceId)
         .maybeSingle();
       if ((data as { is_active?: boolean } | null)?.is_active) return deviceId;
+      if (named && data) throw new WhatsAppLineOffError();
       const fallback = await resolveDefaultDeviceId();
       if (fallback && fallback !== deviceId) {
         console.warn(`[whatsappGateway] device "${deviceId}" is retired/unknown — sending on "${fallback}"`);
@@ -283,7 +288,8 @@ async function sendDeviceId(deviceId: string | null | undefined): Promise<string
       }
       return deviceId;
     })(), 2500, deviceId);
-  } catch {
+  } catch (err) {
+    if (err instanceof WhatsAppLineOffError) throw err;
     // Never let device resolution break a send.
     return deviceId;
   }
@@ -378,11 +384,11 @@ async function sendThrough(input: Parameters<typeof waha.sendMessage>[0]): Retur
 const gatewayUnanswered = (err: unknown): boolean =>
   err instanceof TypeError || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'));
 
-export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0]): ReturnType<typeof waha.sendMessage> {
+export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0], { named = false }: { /** A person chose the line. */ named?: boolean } = {}): ReturnType<typeof waha.sendMessage> {
   // Enforce the direct-client Sales scope at the server boundary as well as UI.
   if (!input.phone || input.group || input.channel) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
-  const deviceId = await sendDeviceId(input.deviceId);
+  const deviceId = await sendDeviceId(input.deviceId, named);
   const next = (deviceId === input.deviceId ? input : { ...input, deviceId }) as Parameters<typeof waha.sendMessage>[0];
   // An official line sends through Meta, whose answer is that line's state (docs/whatsapp/official-platform.md).
   const cloudLine = await cloudLineForSend(next.deviceId);

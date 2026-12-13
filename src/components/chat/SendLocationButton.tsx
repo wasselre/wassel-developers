@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, MapPin, Send, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { Button } from '@/components/ui/standard/Button';
+import { useSendLine } from '@/pages/Chats/components/useSendLine';
 
 /**
  * «إرسال الموقع» — send a map link as ONE plain-text WhatsApp message into a
@@ -8,7 +10,8 @@ import { useAppStore } from '@/stores/appStore';
  * unit drawer, so both surfaces behave identically.
  *
  * Two taps on purpose (tap → «تأكيد الإرسال إلى <name>» + cancel → send) so a
- * stray click in a busy sheet never messages a client. Goes through the
+ * stray click in a busy sheet never messages a client. A customer on more than
+ * one of our lines is asked there which line it leaves from. Goes through the
  * store's `sendChatMessage`, so it gets the optimistic bubble, the per-
  * conversation send lane (waits behind an in-flight gallery), and the store's
  * own failed-bubble + toast on error.
@@ -37,6 +40,8 @@ export default function SendLocationButton({ chatWid, clientName, link, message,
   const sendChatMessage = useAppStore((s) => s.sendChatMessage);
   const addToast = useAppStore((s) => s.addToast);
   const [state, setState] = useState<State>('idle');
+  const line = useSendLine(chatWid, { active: state === 'confirm' || state === 'sending' });
+  const sending = useRef(false);
 
   useEffect(() => { setState('idle'); }, [subjectKey]);
   useEffect(() => {
@@ -46,10 +51,11 @@ export default function SendLocationButton({ chatWid, clientName, link, message,
   }, [state]);
 
   const send = async () => {
-    if (!link) return;
+    if (!link || line.blocked || sending.current) return;
+    sending.current = true;
     setState('sending');
     try {
-      await sendChatMessage(chatWid, { body: message });
+      await sendChatMessage(chatWid, { body: message, deviceId: line.deviceId });
       setState('sent');
     } catch (err) {
       // sendChatMessage normally reports its own failure (failed bubble +
@@ -57,7 +63,10 @@ export default function SendLocationButton({ chatWid, clientName, link, message,
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[SendLocationButton] send location failed', err);
       addToast(L(`تعذّر إرسال الموقع — ${msg}`, `Couldn't send the location — ${msg}`), 'error');
-      setState('idle');
+      // Back to the question with the chosen line kept.
+      setState('confirm');
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -65,6 +74,19 @@ export default function SendLocationButton({ chatWid, clientName, link, message,
   const icon = size === 'xs' ? 13 : 14;
 
   if (state === 'confirm') {
+    const label = clientName ? L(`تأكيد الإرسال إلى ${clientName}`, `Send to ${clientName}`) : L('تأكيد إرسال الموقع', 'Confirm send');
+    // A question about the line: its own small card, in the shared look, until it is answered or cancelled.
+    if (line.picker) {
+      return (
+        <div className="w-full space-y-3 rounded-xl border border-sand/50 bg-white p-3" data-send-location>
+          {line.picker}
+          <div className="flex flex-wrap gap-2">
+            <Button tone="main" icon={<Send />} disabled={line.blocked} onClick={() => void send()}>{label}</Button>
+            <Button tone="quiet" onClick={() => setState('idle')}>{L('إلغاء', 'Cancel')}</Button>
+          </div>
+        </div>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 rounded-lg border border-copper/40 bg-copper/5 p-0.5">
         <button
@@ -73,9 +95,7 @@ export default function SendLocationButton({ chatWid, clientName, link, message,
           className={`inline-flex items-center gap-1.5 rounded-md bg-copper font-bold text-white transition-colors hover:bg-terracotta ${size === 'xs' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1 text-sm'}`}
         >
           <Send size={icon - 1} />
-          {clientName
-            ? L(`تأكيد الإرسال إلى ${clientName}`, `Send to ${clientName}`)
-            : L('تأكيد إرسال الموقع', 'Confirm send')}
+          {label}
         </button>
         <button
           type="button"

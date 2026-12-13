@@ -20,6 +20,8 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   maxWidth?: string;
+  /** The footer stays in view at the bottom of the window while the rest scrolls behind it. */
+  footerInView?: boolean;
 }
 
 export default function Modal({
@@ -29,6 +31,7 @@ export default function Modal({
   children,
   footer,
   maxWidth = 'max-w-lg',
+  footerInView = false,
 }: ModalProps) {
   // Track the portal target across the modal's lifetime so entering/leaving
   // full-view while it's open moves it onto/off the fullscreen surface.
@@ -110,7 +113,7 @@ export default function Modal({
         )}
         <div className="p-5 standard-task-host__original" hidden={!!pageCount}>{children}</div><div ref={host.setTarget} className="standard-task-host__body" hidden={!pageCount} />
         {footer && !pageCount && (
-          <div className="flex items-center justify-end gap-2 p-5 border-t border-sand/50">
+          <div className={`flex items-center justify-end gap-2 p-5 border-t border-sand/50${footerInView ? ' sticky bottom-0 z-10 bg-white' : ''}`}>
             {footer}
           </div>
         )}

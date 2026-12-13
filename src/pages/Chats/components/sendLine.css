@@ -1,0 +1,5 @@
+/* «الإرسال من»: the line a file, a place or a project leaves from (useSendLine.tsx). The choices are the shared buttons. */
+.send-line { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; font-family: var(--standard-font-family); }
+.send-line__label { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.send-line__hint, .send-line__reason { margin: 0; font-size: var(--standard-text-14); line-height: 1.5; color: var(--standard-earth); }
+.send-line__reason { font-weight: var(--standard-weight-bold); color: var(--standard-shade); }

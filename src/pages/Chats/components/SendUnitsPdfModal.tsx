@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { sendPdfToChat, downloadPdf } from '@/lib/projects/sendPdfToChat';
 import { serviceOn } from '@/lib/services';
 import { sendTrackedUnitLinks, sendTrackedUnitsLink } from '@/lib/trackedLinks/client';
+import { dropSendLine, holdSendLine, useSendLine } from './useSendLine';
 import SchedulePopover, { formatScheduleTime } from '@/pages/Chats/components/SchedulePopover';
 
 interface Props {
@@ -42,8 +43,7 @@ interface Props {
  * Confirm + send a client-side-generated PDF (a units table or a single-unit
  * sheet) to the conversation's customer over WhatsApp. The PDF is generated on
  * demand (Send or Download) and cached, so a Download-then-Send doesn't rebuild
- * it. `sendPdfToChat` resolves the recipient phone + send-from device from the
- * chat record, so this dialog carries no device picker.
+ * it. A customer on more than one of our lines is asked which line it leaves from (useSendLine).
  */
 export default function SendUnitsPdfModal({
   open,
@@ -97,7 +97,10 @@ export default function SendUnitsPdfModal({
     if (!captionEdited.current) setCaption(captionFor(next === 'ar'));
   };
 
-  const canSend = !!clientPhone && busy === null && (!askScope || scope !== null);
+  const line = useSendLine(chatWid, { active: open && !!clientPhone });
+  // One press, one sending: the window closes on the first, and a second press in the same moment finds this set.
+  const sent = useRef(false);
+  const canSend = !!clientPhone && busy === null && (!askScope || scope !== null) && !line.blocked;
 
   const handleDownload = async () => {
     if (busy) return;
@@ -113,7 +116,15 @@ export default function SendUnitsPdfModal({
   };
 
   const handleSend = (deliverAt?: string) => {
-    if (!canSend) return;
+    if (!canSend || sent.current) return;
+    if (deliverAt && line.until !== null && Date.parse(deliverAt) >= line.until) {
+      setShowSchedule(false);
+      addToast(L('هذا الوقت بعد انتهاء 24 ساعة على آخر رسالة من العميل على هذا الخط الرسمي. اختر وقتاً أقرب أو خطاً آخر.', 'That time is more than 24 hours after the customer’s last message on this official line. Choose an earlier time or another line.'), 'error');
+      return;
+    }
+    sent.current = true;
+    const { deviceId } = line;
+    holdSendLine(chatWid, deviceId);
     setShowSchedule(false);
     // Close the popup IMMEDIATELY — the whole build+upload+send runs in the
     // BACKGROUND. Building the PDF (html2canvas + jsPDF, plus signing/fetching
@@ -129,14 +140,15 @@ export default function SendUnitsPdfModal({
       void (async () => {
         try {
           if (trackedUnits && trackedUnits.length > 0) {
-            await sendTrackedUnitLinks({ chatWid, units: trackedUnits.map(({ labelFor, ...unit }) => ({ ...unit, label: labelFor(docAr) })), lang: docLang, caption: cap, deliverAt });
+            await sendTrackedUnitLinks({ chatWid, units: trackedUnits.map(({ labelFor, ...unit }) => ({ ...unit, label: labelFor(docAr) })), lang: docLang, caption: cap, deliverAt, deviceId });
           } else if (trackedLink) {
             await sendTrackedUnitsLink({
               chatWid, projectId: trackedLink.projectId, unitId: trackedLink.unitId ?? null,
               unitIds: askScope && scope === 'filtered' ? unitFilter?.unitIds : undefined,
-              lang: docLang, caption: cap, deliverAt,
+              lang: docLang, caption: cap, deliverAt, deviceId,
             });
           }
+          dropSendLine(chatWid);
           addToast(
             deliverAt
               ? L(`تمت جدولة الرابط — سيُرسل ${formatScheduleTime(deliverAt, true)}`, `Scheduled — will send ${formatScheduleTime(deliverAt, false)}`)
@@ -153,8 +165,9 @@ export default function SendUnitsPdfModal({
     void (async () => {
       try {
         const blob = await ensureBlob();
-        const res = await sendPdfToChat(chatWid, blob, filename, cap, { deliverAt });
+        const res = await sendPdfToChat(chatWid, blob, filename, cap, { deliverAt, deviceId });
         if (res.ok) {
+          dropSendLine(chatWid);
           addToast(
             deliverAt
               ? L(`تمت جدولة الملف — سيُرسل ${formatScheduleTime(deliverAt, true)}`, `Scheduled — will send ${formatScheduleTime(deliverAt, false)}`)
@@ -178,8 +191,10 @@ export default function SendUnitsPdfModal({
       }}
       title={titleFor(docAr)}
       maxWidth="max-w-md"
+      footerInView
       footer={
-        <>
+        // Four buttons do not fit one row of this window: they wrap instead of being cut.
+        <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-2">
           <Button variant="secondary" disabled={busy !== null} onClick={onClose}>
             {L('إلغاء', 'Cancel')}
           </Button>
@@ -209,7 +224,7 @@ export default function SendUnitsPdfModal({
             {busy === 'send' ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
             {L('إرسال للعميل', 'Send to client')}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="space-y-4">
@@ -290,6 +305,8 @@ export default function SendUnitsPdfModal({
             </div>
           )}
         </div>
+
+        {line.picker}
 
         {/* Caption */}
         <div>

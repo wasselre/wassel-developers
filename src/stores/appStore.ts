@@ -33,10 +33,10 @@ import { runMigrations, healSystemModelGroups, healClientsSchema, healDecksSchem
 import { applyFieldRename } from '@/lib/fieldRename';
 import { listDevices as listHaberchatDevices, sendMessage as sendHaberchatMessage } from '@/lib/haberchat/client';
 import { isSendLaneBusy, waitForSendLane } from '@/lib/chat/sendLane';
-import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient, resolveSendDeviceId } from '@/lib/haberchat/normalize';
+import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient } from '@/lib/haberchat/normalize';
 import { mergeMessageSources, identityKey } from '@/lib/chat/messageIdentity';
 import { normalizePhone } from '@/lib/phone';
-import { lineDownSendError, restrictionSendError } from '@/lib/whatsappLine/labels';
+import { lineDownSendError, lineOffSendError, restrictionSendError } from '@/lib/whatsappLine/labels';
 import { markRecentlyWritten } from '@/lib/realtime/dedup';
 import { startRealtimeOrchestrator } from '@/lib/realtime/RealtimeOrchestrator';
 import { markLoaded, startStaleWhileRevalidate } from '@/lib/realtime/staleWhileRevalidate';
@@ -115,6 +115,7 @@ import { activityLogger } from '@/lib/activityLogger';
 import { chatStatusRefusalMessage, classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
 import { clearAllStandardDrafts } from '@/components/ui/standard/drafts';
 import { openChatLine } from '@/lib/chat/openLine';
+import { conversationData, resolveSendLine, sendLineRefusal } from '@/lib/chat/sendLine';
 import {
   buildProcessOverlayResolver,
   activeAssignmentsByClient,
@@ -6266,9 +6267,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       /** all_projects id when this is a PROJECT message — persists a
        *  message→project link so the bubble gets action buttons. */
       projectId?: string;
-      /** Number to send from — the conversation's per-number chat (Chats
-       *  number switcher). Used only when it is an ACTIVE number; otherwise
-       *  the conversation's own number, as before. */
+      /** The line to send from, when the caller knows it. One that is off is
+       *  refused; left out, lib/chat/sendLine decides or refuses, never guesses. */
       deviceId?: string | null;
     },
   ) => {
@@ -6334,23 +6334,12 @@ export const useAppStore = create<AppState>((set, get) => ({
             : "This conversation has no recipient phone — its identity hasn't resolved yet",
         };
       }
-      // deviceIdString (inside resolveSendDeviceId): legacy webhook-created
-      // chats can carry the whole device OBJECT in data.device_id — sending
-      // with it 400s at Haberchat.
-      const requested = input.deviceId ?? openChatLine(chatWid);
-      const requestedActive = requested !== null
-        && state.waDevices.some((d) => d.device_id === requested && d.is_active);
-      const deviceId = requestedActive
-        ? requested
-        : resolveSendDeviceId(data.device_id, state.waDevices, state.waDevicesLive);
-      if (!deviceId) {
-        return {
-          ok: false,
-          message: isAr
-            ? 'لم يتم تحديد رقم واتساب للإرسال — أضف رقمًا افتراضيًا في الإعدادات'
-            : 'No WhatsApp device configured to send from — set a default in Settings',
-        };
-      }
+      const line = resolveSendLine({
+        data, waDevices: state.waDevices, waDevicesLive: state.waDevicesLive, loaded: state.waDevicesLoaded,
+        requested: input.deviceId, open: openChatLine(chatWid),
+      });
+      if (line.status !== 'line') return { ok: false, message: sendLineRefusal(line, isAr)! };
+      const { deviceId } = line;
       const fromPhone =
         state.waDevicesLive.find((d) => d.id === deviceId)?.phone ??
         state.waDevices.find((d) => d.device_id === deviceId)?.phone ??
@@ -6402,12 +6391,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     // double-click minted a fresh uuid each time, so two requests looked like
     // two different messages and the customer received both.
     //
-    // Keyed on (chat, body, attachment): the same text to the same chat while
+    // Keyed on (chat, body, attachment, line): the same text to the same chat while
     // the first attempt is still in flight is a double-click, not someone
     // deliberately sending the same sentence twice inside a second. The key is
     // released when the attempt settles, so genuinely repeating yourself still
     // works.
-    const dedupeKey = `${chatWid}|${body ?? ''}|${mediaFileId ?? ''}`;
+    const dedupeKey = `${chatWid}|${body ?? ''}|${mediaFileId ?? ''}|${identity.ok ? identity.deviceId : ''}`;
     const inFlight = inFlightSends.get(dedupeKey);
     if (inFlight) console.warn('[sendChatMessage] identical send already in flight — reusing its idempotency key');
     const clientId = inFlight ?? uuid();
@@ -6528,7 +6517,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // (and its Retry button).
       markFailed();
       // Surface the error as a toast so the user knows something went wrong.
-      const msg = lineDownSendError(err, get().language === 'ar') ?? restrictionSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
+      const msg = lineDownSendError(err, get().language === 'ar') ?? lineOffSendError(err, get().language === 'ar') ?? restrictionSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
       get().addToast(msg, 'error');
       throw err;
     } finally {
@@ -6563,6 +6552,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         mediaMime: failed.media_mime,
         mediaSize: failed.media_size,
         quotedWid: failed.quoted?.wid,
+        // The same line as before. A retired line the company no longer lists has no number of its own any more.
+        deviceId: get().waDevices.some((d) => d.device_id === failed.device_id) ? failed.device_id : undefined,
       });
     } catch (err) {
       // sendChatMessage has already toasted AND left its own failed bubble
@@ -6604,18 +6595,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!e164) throw new Error(state.language === 'ar' ? 'رقم هاتف غير صالح' : 'Invalid phone number');
     const chatWid = `${e164.slice(1)}@c.us`;
 
-    // Pick the send-from device — explicit, else default, else first active.
-    const deviceId =
-      input.deviceId ??
-      state.waDevices.find((d) => d.is_default && d.is_active)?.device_id ??
-      state.waDevices.find((d) => d.is_active)?.device_id ??
-      state.waDevicesLive[0]?.id ??
-      '';
-    if (!deviceId) {
-      throw new Error(state.language === 'ar'
-        ? 'لم يتم تحديد رقم واتساب للإرسال — أضف رقم افتراضي في الإعدادات'
-        : 'No WhatsApp device configured — set a default in Settings');
-    }
+    const line = resolveSendLine({
+      data: conversationData(state.models, state.records, chatWid),
+      waDevices: state.waDevices, waDevicesLive: state.waDevicesLive, loaded: state.waDevicesLoaded, requested: input.deviceId,
+    });
+    if (line.status !== 'line') throw new Error(sendLineRefusal(line, state.language === 'ar')!);
+    const { deviceId } = line;
 
     // Create / upsert the local chat record. Use mergeChatIntoRecord with
     // a synthesized HaberchatChat so we share the same shape + normalizer
@@ -6763,7 +6748,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           );
           return { chatMessages: { ...s.chatMessages, [chatWid]: next } };
         });
-        const msg = lineDownSendError(err, get().language === 'ar') ?? restrictionSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
+        const msg = lineDownSendError(err, get().language === 'ar') ?? lineOffSendError(err, get().language === 'ar') ?? restrictionSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
         get().addToast(msg, 'error');
         return { ok: false };
       });

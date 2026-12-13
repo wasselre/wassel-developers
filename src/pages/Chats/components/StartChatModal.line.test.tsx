@@ -19,12 +19,13 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('../chatsBasePath', () => ({ useChatsBasePath: () => '/chats', chatPath: () => '/chats/x' }));
 vi.mock('@/hooks/usePermission', () => ({ useApplyViewScope: () => [] }));
 
+import { sendLineName } from '@/lib/chat/sendLine';
 import StartChatModal, { startChatDefaultDevice } from './StartChatModal';
 
-/** The device_id of the option the "Send from" select renders as chosen. */
+/** The device_id of the "Send from" choice that is on, found by its name. */
 function selectedLine(html: string): string | null {
-  const m = /<option value="([^"]+)" selected="">/.exec(html);
-  return m ? m[1] : null;
+  const name = /<button[^>]*aria-checked="true"[^>]*>([^<]*)<\/button>/.exec(html)?.[1];
+  return devices.find((d) => name === sendLineName(d as never, false))?.device_id ?? null;
 }
 
 describe('New conversation: "Send from" line', () => {
@@ -45,6 +46,12 @@ describe('New conversation: "Send from" line', () => {
   it('keeps the default line when no line is passed (other callers)', () => {
     const html = renderToStaticMarkup(<StartChatModal onClose={() => {}} initialPhone="+966512345678" />);
     expect(selectedLine(html)).toBe('app_official');
+  });
+
+  it('asks, with nothing chosen, when a project goes to somebody whose line is unknown', () => {
+    const html = renderToStaticMarkup(<StartChatModal onClose={() => {}} initialPhone="+12025550112" initialBody="A project" />);
+    expect(selectedLine(html)).toBeNull();
+    expect(html).toContain('We do not know which line this customer writes on');
   });
 
   it('picks the first active line when none is marked default', () => {

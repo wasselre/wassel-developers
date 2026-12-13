@@ -93,6 +93,7 @@
 .connections-row + .connections-row { border-top: 1px solid var(--standard-divider-10); }
 .connections-row[data-chosen] { background: var(--standard-cream); }
 .connections-page .connections-rows .connections-row__name { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.connections-number { white-space: nowrap; }
 .connections-row__status { grid-column: 2; justify-self: end; }
 .connections-row__facts { grid-column: 1 / -1; min-width: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .connections-row__action { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); margin-top: var(--standard-space-4); }

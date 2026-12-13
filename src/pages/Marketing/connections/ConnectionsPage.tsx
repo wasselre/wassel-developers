@@ -85,7 +85,7 @@ function clearGoogleReaddMark(): void {
 export function GoogleAdsCustomerName({ name }: { name: string }) {
   const match = /^(.*?)(\d{3}-\d{3}-\d{4}|\d+)(\)?)$/.exec(name);
   if (!match) return <bdi>{name}</bdi>;
-  return <bdi>{match[1]}<bdi dir="ltr">{match[2]}</bdi>{match[3]}</bdi>;
+  return <bdi>{match[1]}<bdi dir="ltr" className="connections-number">{match[2]}</bdi>{match[3]}</bdi>;
 }
 
 function ConnectionName({ account, ar }: { account: Connection; ar: boolean }) {

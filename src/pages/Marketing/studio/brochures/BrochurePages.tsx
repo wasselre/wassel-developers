@@ -50,17 +50,17 @@ export function BrochurePages({ item, desk, readPages, heading = true }: {
   ];
   const { next } = brochureActions(b, desk);
   return (
-    <section className={`st-card br-open${heading ? '' : ' br-open--bare'}`} aria-label={s.text(`صفحات ${name(b)}`, `The pages of ${name(b)}`)}>
-      {heading && <div className="br-open__head"><h2>{title(b)}</h2><BrochureChip row={b} /></div>}
+    <section className={`st-card broch-open${heading ? '' : ' broch-open--bare'}`} aria-label={s.text(`صفحات ${name(b)}`, `The pages of ${name(b)}`)}>
+      {heading && <div className="broch-open__head"><h2>{title(b)}</h2><BrochureChip row={b} /></div>}
       {read.error && <FailureBanner message={read.error} attempt={read.attempt} onRetry={read.retry} onClose={() => read.setError(null)} />}
-      <div className="br-open__body">
-        <DevicePreview switchable turn className={b.orientation === 'landscape' ? 'br-device--wide' : undefined} device={device} onDeviceChange={setDevice} label={s.text(`كيف تبدو صفحات ${name(b)}`, `How the pages of ${name(b)} look`)}>
+      <div className="broch-open__body">
+        <DevicePreview switchable turn className={b.orientation === 'landscape' ? 'broch-device--wide' : undefined} device={device} onDeviceChange={setDevice} label={s.text(`كيف تبدو صفحات ${name(b)}`, `How the pages of ${name(b)} look`)}>
           <PostPreview kind="document" account={{ name: name(b) }} media={media} emptyText={none} index={page} onIndexChange={setPage} />
         </DevicePreview>
-        <div className="br-open__side">
+        <div className="broch-open__side">
           <StudioFacts items={facts} />
           {pages.length > 1 && (
-            <div className="br-thumbs" data-shape={b.orientation} role="group" aria-label={s.text('اذهب إلى صفحة', 'Go to a page')}>
+            <div className="broch-thumbs" data-shape={b.orientation} role="group" aria-label={s.text('اذهب إلى صفحة', 'Go to a page')}>
               {pages.map((p, i) => (
                 <button key={i} type="button" aria-current={i === page ? 'page' : undefined} aria-label={p.alt} onClick={() => setPage(i)}>
                   <img src={p.url} alt="" loading="lazy" /><bdi aria-hidden="true">{i + 1}</bdi>

@@ -35,7 +35,7 @@ export function useBrochureName() {
 
 export function Note({ danger, children }: { danger?: boolean; children: ReactNode }) {
   const Icon = danger ? AlertCircle : Info;
-  return <div className="br-note" data-danger={danger || undefined} role={danger ? 'alert' : 'status'}><Icon aria-hidden="true" /><span>{children}</span></div>;
+  return <div className="broch-note" data-danger={danger || undefined} role={danger ? 'alert' : 'status'}><Icon aria-hidden="true" /><span>{children}</span></div>;
 }
 
 export function BrochureChip({ row }: { row: BrochureRow }) {
@@ -45,7 +45,7 @@ export function BrochureChip({ row }: { row: BrochureRow }) {
 
 export function BrochureDate({ row }: { row: BrochureRow }) {
   const s = useStudio();
-  return <p className="br-quiet">{dateText(row.finished_at ?? row.created_at, s.ar, true).replace(/ (am|pm|ص|م)$/, '\u00a0$1')}{row.is_sample ? ` · ${s.text('نموذج ملف', 'Profile sample')}` : ''}</p>;
+  return <p className="broch-quiet">{dateText(row.finished_at ?? row.created_at, s.ar, true).replace(/ (am|pm|ص|م)$/, '\u00a0$1')}{row.is_sample ? ` · ${s.text('نموذج ملف', 'Profile sample')}` : ''}</p>;
 }
 
 /** Why it failed, what was left out, why it is not sent, and where a released one went. Nothing when all is well. */
@@ -56,13 +56,13 @@ export function BrochureNotes({ row: b }: { row: BrochureRow }) {
       {/* A job being retried shows no error; a give-up shows what to do, never the worker's words. */}
       {b.status === 'failed' && <Note danger>{reasonText(b.error_kind, s.ar)}</Note>}
       {b.issues.length > 0 && (
-        <ul className="br-issues">
+        <ul className="broch-issues">
           {b.issues.map((i, k) => <li key={k}>{(ISSUE[i.kind] ?? [i.kind, i.kind])[s.ar ? 0 : 1]}{i.name_ar || i.name_en ? `: ${s.ar ? i.name_ar : i.name_en}` : ''}{i.note ? ` (${i.note})` : ''}</li>)}
         </ul>
       )}
       {b.blocked === 'no_contact' && <Note>{s.text('لا يُرسل: أضف بيانات التواصل في ملف الشركة ثم اصنعه من جديد.', 'Not sent: add the contact details in the company profile, then make it again.')}</Note>}
       {b.blocked === 'old_maker' && <Note>{s.text('صُنع بنسخة قديمة من المصمم، اصنعه من جديد', 'Made by an older designer; make it again')}</Note>}
-      {b.released_at && <StandardLink tap className="br-files" to={`/model/all_projects/${b.project_id}`}>{s.text(`صار ضمن ملفات ${s.projectName(b.project_id)}`, `Now in ${s.projectName(b.project_id)}'s files`)}</StandardLink>}
+      {b.released_at && <StandardLink tap className="broch-files" to={`/model/all_projects/${b.project_id}`}>{s.text(`صار ضمن ملفات ${s.projectName(b.project_id)}`, `Now in ${s.projectName(b.project_id)}'s files`)}</StandardLink>}
     </>
   );
 }
@@ -108,10 +108,10 @@ export function BrochureButtons({ item, desk }: { item: Listed; desk: BrochureDe
 export function Cover({ item, alt }: { item: Listed | undefined; alt?: string }) {
   const s = useStudio(), { name } = useBrochureName();
   if (item?.cover) return <img src={item.cover} loading="lazy" alt={alt ?? s.text(`غلاف ${name(item.row)}`, `The cover of ${name(item.row)}`)} />;
-  return <span className="br-blank" data-shape={item?.row.orientation ?? 'portrait'}><FileText aria-hidden="true" /><span>{item && (item.row.status === 'failed' || item.row.status === 'cancelled') ? s.text('لا غلاف', 'No cover') : s.text('لا غلاف بعد', 'No cover yet')}</span></span>;
+  return <span className="broch-blank" data-shape={item?.row.orientation ?? 'portrait'}><FileText aria-hidden="true" /><span>{item && (item.row.status === 'failed' || item.row.status === 'cancelled') ? s.text('لا غلاف', 'No cover') : s.text('لا غلاف بعد', 'No cover yet')}</span></span>;
 }
 
 /** A link drawn as the standard button, for a step that is done on another page. */
 export function LinkButton({ to, main, children }: { to: string; main?: boolean; children: ReactNode }) {
-  return <Link to={to} className={`standard-button standard-button--${main ? 'main' : 'secondary'} br-link-button`}><span className="standard-button__content"><span>{children}</span></span></Link>;
+  return <Link to={to} className={`standard-button standard-button--${main ? 'main' : 'secondary'} broch-link-button`}><span className="standard-button__content"><span>{children}</span></span></Link>;
 }

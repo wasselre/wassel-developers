@@ -29,12 +29,12 @@ function PictureChoice<T extends string>({ label, name, value, options, onChange
   label: string; name: string; value: T; options: { value: T; title: string; text?: ReactNode; art: ReactNode }[]; onChange: (value: T) => void;
 }) {
   return (
-    <div className="br-choices" data-choice={name} role="radiogroup" aria-label={label}>
+    <div className="broch-choices" data-choice={name} role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <label key={o.value} className="br-choice">
+        <label key={o.value} className="broch-choice">
           <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
-          <span className="br-choice__art" aria-hidden="true">{o.art}</span>
-          <span className="br-choice__words"><strong>{o.title}</strong>{o.text}</span>
+          <span className="broch-choice__art" aria-hidden="true">{o.art}</span>
+          <span className="broch-choice__words"><strong>{o.title}</strong>{o.text}</span>
         </label>
       ))}
     </div>
@@ -61,7 +61,7 @@ export function MakeBrochure({ value, onChange, profiles, list, reason, busy, on
     })),
   ];
   const example = styleExample(list, value.profile === 'standard' ? null : value.profile, value.orientation);
-  const step = (n: number, text: string) => <><span className="br-step" aria-hidden="true">{n}</span>{text}</>;
+  const step = (n: number, text: string) => <><span className="broch-step" aria-hidden="true">{n}</span>{text}</>;
   return (
     <TaskPage layout="form" title={s.text('اصنع بروشورًا', 'Make a brochure')} onClose={onClose}
       secondary={{ label: s.text('رجوع إلى البروشورات', 'Back to Brochures'), onClick: onClose }}
@@ -70,22 +70,22 @@ export function MakeBrochure({ value, onChange, profiles, list, reason, busy, on
         main={(
           <>
             <StudioCard level={2} title={step(1, s.text('المشروع واللغة', 'Project and language'))}>
-              <div className="br-pair">
+              <div className="broch-pair">
                 <ProjectPicker label={s.text('المشروع', 'The project')} value={value.project} onChange={(project) => onChange({ project })} />
-                <div className="br-field"><span className="br-label" aria-hidden="true">{s.text('اللغة', 'Language')}</span>
+                <div className="broch-field"><span className="broch-label" aria-hidden="true">{s.text('اللغة', 'Language')}</span>
                   <ChoiceButtons label={s.text('اللغة', 'Language')} value={value.language} onChange={(v) => onChange({ language: v === 'ar_en' ? 'ar_en' : 'ar' })}
                     options={[{ value: 'ar', label: s.text('عربي', 'Arabic') }, { value: 'ar_en', label: s.text('عربي وإنجليزي', 'Arabic and English') }]} /></div>
               </div>
             </StudioCard>
             <StudioCard level={2} title={step(2, s.text('الملف', 'The profile'))} help={{ topic: s.text('الملف', 'The profile'), text: <p>{s.text('الملف أسلوب كتابة وتصميم تعلّمه المصمم من مكتبتك. البروشور القياسي متاح دائمًا.', 'A profile is a way of writing and designing that the designer learned from your library. The standard brochure is always there.')}</p> }}>
-              <PictureChoice label={s.text('الملف', 'The profile')} name="br-profile" value={value.profile} options={styles} onChange={(profile) => onChange({ profile })} />
+              <PictureChoice label={s.text('الملف', 'The profile')} name="broch-profile" value={value.profile} options={styles} onChange={(profile) => onChange({ profile })} />
             </StudioCard>
             <StudioCard level={2} title={step(3, s.text('شكل الصفحة والملاحظة', 'Page shape and note'))}>
-              <div className="br-pair">
-                <div className="br-field"><span className="br-label" aria-hidden="true">{s.text('شكل الصفحة', 'Page shape')}</span>
-                  <PictureChoice label={s.text('شكل الصفحة', 'Page shape')} name="br-shape" value={value.orientation} onChange={(orientation) => onChange({ orientation })} options={[
-                    { value: 'portrait', title: s.text('طولي', 'Portrait'), art: <span className="br-shape" data-shape="portrait" /> },
-                    { value: 'landscape', title: s.text('عرضي', 'Landscape'), art: <span className="br-shape" data-shape="landscape" /> },
+              <div className="broch-pair">
+                <div className="broch-field"><span className="broch-label" aria-hidden="true">{s.text('شكل الصفحة', 'Page shape')}</span>
+                  <PictureChoice label={s.text('شكل الصفحة', 'Page shape')} name="broch-shape" value={value.orientation} onChange={(orientation) => onChange({ orientation })} options={[
+                    { value: 'portrait', title: s.text('طولي', 'Portrait'), art: <span className="broch-shape" data-shape="portrait" /> },
+                    { value: 'landscape', title: s.text('عرضي', 'Landscape'), art: <span className="broch-shape" data-shape="landscape" /> },
                   ]} /></div>
                 <TextField textarea rows={4} maxLength={600} label={s.text('ملاحظة للكاتب (اختيارية)', 'A note for the writer (optional)')} value={value.note} onChange={(note) => onChange({ note })} />
               </div>
@@ -94,7 +94,7 @@ export function MakeBrochure({ value, onChange, profiles, list, reason, busy, on
         )}
         side={(
           <StudioCard level={2} title={s.text('مثال على الشكل', 'What it looks like')}>
-            <p className="br-quiet">{example
+            <p className="broch-quiet">{example
               ? s.text(`${name(example.row)}، صُنع بهذا الملف.`, `${name(example.row)}, made with this profile.`)
               : s.text('لم يُصنع بهذا الملف بروشور بهذا الشكل بعد.', 'No brochure in this shape was made with this profile yet.')}</p>
             <DevicePreview size="small" device={deviceFor(value.orientation)} label={s.text('مثال من بروشور سابق', 'An example from an earlier brochure')}>

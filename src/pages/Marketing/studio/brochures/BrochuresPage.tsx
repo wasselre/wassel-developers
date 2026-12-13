@@ -204,7 +204,7 @@ export function BrochuresPage() {
           message={
             <>
               <p>{s.text(`بعد الاعتماد يمكن إرسال ${name(releasing)} للعملاء ووضعه ضمن ملفات ${s.projectName(releasing.project_id)}. راجع صفحاته أولًا.`, `Once released, ${name(releasing)} can be sent to customers and put into ${s.projectName(releasing.project_id)}'s files. Review its pages first.`)}</p>
-              <Button tone="secondary" className="br-in-question" disabled={busy} icon={<FileText aria-hidden="true" />} onClick={() => openPdf(releasing, true)}>{s.text('افتح الملف', 'Open the PDF')}</Button>
+              <Button tone="secondary" className="broch-in-question" disabled={busy} icon={<FileText aria-hidden="true" />} onClick={() => openPdf(releasing, true)}>{s.text('افتح الملف', 'Open the PDF')}</Button>
             </>
           }
           confirmLabel={s.text('اعتمد للإرسال', 'Release to send')}
@@ -243,11 +243,11 @@ export function BrochuresPage() {
   }
   const failed = [overview, status, waiting, run].find((r) => r.error);
   return (
-    <div ref={box} className="br-page">
+    <div ref={box} className="broch-page">
       <MarketingPageHead title={s.text('البروشورات', 'Brochures')}
         help={<p>{s.text('بروشورات مطبوعة لمشاريع الشركة بهويتها، من معلومات المشروع الموثّقة وصوره. لا يُرسل بروشور حتى يعتمده من يملك صلاحية «اعتماد البروشورات للإرسال».', "Printed brochures for the company's projects in its own brand, from the project's verified facts and pictures. No brochure is sent until someone who may release brochures for sending releases it.")}</p>}
         views={canMake && o ? (
-          <ViewSwitch id="br-view" panelId="br-view-panel" label={s.text('عروض البروشورات', 'The views of Brochures')} value={view} onChange={setView}
+          <ViewSwitch id="broch-view" panelId="broch-view-panel" label={s.text('عروض البروشورات', 'The views of Brochures')} value={view} onChange={setView}
             items={[{ key: 'brochures', label: s.text('البروشورات', 'Brochures') }, { key: 'library', label: s.text('مكتبة الأساليب', 'Style library') }]} />
         ) : undefined}
         primary={canMake && o && !firstDay ? { label: s.text('اصنع بروشورًا', 'Make a brochure'), onClick: openMake } : undefined} />
@@ -262,18 +262,18 @@ export function BrochuresPage() {
       {!canMake && !canRelease && <NoAccessState />}
       {loading && <LoadingShapes variant="cards" label={s.text('يُحمَّل', 'Loading')} />}
 
-      <div {...(canMake && o ? { id: 'br-view-panel', role: 'tabpanel', 'aria-labelledby': viewSwitchTabId('br-view', view) } : {})}>
+      <div {...(canMake && o ? { id: 'broch-view-panel', role: 'tabpanel', 'aria-labelledby': viewSwitchTabId('broch-view', view) } : {})}>
         {view === 'library' && o ? (
           <StyleLibrary overview={o} types={run.data?.types ?? []} list={list} desk={desk} act={library} blockedText={blockedText} readReason={readReason} draftReason={draftReason}
             state={{ label, setLabel, picked, setPicked, budget, setBudget, project, setProject: (id) => patch({ project: id }) }} />
         ) : loading ? null : list.length > 0 ? (
-          <div className="br-desk" data-layout={layout}>
+          <div className="broch-desk" data-layout={layout}>
             <BrochureBar list={list} filter={filter} desk={desk} layout={layout} onLayout={setLayout} />
-            <div className="br-desk__grid">
-              <div className="br-desk__list">
+            <div className="broch-desk__grid">
+              <div className="broch-desk__list">
                 <BrochureList layout={layout} shown={filter.shown} desk={desk} chosen={narrow ? undefined : open?.row.id} onChoose={(item) => { setChosenId(item.row.id); setSheet(narrow); }} />
               </div>
-              {!narrow && open && <div className="br-desk__open"><BrochurePages key={open.row.id} item={open} desk={desk} readPages={readPages} /></div>}
+              {!narrow && open && <div className="broch-desk__open"><BrochurePages key={open.row.id} item={open} desk={desk} readPages={readPages} /></div>}
             </div>
           </div>
         ) : (

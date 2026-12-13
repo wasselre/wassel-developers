@@ -23,13 +23,13 @@ export function FirstDay({ hasContact, noContactText, onMake }: {
           foot={!hasContact ? <LinkButton main to="/settings/company">{s.text('افتح ملف الشركة', 'Open the Company profile')}</LinkButton>
             : !s.data.projects.length ? <LinkButton main to="/model/all_projects">{s.text('أضف مشروعًا', 'Add a project')}</LinkButton>
               : <Button onClick={onMake}>{s.text('اصنع بروشورًا', 'Make a brochure')}</Button>}>
-          <p className="br-quiet">{s.text('لا بروشورات بعد. اختر مشروعًا في «اصنع بروشورًا» ليظهر هنا أول بروشور.', 'No brochures yet. Choose a project under Make a brochure and the first one shows here.')}</p>
-          <ol className="br-steps">
+          <p className="broch-quiet">{s.text('لا بروشورات بعد. اختر مشروعًا في «اصنع بروشورًا» ليظهر هنا أول بروشور.', 'No brochures yet. Choose a project under Make a brochure and the first one shows here.')}</p>
+          <ol className="broch-steps">
             {steps.map((step, i) => (
               <li key={step.title} data-done={step.done || undefined}>
-                <span className="br-steps__mark" aria-hidden="true">{step.done ? <Check /> : i + 1}</span>
+                <span className="broch-steps__mark" aria-hidden="true">{step.done ? <Check /> : i + 1}</span>
                 <div><strong>{step.title}</strong><p>{step.text}</p></div>
-                <span className="br-steps__state">{step.done ? s.text('جاهز', 'Ready') : s.text('ناقص', 'Missing')}</span>
+                <span className="broch-steps__state">{step.done ? s.text('جاهز', 'Ready') : s.text('ناقص', 'Missing')}</span>
               </li>
             ))}
           </ol>

@@ -2,6 +2,8 @@
  * Studio → Brand, the brand board. Layout only, on the Studio's shared cards (pieces/pieces.css) and the standard tokens.
  * A company's own colours reach this page only through a swatch or a sample button, as values from its brand.
  */
+/* What an action answered, in a block of its own that never comes or goes, so the page's columns keep their size. */
+.br-said:not(:empty) { margin-block-end: var(--standard-space-12); }
 .br-page { margin-block-start: var(--standard-space-12); color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
 .br-page ul { margin: 0; padding: 0; list-style: none; }
 .br-page .br-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); }

@@ -14,7 +14,7 @@ const COLOURS: BrandColor[] = [{ name: 'Night', hex: artwork.moods[2]!.sky }, { 
 const shade = (digit: string): BrandColor => ({ name: digit === '0' ? 'Black' : 'White', hex: `#${digit.repeat(6)}` });
 
 const full = (): BrandSettings => ({
-  ...EMPTY_BRAND, version: 4, name_ar: 'شركة تجريبية', name_en: 'Test Developer', website: 'https://example.com', logo_file_id: sampleFile(960, 0, '1:1', 'sample-logo.png'),
+  ...EMPTY_BRAND, version: 4, name_ar: 'شركة تجريبية', name_en: 'Sample Homes', website: 'https://example.com', logo_file_id: sampleFile(960, 0, '1:1', 'sample-logo.png'),
   colors: COLOURS, fonts: { heading: 'IBM Plex Sans Arabic', body: 'Tajawal' },
   house_rules: [
     { ar: 'نقول «بيت» لا «وحدة».', en: 'We say home, not unit.' },
@@ -43,7 +43,7 @@ export const withBrand = (api: WriterApi): WriterApi => {
   const start = STATES[state];
   if (!start) return api;
   let brand = start();
-  const company: CompanyFacts | null = state === 'empty' ? null : { display_name_ar: 'شركة تجريبية', display_name_en: 'Test Developer Company', website: 'https://example.com' };
+  const company: CompanyFacts | null = state === 'empty' ? null : { display_name_ar: 'شركة تجريبية', display_name_en: 'Sample Homes Company', website: 'https://example.com' };
   return {
     ...api,
     brand: async () => brand,

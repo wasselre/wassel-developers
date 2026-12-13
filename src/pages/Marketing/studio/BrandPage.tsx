@@ -88,7 +88,9 @@ export function BrandPage() {
     </div>
   );
   return (
-    <>{feedback}
+    <>
+      {/* Always there: a message put straight before the page's blocks leaves Chrome's self-measuring boxes without a size. */}
+      <div className="br-said">{feedback}</div>
       <MarketingPageHead title={s.text("الهوية", "Brand")} help={s.text("اسم الشركة وألوانها وخطوطها وقواعدها. يكتب بها الكاتب، ولن يذكر غيرها.", "The company's name, colours, fonts and rules. The writer writes as this company and names no other.")} />
       <MarketingReadFeedback reads={[q, logoRead]} />
       {q.data && !q.denied && <fieldset className="marketing-form-fields br-page" disabled={busy}>

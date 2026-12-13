@@ -4,8 +4,8 @@
  * Official lines) and Broadcasts with the Meta spend card (route 3: the client's card pays Meta). Starts its own Vite
  * on a free 127.0.0.1 port, opens whatsapp-official-s2-preview.html at 360×800, 390×844 and 1366×900 in Arabic and
  * English, and checks: no sideways scroll, tap sizes (44 on a phone, 40 on a computer), contrast and text size, no
- * browser dropdown or date box, Latin digits, no request to another origin, and the flows (what remains is counted,
- * missing settings are named and wrap, a failed check offers a retry, the Meta link opens in a new tab with
+ * browser dropdown or date box, Latin digits, no request to another origin, and the flows (what remains is counted
+ * while the list of checks is closed, the list opens on its button, missing settings are named and wrap, a failed check offers a retry, the Meta link opens in a new tab with
  * noopener, no wallet wording, marketing first and free replies apart, setting names that break only at underscores with a copy button, and a failed count with a retry). Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -120,13 +120,26 @@ async function checkBasics(page, label, width) {
   return `tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
 }
 
+/** The card is one compact row (P13.S7.3): its list of checks starts closed and opens on «The checks». */
+async function openChecks(page, label, ar) {
+  const toggle = page.getByRole('button', { name: ar ? 'البنود' : 'The checks', exact: true });
+  await toggle.waitFor({ state: 'visible' });
+  if (await toggle.getAttribute('aria-expanded') !== 'false' || await page.locator('.readiness-item').count()) throw new Error(`${label}: the list of checks does not start closed`);
+  await toggle.click();
+  await page.locator('.readiness-item').first().waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: ar ? 'إخفاء' : 'Hide', exact: true }).getAttribute('aria-expanded') !== 'true') throw new Error(`${label}: the open list is not announced as open`);
+}
+
 async function checkReadiness(page, origin, width, lang) {
   const ar = lang === 'ar';
   const label = `s2-readiness-${width}-${lang}`;
   await open(page, origin, width, `lang=${lang}&state=waiting`);
-  await page.locator('.readiness-item').first().waitFor({ state: 'visible' });
-  const words = await page.locator('main').textContent();
   const remaining = ar ? 'بقي بندان قبل تفعيل التسجيل.' : '2 items remain before sign-up can be switched on.';
+  // What remains is told while the list is still closed (P13.S7.4).
+  await page.getByText(remaining).waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-closed`, width);
+  await openChecks(page, label, ar);
+  const words = await page.locator('main').textContent();
   if (!words.includes(remaining)) throw new Error(`${label}: the summary does not count what remains`);
   if (await page.locator('.readiness-item').count() !== 6) throw new Error(`${label}: expected six readiness items`);
   for (const name of ['APP_WHATSAPP_LINE_SERVICE_KEY', 'VITE_WA_CLOUD_CONFIG_ID', 'APP_WHATSAPP_CONTROL_URL']) {
@@ -154,6 +167,7 @@ async function checkReadiness(page, origin, width, lang) {
   await open(page, origin, width, `lang=${lang}&state=ready`);
   const ready = ar ? 'كل شيء جاهز. يمكن تفعيل التسجيل بعد موافقة ميتا.' : 'Everything is in place. Sign-up can be switched on once Meta approves.';
   await page.getByText(ready).waitFor({ state: 'visible' });
+  await openChecks(page, `${label}-ready`, ar);
   await checkBasics(page, `${label}-ready`, width);
 
   await open(page, origin, width, `lang=${lang}&state=failed`);

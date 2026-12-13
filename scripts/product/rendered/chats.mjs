@@ -14,6 +14,8 @@
  * «+1 مفتوحة · متأخرة …» opens the client's open tasks (BW-W3A-9); log interaction opens on WhatsApp (BW-W3A-8).
  * On a tablet (820 wide, the side menu open and closed) the page shows the list or the conversation, whole, with the way
  * back; typed text, focus and the newest message survive folding the menu and turning the tablet (checkTablet).
+ * A customer on two of our lines opens on the line they last wrote on, and everything on the page is that line's
+ * (checkTwoLines).
  * CHATS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as
  * a slow CI machine would.
  */
@@ -901,6 +903,113 @@ async function checkStopLine(page, origin, [width, height], lang, frame = false)
 }
 
 /**
+ * A customer on two of our lines (?two): an address without a line opens the line of their NEWEST INCOMING message,
+ * though our own answer on the other line is newer. The page names that line beside the message box; the messages, the
+ * badge, the answer window, the address and the number an answer leaves from are all its. A message on the other line is
+ * said quietly and moves nothing; what is typed on one line stays there. The chat pop-up, which has no address, too.
+ */
+async function checkTwoLines(page, origin, [width, height], lang, newest, frame = false) {
+  const label = `chats-two-lines-${newest}-${width}-${lang}${frame ? '-sales' : ''}`;
+  const en = lang === 'en';
+  const q = (more = '') => `?two=${newest}&open=client${more}${frame ? '&frame=sales' : ''}${en ? '&lang=en' : ''}`;
+  const LINE = {
+    wassel: { id: 'app_sales', kind: en ? 'Wassel line' : 'خط وصل', name: en ? 'Sales · …0110' : 'المبيعات · …0110', words: en ? 'the sales line' : 'خط المبيعات' },
+    official: { id: 'app_official', kind: en ? 'Official' : 'رسمي', name: en ? 'Official (sample) · …0144' : 'الخط الرسمي (تجريبي) · …0144', words: en ? 'the official line' : 'الخط الرسمي' },
+  };
+  const own = LINE[newest], other = LINE[newest === 'wassel' ? 'official' : 'wassel'];
+  const fail = (message) => { throw new Error(`${label}: ${message}`); };
+  const plain = (text) => text.replace(/[\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  const box = page.locator('.chats-composer__input');
+  const isOn = async (line, step, address = true) => {
+    await page.locator(`[data-chat-line="${line.id}"]`).waitFor({ state: 'visible' }).catch(() => fail(`${step}: the page does not name ${line.name}`));
+    const away = line === own ? other : own;
+    await page.locator('.chats-thread__scroll', { hasText: line.words }).waitFor({ state: 'visible' }).catch(() => fail(`${step}: the line's messages did not come`));
+    if (address) await page.waitForFunction((id) => { const row = document.querySelector('[data-chat-row][aria-current="true"]'); return new URLSearchParams(location.search).get('line') === id && (!row || row.getAttribute('data-chat-row').endsWith(id)); }, line.id).catch(() => {});
+    const seen = await page.evaluate(() => ({
+      name: document.querySelector('.chats-line-name__from')?.textContent ?? '', kind: document.querySelector('.chats-head__line')?.textContent ?? '',
+      thread: document.querySelector('.chats-thread__scroll')?.textContent ?? '', window: [...document.querySelectorAll('.chats-detail__composer span')].some((e) => /Free replies|الرد الحر|24 hours passed|مضت 24/.test(e.textContent)),
+      row: document.querySelector('[data-chat-row][aria-current="true"]')?.getAttribute('data-chat-row') ?? null, line: new URLSearchParams(location.search).get('line'),
+    }));
+    if (!plain(seen.name).includes(line.name)) fail(`${step}: it answers from «${plain(seen.name)}», expected ${line.name}`);
+    if (seen.kind.trim() !== line.kind) fail(`${step}: the badge says «${seen.kind.trim()}»`);
+    if (!seen.thread.includes(line.words) || seen.thread.includes(away.words)) fail(`${step}: the messages are not this line's alone`);
+    if (seen.window !== (line === LINE.official)) fail(`${step}: the answer window note is ${seen.window ? 'on a Wassel line' : 'missing'}`);
+    if (address && seen.line !== line.id) fail(`${step}: the address names ${seen.line}`);
+    if (address && seen.row && !seen.row.endsWith(line.id)) fail(`${step}: the list marks ${seen.row}`);
+  };
+  const answer = async (line, text) => {
+    await box.fill(text);
+    await page.getByRole('button', { name: en ? 'Send' : 'إرسال', exact: true }).click();
+    await page.waitForFunction((t) => window.__two.sent.some((m) => m.body === t), text);
+    const from = await page.evaluate((t) => window.__two.sent.filter((m) => m.body === t).map((m) => m.line).join(), text);
+    if (from !== line.id) fail(`«${text}» left from ${from}, expected ${line.id}`);
+  };
+
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  for (const more of ['', '&late=1', '&line=app_gone']) {
+    await open(page, origin, width, q(more), height);
+    await isOn(own, more || 'no line in the address');
+  }
+  await settle(page, label);
+  // The router's own count: the browser's stops at 50 steps. The line found took the address's place.
+  if (await page.evaluate(() => history.state?.idx) !== 0) fail('finding the line added a step to the history');
+  await checkBasicsIn(page, label, width);
+
+  // Typing while the customer writes on the other line: nothing moves, and the page says so quietly.
+  await box.click();
+  await page.keyboard.type('Typed here');
+  await page.evaluate(() => window.__two.arrive());
+  const notice = page.locator(`[data-other-line="${other.id}"]`);
+  await notice.waitFor({ state: 'visible' });
+  if (!plain(await notice.textContent()).includes(other.name)) fail(`the notice says «${plain(await notice.textContent())}»`);
+  await page.keyboard.type(' still');
+  if (await box.inputValue() !== 'Typed here still' || !await box.evaluate((e) => e === document.activeElement)) fail('a message on the other line disturbed the typing');
+  await isOn(own, 'a message came in on the other line');
+  await checkBasicsIn(page, `${label}-notice`, width);
+
+  // The other line has its own box; the words wait on theirs.
+  await page.waitForTimeout(400);
+  await notice.click();
+  await isOn(other, 'the other line');
+  if (await box.inputValue() !== '') fail('what was typed on one line shows up on the other');
+  await answer(other, 'For the other line');
+  await page.goBack();
+  await isOn(own, 'back');
+  if (await box.inputValue() !== 'Typed here still') fail('the typed words did not wait on their line');
+  await answer(own, 'For this line');
+
+  // The pop-up settles the same line, without an address.
+  await open(page, origin, width, q('&popup=1'), height);
+  await isOn(own, 'the pop-up', false);
+  await answer(own, 'From the pop-up');
+
+  // The open line is switched off: nothing is sent from another, and the words are kept.
+  if (newest === 'wassel') {
+    await open(page, origin, width, q(), height);
+    await isOn(own, 'before it is switched off');
+    await page.evaluate(() => window.__two.off());
+    await page.locator('.chats-composer--waiting', { hasText: en ? 'is off now' : 'متوقف الآن' }).waitFor({ state: 'visible' });
+  }
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  console.log(`ok ${label}: opens the line of the newest incoming message (also late, with a line that is gone, and in the pop-up) and names it; badge, messages, answer window, address and sender agree; a message on the other line moves nothing; drafts stay on their line`);
+}
+
+/** The line's name and its notice: whole, and tappable. The official bar's old small buttons are their own job. */
+async function checkBasicsIn(page, label, width) {
+  const bad = await page.locator('.chats-line-name').evaluate((element, min) => {
+    const box = element.getBoundingClientRect(), pane = element.closest('.chats-detail').getBoundingClientRect(), input = document.querySelector('.chats-composer').getBoundingClientRect();
+    const out = [...element.querySelectorAll('p, button')].flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left < box.left - 0.5 || r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1 || (e.tagName === 'BUTTON' && r.height < min) ? [`${e.textContent.trim()} ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
+    });
+    if (box.bottom > input.top + 0.5 || input.bottom > Math.min(pane.bottom, window.innerHeight) + 0.5) out.push('the message box is covered or off the screen');
+    if (document.documentElement.scrollWidth > window.innerWidth) out.push('sideways scroll');
+    return out;
+  }, width < 768 ? 44 : 40);
+  if (bad.length) throw new Error(`${label}: ${bad.join(' | ')}`);
+}
+
+/**
  * A tablet inside the app's own side menu: the page shows the list or the conversation, never a strip of one. Every
  * control of the shown pane is whole and at least 40 px tall, nothing scrolls sideways, and the way back is in view.
  * The records arrive after the page (?late=1), as on a slow connection.
@@ -1087,6 +1196,10 @@ async function main() {
     for (const lang of ['ar', 'en']) {
       for (const size of [[390, 844], [1366, 900]]) await checkStopLine(page, server.origin, size, lang);
       await checkStopLine(page, server.origin, [820, 1180], lang, true);
+    }
+    for (const newest of ['wassel', 'official']) for (const lang of ['ar', 'en']) {
+      for (const size of [[360, 740], [390, 844], [1366, 900]]) await checkTwoLines(page, server.origin, size, lang, newest);
+      for (const size of [[820, 1180], [1366, 768]]) await checkTwoLines(page, server.origin, size, lang, newest, true);
     }
     for (const menu of ['open', 'closed']) for (const lang of ['ar', 'en']) await checkTablet(page, server.origin, menu, lang);
     for (const lang of ['ar', 'en']) await checkBothPanes(page, server.origin, lang);

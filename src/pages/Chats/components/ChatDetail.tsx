@@ -25,6 +25,7 @@ import MessageThread from './MessageThread';
 import type { MessageProjectActions } from './MessageBubble';
 import Composer, { OfflineChatDraft } from './Composer';
 import OfficialChatBar from '@/pages/WhatsAppCloud/OfficialChatBar';
+import ChatLineName from './ChatLineName';
 import WasselLineActions from './WasselLineActions';
 import StopLine from './StopLine';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
@@ -53,7 +54,7 @@ import { buildDetailedClientPrefChips, buildGeoNameMap, type ClientPrefDetailChi
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
-import { chatLineKindOf, chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { chatLineKindOf, chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines, chatLines, lineGroupOf } from '../lib/chatLines';
 import { deviceIdString } from '@/lib/haberchat/normalize';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -157,11 +158,13 @@ const TEXT = {
  * the composer's send is the one main button (P1.2). A record opened over the chat is a history entry (C1) and the
  * title takes focus when a conversation opens (C2).
  */
-export default function ChatDetail({ recordId, line = null, onePane }: {
+export default function ChatDetail({ recordId, line = null, onePane, onOpenLine }: {
   recordId: string;
-  /** Which per-number chat of this contact is open (`?line=`). Null = the
-   *  whole conversation, as before (old links, single-number setups). */
+  /** The line this conversation is open on, settled by ChatAtLine, which every screen mounts instead of this. Null
+   *  only while the conversation or our lines are not known. */
   line?: string | null;
+  /** Goes to the customer's chat on another line. */
+  onOpenLine?: (line: string) => void;
   /** The page has room for one pane (a phone, or a tablet's page): the compact header with the way back to the list.
    *  Left out in a pop-up, which has no list beside it: then a phone's screen decides. */
   onePane?: boolean;
@@ -202,15 +205,16 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
   // messages the thread shows. Only meaningful with more than one active
   // number and when this contact actually has a chat on that number.
   const switcher = useMemo(() => switcherLines(waDevices), [waDevices]);
-  const openLine = useMemo(() => {
-    if (!line || switcher.length < 2) return null;
+  const lineRows = useMemo(() => {
     const rec = chatsModel ? (records[chatsModel.id] ?? []).find((r) => r.id === recordId) : undefined;
-    const row = rec ? chatLineRows(rec.data as Record<string, unknown>, switcher).find((x) => x.group === line) : undefined;
-    return row ?? null;
-  }, [line, switcher, chatsModel, records, recordId]);
+    return rec ? chatLineRows(rec.data as Record<string, unknown>, switcher) : [];
+  }, [switcher, chatsModel, records, recordId]);
+  // A customer with one chat with us keeps the whole conversation, whatever sessions its messages are on.
+  const openLine = useMemo(() => (line && lineRows.length > 1 ? lineRows.find((row) => row.group === line) ?? null : null), [line, lineRows]);
+  const lineGone = !!line && !switcher.some((d) => d.device_id === line);
   const threadLine = useMemo(
-    () => (openLine ? lineMessageFilter(openLine.group, switcher) : null),
-    [openLine, switcher],
+    () => (line && (openLine || lineGone) ? lineMessageFilter(line, switcher) : null),
+    [line, openLine, lineGone, switcher],
   );
   const identity = useMemo(
     () =>
@@ -221,16 +225,16 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
         waDevices,
         waDevicesLive,
         devicesLoaded: waDevicesLoaded,
-        preferredDeviceId: openLine?.group ?? null,
+        line,
       }),
-    [recordId, chatsModel, records, waDevices, waDevicesLive, waDevicesLoaded, openLine],
+    [recordId, chatsModel, records, waDevices, waDevicesLive, waDevicesLoaded, line],
   );
 
   const data = record?.data as Record<string, unknown> | undefined;
   // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15): the reply line once known (the same
   // rule as the list, chatLineKindOf). Before that, only a line the company actually has: a guess would say «خط وصل»
   // on a chat whose number the app has not identified (post-deploy review BW-P1).
-  const pendingLineId = openLine?.group ?? deviceIdString(data?.device_id);
+  const pendingLineId = line ?? deviceIdString(data?.device_id);
   const pendingLine = pendingLineId ? waDevices.find((d) => d.device_id === pendingLineId) : undefined;
   const chatLineKind = identity.status === 'ready'
     ? chatLineKindOf(identity.deviceId, waDevices, waDevicesLoaded)
@@ -239,12 +243,16 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
   const chatWid = (data?.wid as string | undefined) ?? null;
   // Everything sent while this per-number chat is open leaves from its number
   // (text, attachments, project photos, PDFs) — see @/lib/chat/openLine.
-  const openLineGroup = openLine?.group ?? null;
-  useEffect(() => {
-    if (!chatWid || !openLineGroup) return;
-    setOpenChatLine(chatWid, openLineGroup);
-    return () => setOpenChatLine(chatWid, null);
-  }, [chatWid, openLineGroup]);
+  useEffect(() => (chatWid && line ? setOpenChatLine(chatWid, line) : undefined), [chatWid, line]);
+  // The page names the line it answers from when the customer has more than one with us, or when theirs is off and the
+  // answer leaves from another.
+  const answerLine = identity.status === 'ready' ? switcher.find((d) => d.device_id === identity.deviceId) : undefined;
+  const nameLine = !!answerLine && (lineRows.length > 1 || chatLines(data).some((id) => waDevices.some((d) => d.device_id === id && !d.is_active)));
+  // A draft belongs to the line it was typed on. One typed while the customer had a single line stays with that line,
+  // the first one the conversation was on.
+  const draft = chatWid && openLine
+    ? { key: `${chatWid}|${openLine.group}`, from: lineGroupOf(deviceIdString(data?.device_id), switcher) === openLine.group ? chatWid : null }
+    : { key: chatWid ?? '', from: null };
   // `name` is resolved AFTER matchedContact below — a saved contact's name wins
   // over the WhatsApp push name. Declared here only for reading convenience.
   const phone = (data?.phone as string | null | undefined) ?? null;
@@ -839,13 +847,16 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
             onUndone={() => detailEl?.querySelector<HTMLElement>('.chats-composer__input')?.focus({ preventScroll: true })}
           />
         )}
+        {nameLine && answerLine && (
+          <ChatLineName line={answerLine} lines={switcher} others={lineRows.filter((row) => row.group !== answerLine.device_id)} onOpenLine={(next) => onOpenLine?.(next)} />
+        )}
         {identity.status === 'ready' && chatLineKind === 'official' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}
         {identity.status === 'ready' && chatLineKind === 'wassel' && !isOperationsChat(data, waDevices) && (
           <WasselLineActions companyHasOfficialLine={companyHasOfficialLine} />
         )}
-        {identity.status === 'ready' ? <Composer identity={identity} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} chatWid={chatWid} isAr={isAr} /> : (
+        {identity.status === 'ready' ? <Composer identity={identity} draft={draft} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} draft={draft} isAr={isAr} /> : (
           <div className="chats-composer chats-composer--waiting" role="status" aria-busy={identity.status === 'loading' || undefined}>
             {identity.status === 'loading' && <span className="standard-visually-hidden">{t.loadingIdentity}</span>}
             <span>{conversationIdentityMessage(identity, isAr)}</span>

@@ -154,6 +154,17 @@ describe('sending again', () => {
   });
 });
 
+describe('a new conversation with a customer we already talk to', () => {
+  it('says its line, and the line joins theirs, so the chat opens on it', async () => {
+    set(['app_a']);
+    const started = await useAppStore.getState().startNewChat({ phone: PHONE, body: 'Hello', deviceId: 'app_b' });
+    expect(started.deviceId).toBe('app_b');
+    const data = useAppStore.getState().records.chats!.find((r) => r.id === started.recordId)!.data;
+    expect(data.lines).toEqual(['app_a', 'app_b']);
+    expect((data.line_meta as Record<string, object>).app_b).toMatchObject({ last_message_flow: 'out', last_message_preview: 'Hello' });
+  });
+});
+
 describe('the rule (resolveSendLine)', () => {
   const of = (data: object | null, devices: object[], more: object = {}) => resolveSendLine({ data: data as never, waDevices: devices as never, ...more });
   it('the operations line is not offered to a customer whose line is unknown', () => {

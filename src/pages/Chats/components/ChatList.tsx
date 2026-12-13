@@ -444,10 +444,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
             const officer = officerOf(record);
             const contact = contactOf(record);
             const rowKey = line ? `${record.id}:${line.group}` : record.id;
-            // A link without ?line= (a notification, an old bookmark) highlights
-            // the contact's newest per-number chat.
+            // An address without ?line= names it a moment later (ChatAtLine); until then no row of several is marked.
             const selected = record.id === selectedRecordId
-              && (!line || (urlLine ? line.group === urlLine : rowsOf(record)[0]?.group === line.group));
+              && (!line || (urlLine ? line.group === urlLine : rowsOf(record).length === 1));
             return (
               <li key={rowKey}>
                 <ChatRow

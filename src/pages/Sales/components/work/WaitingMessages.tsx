@@ -191,7 +191,7 @@ export function WaitingMessages({ language, board, failures, reload, all, search
             const late = isLate(o, now);
             const left = countdown(o.due_at, now);
             const conversation = o.chat_record_id
-              ? () => openChatPopup(o.chat_record_id!)
+              ? () => openChatPopup(o.chat_record_id!, o.company_number.replace(/^waha:/, ''))
               : o.client_id ? () => onWhatsApp(o.client_id!, o.customer_phone) : null;
             const first = fullWhen(o.first_arrival_at, now, language, timeZone);
             const dueAt = fullWhen(o.due_at, now, language, timeZone);

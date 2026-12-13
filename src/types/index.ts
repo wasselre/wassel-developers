@@ -2887,6 +2887,8 @@ export interface AppState {
   }) => Promise<{
     recordId: string;
     chatWid: string;
+    /** The line the message leaves from, so the chat opens on it. */
+    deviceId: string;
     /**
      * Resolves once the first-message network send has been dispatched to the
      * gateway (`{ ok: true }`) or has failed (`{ ok: false }` — the store has

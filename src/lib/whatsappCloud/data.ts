@@ -168,6 +168,14 @@ export function loadFlowStats(): Promise<Record<string, FlowStats>> {
   return rpc('app_whatsapp_flow_stats');
 }
 
+/** The session the customer's newest message came in on, over all our lines; null when they never wrote. Throws when it cannot be read. */
+export async function newestCustomerSession(chatWid: string): Promise<string | null> {
+  const { data, error } = await db().from('chat_messages').select('device_id').eq('chat_wid', chatWid).eq('flow', 'in')
+    .order('date', { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  return (data as Array<{ device_id: string | null }>)[0]?.device_id ?? null;
+}
+
 /** When the customer last wrote on one of our lines; null when they never did. Throws when it cannot be read. */
 export async function lastCustomerMessageAt(chatWid: string, deviceId: string): Promise<string | null> {
   const { data, error } = await db().from('chat_messages').select('date').eq('chat_wid', chatWid).eq('device_id', deviceId).eq('flow', 'in')

@@ -12,7 +12,7 @@ import OpenReplyWindow from './OpenReplyWindow';
  * whoever was only given its reply gets the answer window. The database is asked only when the conversation is not among
  * the ones this person has loaded.
  */
-export default function ChatOrReplyWindow({ recordId, onClose }: { recordId: string; onClose: () => void }) {
+export default function ChatOrReplyWindow({ recordId, line, onClose }: { recordId: string; line?: string | null; onClose: () => void }) {
   const language = useStandardLanguage();
   const known = useAppStore((s) => {
     const model = s.models.find((m) => m.name === 'chats');
@@ -35,7 +35,7 @@ export default function ChatOrReplyWindow({ recordId, onClose }: { recordId: str
 
   const mine = answer?.chat === recordId ? answer : null;
   if (mine?.reply) return <OpenReplyWindow key={recordId} chatId={recordId} reply={mine.reply} onClose={onClose} />;
-  if (known || mine) return <ChatThreadModal recordId={recordId} onClose={onClose} />;
+  if (known || mine) return <ChatThreadModal recordId={recordId} line={line} onClose={onClose} />;
   return (
     <Overlay open onClose={onClose} title={language === 'ar' ? 'المحادثة' : 'Conversation'}>
       <LoadingShapes variant="list" rows={4} label={language === 'ar' ? 'جارٍ فتح المحادثة…' : 'Opening the conversation…'} />

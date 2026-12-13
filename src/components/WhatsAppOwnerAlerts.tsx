@@ -105,7 +105,7 @@ export default function WhatsAppOwnerAlerts() {
             const n = new Notification(title, { body, tag: `wa-owner-${r.id}` });
             n.onclick = () => {
               window.focus();
-              navigate(chatUrl(r.id));
+              navigate(chatUrl(r));
               n.close();
             };
           }

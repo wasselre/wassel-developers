@@ -113,7 +113,7 @@ export default function WhatsAppOwnerBell() {
     const d = chatData(rec);
     if (d.wid) markChatAsRead(d.wid);
     setOpen(false);
-    navigate(chatUrl(rec.id));
+    navigate(chatUrl(rec));
   };
 
   return (

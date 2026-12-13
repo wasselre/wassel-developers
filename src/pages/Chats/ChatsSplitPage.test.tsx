@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ phone: false, width: 0, mounts: 0, observers: [] as (() => void)[] }));
-vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: 'en', subscribeToAllChats() {}, unsubscribeFromAllChats() {} }) }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: 'en', models: [], records: {}, waDevices: [], waDevicesLoaded: true, subscribeToAllChats() {}, unsubscribeFromAllChats() {} }) }));
 vi.mock('@/components/chat/WhatsAppLineBanner', () => ({ default: () => null }));
 vi.mock('./components/ChatList', () => ({ default: () => <p>list</p> }));
 vi.mock('./components/ChatDetail', async () => {

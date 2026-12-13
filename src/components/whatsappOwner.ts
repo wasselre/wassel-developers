@@ -13,6 +13,8 @@
 // the app sees it without any extra subscription.
 
 import type { AppRecord } from '@/types';
+import { chatPath, STANDALONE_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
+import { incomingLine } from '@/pages/Chats/lib/pageLine';
 
 /** A chat conversation row's `data`, narrowed to the fields these surfaces read.
  *  Everything is optional — a freshly-created conversation may carry only a wid. */
@@ -71,6 +73,7 @@ export function chatDisplayName(
 
 /** The in-app path that opens a conversation thread (RecordDetailDispatcher →
  *  ChatsSplitPage reads :recordId). Same convention the push `url` uses. */
-export function chatUrl(recordId: string): string {
-  return `/model/chats/${recordId}`;
+export function chatUrl(record: AppRecord): string {
+  // The line the customer wrote on, which is what the alert and the bell are about.
+  return chatPath(STANDALONE_CHATS_BASE, record.id, incomingLine(record.data));
 }

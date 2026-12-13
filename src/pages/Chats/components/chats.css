@@ -649,3 +649,12 @@ body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(s
   .chats-stop-line__row { flex-direction: column; align-items: flex-start; gap: var(--standard-space-4); padding: var(--standard-space-4) 0 0; }
   .chats-stop-line__icon { display: none; }
 }
+
+/* A customer with more than one line with us: which one this answer leaves from, above the message box, and quietly
+   that another holds unread messages (ChatLineName.tsx). */
+.chats-line-name {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-12);
+  padding: var(--standard-space-4) var(--standard-space-12); border-top: 1px solid var(--standard-divider-10);
+}
+.chats-line-name__from { margin: 0; min-width: 0; font-size: var(--standard-text-14); line-height: 1.5; color: var(--standard-earth); }
+.chats-line-name__from strong { font-weight: var(--standard-weight-bold); color: var(--standard-shade); }

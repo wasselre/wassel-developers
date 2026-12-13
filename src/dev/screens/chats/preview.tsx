@@ -21,6 +21,8 @@ import Header from '@/components/layout/Header';
 import Sidebar from '@/components/layout/Sidebar';
 import { SalesWhatsAppFrame } from '@/pages/Sales/SalesWorkspace';
 import ToastContainer from '@/components/ui/Toast';
+import { openChatPopup } from '@/lib/chatPopup';
+import GlobalChatComposer from '@/pages/Chats/components/GlobalChatComposer';
 import ChatTemplateFormPage from '@/pages/Chats/ChatTemplateFormPage';
 import LogInteractionModal from '@/pages/Chats/components/LogInteractionModal';
 import ProjectMessageGeneratorModal from '@/pages/Chats/components/ProjectMessageGeneratorModal';
@@ -44,6 +46,10 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?toast=sync           the app's own alert shows TEST's sync failure (DC-UI-1), to check where it sits
  *   ?rows=many           19 conversations, the oldest unread (the list longer than its pane)
  *   ?lines=both          a second, official (Meta) line with one chat, so rows show both kinds of line
+ *   ?two=wassel|official  Sara writes on both our lines: her newest message is on this one, our newest answer is on the other
+ *                         (window.__two.arrive() brings a message from her on the line that is not open; __two.sent is
+ *                         what each answer left from; __two.off() switches the Wassel line off)
+ *   ?popup=1              with ?two: the conversation opens in the app's chat pop-up, which names no line
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
@@ -82,7 +88,8 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const officialLine = params.get('lines') === 'both';
+const two = params.get('two');
+const officialLine = params.get('lines') === 'both' || !!two;
 const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine });
 // A person linked to a client: their chat has no client of its own (20261216125000_client_people.sql).
 if (params.has('linked') && openKey) {
@@ -143,6 +150,7 @@ function patchChatRecord(wid: string, patch: Record<string, unknown>) {
 }
 
 let sent = 0;
+const sentFrom: { line: string | null; body: string | null }[] = [];
 useAppStore.setState({
   initialized: status !== 'loading',
   currentUserId: fixture.user.id,
@@ -175,10 +183,11 @@ useAppStore.setState({
   // TEST's refusal (BW-W3A-2): the client page's interest says it in words with a retry, never this text.
   loadTrackedInterest: async () => { throw new Error('permission denied for function tracked_interest_score'); },
   patchChat: async (wid: string, patch: Record<string, unknown>) => { patchChatRecord(wid, patch); },
-  sendChatMessage: async (wid: string, input: { body?: string; projectId?: string }) => {
+  sendChatMessage: async (wid: string, input: { body?: string; projectId?: string; deviceId?: string }) => {
     sent += 1;
+    sentFrom.push({ line: input.deviceId ?? null, body: input.body ?? null });
     const message: ChatMessage = {
-      id: `sample-sent-${sent}`, chat_wid: wid, device_id: 'app_sales', flow: 'out', kind: 'text', body: input.body ?? null,
+      id: `sample-sent-${sent}`, chat_wid: wid, device_id: input.deviceId ?? 'app_sales', flow: 'out', kind: 'text', body: input.body ?? null,
       from_phone: null, to_phone: null, ack: fail === 'send' ? 'failed' : 'sent', date: new Date().toISOString(), media_file_id: null,
       media_mime: null, media_size: null, media_caption: null, reference: null, quoted: null, project_id: input.projectId ?? null,
     } as ChatMessage;
@@ -203,6 +212,55 @@ useAppStore.setState({
   addToast: (message: string) => { (window as unknown as { __previewToasts: string[] }).__previewToasts.push(message); },
 } as never);
 (window as unknown as { __previewToasts: string[] }).__previewToasts = [];
+if (two) {
+  const wid = String(fixture.records[chatsModelId]!.find((r) => r.id === CHAT_IDS.client)!.data.wid);
+  const other = two === 'official' ? 'app_sales' : 'app_official';
+  const own = two === 'official' ? 'app_official' : 'app_sales';
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const words = (line: string) => (line === 'app_official' ? { ar: 'الخط الرسمي', en: 'the official line' } : { ar: 'خط المبيعات', en: 'the sales line' })[language];
+  const say = (n: string, line: string, flow: 'in' | 'out', minutes: number, body: string) => ({ ...fixture.messages[wid]![0]!, id: `two-${n}`, device_id: line, flow, date: ago(minutes), body, kind: 'text', quoted: null, project_id: null, media_file_id: null, ack: flow === 'out' ? 'read' : null } as ChatMessage);
+  const ar = language === 'ar';
+  const messages = [
+    say('1', other, 'in', 60 * 50, ar ? `سؤال قديم على ${words(other)} (تجريبي)` : `An older question on ${words(other)} (sample)`),
+    say('2', own, 'in', 40, ar ? `أحدث سؤال على ${words(own)} (تجريبي)` : `The newest question, on ${words(own)} (sample)`),
+    say('3', other, 'out', 12, ar ? `ردّنا على ${words(other)} (تجريبي)` : `Our answer on ${words(other)} (sample)`),
+  ];
+  const meta = (m: ChatMessage, unread = 0) => ({ last_message_at: m.date, last_message_preview: m.body, last_message_flow: m.flow, unread_count: unread });
+  const state = { lines: ['app_sales', 'app_official'], device_id: 'app_sales', last_message_at: ago(12), last_message_flow: 'out', last_message_preview: messages[2]!.body, line_meta: { [own]: meta(messages[1]!), [other]: meta(messages[2]!) } };
+  fixture.records[chatsModelId] = fixture.records[chatsModelId]!.map((r) => (r.data.wid === wid ? { ...r, data: { ...r.data, ...state } } : r));
+  fixture.messages[wid] = messages;
+  // Two numbers with two endings, as real lines have.
+  const phones: Record<string, string> = { app_sales: '+12025550110', app_official: '+12025550144' };
+  useAppStore.setState((s) => ({ records: fixture.records, chatMessages: fixture.messages, waDevices: s.waDevices.map((d) => ({ ...d, phone: phones[d.device_id] ?? d.phone })) }));
+  const from = (table: string) => {
+    const eq: Record<string, string> = {};
+    const query = {
+      select: () => query, order: () => query, eq: (column: string, value: string) => { eq[column] = value; return query; },
+      // The official bar's tags and flows: none here.
+      then: (done: (answer: object) => void) => { done({ data: [], error: null }); },
+      limit: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const found = [...messages, ...(useAppStore.getState().chatMessages[wid] ?? [])].filter((m) => table === 'chat_messages' && eq.chat_wid === wid && m.flow === 'in' && (!eq.device_id || m.device_id === eq.device_id));
+        return { data: found.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1).map((m) => ({ date: m.date, device_id: m.device_id })), error: null };
+      },
+    };
+    return query;
+  };
+  setPreviewBackend({ capability: whatsappCloudCapability, database: { from, rpc: async () => ({ data: [], error: null }) } as never });
+  (window as unknown as { __two: unknown }).__two = {
+    sent: sentFrom,
+    arrive: () => {
+      const open = new URLSearchParams(window.location.search).get('line') ?? own;
+      const line = open === 'app_sales' ? 'app_official' : 'app_sales';
+      const m = say('4', line, 'in', 0, ar ? `رسالة جديدة على ${words(line)} (تجريبي)` : `A new message on ${words(line)} (sample)`);
+      useAppStore.setState((s) => ({
+        chatMessages: { ...s.chatMessages, [wid]: [...(s.chatMessages[wid] ?? []), m] },
+        records: { ...s.records, [chatsModelId]: (s.records[chatsModelId] ?? []).map((r) => (r.data.wid === wid ? { ...r, data: { ...r.data, last_message_at: m.date, last_message_flow: 'in', line_meta: { ...(r.data.line_meta as object), [line]: meta(m, 1) } } } : r)) },
+      }));
+    },
+    off: () => useAppStore.setState((s) => ({ waDevices: s.waDevices.map((d) => (d.device_id === 'app_sales' ? { ...d, is_active: false } : d)) })),
+  };
+}
 if (params.has('late')) {
   useAppStore.setState({ initialized: false, records: {}, chatMessages: {} });
   window.setTimeout(() => useAppStore.setState({ initialized: true, records: fixture.records }), 900);
@@ -276,6 +334,7 @@ function Preview() {
     document.documentElement.dir = standardDirection(lang);
     document.documentElement.lang = lang;
   }, [lang]);
+  if (params.has('popup') && openKey) return <UndoProvider><BrowserRouter basename={BASE}><GlobalChatComposer /></BrowserRouter></UndoProvider>;
   const first = screen === 'inbox' ? <Inbox />
     : screen === 'template' ? <Navigate to={`/model/chat_templates/${recordKey && recordKey !== 'new' ? TEMPLATE_IDS[recordKey] ?? 'new' : 'new'}`} replace />
       : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} defaultDirection="whatsapp" proposedTaskId={id(401)} onClose={close} />} />
@@ -326,5 +385,7 @@ function TemplateRoute() {
   const { recordId } = useParams();
   return <ChatTemplateFormPage key={recordId ?? 'new'} />;
 }
+
+if (params.has('popup') && openKey) openChatPopup(CHAT_IDS[openKey]);
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);

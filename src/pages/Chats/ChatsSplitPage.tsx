@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect } from 'react';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import ChatList from './components/ChatList';
-import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
+import ChatAtLine from './components/ChatAtLine';
+import { ChatDetailEmptyPane } from './components/ChatDetail';
 import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
 import '@/components/ui/standard/tokens.css';
 import './components/chats.css';
@@ -41,8 +42,13 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
   const { recordId } = useParams();
   // `?line=<number>`: which of the contact's per-number chats is open (a
   // contact who talked to two of our numbers is two chats).
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation() as { state: unknown };
   const line = searchParams.get('line');
+  // The line found for an address that named none takes that address's place; going to another line is a step of its own.
+  const toLine = useCallback((next: string, settled: boolean) => {
+    setSearchParams((now) => { const to = new URLSearchParams(now); to.set('line', next); return to; }, { replace: settled, state: settled ? state : undefined });
+  }, [setSearchParams, state]);
   const language = useStandardLanguage();
   const phone = useNarrowScreen();
   const [pageRef, squeezed] = useNarrowPage(BOTH_PANES_WIDTH);
@@ -84,7 +90,7 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
         {/* Right: detail or placeholder. Hidden when there is room for one pane and no chat is selected. */}
         <div className={`chats-split__detail flex-1 min-w-0 flex-col ${onePane && !recordId ? 'hidden' : 'flex'}`}>
           {recordId ? (
-            <ChatDetail key={`${recordId}:${line ?? ''}`} recordId={recordId} line={line} onePane={onePane} />
+            <ChatAtLine recordId={recordId} line={line} onePane={onePane} onLine={toLine} />
           ) : (
             <ChatDetailEmptyPane isAr={language === 'ar'} />
           )}

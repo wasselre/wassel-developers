@@ -18,7 +18,7 @@ import { recordToPickedClient, resolveClientSlugs } from '@/pages/Chats/componen
 import { followupReason } from '@/lib/salesProcess/followupReason';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 
-const ChatDetail = lazy(() => import('@/pages/Chats/components/ChatDetail'));
+const ChatAtLine = lazy(() => import('@/pages/Chats/components/ChatAtLine'));
 const StartChatModal = lazy(() => import('@/pages/Chats/components/StartChatModal'));
 const CompleteWhatsAppFollowupModal = lazy(() => import('@/pages/Chats/components/CompleteWhatsAppFollowupModal'));
 
@@ -46,8 +46,8 @@ export default function TaskChatModal({ taskId, onClose }: { taskId: string; onC
   // The client's latest sales-line conversation (not a group).
   const chatsModel = model('chats');
   const salesChat = useMemo(() => latestClientChat(chatsModel ? (records[chatsModel.id] ?? []) : [], clientId), [chatsModel, records, clientId]);
-  const [startedChat, setStartedChat] = useState<string | null>(null);
-  const chatId = startedChat ?? salesChat?.id ?? null;
+  const [startedChat, setStartedChat] = useState<{ id: string; line: string } | null>(null);
+  const chatId = startedChat?.id ?? salesChat?.id ?? null;
   const [composing, setComposing] = useState(false);
   const [recording, setRecording] = useState(false);
   // The result is recorded (here or in the chat): the task is done, close.
@@ -82,7 +82,7 @@ export default function TaskChatModal({ taskId, onClose }: { taskId: string; onC
           <section className="flex min-h-0 flex-col bg-white">
             <div className="min-h-0 flex-1">
               {chatId ? (
-                <Suspense fallback={null}><ChatDetail recordId={chatId} /></Suspense>
+                <Suspense fallback={null}><ChatAtLine recordId={chatId} line={startedChat?.line} /></Suspense>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <MessageCircle size={34} className="text-charcoal/30" />
@@ -100,7 +100,7 @@ export default function TaskChatModal({ taskId, onClose }: { taskId: string; onC
       <Suspense fallback={null}>
         {composing && (
           <StartChatModal onClose={() => setComposing(false)} initialClient={picked} initialPhone={phone ?? undefined} note={reason}
-            onSent={(id) => { setComposing(false); setStartedChat(id); }} />
+            onSent={(id, line) => { setComposing(false); setStartedChat({ id, line }); }} />
         )}
         {recording && (
           <CompleteWhatsAppFollowupModal followup={task} followupModel={followupModel} chatRecordId={chatId}

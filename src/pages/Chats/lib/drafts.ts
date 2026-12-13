@@ -13,8 +13,9 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
  *     leave bytes on the server. IndexedDB keeps the actual file locally until
  *     the user really sends it.
  *
- * Everything is keyed by chat wid, so drafts for different conversations never
- * collide. Failures are non-fatal: a draft is a convenience, never a reason to
+ * Everything is keyed by the chat: its wid, and the line too for a customer who
+ * has more than one with us, so what was typed for one line never shows up, and
+ * never leaves, on another. Failures are non-fatal: a draft is a convenience, never a reason to
  * break the composer (private-mode / quota / blocked IndexedDB all degrade to
  * "no draft" rather than throwing).
  */
@@ -164,4 +165,28 @@ export async function clearDraft(wid: string): Promise<void> {
   saveDraftText(wid, '');
   saveDraftTemplateMeta(wid, null);
   await clearDraftFiles(wid);
+}
+
+export interface ChatDraft {
+  /** Where this chat's draft is kept. */
+  key: string;
+  /** An older place it may still be in: typed before the customer had a second line. */
+  from: string | null;
+}
+
+/** Moves a draft from its older place, once, unless this chat has one of its own. Its files follow (`movedFiles`). */
+export function openDraft({ key, from }: ChatDraft): { key: string; movedFiles: Promise<void> } {
+  const free = !loadDraftText(key) && !loadDraftTemplateMeta(key);
+  if (!from || from === key || !free) return { key, movedFiles: Promise.resolve() };
+  const text = loadDraftText(from), meta = loadDraftTemplateMeta(from);
+  if (text) saveDraftText(key, text);
+  if (meta) saveDraftTemplateMeta(key, meta);
+  saveDraftText(from, '');
+  saveDraftTemplateMeta(from, null);
+  const movedFiles = loadDraftFiles(from).then(async (files) => {
+    if (files.length === 0) return;
+    await saveDraftFiles(key, files);
+    await clearDraftFiles(from);
+  });
+  return { key, movedFiles };
 }

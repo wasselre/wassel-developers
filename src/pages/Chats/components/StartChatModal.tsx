@@ -77,12 +77,12 @@ export default function StartChatModal({
    */
   initialImageFileIds?: string[];
   /**
-   * Called after the first message is sent with the new chat's record id. When
+   * Called after the first message is sent with the new chat's record id and the line it left from. When
    * provided, the modal hands the conversation back to the caller INSTEAD of
    * navigating to the chats page — used by the Follow-up Workspace to open the
    * thread in a popup and keep the rep on the follow-up record.
    */
-  onSent?: (recordId: string) => void;
+  onSent?: (recordId: string, line: string) => void;
   /**
    * Start "Send from" on this line — the line of the chat the modal was opened
    * from, so a reply never leaves from another number by accident. Ignored
@@ -212,10 +212,10 @@ export default function StartChatModal({
       if (onSent) {
         // Caller (e.g. the Follow-up Workspace) takes over — it closes this
         // modal and shows the thread in a popup, no navigation.
-        onSent(result.recordId);
+        onSent(result.recordId, result.deviceId);
       } else {
         onClose();
-        navigate(chatPath(chatsBase, result.recordId));
+        navigate(chatPath(chatsBase, result.recordId, result.deviceId));
       }
       // Send the project gallery (if any) into the just-created conversation —
       // each image as its own WhatsApp message, chained AFTER the first text

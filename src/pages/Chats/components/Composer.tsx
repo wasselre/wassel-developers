@@ -7,12 +7,10 @@ import { uploadLocalFile, listScheduledMessages, cancelScheduledMessage } from '
 import {
   loadDraftText, saveDraftText,
   loadDraftTemplateMeta, saveDraftTemplateMeta,
-  loadDraftFiles, saveDraftFiles, clearDraft,
-} from '../lib/drafts';
+  loadDraftFiles, saveDraftFiles, clearDraft, openDraft, type ChatDraft } from '../lib/drafts';
 import { sendProjectImageMessages } from '@/lib/projectMessageImages';
 import { holdSendLane, waitForSendLane } from '@/lib/chat/sendLane';
 import { mintTrackedLink } from '@/lib/trackedLinks/client';
-import { openChatLine } from '@/lib/chat/openLine';
 import { serviceOn } from '@/lib/services';
 import { replaceLinksInMessage } from '@/lib/trackedLinks/text';
 import TemplatePickerModal from './TemplatePickerModal';
@@ -131,19 +129,21 @@ interface UnsentDraft {
   error: string;
 }
 
-export default function Composer({ identity }: { identity: ResolvedConversationIdentity }) {
+export default function Composer({ identity, draft }: { identity: ResolvedConversationIdentity; draft: ChatDraft }) {
   const chatWid = identity.chatWid;
+  // Settled when the box opens: a second line that appears meanwhile does not move what is being typed.
+  const [{ key: draftKey, movedFiles }] = useState(() => openDraft(draft));
   const isAr = useAppStore((s) => s.language === 'ar');
   const sendChatMessage = useAppStore((s) => s.sendChatMessage);
   const { notice, notify: addToast, clear: clearNotice } = useComposerNotice();
 
   // Draft restore is SYNCHRONOUS for text (lazy initial state) so a saved draft
   // paints on first render — no flash of an empty box before it appears.
-  const [text, setText] = useState(() => loadDraftText(chatWid));
+  const [text, setText] = useState(() => loadDraftText(draftKey));
   // A template attachment (single, pre-uploaded) and locally-picked FILES
   // (0..N) are mutually exclusive — picking one path clears the other.
   const [templateAtt, setTemplateAtt] = useState<TemplateAttachment | null>(() => {
-    const meta = loadDraftTemplateMeta(chatWid);
+    const meta = loadDraftTemplateMeta(draftKey);
     return meta ? { kind: 'template', ...meta } : null;
   });
   const [localFiles, setLocalFiles] = useState<File[]>([]);
@@ -205,41 +205,41 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
   // remount.) `chatWid` is intentionally the only dependency — reacting to
   // text/attachment here would clobber what the user is typing.
   useEffect(() => {
-    setText(loadDraftText(chatWid));
-    const meta = loadDraftTemplateMeta(chatWid);
+    setText(loadDraftText(draftKey));
+    const meta = loadDraftTemplateMeta(draftKey);
     setTemplateAtt(meta ? { kind: 'template', ...meta } : null);
     setLocalFiles([]);
     let cancelled = false;
     // Locally-picked files live in IndexedDB (async). Only apply them if no
     // template attachment claimed the slot and we're still on this chat.
-    void loadDraftFiles(chatWid).then((files) => {
+    void movedFiles.then(() => loadDraftFiles(draftKey)).then((files) => {
       if (cancelled || files.length === 0 || meta) return;
       setLocalFiles(files);
     });
     return () => { cancelled = true; };
-  }, [chatWid]);
+  }, [draftKey, movedFiles]);
 
   // Persist the text as it's typed (debounced — one write per pause, not per
   // keystroke).
   useEffect(() => {
-    const t = setTimeout(() => saveDraftText(chatWid, text), 300);
+    const t = setTimeout(() => saveDraftText(draftKey, text), 300);
     return () => clearTimeout(t);
-  }, [chatWid, text]);
+  }, [draftKey, text]);
 
   // Persist attachments whenever they change. A template attachment is just a
   // reference in appLocalStorage; local files go to IndexedDB.
   useEffect(() => {
     if (templateAtt) {
       const { kind: _k, ...meta } = templateAtt;
-      saveDraftTemplateMeta(chatWid, meta);
+      saveDraftTemplateMeta(draftKey, meta);
     } else {
-      saveDraftTemplateMeta(chatWid, null);
+      saveDraftTemplateMeta(draftKey, null);
     }
-  }, [chatWid, templateAtt]);
+  }, [draftKey, templateAtt]);
 
   useEffect(() => {
-    void saveDraftFiles(chatWid, localFiles);
-  }, [chatWid, localFiles]);
+    void saveDraftFiles(draftKey, localFiles);
+  }, [draftKey, localFiles]);
 
   // NOTE: deliberately NOT gated on an in-flight send. Sending message N-1
   // must never stop the rep from composing and sending message N.
@@ -283,7 +283,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
     // The message is on its way — drop the stored draft so it can't come back
     // on the next visit. (The state resets above race the persistence effects,
     // so clear the stores explicitly rather than relying on them.)
-    void clearDraft(sendIdentity.chatWid);
+    void clearDraft(draftKey);
     if (fileInputRef.current) fileInputRef.current.value = '';
     textareaRef.current?.focus();
     void dispatchSend(sendIdentity, snapshot, deliverAt);
@@ -333,12 +333,9 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
     deliverAt?: string,
   ) => {
     const wid = sendIdentity.chatWid;
-    // The open chat's line, for the whole message and every file with it, also when the chat closes meanwhile. A chat
-    // whose own line is no longer one of ours names none, and the shared rule decides (lib/chat/sendLine).
-    const { deviceId: own } = sendIdentity;
-    const active = useAppStore.getState().waDevices.filter((d) => d.is_active);
-    // With one line left the chat itself goes on there, as the list shows it.
-    const line = openChatLine(wid) ?? (active.find((d) => d.device_id === own) ?? (active.length === 1 ? active[0] : undefined))?.device_id;
+    // This chat's line, for the whole message and every file with it. Only where no line of ours could be read is the
+    // shared rule asked instead (lib/chat/sendLine).
+    const line = useAppStore.getState().waDevices.some((d) => d.device_id === sendIdentity.deviceId && d.is_active) ? sendIdentity.deviceId : undefined;
     const { body, files, tmpl, projectImages, projectId: snapProjectId } = snapshot;
     // Did the primary message reach the thread as an optimistic bubble? If it
     // did, a failure is already visible there (red bubble + Retry) and parking
@@ -732,8 +729,9 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 // ─── Scheduling ─────────────────────────────────────────────────────
 
 /** Preserve text drafts even before a send-from device has been linked. */
-export function OfflineChatDraft({ chatWid, isAr }: { chatWid: string; isAr: boolean }) {
-  const [text, setText] = useState(() => loadDraftText(chatWid));
+export function OfflineChatDraft({ draft, isAr }: { draft: ChatDraft; isAr: boolean }) {
+  const [{ key }] = useState(() => openDraft(draft));
+  const [text, setText] = useState(() => loadDraftText(key));
   return (
     <div className="chats-composer" dir={isAr ? 'rtl' : 'ltr'}>
       <p className="chats-composer__off" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. المسودة محفوظة على هذا الجهاز.' : 'Sending awaits the CRM connection. Your draft is saved on this device.'}</p>
@@ -745,7 +743,7 @@ export function OfflineChatDraft({ chatWid, isAr }: { chatWid: string; isAr: boo
           rows={2}
           value={text}
           placeholder={isAr ? 'اكتب مسودة…' : 'Write a draft…'}
-          onChange={(e) => { setText(e.target.value); saveDraftText(chatWid, e.target.value); }}
+          onChange={(e) => { setText(e.target.value); saveDraftText(key, e.target.value); }}
         />
         <Button
           tone="main"

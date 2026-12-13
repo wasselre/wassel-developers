@@ -1,15 +1,15 @@
 import { X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import ChatDetail from './ChatDetail';
+import ChatAtLine from './ChatAtLine';
 
 /**
  * A single conversation (header + thread + composer) shown in a closeable
- * popup, reusing the same ChatDetail right-pane the Chats page renders. Used
+ * popup, reusing the same ChatAtLine right-pane the Chats page renders. Used
  * by the Follow-up Workspace so a rep can WhatsApp a client and keep chatting
  * WITHOUT navigating away from the follow-up record — closing the popup leaves
  * them exactly where they were.
  */
-export default function ChatThreadModal({ recordId, onClose }: { recordId: string; onClose: () => void }) {
+export default function ChatThreadModal({ recordId, line, onClose }: { recordId: string; line?: string | null; onClose: () => void }) {
   const isAr = useAppStore((s) => s.language === 'ar');
   return (
     <div
@@ -29,7 +29,7 @@ export default function ChatThreadModal({ recordId, onClose }: { recordId: strin
           </button>
         </div>
         <div className="min-h-0 flex-1">
-          <ChatDetail recordId={recordId} />
+          <ChatAtLine recordId={recordId} line={line} />
         </div>
       </div>
     </div>

@@ -25,6 +25,7 @@ export default function GlobalChatComposer() {
   const records = useAppStore((s) => s.records);
   const isAr = useAppStore((s) => s.language === 'ar');
   const threadId = useChatPopup((s) => s.recordId);
+  const threadLine = useChatPopup((s) => s.line);
 
   const initialClient = useMemo<PickedClient | null>(() => {
     if (!target) return null;
@@ -55,11 +56,11 @@ export default function GlobalChatComposer() {
           initialClient={initialClient}
           initialPhone={target.phone}
           note={target.note}
-          onSent={(id) => { closeChatComposer(); openChatPopup(id); }}
+          onSent={(id, line) => { closeChatComposer(); openChatPopup(id, line); }}
         />
       )}
       {threadId && (
-        <ChatOrReplyWindow recordId={threadId} onClose={closeChatPopup} />
+        <ChatOrReplyWindow recordId={threadId} line={threadLine} onClose={closeChatPopup} />
       )}
     </Suspense>
   );

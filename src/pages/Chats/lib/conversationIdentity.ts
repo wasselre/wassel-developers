@@ -19,7 +19,6 @@
 
 import type { AppModel, AppRecord, WhatsAppNumber, HaberchatDevice } from '@/types';
 import { resolveSendDeviceId } from '@/lib/haberchat/normalize';
-import { chatLines } from './chatLines';
 
 /** A conversation with every piece a send needs. Carried by value into each
  *  dispatch, so an in-flight send is bound to the chat it was typed in. */
@@ -44,7 +43,7 @@ export type ConversationIdentity =
   | { status: 'unsupported'; kind: string }
   /** Loaded, but a required piece is genuinely absent. A real, actionable
    *  problem: say so instead of spinning forever. */
-  | { status: 'incomplete'; reason: 'missing-wid' | 'missing-phone' | 'no-device' };
+  | { status: 'incomplete'; reason: 'missing-wid' | 'missing-phone' | 'no-device' | 'line-off' };
 
 export function resolveConversationIdentity(input: {
   recordId: string;
@@ -56,10 +55,10 @@ export function resolveConversationIdentity(input: {
   /** False until the device overlay load has settled. Distinguishes "the
    *  devices haven't arrived yet" (wait) from "there is no device" (error). */
   devicesLoaded: boolean;
-  /** The number picked in the Chats switcher (null = all numbers). Replies go
-   *  out from it when it is active AND this conversation has messages on it;
-   *  otherwise the conversation's own number is used, as before. */
-  preferredDeviceId?: string | null;
+  /** The line this chat is open on (lib/pageLine). Replies leave from it and
+   *  from no other: switched off meanwhile, there is nothing to send from.
+   *  Null: no line of ours could be read; the conversation's own is used. */
+  line?: string | null;
 }): ConversationIdentity {
   const { recordId, chatsModel, chatRecords, waDevices, waDevicesLive, devicesLoaded } = input;
 
@@ -79,11 +78,10 @@ export function resolveConversationIdentity(input: {
   const phone = typeof data.phone === 'string' && data.phone ? data.phone : chatWid.startsWith('bsuid:') ? chatWid : null;
   if (!phone) return { status: 'incomplete', reason: 'missing-phone' };
 
-  const preferred = input.preferredDeviceId ?? null;
-  const usePreferred = preferred !== null
-    && (waDevices ?? []).some((d) => d.device_id === preferred && d.is_active)
-    && chatLines(data).includes(preferred);
-  const deviceId = usePreferred ? preferred : resolveSendDeviceId(data.device_id, waDevices, waDevicesLive);
+  if (input.line && !(waDevices ?? []).some((d) => d.device_id === input.line && d.is_active)) return { status: 'incomplete', reason: 'line-off' };
+  // Which line the chat is on is settled from the lines: nothing is typed or sent before they are here.
+  if (!input.line && !devicesLoaded) return { status: 'loading' };
+  const deviceId = input.line ?? resolveSendDeviceId(data.device_id, waDevices, waDevicesLive);
   if (!deviceId) return devicesLoaded ? { status: 'incomplete', reason: 'no-device' } : { status: 'loading' };
 
   return { status: 'ready', recordId, chatWid, phone, deviceId };
@@ -101,6 +99,11 @@ export function conversationIdentityMessage(
     return isAr
       ? 'الإرسال للمجموعات والقنوات غير مدعوم حاليًا.'
       : 'Sending to groups and channels is not yet supported.';
+  }
+  if (identity.reason === 'line-off') {
+    return isAr
+      ? 'خط واتساب هذا متوقف الآن، فلا يمكن الرد منه. ما كتبته محفوظ.'
+      : 'This WhatsApp line is off now, so nothing can be answered from it. What you wrote is kept.';
   }
   if (identity.reason === 'no-device') {
     return isAr

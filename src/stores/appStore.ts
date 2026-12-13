@@ -115,6 +115,7 @@ import { activityLogger } from '@/lib/activityLogger';
 import { chatStatusRefusalMessage, classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
 import { clearAllStandardDrafts } from '@/components/ui/standard/drafts';
 import { openChatLine } from '@/lib/chat/openLine';
+import { chatLines } from '@/pages/Chats/lib/chatLines';
 import { conversationData, resolveSendLine, sendLineRefusal } from '@/lib/chat/sendLine';
 import {
   buildProcessOverlayResolver,
@@ -6624,6 +6625,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       meta: {},
     };
     let record = mergeChatIntoRecord(existing ?? null, synth, deviceId, chatsModel.id);
+    // The line joins the customer's lines, as the webhook will write it with the first echo: until then the chat would
+    // not open on the line this message leaves from, and an older record would forget the line it was on.
+    const before = (existing?.data ?? {}) as Record<string, unknown>;
+    record = { ...record, data: {
+      ...record.data,
+      lines: [...new Set([...chatLines(before), deviceId])],
+      ...(input.deliverAt ? {} : { line_meta: {
+        ...(before.line_meta as Record<string, unknown> | undefined),
+        [deviceId]: { unread_count: 0, ...((before.line_meta as Record<string, object> | undefined)?.[deviceId]), last_message_at: synth.lastMessageAt, last_message_preview: body.slice(0, 120), last_message_flow: 'out' },
+      } }),
+    } };
     // Client link resolution. An explicit selection from the Start New Chat
     // picker wins — it links the conversation directly to the chosen client
     // (still verified live, so a since-deleted id falls through). Otherwise
@@ -6677,7 +6689,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           get().addToast(msg, 'error');
           return { ok: false };
         });
-      return { recordId: record.id, chatWid, sent };
+      return { recordId: record.id, chatWid, deviceId, sent };
     }
 
     // Now send the first message — use the same optimistic+proxy flow as
@@ -6753,7 +6765,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return { ok: false };
       });
 
-    return { recordId: record.id, chatWid, sent };
+    return { recordId: record.id, chatWid, deviceId, sent };
   },
 
   subscribeToChat: (chatWid: string) => {

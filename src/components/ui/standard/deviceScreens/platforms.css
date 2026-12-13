@@ -262,3 +262,48 @@
 .li-card--end { inset-inline-end: 30px; width: 340px; }
 .li-start { box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
 .li-start > span:last-child { flex: 1; padding: 10px 16px; border: 1px solid #a8a8a8; border-radius: 22px; color: #555555; font-weight: 600; }
+
+/* X */
+.xx { color: #0f1419; }
+.xx .drawn-tag { color: #1d9bf0; }
+.xx-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 44px; padding: 0 16px; }
+.xx-top > .pf-someone { width: 32px; height: 32px; }
+.xx-heads { box-sizing: border-box; display: flex; height: 44px; border-bottom: 1px solid #eff3f4; color: #536471; font-size: 15px; font-weight: 500; }
+.xx-heads > span { display: flex; position: relative; flex: 1; align-items: center; justify-content: center; }
+.xx-heads > span[data-on] { color: #0f1419; font-weight: 700; }
+.xx-heads > span[data-on]::after { position: absolute; bottom: 0; width: 56px; height: 4px; border-radius: 2px; background: #1d9bf0; content: ''; }
+.xx-head { display: flex; gap: 12px; padding: 12px 16px 0; }
+.xx-head > div { flex: 1; min-width: 0; }
+.xx-name { display: flex; align-items: center; gap: 5px; font-size: 15px; line-height: 20px; }
+.xx-name > bdi { flex: 0 1 auto; min-width: 0; font-weight: 700; }
+.xx-name > small { display: contents; color: #536471; font-size: 15px; white-space: nowrap; }
+.xx-name > small > bdi { flex: 0 9 auto; min-width: 30px; overflow: hidden; text-overflow: ellipsis; }
+.xx-name > small > span { flex: none; }
+.xx-name > em { flex: none; margin-inline-start: auto; color: #536471; font-size: 13px; font-style: normal; }
+.xx-name > .drawn-shape { color: #536471; }
+.xx-name > small + .drawn-shape { margin-inline-start: auto; }
+.xx-text { padding: 2px 0 8px; font-size: 15px; line-height: 20px; }
+.xx-text .drawn-more { color: #1d9bf0; }
+.xx-edge { box-sizing: border-box; border: 1px solid #cfd9de; border-radius: 16px; }
+.xx .drawn-empty { border-radius: 16px; }
+.xx-strip { box-sizing: border-box; display: flex; align-items: center; gap: 10px; height: 64px; padding-top: 2px; }
+.xx-strip > span { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.xx-strip b { font-size: 15px; font-weight: 700; }
+.xx-strip small { color: #536471; font-size: 13px; }
+.xx-strip i { flex: none; max-width: 150px; padding: 7px 16px; overflow: hidden; border-radius: 18px; background: #0f1419; color: #ffffff; font-size: 14px; font-style: normal; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.xx-acts { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; height: 42px; color: #536471; font-size: 13px; }
+.xx-acts > span { display: flex; align-items: center; gap: 5px; }
+.xx-acts > span:last-child { gap: 12px; }
+.xx-after { box-sizing: border-box; padding: 14px 16px; border-top: 1px solid #eff3f4; }
+.xx-after .pf-blank i { width: 40px; height: 40px; }
+.xx-write { position: absolute; bottom: 88px; inset-inline-end: 16px; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #1d9bf0; color: #ffffff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.xx-tabs { padding-top: 13px; border-top: 1px solid #eff3f4; background: #ffffff; }
+.xx-menu { position: absolute; inset: 88px auto 0; inset-inline-start: 0; box-sizing: border-box; width: 250px; padding: 14px 22px; font-size: 19px; }
+.xx-menu > .pf-mark { margin-bottom: 12px; }
+.xx-menu > span:not(.pf-mark) { display: flex; align-items: center; gap: 18px; padding: 10px 0; }
+.xx-menu > span[data-on] { font-weight: 700; }
+.xx-menu > b { display: block; width: 190px; margin-top: 14px; padding: 12px 0; border-radius: 26px; background: #0f1419; color: #ffffff; font-size: 17px; font-weight: 700; text-align: center; }
+.xx-column { box-sizing: border-box; border-inline: 1px solid #eff3f4; }
+.xx-aside { position: absolute; top: 96px; inset-inline-end: 24px; display: grid; gap: 16px; width: 320px; }
+.xx-aside > span { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border: 1px solid #cfd9de; border-radius: 22px; color: #536471; font-size: 15px; }
+.xx-aside > div { padding: 20px 16px; border: 1px solid #eff3f4; border-radius: 16px; }

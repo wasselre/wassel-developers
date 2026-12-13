@@ -2,6 +2,15 @@
    two by two. The boxes are the standard picker's own 40 and 44 px (P7.1); the search, the «المزيد» button and the chips
    are ListControls' own looks. */
 .marketing-filter-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; font-family: var(--standard-font-family); color: var(--standard-shade); }
+/* A bar that needs ListControls itself (chips, views) puts it in this row with its boxes in `afterSearch`: its wrappers step
+   aside (display: contents), so the search, the boxes and the rest share the row in the order they are written. */
+.marketing-filter-row > .standard-list-controls, .marketing-filter-row .standard-list-controls__bar { display: contents; }
+.marketing-filter-row .standard-list-controls__bar > .standard-list-controls__search { flex: 0 1 280px; min-width: 200px; }
+.marketing-filter-row .standard-list-controls__filters-mask { flex: 0 1 auto; min-width: 0; }
+.marketing-filter-row .standard-list-controls > :not(.standard-list-controls__bar) { flex: 1 0 100%; }
+/* The row's name for screen readers is enough; the boxes say the rest. */
+.marketing-filter-row .standard-list-controls__filters-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.marketing-filter-row__filters { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); min-width: 0; }
 .marketing-filter-row > .standard-list-controls__search { flex: 0 1 280px; min-width: 200px; }
 .marketing-filter-row > .standard-list-controls__empty { flex: 1 0 100%; }
 .marketing-filter { width: 176px; min-width: 0; }
@@ -12,6 +21,7 @@
 
 @media (max-width: 767px) {
   .marketing-filter-row { gap: var(--standard-space-8); }
-  .marketing-filter-row > .standard-list-controls__search { flex: 1 0 100%; min-width: 0; }
+  .marketing-filter-row .standard-list-controls__bar > .standard-list-controls__search, .marketing-filter-row > .standard-list-controls__search { flex: 1 0 100%; min-width: 0; }
+  .marketing-filter-row__filters { display: contents; }
   .marketing-filter { flex: 1 1 calc(50% - 8px); width: auto; }
 }

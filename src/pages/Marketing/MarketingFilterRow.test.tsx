@@ -2,6 +2,7 @@ import { act, useState } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '@/stores/appStore';
+import { ListControls } from '@/components/ui/standard/ListControls';
 import { MarketingFilterRow, type MarketingFilter } from './MarketingFilterRow';
 
 vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value }: { label: string; value: string }) => <button type="button" data-box={label}>{value}</button> }));
@@ -49,5 +50,14 @@ describe('the marketing filter row', () => {
   it('leaves the count out where the list has none', async () => {
     const root = await draw(<MarketingFilterRow label="Filter" filters={[filter('a')]} onClear={() => undefined} />);
     expect(text(root)).not.toContain('Results');
+  });
+});
+
+describe('a page’s own boxes inside ListControls', () => {
+  it('come right after the search, before «More»', async () => {
+    const root = await draw(<ListControls search="" onSearchChange={() => undefined} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={1} onClearFilters={() => undefined}
+      afterSearch={<button type="button">My box</button>} moreFilters={<span />} />);
+    const stops = root.findAll((node) => node.type === 'input' || node.type === 'button').map((node) => (node.type === 'input' ? 'search' : text(node)));
+    expect(stops.slice(0, 3)).toEqual(['search', 'My box', 'More filters']);
   });
 });

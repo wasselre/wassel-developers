@@ -66,6 +66,11 @@ export interface ListControlsProps {
   moreFilters?: ReactNode;
   moreFiltersLabel?: string;
   resultCount: number;
+  /**
+   * A page's own filter boxes, drawn right after the search and before the rest of the row, so Tab passes them in the order
+   * the eye does. Left out, nothing changes.
+   */
+  afterSearch?: ReactNode;
   /** The one clear callback: the caller empties the search and every filter. "مسح الكل" also returns to the default view. */
   onClearFilters: () => void;
   searchLabel?: string;
@@ -298,6 +303,7 @@ export function ListControls({
   moreFilters,
   moreFiltersLabel,
   resultCount,
+  afterSearch,
   onClearFilters,
   searchLabel,
   searchPlaceholder,
@@ -455,6 +461,7 @@ export function ListControls({
             ) : undefined}
           />
         </div>
+        {afterSearch}
         {/* Owner rule 12 (2026-12-06): one filter row. Views, quick chips, the sheet's filters, «مسح الكل» and the count share
             it, so no filter is offered twice (a pressed chip is itself the way to remove it). */}
         {hasRow ? (

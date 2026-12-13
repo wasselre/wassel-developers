@@ -262,13 +262,12 @@ async function checkProjectOrder(page, origin, width, lang) {
   };
   await open(page, origin, width, q(lang));
   const sheet = await openProject();
-  const rows = await sheet.locator('[data-row-key]').evaluateAll((list, suits) => [...new Map(list.map((row) => [row.dataset.rowKey, row])).values()].map((row) => `${/[NE]-\d+/.exec((row.closest('tr, li') ?? row).textContent)?.[0]}${(row.closest('tr, li') ?? row).textContent.includes(suits) ? '*' : ''}`), w.suits);
+  const rows = await sheet.locator('[data-row-key]').evaluateAll((list, suits) => [...new Map(list.map((row) => [row.dataset.rowKey, row])).values()].map((row) => `${/[NE]-\d{3}/.exec((row.closest('tr, li') ?? row).textContent)?.[0]}${(row.closest('tr, li') ?? row).textContent.includes(suits) ? '*' : ''}`), w.suits);
   if (rows.join(' ') !== 'N-101* N-102* N-090 N-103') throw new Error(`${label}: the units are ${rows.join(' ')}`);
-  const under = await sheet.evaluate((el) => {
-    const last = [...el.querySelectorAll('[data-row-key]')].pop().getBoundingClientRect().bottom;
-    const plans = [...el.querySelectorAll('*')].filter((node) => !node.children.length && /خطة تجريبية/.test(node.textContent)).pop();
-    return plans ? plans.getBoundingClientRect().top - last : null;
-  });
+  // The plans arrive on their own, after the units.
+  const plans = sheet.getByText('خطة تجريبية').first();
+  await plans.waitFor();
+  const under = (await plans.evaluate((node) => node.getBoundingClientRect().top)) - (await sheet.locator('[data-row-key]').evaluateAll((list) => Math.max(...list.map((row) => row.getBoundingClientRect().bottom))));
   if (!(under > 0)) throw new Error(`${label}: the payment plans are not after the units (${under})`);
   if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) throw new Error(`${label}: the page scrolls sideways`);
   const ticks = sheet.getByRole('checkbox', { name: /N-(102|090)/ });

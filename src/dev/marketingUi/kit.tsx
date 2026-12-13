@@ -11,6 +11,8 @@ import { ViewSwitch } from '@/components/ui/standard/ViewSwitch';
 import { designerSizes, placementSizes } from '@/pages/Marketing/lib/sizeChoices';
 import { MarketingFilterRow } from '@/pages/Marketing/MarketingFilterRow';
 import { MarketingPageHead } from '@/pages/Marketing/MarketingPageHead';
+import { PostWithComments } from '@/components/ui/standard/PostWithComments';
+import { WhatsAppPreview, type WhatsAppMessage } from '@/components/ui/standard/WhatsAppPreview';
 import { picture } from './base';
 import { placements } from './lanes/planning';
 import reel from './media/sample-reel.mp4';
@@ -32,6 +34,12 @@ export function KitPage() {
   const video: PreviewMedia = { type: 'video', url: reel, alt: t('جولة في المشروع', 'A walk through the project'), poster: picture(5, '9:16') };
   const caption = t('ثلاث غرف نوم وصالة تفتح على الحديقة. اطلب المخطط اليوم.', 'Three bedrooms and a living room that opens to the garden. Ask for the plan today.');
   const label = t('كيف سيظهر المنشور', 'How the post will look');
+  const template: WhatsAppMessage = {
+    header: { type: 'image', url: picture(0, '16:9'), name: t('واجهة المشروع', 'The project’s front') },
+    body: t('*بيتك يبدأ هنا*\nأهلاً {{1}}، فتحنا حجز زيارات مشروع الواحة: ثلاث غرف وحديقة خاصة.', '*Your home starts here*\nHello {{1}}, visits to the Waha project are now open: three bedrooms and a private garden.'),
+    footer: t('للإيقاف أرسل: إيقاف', 'Reply STOP to opt out'),
+    buttons: [{ text: t('عرض المشروع', 'View the project'), kind: 'link' }, { text: t('احجز زيارة', 'Book a visit'), kind: 'form' }],
+  };
   return (
     <div className="grid gap-8 py-2">
       <h1 className="font-tajawal text-[28px] font-bold">{t('القطع المشتركة', 'Shared pieces')}</h1>
@@ -76,6 +84,22 @@ export function KitPage() {
           <div className={card}><DevicePreview label={label}><PostPreview kind="document" account={{ name: t('بروشور مشروع الواحة', 'Waha brochure') }} media={[1, 2, 3, 4].map((seed) => image(seed, '4:5'))} /></DevicePreview></div>
           <div className={card}><DevicePreview label={label}><PostPreview kind="page" account={{ name: t('واحة هومز', 'Waha Homes'), handle: 'waha.example' }} media={[image(3, '16:9')]} headline={t('مشروع الواحة', 'Waha project')} caption={caption} cta={t('اطلب المخطط', 'Ask for the plan')} /></DevicePreview></div>
           <div className={card}><DevicePreview label={label} size="small"><PostPreview kind="story" platform="instagram" account={account} emptyText={t('لا تصميم بعد', 'No design yet')} /></DevicePreview></div>
+        </div>
+      </Part>
+
+      <Part id="comments" title={t('التعليقات', 'Comments')}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className={card}><PostWithComments label={label} post={{ kind: 'feed', platform: 'instagram', account, caption, media: [image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here')), image(1, '4:5')] }} /></div>
+          <div className={card}><PostWithComments label={label} device="laptop" post={{ kind: 'feed', platform: 'instagram', account, caption, media: [image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here')), image(1, '4:5')] }} /></div>
+        </div>
+      </Part>
+
+      <Part id="chat" title={t('محادثة واتساب', 'The WhatsApp chat')}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className={card}><DevicePreview label={t('كيف تصل الرسالة', 'How the message arrives')}><WhatsAppPreview business={{ name: account.name, nameApproved: true }} message={template} samples={[t('أحمد', 'Ahmad')]} reply={t('أبغى زيارة يوم الخميس', 'I would like a visit on Thursday')} answer={t('تمام، الخميس الساعة 5 العصر يناسبك؟', 'Great. Does Thursday at 5 pm suit you?')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={t('كيف تصل الرسالة', 'How the message arrives')}><WhatsAppPreview business={{ name: account.name }} message={{ header: { type: 'text', text: t('بيتك يبدأ هنا', 'Your home starts here') }, body: `${template.body}\n\n${Array.from({ length: 9 }, () => caption).join('\n\n')}`, buttons: template.buttons }} /></DevicePreview></div>
+          <div className={`${card} md:col-span-2`}><DevicePreview label={t('كيف تصل الرسالة', 'How the message arrives')} device="laptop"><WhatsAppPreview business={{ name: account.name }} message={template} samples={[t('أحمد', 'Ahmad')]} reply={t('أبغى زيارة يوم الخميس', 'I would like a visit on Thursday')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={t('كيف تصل الرسالة', 'How the message arrives')} size="small"><WhatsAppPreview business={{ name: account.name }} message={{ body: '' }} /></DevicePreview></div>
         </div>
       </Part>
 

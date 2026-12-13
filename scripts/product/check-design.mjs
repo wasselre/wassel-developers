@@ -674,7 +674,7 @@ export function analyseSource(source, fileName = 'source.tsx') {
   const allowedComments = standard ? [] : allowances(source);
   const raw = rawFindings(source, fileName);
   if (sharedOverlay) raw['no-hand-made-popups'] = [];
-  if (realDevice(normalizedName)) raw['named-colours-only'] = [];
+  if (realDevice(normalizedName)) raw['named-colours-only'] = raw['no-emoji'] = [];
   const findings = emptyFindingLists();
   const allowed = [];
   for (const id of CHECK_IDS) {

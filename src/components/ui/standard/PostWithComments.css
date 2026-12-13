@@ -1,0 +1,3 @@
+/* The switches stand under the device, as wide as a short line needs. */
+.standard-post-comments { display: grid; justify-items: center; gap: var(--standard-space-16); min-width: 0; }
+.standard-post-comments__controls { display: grid; gap: var(--standard-space-12); width: 100%; max-width: 340px; }

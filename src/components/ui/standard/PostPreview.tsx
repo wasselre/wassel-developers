@@ -7,12 +7,13 @@
  * The picture or video is one element between two drawings (deviceScreens/): the kind, the platform and the device only
  * move it, so going from a feed post to a Reel, or from a phone to a laptop, never rebuilds it.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ShownDevice } from './DevicePreview';
 import { instagram } from './deviceScreens/instagram';
 import { documentScreen, pageScreen } from './deviceScreens/papers';
-import { LAPTOP, PHONE, type PostNumbers, type ScreenFacts } from './deviceScreens/parts';
+import { LAPTOP, PHONE, type PostNumbers, type ScreenComment, type ScreenFacts } from './deviceScreens/parts';
+import { useScale } from './deviceScreens/scale';
 import { formatDate, toDateValue } from './dates';
 import { standardDirection, useStandardLanguage } from './language';
 import { platformName, type PlatformKey } from './PlatformMark';
@@ -28,6 +29,8 @@ export interface PreviewMedia {
   /** A video's still, shown until it is played. */
   poster?: string;
 }
+
+export type PostComment = ScreenComment;
 
 export interface PostPreviewProps {
   kind: PreviewKind;
@@ -57,6 +60,12 @@ export interface PostPreviewProps {
    * shows no date at all, as in the apps: for it this only says that it is out.
    */
   publishedAt?: string | Date;
+  /** The post's real comments, newest threads first. None yet: the app says so. */
+  comments?: readonly PostComment[];
+  /** Open the comments over the post, as a person would; PostWithComments gives the switch for it. */
+  commentsOpen?: boolean;
+  /** The comments are our own sample: said in the description too. */
+  sampleComments?: boolean;
   /** Which picture or page shows; follow `onIndexChange` with it. Leave out to let the preview keep its own place. */
   index?: number;
   onIndexChange?: (index: number) => void;
@@ -64,8 +73,8 @@ export interface PostPreviewProps {
 
 const RATIO: Record<PreviewFormat, number> = { '4:5': 4 / 5, '9:16': 9 / 16, '1:1': 1, '16:9': 16 / 9, '1.91:1': 1.91, '16:19': 16 / 19 };
 const TEXT = {
-  ar: { empty: 'لا صورة بعد', sponsored: 'إعلان', next: 'التالي', previous: 'السابق', page: 'صفحة', picture: 'صورة', of: 'من', phone: 'على الهاتف', laptop: 'على الحاسوب', post: 'منشور', story: 'ستوري', reel: 'ريل', document: 'مستند', web: 'صفحة ويب', by: 'من', button: 'الزر', likes: 'إعجاب', comments: 'تعليق' },
-  en: { empty: 'No picture yet', sponsored: 'Sponsored', next: 'Next', previous: 'Previous', page: 'Page', picture: 'Picture', of: 'of', phone: 'on a phone', laptop: 'on a laptop', post: 'post', story: 'story', reel: 'Reel', document: 'document', web: 'web page', by: 'by', button: 'Button', likes: 'likes', comments: 'comments' },
+  ar: { empty: 'لا صورة بعد', sponsored: 'إعلان', next: 'التالي', previous: 'السابق', page: 'صفحة', picture: 'صورة', of: 'من', phone: 'على الهاتف', laptop: 'على الحاسوب', post: 'منشور', story: 'ستوري', reel: 'ريل', document: 'مستند', web: 'صفحة ويب', by: 'من', button: 'الزر', likes: 'إعجاب', comments: 'تعليق', sample: 'تعليقات تجريبية، ليست من عملاء', talk: 'التعليقات' },
+  en: { empty: 'No picture yet', sponsored: 'Sponsored', next: 'Next', previous: 'Previous', page: 'Page', picture: 'Picture', of: 'of', phone: 'on a phone', laptop: 'on a laptop', post: 'post', story: 'story', reel: 'Reel', document: 'document', web: 'web page', by: 'by', button: 'Button', likes: 'likes', comments: 'comments', sample: 'Sample comments, not from customers', talk: 'Comments' },
 } as const;
 
 /** A muted video with its controls. It asks for the file only once it is on screen, and never plays by itself. */
@@ -83,23 +92,8 @@ function PreviewVideo({ media }: { media: PreviewMedia }) {
   return <video ref={ref} src={seen ? media.url : undefined} poster={media.poster} aria-label={media.alt} controls muted playsInline preload={seen ? 'metadata' : 'none'} />;
 }
 
-/** The drawing's scale: how wide the screen is beside the canvas it was drawn on. */
-function useScale(canvas: number) {
-  const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node || typeof ResizeObserver === 'undefined') return undefined;
-    const fit = () => { if (node.clientWidth) node.style.setProperty('--post-scale', String(node.clientWidth / canvas)); };
-    const watch = new ResizeObserver(fit);
-    watch.observe(node);
-    fit();
-    return () => watch.disconnect();
-  }, [canvas]);
-  return ref;
-}
-
 export function PostPreview({
-  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, stats, publishedAt, index, onIndexChange,
+  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, stats, publishedAt, comments, commentsOpen = false, sampleComments = false, index, onIndexChange,
 }: PostPreviewProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
@@ -113,12 +107,13 @@ export function PostPreview({
   const shape = format ?? (full ? '9:16' : layout === 'page' ? '16:9' : '4:5');
   const shown = media[at];
   const empty = !mediaSlot && !shown;
-  const turning = !mediaSlot && media.length > 1;
+  // Open comments cover a phone's picture, and its arrows with it.
+  const turning = !mediaSlot && media.length > 1 && !(commentsOpen && view === 'phone');
   const ref = useScale(canvas.width);
   const facts: ScreenFacts = {
     ar: language === 'ar', view, layout, app: platform ? platformName(platform, 'en') : '', name: account.name, handle: account.handle?.replace(/^@/, ''), avatarUrl: account.avatarUrl, place: account.place,
     sponsored, headline, caption, cta, ratio: RATIO[shape], empty, emptyText: emptyText ?? text.empty, video: Boolean(mediaSlot) || shown?.type === 'video',
-    still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats,
+    still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats, comments, commentsOpen,
     published: publishedAt === undefined ? undefined : formatDate(toDateValue(new Date(publishedAt)), new Date(), language),
   };
   const screen = layout === 'document' ? documentScreen(facts) : layout === 'page' ? pageScreen(facts) : instagram(facts);
@@ -131,6 +126,7 @@ export function PostPreview({
     `${language === 'ar' ? [what, platform && platformName(platform, 'ar')].filter(Boolean).join(' ') : [platform && platformName(platform, 'en'), what].filter(Boolean).join(' ')} ${text[view]}, ${text.by} ${account.name}`,
     sponsored && text.sponsored, !sponsored && facts.published, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
     stats?.likes && `${stats.likes} ${text.likes}`, stats?.comments && `${stats.comments} ${text.comments}`,
+    commentsOpen && comments?.length && `${sampleComments ? text.sample : text.talk}: ${comments.map((one) => `${one.byAccount ? account.name : one.name}, ${one.text}`).join('; ')}`,
   ].filter((part): part is string => Boolean(part)).map((part) => part.trim().replace(/[.。]$/, '')).join('. ');
   const Back = language === 'ar' ? ChevronRight : ChevronLeft;
   const Forward = language === 'ar' ? ChevronLeft : ChevronRight;

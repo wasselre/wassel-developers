@@ -3,6 +3,7 @@
  * A platform whose own screens are not drawn yet gets the same post in a neutral app: its name on top, and none of
  * Instagram's title, ring, menu or web address, so no platform is drawn as another one.
  */
+import type { CSSProperties } from 'react';
 import {
   at, Avatar, BROWSER, Browser, Caption, Dots, HomeBar, inside, knownNone, LAPTOP, NoPicture, number, PageDots, PHONE, Shape, StatusBar, when, WORDS,
   type Box, type DrawnScreen, type ScreenFacts, type ShapeName,
@@ -47,6 +48,39 @@ function Button({ facts }: { facts: ScreenFacts }) {
   return <div className="ig-cta">{facts.headline && !facts.empty && <span dir="auto">{facts.headline}</span>}<b>{facts.cta}<Shape name="forward" size={14} flip={facts.ar} /></b></div>;
 }
 
+const FACES = ['#7f8c9b', '#a8846c', '#6f9080', '#8c7fa0'];
+/** The comments themselves: real ones, or the page's sample. */
+function Comments({ facts }: { facts: ScreenFacts }) {
+  const words = WORDS[facts.ar ? 'ar' : 'en'];
+  if (!facts.comments?.length) return <div className="ig-none"><b>{words.noComments}</b><span>{words.start}</span></div>;
+  return (
+    <div className="ig-comments">{facts.comments.map((comment, key) => {
+      const name = comment.byAccount ? handleOf(facts) : comment.name;
+      return (
+        <div key={key} className={comment.byAccount ? 'ig-comment ig-comment--answer' : 'ig-comment'} style={{ '--face': FACES[key % FACES.length] } as CSSProperties}>
+          <span className={comment.byAccount ? undefined : 'ig-face'}><Avatar facts={comment.byAccount ? facts : { name, avatarUrl: comment.avatarUrl }} size={comment.byAccount ? 26 : 34} /></span>
+          <div><small><bdi className="drawn-strong">{name}</bdi>{comment.byAccount && <> · {words.author}</>} <i>{comment.when}</i></small><p dir="auto">{comment.text}</p><small>{words.reply}</small></div>
+          <Shape name="heart" size={15} />
+        </div>
+      );
+    })}</div>
+  );
+}
+/** On a phone the comments rise over the post in the app's own sheet. */
+function CommentsSheet({ facts }: { facts: ScreenFacts }) {
+  if (!facts.commentsOpen) return null;
+  const words = WORDS[facts.ar ? 'ar' : 'en'];
+  return (
+    <div className="ig-sheet-back"><div className="ig-sheet">
+      <i className="ig-sheet__grip" />
+      <div className="ig-sheet__title">{words.comments}<Shape name="send" size={21} /></div>
+      <Comments facts={facts} />
+      <div className="ig-sheet__foot"><div dir="ltr">{['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂'].map((face) => <span key={face}>{face}</span>)}</div><div><Avatar facts={facts} size={34} /><span>{words.addComment}</span></div></div>
+      <HomeBar />
+    </div></div>
+  );
+}
+
 function phoneFeed(facts: ScreenFacts): DrawnScreen {
   const words = WORDS[facts.ar ? 'ar' : 'en'];
   // Instagram shows a feed picture between 1.91:1 and 4:5; a taller one is shown whole inside 4:5.
@@ -73,6 +107,7 @@ function phoneFeed(facts: ScreenFacts): DrawnScreen {
       </div>
       {room > 60 && <div className="drawn-next"><i /><b /><span /></div>}
       <TabBar facts={facts} on="home" />
+      <CommentsSheet facts={facts} />
     </>,
   };
 }
@@ -133,6 +168,7 @@ function phoneReel(facts: ScreenFacts): DrawnScreen {
       <div className="ig-reel-words" style={{ bottom: above(78, facts) }}><ReelWords facts={facts} /></div>
       <div className="ig-reel-line"><i /></div>
       <TabBar facts={facts} on="reel" />
+      <CommentsSheet facts={facts} />
     </div>,
   };
 }
@@ -165,7 +201,7 @@ function laptopFeed(facts: ScreenFacts): DrawnScreen {
       <div className="ig-talk" style={at({ x: facts.ar ? x - 400 : x + w, y, w: 400, h })}>
         <Who facts={facts} />
         <div className="ig-talk__words"><Avatar facts={facts} size={30} /><div>{facts.headline && !facts.empty && <div className="drawn-strong" dir="auto">{facts.headline}</div>}{facts.caption && <Caption by={handleOf(facts)} text={facts.caption} lines={h < 520 ? 4 : 7} more={words.more} />}{when(facts) && <small>{when(facts)}</small>}</div></div>
-        <div className="ig-talk__none">{knownNone(facts, 'comments') && <><b>{words.noComments}</b><span>{words.start}</span></>}</div>
+        <div className="ig-talk__none">{facts.comments?.length || knownNone(facts, 'comments') ? <Comments facts={facts} /> : null}</div>
         {facts.cta && <div className="ig-cta"><b>{facts.cta}<Shape name="forward" size={14} flip={facts.ar} /></b></div>}
         <div className="ig-talk__acts"><div className="ig-actions"><Act name="heart" value={facts.stats?.likes} /><Act name="comment" value={facts.stats?.comments} /><Act name="send" value={facts.stats?.shares} /><Shape name="save" /></div><Likes facts={facts} /></div>
         <div className="ig-talk__add"><span>{words.addComment}</span><b>{words.post}</b></div>

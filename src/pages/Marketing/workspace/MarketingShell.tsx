@@ -159,7 +159,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
         <div className="mw-project">
           <SearchPicker label={text('المشروع', 'Project')} hideLabel noRecent value={project || ALL_PROJECTS} onChange={(id) => setProject(id === ALL_PROJECTS ? '' : id)}
             searchPlaceholder={text('اسم المشروع', 'Project name')}
-            options={[{ value: ALL_PROJECTS, label: text('كل المشاريع', 'All projects') }, ...projects.map((p) => ({ value: p.id, label: p.project_name }))]} />
+            options={[{ value: ALL_PROJECTS, label: narrow ? text('الكل', 'All projects') : text('كل المشاريع', 'All projects') }, ...projects.map((p) => ({ value: p.id, label: p.project_name }))]} />
         </div>
       )}
       {narrow

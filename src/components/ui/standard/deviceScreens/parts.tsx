@@ -14,6 +14,9 @@ export const BROWSER = 88;
 
 export interface PostNumbers { likes?: number; comments?: number; reposts?: number; shares?: number; saves?: number; views?: number }
 
+/** One comment; `byAccount` is the account's own answer, under the comment before it. */
+export interface ScreenComment { name: string; text: string; when?: string; byAccount?: boolean; avatarUrl?: string }
+
 /** Everything a drawn screen may say. Nothing is added to it: what the page did not give is left out or said to be empty. */
 export interface ScreenFacts {
   ar: boolean;
@@ -42,6 +45,10 @@ export interface ScreenFacts {
   stats?: PostNumbers;
   /** The post is out: its date, ready to show. */
   published?: string;
+  /** Undefined: the page does not follow comments. */
+  comments?: readonly ScreenComment[];
+  /** The comments are open over the post. */
+  commentsOpen: boolean;
 }
 export interface Box { x: number; y: number; w: number; h: number; round?: number }
 export interface DrawnScreen {
@@ -59,12 +66,12 @@ export const WORDS = {
   ar: {
     now: 'الآن', more: 'المزيد', sponsored: 'مُموّل', first: 'كن أول من', likeThis: 'يُعجب بهذا', likes: 'إعجاب', noComments: 'لا توجد تعليقات بعد.', start: 'ابدأ المحادثة.',
     addComment: 'إضافة تعليق…', post: 'نشر', follow: 'متابعة', audio: 'الصوت الأصلي', like: 'إعجاب', comment: 'تعليق', repost: 'إعادة نشر', send: 'إرسال', sendMessage: 'إرسال رسالة…',
-    home: 'الرئيسية', search: 'بحث', reels: 'ريلز', messages: 'الرسائل', notifications: 'الإشعارات', create: 'إنشاء', profile: 'الملف الشخصي', viewComments: 'عرض التعليقات', done: 'تم',
+    home: 'الرئيسية', search: 'بحث', reels: 'ريلز', messages: 'الرسائل', notifications: 'الإشعارات', create: 'إنشاء', profile: 'الملف الشخصي', comments: 'التعليقات', reply: 'رد', author: 'صاحب المنشور', done: 'تم',
   },
   en: {
     now: 'Just now', more: 'more', sponsored: 'Sponsored', first: 'Be the first to', likeThis: 'like this', likes: 'likes', noComments: 'No comments yet.', start: 'Start the conversation.',
     addComment: 'Add a comment…', post: 'Post', follow: 'Follow', audio: 'Original audio', like: 'Like', comment: 'Comment', repost: 'Repost', send: 'Send', sendMessage: 'Send message…',
-    home: 'Home', search: 'Search', reels: 'Reels', messages: 'Messages', notifications: 'Notifications', create: 'Create', profile: 'Profile', viewComments: 'View comments', done: 'Done',
+    home: 'Home', search: 'Search', reels: 'Reels', messages: 'Messages', notifications: 'Notifications', create: 'Create', profile: 'Profile', comments: 'Comments', reply: 'Reply', author: 'Author', done: 'Done',
   },
 } as const;
 
@@ -96,6 +103,18 @@ const SHAPES = {
   picture: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.600" /><path d="M3.500 17.500l5-4.500 4 3.500 3.500-3 4.500 4" /></>,
   lock: <><rect x="5.500" y="11" width="13" height="9" rx="2" /><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3" /></>,
   tabs: <><rect x="3.500" y="7.500" width="13" height="13" rx="3" /><path d="M7.500 7.500v-1a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-1" /></>,
+  open: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 4 19V8a1.500 1.500 0 0 1 1.500-1.500H10" />,
+  phone: <path d="M5 3.500h4l1.700 4.700-2.300 1.700a12 12 0 0 0 5.700 5.700l1.700-2.300 4.700 1.700v4a1.800 1.800 0 0 1-2 1.800A17 17 0 0 1 3.200 5.500 1.800 1.800 0 0 1 5 3.500z" />,
+  camcorder: <><rect x="2.500" y="6" width="13" height="12" rx="3" /><path d="M15.500 10.500l6-3.500v10l-6-3.500" /></>,
+  reply: <path d="M10 5l-6 6 6 6M4 11h9a7 7 0 0 1 7 7v1" />,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>,
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  play: <><circle cx="12" cy="12" r="9" /><path d="M10 8.500l5.500 3.500-5.500 3.500z" /></>,
+  file: <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5" />,
+  pin: <><path d="M12 21s7-6.500 7-11.500a7 7 0 0 0-14 0C5 14.500 12 21 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></>,
+  add: <path d="M12 4.500v15M4.500 12h15" />,
+  smile: <><circle cx="12" cy="12" r="9" /><path d="M8 14.500a5 5 0 0 0 8 0M9 9.500h.01M15 9.500h.01" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3" /></>,
   book: <path d="M12 6.500C10 5 6.500 4.500 3 5v14c3.500-.5 7 0 9 1.500 2-1.500 5.500-2 9-1.500V5c-3.500-.5-7 0-9 1.500zM12 6.500v14" />,
 } as const;
 export type ShapeName = keyof typeof SHAPES;

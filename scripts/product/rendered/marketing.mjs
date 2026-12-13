@@ -217,7 +217,7 @@ function paidFilter(page, key) {
     shown: async () => (await trigger.locator('.standard-picker-trigger__value').textContent()).trim(),
     options: async () => {
       await openList();
-      const options = await page.getByRole('option').evaluateAll((items) => items.map((item) => ({ text: item.textContent.trim(), chosen: item.getAttribute('aria-selected') === 'true' })));
+      const options = await page.getByRole('listbox').getByRole('option').evaluateAll((items) => items.map((item) => ({ text: item.textContent.trim(), chosen: item.getAttribute('aria-selected') === 'true' })));
       await page.keyboard.press('Escape');
       await page.getByRole('listbox').waitFor({ state: 'detached' });
       return options;

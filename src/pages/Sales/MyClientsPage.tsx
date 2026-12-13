@@ -12,6 +12,7 @@ import {
 } from '@/pages/Clients/lib/clientView';
 import type { FilterOption } from '@/pages/Clients/components/ClientsFilterBar';
 import { nextActionTypeLabel } from '@/pages/Clients/lib/lifecycleDisplay';
+import { whenText } from '@/pages/Clients/components/tabs/OverviewTab';
 import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig } from '@/lib/salesProcess';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
@@ -162,11 +163,12 @@ const TEXT = {
     emptyMine: 'لا يوجد عملاء مسندون إليك بعد. سيظهر هنا كل عميل يُسند إليك.',
     emptyAll: 'لا يوجد عملاء بعد. سيظهر هنا كل عميل يُضاف أو يصل.',
     emptyAdd: 'يمكنك إضافة أول عميل الآن.',
-    views: { all: 'كل العملاء', today: 'عملائي اليوم', late: 'المتأخرون', week: 'مواعيد هذا الأسبوع' },
+    views: { all: 'كل العملاء', recent: 'آخر التعاملات', today: 'عملائي اليوم', late: 'المتأخرون', week: 'مواعيد هذا الأسبوع' },
     /** BW-5: the same views when the manager looks at everyone's clients or another rep's. */
     viewsTeam: { today: 'اليوم' },
     viewEmpty: {
       all: 'لا يوجد عملاء مطابقون في هذا العرض.',
+      recent: 'لا توجد نتائج مسجلة بعد. بعد تسجيل نتيجة متابعة، يظهر عميلها هنا أولاً.',
       today: 'لا يوجد عمل على عملائك اليوم.',
       late: 'لا يوجد عملاء متأخرون الآن.',
       week: 'لا توجد مواعيد لعملائك هذا الأسبوع.',
@@ -190,7 +192,7 @@ const TEXT = {
     whatsapp: 'واتساب',
     record: 'تسجيل النتيجة',
     financing: 'التمويل',
-    columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', status: 'الحالة', owner: 'المستشار' },
+    columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
     lateFollowup: 'متابعة متأخرة',
@@ -203,10 +205,11 @@ const TEXT = {
     emptyMine: 'No clients are assigned to you yet. Every client assigned to you will appear here.',
     emptyAll: 'There are no clients yet. Every client added or arriving will appear here.',
     emptyAdd: 'You can add the first client now.',
-    views: { all: 'All clients', today: 'My clients today', late: 'Late', week: 'Appointments this week' },
+    views: { all: 'All clients', recent: 'Recent interactions', today: 'My clients today', late: 'Late', week: 'Appointments this week' },
     viewsTeam: { today: 'Today' },
     viewEmpty: {
       all: 'No clients match this view.',
+      recent: 'No outcome is recorded yet. Once you record one, its client shows here first.',
       today: 'None of your clients has work due today.',
       late: 'No clients are late right now.',
       week: 'None of your clients has an appointment this week.',
@@ -230,7 +233,7 @@ const TEXT = {
     whatsapp: 'WhatsApp',
     record: 'Record the result',
     financing: 'Financing',
-    columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', status: 'Status', owner: 'Sales rep' },
+    columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
     unnamed: 'Unnamed client',
     noRep: 'No rep',
     lateFollowup: 'Late follow-up',
@@ -238,7 +241,8 @@ const TEXT = {
 } as const;
 
 type ViewKey = keyof (typeof TEXT)['ar']['views'];
-const VIEW_KEYS: ViewKey[] = ['all', 'today', 'late', 'week'];
+/** A phone shows the first three and the rest under «المزيد»: today's work has its own page. */
+const VIEW_KEYS: ViewKey[] = ['all', 'recent', 'late', 'today', 'week'];
 
 // --- Filters in the URL (F5) ----------------------------------------------------------
 
@@ -305,9 +309,13 @@ interface ClientRow extends DataRow {
   nextText: string | null;
   budget: number | null;
   latest: string | null;
+  /** When the latest outcome was recorded. */
+  latestAt: string | null;
   status: string | null;
   owner: string;
   late?: string;
+  /** How late the next step is, in words; '' when it is not late. */
+  lateBy: string;
   closed: boolean;
 }
 
@@ -379,10 +387,12 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     nextText: nextType,
     budget: budgetOf(v),
     latest: latestType ? (latestResult ? `${latestType} — ${latestResult}` : latestType) : null,
+    latestAt: sc.followup.latest?.at ?? null,
     status: v.statusLabel ?? v.status,
     owner: v.ownerName ?? t.noRep,
     // L1.3: the reason a late client is first, with how late in words (P11.2).
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
+    lateBy: sc.followup.late ? lateness || t.lateFollowup : '',
     closed: isClosedClient(v),
   };
 }
@@ -416,7 +426,14 @@ function weekWindow(now: number): [number, number] {
   return [start.getTime(), end.getTime()];
 }
 
+/** When the client's latest outcome was recorded, or null without one that has a readable time. */
+function latestOutcomeAt(sc: SalesClient): number | null {
+  const at = sc.followup.latest?.at ? Date.parse(sc.followup.latest.at) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
 function inView(sc: SalesClient, view: ViewKey, week: [number, number]): boolean {
+  if (view === 'recent') return latestOutcomeAt(sc) !== null;
   if (view === 'late') return sc.followup.late;
   if (view === 'today') return sc.followup.late || sc.followup.next?.bucket === 'today';
   if (view === 'week') {
@@ -552,13 +569,16 @@ export default function MyClientsPage() {
       && (!noAction || nextActionKey(sc) === null)
       && (!hideClosed || !isClosedClient(sc.view))
       && salesClientMatches(sc, factsFor(facts, sc.view.id), filters));
+    const byName = (a: SalesClient, b: SalesClient) => (a.view.name ?? '').localeCompare(b.view.name ?? '', isAr ? 'ar' : 'en');
+    // «آخر التعاملات»: the outcome recorded last comes first, late or not.
+    if (view === 'recent') return matched.sort((a, b) => (latestOutcomeAt(b) ?? 0) - (latestOutcomeAt(a) ?? 0) || byName(a, b));
     // Overdue first, then by soonest scheduled follow-up, then name.
     return matched.sort((a, b) => {
       if (a.followup.late !== b.followup.late) return a.followup.late ? -1 : 1;
       const an = a.followup.next?.scheduledISO ? Date.parse(a.followup.next.scheduledISO) : Infinity;
       const bn = b.followup.next?.scheduledISO ? Date.parse(b.followup.next.scheduledISO) : Infinity;
       if (an !== bn) return an - bn;
-      return (a.view.name ?? '').localeCompare(b.view.name ?? '', isAr ? 'ar' : 'en');
+      return byName(a, b);
     });
   }, [sales, facts, filters, isAr, view, week, noAction, hideClosed]);
 
@@ -906,6 +926,21 @@ export default function MyClientsPage() {
     return [...first, financing].filter((action): action is DataRowAction => action !== null);
   };
 
+  const recent = view === 'recent';
+  // «آخر التعاملات»: the outcome recorded last and its time, beside the client.
+  const outcomeColumn: DataColumn<ClientRow> = {
+    key: 'latestResult',
+    label: t.columns.latestResult,
+    kind: 'date',
+    phone: 'fact',
+    value: (row) => row.latestAt,
+    render: (row) => (
+      <span className="flex flex-col" data-latest-outcome="">
+        <span>{row.latest ?? '—'}</span>
+        {row.latestAt && <Num>{whenText(row.latestAt, language, now) ?? ''}</Num>}
+      </span>
+    ),
+  };
   const tableColumns: DataColumn<ClientRow>[] = [
     {
       key: 'name',
@@ -926,6 +961,7 @@ export default function MyClientsPage() {
         </span>
       ),
     },
+    ...(recent ? [outcomeColumn] : []),
     {
       key: 'stage',
       label: t.columns.stage,
@@ -958,6 +994,8 @@ export default function MyClientsPage() {
         return (
           <span className="flex flex-col">
             {row.nextText && <span>{row.nextText}</span>}
+            {/* This view is in the order of the outcomes, so a late next step says so here, not by coming first. */}
+            {recent && row.lateBy && <span><StatusChip tone="danger">{row.lateBy}</StatusChip></span>}
             {when && (at > 0 ? (
               <Num>
                 <span>{when.slice(0, at + 2)}</span>{' '}
@@ -968,18 +1006,20 @@ export default function MyClientsPage() {
         );
       },
     },
-    {
+    // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width and the
+    // actions stay in sight; the budget is in every other view, on the phone card and on the client's page.
+    ...(recent && !narrow ? [] : [{
       key: 'budget',
       label: t.columns.budget,
-      kind: 'money',
-      phone: 'number',
-      render: (row) => {
+      kind: 'money' as const,
+      phone: 'number' as const,
+      render: (row: ClientRow) => {
         const text = budgetText(row.sc.view, language);
         return text ? <Num>{text}</Num> : <span>—</span>;
       },
-    },
+    }]),
     // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
-    ...(narrow ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
+    ...(narrow && !recent ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
     ...(narrow ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
     ...(showOwner && narrow ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
   ];
@@ -1014,7 +1054,11 @@ export default function MyClientsPage() {
           <ListControls
             views={VIEW_KEYS.map((key) => ({ key, label: viewLabel(key), count: viewCounts[key] }))}
             activeView={view}
-            onViewChange={list.setView}
+            onViewChange={(key) => {
+              // A column's sort kept from another view would hide the newest-first order.
+              if (key === 'recent') list.setSort(undefined);
+              list.setView(key);
+            }}
             search={list.search}
             onSearchChange={list.setSearch}
             searchLabel={t.searchLabel}
@@ -1064,7 +1108,7 @@ export default function MyClientsPage() {
               rows={rows}
               columns={tableColumns}
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
-              lateReason={(row) => row.late}
+              lateReason={recent ? undefined : (row) => row.late}
               quietRow={(row) => row.closed}
               rowActions={rowActions}
               rowActionsLabel={t.actions}

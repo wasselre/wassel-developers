@@ -121,6 +121,29 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(html).toMatch(/ريال|ألف|مليون/);
   });
 
+  it('«آخر التعاملات» lists clients by the outcome recorded last, with the outcome and no late client pulled to the top', () => {
+    const html = render({ search: '?clients-view=recent' });
+    expect(html).toMatch(/aria-pressed="true"(?:(?!<\/button>)[\s\S])*?آخر التعاملات/);
+    expect(html).toContain('آخر نتيجة');
+    const body = html.slice(html.indexOf('<tbody>'));
+    const rows = body.split('<tr').slice(1);
+    expect(rows.length).toBeGreaterThan(5);
+    for (const row of rows) expect(row).toContain('data-latest-outcome');
+    expect(body).not.toContain('standard-data-list__row--late');
+    // The rows follow the recorded times, newest first.
+    const { models, records } = useAppStore.getState();
+    const followups = records[models.find((m) => m.name === 'followups')!.id]!;
+    const clients = records[models.find((m) => m.name === 'clients')!.id]!;
+    const latest = new Map<string, number>();
+    for (const f of followups) if (f.data.followup_status === 'completed') latest.set(String(f.data.client_id), Math.max(latest.get(String(f.data.client_id)) ?? 0, Date.parse(String(f.data.actual_datetime))));
+    const times = rows.map((row) => {
+      const client = clients.find((c) => row.includes(`فتح ${String(c.data.client_name)}"`));
+      return latest.get(client!.id)!;
+    });
+    expect(times).toEqual([...times].sort((x, y) => y - x));
+    expect(new Set(times).size).toBeGreaterThan(1);
+  });
+
   it('keeps a rep to their own book: no «عملائي» chip, no person filter, no rep column', () => {
     const html = render();
     expect(html).not.toContain('>المستشار<');

@@ -113,7 +113,8 @@ export function buildClientsScreenFixture({ role = 'agent', status = 'ready', no
           followup_status: 'completed',
           call_result: index % 8 === 1 ? 'no_answer' : 'interested',
           sales_rep: id(owner),
-          actual_datetime: at(-3),
+          // Each outcome at its own past time, so «آخر التعاملات» has an order to show.
+          actual_datetime: new Date(now - (index * 97 + 4) * 60_000).toISOString(),
         });
       }
     }

@@ -37,8 +37,18 @@
 @keyframes spend-wait { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .spend-loading > div { animation: none; } }
 
+/* The filter folds by its title row, with Home's chevron; folded, the row says the chosen days. */
+.spend-filter > summary { display: flex; min-height: var(--standard-tap-phone); margin: calc(-1 * var(--standard-space-8)); padding-inline: var(--standard-space-8); flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-12); border-radius: var(--standard-radius-12); list-style: none; cursor: pointer; }
+.spend-filter > summary::-webkit-details-marker { display: none; }
+.spend-filter > summary:hover { background: var(--standard-cream); }
+.spend-filter > summary:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.spend-filter > summary > svg { flex: 0 0 auto; margin-inline-start: auto; color: var(--standard-earth); }
+.spend-filter[open] > summary { margin-block-end: var(--standard-space-8); }
+.spend-filter[open] > summary > svg { transform: rotate(180deg); }
+.spend-filter__chosen { min-width: 0; color: var(--standard-earth); font-weight: var(--standard-weight-medium); }
+
 /* One range row: quick ranges, from, to, and while they differ, the days the numbers stand for. */
-.spend-range { flex-flow: row wrap; align-items: flex-end; gap: var(--standard-space-12) var(--standard-space-16); }
+.spend-range { display: flex; min-width: 0; flex-flow: row wrap; align-items: flex-end; gap: var(--standard-space-12) var(--standard-space-16); }
 /* The choices take only their own width, so the two dates stay beside them. */
 .spend-range > .standard-choice-buttons { flex: 0 1 auto; width: auto; }
 /* The two dates move to a new line together, never one under the other. */
@@ -110,6 +120,8 @@
   .spend-columns > .spend-side { grid-area: 1 / 2 / -1 / 3; }
 }
 @media (max-width: 767px) {
+  /* The chosen days go under the title; the chevron stays at the title's end. */
+  .spend-filter__chosen { flex: 1 0 100%; order: 1; padding-block-end: var(--standard-space-8); }
   /* A date that needs two lines never pushes the other one's label down. */
   .spend-range { align-items: flex-start; }
   .spend-figures--three > :first-child { grid-column: 1 / -1; }

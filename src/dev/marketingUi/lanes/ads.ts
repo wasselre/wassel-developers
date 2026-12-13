@@ -78,6 +78,13 @@ const spend: SpendStatementRow[] = [
   { campaign_ref: 'CMP-8', platform: 'meta', external_campaign_id: '700002', platform_spend: '9000.00', fee: '900.00', total: '9900.00', impressions: 187000, clicks: 2310 },
   { campaign_ref: 'CMP-9', platform: 'google_ads', external_campaign_id: '880001', platform_spend: '4200.00', fee: '420.00', total: '4620.00', impressions: 61000, clicks: 1480 },
 ];
+/** The company's own Meta account as /api/meta answers it: a payment method in place and two campaigns running. */
+const billing = {
+  state: 'ok', payment: 'has_payment_method', paymentLabel: 'VISA *4242', readAt: day(0, 8), feeOnSpend: false, spendReadAt: day(0, 8),
+  account: { id: 'act_1234567890', currency: 'SAR', amountSpent: 84250.5, spendCap: null, balance: 25, accountStatus: 1, disableReason: null },
+  campaigns: [{ metaId: '700001', name: 'حملة إطلاق الواحة', dailyBudget: null, lifetimeBudget: 20000, spend: 18400 }, { metaId: '700002', name: 'Waha launch', dailyBudget: 150, lifetimeBudget: null, spend: 9000 }],
+};
+const googleMonth = [{ customer_id: '1234567890', month: day(0).slice(0, 7), google_spend: '4200.00', impressions: 61000, clicks: 1480, currency: 'SAR' }];
 
 export const ads: Lane = {
   name: 'ads',
@@ -85,6 +92,8 @@ export const ads: Lane = {
     switch (path) {
       case '/rest/v1/rpc/app_social_connections_list': return state === '1' ? 'never' : state === '2' ? json(500, { message: 'sample failure' }) : json(200, STATES[state] ?? usual);
       case '/rest/v1/rpc/app_ad_spend_statement': return json(200, spend);
+      case '/rest/v1/rpc/app_google_ads_insights': return json(200, googleMonth);
+      case '/api/meta': return method === 'GET' && query.get('view') === 'billing' ? json(200, billing) : null;
       case '/api/connect/ad-accounts': return method === 'GET' ? json(200, metaChoices) : null;
       case '/api/connect/google-ads-account': return method === 'GET' ? json(200, { accounts: googleChoices }) : null;
       case '/api/connect/start': return state === '9' ? 'never' : json(503, { code: 'not_configured' });

@@ -9,7 +9,8 @@ vi.mock('./GoogleTransparency', () => ({ default: () => null }));
 vi.mock('./MetaAccountOverview', () => ({ default: () => null }));
 vi.mock('./ClientOwnedSpend', () => ({ default: () => null }));
 // No browser here: the shared pop-ups and pickers ask for the screen's width.
-vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
+const screen = vi.hoisted(() => ({ narrow: false }));
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => screen.narrow }));
 vi.mock('@/components/ui/standard/DatePicker', () => ({
   DatePicker: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <input data-picker aria-label="date" value={value} onChange={event => onChange(event.target.value)} />,
 }));
@@ -80,6 +81,48 @@ describe('ad spend statement', () => {
     // The numbers still stand for the seven days loaded, so the page now says which; before, the boxes said it.
     expect(showing().props.className).toBe('spend-range__shown');
     await act(async () => { renderer.unmount(); });
+  });
+
+  it('folds the filter by its title, which then says the chosen days; folding loads nothing and changes no date', async () => {
+    if (!supabase) throw new Error('The test Supabase client must exist.');
+    const rpc = vi.mocked(supabase.rpc);
+    rpc.mockReset();
+    rpc.mockResolvedValue({ data: [], error: null } as never);
+    const mount = async (narrow: boolean) => {
+      screen.narrow = narrow;
+      let renderer!: ReactTestRenderer;
+      await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
+      const fold = () => renderer.root.findByType('details');
+      const toggle = (open: boolean) => act(async () => { fold().props.onToggle({ currentTarget: { open } }); });
+      const row = () => renderToStaticMarkup(<>{renderer.root.findByType('summary').props.children}</>).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      return { renderer, fold, toggle, row };
+    };
+    const dayWords = (value: string) => new Intl.DateTimeFormat('ar-SA-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+    const month = daysRange(30);
+
+    const wide = await mount(false);
+    expect(wide.fold().props.open).toBe(true);
+    expect(wide.row()).toBe('تصفية');
+    await wide.toggle(false);
+    expect(wide.fold().props.open).toBe(false);
+    expect(wide.row()).toContain('تصفيةآخر 30 يوماً · ');
+    if (month.from.slice(0, 4) === month.to.slice(0, 4)) expect(wide.row()).toContain(`${dayWords(month.from)} إلى ${dayWords(month.to)}`);
+    expect(wide.row()).not.toMatch(/[٠-٩]/);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(wide.renderer.root.findAll(node => node.type === 'input' && node.props['data-picker']).map(node => node.props.value)).toEqual([month.from, month.to]);
+    await act(async () => { wide.renderer.unmount(); });
+
+    // A phone starts folded. Days that can't be used open the filter, and a press on its title doesn't hide their message.
+    const phone = await mount(true);
+    expect(phone.fold().props.open).toBe(false);
+    await act(async () => { phone.renderer.root.findAll(node => node.type === 'input' && node.props['data-picker'])[0]!.props.onChange({ target: { value: '2099-01-01' } }); });
+    expect(phone.fold().props.open).toBe(true);
+    expect(phone.row()).toBe('تصفية');
+    const preventDefault = vi.fn();
+    phone.renderer.root.findByType('summary').props.onClick({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    await act(async () => { phone.renderer.unmount(); });
+    screen.narrow = false;
   });
 
   it('says so on one card when the period has no spend, and tells a person with no permission whom to ask', async () => {

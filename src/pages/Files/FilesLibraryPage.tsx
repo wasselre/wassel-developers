@@ -59,6 +59,8 @@ import {
 import { useMarqueeSelection } from './useMarqueeSelection';
 import FilesTabs from './components/FilesTabs';
 import FilePreviewModal from './components/FilePreviewModal';
+import { MarketingPageHead } from '@/pages/Marketing/MarketingPageHead';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import LibraryFilterBar from './library/LibraryFilterBar';
 import LibraryChips from './library/LibraryChips';
 import LibraryResults from './library/LibraryResults';
@@ -69,7 +71,9 @@ import BulkEditModal from './library/BulkEditModal';
 import BulkLinkModal from './library/BulkLinkModal';
 import PostUploadModal from './library/PostUploadModal';
 import UploadDropzone from './components/UploadDropzone';
-import { materialSearchFilters, readMaterialAddress, writeMaterialAddress } from './library/materialAddress';
+import { MaterialBar } from './library/MaterialBar';
+import type { Asked } from './library/materialChoices';
+import { MATERIAL_GROUPING, materialSearchFilters, readMaterialAddress, writeMaterialAddress } from './library/materialAddress';
 
 const SEARCH_DEBOUNCE_MS = 400;
 
@@ -193,6 +197,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // ── Results ─────────────────────────────────────────────────────────────
   const [rows, setRows] = useState<BusinessFileRow[]>([]);
   const [facets, setFacets] = useState<BusinessFileFacets | null>(null);
+  /** The question `facets` answers, for the filters that go on offering what they leave out. */
+  const [counted, setCounted] = useState<Asked | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LibraryErrorReason | null>(null);
@@ -213,6 +219,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       if (seq !== seqRef.current) return;      // a newer query already answered
       setRows(res.rows ?? []);
       setFacets(res.facets ?? null);
+      setCounted({ q, filters });
       setTotal(res.total ?? 0);
     } catch (e) {
       if (seq !== seqRef.current) return;
@@ -226,7 +233,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
-  }, [q, searchFilters, sort, page]);
+  }, [q, filters, searchFilters, sort, page]);
 
   useEffect(() => { void runSearch(); }, [runSearch, reloadKey]);
 
@@ -547,6 +554,10 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const activeCount = changedFilters + (q.trim() ? 1 : 0) + (project ? 1 : 0);
   const emptyKey = sysView?.key ?? 'all';
 
+  // Marketing material: with a filter on, its own row says that nothing was found and offers to clear it.
+  const rowSaysEmpty = material && (changedFilters > 0 || q.trim() !== '' || grouping !== MATERIAL_GROUPING);
+  const openUpload = () => { window.dispatchEvent(new Event('files:open-picker')); };
+
   /* The Library shipped with no upload affordance at all: with the flag on, the only way to add a file was to
      switch to the Legacy folders tab. Uploads here are FOLDERLESS by design (folderId null) — the Library organises
      by metadata, and dropping a file into a hidden "current folder" would be the folder model creeping back in. */
@@ -593,7 +604,23 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   return (
     <div className={`app-library ${material ? 'app-library--material' : 'p-6'} max-w-(--breakpoint-2xl) mx-auto`}>
       {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
-      {!frameDrawsTitle ? (
+      {material && shelf ? (
+        <MarketingPageHead
+          title={isAr ? shelf.titleAr : shelf.titleEn}
+          help={(
+            <>
+              <p>{isAr ? shelf.hintAr : shelf.hintEn}</p>
+              {facets && <p>{t('files.library.type_count', { count: Object.keys(facets.document_type).length })}{isAr ? '، ' : ', '}{t('files.library.model_count', { count: Object.keys(facets.linked_model).length })}</p>}
+            </>
+          )}
+          views={(
+            <ViewSwitch id="material-view" panelId="material-results" label={isAr ? 'طريقة العرض' : 'View'} value={layout} onChange={(next) => pushState({ layout: next === 'list' ? 'list' : 'grid' })}
+              items={[{ key: 'grid', label: t('files.library.layout.grid') }, { key: 'list', label: t('files.library.layout.list') }]} />
+          )}
+          // On a phone the bulk bar takes the bottom while files are selected.
+          primary={narrow && selectedIds.size > 0 ? undefined : { label: t('files.upload.button'), onClick: openUpload }}
+        />
+      ) : !frameDrawsTitle ? (
         <PageTop
           phone={narrow}
           title={shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}
@@ -623,7 +650,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
               «N مادة · N مشروعًا». Total BYTES is deliberately absent: the RPC
               returns per-page sizes only, and summing the page would print a
               number that changes as you paginate. */}
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          {!material && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="text-sm font-bold text-charcoal">
               {t('files.library.result_count', { count: total })}
             </span>
@@ -641,7 +668,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             )}
             {/* A load time in milliseconds means nothing to a sales team (S1 audit B3, SPEC W5), so none is shown;
                 a refresh in progress dims the grid below instead. */}
-          </div>
+          </div>}
 
           {/* A shelf that explains itself in its header does not repeat the view's hint. */}
           {sysView && !(shelf?.hintAr || shelf?.hintEn) && (
@@ -659,6 +686,26 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             />
           )}
 
+          {material ? (
+            <MaterialBar
+              searchInput={searchInput}
+              onSearchInput={setSearchInput}
+              q={q}
+              filters={filters}
+              onFilters={(next) => pushState({ filters: next })}
+              facets={facets}
+              counted={counted}
+              types={types}
+              vocab={vocab}
+              sort={sort}
+              onSort={(s) => pushState({ sort: s })}
+              grouping={grouping}
+              onGrouping={(g) => pushState({ grouping: g })}
+              total={total}
+              unanswered={total === 0 && (loading || error !== null)}
+              onClear={() => { setSearchInput(''); pushState({ q: '', filters: {}, grouping: MATERIAL_GROUPING }); }}
+            />
+          ) : (<>
           <LibraryFilterBar
             searchInput={searchInput}
             onSearchInput={setSearchInput}
@@ -682,6 +729,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             q={q}
             onClearQuery={() => { setSearchInput(''); pushState({ q: '', view: null }); }}
           />
+          </>)}
 
           {/* Error card. Rendered ABOVE whatever is already on screen, never
               instead of it — see the header comment. */}
@@ -695,17 +743,18 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           )}
 
           <div className="flex gap-6 items-start">
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0" {...(material ? { id: 'material-results', role: 'tabpanel', 'aria-labelledby': viewSwitchTabId('material-view', layout) } : {})}>
               {loading && rows.length === 0 ? (
                 <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل الملفات' : 'Loading files'} />
-              ) : !error && total === 0 ? (
+              ) : !error && total === 0 && rowSaysEmpty ? null : !error && total === 0 ? (
                 <StandardEmpty
                   message={activeCount > 0
                     ? `${t('files.library.empty_title')} ${t('files.library.empty_filtered')}`
                     : `${t(`files.library.empty.${emptyKey}.title`)} ${t(`files.library.empty.${emptyKey}.body`)}`}
                   action={activeCount > 0
                     ? { label: t('files.library.clear_all'), onClick: () => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); } }
-                    : shelf?.readOnly ? undefined
+                    // Marketing material keeps its one Upload in the page head (the bottom bar on a phone).
+                    : shelf?.readOnly || material ? undefined
                     : { label: t('files.upload.button'), icon: <Upload aria-hidden />, onClick: () => { window.dispatchEvent(new Event('files:open-picker')); } }}
                 />
               ) : (
@@ -817,7 +866,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
 
       {/* On a phone the page top shows only the title (F2), so Upload moves to the bottom action bar. */}
       {/* While files are selected the bulk bar takes the bottom instead. */}
-      {narrow && uploadAction && selectedIds.size === 0 && (
+      {narrow && uploadAction && !material && selectedIds.size === 0 && (
         <>
           <div aria-hidden="true" className="files-phone-spacer" />
           <div className="standard-frame__bottom">

@@ -8,6 +8,18 @@
   font-family: var(--standard-font-family);
 }
 
+/* One grid of card columns for the whole page: a group spans as many as it has cards (MaterialGroups), so small groups
+   share a row and every card has the same size. A phone has one column of groups, two cards wide. */
+.material-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-24) var(--standard-space-16);
+}
+
+.material-group {
+  min-width: 0;
+}
+
 .material-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -16,8 +28,239 @@
 }
 
 @media (min-width: 768px) {
-  .material-grid {
-    grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  .material-groups:not(.material-groups--list) {
+    grid-template-columns: repeat(var(--material-columns), minmax(0, 1fr));
+  }
+
+  /* Two shared rows, headings and cards, so groups side by side line up whatever their names take. */
+  .material-groups:not(.material-groups--list) .material-group {
+    display: grid;
+    grid-column: span var(--material-span);
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+
+  .material-group .material-grid {
+    grid-row: -2;
+    grid-template-columns: repeat(var(--material-span), minmax(0, 1fr));
+  }
+}
+
+/* ── the filter row and its sheet ─────────────────────────────────────────── */
+/* ListControls' inner wrappers step aside one level further than in the marketing row, so the search, the boxes, «More
+   filters» and the count keep one line, and the chips take a line of their own under it. */
+.material-bar .standard-list-controls__filters-mask,
+.material-bar .standard-list-controls__filters {
+  display: contents;
+}
+
+.material-bar .standard-list-controls__more {
+  order: 2;
+}
+
+.material-bar .standard-list-controls__filters .standard-list-controls__count {
+  order: 3;
+}
+
+.material-bar:has(.standard-list-controls__active-chip)::after {
+  flex: 0 0 100%;
+  order: 4;
+  height: 0;
+  margin-top: calc(-1 * var(--standard-space-8));
+  content: '';
+}
+
+.material-bar .standard-list-controls__active-chip {
+  order: 5;
+  max-width: 100%;
+}
+
+.material-bar .standard-list-controls__active-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.material-bar .standard-list-controls__clear-all {
+  order: 6;
+}
+
+/* Until the first answer there is nothing to count and nothing to call empty. */
+.material-bar[data-unanswered] .standard-list-controls__count,
+.material-bar[data-unanswered] .standard-list-controls__empty {
+  visibility: hidden;
+}
+
+.tick-filter {
+  position: relative;
+}
+
+.tick-filter__list {
+  display: grid;
+  padding-block: var(--standard-space-4);
+}
+
+.tick-filter__row {
+  display: flex;
+}
+
+.tick-filter .standard-tick__copy {
+  flex: 1;
+}
+
+.tick-filter__choice {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+}
+
+.tick-filter__count {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.tick-filter__none {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
+.material-sheet__section h3 {
+  margin: 0 0 var(--standard-space-8);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.material-sheet__section {
+  padding-top: var(--standard-space-16);
+  border-top: 1px solid var(--standard-divider-10);
+}
+
+.material-sheet__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--standard-space-12);
+}
+
+.material-sheet .marketing-filter {
+  width: auto;
+}
+
+/* ── the list view ────────────────────────────────────────────────────────── */
+.material-list {
+  overflow: hidden;
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.material-row {
+  display: grid;
+  width: 100%;
+  min-height: 64px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 0;
+  background: transparent;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.material-row + .material-row {
+  border-top: 1px solid var(--standard-divider-10);
+}
+
+.material-row:hover {
+  background: var(--standard-cream);
+}
+
+.material-row[data-chosen] {
+  background: var(--standard-sand);
+}
+
+.material-row:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: -2px;
+}
+
+.material-row__thumb {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+}
+
+.material-row__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.material-row__thumb svg {
+  width: 20px;
+  height: 20px;
+  color: var(--standard-copper);
+}
+
+.material-row__main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.material-row__fact {
+  overflow: hidden;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.material-row__tags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4);
+}
+
+@media (max-width: 767.98px) {
+  .material-row > :not(.material-row__thumb, .material-row__main) {
+    grid-column: 2;
+  }
+
+  .material-row__thumb {
+    align-self: start;
+  }
+
+  .material-row__end {
+    display: flex;
+    gap: var(--standard-space-8);
+  }
+}
+
+@media (min-width: 768px) {
+  .material-row {
+    grid-template-columns: 44px minmax(0, 3fr) minmax(0, 2.2fr) minmax(0, 1.6fr) minmax(0, 1.4fr) 136px;
+  }
+
+  .material-row__end {
+    display: grid;
+    text-align: end;
   }
 }
 
@@ -26,6 +269,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--standard-space-8) var(--standard-space-12);
+  align-self: end;
   margin-bottom: var(--standard-space-12);
 }
 

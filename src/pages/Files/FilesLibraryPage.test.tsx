@@ -1,6 +1,6 @@
 /**
  * What the library asks of the server, on Marketing material and on the pages that share it. The search is answered
- * here; the filter bar, the chips and the results are the real page's props, pressed as a person would.
+ * here; the filter bar, the chips and the results are the real page's props.
  */
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ const { searches, store } = vi.hoisted(() => ({
 const asked = searches as Asked[];
 
 vi.mock('@/lib/files/library', () => ({
-  LIBRARY_PAGE_SIZE: 60,
+  LIBRARY_PAGE_SIZE: 60, ASPECT_FAMILIES: ['landscape', 'portrait', 'square'],
   libraryErrorReason: () => 'generic',
   searchBusinessFiles: async (args: unknown) => { searches.push(args); return { rows: [], total: 200, facets: { document_type: {}, linked_model: {} } }; },
   fetchPageLinks: async () => new Map(), listDocumentTypes: async () => [], listFileVocabularies: async () => [], fetchFileRights: async () => ({}),
@@ -39,6 +39,8 @@ vi.mock('./components/FilesTabs', () => ({ default: () => null }));
 vi.mock('./components/FilePreviewModal', () => ({ default: () => null }));
 vi.mock('./components/UploadDropzone', () => ({ default: () => null }));
 vi.mock('./library/LibraryFilterBar', () => ({ default: () => null }));
+vi.mock('./library/MaterialBar', () => ({ MaterialBar: () => null }));
+vi.mock('@/pages/Marketing/MarketingPageHead', () => ({ MarketingPageHead: () => null }));
 vi.mock('./library/LibraryResults', () => ({ default: () => null }));
 vi.mock('./library/LibraryViewsRail', () => ({ default: () => null }));
 vi.mock('./library/LibraryDetailPanel', () => ({ default: () => null }));
@@ -48,7 +50,9 @@ vi.mock('./library/BulkLinkModal', () => ({ default: () => null }));
 vi.mock('./library/PostUploadModal', () => ({ default: () => null }));
 
 import FilesLibraryPage from './FilesLibraryPage';
+import { MarketingPageHead } from '@/pages/Marketing/MarketingPageHead';
 import LibraryFilterBar from './library/LibraryFilterBar';
+import { MaterialBar } from './library/MaterialBar';
 import LibraryResults from './library/LibraryResults';
 
 const P1 = '00000000-0000-4000-8000-000000000001', P2 = '00000000-0000-4000-8000-000000000002';
@@ -63,13 +67,10 @@ async function pickProject(id: string) {
   if (id) params.set('project', id); else params.delete('project');
   await act(async () => { go({ pathname: path, search: `?${params}` }, { replace: true }); });
 }
-const bar = () => renderer!.root.findByType(LibraryFilterBar).props as Parameters<typeof LibraryFilterBar>[0];
+const bar = () => renderer!.root.findByType(MaterialBar).props as Parameters<typeof MaterialBar>[0];
+const head = () => renderer!.root.findByType(MarketingPageHead).props as Parameters<typeof MarketingPageHead>[0];
 const results = () => renderer!.root.findByType(LibraryResults).props as Parameters<typeof LibraryResults>[0];
 const last = () => asked[asked.length - 1]!;
-const press = async (label: string) => {
-  const button = renderer!.root.findAll((n) => n.type === 'button' && n.children.includes(label))[0]!;
-  await act(async () => { (button.props as { onClick: () => void }).onClick(); });
-};
 
 async function open(element: React.ReactElement, at: string) {
   await act(async () => { renderer = create(<MemoryRouter initialEntries={[at]}><Address />{element}</MemoryRouter>); });
@@ -101,11 +102,33 @@ describe('Marketing material asks only for marketing files', () => {
     await act(async () => { bar().onGrouping('owner'); });
     await act(async () => { results().onPage(2); });
     expect(last()).toMatchObject({ page: 2, sort: 'title_asc', filters: { ...fixed, document_type: ['design'], kind: ['image'] } });
-    await press('files.library.clear_all');
+    await act(async () => { bar().onClear(); });
     expect(last()).toMatchObject({ page: 1, filters: fixed });
     expect(last().filters).toEqual(fixed);
     expect(asked.every((s) => s.filters.marketing === true && s.filters.record_id === P1)).toBe(true);
-    expect(address).toContain(`project=${P1}`);
+    expect(address).toBe(`/m/library?sort=title_asc&project=${P1}`);
+  });
+
+  it('holds several values, in the address, and Back takes the last one off', async () => {
+    await material();
+    await act(async () => { bar().onFilters({ document_type: ['design'] }); });
+    await act(async () => { bar().onFilters({ document_type: ['design', 'raw_photo'], aspect_family: ['portrait', 'square'], expired: true }); });
+    expect(last().filters).toEqual({ marketing: true, document_type: ['design', 'raw_photo'], aspect_family: ['portrait', 'square'], expired: true });
+    expect(new URLSearchParams(address.split('?')[1]).get('type')).toBe('design,raw_photo');
+    expect(new URLSearchParams(address.split('?')[1]).get('aspect')).toBe('portrait,square');
+    expect(bar().counted).toEqual({ q: '', filters: { document_type: ['design', 'raw_photo'], aspect_family: ['portrait', 'square'], expired: true } });
+    await act(async () => { go(-1); });
+    expect(bar().filters).toEqual({ document_type: ['design'] });
+  });
+
+  it('keeps one Upload, and switches pictures and list from the page head', async () => {
+    await material();
+    expect(head().primary?.label).toBe('files.upload.button');
+    expect(renderer!.root.findAllByType(LibraryFilterBar)).toHaveLength(0);
+    const views = head().views as React.ReactElement<{ value: string; onChange: (key: string) => void }>;
+    await act(async () => { views.props.onChange('list'); });
+    expect(address).toBe('/m/library?layout=list');
+    expect(results().layout).toBe('list');
   });
 
   it('narrows to the project the workspace picks, from page 1, and widens again on All projects', async () => {
@@ -162,6 +185,8 @@ describe('the other pages that share the library ask as before', () => {
     expect(last().filters).toEqual({ shelf: ['company'] });
     act(() => renderer!.unmount());
     await open(<FilesLibraryPage />, `/files?project=${P1}`);
+    expect(renderer!.root.findAllByType(LibraryFilterBar)).toHaveLength(1);
+    expect(renderer!.root.findAllByType(MaterialBar)).toHaveLength(0);
     expect(last().filters).toEqual({});
     expect(address).toBe(`/files?project=${P1}`);
     expect(results()).toMatchObject({ grouping: 'none', material: false });

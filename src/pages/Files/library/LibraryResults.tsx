@@ -16,7 +16,7 @@
  * so the header carries the facet total beside it whenever one exists.
  */
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, ListFilter, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type {
   BusinessFileFacets,
@@ -29,7 +29,7 @@ import type {
 import { documentTypeLabel, modelLabel, monthLabel, ownerLabel } from './labels';
 import LibraryFileTile from './LibraryFileTile';
 import LibraryFileRow from './LibraryFileRow';
-import MaterialTile from './MaterialTile';
+import MaterialGroups from './MaterialGroups';
 
 interface Props {
   rows: BusinessFileRow[];
@@ -59,7 +59,7 @@ interface Props {
   pageSize: number;
   total: number;
   onPage: (p: number) => void;
-  /** Marketing material (/m/library): its own picture cards and group headings. */
+  /** Marketing material (/m/library): its own picture cards, rows and group headings. */
   material?: boolean;
   /** The pictures of these rows were asked for and answered. Read by the material cards only. */
   picturesReady?: boolean;
@@ -178,27 +178,12 @@ export default function LibraryResults({
           style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
         />
       )}
-      {sections.map((s) => (
+      {material ? (
+        <MaterialGroups groups={sections} grouping={grouping} layout={layout} types={types} links={links} thumbs={thumbs} fullUrls={fullUrls ?? {}}
+          picturesReady={picturesReady} selectedId={selectedId} selectedIds={selectedIds} onOpen={onOpen} onToggle={onToggle} onDrillDown={onDrillDown} />
+      ) : sections.map((s) => (
         <section key={s.key}>
-          {grouping !== 'none' && material && (
-            <div className="material-group__head">
-              <h2 className="material-group__name" dir="auto">
-                {/* A month and "not linked" have no filter to press. */}
-                {s.key === '__none__' || grouping === 'month' ? s.label : (
-                  <button type="button" onClick={() => onDrillDown(grouping, s.key)} title={isAr ? `عرض ${s.label} فقط` : `Show only ${s.label}`}>
-                    {s.label}
-                    <ListFilter aria-hidden />
-                  </button>
-                )}
-              </h2>
-              <span className="material-group__count">
-                {s.facetTotal !== null && s.facetTotal !== s.rows.length
-                  ? t('files.library.group.count_of_total', { shown: s.rows.length, total: s.facetTotal })
-                  : t('files.library.group.count', { count: s.rows.length })}
-              </span>
-            </div>
-          )}
-          {grouping !== 'none' && !material && (
+          {grouping !== 'none' && (
             <div className="flex items-baseline gap-2 mb-2.5">
               <button
                 type="button"
@@ -217,26 +202,7 @@ export default function LibraryResults({
             </div>
           )}
 
-          {layout === 'grid' && material ? (
-            <div className="material-grid">
-              {s.rows.map((f) => (
-                <MaterialTile
-                  key={`${s.key}:${f.id}`}
-                  file={f}
-                  types={types}
-                  thumbUrl={thumbs[f.id] ?? null}
-                  fullUrl={fullUrls?.[f.id] ?? null}
-                  picturesReady={picturesReady}
-                  hideType={grouping === 'document_type'}
-                  active={selectedId === f.id}
-                  selected={selectedIds.has(f.id)}
-                  selectionActive={selectedIds.size > 0}
-                  onOpen={onOpen}
-                  onToggle={onToggle}
-                />
-              ))}
-            </div>
-          ) : layout === 'grid' ? (
+          {layout === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {s.rows.map((f) => (
                 <LibraryFileTile

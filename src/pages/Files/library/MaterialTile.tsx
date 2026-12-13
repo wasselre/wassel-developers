@@ -34,7 +34,8 @@ interface Props {
   onToggle: (f: BusinessFileRow, additive: boolean) => void;
 }
 
-function tagsOf(file: BusinessFileRow, types: FileDocumentTypeRow[], hideType: boolean, isAr: boolean, t: ReturnType<typeof useTranslation>['t']) {
+/** Who can see the file, then what needs attention, then what it is. Shared by the card and the list row. */
+export function materialTags(file: BusinessFileRow, types: FileDocumentTypeRow[], hideType: boolean, isAr: boolean, t: ReturnType<typeof useTranslation>['t']) {
   const tags: Array<{ key: string; tone: StatusTone; text: string }> = [];
   if (file.reach_waiting) tags.push({ key: 'reach', tone: 'sand', text: isAr ? 'بانتظار الاعتماد' : 'Waiting for approval' });
   else if (file.reach) tags.push({ key: 'reach', tone: mayLeave(file.reach) ? 'sand' : 'quiet', text: reachLabel(file.reach, isAr) });
@@ -110,7 +111,7 @@ export default function MaterialTile({ file, types, thumbUrl, fullUrl, picturesR
         <span className="material-tile__text">
           <span className="material-tile__title" dir="auto" title={file.title}>{file.title}</span>
           <span className="material-tile__tags">
-            {tagsOf(file, types, hideType, isAr, t).map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.text}</StatusChip>)}
+            {materialTags(file, types, hideType, isAr, t).map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.text}</StatusChip>)}
           </span>
           <span className="material-tile__used">
             <Link2 aria-hidden />

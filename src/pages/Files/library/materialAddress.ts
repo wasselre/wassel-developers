@@ -9,6 +9,7 @@
  *
  * Pure functions: the page keeps the state, and the tests read these without drawing anything.
  */
+import { ASPECT_FAMILIES } from '@/lib/files/library';
 import { decodeLibraryUrl, encodeLibraryUrl, type LibraryUrlState } from '@/lib/files/libraryUrl';
 import type { LibraryFilters, LibraryGrouping } from '@/types';
 
@@ -17,6 +18,9 @@ export const MATERIAL_VIEW = 'marketing';
 
 /** How the page opens. It goes unsaid in the address, so «No grouping» is written there as a choice. */
 export const MATERIAL_GROUPING: LibraryGrouping = 'document_type';
+
+/** The library's address has no word for the orientation, so on its other pages that filter is lost on the way. */
+const ORIENTATION = 'aspect';
 
 export interface MaterialAddress extends LibraryUrlState {
   /** The picked project's record id, or '' for every project. */
@@ -30,6 +34,8 @@ export function readMaterialAddress(search: string, currentUserId: string | null
   const filters: LibraryFilters = { ...read };
   const project = params.get('project')?.trim() ?? '';
   delete filters.marketing;
+  const aspects = ASPECT_FAMILIES.filter((family) => params.get(ORIENTATION)?.split(',').includes(family));
+  if (aspects.length) filters.aspect_family = aspects;
   if (project) {
     // The search narrows to one record, and the picker on the screen names the project.
     delete filters.record_id;
@@ -43,6 +49,7 @@ export function readMaterialAddress(search: string, currentUserId: string | null
 /** The address of a state. The page's own view goes unsaid: the page is the view. */
 export function writeMaterialAddress({ project, ...state }: MaterialAddress): string {
   const params = new URLSearchParams(encodeLibraryUrl({ ...state, view: null }));
+  if (state.filters.aspect_family?.length) params.set(ORIENTATION, state.filters.aspect_family.join(','));
   // Picking another record in the filters replaces the project, so the picker never names a project the list ignores.
   if (project && !state.filters.record_id) params.set('project', project);
   if (state.grouping === MATERIAL_GROUPING) params.delete('group'); else params.set('group', state.grouping);

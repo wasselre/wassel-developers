@@ -8,6 +8,14 @@ const TYPES = ([
   ['brochure', 'بروشور', 'Brochure'], ['unit_plan', 'مخطط وحدة', 'Unit plan'], ['logo', 'شعار', 'Logo'], ['other', 'أخرى', 'Other'],
 ] as const).map(([value, label_ar, label_en], sort) => ({ value, label_ar, label_en, applies_to_kinds: [], default_confidentiality: 'internal', sort, active: true })) as unknown as FileDocumentTypeRow[];
 
+/** The company's own lists, which the search does not count. */
+const VOCAB = ([
+  ['primary_category', 'design', 'تصميم / محتوى مصمّم', 'Design / edited'], ['primary_category', 'raw_photo', 'صورة خام', 'Raw photo'], ['primary_category', 'raw_video', 'فيديو خام', 'Raw video'], ['primary_category', 'ready_video', 'فيديو جاهز', 'Ready video'],
+  ['primary_category', 'brochure', 'كتيّب', 'Brochure'], ['primary_category', 'unit_plan', 'مخطط وحدة', 'Unit plan'], ['primary_category', 'hero_image', 'صورة رئيسية للتسويق', 'Hero image'], ['primary_category', 'general_file', 'ملف عام', 'General file'],
+  ['asset_nature', 'real', 'حقيقي', 'Real'], ['asset_nature', 'rendered', 'تصوّر ثلاثي الأبعاد', '3D picture'], ['acquisition_source', 'own_shoot', 'تصويرنا', 'Our own shoot'], ['acquisition_source', 'developer', 'من المطوّر', 'From the developer'],
+  ['production_state', 'raw', 'خام', 'Raw'], ['production_state', 'final', 'نهائي', 'Final'],
+] as const).map(([dimension, value, label_ar, label_en], sort) => ({ dimension, value, label_ar, label_en, applies_to_kinds: [], sort, active: true }));
+
 interface Sample {
   title: string; type: string; ratio: Ratio; kind: 'image' | 'video' | 'pdf'; project?: string; reach: FileReach;
   waiting?: boolean; expired?: boolean; noPicture?: boolean; said?: string; notMarketing?: boolean;
@@ -47,16 +55,22 @@ const rows = samples.map((s, index): Row => {
     original_name: `${s.title}.${s.kind === 'video' ? 'mp4' : s.kind === 'pdf' ? 'pdf' : 'png'}`, mime_type: s.kind === 'video' ? 'video/mp4' : s.kind === 'pdf' ? 'application/pdf' : 'image/png', size_bytes: 640_000 + (index % 19) * 310_000,
     owner_user_id: ME, uploaded_by_user_id: ME, created_at: day(-index), updated_at: day(-index), valid_from: null, valid_until: s.expired ? day(-3) : null, archived_at: null, folder_id: null,
     storage_bucket: 'files', storage_path: storagePath(id), link_count: s.project ? 1 + (index % 3) : 0, thumb_path: s.noPicture ? null : stillPath(id), duration_seconds: s.kind === 'video' ? 18 + index : null,
+    width_px: files.get(id)!.width, height_px: files.get(id)!.height, aspect_ratio: s.ratio, primary_category: s.type === 'logo' || s.type === 'other' ? null : s.type,
+    asset_nature: index % 5 === 3 ? 'rendered' : 'real', acquisition_source: index % 4 ? 'own_shoot' : 'developer', production_state: s.type.startsWith('raw') ? 'raw' : 'final',
     reach: s.reach, reach_waiting: s.waiting ?? false, ai_description: s.said ?? null, project: s.project, marketing: !s.notMarketing,
   } as unknown as Row;
 });
 
 /** The filters this sample knows, read as the database reads them. */
-interface Filters { marketing?: boolean; record_id?: string; unlinked?: boolean; expired?: boolean; linked_model?: string; document_type?: string[]; kind?: string[]; reach?: string[]; owner_user_id?: string[]; tags?: string[] }
+interface Filters { marketing?: boolean; record_id?: string; unlinked?: boolean; expired?: boolean; linked_model?: string; document_type?: string[]; kind?: string[]; reach?: string[]; owner_user_id?: string[]; tags?: string[]; status?: string[]; origin?: string[]; role?: string[]; subject?: string[]; primary_category?: string[]; aspect_family?: string[]; asset_nature?: string[]; acquisition_source?: string[]; production_state?: string[]; duplicate?: boolean }
 const isExpired = (r: Row) => Boolean(r.valid_until && Date.parse(r.valid_until) < Date.now());
-const one = (list: string[] | undefined, value: string) => !list || list.includes(value);
+const one = (list: string[] | undefined, value: string | null | undefined) => !list || list.includes(value ?? '');
+const shape = (r: Row) => { const w = r.width_px ?? 1, h = r.height_px ?? 1; return w > h * 1.05 ? 'landscape' : h > w * 1.05 ? 'portrait' : 'square'; };
+const roleOf = (r: Row) => (r.project ? 'marketing_asset' : null);
 const found = (q: string, f: Filters) => rows.filter((r) => (!q || `${r.title} ${r.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase()))
   && (!f.marketing || r.marketing) && (!f.record_id || r.project === f.record_id) && (!f.linked_model || (f.linked_model === 'all_projects' && Boolean(r.project)))
+  && !f.duplicate && one(f.status, r.status) && one(f.origin, r.origin) && one(f.role, roleOf(r)) && one(f.subject, r.document_type) && one(f.primary_category, r.primary_category) && one(f.aspect_family, shape(r))
+  && one(f.asset_nature, r.asset_nature) && one(f.acquisition_source, r.acquisition_source) && one(f.production_state, r.production_state)
   && (!f.unlinked || r.link_count === 0) && (!f.expired || isExpired(r))
   && one(f.document_type, r.document_type) && one(f.kind, r.kind) && one(f.reach, r.reach ?? '') && one(f.owner_user_id, r.owner_user_id)
   && (f.tags ?? []).every((tag) => r.tags.includes(tag)));
@@ -72,7 +86,7 @@ function search(body: Record<string, unknown>) {
   return {
     rows: list.slice(from, from + size), total: list.length,
     facets: {
-      document_type: count((r) => [r.document_type]), kind: count((r) => [r.kind]), reach: count((r) => (r.reach ? [r.reach] : [])), owner_user_id: count((r) => [r.owner_user_id]), tag: count((r) => r.tags),
+      document_type: count((r) => [r.document_type]), kind: count((r) => [r.kind]), reach: count((r) => (r.reach ? [r.reach] : [])), owner_user_id: count((r) => [r.owner_user_id]), tag: count((r) => r.tags), status: count((r) => [r.status]), origin: count((r) => [r.origin]), role: count((r) => (r.project ? ['marketing_asset'] : [])),
       linked_model: count((r) => (r.project ? ['all_projects'] : [])), health: { unlinked: list.filter((r) => r.link_count === 0).length, expired: list.filter(isExpired).length, duplicate: 0 },
     },
   };
@@ -83,6 +97,7 @@ export const library: Lane = {
   answer: ({ path, method, body }) => {
     if (path === '/rest/v1/rpc/business_files_search') return json(200, search(body));
     if (path === '/rest/v1/file_document_types') return json(200, TYPES);
+    if (path === '/rest/v1/file_vocabularies') return json(200, VOCAB);
     if (path === '/rest/v1/rpc/app_file_rights') return json(200, Object.fromEntries(((body.p_files ?? []) as string[]).map((id) => [id, { edit: true, approve: true, upkeep: true, delete: true }])));
     if (path === '/rest/v1/file_links' && method === 'GET') return json(200, rows.flatMap((r) => (r.project ? [{ file_id: r.id, model_id: 'projects', record_id: r.project }] : [])));
     if (path === '/rest/v1/folders' && method === 'GET') return json(200, [{ id: uuid(1500), name: 'تصوير الواحة', parent_folder_id: null, created_at: day(-30), updated_at: day(-3) }]);

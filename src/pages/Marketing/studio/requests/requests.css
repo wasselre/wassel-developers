@@ -17,7 +17,7 @@
 .rq-list .standard-data-list__table-scroll { max-height: none; }
 .rq-list .standard-data-list__row-open { display: flex; width: 100%; padding-block: 0; }
 .rq-list .standard-data-list__table :is(th, td) { min-width: 0; line-height: 1.4; }
-.rq-list .app-project { line-height: 1.4; }
+.rq-list .app-project { min-width: 112px; line-height: 1.4; }
 .rq-list .app-project svg { flex: 0 0 auto; }
 /* People find a request by its title: it takes the room the other columns leave, on two lines when it is long. */
 .rq-list .standard-data-list__table .standard-data-list__identifying { width: 100%; min-width: 264px; padding-block: var(--standard-space-4); }
@@ -126,3 +126,15 @@
 /* An icon alone stands in the middle of its button: the room kept for words goes. */
 .marketing-batch-plan .standard-button--icon { padding-inline: 0; }
 .marketing-batch-plan .standard-button--icon .standard-button__content { gap: 0; }
+/* A week's post is one line in its day; pressed, its details open under the week, as wide as it. */
+.rq-post { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); width: 100%; min-height: var(--standard-tap-phone); margin-block-start: var(--standard-space-8); padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-cream); color: var(--standard-shade); font: inherit; font-size: var(--standard-text-14); text-align: start; cursor: pointer; }
+.rq-post > span { display: grid; min-width: 0; }
+.rq-post > span > span { overflow: hidden; color: var(--standard-earth); text-overflow: ellipsis; white-space: nowrap; }
+.rq-post svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-earth); }
+.rq-post:hover { border-color: var(--standard-earth); }
+.rq-post[aria-expanded='true'] { border-color: var(--standard-earth); background: var(--standard-sand); box-shadow: inset 0 0 0 1px var(--standard-earth); }
+.rq-post[aria-expanded='true'] svg { transform: rotate(180deg); }
+.rq-post-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); margin-block-start: var(--standard-space-8); padding: var(--standard-space-16); border: 1px solid var(--standard-earth); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.rq-post-details__head { display: flex; flex-wrap: wrap; align-items: end; gap: var(--standard-space-8) var(--standard-space-16); }
+.rq-post-details__head > strong { align-self: center; font-size: var(--standard-text-18); }
+.rq-post-details__head > span { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); margin-inline-start: auto; }

@@ -10,9 +10,10 @@ import { MarketingButton } from './StandardControls';
  * its post before preview instead of failing at create. Each post picks its
  * platforms, then placements; its format follows from them.
  */
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { formatTime } from "@/components/ui/standard/dates";
 import { itemWords } from "./studio/requests/blockedWords";
-import { AlertTriangle, CalendarRange, Copy, Plus, Trash2, Undo2 } from "lucide-react";
+import { AlertTriangle, CalendarRange, ChevronDown, Copy, Plus, Trash2, Undo2 } from "lucide-react";
 import {
   calendarWeeks, copyToWorkdays, expandPlan, MAX_BATCH_DAYS, planProblems, rangeDays, restrictPlan,
   type BatchPlan, type BatchPreview, type PlanPlace, type PlanProblem, type PlannedPost, type WeekPattern,
@@ -72,10 +73,13 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
     };
   } });
   const [day, setDay] = useState<string | null>(null);
+  // The weekly post whose details are open, under the week and as wide as it.
+  const [openPost, setOpenPost] = useState<{ wd: number; i: number } | null>(null);
   const [preview, setPreview] = useState<BatchPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const problemsId = useId(), postId = useId();
   const operation = useRef(false), failedAction = useRef<"preview" | "create">("preview");
   const cancel = () => { if (!operation.current) { clearDraft(initial); onClose(); } };
   useEffect(() => setPreview(null), [plan]);
@@ -159,6 +163,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
       <PostBrief value={post.brief} fallback={plan.brief} ar={s.ar} onChange={(brief) => onChange({ ...post, brief })} />
     </>
   );
+  const placeName = (key: string) => { const place = catalog.find((p) => p.key === key); return place ? (s.ar ? place.name_ar : place.name_en) : key; };
+  const opened = openPost ? (plan.week[String(openPost.wd) as keyof WeekPattern] ?? [])[openPost.i] : undefined;
   const timeInput = (post: PlannedPost, onChange: (time: string | undefined) => void) => (
     <MarketingFieldControl label={s.text("الوقت", "Time")} child={<input aria-label={s.text("الوقت", "Time")} type="time" className="text-[11px] border border-sand rounded px-1" value={post.time ?? ""}
       title={s.text(`فارغ = ${plan.time}`, `Empty = ${plan.time}`)} onChange={(e) => onChange(e.target.value || undefined)} />} />
@@ -168,8 +174,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
     <Modal wide title={s.text("تخطيط دفعة محتوى", "Plan a content batch")} onClose={cancel} busy={working}
       footer={<>
         <button className="app-btn" onClick={cancel}>{s.text("إلغاء", "Cancel")}</button>
-        <button className="app-btn" disabled={working || !canPlan || !catalogRead.data || catalogRead.loading || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
-        <button className="app-btn primary" disabled={working || !canPlan || !preview} onClick={() => void run("create")}>
+        <button className="app-btn" title={blocking[0] && problemText(blocking[0])} disabled={working || !canPlan || !catalogRead.data || catalogRead.loading || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
+        <button className="app-btn primary" title={s.text("عاين الطاقة أولاً.", "Preview the capacity first.")} aria-describedby={blocking.length ? problemsId : undefined} disabled={working || !canPlan || !preview} onClick={() => void run("create")}>
           {s.text(`إنشاء ${itemWords(preview?.total ?? total, true, true)}`, `Create ${itemWords(preview?.total ?? total, false)}`)}
         </button>
       </>}>
@@ -221,29 +227,40 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                 <strong className="text-sm">{s.ar ? ar : en}</strong>
                 <span className="flex gap-1">
                   <MarketingButton className="app-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => changePosts({ ...plan, week: copyToWorkdays(plan.week, wd) })}><Copy size={13} /></MarketingButton>
-                  <MarketingButton className="app-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></MarketingButton>
+                  <MarketingButton className="app-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => { setWeekday(wd, [...posts, newPost(posts)]); setOpenPost({ wd, i: posts.length }); }}><Plus size={13} /></MarketingButton>
                 </span>
               </div>
               {!posts.length && <p className="app-muted" style={{ margin: 0 }}>{s.text("لا نشر", "No posts")}</p>}
               {posts.map((post, i) => {
-                const update = (next: PlannedPost) => setWeekday(wd, posts.map((p, j) => (j === i ? next : p)));
+                const on = openPost?.wd === wd && openPost.i === i;
                 return (
-                  <div key={i} className="border-t border-sand/50 pt-1.5 mt-1.5">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[11px] text-charcoal/50">#{i + 1}</span>
-                      <span className="flex items-center gap-1">
-                        {timeInput(post, (time) => update({ ...post, time }))}
-                        <MarketingButton className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => changePosts({ ...plan, week: { ...plan.week, [String(wd)]: posts.filter((_, j) => j !== i) } })}><Trash2 size={12} /></MarketingButton>
-                      </span>
-                    </div>
-                    {postEditor(post, update)}
-                  </div>
+                  <button key={i} type="button" className="rq-post" aria-expanded={on} aria-controls={on ? postId : undefined} onClick={() => setOpenPost(on ? null : { wd, i })}>
+                    <span><strong>#{i + 1} · <bdi>{formatTime(post.time || plan.time, s.ar ? "ar" : "en")}</bdi></strong><span>{post.placements.map(placeName).join(s.ar ? "، " : ", ") || s.text("اختر المنصات", "Choose the platforms")}</span></span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
                 );
               })}
             </div>
           );
         })}
       </div>
+      {openPost && opened && (() => {
+        const { wd, i } = openPost, posts = plan.week[String(wd) as keyof WeekPattern] ?? [];
+        const update = (next: PlannedPost) => setWeekday(wd, posts.map((p, j) => (j === i ? next : p)));
+        return (
+          <section className="rq-post-details" id={postId} aria-label={placeText({ weekday: wd, n: i + 1 })}>
+            <div className="rq-post-details__head">
+              <strong>{placeText({ weekday: wd, n: i + 1 })}</strong>
+              {timeInput(opened, (time) => update({ ...opened, time }))}
+              <span>
+                <MarketingButton className="app-btn" onClick={() => { changePosts({ ...plan, week: { ...plan.week, [String(wd)]: posts.filter((_, j) => j !== i) } }); setOpenPost(null); }}><Trash2 size={20} />{s.text("حذف المنشور", "Remove the post")}</MarketingButton>
+                <MarketingButton className="app-btn" onClick={() => setOpenPost(null)}>{s.text("تم", "Done")}</MarketingButton>
+              </span>
+            </div>
+            {postEditor(opened, update)}
+          </section>
+        );
+      })()}
 
       <div className="app-divider" />
       <div className="flex items-center justify-between gap-3 mb-2">
@@ -300,7 +317,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
       {problems.length > 0 && (
         <>
           <div className="app-divider" />
-          <div className="app-notice" role="status">
+          <div className="app-notice" role="status" id={problemsId}>
             <p style={{ fontWeight: 700, marginBottom: 6 }}>
               <AlertTriangle size={14} style={{ display: "inline", marginInlineEnd: 6 }} />
               {blocking.length ? s.text("أصلح هذه قبل المعاينة:", "Fix these before previewing:") : s.text("تنبيهات:", "Worth a look:")}

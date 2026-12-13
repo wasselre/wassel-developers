@@ -9,10 +9,10 @@
 .br-page .br-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); }
 .br-page .br-unset { color: var(--standard-earth); font-weight: var(--standard-weight-medium); }
 
-/* The board: six columns where its part of the page is at least 560 px wide, one below that. Cards in a row share their height. */
+/* The board: six columns where its part of the page is at least 560 px wide, one below that; by the screen's width, as the columns around it (pieces.css). Cards in a row share their height. */
 .br-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
 .br-goals { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; column-gap: var(--standard-space-24); }
-@container st-cols (min-width: 864px) {
+@media (min-width: 1208px) {
   .br-board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .br-third { grid-column: span 2; }
   .br-twothirds { grid-column: span 4; }
@@ -20,7 +20,7 @@
   .br-full { grid-column: 1 / -1; }
   .br-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@container st-cols (min-width: 560px) and (max-width: 719px) {
+@media (min-width: 592px) and (max-width: 767.98px), (min-width: 904px) and (max-width: 1063.98px) {
   .br-board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .br-third { grid-column: span 2; }
   .br-twothirds { grid-column: span 4; }

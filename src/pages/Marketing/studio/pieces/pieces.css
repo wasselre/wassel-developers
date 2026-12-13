@@ -16,11 +16,14 @@
 .st-card__tools, .st-card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
 .st-card__foot { margin-block-start: auto; }
 
-/* Columns: two thirds and one third from 720 px of room, measured on the content itself, as whatsappLines.css does. */
-.st-cols { container: st-cols / inline-size; min-width: 0; }
+/*
+ * Columns: two thirds and one third from 720 px of room. They go by the screen's width (1064 px beside the open side menu), not by
+ * a box that measures itself: what they hold arrives after loading, and Chrome can then leave such a box without a size.
+ */
+.st-cols { min-width: 0; }
 .st-cols__grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--standard-space-16); min-width: 0; }
 .st-stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-16); min-width: 0; }
-@container st-cols (min-width: 720px) {
+@media (min-width: 1064px) {
   .st-cols__grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .st-stack--sticky { position: sticky; top: var(--standard-space-16); }
 }

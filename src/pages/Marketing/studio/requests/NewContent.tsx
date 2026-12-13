@@ -20,6 +20,7 @@ import { MarketingTick } from '../../StandardControls';
 import { draftObject, draftText, Field, MarketingFormApiContext, Modal } from '../../StudioForms';
 import { ErrorNotice, useStudio } from '../../StudioWorkspace';
 import { StudioCard, StudioColumns, useStudioAccount } from '../pieces';
+import { typedDir } from '../typedDir';
 import './requests.css';
 
 const SHAPES: readonly string[] = ['4:5', '9:16', '1:1', '16:9', '1.91:1', '16:19'];
@@ -216,10 +217,10 @@ export function NewContent({
               )}
               <div className="rq-fields full">
                 <Field label={s.text("الموجز", "Brief")}>
-                  <textarea dir="auto" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
+                  <textarea dir={typedDir(brief)} rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
                 </Field>
                 <Field label={s.text("الرسالة المقصودة", "Intended message")}>
-                  <textarea dir="auto" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+                  <textarea dir={typedDir(message)} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
                 </Field>
               </div>
             </div>

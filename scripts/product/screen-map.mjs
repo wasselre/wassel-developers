@@ -187,6 +187,8 @@ async function reach(esbuild, root, entries, platform) {
         build.onResolve({ filter: /.*/ }, (args) => ((args.kind === 'import-rule' || args.kind === 'url-token') && !args.path.startsWith('.')
           ? { path: args.path, external: true } : undefined));
         // `?raw`, `?url` and similar: the file itself.
+        // A package's own file (`maplibre-gl/dist/…?url`) stays outside, as every package does; our own `@/…` does not.
+        build.onResolve({ filter: /^([^./@]|@[^/]).*\?/ }, (args) => ({ path: args.path, external: true }));
         build.onResolve({ filter: /\?/ }, (args) => ({ path: resolve(args.path.startsWith('/') ? root : args.resolveDir, `.${args.path.startsWith('/') ? '' : '/'}${args.path.split('?')[0]}`) }));
         // A root path (/src/..., as a check's page.evaluate imports a module through Vite) is the repository's file.
         build.onResolve({ filter: /^\/(src|public)\// }, (args) => ({ path: join(root, args.path) }));

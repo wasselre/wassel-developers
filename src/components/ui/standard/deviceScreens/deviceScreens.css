@@ -17,6 +17,8 @@
 .drawn-homebar { position: absolute; bottom: 7px; left: 50%; width: 135px; height: 5px; margin-left: -67px; border-radius: 3px; background: currentColor; }
 .drawn-caption { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
 .drawn-caption > p { display: -webkit-box; flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; -webkit-box-orient: vertical; white-space: pre-line; overflow-wrap: anywhere; }
+/* A caption shown whole keeps room under its last line, so the tails of Arabic letters (ي ج م) are never shaved. */
+.drawn-caption > p:not(:has(+ .drawn-more)) { margin-bottom: -5px; padding-bottom: 5px; }
 .drawn-more { flex: none; color: #737373; }
 .drawn-dark .drawn-more { color: inherit; opacity: 0.75; }
 .drawn-tag { color: #00376b; }

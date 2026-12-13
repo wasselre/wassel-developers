@@ -62,7 +62,9 @@ function phone(facts: ScreenFacts): DrawnScreen {
 
 function web(facts: ScreenFacts): DrawnScreen {
   const words = wordsOf(facts), column = 560, x = facts.ar ? LAPTOP.width - 250 - column : 250, room = column - 84, top = BROWSER + 50, to = LAPTOP.height - 8;
-  const lines = facts.caption ? 50 : 0, { w, h } = shape(facts, room, to - top - 40 - lines - (titled(facts) ? 24 : 0) - footOf(facts));
+  const lines = facts.caption ? 50 : 0, still = shape(facts, room, to - top - 40 - lines - (titled(facts) ? 24 : 0) - footOf(facts)), h = still.h;
+  // A tall video keeps dark sides, so its player is wide enough to show the play button.
+  const w = facts.video ? Math.max(still.w, Math.min(room, h * 0.8)) : still.w;
   const plan = planFeed(facts, { from: top, to, bars: [], head: 38, picture: h, foot: footOf(facts), letters: 58, max: 2, title: titled(facts) });
   const media: Box = { x: facts.ar ? x + column - 68 - w : x + 68, y: plan.y, w, h, round: 16 };
   const menu: [SignName | 'home' | 'search' | 'save', string][] = [['home', words.home], ['search', words.explore], ['bell', words.bell], ['mail', words.messages], ['save', words.saved], ['person', words.profile]];

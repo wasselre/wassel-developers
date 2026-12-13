@@ -54,6 +54,8 @@ export function buildFormsFixture({ status = 'ready', manyProjects = false, now 
   ['مشروع تجريبي أ', 'مشروع تجريبي ب', 'مشروع تجريبي ج'].forEach((name, index) => {
     row('our_projects', 201 + index, { project_name: name, project: id(101 + index) });
   });
+  // The second project has units, so a visit can be recorded for one.
+  for (const n of [1, 2]) row('units', 230 + n, { project_id: id(102), unit_number: `B-${n}`, unit_status: 'available', bedrooms: 2 + n, bathrooms: 2, unit_area: 120 + n * 10, total_price: 900_000 + n * 50_000 });
   if (manyProjects) {
     for (let index = 0; index < 9; index += 1) row('all_projects', 120 + index, { project_name: `مشروع تجريبي ${index + 4}` });
   }

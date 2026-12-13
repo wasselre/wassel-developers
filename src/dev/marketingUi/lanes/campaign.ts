@@ -77,7 +77,7 @@ const draft = (): MetaCampaignDraft => ({
 const evidence = (item: Item, variant: 'feed' | 'vertical'): MediaEvidence => ({
   fileId: fileOf(item, variant), assetId: uuid(item.n + (variant === 'feed' ? 40 : 50)), bucket: 'files', path: 'sample', mime: item.video ? 'video/mp4' : 'image/png', bytes: item.video ? 8_900_000 : 2_400_000,
   width: SIZES[variant].width, height: SIZES[variant].height, sha256: 'sample', kind: item.video ? 'video' : 'image', ...(item.video ? { duration: 6 } : {}),
-  warnings: variant === 'vertical' ? ['Keep words inside the safe area.'] : [],
+  warnings: [variant === 'vertical' ? 'Review top/bottom safe areas, subtitles and interface overlays.' : 'Review legibility and feed cropping.', ...(item.video ? ['Confirm music/voice rights and review the exported audio.'] : [])],
 });
 const planFor = (settings: WorkflowSettings, ids: string[], cityName?: string): WorkflowPlan => ({
   campaignId: CAMPAIGN, campaignName: 'حملة شقق الواحة', metaCampaignId: META_CAMPAIGN, objective: 'traffic', settings: { ...settings, variants: ['feed', 'vertical'], mobileOnly: true, minLifetimeBudget: 40 }, ...(cityName ? { cityName } : {}),

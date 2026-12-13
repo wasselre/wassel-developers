@@ -1,11 +1,14 @@
 import { MarketingPageHead } from './MarketingPageHead';
 import { MarketingPageTitle } from './StandardControls';
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow, type ShownAd } from './StudioMetaWorkflow';
 import { AdDevice, approvalOf, CampaignLive, type CampaignApis, type Creative } from './StudioCampaignView';
 import { approved } from '@/lib/marketingOS/app';
+import { placementName } from '@/lib/marketingOS/campaignPlacements';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { useMarketingApi, useMarketingRead } from './MarketingFeedback';
+import { MarketingFormApiContext } from './StudioForms';
 import { useHas } from "@/lib/access/useAccess";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -15,6 +18,18 @@ import "./campaignPage.css";
 import { ExecutionCard } from './StudioPages';
 import { ContentTable } from './studio/requests/ContentTable';
 import { NewContent } from './studio/requests/NewContent';
+
+/** The New campaign form's own words for what it stored (StudioForms.tsx). A value it does not offer shows as stored. */
+const OBJECTIVES: Record<string, [string, string]> = { leads: ["عملاء محتملون", "Leads"], awareness: ["وعي", "Awareness"], traffic: ["زيارات", "Traffic"], sales: ["مبيعات", "Sales"] };
+const DESTINATIONS: Record<string, [string, string]> = { instant_form: ["نموذج فوري", "Instant form"], website: ["الموقع", "Website"], profile: ["الحساب", "Profile"], whatsapp: ["WhatsApp", "WhatsApp"] };
+const named = (words: Record<string, [string, string]>, value: string | undefined, ar: boolean) => (value ? words[value]?.[ar ? 0 : 1] ?? value : "—");
+/** The plan's placements by the catalogue's names; a key the catalogue does not hold, or cannot be read for, shows as stored. */
+function PlacementNames({ keys, ar }: { keys: string[]; ar: boolean }) {
+  const api = useMarketingApi(useContext(MarketingFormApiContext));
+  const catalog = useMarketingRead(() => api.placements());
+  if (catalog.loading && !catalog.data) return <>…</>;
+  return <>{keys.map((key) => { const place = catalog.data?.find((x) => x.key === key); return place ? placementName(place, ar) : key; }).join(" · ")}</>;
+}
 
 export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } = {}) {
   const s = useStudio();
@@ -153,7 +168,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
                   </div>
                   <div>
                     <dt>{s.text("الهدف", "Objective")}</dt>
-                    <dd>{c.objective}</dd>
+                    <dd>{named(OBJECTIVES, c.objective, s.ar)}</dd>
                   </div>
                   <div>
                     <dt>{s.text("الميزانية اليومية المخططة", "Planned daily budget")}</dt>
@@ -175,11 +190,11 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
                   </div>
                   <div>
                     <dt>{s.text("المواضع", "Placements")}</dt>
-                    <dd>{settings?.placements?.join(" · ") || "—"}</dd>
+                    <dd>{settings?.placements?.length ? <PlacementNames keys={settings.placements} ar={s.ar} /> : "—"}</dd>
                   </div>
                   <div>
                     <dt>{s.text("وجهة الإعلان", "Destination")}</dt>
-                    <dd>{settings?.destination || "—"}</dd>
+                    <dd>{named(DESTINATIONS, settings?.destination, s.ar)}</dd>
                   </div>
                 </dl>
               </section>

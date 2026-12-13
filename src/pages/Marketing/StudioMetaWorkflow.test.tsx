@@ -133,7 +133,7 @@ const noPlan: WorkflowView = { plan: null, steps: [], advertisingEnabled: false 
 const fileId = '00000000-0000-4000-8000-000000000900';
 const withFile = (): WorkflowView => {
   const planned = { ...plan, settings: { ...plan.settings, lifetimeBudget: 99.9, endsAt: '2099-02-03T11:37:00.000Z' }, content: [{ ...plan.content[0]!, media: { vertical: [], feed: [
-    { fileId, assetId: 'a', bucket: 'b', path: 'p', mime: 'image/png', bytes: 1048576, width: 1080, height: 1350, sha256: 's', kind: 'image' as const, warnings: [] }] } }] };
+    { fileId, assetId: 'a', bucket: 'b', path: 'p', mime: 'image/png', bytes: 1048576, width: 1080, height: 1350, sha256: 's', kind: 'image' as const, warnings: ['Review legibility and feed cropping.', 'A new warning.'] }] } }] };
   return { plan: planned, advertisingEnabled: false, steps: workflowSteps(planned).map((step): WorkflowReceipt => ({ ...step, state: 'pending' })) };
 };
 async function setup(first: WorkflowView, extra: { waiting?: boolean; onShow?: (ad: ShownAd) => void; preview?: WorkflowApi['preview'] } = {}) {
@@ -224,5 +224,15 @@ describe('One filled main button, and the approved export', () => {
     expect(textOf(device)).toContain('Approved caption');
     expect(textOf(device)).not.toMatch(/Learn more|Sign up|[0-9]+ likes|[0-9]+ comments/);
     expect(textOf(device).replaceAll('Approved export: Approved design', '')).not.toContain('Approved design');
+  });
+});
+
+describe('The file check’s warnings on an Arabic page', () => {
+  it('says the known ones in Arabic and an unknown one unchanged', async () => {
+    const english = await setup(withFile());
+    expect(textOf(english.tree.root)).toContain('Review legibility and feed cropping. A new warning.');
+    act(() => english.tree.unmount());
+    const { tree } = await render(withFile(), { linked: false, ar: true });
+    expect(textOf(tree.root)).toContain('راجع وضوح النص وقصّ الصورة في الفيد. A new warning.');
   });
 });

@@ -106,3 +106,9 @@
 
 /* A link in a table keeps a full tap height (B3.2). */
 .campaign-page .app-table td:not(.app-title-cell) a[href] { display: inline-flex; align-items: center; }
+
+/* The rows' state dots in the named colours (B1.6); the campaigns list keeps its own. */
+.campaign-page .app-dot { background: var(--standard-quiet); }
+.campaign-page .app-dot.success { background: var(--standard-success); }
+.campaign-page .app-dot.attention { background: var(--standard-copper); }
+.campaign-page .app-dot.danger { background: var(--standard-danger); }

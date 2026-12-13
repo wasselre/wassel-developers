@@ -36,6 +36,12 @@ function ApprovedExport({ad,kind,title,ar,account,preview,shown,onShow}:{ad:Show
   return <><Button tone="secondary" disabled={busy||!preview} aria-pressed={beside?!!shown:undefined} onClick={()=>void load()}>{ar?'عرض الملف المعتمد':'Review approved export'}</Button>
     {media&&!beside&&<div className="campaign-export__device"><AdDevice ar={ar} account={account} media={media} caption={ad.caption} format={ad.format}/></div>}{error&&<p className="campaign-line campaign-line--danger" role="alert">{error}</p>}</>;
 }
+/** The file check's own warnings (src/lib/metaConnection/media.ts) in Arabic; one it does not know shows unchanged. */
+const WARNINGS:Record<string,string>={
+  'Review legibility and feed cropping.':'راجع وضوح النص وقصّ الصورة في الفيد.',
+  'Review top/bottom safe areas, subtitles and interface overlays.':'راجع مناطق الأمان أعلى التصميم وأسفله، والترجمة النصية، وما تغطيه أزرار التطبيق.',
+  'Confirm music/voice rights and review the exported audio.':'تأكد من حقوق الموسيقى والصوت، وراجع صوت الملف.',
+};
 /** The device beside the steps: what it shows, and who hears which ad it should show. Without it a file opens under its button. */
 interface PagePreview {account?:string;shown?:ShownAd|null;onShow?:(ad:ShownAd)=>void;
   /** An earlier step of the page still has the main button (the campaign is not in Meta yet), so this card has none. */
@@ -150,7 +156,7 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
       <p className="campaign-line">{t('الميزانية الكاملة المخططة','Planned lifetime budget')}: <bdi dir="ltr">{view.plan.settings.lifetimeBudget} {ad.currency}</bdi> · {t('تنتهي','Ends')}: <bdi>{planEnd}</bdi> · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.'):t('لا يبدأ الإنفاق.','Spending stays off.')}</p>
       {view.plan.content.map(c=><div key={c.id} className="campaign-planned"><h4>{c.title}</h4><p className="campaign-planned__caption" dir="auto">{c.caption}</p>
         <ul className="campaign-rows">{(view.plan?.settings.variants??(['feed','vertical'] as const)).flatMap(v=>c.media[v].map(m=><li key={`${v}:${m.fileId}`} className="campaign-export">
-          <div className="campaign-rows__words"><b>{variantName(v)}</b><span><bdi dir="ltr">{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB{m.duration?` · ${m.duration.toFixed(1)} s`:''}</bdi></span>{m.warnings.length>0&&<span dir="auto">{m.warnings.join(' ')}</span>}</div>
+          <div className="campaign-rows__words"><b>{variantName(v)}</b><span><bdi dir="ltr">{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB{m.duration?` · ${m.duration.toFixed(1)} s`:''}</bdi></span>{m.warnings.length>0&&<span dir="auto">{m.warnings.map(x=>p.ar?WARNINGS[x]??x:x).join(' ')}</span>}</div>
           <ApprovedExport ad={{contentId:c.id,caption:c.caption,format:formatOf(m.width,m.height),fileId:m.fileId}} kind={m.kind} title={c.title} ar={p.ar} account={p.account} preview={p.api.preview} shown={p.shown?.fileId===m.fileId} onShow={p.onShow}/></li>))}</ul></div>)}
       {done&&<p role="status" className="campaign-line campaign-line--success">{t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها. الحملات والمجموعات والإعلانات متوقفة؛ الإنفاق غير مفعّل.','All ad sets, creatives and ads are created and verified. Campaigns, ad sets and ads remain paused; spending is disabled.')}</p>}
       {(!p.linked||runnable||busy)&&<div className="campaign-actions">

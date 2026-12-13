@@ -11,6 +11,8 @@ import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import type { PageTag } from '@/components/ui/standard/PageTop';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { useSignedThumb } from '@/lib/files/signedViewUrlBatch';
 import { MarketingFilterRow } from './MarketingFilterRow';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
 import { MarketingButton, MarketingFieldControl } from './StandardControls';
@@ -207,7 +209,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
 
   return (
     <div className="app-camp campaign-page">
-      {head?.(beside ? { key: "state", label: runLabel(state.key, ar), tone: "quiet" } : null)}
+      {head?.(beside ? { key: "state", label: runLabel(state.key, ar), tone: CHIP[state.tone] } : null)}
       {d.feedback}{refreshAction.feedback}
       {!beside && <div className="campaign-status">
       <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
@@ -247,6 +249,8 @@ const PERIOD: Record<CampaignPeriod, [string, string]> = {
 };
 const periodLabel = (p: CampaignPeriod, ar: boolean) => PERIOD[p][ar ? 1 : 0];
 
+/** The campaign's state as the page's chip (P11.1). The campaigns list keeps RunBadge. */
+const CHIP: Record<RunState["tone"], StatusTone> = { success: "success", danger: "danger", attention: "sand", neutral: "sand" };
 /** Running or not, as one coloured dot and a word. */
 export function RunBadge({ state, ar }: { state: RunState; ar: boolean }) {
   return <span className={`app-run app-run-${state.tone}`}><i className={`app-dot ${state.tone}`} />{runLabel(state.key, ar)}</span>;
@@ -272,7 +276,7 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
   return (
     <div className="app-camp-status" role="status">
       <div className="app-camp-status-main">
-        <RunBadge state={state} ar={ar} />
+        <span className="app-run"><StatusChip tone={CHIP[state.tone]}>{runLabel(state.key, ar)}</StatusChip></span>
         {state.key !== "not_in_meta" && state.key !== "created_paused" && state.key !== "waiting" && (
           <span className="app-camp-facts">
             {t(`${f.n(state.activeSets)} من ${f.n(state.sets)} مجموعات تعمل`, `${state.activeSets} of ${state.sets} ad sets on`)}
@@ -768,6 +772,13 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
   );
 }
 
+/** An ad's small picture. A video shows its saved still; without one, its play icon. */
+function AdThumb({ image, alt }: { image: CreativeImage | null; alt: string }) {
+  const signed = useSignedThumb(image?.kind === "video" && !image.thumbUrl ? image.fileId : null);
+  const still = signed && signed.thumb !== signed.full ? signed.thumb : null;
+  return <Thumb fileId={image?.fileId ?? null} thumbUrl={image?.thumbUrl ?? still} kind={image?.kind ?? "image"} size="md" alt={alt} />;
+}
+
 function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, onSaved }: TableProps & {
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
   creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; account?: string; onSaved: () => void;
@@ -805,7 +816,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
           {!shown.length && <PhoneNone table={table} onTable={onTable} ar={ar} />}
           {shown.map((r) => {
             const creative = creativeOf?.(r.key) ?? null, first = creative?.images[0] ?? null, set = sets.find((s) => s.key === r.setId), isOpen = !!open[r.key];
-            const thumb = <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? 'image'} size="md" alt={creative?.title ?? r.name} />;
+            const thumb = <AdThumb image={first} alt={creative?.title ?? r.name} />;
             return <article className="app-card marketing-campaign-card" key={r.key}>
               <div className="marketing-campaign-card__identity">
                 {creative ? <MarketingButton className="app-camp-thumb" aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)} onClick={() => setShownImage({ name: r.name, creative })}>{thumb}</MarketingButton> : null}
@@ -838,7 +849,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                 const set = sets.find((s) => s.key === r.setId);
                 const isOpen = !!open[r.key];
                 const thumb = (
-                  <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? "image"} size="md" alt={creative?.title ?? r.name} />
+                  <AdThumb image={first} alt={creative?.title ?? r.name} />
                 );
                 return (
                   <Fragment key={r.key}>

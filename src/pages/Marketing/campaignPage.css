@@ -189,3 +189,13 @@
 
 /* Ad sets and ads as cards, two a row where they fit. */
 .campaign-page .marketing-campaign-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+/* A card's two buttons share a line where both fit. */
+.campaign-card-actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.campaign-card-actions > * { flex: 1 1 130px; }
+.campaign-card-actions .standard-button { width: 100%; }
+
+/* The ad sets and ads tables scroll inside their own box. */
+.campaign-scroll:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+/* An open row's buttons stay in view with its details, however far the table is scrolled. */
+.campaign-scroll .app-camp-detail-actions { position: sticky; inset-inline-start: var(--standard-space-12); width: fit-content; max-width: calc(100cqi - 24px); }
+.campaign-page .app-camp-detail-actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }

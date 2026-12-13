@@ -16,7 +16,7 @@ import { useSignedThumb } from '@/lib/files/signedViewUrlBatch';
 import { MarketingFilterRow } from './MarketingFilterRow';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
 import { MarketingButton, MarketingFieldControl } from './StandardControls';
-import { Fragment, createContext, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
@@ -60,6 +60,15 @@ export const campaignApis: CampaignApis = { meta: metaInsightsApi, ads: dashboar
 export function FoldTable({ room, labels, long = false, children }: { room: "figures" | "wide"; labels: string[]; /** The last two columns hold sentences: they take twice the room. */ long?: boolean; children: ReactNode }) {
   const names = Object.fromEntries(labels.map((label, index) => [`--fold-${index + 2}`, JSON.stringify(label)]));
   return <div className={`campaign-fold campaign-fold--${room}${long ? " campaign-fold--long" : ""}`} style={names as CSSProperties}>{children}</div>;
+}
+
+/** A wide table's own box: it scrolls sideways, and the keyboard reaches it by name and scrolls it with the arrow keys. */
+function ScrollTable({ name, children }: { name: string; children: ReactNode }) {
+  // A browser leaves a button that is half out of the box where it is when Tab reaches it; a click moves nothing.
+  const show = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget && event.target.matches(":focus-visible")) event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  return <div className="app-table-wrap app-meta-wrap campaign-scroll" role="region" aria-label={name} tabIndex={0} onFocus={show}>{children}</div>;
 }
 
 /** Below this width of its own, the page shows ad sets and ads as the cards a phone gets: their eleven columns need more. */
@@ -768,13 +777,15 @@ function SetsTable({ rows, ads, table, onTable, cards, ar, f, onAds }: TableProp
             <RowStatus o={r.obj} ar={ar} />
             {budget && <p>{budget.kind === 'daily' ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</p>}
             <PhoneNumbers row={r} ar={ar} f={f} />
-            <MarketingButton onClick={() => onAds(r.key)}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</MarketingButton>
-            <MarketingButton aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? t('أخفِ الأرقام', 'Hide all numbers') : t('كل الأرقام', 'All numbers')}</MarketingButton>
+            <div className="campaign-card-actions">
+              <MarketingButton onClick={() => onAds(r.key)}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</MarketingButton>
+              <MarketingButton aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? t('أخفِ الأرقام', 'Hide all numbers') : t('كل الأرقام', 'All numbers')}</MarketingButton>
+            </div>
             {isOpen && <><DetailActions ar={ar} onClose={() => toggle(r.key)} /><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></>}
           </article>;
         })}
       </div>
-    </> : <div className="app-table-wrap app-meta-wrap">
+    </> : <><ScrollTable name={t("جدول المجموعات الإعلانية", "Ad sets table")}>
       <table className="app-table app-simple-table app-camp-table">
         <thead>
           <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar).length} ar={ar} />
@@ -819,8 +830,9 @@ function SetsTable({ rows, ads, table, onTable, cards, ar, f, onAds }: TableProp
           })}
         </tbody>
       </table>
-      <p className="app-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
-    </div>}
+    </ScrollTable>
+    <p className="app-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
+    </>}
     {filters.dialog}
     </CampaignFilterContext.Provider>
   );
@@ -888,7 +900,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, cards, ar, f, cr
           })}
         </div>
       </> : (
-        <div className="app-table-wrap app-meta-wrap">
+        <ScrollTable name={t("جدول الإعلانات", "Ads table")}>
           <table className="app-table app-simple-table app-camp-table">
             <thead>
               <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar, true).length} ar={ar} />
@@ -948,7 +960,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, cards, ar, f, cr
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
       <p className="app-sidebar-note">{t("اضغط الإعلان لكل أرقامه واضغطه مرة أخرى للإغلاق؛ اضغط صورته لتراها كاملة.", "Tap an ad for all its numbers and again to close; tap its picture to see it full size.")}</p>
       {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} publishedAt={shownImage.publishedAt} account={account} ar={ar} onClose={() => setShownImage(null)} />}

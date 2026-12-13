@@ -1,0 +1,100 @@
+/* The writer's cards, New card and the card's page. Standard tokens only; every class here starts with wr-. */
+.wr-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
+.wr-page p { margin: 0; }
+
+/* The place for an action's answer: while it is empty it takes back the page's gap. */
+.wr-said { min-width: 0; margin-block-end: calc(-1 * var(--standard-space-16)); }
+.wr-said:not(:empty) { margin-block-end: 0; }
+
+/* The status boxes' own line: what shows, and the one way back to every card. */
+.wr-count { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+
+/* One card: the whole of it is the link. */
+.wr-card { display: block; min-width: 0; border-radius: var(--standard-radius-16); color: inherit; text-decoration: none; }
+.wr-card > .st-card { height: 100%; }
+/* The project and its status share one line, so a row's pictures start level. */
+.wr-card .st-card__head { flex-wrap: nowrap; }
+.wr-card .st-card__tools { flex: 0 0 auto; }
+.wr-card:hover > .st-card { border-color: var(--standard-earth); }
+.wr-card:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.wr-card__post { overflow: hidden; border: 1px solid var(--standard-divider-10); border-radius: var(--standard-radius-12); }
+.wr-card__caption { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: var(--standard-space-8) var(--standard-space-12); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+.wr-page .wr-card__caption { margin: var(--standard-space-8) var(--standard-space-12); }
+.wr-card__facts > span:not(:last-child)::after { content: '·'; margin-inline: var(--standard-space-8); }
+.wr-card__facts { display: flex; flex-wrap: wrap; row-gap: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.wr-card__next { display: inline-flex; box-sizing: border-box; align-items: center; justify-content: center; gap: var(--standard-space-8); width: 100%; min-height: var(--standard-tap-phone); padding-inline: var(--standard-space-16); border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); color: var(--standard-earth); font-weight: var(--standard-weight-bold); }
+.wr-card:hover .wr-card__next { background: var(--standard-cream); }
+.wr-card__next svg { flex: 0 0 auto; width: 20px; height: 20px; }
+
+/* Where the words will be. */
+.wr-none { display: flex; flex-direction: column; box-sizing: border-box; align-items: center; justify-content: center; gap: var(--standard-space-8); aspect-ratio: 1.91; padding: var(--standard-space-8); background: var(--standard-cream); color: var(--standard-earth); font-size: var(--standard-text-16); font-weight: var(--standard-weight-medium); text-align: center; }
+.wr-none svg { width: 24px; height: 24px; color: var(--standard-copper); }
+
+/* The brief's fields. */
+.wr-fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; margin: 0; padding: 0; border: 0; }
+.wr-field { display: grid; gap: var(--standard-space-8); min-width: 0; }
+/* Four a row with room, fewer where a name would be cut. */
+.standard-key-figures.wr-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.wr-label { color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.wr-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--standard-space-12); }
+.wr-choices--large { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wr-choice { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: var(--standard-space-4); min-width: 0; min-height: 56px; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-shade); font: inherit; text-align: start; cursor: pointer; }
+.wr-choice strong { font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.wr-choice span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.wr-choice:hover:not(:disabled) { border-color: var(--standard-earth); }
+/* 2 px as the standard choice button, with the padding giving the extra pixel back so the words don't move. */
+.wr-choice[aria-checked='true'] { padding: 11px 15px; border: 2px solid var(--standard-earth); background: var(--standard-sand); }
+.wr-choice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.wr-choice:disabled { cursor: not-allowed; }
+.wr-choice:disabled[aria-checked='false'] { background: var(--standard-cream); color: var(--standard-earth); }
+/* Boxes that can be read and not changed: the same cream as the locked choices, and no corner to pull. */
+.wr-locked .standard-field__box { background: var(--standard-cream); }
+.wr-locked .standard-field .standard-field__box textarea { resize: none; }
+.wr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-items: start; gap: var(--standard-space-12) var(--standard-space-16); }
+.wr-line { color: var(--standard-earth); font-size: var(--standard-text-16); }
+.wr-warn { color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+
+/* The phone and the words under it. */
+.wr-phone { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--standard-space-12); min-width: 0; }
+.wr-phone__note { max-width: 320px; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); text-align: center; overflow-wrap: anywhere; }
+
+/* The card's page. */
+/* One row: the way back, the title with the card's stages, and its project. */
+.wr-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); min-width: 0; }
+.app-marketing .wr-head > .wr-back { box-sizing: border-box; flex: 0 0 auto; justify-content: center; width: var(--standard-tap-phone); height: var(--standard-tap-phone); margin: 0; padding: 0; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); }
+.app-marketing .wr-head > .wr-back:hover { background: var(--standard-cream); }
+.wr-head > .wr-project { min-width: 0; max-width: 100%; text-decoration: none; }
+.wr-project bdi { overflow: hidden; text-overflow: ellipsis; }
+.wr-project svg { flex: 0 0 auto; }
+.wr-head__top { flex: 1 1 0; min-width: 0; }
+.wr-stages { box-sizing: border-box; width: 480px; max-width: 100%; }
+@media (max-width: 767px) {
+  .wr-head { justify-content: space-between; }
+  .wr-head__top { flex: 1 0 100%; order: 1; }
+  .wr-stages { width: calc(100vw - 2 * var(--standard-space-16)); }
+}
+.wr-working { display: flex; align-items: center; gap: var(--standard-space-12); }
+.wr-working > svg { flex: 0 0 auto; width: 24px; height: 24px; color: var(--standard-copper); }
+.wr-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.wr-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--standard-space-16); min-width: 0; }
+.wr-issue { display: flex; align-items: flex-start; gap: var(--standard-space-8); padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.wr-issue svg { flex: 0 0 auto; width: 20px; height: 20px; }
+.wr-issue--error { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.wr-read summary { display: flex; align-items: center; gap: var(--standard-space-8); min-height: var(--standard-tap-phone); padding-inline: var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); list-style: none; cursor: pointer; }
+.wr-read summary::-webkit-details-marker { display: none; }
+.wr-read summary svg { width: 20px; height: 20px; margin-inline-start: auto; }
+.wr-read[open] summary svg { transform: rotate(180deg); }
+.wr-read summary:hover { background: var(--standard-cream); }
+.wr-read summary:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.wr-page .wr-read > p { margin-block-start: var(--standard-space-8); font-size: var(--standard-text-14); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The brief's two buttons stay on the screen while its fields scroll (P13.K4); a phone has the standard bottom bar. */
+.wr-bar > .marketing-savebar { align-items: flex-start; justify-content: flex-start; margin: 0; }
+@media (min-width: 768px) {
+  .app-marketing .wr-head > .wr-back { width: var(--standard-tap-computer); height: var(--standard-tap-computer); }
+  .wr-card__next, .wr-read summary { min-height: var(--standard-tap-computer); }
+  .wr-bar { position: sticky; z-index: 10; bottom: 0; padding-block: var(--standard-space-12); border-top: 1px solid var(--standard-border-20); background: var(--standard-cream); }
+}
+/* A button with its reason under it keeps the others beside it on the same line. */
+.wr-two .st-card__foot { align-items: flex-start; }
+/* The page's own gap spaces the writer's notice. */
+.wr-page > .app-notice { margin: 0; }

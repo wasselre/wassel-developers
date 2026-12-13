@@ -215,7 +215,7 @@ function CreatorPostingPanel({ profile, bundleAccountName, loadCreator, auditPas
                 : <p className="app-muted">{s.text("اختر ما إذا كان الفيديو يروّج لعلامتك أو لطرف آخر أو لكليهما.", "Choose whether the video promotes your business, a third party, or both.")}</p>}
           </div>}
         </div>
-        <div className="app-fields">
+        <div className="publish-tiktok__ticks">
           {([
             ["allowComment", "التعليقات", "Comments", creator.commentDisabled],
             ["allowDuet", "الدويت", "Duet", creator.duetDisabled],

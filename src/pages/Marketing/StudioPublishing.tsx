@@ -1,16 +1,18 @@
-import { Tabs } from '@/components/ui/standard/Tabs';
 import { marketingSafeError } from './MarketingFeedback';
-import { MarketingSelect, MarketingTick } from './StandardControls';
+import { MarketingTick } from './StandardControls';
 import { MarketingButton } from './StandardControls';
-import { MarketingPageTitle } from './StandardControls';
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
+  Ban,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   ExternalLink,
-  Plus,
+  PencilLine,
+  Send,
 } from "lucide-react";
 import {
   approved,
@@ -27,25 +29,34 @@ import {
   dateText,
 } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
-import { supabase } from "@/lib/supabase";
 import { useHas } from "@/lib/access/useAccess";
 import { CONNECT_REASONS, CONNECTIONS_HOLDER, SocialNav, platformName } from "./social/SocialPage";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
-import { fitsPlacement } from "@/lib/marketingOS/formats";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease, FRESHNESS } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
+import { FilterChip } from "@/components/ui/standard/Chips";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
-import { formatMonth } from "@/components/ui/standard/dates";
+import { formatMonth, formatTime } from "@/components/ui/standard/dates";
+import { EmptyLine } from "@/components/ui/standard/EmptyLine";
+import { KeyFigures } from "@/components/ui/standard/KeyFigure";
+import { PageTop } from "@/components/ui/standard/PageTop";
+import { isPlatformKey } from "@/components/ui/standard/PlatformMark";
+import { useNarrowScreen } from "@/components/ui/standard/responsive";
+import { ViewSwitch, viewSwitchTabId } from "@/components/ui/standard/ViewSwitch";
+import Thumb, { ThumbSigner } from "./components/Thumb";
+import { contentAsset, PostChip } from "./workspace/PostChip";
 import { loadTikTokCreatorInfo } from "@/lib/marketingOS/instagram";
 import { publishErrorText, routeReasonText, routesFor, tiktokChoicesText } from "@/lib/marketingOS/publishRoutes";
 import type { SocialPlatform } from "@/lib/marketingOS/instagram";
 import { PublishRoutes } from "./social/PublishRoutes";
 import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
 import { useAssetUrls, useLatchedUrl } from "./lib/assetUrls";
+import { filesForPlacement, finalAssets, HandedOverPreview, previewFile, PublicationPreview, useFileShapes } from "./PublicationPreview";
+import "./publishing.css";
 
 /**
  * Why «جدولة النشر التلقائي» cannot be pressed yet, in the order a person fixes things, or null when
@@ -126,6 +137,12 @@ function riyadhInput(value: string | null) {
   const part = (key: string) => parts.find((x) => x.type === key)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
+/** The hour of a planned time in Riyadh, as dates are written (B6.3): "6:00 pm". */
+function timeText(value: string | null, ar: boolean) {
+  return value ? formatTime(riyadhInput(value).slice(11), ar ? "ar" : "en") : "";
+}
+/** Each state's shape, so colour is never alone. */
+const STATE_ICON: Record<string, typeof Clock3> = { scheduled: Clock3, publishing: Send, published: CheckCircle2, attention: AlertCircle, cancelled: Ban, draft: PencilLine };
 export function SchedulePublication({
   contentId,
   publication,
@@ -161,49 +178,33 @@ export function SchedulePublication({
   const placement = choices.find((p) => p.key === placementKey) ?? (choices.length === 1 ? choices[0] : undefined);
   const placed = Boolean(content?.placements?.length);
   const showsCaption = placement ? placement.shows_caption !== false : true;
-  const [dims, setDims] = useState<Record<string, { width: number; height: number; kind: string | null }>>({});
   const destination = s.data.accounts.find((a) => a.platform === platform && a.is_connected && a.can_publish);
   // The route's own account row; older servers without routes keep the account list.
   const account = route?.accountId ?? (publication?.platform === platform && publication.account_id ? publication.account_id : destination?.id ?? "");
+  const handle = s.instagram.routes ? route?.handle : destination?.handle;
+  const destinationName = handle || s.text("لم يُربط بعد", "Not connected yet");
   const [date, setDate] = useState(
     riyadhInput(
       publication?.scheduled_at ?? content?.target_publish_at ?? null,
     ),
   );
   const [error, setError] = useState<string | null>(null);
-  const assets = s.data.links
-    .filter(
-      (l) =>
-        l.content_id === id && !l.superseded_at && l.role.startsWith("final"),
-    )
-    .map((l) => s.data.assets.find((a) => a.id === l.asset_id))
-    .filter((a) => Boolean(a));
-  const fileKey = assets.map((a) => a?.file_id ?? "").join(",");
-  useEffect(() => {
-    let active = true;
-    const ids = assets.flatMap((a) => (a?.file_id ? [a.file_id] : []));
-    if (!supabase || !ids.length) { setDims({}); return; }
-    void supabase.from("files").select("id,width_px,height_px,kind").in("id", ids).then(({ data, error: readError }) => {
-      if (!active) return;
-      if (readError) { setError(marketingSafeError(readError, s.ar)); return; }
-      setDims(Object.fromEntries((data ?? []).map((f) => [f.id as string, { width: Number(f.width_px), height: Number(f.height_px), kind: f.kind as string | null }])));
-    });
-    return () => { active = false; };
-  }, [fileKey]);
+  const assets = finalAssets(s.data, id);
+  const { shapes: dims, reading: readingFiles } = useFileShapes(assets, (readError) => setError(marketingSafeError(readError, s.ar)));
   // Only the files of the chosen placement's shape are sent.
-  const sent = placement
-    ? assets.filter((a) => {
-        const d = a?.file_id ? dims[a.file_id] : undefined;
-        return Boolean(d && (!d.kind || placement.media.includes(d.kind)) && fitsPlacement(d.width, d.height, placement));
-      })
-    : assets;
+  const sent = filesForPlacement(assets, dims, placement);
   const tiktokAsset = tiktokPanel && sent.length === 1 && sent[0]?.kind === "video" && sent[0].file_id
     ? { ...sent[0], kind: "video" as const, url: null, thumb_url: null } : null;
-  const tiktokCaption = showsCaption ? String(content?.data.caption ?? "") : "";
+  const caption = showsCaption ? String(content?.data.caption ?? "") : "";
   const tiktokDraft = tiktokAsset && content && route?.connectionId
-    ? JSON.stringify([route.connectionId, route.externalId, content.id, content.updated_at, placement?.key, tiktokAsset.id, tiktokAsset.file_id, tiktokCaption])
+    ? JSON.stringify([route.connectionId, route.externalId, content.id, content.updated_at, placement?.key, tiktokAsset.id, tiktokAsset.file_id, caption])
     : "";
-  const { urlFor, retry: retryPreview } = useAssetUrls([tiktokAsset]);
+  // One signing batch for what the preview shows: the files that will be sent, in their order. Until a planned post has
+  // its placement, nothing can be sent, so nothing is asked for (TikTok's own video keeps today's rule).
+  const unplaced = placed && !placement && !tiktokPanel;
+  const files = (unplaced ? [] : sent).flatMap((a) => (a?.file_id ? [previewFile(a)] : []));
+  const signed = useAssetUrls(files);
+  const { urlFor, retry: retryPreview } = signed;
   const { url: tiktokPreview, reset: resetPreview } = useLatchedUrl(urlFor(tiktokAsset), tiktokDraft || null);
   const [loadedTikTokDraft, setLoadedTikTokDraft] = useState<string | null>(null);
   const tiktok = tiktokDraft && loadedTikTokDraft === tiktokDraft && tiktokConsent?.draft === tiktokDraft
@@ -211,6 +212,28 @@ export function SchedulePublication({
   const onTiktok = useCallback((settings: TikTokPostSettings) => {
     setTikTokConsent({ draft: tiktokDraft, settings });
   }, [tiktokDraft]);
+  // The one video of this pop-up. The same element goes on through every re-render, a typed time and the phone or laptop
+  // switch, so its loading, and the consent that hangs on it, are never lost (one key: this exact draft).
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const tiktokVideo = useMemo(() => tiktokPreview ? (
+    <video
+      key={tiktokDraft}
+      ref={videoRef}
+      src={tiktokPreview}
+      controls
+      playsInline
+      preload="metadata"
+      aria-label={s.ar ? "الفيديو المعتمد للنشر" : "Approved video to publish"}
+      onLoadedMetadata={() => setLoadedTikTokDraft(tiktokDraft)}
+      onError={() => {
+        setLoadedTikTokDraft(null);
+        setTikTokConsent(null);
+        resetPreview();
+      }}
+    />
+  ) : (
+    <p key="waiting" className="publication-preview__waiting" role="status">{s.ar ? "اختر فيديو معتمد واعرضه قبل تأكيد النشر." : "Choose an approved video and preview it before confirming the post."}</p>
+  ), [tiktokPreview, tiktokDraft, resetPreview, s.ar]);
   const rules = preflightPublishSet(
     platform,
     sent.filter((a) => a !== undefined).map(a=>({...a,rendered:Boolean(a.file_id && ['photo','design'].includes(a.kind) && /^image\/(jpeg|png|webp)$/.test(a.mime_type ?? ''))})),
@@ -294,6 +317,7 @@ export function SchedulePublication({
           ? s.text("إعادة جدولة المنشور", "Reschedule publication")
           : s.text("جدولة نشر عضوي", "Schedule organic publication")
       }
+      wide={eligible.length > 0}
       onClose={onClose}
       footer={
         <>
@@ -316,7 +340,8 @@ export function SchedulePublication({
     >
       <ErrorNotice error={error} />
       {eligible.length ? (
-        <>
+        <div className="publish-schedule">
+          <div className="publish-schedule__form">
           <div className="app-fields">
             <Field full label={s.text("المحتوى المعتمد", "Approved creative")}>
               <select
@@ -342,24 +367,6 @@ export function SchedulePublication({
                 }))}
                 onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTikTokConsent(null); }}
               />
-              {/* SPEC W7: a platform that cannot be chosen says why, right under the choices. */}
-              {closed.length > 0 && (
-                <ul className="publish-routes" aria-label={s.text("منصات غير متاحة الآن", "Platforms not available now")}>
-                  {closed.map((r) => (
-                    <li key={r.platform} className="publish-routes__detail">
-                      <strong>{platformName(r.platform, s.ar)}</strong>: {routeReasonText(r.platform, r.reason, s.ar)}
-                      {CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
-                        ? <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات المتصلة", "Connections")}</Link></>
-                        : <> {CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</>)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {closed.some((r) => r.reason === "unknown" || r.reason === "bridge_unreachable") && (
-                <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()} busy={Boolean(s.busy)}>
-                  {s.text("إعادة المحاولة", "Try again")}
-                </MarketingButton>
-              )}
             </Field>
             {placed && (
               <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لهذه المنصة.", "This content is not planned for this platform.")}>
@@ -375,7 +382,7 @@ export function SchedulePublication({
               <input readOnly dir="ltr" value={(s.instagram.routes ? (route?.handle ? `@${route.handle}` : null) : destination?.handle) ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
-              full
+              full={placed}
               label={s.text(
                 "وقت النشر · الرياض (UTC+3)",
                 "Publication time · Riyadh (UTC+3)",
@@ -389,41 +396,38 @@ export function SchedulePublication({
             </Field>
           </div>
           <h3 className="app-panel-title">{s.text("النشر لكل منصة", "Publishing for each platform")}</h3>
-          <PublishRoutes routes={routes} chosen={platform} ar={s.ar} />
+          {/* SPEC W7: a platform that cannot be chosen says why, here and only here. */}
+          <PublishRoutes routes={routes} chosen={platform} ar={s.ar}
+            action={(r) => !r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
+              ? <Link className="app-btn" to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات المتصلة", "Connections")}</Link>
+              : CONNECTIONS_HOLDER[s.ar ? 0 : 1])} />
+          {closed.some((r) => r.reason === "unknown" || r.reason === "bridge_unreachable") && (
+            <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()} busy={Boolean(s.busy)}>
+              {s.text("إعادة المحاولة", "Try again")}
+            </MarketingButton>
+          )}
           {platform === "tiktok" && route?.route === "bundle" && (
             <p className="publish-routes__detail">{s.text("يحدد الشريك خيارات نشر تيك توك حتى توافق تيك توك على اتصال وصل المباشر.", "The partner service sets TikTok's posting choices until TikTok approves Wassel's own connection.")}</p>
           )}
+          </div>
+          {/* Beside the form on a computer, in view while it scrolls; in the form, just here, on a phone. One place in the
+              page for both, so turning a tablet never rebuilds the video. */}
+          <section className="publish-schedule__preview" aria-label={platform === "tiktok" ? s.text("معاينة منشور تيك توك", "TikTok post preview") : s.text("معاينة المنشور", "Post preview")}>
+            <PublicationPreview platform={platform} placement={placement} account={destinationName} caption={caption}
+              files={files} signed={signed} reading={readingFiles}
+              none={!unplaced ? undefined : choices.length ? s.text("اختر الموضع الذي يُنشر فيه.", "Choose which placement to publish to.") : s.text("هذا المحتوى غير مخطط لهذه المنصة.", "This content is not planned for this platform.")} mediaSlot={tiktokPanel && route?.connectionId ? tiktokVideo : undefined} />
+            {tiktokPanel && tiktokPreview && loadedTikTokDraft !== tiktokDraft && (
+              <MarketingButton type="button" className="app-btn" onClick={() => { resetPreview(); retryPreview(); videoRef.current?.load(); }}>
+                {s.text("إعادة تحميل المعاينة", "Reload preview")}
+              </MarketingButton>
+            )}
+            {content && <Link className="app-btn" to={s.href(`/m/content/${content.id}`)} onClick={onClose}>
+              {s.text("افتح المحتوى لتعديل النص واعتماده", "Open the content to revise and approve its caption")}
+            </Link>}
+          </section>
+          <div className="publish-schedule__form">
           {tiktokPanel && route?.connectionId && (
             <>
-              <section className="app-card" aria-label={s.text("معاينة منشور تيك توك", "TikTok post preview")}>
-                {tiktokPreview ? (
-                  <video
-                    key={tiktokDraft}
-                    src={tiktokPreview}
-                    controls
-                    preload="metadata"
-                    className="max-h-72 max-w-full"
-                    aria-label={s.text("الفيديو المعتمد للنشر", "Approved video to publish")}
-                    onLoadedMetadata={() => setLoadedTikTokDraft(tiktokDraft)}
-                    onError={() => {
-                      setLoadedTikTokDraft(null);
-                      setTikTokConsent(null);
-                      resetPreview();
-                    }}
-                  />
-                ) : (
-                  <p role="status">{s.text("اختر فيديو معتمد واعرضه قبل تأكيد النشر.", "Choose an approved video and preview it before confirming the post.")}</p>
-                )}
-                {tiktokPreview && loadedTikTokDraft !== tiktokDraft && (
-                  <MarketingButton type="button" className="app-btn" onClick={() => { resetPreview(); retryPreview(); }}>
-                    {s.text("إعادة تحميل المعاينة", "Reload preview")}
-                  </MarketingButton>
-                )}
-                <p className="whitespace-pre-wrap">{tiktokCaption}</p>
-                {content && <Link className="app-btn" to={s.href(`/m/content/${content.id}`)}>
-                  {s.text("افتح المحتوى لتعديل النص واعتماده", "Open the content to revise and approve its caption")}
-                </Link>}
-              </section>
               {tiktokDraft && loadedTikTokDraft === tiktokDraft && (
                 <TikTokPostingScreen
                   key={tiktokDraft}
@@ -441,7 +445,6 @@ export function SchedulePublication({
             onRetry={() => void preflight.reload()}
             ar={s.ar}
           />
-          <div className="app-divider" />
           {open.length === 0 && (
             <div className="app-notice" role="status">
               <AlertCircle size={17} />
@@ -451,6 +454,15 @@ export function SchedulePublication({
           <h3 className="app-panel-title">
             {s.text("فحص الجاهزية", "Readiness check")}
           </h3>
+          {rules.issues.map((issue, i) => (
+            <div
+              className={`app-notice ${issue.level === "block" ? "danger" : ""}`}
+              key={i}
+            >
+              {s.ar ? issue.ar : issue.en}
+            </div>
+          ))}
+          <ul className="publish-checks">
           {[
             [
               true,
@@ -491,23 +503,16 @@ export function SchedulePublication({
               ),
             ],
           ].map(([ok, label], i) => (
-            <div className="app-card-footer" key={i}>
+            <li className="publish-checks__row" key={i}>
               <span>{label}</span>
               <Status tone={ok ? "success" : "attention"}>
                 {ok
                   ? s.text("جاهز", "Ready")
                   : s.text("يحتاج إجراء", "Needs action")}
               </Status>
-            </div>
+            </li>
           ))}
-          {rules.issues.map((issue, i) => (
-            <div
-              className={`app-notice ${issue.level === "block" ? "danger" : ""}`}
-              key={i}
-            >
-              {s.ar ? issue.ar : issue.en}
-            </div>
-          ))}
+          </ul>
           <div className="app-notice">
             <AlertCircle size={17} />
             {s.text(
@@ -515,7 +520,8 @@ export function SchedulePublication({
               "Scheduling sends the approved version for automatic publishing at the selected Riyadh time, even while the app is closed. Choose a time at least two minutes ahead.",
             )}
           </div>
-        </>
+          </div>
+        </div>
       ) : (
         <StudioEmpty
           icon="calendar"
@@ -541,6 +547,9 @@ export function SchedulePublication({
     </Modal>
   );
 }
+const LIST_PAGE = 50;
+const THUMB = { background: "var(--standard-cream)" };
+const DAY_CHIPS = 2;
 export function OrganicPublishing() {
   const s = useStudio();
   const canPublish = useHas("marketing", "publishing.publish");
@@ -550,6 +559,10 @@ export function OrganicPublishing() {
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Publication | null>(null);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const [limit, setLimit] = useState(LIST_PAGE);
+  const phone = useNarrowScreen();
+  const viewId = useId();
   const [schedule, setSchedule] = useState<Publication | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState(
@@ -559,7 +572,8 @@ export function OrganicPublishing() {
   // re-confirmed here; an unclear Snapchat or X post is settled by a person (B1 review F2, F4).
   const [choicesConfirmed, setChoicesConfirmed] = useState(false);
   const [liveLink, setLiveLink] = useState("");
-  useEffect(() => { setChoicesConfirmed(false); setLiveLink(""); }, [selected?.id]);
+  // A failed action is said in the pop-up it was pressed in; another publication starts without it.
+  useEffect(() => { setChoicesConfirmed(false); setLiveLink(""); if (selected?.id) setError(null); }, [selected?.id]);
   const tiktokOwn = routesFor(s.instagram.routes).find((r) => r.platform === "tiktok")?.route === "in_house";
   const heldTiktok = (p: Publication) => p.hold_reason === "waiting_release" && p.platform === "tiktok" && tiktokOwn;
   const settleByHand = (p: Publication) => p.hold_reason === "uncertain" && (p.platform === "snapchat" || p.platform === "x");
@@ -647,229 +661,217 @@ export function OrganicPublishing() {
       setError(marketingSafeError(e, s.ar));
     }
   }
+  const contentOf = (p: Publication) => s.data.content.find((c) => c.id === p.content_id);
+  const titleOf = (p: Publication) => contentOf(p)?.title ?? s.text("محتوى غير متاح", "Unavailable content");
+  const handleOf = (p: Publication) => s.data.accounts.find((a) => a.id === p.account_id)?.handle ?? s.text("الحساب غير مربوط", "Account not connected");
+  const statusTone = (p: Publication) => state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : "purple";
+  const onDay = (day: string) => publications.filter((p) => p.scheduled_at && riyadhDate(p.scheduled_at) === day);
+  const today = riyadhDate(new Date().toISOString());
+  const monthDays = days.filter((d) => d.getMonth() === month.getMonth()).map(keyDate);
+  const listed = publications.slice(0, limit);
+  // Only the pictures on screen are asked for, in one batch.
+  const drawn = view === "list" ? listed
+    : phone ? monthDays.flatMap(onDay)
+      : [...days.flatMap((d) => onDay(keyDate(d)).slice(0, DAY_CHIPS)), ...(openDay ? onDay(openDay) : [])];
+  const chip = (p: Publication, size: "compact" | "card") => {
+    const Shape = STATE_ICON[state(p)] ?? Clock3;
+    return (
+      <PostChip key={p.id} size={size} title={titleOf(p)} asset={contentAsset(s.data, p.content_id)}
+        platform={isPlatformKey(p.platform) ? p.platform : undefined} icon={<Shape />}
+        state={[label(state(p)), placementLabel(p, catalog, s.ar), ...(size === "card" ? [timeText(p.scheduled_at, s.ar)] : [])].filter(Boolean).join(" · ")}
+        tone={state(p) === "published" || state(p) === "attention" ? state(p) as "published" | "attention" : ["scheduled", "publishing"].includes(state(p)) ? "scheduled" : "planned"}
+        onClick={() => { setOpenDay(null); setSelected(p); }} />
+    );
+  };
+  const livePost = (p: Publication) => p.external_url && (
+    <a className="app-btn" href={p.external_url} target="_blank" rel="noopener noreferrer">
+      {s.text("المنشور المباشر", "Live post")}
+      <ExternalLink size={16} aria-hidden="true" />
+    </a>
+  );
+  const manage = (p: Publication) => (
+    <MarketingButton className="app-btn" onClick={() => setSelected(p)}>{s.text("عرض وإدارة", "View & manage")}</MarketingButton>
+  );
+  const Back = s.ar ? ChevronRight : ChevronLeft;
+  const Forward = s.ar ? ChevronLeft : ChevronRight;
   return (
-    <>
-      <div className="app-section-head">
-        <div>
-          <MarketingPageTitle>{s.text("النشر لدى المنصات", "Publishing to the platforms")}</MarketingPageTitle>
-          <p>
-            {s.text(
-              "ما سُلّم لكل منصة وما جرى له: المجدول والمنشور وما يحتاج إجراء. المواعيد المخططة في التقويم.",
-              "What was handed to each platform and how it went: scheduled, posted and needing attention. Planned dates are on the Calendar.",
-            )}
-          </p>
-        </div>
-        {canSchedule && <MarketingButton className="app-btn primary" onClick={() => setCreating(true)}>
-          <Plus size={17} />
-          {s.text("جدولة منشور", "Schedule publication")}
-        </MarketingButton>}
-      </div>
+    <div className="publish-page">
+      <PageTop phone={phone} title={s.text("النشر لدى المنصات", "Publishing to the platforms")}
+        help={{ topic: s.text("النشر لدى المنصات", "Publishing to the platforms"), content: <p>
+          {s.text(
+            "ما سُلّم لكل منصة وما جرى له: المجدول والمنشور وما يحتاج إجراء. المواعيد المخططة في التقويم.",
+            "What was handed to each platform and how it went: scheduled, posted and needing attention. Planned dates are on the Calendar.",
+          )}
+        </p> }}
+        views={<ViewSwitch id={viewId} panelId={`${viewId}-panel`} label={s.text("عرض النشر", "Publishing view")} value={view} onChange={setView}
+          items={[{ key: "calendar", label: s.text("تقويم", "Calendar") }, { key: "list", label: s.text("قائمة", "List") }]} />}
+        primary={canSchedule ? { label: s.text("جدولة منشور", "Schedule publication"), onClick: () => setCreating(true) } : undefined} />
       <SocialNav />
-      <div className="app-kpis">
-        {["scheduled", "publishing", "published", "attention"].map((key) => (
-          <button
-            className="app-kpi"
-            style={{ textAlign: "start" }}
-            onClick={() => setFilter(filter === key ? "all" : key)}
-            key={key}
-          >
-            <label>{label(key)}</label>
-            <strong>{scoped.filter((p) => state(p) === key).length}</strong>
-          </button>
-        ))}
-      </div>
-      <div className="app-section-head">
-        <Tabs label={s.text('عرض النشر', 'Publishing view')} selectedKey={view} onChange={(key) => setView(key as 'calendar' | 'list')} items={[{ key: 'calendar', label: s.text('تقويم', 'Calendar'), content: null }, { key: 'list', label: s.text('قائمة', 'List'), content: null }]} />
-        <MarketingSelect label={s.text("حالة المنشور", "Publication status")} value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">{s.text("جميع الحالات", "All statuses")}</option>{[
-            "scheduled",
-            "publishing",
-            "published",
-            "attention",
-            "cancelled",
-          ].map((key) => (
-            <option key={key} value={key}>
-              {label(key)}
-            </option>
-          ))}</MarketingSelect>
-      </div>
-      <ErrorNotice error={error} />
-      {view === "calendar" ? (
-        <div className="app-calendar">
-          <div className="app-calendar-head">
-            <strong>
-              {formatMonth(month.getFullYear(), month.getMonth(), s.ar ? "ar" : "en")}
-            </strong>
-            <span className="app-muted">
-              {s.text("توقيت الرياض", "Riyadh time")}
-            </span>
-            <div className="app-meta-row">
+      {/* The four figures are the filter; pressing the chosen one again shows every status. */}
+      <KeyFigures label={s.text("المنشورات حسب الحالة", "Publications by status")} selected={filter}
+        onSelect={(key) => setFilter(filter === key ? "all" : key)}
+        items={["scheduled", "publishing", "published", "attention"].map((key) => ({ key, label: label(key), value: scoped.filter((p) => state(p) === key).length }))} />
+      {!selected && <ErrorNotice error={error} />}
+      <ThumbSigner rows={drawn.map((p) => contentAsset(s.data, p.content_id))}>
+      <section className="publish-view" id={`${viewId}-panel`} role="tabpanel" aria-labelledby={viewSwitchTabId(viewId, view)}>
+        <div className="publish-bar">
+          {view === "calendar" && (
+            <div className="publish-bar__month">
               <MarketingButton
                 className="app-btn icon"
                 aria-label={s.text("الشهر السابق", "Previous month")}
-                onClick={() =>
-                  setMonth(
-                    new Date(month.getFullYear(), month.getMonth() - 1, 1, 12),
-                  )
-                }
+                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1, 12))}
               >
-                <ChevronLeft size={16} />
+                <Back size={16} />
               </MarketingButton>
-              <MarketingButton className="app-btn" onClick={() => setMonth(new Date())}>
-                {s.text("اليوم", "Today")}
-              </MarketingButton>
+              <h2 aria-live="polite">{formatMonth(month.getFullYear(), month.getMonth(), s.ar ? "ar" : "en")}</h2>
               <MarketingButton
                 className="app-btn icon"
                 aria-label={s.text("الشهر التالي", "Next month")}
-                onClick={() =>
-                  setMonth(
-                    new Date(month.getFullYear(), month.getMonth() + 1, 1, 12),
-                  )
-                }
+                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1, 12))}
               >
-                <ChevronRight size={16} />
+                <Forward size={16} />
               </MarketingButton>
+              <MarketingButton className="app-btn" onClick={() => setMonth(new Date())}>{s.text("اليوم", "Today")}</MarketingButton>
+              <span className="app-muted">{s.text("توقيت الرياض", "Riyadh time")}</span>
             </div>
+          )}
+          <div className="publish-bar__status" role="group" aria-label={s.text("حالة المنشور", "Publication status")}>
+            <FilterChip pressed={filter === "all"} onChange={() => setFilter("all")}>{s.text("جميع الحالات", "All statuses")}</FilterChip>
+            <FilterChip pressed={filter === "cancelled"} onChange={(on) => setFilter(on ? "cancelled" : "all")}>{label("cancelled")}</FilterChip>
           </div>
-          <div className="app-calendar-days weekdays">
-            {weekdays.map((w) => (
-              <div key={w}>{w}</div>
-            ))}
-          </div>
-          <div className="app-calendar-days">
-            {days.map((d) => (
-              <div
-                key={keyDate(d)}
-                className={`${d.getMonth() !== month.getMonth() ? "outside" : ""} ${keyDate(d) === riyadhDate(new Date().toISOString()) ? "today" : ""}`}
-              >
-                <strong>{d.getDate()}</strong>
-                {publications
-                  .filter(
-                    (p) =>
-                      p.scheduled_at &&
-                      riyadhDate(p.scheduled_at) === keyDate(d),
-                  )
-                  .map((p) => (
-                    <button
-                      className={`app-cal-event ${state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : ""}`}
-                      key={p.id}
-                      onClick={() => setSelected(p)}
-                    >
-                      <b>{placementLabel(p, catalog, s.ar)}</b>
-                      <br />
-                      {s.data.content.find((c) => c.id === p.content_id)?.title}
-                      <br />
-                      {label(state(p))}
+        </div>
+        {view === "calendar" ? (phone ? (
+          monthDays.some((day) => onDay(day).length) ? (
+            <ol className="publish-days">
+              {monthDays.filter((day) => onDay(day).length).map((day) => (
+                <li key={day}>
+                  <h3>{dateText(day, s.ar)}{day === today && <> · {s.text("اليوم", "Today")}</>}</h3>
+                  {onDay(day).map((p) => chip(p, "card"))}
+                </li>
+              ))}
+            </ol>
+          ) : <EmptyLine message={s.text("لا منشورات بهذه الحالة", "No publications in this view")} />
+        ) : (
+          <div className="publish-month">
+            {weekdays.map((w) => <div key={w} className="publish-month__weekday">{w}</div>)}
+            {days.map((d) => {
+              const key = keyDate(d), all = onDay(key);
+              return (
+                <div key={key} className="publish-month__day" data-outside={d.getMonth() !== month.getMonth() || undefined} data-today={key === today || undefined}>
+                  <strong>{d.getDate()}</strong>
+                  {all.slice(0, DAY_CHIPS).map((p) => chip(p, "compact"))}
+                  {all.length > DAY_CHIPS && (
+                    <button type="button" className="publish-month__more" onClick={() => setOpenDay(key)}>
+                      {s.text(`+${all.length - DAY_CHIPS} أخرى`, `+${all.length - DAY_CHIPS} more`)}
                     </button>
-                  ))}
-              </div>
-            ))}
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
-      ) : publications.length ? (
-        <div className="app-table-wrap">
-          <table className="app-table">
-            <thead>
-              <tr>
-                {[
-                  s.text("المحتوى", "Creative"),
-                  s.text("المشروع", "Project"),
-                  s.text("الوجهة", "Destination"),
-                  s.text("الموعد", "Scheduled"),
-                  s.text("النتيجة", "Outcome"),
-                  s.text("الإجراء", "Action"),
-                ].map((x) => (
-                  <th key={x}>{x}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {publications.map((p) => {
-                const c = s.data.content.find((x) => x.id === p.content_id);
-                return (
-                  <tr key={p.id}>
-                    <td className="app-title-cell">
-                      <Link to={s.href(`/m/content/${p.content_id}`)}>
-                        {c?.title ??
-                          s.text("محتوى غير متاح", "Unavailable content")}
-                      </Link>
-                      {reason(p) && (
-                        <span className="app-muted">{reason(p)}</span>
-                      )}
-                    </td>
-                    <td>
-                      <ProjectChip id={c?.project_id ?? null} />
-                    </td>
-                    <td>
-                      {placementLabel(p, catalog, s.ar)}
-                      <br />
-                      <span className="app-muted">
-                        {s.data.accounts.find((a) => a.id === p.account_id)
-                          ?.handle ??
-                          s.text("الحساب غير مربوط", "Account not connected")}
-                      </span>
-                    </td>
-                    <td>{dateText(p.scheduled_at, s.ar, true)}</td>
-                    <td>
-                      <Status
-                        tone={
-                          state(p) === "attention"
-                            ? "attention"
-                            : state(p) === "published"
-                              ? "success"
-                              : "purple"
-                        }
-                      >
-                        {label(state(p))}
-                      </Status>
-                      {p.external_url && (
-                        <a
-                          className="app-project"
-                          href={p.external_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {s.text("المنشور المباشر", "Live post")}
-                          <ExternalLink size={12} />
-                        </a>
-                      )}
-                    </td>
-                    <td>
-                      <MarketingButton
-                        className="app-btn"
-                        onClick={() => setSelected(p)}
-                      >
-                        {s.text("عرض وإدارة", "View & manage")}
-                      </MarketingButton>
-                    </td>
+        )) : publications.length ? (<>
+          {phone ? (
+            <ul className="publish-cards">
+              {listed.map((p) => (
+                <li key={p.id} className="publish-cards__card">
+                  <div className="publish-cards__top">
+                    <Thumb asset={contentAsset(s.data, p.content_id)} alt="" size="md" style={THUMB} />
+                    <Link to={s.href(`/m/content/${p.content_id}`)}>{titleOf(p)}</Link>
+                    <Status tone={statusTone(p)}>{label(state(p))}</Status>
+                  </div>
+                  <p><ProjectChip id={contentOf(p)?.project_id ?? null} /> · {placementLabel(p, catalog, s.ar)} · <bdi>{handleOf(p)}</bdi></p>
+                  <p>{dateText(p.scheduled_at, s.ar, true)}</p>
+                  {reason(p) && <p>{reason(p)}</p>}
+                  <div className="publish-cards__actions">{livePost(p)}{manage(p)}</div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="publish-list">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      s.text("المحتوى", "Creative"),
+                      s.text("المشروع", "Project"),
+                      s.text("الوجهة", "Destination"),
+                      s.text("الموعد", "Scheduled"),
+                      s.text("النتيجة", "Outcome"),
+                      s.text("الإجراء", "Action"),
+                    ].map((x) => (
+                      <th key={x} scope="col">{x}</th>
+                    ))}
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <StudioEmpty
-          icon="calendar"
-          title={s.text(
-            "لا منشورات بهذه الحالة",
-            "No publications in this view",
+                </thead>
+                <tbody>
+                  {listed.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <div className="publish-list__creative">
+                          <Thumb asset={contentAsset(s.data, p.content_id)} alt="" size="sm" style={THUMB} />
+                          <span>
+                            <Link to={s.href(`/m/content/${p.content_id}`)}>{titleOf(p)}</Link>
+                            {reason(p) && <span className="app-muted">{reason(p)}</span>}
+                          </span>
+                        </div>
+                      </td>
+                      <td><ProjectChip id={contentOf(p)?.project_id ?? null} /></td>
+                      <td>
+                        {placementLabel(p, catalog, s.ar)}
+                        <bdi className="app-muted">{handleOf(p)}</bdi>
+                      </td>
+                      <td>{dateText(p.scheduled_at, s.ar, true)}</td>
+                      <td>
+                        <div className="publish-list__outcome">
+                          <Status tone={statusTone(p)}>{label(state(p))}</Status>
+                          {livePost(p)}
+                        </div>
+                      </td>
+                      <td>{manage(p)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-          description={s.text(
-            "أكمل الاعتماد النهائي ثم اختر الوجهة ووقت النشر. تظهر كل وجهة بسجل نتيجة مستقل.",
-            "Complete final approval, then choose a destination and publishing time. Each destination has its own outcome record.",
+          {publications.length > listed.length && (
+            <div className="publish-more">
+              <span className="app-muted">{s.text(`يظهر ${listed.length} من ${publications.length}`, `Showing ${listed.length} of ${publications.length}`)}</span>
+              <MarketingButton className="app-btn" onClick={() => setLimit(limit + LIST_PAGE)}>{s.text("عرض المزيد", "Show more")}</MarketingButton>
+            </div>
           )}
-          action={
-            <MarketingButton
-              className="app-btn primary"
-              onClick={() => setCreating(true)}
-            >
-              {s.text("جدولة منشور", "Schedule publication")}
-            </MarketingButton>
-          }
-        />
+        </>) : (
+          <StudioEmpty
+            icon="calendar"
+            title={s.text(
+              "لا منشورات بهذه الحالة",
+              "No publications in this view",
+            )}
+            description={s.text(
+              "أكمل الاعتماد النهائي ثم اختر الوجهة ووقت النشر. تظهر كل وجهة بسجل نتيجة مستقل.",
+              "Complete final approval, then choose a destination and publishing time. Each destination has its own outcome record.",
+            )}
+            action={
+              <MarketingButton
+                className="app-btn"
+                onClick={() => setCreating(true)}
+              >
+                {s.text("جدولة منشور", "Schedule publication")}
+              </MarketingButton>
+            }
+          />
+        )}
+      </section>
+      {openDay && (
+        <Modal title={dateText(openDay, s.ar)} onClose={() => setOpenDay(null)}>
+          <div className="publish-days">{onDay(openDay).map((p) => chip(p, "card"))}</div>
+        </Modal>
       )}
+      </ThumbSigner>
       {selected && (
         <Modal
+          wide
           title={s.text("تفاصيل النشر", "Publication details")}
           onClose={() => setSelected(null)}
           footer={
@@ -895,7 +897,7 @@ export function OrganicPublishing() {
                     </button>
                   )}
                   <button
-                    className="app-btn danger"
+                    className="app-btn"
                     disabled={s.busy}
                     onClick={() => void cancel(selected)}
                   >
@@ -910,8 +912,9 @@ export function OrganicPublishing() {
                   >
                     {s.text("إعادة الجدولة", "Reschedule")}
                   </button>
+                  {/* One filled button (P1.2): sending a waiting post, else reading its result. */}
                   <button
-                    className="app-btn primary"
+                    className={selected.hold_reason === "waiting_release" && canPublish ? "app-btn" : "app-btn primary"}
                     disabled={s.busy}
                     onClick={async () => {
                       const ex = job(selected);
@@ -932,15 +935,19 @@ export function OrganicPublishing() {
             </>
           }
         >
-          <div className="app-stack">
-            <h3>
-              {s.data.content.find((c) => c.id === selected.content_id)?.title}
-            </h3>
-            <Status
-              tone={state(selected) === "attention" ? "attention" : "purple"}
-            >
-              {label(state(selected))}
-            </Status>
+          <ErrorNotice error={error} />
+          <div className="publish-details">
+          <div className="publish-details__facts">
+            <div className="publish-details__head">
+              <h3>
+                {s.data.content.find((c) => c.id === selected.content_id)?.title}
+              </h3>
+              <Status
+                tone={statusTone(selected)}
+              >
+                {label(state(selected))}
+              </Status>
+            </div>
             <p>
               {placementLabel(selected, catalog, s.ar)} ·{" "}
               {dateText(selected.scheduled_at, s.ar, true)}
@@ -976,14 +983,15 @@ export function OrganicPublishing() {
                   <input dir="ltr" type="url" value={liveLink} onChange={(e) => setLiveLink(e.target.value)} />
                 </Field>
                 <div className="app-toolbar">
-                  <MarketingButton type="button" className="app-btn primary" disabled={s.busy} onClick={() => void resolve(selected, "published")} busy={Boolean(s.busy)}>{s.text("نُشر", "It was published")}</MarketingButton>
+                  <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void resolve(selected, "published")} busy={Boolean(s.busy)}>{s.text("نُشر", "It was published")}</MarketingButton>
                   <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void resolve(selected, "not_published")} busy={Boolean(s.busy)}>{s.text("لم يُنشر", "It was not published")}</MarketingButton>
                 </div>
               </div>
             )}
+            <div className="publish-details__links">
             {selected.external_url && (
               <a
-                className="app-project"
+                className="app-btn"
                 href={selected.external_url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -992,19 +1000,32 @@ export function OrganicPublishing() {
               </a>
             )}
             <Link
-              className="app-project"
+              className="app-btn"
               to={s.href(`/m/content/${selected.content_id}`)}
               onClick={() => setSelected(null)}
             >
               {s.text("فتح المحتوى المعتمد", "Open approved creative")}
             </Link>
             <Link
-              className="app-project"
+              className="app-btn"
               to={s.href("/m/settings")}
               onClick={() => setSelected(null)}
             >
               {s.text("إعدادات الربط", "Connection settings")}
             </Link>
+            </div>
+          </div>
+          <section className="publish-details__preview" aria-label={s.text("معاينة المنشور", "Post preview")}>
+            <HandedOverPreview
+              platform={selected.platform}
+              placement={catalog.find((x) => x.key === selected.placement)}
+              account={handleOf(selected)}
+              caption={job(selected)?.snapshot?.caption ?? String(contentOf(selected)?.data.caption ?? "")}
+              data={s.data}
+              contentId={selected.content_id}
+              fileIds={job(selected)?.snapshot?.files?.map((file) => file.file_id)}
+            />
+          </section>
           </div>
         </Modal>
       )}
@@ -1015,6 +1036,6 @@ export function OrganicPublishing() {
           onClose={() => setSchedule(null)}
         />
       )}
-    </>
+    </div>
   );
 }

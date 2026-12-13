@@ -1,20 +1,28 @@
 /* Where each platform's posts go (B1). Design standard: B1 colours, 16 px quiet text, 12 px corners. */
-.publish-routes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.publish-routes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--standard-space-8); }
+.publish-routes__detail { display: block; margin-block: 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
+/* One compact cell per platform, two across where there is room: its mark and name, its badge, then its route or reason. */
+.publish-routes--cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 .publish-routes__row {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-  padding: 12px 14px; border: 1px solid rgba(107, 66, 38, 0.14); border-radius: 12px; background: #FFFFFF;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; align-content: start; gap: var(--standard-space-8); min-width: 0;
+  padding: var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white);
 }
-.publish-routes__row[aria-current="true"] { border-color: #B8734F; box-shadow: inset 3px 0 0 #B8734F; }
-[dir="rtl"] .publish-routes__row[aria-current="true"] { box-shadow: inset -3px 0 0 #B8734F; }
-.publish-routes__name { color: #302820; font-size: 16px; font-weight: 700; }
-.publish-routes__handle { color: #6B4226; font-size: 16px; }
-.publish-routes__detail { display: block; margin-top: 4px; color: #8A7A6C; font-size: 16px; line-height: 1.5; }
-.publish-routes__chosen { color: #6B4226; font-size: 14px; font-weight: 700; }
+/* The chosen one is the first a person sees: the selected outline of a chosen pill, and the word. */
+.publish-routes__row[aria-current="true"] { padding: 11px; border: 2px solid var(--standard-earth); background: var(--standard-cream); }
+.publish-routes__who { grid-column: 2 / -1; margin-block-start: -8px; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.4; overflow-wrap: anywhere; }
+.publish-routes__row:has(> .publish-routes__who) > .standard-platform-mark { grid-row: 1 / span 2; }
+.publish-routes__name { color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.publish-routes__chosen { font-weight: var(--standard-weight-bold); }
+.publish-routes--cards .publish-routes__detail { grid-column: 1 / -1; }
+.publish-routes__row[aria-current="true"] .publish-routes__detail { color: var(--standard-shade); font-weight: var(--standard-weight-bold); }
+.publish-routes__row:has(> .publish-routes__action) .publish-routes__detail { grid-column: 1 / 3; }
+.publish-routes__action { align-self: end; }
+.publish-routes__row > .standard-status-chip { justify-self: end; }
 /* The schedule pop-up's main button with its reason under it while it cannot be pressed (P1.5, W7). */
 .schedule-action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
-.schedule-action__reason { margin: 0; max-width: 320px; color: #6B4226; font-size: 14px; line-height: 1.5; text-align: end; }
-@media (max-width: 640px) {
-  .schedule-action { align-items: stretch; flex: 1 1 100%; }
+.schedule-action__reason { margin: 0; max-width: 560px; color: #6B4226; font-size: 14px; line-height: 1.5; text-align: end; }
+@media (max-width: 767px) {
+  .schedule-action { flex: 0 0 auto; align-items: stretch; }
   .schedule-action__reason { max-width: none; text-align: start; }
 }
 /* The schedule pop-up's footer: Cancel keeps its own height beside the button with its reason (UI-3). */

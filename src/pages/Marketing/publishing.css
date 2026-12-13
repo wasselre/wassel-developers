@@ -1,0 +1,116 @@
+/*
+ * Marketing › Social › Publishing: the page, its schedule pop-up and a publication's details. Only this screen's own
+ * layout; colours, sizes and controls come from the standard kit.
+ */
+
+/* ── the two-column pop-ups ─────────────────────────────────────────── */
+/* The content scrolls inside the pop-up, so its place is kept while a date or an audience is being picked; the buttons
+   stay at the bottom. A picker that takes the pop-up over scrolls as it always did. */
+.standard-overlay__body:has(> .standard-overlay__original:not([hidden]) > .marketing-modal-content > :is(.publish-schedule, .publish-details)),
+.standard-overlay__original:not([hidden]):has(> .marketing-modal-content > :is(.publish-schedule, .publish-details)) {
+  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden;
+}
+.marketing-modal-content:has(> :is(.publish-schedule, .publish-details)) { display: contents; }
+.publish-schedule, .publish-details {
+  flex: 1 1 auto; min-height: 0; overflow: hidden auto; margin-inline: calc(-1 * var(--standard-space-8)); padding-inline: var(--standard-space-8);
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto 1fr; align-items: start; gap: var(--standard-space-16) var(--standard-space-24);
+}
+.marketing-modal-content:has(> :is(.publish-schedule, .publish-details)) > .standard-failure-banner { flex: 0 0 auto; margin-block-end: var(--standard-space-16); }
+.publish-schedule__preview > .app-btn { max-width: 100%; height: auto; text-align: center; white-space: normal; }
+.publish-schedule__form { display: grid; grid-column: 1; align-content: start; gap: var(--standard-space-16); min-width: 0; }
+.publish-schedule__preview, .publish-details__preview {
+  position: sticky; inset-block-start: 0; grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: center; gap: var(--standard-space-12); min-width: 0;
+}
+@media (min-width: 768px) { .standard-overlay__actions > .marketing-modal-actions:has(> .schedule-action) { flex: 1 1 auto; } }
+.publish-schedule__form .marketing-standard-field__label { color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.publish-schedule__form .app-fields { gap: var(--standard-space-16); }
+.publish-schedule__form .app-panel-title { margin: 0 !important; font-size: var(--standard-text-18); }
+.publish-schedule__form :is(.app-notice, .app-card) { margin-block: 0; }
+.publish-schedule__form .app-card { padding: var(--standard-space-16); border-radius: var(--standard-radius-16); box-shadow: none; }
+/* Notes stay visible but quiet, so the one thing in the way is what stands out (a blocking problem is red). */
+.publish-schedule__form .app-notice:not(.danger) { padding: var(--standard-space-8) var(--standard-space-12); background: var(--standard-cream); }
+.publish-schedule__form .app-status { min-height: 28px; box-sizing: border-box; padding-inline: var(--standard-space-12); border-radius: var(--standard-radius-chip); }
+.publish-schedule__form .app-card-top { margin-block-end: var(--standard-space-12); }
+.publish-schedule__form .app-card > .app-notice { margin-block-end: var(--standard-space-8); }
+.publish-tiktok__ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--standard-space-4) var(--standard-space-16); align-items: start; }
+.publish-schedule__form .app-section-head { margin: 0 0 var(--standard-space-12); }
+
+/* ── the post in the phone or the laptop ────────────────────────────── */
+.publication-preview { display: grid; justify-items: center; gap: var(--standard-space-12); width: 100%; min-width: 0; }
+/* The whole phone, with the switch over it and the way to the caption under it, fits beside the form on a short screen. */
+.publication-preview__device { --device-tall: clamp(400px, calc(100dvh - 372px), 560px); }
+/* The caption starts on the first screen of the phone, under the whole picture: never over it, never cut off it. */
+.publication-preview [data-device='phone'] .standard-post[data-layout='feed'] .standard-post__media { max-height: calc(100cqh - 160px); }
+.publication-preview .standard-post__media video { object-fit: contain; }
+.publication-preview .standard-post__caption { white-space: pre-wrap; }
+/* A long caption scrolls in the phone, and says so. */
+.publication-preview .standard-device__screen { scrollbar-width: thin; scrollbar-color: var(--standard-border-30) transparent; }
+.publication-preview__waiting { margin: 0; padding: var(--standard-space-16); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
+
+/* ── the readiness check: compact rows, two across ──────────────────── */
+.publish-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 var(--standard-space-24); margin: 0; padding: 0; list-style: none; }
+.publish-checks__row { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); min-width: 0; min-height: 44px; padding-block: var(--standard-space-8); border-block-start: 1px solid var(--standard-divider-10); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: 1.4; }
+.publish-checks__row > :last-child { flex: 0 0 auto; }
+
+/* ── a publication's details ────────────────────────────────────────── */
+.publish-details__facts { display: grid; grid-column: 1; align-content: start; gap: var(--standard-space-16); min-width: 0; font-size: var(--standard-text-16); }
+.publish-details__facts > p { margin: 0; color: var(--standard-earth); }
+.publish-details__facts .app-notice { margin: 0; }
+.publish-details__head { display: flex; align-items: start; justify-content: space-between; gap: var(--standard-space-12); }
+.publish-details__head h3 { min-width: 0; margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.publish-details__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+
+/* ── the page ───────────────────────────────────────────────────────── */
+.publish-page, .publish-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
+.publish-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); min-width: 0; }
+.publish-bar__month { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.publish-bar__month h2 { min-width: 148px; margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); text-align: center; }
+.publish-bar__status { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); margin-inline-start: auto; }
+
+.publish-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.publish-month__weekday { padding: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
+.publish-month__day { display: grid; align-content: start; gap: var(--standard-space-4); min-width: 0; min-height: 88px; padding: var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); border-inline-start: 1px solid var(--standard-divider-10); }
+.publish-month__day:nth-child(7n + 1) { border-inline-start: 0; }
+.publish-month__day > strong { display: grid; place-items: center; width: 24px; height: 24px; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.publish-month__day[data-outside] { background: var(--standard-cream); }
+.publish-month__day[data-outside] > strong { font-weight: var(--standard-weight-medium); }
+.publish-month__day[data-today] > strong { border-radius: var(--standard-radius-chip); background: var(--standard-sand); color: var(--standard-shade); font-weight: var(--standard-weight-extra-bold); }
+.publish-month__more { min-height: var(--standard-tap-computer); border: 1px solid var(--standard-border-14); border-radius: var(--standard-space-8); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); cursor: pointer; }
+.publish-month__more:hover { border-color: var(--standard-border-30); }
+.publish-month__more:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 1px; }
+
+.publish-days { display: grid; gap: var(--standard-space-16); margin: 0; padding: 0; list-style: none; }
+.publish-days li { display: grid; gap: var(--standard-space-8); min-width: 0; }
+.publish-days h3 { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+div.publish-days { gap: var(--standard-space-8); }
+
+.publish-list { overflow-x: auto; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.publish-list table { width: 100%; border-collapse: collapse; color: var(--standard-shade); font-size: var(--standard-text-14); text-align: start; }
+.publish-list th { height: 40px; padding: 0 var(--standard-space-12); background: var(--standard-cream); color: var(--standard-earth); font-weight: var(--standard-weight-bold); text-align: start; white-space: nowrap; }
+.publish-list td { height: 60px; padding: var(--standard-space-8) var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); vertical-align: middle; }
+.publish-list tbody tr:hover { background: var(--standard-cream); }
+.publish-list :is(td, .publish-list__creative > span) > .app-muted { display: block; }
+.publish-list__creative { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 200px; }
+.publish-list__creative > span:last-child { min-width: 0; }
+.publish-list__creative a, .publish-cards__top a { color: var(--standard-shade); font-weight: var(--standard-weight-bold); }
+.publish-list .publish-list__creative a { display: flex; align-items: center; min-height: 24px; }
+.publish-list__outcome { display: flex; align-items: center; gap: var(--standard-space-8); white-space: nowrap; }
+.publish-list td:last-child .standard-button { min-width: max-content; }
+.publish-list .app-project { white-space: nowrap; }
+
+.publish-cards { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
+.publish-cards__card { display: grid; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.publish-cards__card > p { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+.publish-cards__top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--standard-space-12); }
+.publish-cards__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.publish-more { display: flex; align-items: center; justify-content: center; gap: var(--standard-space-12); }
+
+@media (max-width: 767px) {
+  .publish-bar__month { width: 100%; }
+  .publish-bar__month h2 { flex: 1 1 auto; min-width: 0; }
+  .publish-bar__status { margin-inline-start: 0; }
+  .publish-details__preview { grid-row: auto; }
+  .publish-schedule, .publish-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .publish-schedule__preview, .publish-details__preview { position: static; grid-column: 1; grid-row: auto; }
+  .publish-schedule__form .app-fields { grid-template-columns: minmax(0, 1fr); }
+}

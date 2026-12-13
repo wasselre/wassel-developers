@@ -128,10 +128,13 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           button.addEventListener('click', () => {
             const before = engine.zoom();
             gatheredAt = null;
-            engine.fit(group.pins, { top: 110, bottom: 90, left: 130, right: 130 }, ALONE_ZOOM);
+            const side = (wrap.current?.clientWidth ?? 0) < SHEET_BELOW ? 50 : 130;
+            engine.fit(group.pins, { top: 110, bottom: 90, left: side, right: side }, ALONE_ZOOM);
             // A press always comes nearer, also when the map finds that the places fit already.
             window.clearTimeout(nearer);
-            nearer = window.setTimeout(() => { if (engine.zoom() < before + 0.5) engine.look(pin, before + 1); }, NEARER_MS);
+            // To the middle of them all, so none of them leaves the map.
+            const middle = (of: (one: PlacePin) => number) => (Math.min(...group.pins.map(of)) + Math.max(...group.pins.map(of))) / 2;
+            nearer = window.setTimeout(() => { if (engine.zoom() < before + 0.5) engine.look({ lat: middle((one) => one.lat), lng: middle((one) => one.lng) }, before + 1); }, NEARER_MS);
           });
           off.push(engine.attach(holder, pin, 'bottom', 2));
           continue;

@@ -577,15 +577,31 @@ async function checkWideMap(page, origin, width, lang, service) {
   await mapAtRest(page);
   const first = await pins();
   const far = Math.max(...first.map((pin) => pin.x)) - Math.min(...first.map((pin) => pin.x));
-  if (first.length < 5 || far < width / 4) throw new Error(`${label}: the first view shows ${first.length} pins, ${far} px apart: ${first.map((pin) => pin.text).join(' | ')}`);
+  // The coast, Madinah, Riyadh and the Gulf each have a pin; on a phone Qassim's name has no room of its own.
+  if (first.length < (isPhone(width) ? 4 : 5) || far < width / 4) throw new Error(`${label}: the first view shows ${first.length} pins, ${far} px apart: ${first.map((pin) => pin.text).join(' | ')}`);
+  // No name hides another: what two of them share is at most a third of the smaller one, or a thin edge.
+  const hidden = await page.locator('.place-pin button').evaluateAll((all) => {
+    const boxes = all.map((el) => ({ text: el.textContent, box: el.getBoundingClientRect() }));
+    return boxes.flatMap((one, i) => boxes.slice(i + 1).filter((two) => {
+      const across = Math.min(one.box.right, two.box.right) - Math.max(one.box.left, two.box.left), down = Math.min(one.box.bottom, two.box.bottom) - Math.max(one.box.top, two.box.top);
+      return down > 6 && across > Math.min(one.box.width, two.box.width) / 3;
+    }).map((two) => `${one.text} / ${two.text}`));
+  });
+  if (hidden.length) throw new Error(`${label}: names cover each other: ${hidden.join(' | ')}`);
   const cut = await page.evaluate(() => { const map = document.querySelector('.places-map__area').getBoundingClientRect(); return [...document.querySelectorAll('.place-pin button')].filter((el) => { const box = el.getBoundingClientRect(); return box.left < map.left || box.right > map.right; }).map((el) => el.textContent); });
   if (cut.length) throw new Error(`${label}: names run out of the map: ${cut.join(' | ')}`);
   for (let press = 1; await page.locator('.place-pin--group').count(); press += 1) {
     if (press > 8) throw new Error(`${label}: pressing a gathered pin never parts its places`);
     const before = JSON.stringify(await pins());
+    const held = 1 + Number(/ \+(\d+)$/.exec(await page.locator('.place-pin--group button').first().textContent())?.[1] ?? 0);
     await page.locator('.place-pin--group button').first().evaluate((node) => node.click());
     await page.waitForFunction((was) => JSON.stringify([...document.querySelectorAll('.place-pin button')].map((el) => ({ text: el.textContent, x: Math.round(el.getBoundingClientRect().left) }))) !== was, before, { timeout: 5000 }).catch(() => { throw new Error(`${label}: a press on a gathered pin does nothing`); });
     await mapAtRest(page);
+    // Every place of the pressed pin is still on the map, alone or gathered again.
+    if (press === 1) {
+      const on = await page.evaluate(() => { const map = document.querySelector('.places-map__area').getBoundingClientRect(); return [...document.querySelectorAll('.place-pin button')].filter((el) => { const box = el.getBoundingClientRect(); return box.right > map.left && box.left < map.right && box.bottom > map.top && box.top < map.bottom; }).reduce((sum, el) => sum + 1 + Number(/ \+(\d+)$/.exec(el.textContent)?.[1] ?? 0), 0); });
+      if (on < held) throw new Error(`${label}: the pressed pin held ${held} places, ${on} are on the map after it`);
+    }
   }
 }
 

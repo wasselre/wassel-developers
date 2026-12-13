@@ -40,10 +40,10 @@
     panTo(p) { this.center = new LatLng(p); window.fakeMapMoves = (window.fakeMapMoves ?? 0) + 1; this.moved(); } setCenter(p) { this.center = new LatLng(p); this.moved(); }
     panBy(x, y) { const s = 256 * 2 ** this.zoom; const c = this.world(this.center); const wy = c.y + y, wx = c.x + x; this.center = new LatLng((Math.atan(Math.sinh(Math.PI * (1 - (2 * wy) / s))) * 180) / Math.PI, (wx / s) * 360 - 180); this.moved(); }
     getCenter() { return this.center; } getZoom() { return this.zoom; } setZoom(z) { this.zoom = z; this.moved(); fire(this, 'zoom_changed'); } getDiv() { return this.div; } getBounds() { return new LatLngBounds().extend({ lat: 24, lng: 46 }).extend({ lat: 25, lng: 47 }); } setOptions() {}
-    /** With the room asked for at each side, as Google's. */
+    /** With the room asked for at each side and as near as the places allow, as Google's. */
     fitBounds(b, room = 55) {
       const pad = typeof room === 'number' ? { top: room, bottom: room, left: room, right: room } : room, n = b.getNorthEast(), s = b.getSouthWest(); this.center = b.getCenter();
-      for (this.zoom = 15; this.zoom > 3; this.zoom -= 1) { const a = this.world(n), c = this.world(s); if (Math.abs(a.x - c.x) < this.div.clientWidth - pad.left - pad.right && Math.abs(a.y - c.y) < this.div.clientHeight - pad.top - pad.bottom) break; }
+      for (this.zoom = 21; this.zoom > 3; this.zoom -= 1) { const a = this.world(n), c = this.world(s); if (Math.abs(a.x - c.x) < this.div.clientWidth - pad.left - pad.right && Math.abs(a.y - c.y) < this.div.clientHeight - pad.top - pad.bottom) break; }
       this.panBy((pad.right - pad.left) / 2, (pad.bottom - pad.top) / 2);
     }
   }

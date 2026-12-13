@@ -39,7 +39,7 @@
 /* The choices take only their own width, so the two dates stay beside them. */
 .spend-range > .standard-choice-buttons { flex: 0 1 auto; width: auto; }
 /* The two dates move to a new line together, never one under the other. */
-.spend-range__dates { display: flex; min-width: 0; flex: 0 1 512px; align-items: inherit; gap: var(--standard-space-16); }
+.spend-range__dates { display: flex; min-width: 0; flex: 0 1 512px; align-items: flex-start; gap: var(--standard-space-16); }
 .spend-range__date { flex: 1 1 0; min-width: 0; }
 .spend-range__shown { flex: 1 1 200px; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .spend-day { white-space: nowrap; }

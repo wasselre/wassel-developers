@@ -1,0 +1,41 @@
+{
+  "about": "Colours of the drawn sample pictures (stand-ins for a customer's own artwork, not app colours).",
+  "moods": [
+    {
+      "sky": "#DCE6E4",
+      "sun": "#F3D9A8",
+      "wall": "#F4EFE6",
+      "side": "#D8CBB8",
+      "glass": "#7F9C9A",
+      "ground": "#B9A88E",
+      "ink": "#302820"
+    },
+    {
+      "sky": "#F0D9C0",
+      "sun": "#E9A66B",
+      "wall": "#FBF4EA",
+      "side": "#CDAF8F",
+      "glass": "#6E5A4B",
+      "ground": "#8F7359",
+      "ink": "#302820"
+    },
+    {
+      "sky": "#2E3B4A",
+      "sun": "#F2E2B6",
+      "wall": "#C9BBA6",
+      "side": "#8C7C68",
+      "glass": "#F4CF7E",
+      "ground": "#1F2730",
+      "ink": "#F8F5E9"
+    },
+    {
+      "sky": "#CFE0EA",
+      "sun": "#FFFFFF",
+      "wall": "#FFFFFF",
+      "side": "#DDE3E6",
+      "glass": "#5C7F95",
+      "ground": "#A7B59A",
+      "ink": "#302820"
+    }
+  ]
+}

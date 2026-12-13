@@ -77,7 +77,7 @@ export function MakeBrochure({ value, onChange, profiles, list, reason, busy, on
                     options={[{ value: 'ar', label: s.text('عربي', 'Arabic') }, { value: 'ar_en', label: s.text('عربي وإنجليزي', 'Arabic and English') }]} /></div>
               </div>
             </StudioCard>
-            <StudioCard level={2} title={step(2, s.text('الملف', 'The profile'))} help={{ topic: s.text('الملف', 'The profile'), text: <p>{s.text('الملف أسلوب كتابة وتصميم تعلّمه المصمم من مكتبتك. البروشور القياسي متاح دائمًا.', 'A profile is a way of writing and designing that the designer learned from your library. The standard brochure is always there.')}</p> }}>
+            <StudioCard level={2} title={step(2, s.text('الملف', 'The profile'))} help={{ topic: s.text('الملف', 'The profile'), text: <p>{s.text('الملف أسلوب كتابة وتصميم تعلّمه المصمم من مكتبتك. البروشور القياسي متاح دائمًا. ويطبع الغلاف الأخير بيانات تواصل الشركة، ولا يُرسل بروشور بدونها.', 'A profile is a way of writing and designing that the designer learned from your library. The standard brochure is always there. The back cover prints the company’s contact details, and no brochure is sent without them.')}</p> }}>
               <PictureChoice label={s.text('الملف', 'The profile')} name="broch-profile" value={value.profile} options={styles} onChange={(profile) => onChange({ profile })} />
             </StudioCard>
             <StudioCard level={2} title={step(3, s.text('شكل الصفحة والملاحظة', 'Page shape and note'))}>

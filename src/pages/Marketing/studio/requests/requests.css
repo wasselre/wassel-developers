@@ -144,9 +144,8 @@
 @media (min-width: 768px) {
   .rq-page[data-tight] .marketing-filter-row { gap: var(--standard-space-8); }
   .rq-page[data-tight] .marketing-filter-row > .standard-list-controls__search { flex: 1 0 100%; }
-  .rq-page[data-tight] .marketing-filter-row > .marketing-filter { flex: 1 1 calc(33.333% - var(--standard-space-8)); width: auto; }
-  .rq-page[data-tight] .marketing-filter .standard-picker-trigger__value { padding-inline: var(--standard-space-8) 32px; }
-  .rq-page[data-tight] .marketing-filter .standard-picker-trigger__icon { inset-inline-end: var(--standard-space-8); }
+  /* Each box is as wide as its words need, and the three fill the line. */
+  .rq-page[data-tight] .marketing-filter-row > .marketing-filter { flex: 1 1 auto; width: auto; max-width: 50%; }
   .rq-page[data-tight] .marketing-filter-row__count { margin-inline-start: auto; }
 }
 /* A 1280 px laptop beside the side menu: the project takes two lines before anything is cut. */

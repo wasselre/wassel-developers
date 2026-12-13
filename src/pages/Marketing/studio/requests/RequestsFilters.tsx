@@ -24,11 +24,11 @@ export function RequestsFilters({ value, onChange, count, countSaid }: {
     key, label, value: value[key], options: [{ value: '', label: all }, ...options.map(([id, name]) => ({ value: id, label: name }))], onChange: (next) => onChange({ [key]: next }),
   });
   const often = [
-    filter('stage', s.text('المرحلة', 'Stage'), s.text('جميع المراحل', 'All stages'), stages.map((t) => [t.key, s.ar ? t.label_ar : t.label_en])),
+    filter('stage', s.text('المرحلة', 'Stage'), s.text('كل المراحل', 'All stages'), stages.map((t) => [t.key, s.ar ? t.label_ar : t.label_en])),
     filter('owner', s.text('المسؤول', 'Owner'), s.text('كل المسؤولين', 'All owners'), [['unassigned', s.text('غير مسند', 'Unassigned')], ...s.data.people.map((p): [string, string] => [p.id, s.personName(p.id)])]),
-    filter('purpose', s.text('الغرض', 'Purpose'), s.text('جميع الأغراض', 'All purposes'), [['paid', s.text('مدفوع', 'Paid')], ['organic', s.text('عضوي', 'Organic')], ['both', s.text('كلاهما', 'Both')]]),
+    filter('purpose', s.text('الغرض', 'Purpose'), s.text('كل الأغراض', 'All purposes'), [['paid', s.text('مدفوع', 'Paid')], ['organic', s.text('عضوي', 'Organic')], ['both', s.text('كلاهما', 'Both')]]),
   ];
-  const type = filter('type', s.text('نوع المحتوى', 'Content type'), s.text('جميع الأنواع', 'All types'), s.data.types.map((t) => [t.id, s.ar ? t.label_ar : t.label_en]));
+  const type = filter('type', s.text('نوع المحتوى', 'Content type'), s.text('كل الأنواع', 'All types'), s.data.types.map((t) => [t.id, s.ar ? t.label_ar : t.label_en]));
   return (
     <MarketingFilterRow label={s.text('تصفية الطلبات', 'Filter requests')}
       search={{ value: value.query, onChange: (query) => onChange({ query }), label: s.text('بحث المحتوى', 'Search content'), placeholder: s.text('ابحث عن محتوى…', 'Search content…') }}

@@ -37,16 +37,22 @@ a.post-chip:focus-visible, button.post-chip:focus-visible { outline: 2px solid v
 .post-chip__title { display: block; overflow: hidden; font-weight: var(--standard-weight-bold); text-align: -webkit-match-parent; text-align: match-parent; text-overflow: ellipsis; white-space: nowrap; }
 .post-chip__line { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; color: var(--standard-earth); }
 .post-chip__state { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-.post-chip__state > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-chip__state > span:not(.post-chip__icon, .post-chip__read) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-chip__icon { display: inline-flex; flex: 0 0 auto; }
 .post-chip__icon svg, .post-chip__flag svg { flex: 0 0 auto; width: 14px; height: 14px; }
 .post-chip__flag { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--standard-space-4); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
 .post-chip--published .post-chip__line { color: var(--standard-success); }
 .post-chip--attention .post-chip__line { color: var(--standard-danger); }
 
-/* Month cell and tray: one 40 px chip (44 on a phone); the flag keeps its shape and its words are read aloud. */
+/* Month cell and tray: at least 40 px (44 on a phone). The name takes up to two lines; the state is one short word, with
+   the full words read aloud; the flag is its shape on the picture's corner, so the words keep their room. */
 .post-chip--compact .post-chip__in { min-height: calc(var(--standard-tap-computer) - 2px); padding-inline: 3px var(--standard-space-4); }
-.post-chip--compact .post-chip__flag > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.post-chip--compact .post-chip__in { padding-block: 2px; }
+/* As wide as its words and read from its own side: aligned the other way, Chrome drops the «…» of a name cut after two lines. */
+.post-chip--compact .post-chip__title { align-self: flex-start; max-width: 100%; text-align: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
+.post-chip__alert { position: absolute; inset-block-start: -3px; inset-inline-start: -4px; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--standard-danger); border-radius: 6px; background: var(--standard-danger-surface); color: var(--standard-danger); }
+.post-chip__alert svg { width: 12px; height: 12px; }
+.post-chip__read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Phone row: picture beside the words, every word written out. */
 .post-chip--card { border-radius: var(--standard-radius-12); }
@@ -59,7 +65,7 @@ a.post-chip:focus-visible, button.post-chip:focus-visible { outline: 2px solid v
 .post-chip--card .post-chip__words { gap: var(--standard-space-4); line-height: 1.35; }
 .post-chip--card .post-chip__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
 .post-chip--card .post-chip__line { flex-wrap: wrap; column-gap: var(--standard-space-12); }
-.post-chip--card .post-chip__state > span:last-child { overflow: visible; white-space: normal; }
+.post-chip--card .post-chip__state > span:not(.post-chip__icon, .post-chip__read) { overflow: visible; white-space: normal; }
 
 /* Week column: the picture on top, as wide as the card. */
 @container (max-width: 219px) {

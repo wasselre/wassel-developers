@@ -6,6 +6,9 @@ import { contentAsset, PostChip, type PostChipProps } from './PostChip';
 
 vi.mock('@/stores/appStore', () => ({ useAppStore: (pick: (state: { language: string }) => unknown) => pick({ language: 'en' }) }));
 
+const signed = vi.hoisted(() => ({ asked: [] as unknown[], files: {} as Record<string, { thumb: string; full: string }> }));
+vi.mock('@/lib/files/signedViewUrlBatch', () => ({ useSignedThumb: (id: string | null) => { signed.asked.push(id); return (id && signed.files[id]) || null; } }));
+
 const asset = (id: string, kind = 'photo', mime_type = 'image/png'): Asset => ({ id, title: id, kind, file_id: `file-${id}`, mime_type, size_bytes: 1, duration_seconds: null, aspect_ratio: '4:5' });
 const link = (asset_id: string, role = 'final', superseded_at: string | null = null, content_id = 'c'): AssetLink => ({ asset_id, content_id, role, superseded_at });
 
@@ -38,9 +41,11 @@ describe('the picture chip', () => {
   });
   it('says the state, the warning and the platform in words in both sizes', () => {
     for (const size of ['compact', 'card'] as const) {
-      const html = draw({ size, flag: 'Facts changed', platform: 'instagram', icon: <i /> });
-      expect(html).toContain('<span>Scheduled</span>');
-      expect(html).toContain('<span>Facts changed</span>');
+      const html = draw({ size, state: 'Scheduled at the platform', short: 'Scheduled', flag: 'Facts changed', platform: 'instagram', icon: <i /> });
+      expect(html).toContain('>Scheduled at the platform</span>');
+      expect(html).toContain('>Facts changed</span>');
+      // The short word is for the eye only, and only where the full ones have no room.
+      expect(html.includes('<span aria-hidden="true">Scheduled</span>')).toBe(size === 'compact');
       expect(html).toContain('aria-label="Instagram"');
     }
   });
@@ -51,5 +56,16 @@ describe('the picture chip', () => {
     const picture = draw({ asset: { file_id: null, url: 'https://example.com/a.png', thumb_url: 'https://example.com/t.png', kind: 'photo' } });
     expect(picture).toContain('src="https://example.com/t.png"');
     expect(picture).not.toContain('No picture yet');
+  });
+  it('draws a video by its still, never by the video itself, and asks for nothing a public picture already has', () => {
+    const film = { file_id: 'film', url: null, thumb_url: null, kind: 'video' as const, mime_type: 'video/mp4' };
+    signed.files = { film: { thumb: 'https://example.com/still.jpg', full: 'https://example.com/film.mp4' } };
+    expect(draw({ asset: film })).toContain('src="https://example.com/still.jpg"');
+    signed.files = { film: { thumb: 'https://example.com/film.mp4', full: 'https://example.com/film.mp4' } };
+    expect(draw({ asset: film })).not.toContain('<img');
+    expect(draw({ asset: film })).toContain('>Video<');
+    signed.asked = [];
+    draw({ asset: { file_id: 'f', url: 'https://example.com/a.png', thumb_url: 'https://example.com/t.png', kind: 'photo' } });
+    expect(signed.asked).toEqual([null]);
   });
 });

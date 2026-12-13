@@ -1,29 +1,88 @@
-import { MarketingPageTitle } from '../StandardControls';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ClipboardCheck, FileWarning, Hourglass, Megaphone, Send, UserX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Send, UserX } from 'lucide-react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState } from '@/lib/marketingOS/app';
 import type { CostReport } from '@/lib/campaignResults/client';
 import { periodEndingToday } from '@/lib/campaignResults/format';
 import { riyadhDay } from '@/lib/deals/deals';
+import { useSignedThumb } from '@/lib/files/signedViewUrlBatch';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { DevicePreview } from '@/components/ui/standard/DevicePreview';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { KeyFigures, withOpen, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
+import { isPlatformKey } from '@/components/ui/standard/PlatformMark';
+import { PostPreview } from '@/components/ui/standard/PostPreview';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { MarketingPageTitle } from '../StandardControls';
+import { useAssetUrls } from '../lib/assetUrls';
+import { displayNumber } from '../lib/displayNumber';
+import { platformName } from '../social/SocialPage';
 import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { counted, WORDS } from './facts';
+import { goingOut, homePosts, nextPost, postsToShow, previewShape, undated, type HomePost, type HomePostKind } from './homePosts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
-import { displayNumber } from '../lib/displayNumber';
+import './home.css';
 
 const n = (_ar: boolean, v: unknown) => displayNumber(v);
 
-interface Waiting { key: string; icon: ReactNode; tone: string; label: string; to: string; count: number; mine: boolean; who?: string }
+type Group = 'urgent' | 'check' | 'team';
+interface Waiting {
+  key: string; group: Group; icon: ReactNode; count: number; to: string; mine: boolean; who?: string;
+  title: string;
+  /** What it means or what happens if it is left: always on the page (P13.S7.4). */
+  note?: string;
+  /** The button says what you do there (W1). */
+  action: string;
+  /** What is waiting, by name; the row names one, or one and how many more. */
+  names: (string | null | undefined)[];
+}
+/** Rows shown before «عرض المزيد», on a computer and on a phone; the urgent ones always show. */
+const ROWS = 7, PHONE_ROWS = 5;
+/** Projects shown before «عرض الكل». */
+const PROJECTS = 5;
 
-/** /m: what is waiting on this person, every project's journey, and what works for the company today. */
+/** Where a setup step opens, and its words in Arabic and English. */
+type SetupStep = [to: string, ar: string, en: string];
+
+/** A link drawn as the standard button. */
+function ButtonLink({ to, children, label, tone = 'secondary' }: { to: string; children: ReactNode; label?: string; tone?: 'secondary' | 'quiet' }) {
+  return <Link className={`standard-button standard-button--${tone}`} to={to} aria-label={label}>{children}</Link>;
+}
+function MoreButton({ count, onClick }: { count: number; onClick: () => void }) {
+  const { text, ar } = useStudio();
+  return <div className="mw-home__more"><Button tone="quiet" onClick={onClick}>{text('عرض المزيد', 'Show more')} ({n(ar, count)})</Button></div>;
+}
+function Card({ id, title, help, action, children }: { id: string; title: string; help?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mw-home-card" aria-labelledby={id}>
+      <div className="mw-home-card__head">
+        <div className="mw-home-card__title"><h2 id={id}>{title}</h2>{help && <HelpButton topic={title}>{help}</HelpButton>}</div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * /m: what is going on and what to do about it. Four figures that open their page, what is waiting on this person, this
+ * week's posts as they will look, every project's journey, and what works for the company today.
+ */
 export function HomePage() {
   const s = useStudio();
   const w = useWorkspace();
   const canOpen = useCanOpen();
+  const navigate = useNavigate();
+  const narrow = useNarrowScreen();
   const me = useAccessStore((x) => x.me);
   const accessReady = useAccessStore((x) => x.status) === 'ready';
   const canHome = useHas('marketing', 'overview.view');
@@ -34,25 +93,39 @@ export function HomePage() {
   const canSchedule = useHas('marketing', 'publishing.schedule');
   const canManageAds = useHas('marketing', 'campaigns.manage');
   const canReport = useHas('marketing', 'campaigns.cost_report');
+  const canBrand = useHas('marketing', 'studio.brand');
+  const canPlan = useHas('marketing', 'content.plan');
   const [attention, setAttention] = useState<Attention | null>(null);
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [report, setReport] = useState<CostReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ body: string; attempt: number } | null>(null);
+  const [more, setMore] = useState(false);
 
+  const read = useRef(0);
+  /** Reads what is waiting; a later read wins over an earlier one. Resolves to whether it worked. */
+  const load = useCallback(async () => {
+    const ticket = ++read.current;
+    try {
+      const [a, r, p] = await Promise.all([w.api.view<Attention>('attention'), w.api.view<Readiness>('readiness'),
+        canFacts ? w.api.view<{ projects: ProjectSummary[] }>('projects').then((x) => x.projects) : Promise.resolve(null)]);
+      if (ticket === read.current) { setAttention(a); setReadiness(r); setProjects(p); setError(null); }
+      return true;
+    } catch (e) {
+      console.error('[marketing] home', e);
+      if (ticket === read.current) setError((was) => ({ body: explain(e, s.ar), attempt: (was?.attempt ?? 0) + 1 }));
+      return false;
+    }
+  }, [w.api, canFacts, s.ar]);
   useEffect(() => {
-    if (!canHome) return;
-    let active = true;
-    Promise.all([w.api.view<Attention>('attention'), w.api.view<Readiness>('readiness'),
-      canFacts ? w.api.view<{ projects: ProjectSummary[] }>('projects').then((r) => r.projects) : Promise.resolve(null)])
-      .then(([a, r, p]) => { if (active) { setAttention(a); setReadiness(r); setProjects(p); setError(null); } })
-      .catch((e) => { console.error('[marketing] home', e); if (active) setError(explain(e, s.ar)); });
-    return () => { active = false; };
-  }, [w.api, canHome, canFacts, s.data, s.ar]);
+    if (!canHome) return undefined;
+    void load();
+    return () => { read.current += 1; };
+  }, [load, canHome, s.data]);
   // What each project's campaigns brought over 90 days, for the journeys' last step.
   const period = useMemo(() => periodEndingToday(90, riyadhDay(new Date())), []);
   useEffect(() => {
-    if (!canHome || !canReport) return;
+    if (!canHome || !canReport) return undefined;
     let active = true;
     w.costReport.report(period.from, period.to, 'last')
       .then((r) => { if (active) setReport(r); })
@@ -69,7 +142,6 @@ export function HomePage() {
       <p>{s.text('لا تسمح صلاحيات حسابك بفتح أي قسم في التسويق. اطلب من مسؤول مساحة العمل منحك القسم الذي تحتاجه.', 'Your account cannot open any marketing section. Ask your workspace administrator for the section you need.')}</p>
     </div></div>;
   }
-
   const { data, ar, text, userId } = s;
   const inScope = (projectId: string | null) => !s.project || projectId === s.project;
   const content = data.content.filter((c) => inScope(c.project_id));
@@ -90,94 +162,242 @@ export function HomePage() {
   // One project: its page; several: the list, where each shows its own count.
   const projectLink = (ids: (string | null)[]) => { const one = [...new Set(ids)]; return one.length === 1 && one[0] ? `/m/projects/${one[0]}` : '/m/projects'; };
   const contentLink = (items: { id: string; project_id: string | null }[]) => (items.length === 1 ? `/m/content/${items[0]!.id}` : projectLink(items.map((x) => x.project_id)));
-  const waiting: Waiting[] = [
-    { key: 'booked', icon: <CalendarX size={18} />, tone: 'danger', count: booked.length, to: contentLink(booked), mine: canSchedule,
-      label: text('منشورات مجدولة لدى المنصة بحقائق قديمة: ستُنشر كما هي ما لم تُلغَ', 'Posts already scheduled at the platform with out-of-date facts: they go out as they are unless cancelled'),
+  const waiting: Waiting[] = ([
+    { key: 'booked', group: 'urgent', icon: <CalendarX aria-hidden />, count: booked.length, to: contentLink(booked), mine: canSchedule, names: booked.map((x) => x.title),
+      title: text('منشورات مجدولة بحقائق قديمة', 'Scheduled posts with old facts'), note: text('ستُنشر كما هي ما لم تُلغَ', 'They go out as they are unless cancelled'), action: text('راجعها', 'Check posts'),
       who: text('يلغيها من يملك صلاحية الجدولة', 'Someone who can schedule posts cancels them') },
-    { key: 'ads', icon: <Megaphone size={18} />, tone: 'danger', count: inAds.length, to: s.href('/m/campaigns'), mine: canManageAds,
-      label: text('تصاميم في إعلانات تعمل الآن بحقائق قديمة', 'Designs in ads running now with out-of-date facts'),
+    { key: 'ads', group: 'urgent', icon: <Megaphone aria-hidden />, count: inAds.length, to: s.href('/m/campaigns'), mine: canManageAds, names: inAds.map((x) => x.title),
+      title: text('تصاميم إعلانات بحقائق قديمة', 'Ad designs with old facts'), note: text('في إعلانات تعمل الآن', 'In ads running now'), action: text('افتح الحملات', 'See campaigns'),
       who: text('يوقفها مدير الحملات', 'A campaign manager pauses them') },
-    { key: 'stale', icon: <FileWarning size={18} />, tone: 'danger', count: loose.length, to: contentLink(loose), mine: canRecheck,
-      label: text('أعمال معتمدة تغيّرت حقائق مشروعها: تحقق منها. لا تُجدول ولا تدخل إعلانًا جديدًا حتى ذلك', 'Approved work whose project facts changed: recheck it. It cannot be scheduled or put into a new ad until then'),
+    { key: 'stale', group: 'urgent', icon: <FileWarning aria-hidden />, count: loose.length, to: contentLink(loose), mine: canRecheck, names: loose.map((x) => x.title),
+      title: text('أعمال معتمدة تغيّرت حقائقها', 'Approved work with changed facts'), note: text('لا تُجدول ولا تدخل إعلانًا جديدًا حتى التحقق منها', 'No scheduling or new ads until rechecked'), action: text('تحقق منها', 'Recheck'),
       who: text('يتحقق منها من يملك صلاحية التحقق من الأعمال', 'Someone allowed to recheck work checks it') },
-    { key: 'unchecked', icon: <FileWarning size={18} />, tone: 'warning', count: unchecked.length, to: contentLink(unchecked), mine: canRecheck,
-      label: text('أعمال اعتُمدت قبل حفظ الحقائق: طابق كل عمل مرة واحدة بحقائق اليوم', 'Work approved before facts were kept: check each piece once against today’s facts'),
+    { key: 'posts', group: 'urgent', icon: <Send aria-hidden />, count: attentionPosts.length, to: s.href('/m/publishing'), mine: canSchedule, names: attentionPosts.map((p) => data.content.find((c) => c.id === p.content_id)?.title),
+      title: text('منشورات تحتاج انتباهًا', 'Posts that need attention'), action: text('افتح النشر', 'See posts'), who: text('يتابعها من يملك صلاحية الجدولة', 'Someone who can schedule posts follows them up') },
+    { key: 'unchecked', group: 'check', icon: <FileWarning aria-hidden />, count: unchecked.length, to: contentLink(unchecked), mine: canRecheck, names: unchecked.map((x) => x.title),
+      title: text('أعمال اعتُمدت قبل حفظ الحقائق', 'Approved before facts were kept'), note: text('طابق كل عمل مرة واحدة بحقائق اليوم', 'Check each once against today’s facts'), action: text('طابقها', 'Check facts'),
       who: text('يطابقها من يملك صلاحية التحقق من الأعمال', 'Someone allowed to recheck work checks them') },
-    { key: 'facts', icon: <AlertTriangle size={18} />, tone: 'warning', count: factsChanged.length, to: projectLink(factsChanged.map((x) => x.id)), mine: canApproveFacts,
-      label: text('مشاريع ابتعد مخزونها عن حقائقها المعتمدة', 'Projects whose inventory moved away from their approved facts'),
+    { key: 'facts', group: 'check', icon: <AlertTriangle aria-hidden />, count: factsChanged.length, to: projectLink(factsChanged.map((x) => x.id)), mine: canApproveFacts, names: factsChanged.map((x) => x.name),
+      title: text('مشاريع تغيّر مخزونها', 'Projects whose inventory moved'), note: text('ابتعد عن الحقائق المعتمدة', 'Away from the approved facts'), action: text('راجع الحقائق', 'Review facts'),
       who: text('يعتمد الحقائق الجديدة مدير التسويق', 'A marketing manager approves the new facts') },
-    { key: 'mine', icon: <ClipboardCheck size={18} />, tone: 'info', count: mine.length, to: s.href('/m/my-work'), mine: true,
-      label: text('خطوات مسندة إليك: كتابة أو تصميم أو مراجعة', 'Steps assigned to you: writing, design or review') },
-    { key: 'unowned', icon: <UserX size={18} />, tone: 'warning', count: unowned.length, to: s.href('/m/content'), mine: canAssign,
-      label: text('خطوات لا يملكها أحد: لن يراها أحد في أعماله حتى تُسند', 'Steps nobody owns: nobody sees them in their work until they are assigned'),
-      who: text('يسندها من يملك صلاحية الإسناد', 'Someone who can assign work assigns them') },
-    { key: 'meta', icon: <Hourglass size={18} />, tone: 'warning', count: attention?.meta_changes?.length ?? 0, to: s.href('/m/campaigns'), mine: canManageAds,
-      label: text('تغييرات في ميتا تنتظر التأكيد: لا يُرسل غيرها لنفس الإعلان', 'Changes at Meta waiting for confirmation: nothing else is sent to those ads'),
+    { key: 'meta', group: 'check', icon: <Hourglass aria-hidden />, count: attention?.meta_changes?.length ?? 0, to: s.href('/m/campaigns'), mine: canManageAds, names: (attention?.meta_changes ?? []).map((x) => x.name),
+      title: text('تغييرات في ميتا تنتظر التأكيد', 'Meta changes to confirm'), note: text('لا يُرسل غيرها لنفس الإعلان', 'Nothing else is sent to those ads'), action: text('افتح الحملات', 'See campaigns'),
       who: text('يفحصها مدير الحملات', 'A campaign manager checks them') },
-    { key: 'posts', icon: <Send size={18} />, tone: 'warning', count: attentionPosts.length, to: s.href('/m/publishing'), mine: canSchedule,
-      label: text('منشورات تحتاج انتباهًا', 'Posts that need attention'), who: text('يتابعها من يملك صلاحية الجدولة', 'Someone who can schedule posts follows them up') },
-    { key: 'notices', icon: <BellRing size={18} />, tone: 'info', count: notices.length, to: noticeRules.size === 1 ? s.href(`/m/rules/${notices[0]!.rule_id}`) : s.href('/m/rules'), mine: true,
-      label: text('تنبيهات القواعد التي وصلتك في آخر 7 أيام', 'Rule notices sent to you in the last 7 days') },
-  ].filter((x) => x.count > 0);
+    { key: 'mine', group: 'team', icon: <ClipboardCheck aria-hidden />, count: mine.length, to: s.href('/m/my-work'), mine: true, names: mine.map((x) => x.title),
+      title: text('خطوات مسندة إليك', 'Steps assigned to you'), note: text('كتابة أو تصميم أو مراجعة', 'Writing, design or review'), action: text('افتح أعمالي', 'My work') },
+    { key: 'unowned', group: 'team', icon: <UserX aria-hidden />, count: unowned.length, to: s.href('/m/content'), mine: canAssign, names: unowned.map((x) => x.title),
+      title: text('خطوات لا يملكها أحد', 'Steps nobody owns'), note: text('لن يراها أحد في أعماله حتى تُسند', 'Nobody sees them in their work until assigned'), action: text('أسندها', 'Assign'),
+      who: text('يسندها من يملك صلاحية الإسناد', 'Someone who can assign work assigns them') },
+    { key: 'notices', group: 'team', icon: <BellRing aria-hidden />, count: notices.length, to: noticeRules.size === 1 ? s.href(`/m/rules/${notices[0]!.rule_id}`) : s.href('/m/rules'), mine: true, names: notices.map((x) => x.rule),
+      title: text('تنبيهات القواعد', 'Rule notices'), note: text('وصلتك في آخر 7 أيام', 'Sent to you in the last 7 days'), action: text('افتح القواعد', 'See rules') },
+  ] satisfies Waiting[]).filter((x) => x.count > 0);
   const forMe = waiting.filter((x) => x.mine);
   const others = waiting.filter((x) => !x.mine);
+  const visible = more ? forMe : forMe.filter((x, i) => x.group === 'urgent' || i < (narrow ? PHONE_ROWS : ROWS));
+  const groups: [Group, string][] = [['urgent', text('عاجل', 'Urgent')], ['check', text('للمراجعة', 'To check')], ['team', text('عمل الفريق', 'Your team’s work')]];
   const shown = s.project ? data.projects.filter((p) => p.id === s.project) : data.projects;
   const results = report ? resultsByProject(report, (id) => data.campaigns.find((c) => c.id === id)?.project_id ?? null) : null;
 
-  const row = (x: Waiting) => (
-    <li key={x.key} className={`mw-waiting-item ${x.tone}`}>
-      <span className="mw-waiting-icon" aria-hidden>{x.icon}</span>
-      <span className="mw-waiting-text"><span className="mw-waiting-count">{n(ar, x.count)}</span> <span className="mw-waiting-label">{x.label}</span>
-        {!x.mine && x.who && <span className="app-muted mw-waiting-who">{x.who}</span>}</span>
-      {canOpen(x.to) && <Link className="app-btn" to={x.to} aria-label={`${text('افتح', 'Open')}: ${x.label}`}>{text('افتح', 'Open')}</Link>}
-    </li>
-  );
+  const today = riyadhDay(new Date());
+  const posts = homePosts(data, inScope);
+  const out = goingOut(posts, today);
+  const counts = results?.filter((r) => !s.project || r.project_id === s.project);
+  const total = (pick: (r: ProjectResult) => number | null) => counts?.reduce((t, r) => t + (pick(r) ?? 0), 0);
+  /** A box opens its page when the role may; otherwise it is a plain box. */
+  const box = (to: string, label: string, item: Parameters<typeof withOpen>[0]): KeyFigureItem =>
+    withOpen(item, canOpen(to) ? { onOpen: () => navigate(s.href(to)), href: s.href(to), openLabel: label } : null);
+  const toCalendar = text('افتح التقويم', 'Open the calendar');
+  const figures: KeyFigureItem[] = [
+    box('/m/calendar', toCalendar, { key: 'out', label: text('للنشر هذا الأسبوع', 'Going out this week'), value: out.total,
+      hint: text(`${n(true, out.scheduled)} مجدول · ${n(true, out.planned)} مخطط`, `${out.scheduled} scheduled · ${out.planned} planned`) }),
+    box('/m/calendar', toCalendar, { key: 'undated', label: text('بلا موعد بعد', 'No date yet'), value: undated(data, inScope).length, hint: text('غير مخططة', 'Not planned') }),
+    box('/m/content', text('افتح الطلبات', 'Open requests'), { key: 'open', label: text('قيد العمل', 'In progress'), value: content.filter((c) => openTask(c, data.tasks)).length, hint: text('خطوات مفتوحة', 'Open steps') }),
+    ...(canReport ? [box('/m/results', text('افتح النتائج', 'Open results'), { key: 'signed', label: text('حجوزات موقّعة', 'Signed reservations'), value: total((r) => r.signed),
+      hint: counts ? text(`وصل ${n(true, total((r) => r.arrivals))} · 90 يومًا`, `${total((r) => r.arrivals)} arrived · 90 days`) : text('آخر 90 يومًا', 'Last 90 days') })] : []),
+  ];
+
+  const Forward = ar ? ChevronLeft : ChevronRight;
+  // What is left to set up, as today: several steps lead the page, a last one stays beside what it completes.
+  const steps: SetupStep[] = !readiness ? [] : [
+    (!readiness.brand?.name || !readiness.brand.logo) && canBrand ? ['/m/studio/brand', 'أكمل هوية الشركة: الاسم والشعار والألوان', 'Finish the brand: name, logo and colours'] : null,
+    readiness.projects.approved === 0 && canApproveFacts ? ['/m/projects', 'راجع حقائق مشروع واعتمدها: الأسعار والمساحات والوحدات التي يذكرها التسويق', 'Check and approve a project’s facts: the prices, areas and units marketing quotes'] : null,
+    data.content.length === 0 && canPlan ? ['/m/content', 'اطلب أول تصميم أو منشور', 'Request the first design or post'] : null,
+    !data.content.some((c) => c.target_publish_at) && canPlan ? ['/m/calendar', 'خطّط مواعيده في التقويم، دون ربط أي حساب', 'Plan its dates on the calendar, without connecting any account'] : null,
+  ].filter((x): x is SetupStep => x !== null);
+  const named = (x: Waiting) => {
+    const names = x.names.filter((name): name is string => Boolean(name));
+    if (!names.length) return null;
+    const rest = x.count - 1;
+    return <><bdi>{names[0]}</bdi>{rest > 0 && text(` و${n(true, rest)} غيره`, ` and ${rest} more`)}</>;
+  };
+  const row = (x: Waiting) => {
+    const name = named(x), action = x.mine ? x.action : text('افتح', 'Open'), open = canOpen(x.to);
+    const body = (
+      <>
+        {x.icon}
+        <span className="mw-need__text">
+          <span className="mw-need__title"><span>{x.title}</span><bdi className="mw-need__count">{n(ar, x.count)}</bdi></span>
+          {(name || x.note) && <span className="mw-need__note">{name}{name && x.note && ' · '}{x.note}</span>}
+          {!x.mine && x.who && <span className="mw-need__note">{x.who}</span>}
+        </span>
+        {open && (narrow ? <Forward aria-hidden /> : <ButtonLink to={x.to} label={`${action}: ${x.title}`}>{action}</ButtonLink>)}
+      </>
+    );
+    // On a phone the whole row opens it (P13.S9.4), so its words keep the room a button would take.
+    return <li key={x.key}>{open && narrow ? <Link className="mw-need__row" to={x.to}>{body}</Link> : <div className="mw-need__row">{body}</div>}</li>;
+  };
   return (
-    <div className="mw-page">
-      <MarketingPageTitle>{text("الرئيسية", "Home")}</MarketingPageTitle>
-      <section className="mw-section" aria-labelledby="mw-waiting">
-        <h2 id="mw-waiting">{text('ما ينتظرك', 'What needs you')}</h2>
-        {error ? (
-          // A failed check never reads as "nothing is waiting".
-          <div className="app-notice danger" role="alert">{text('تعذّر التحقق مما ينتظرك: ', 'What needs you could not be checked: ')}{error}</div>
-        ) : attention === null ? (
-          <p className="app-muted" role="status">{text('جارٍ التحقق…', 'Checking…')}</p>
-        ) : (
-          <>
-            {forMe.length === 0
-              ? <div className="mw-calm"><CheckCircle2 size={20} aria-hidden /> {text('لا شيء ينتظرك الآن.', 'Nothing is waiting on you right now.')}</div>
-              : <ul className="mw-waiting">{forMe.map(row)}</ul>}
-            {others.length > 0 && (
-              <details className="mw-history">
-                <summary>{text(`ينتظر غيرك (${n(true, others.reduce((t, x) => t + x.count, 0))})`, `Waiting on others (${others.reduce((t, x) => t + x.count, 0)})`)}</summary>
-                <ul className="mw-waiting">{others.map(row)}</ul>
-              </details>
+    <div className="mw-page mw-home">
+      <MarketingPageTitle>{text('الرئيسية', 'Home')}</MarketingPageTitle>
+      <KeyFigures label={text('أرقام التسويق', 'Marketing figures')} items={figures} />
+      <div className="mw-home__cols">
+        <div className="mw-home__col">
+          <Card id="mw-waiting" title={text('ما ينتظرك', 'What needs you')}>
+            {error ? (
+              // A failed check never reads as "nothing is waiting".
+              <FailureBanner placement="in-place" attempt={error.attempt} message={`${text('تعذّر التحقق مما ينتظرك: ', 'What needs you could not be checked: ')}${error.body}`}
+                onRetry={async () => { if (!await load()) throw new Error('marketing_home_read_refused'); }} />
+            ) : attention === null ? (
+              <LoadingShapes variant="list" label={text('جارٍ التحقق مما ينتظرك', 'Checking what needs you')} />
+            ) : (
+              <>
+                {forMe.length === 0 && <p className="mw-home__calm"><CheckCircle2 aria-hidden /> {text('لا شيء ينتظرك الآن.', 'Nothing is waiting on you right now.')}</p>}
+                {groups.map(([group, label]) => {
+                  const rows = visible.filter((x) => x.group === group);
+                  return rows.length > 0 && (
+                    <div key={group}>
+                      <h3 className="mw-need__group" id={`mw-need-${group}`}>{label}</h3>
+                      <ul className={`mw-need mw-need--${group}`} aria-labelledby={`mw-need-${group}`}>{rows.map(row)}</ul>
+                    </div>
+                  );
+                })}
+                {visible.length < forMe.length && <MoreButton count={forMe.length - visible.length} onClick={() => setMore(true)} />}
+                {others.length > 0 && (
+                  <details>
+                    <summary>{text(`ينتظر غيرك (${n(true, others.reduce((t, x) => t + x.count, 0))})`, `Waiting on others (${others.reduce((t, x) => t + x.count, 0)})`)}<ChevronDown aria-hidden /></summary>
+                    <ul className="mw-need">{others.map(row)}</ul>
+                  </details>
+                )}
+              </>
             )}
-          </>
-        )}
-      </section>
-
-      <section className="mw-section" aria-labelledby="mw-journeys">
-        <div className="mw-section-head">
-          <h2 id="mw-journeys">{text('مشاريعك', 'Your projects')}</h2>
-          <p className="app-muted">{text('من حقائق المشروع إلى عميل وحجز يمكن تتبّعهما.', 'From the project’s facts to a client and a reservation you can trace.')}</p>
+          </Card>
+          {steps.length > 1 && <Card id="mw-start" title={text('ابدأ من هنا', 'Start here')}><SetupSteps steps={steps} /></Card>}
+          <Card id="mw-journeys" title={text('مشاريعك', 'Your projects')}
+            help={<p>{text('من حقائق المشروع إلى عميل وحجز يمكن تتبّعهما. النتائج من حملات آخر 90 يومًا.', 'From the project’s facts to a client and a reservation you can trace. Results are from campaigns in the last 90 days.')}</p>}
+            action={shown.length > PROJECTS && canOpen('/m/projects') && <ButtonLink to="/m/projects">{text('عرض الكل', 'Show all')} ({n(ar, shown.length)})</ButtonLink>}>
+            {shown.length === 0 ? (
+              <EmptyLine message={text('لا مشاريع بعد. يبدأ التسويق من مشروع في المخزون: أسعاره ومساحاته ووحداته المتاحة.', 'No projects yet. Marketing starts from a project in inventory: its prices, areas and available units.')}
+                action={{ label: text('افتح المخزون', 'Open inventory'), onClick: () => navigate('/model/all_projects') }} />
+            ) : (
+              <ul className="mw-glance">
+                {shown.slice(0, canOpen('/m/projects') ? PROJECTS : undefined).map((p) => <Journey key={p.id} id={p.id} name={p.project_name} summary={projects?.find((x) => x.id === p.id)} canFacts={canFacts}
+                  result={results ? results.find((r) => r.project_id === p.id) ?? null : undefined} />)}
+              </ul>
+            )}
+          </Card>
         </div>
-        {shown.length === 0 ? (
-          <div className="app-empty">
-            <h3>{text('لا مشاريع بعد', 'No projects yet')}</h3>
-            <p>{text('يبدأ التسويق من مشروع في المخزون: أسعاره ومساحاته ووحداته المتاحة.', 'Marketing starts from a project in inventory: its prices, areas and available units.')}</p>
-            <Link className="app-btn primary" to="/model/all_projects">{text('افتح المخزون', 'Open inventory')}</Link>
-          </div>
-        ) : (
-          <div className="mw-journeys">
-            {shown.map((p) => <Journey key={p.id} id={p.id} name={p.project_name} summary={projects?.find((x) => x.id === p.id)} canFacts={canFacts}
-              result={results ? results.find((r) => r.project_id === p.id) ?? null : undefined} />)}
-          </div>
-        )}
-      </section>
-
-      {readiness && <ReadinessSummary readiness={readiness} />}
+        <div className="mw-home__col">
+          <WeekPosts posts={posts} today={today} />
+          {readiness && <ReadinessSummary readiness={readiness} steps={steps.length === 1 ? steps : []} />}
+        </div>
+      </div>
     </div>
+  );
+}
+
+const KIND: Record<HomePostKind, [string, string, StatusTone]> = {
+  planned: ['مخطط', 'Planned', 'quiet'], scheduled: ['مجدول لدى المنصة', 'Scheduled', 'sand'], published: ['منشور', 'Posted', 'success'], attention: ['يحتاج انتباهًا', 'Needs attention', 'danger'],
+};
+
+/** Posts a phone lists before «عرض المزيد». */
+const PHONE_POSTS = 4;
+
+function PostPicture({ post }: { post: HomePost }) {
+  const picture = useSignedThumb(post.files[0]?.file_id);
+  return <span className="mw-week__picture">{picture ? <img src={picture.thumb} alt="" decoding="async" /> : <ImageIcon aria-hidden />}</span>;
+}
+
+/** This week's posts: the chosen one in the phone, the rest as small pictures; on a phone, a list of pictures. */
+function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
+  const s = useStudio();
+  const canOpen = useCanOpen();
+  const navigate = useNavigate();
+  const narrow = useNarrowScreen();
+  const { text, ar, data } = s;
+  const [picked, setPicked] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const week = postsToShow(posts, today);
+  const post = week.posts.find((p) => p.key === picked) ?? nextPost(week.posts, today);
+  const language = ar ? 'ar' : 'en';
+  // A phone's list starts with what needs attention and what goes out next; what was already posted comes last.
+  const listed = [...week.posts.filter((p) => p.kind !== 'published'), ...week.posts.filter((p) => p.kind === 'published')];
+  const rows = all ? listed : listed.slice(0, PHONE_POSTS);
+  const when = (p: HomePost) => (p.at ? formatFull(new Date(p.at), new Date(), language) : formatDate(p.day, new Date(), language));
+  const where = (p: HomePost) => [p.platform && platformName(p.platform, ar), when(p)].filter(Boolean).join(' · ');
+  const chip = (p: HomePost) => <StatusChip tone={KIND[p.kind][2]} className="mw-week__chip">{KIND[p.kind][ar ? 0 : 1]}</StatusChip>;
+  const calendar = canOpen('/m/calendar');
+  const Forward = ar ? ChevronLeft : ChevronRight;
+  return (
+    <Card id="mw-week" title={week.thisWeek || !week.posts.length ? text('منشورات هذا الأسبوع', 'This week’s posts') : text('المنشورات القادمة', 'Next posts')}
+      action={calendar && week.posts.length > 0 && <ButtonLink to={s.href('/m/calendar')}>{text('التقويم', 'Calendar')}</ButtonLink>}>
+      {!post ? (
+        <EmptyLine message={text('لا منشورات مخططة.', 'No posts planned.')} action={calendar ? { label: text('خطّط المواعيد', 'Plan dates'), onClick: () => navigate(s.href('/m/calendar')) } : undefined} />
+      ) : narrow ? (
+        <>
+        <ul className="mw-week__list">
+          {rows.map((p) => {
+            const body = <><PostPicture post={p} /><span className="mw-week__facts"><strong><bdi>{p.content.title}</bdi></strong><span>{where(p)}</span>{chip(p)}</span></>;
+            return <li key={p.key}>{canOpen(`/m/content/${p.content.id}`)
+              ? <Link className="mw-week__post" to={`/m/content/${p.content.id}`}>{body}<Forward aria-hidden /></Link>
+              : <div className="mw-week__post">{body}</div>}</li>;
+          })}
+        </ul>
+        {rows.length < listed.length && <MoreButton count={listed.length - rows.length} onClick={() => setAll(true)} />}
+        </>
+      ) : (
+        <>
+          <ChosenPost key={post.key} post={post} handle={data.accounts.find((a) => (post.accountId ? a.id === post.accountId : a.platform === post.platform && a.is_connected))?.handle} />
+          <div className="mw-week__facts">
+            <strong><bdi>{post.content.title}</bdi></strong>
+            <span>{where(post)}</span>
+            <div className="mw-week__line">{chip(post)}
+              {canOpen(`/m/content/${post.content.id}`) && <ButtonLink to={`/m/content/${post.content.id}`} label={text(`افتح المنشور: ${post.content.title}`, `Open post: ${post.content.title}`)}>{text('افتح المنشور', 'Open post')}</ButtonLink>}
+            </div>
+          </div>
+          {week.posts.length > 1 && (
+            <ul className="mw-week__rail" aria-label={text('اختر منشورًا', 'Choose a post')}>
+              {week.posts.map((p) => (
+                <li key={p.key}>
+                  <button type="button" className="mw-week__pick" aria-pressed={p.key === post.key} aria-label={`${p.content.title} · ${when(p)} · ${KIND[p.kind][ar ? 0 : 1]}`} onClick={() => setPicked(p.key)}>
+                    <PostPicture post={p} />
+                    <span aria-hidden="true">{new Intl.DateTimeFormat(language, { weekday: ar ? 'long' : 'short', timeZone: 'UTC' }).format(new Date(`${p.day}T00:00:00Z`))}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
+  const { text, ar } = useStudio();
+  const files = post.files.map((f) => ({ file_id: f.file_id, url: null, thumb_url: null, kind: f.kind as 'photo', mime_type: f.mime_type }));
+  const urls = useAssetUrls(files);
+  const still = useSignedThumb(post.files[0]?.file_id);
+  const platform = post.platform ?? '';
+  const media = files.flatMap((f) => {
+    const url = urls.urlFor(f), video = (f.kind as string) === 'video';
+    return url ? [{ type: video ? 'video' as const : 'image' as const, url, alt: post.content.title, ...(video && still ? { poster: still.thumb } : {}) }] : [];
+  });
+  const caption = typeof post.content.data.caption === 'string' ? post.content.data.caption : undefined;
+  return (
+    <DevicePreview size="small" label={text(`كيف سيظهر المنشور: ${post.content.title}`, `How the post will look: ${post.content.title}`)}>
+      <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: handle || platformName(platform, ar) }} media={media} caption={caption}
+        emptyText={!post.files.length ? text('لا تصميم بعد', 'No design yet') : urls.error ? text('تعذّر فتح الصورة', 'The picture could not be opened') : text('جارٍ فتح الصورة…', 'Opening the picture…')} />
+    </DevicePreview>
   );
 }
 
@@ -203,72 +423,73 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
   const facts = !canFacts ? null
     : !summary ? { tone: 'neutral', label: text('…', '…') }
       : !summary.approved ? { tone: 'warning', label: text('لم تُعتمد بعد', 'Not approved yet') }
-        : summary.approved.fingerprint !== summary.fingerprint ? { tone: 'danger', label: text('ابتعد المخزون عنها', 'Inventory moved away from them') }
+        : summary.approved.fingerprint !== summary.fingerprint ? { tone: 'danger', label: text('تغيّر المخزون', 'Inventory moved') }
           : { tone: 'good', label: text(`معتمدة · الإصدار ${n(true, summary.approved.version)}`, `Approved · version ${summary.approved.version}`) };
   // A step the role cannot open is plain text, never a way out of Marketing.
-  const step = (key: string, label: string, body: ReactNode, to: string) => canOpen(to)
-    ? <Link key={key} className="mw-step" to={to}><span className="mw-step-label">{label}</span><span className="mw-step-body">{body}</span></Link>
-    : <div key={key} className="mw-step plain"><span className="mw-step-label">{label}</span><span className="mw-step-body">{body}</span></div>;
-  const resultsBody = result === undefined ? text('العملاء والزيارات والحجوزات', 'Clients, visits, reservations')
-    : result === null ? text('لا نتائج حملات في آخر 90 يومًا', 'No campaign results in the last 90 days')
-      : text(`${n(true, result.arrivals ?? 0)} وصلوا · حجوزات موقّعة: ${n(true, result.signed)} · 90 يومًا`, `${result.arrivals ?? 0} arrived · ${result.signed} signed · 90 days`);
+  const step = (label: string, body: ReactNode, to: string) => {
+    const inside = <><span className="mw-glance__label">{label}</span><span className="mw-glance__values">{body}</span></>;
+    return canOpen(to) ? <Link className="mw-glance__step" to={to}>{inside}</Link> : <div className="mw-glance__step">{inside}</div>;
+  };
+  const value = (count: number, words: string) => <span className="mw-glance__value" data-zero={count === 0 || undefined}><b><bdi>{n(ar, count)}</bdi></b> {words}</span>;
+  const page = `/m/projects/${id}`;
   return (
-    <article className="mw-journey">
-      <header>{canOpen(`/m/projects/${id}`) ? <Link to={`/m/projects/${id}`} className="mw-journey-name">{name}</Link> : <span className="mw-journey-name">{name}</span>}</header>
-      <div className="mw-steps">
-        {facts && step('facts', text('الحقائق', 'Facts'), <Status tone={facts.tone}>{facts.label}</Status>, `/m/projects/${id}`)}
-        {step('production', text('الإنتاج', 'Production'), <>
-          {text(`${n(true, counts.in_progress)} قيد العمل · ${n(true, counts.approved)} معتمد`, `${counts.in_progress} in progress · ${counts.approved} approved`)}
-          {counts.stale > 0 && <Status tone="danger">{text(`تحتاج تحققًا: ${n(true, counts.stale)}`, `${counts.stale} to recheck (facts changed)`)}</Status>}
-        </>, `/m/content?project=${id}`)}
-        {step('posting', text('النشر', 'Posting'), text(`${n(true, planned.length)} مخطط · ${n(true, scheduled.length)} مجدول · ${n(true, published.length)} منشور`, `${planned.length} planned · ${scheduled.length} scheduled · ${published.length} posted`), `/m/calendar?project=${id}`)}
-        {step('ads', text('الإعلانات', 'Ads'), campaigns.length === 0 ? text('لا حملات', 'No campaigns') : counted(ar, campaigns.length, WORDS.campaign), `/m/campaigns?project=${id}`)}
-        {step('results', text('النتائج', 'Results'), resultsBody, `/m/results?project=${id}`)}
+    <li>
+      <div className="mw-glance__head">
+        {canOpen(page) ? <Link to={page} className="mw-glance__name"><bdi>{name}</bdi></Link> : <span className="mw-glance__name"><bdi>{name}</bdi></span>}
+        {facts && summary && <Status tone={facts.tone}>{facts.label}</Status>}
       </div>
-    </article>
+      <div className="mw-glance__steps">
+        {step(text('الإنتاج', 'Production'), <>
+          {value(counts.in_progress, text('قيد العمل', 'in progress'))}{value(counts.approved, text('معتمد', 'approved'))}
+          {counts.stale > 0 && <Status tone="danger">{text(`تحتاج تحققًا: ${n(true, counts.stale)}`, `${counts.stale} to recheck`)}</Status>}
+        </>, `/m/content?project=${id}`)}
+        {step(text('النشر', 'Posting'), <>{value(planned.length, text('مخطط', 'planned'))}{value(scheduled.length, text('مجدول', 'scheduled'))}{value(published.length, text('منشور', 'posted'))}</>, `/m/calendar?project=${id}`)}
+        {step(text('الإعلانات', 'Ads'), campaigns.length === 0 ? text('لا حملات', 'No campaigns') : <span className="mw-glance__value"><b>{counted(ar, campaigns.length, WORDS.campaign)}</b></span>, `/m/campaigns?project=${id}`)}
+        {step(text('النتائج', 'Results'), result === undefined ? text('العملاء والزيارات والحجوزات', 'Clients, visits, reservations')
+          : result === null ? text('لا نتائج حملات', 'No campaign results')
+            : <>{value(result.arrivals ?? 0, text('وصلوا', 'arrived'))}{value(result.signed, text('حجوزات موقّعة', 'signed'))}</>, `/m/results?project=${id}`)}
+      </div>
+    </li>
   );
 }
 
-function ReadinessSummary({ readiness }: { readiness: Readiness }) {
-  const s = useStudio();
+function SetupSteps({ steps }: { steps: SetupStep[] }) {
+  const { text, ar } = useStudio();
   const canOpen = useCanOpen();
-  const { text, ar, instagram, data } = s;
-  const canBrand = useHas('marketing', 'studio.brand');
-  const canApprove = useHas('marketing', 'facts.approve');
-  const canPlan = useHas('marketing', 'content.plan');
+  const Forward = ar ? ChevronLeft : ChevronRight;
+  return (
+    <ol className="mw-ready__next" aria-label={text('الخطوات التالية', 'Next steps')}>
+      {steps.map(([to, a, e]) => <li key={to}>{canOpen(to) ? <ButtonLink to={to} tone="quiet">{text(a, e)}<Forward aria-hidden /></ButtonLink> : <span>{text(a, e)}</span>}</li>)}
+    </ol>
+  );
+}
+
+function ReadinessSummary({ readiness, steps }: { readiness: Readiness; steps: SetupStep[] }) {
+  const { text, ar, instagram } = useStudio();
   const connected = readiness.accounts.filter((a) => a.connected);
   const brand = readiness.brand;
   const facts = readiness.projects;
-  const chips: { ok: boolean | null; label: string }[] = [
-    { ok: Boolean(brand?.name && brand.logo), label: brand?.name && brand.logo ? text('الهوية جاهزة', 'Brand set') : brand?.name ? text('الهوية: الشعار ناقص', 'Brand: logo missing') : text('الهوية غير مكتملة', 'Brand not set') },
-    { ok: facts.total > 0 && facts.approved === facts.total,
-      label: text(`حقائق معتمدة وحالية: ${n(ar, facts.approved)} من ${n(ar, facts.total)}`, `Approved, current facts: ${facts.approved} of ${facts.total}`)
+  const rows: { ok: boolean | null; name: string; state: string }[] = [
+    { ok: Boolean(brand?.name && brand.logo), name: text('الهوية', 'Brand'), state: brand?.name && brand.logo ? text('جاهزة', 'Set') : brand?.name ? text('الشعار ناقص', 'Logo missing') : text('غير مكتملة', 'Not set') },
+    { ok: facts.total > 0 && facts.approved === facts.total, name: text('حقائق معتمدة وحالية', 'Approved, current facts'),
+      state: text(`${n(ar, facts.approved)} من ${n(ar, facts.total)}`, `${facts.approved} of ${facts.total}`)
         + ((facts.outdated ?? 0) > 0 ? text(` · ابتعد المخزون عن ${n(true, facts.outdated ?? 0)}`, ` · inventory moved for ${facts.outdated}`) : '') },
-    { ok: connected.length > 0 ? true : null, label: connected.length ? text(`حسابات متصلة: ${n(ar, connected.length)}`, `Accounts connected: ${connected.length}`) : text('لا حساب متصل: التخطيط يعمل بدونه', 'No account connected: planning works without one') },
-    { ok: readiness.meta?.imported_at ? true : null, label: readiness.meta?.imported_at ? text('أرقام ميتا مستوردة', 'Meta numbers imported') : text('أرقام ميتا لم تُستورد', 'Meta numbers never imported') },
-    { ok: instagram.activated ? true : null, label: instagram.activated ? text('النشر التلقائي مفعّل', 'Automatic posting on') : text('النشر التلقائي غير مفعّل', 'Automatic posting off') },
-    { ok: readiness.writer?.enabled ? true : null, label: readiness.writer?.enabled ? text('الكاتب الآلي مفعّل', 'AI writer on') : text('الكاتب الآلي غير مفعّل', 'AI writer off') },
+    { ok: connected.length > 0 ? true : null, name: text('حسابات متصلة', 'Accounts connected'), state: connected.length ? n(ar, connected.length) : text('لا شيء: التخطيط يعمل بدونه', 'None: planning works without one') },
+    { ok: readiness.meta?.imported_at ? true : null, name: text('أرقام ميتا', 'Meta numbers'), state: readiness.meta?.imported_at ? text('مستوردة', 'Imported') : text('لم تُستورد', 'Never imported') },
+    { ok: instagram.activated ? true : null, name: text('النشر التلقائي', 'Automatic posting'), state: instagram.activated ? text('مفعّل', 'On') : text('غير مفعّل', 'Off') },
+    { ok: readiness.writer?.enabled ? true : null, name: text('الكاتب الآلي', 'AI writer'), state: readiness.writer?.enabled ? text('مفعّل', 'On') : text('غير مفعّل', 'Off') },
   ];
-  const start = [
-    (!brand?.name || !brand.logo) && canBrand ? ['/m/studio/brand', 'أكمل هوية الشركة: الاسم والشعار والألوان', 'Finish the brand: name, logo and colours'] : null,
-    facts.approved === 0 && canApprove ? ['/m/projects', 'راجع حقائق مشروع واعتمدها: الأسعار والمساحات والوحدات التي يذكرها التسويق', 'Check and approve a project’s facts: the prices, areas and units marketing quotes'] : null,
-    data.content.length === 0 && canPlan ? ['/m/content', 'اطلب أول تصميم أو منشور', 'Request the first design or post'] : null,
-    !data.content.some((c) => c.target_publish_at) && canPlan ? ['/m/calendar', 'خطّط مواعيده في التقويم، دون ربط أي حساب', 'Plan its dates on the calendar, without connecting any account'] : null,
-  ].filter((x): x is [string, string, string] => x !== null);
   return (
-    <section className="mw-section" aria-labelledby="mw-ready">
-      <div className="mw-section-head">
-        <h2 id="mw-ready">{text('ما يعمل لشركتك اليوم', 'What works for your company today')}</h2>
-        <Link className="app-btn" to="/m/readiness">{text('التفاصيل', 'Details')}</Link>
-      </div>
-      <ul className="mw-chips">
-        {chips.map((c) => <li key={c.label} className={`mw-chip ${c.ok === true ? 'good' : c.ok === false ? 'warning' : 'neutral'}`}>{c.label}</li>)}
+    <Card id="mw-ready" title={text('ما يعمل اليوم', 'What works today')} action={<ButtonLink to="/m/readiness">{text('التفاصيل', 'Details')}</ButtonLink>}>
+      <ul className="mw-ready">
+        {rows.map((x) => (
+          <li key={x.name} data-ok={x.ok === true}>
+            {x.ok === true ? <CheckCircle2 aria-hidden /> : x.ok === false ? <AlertTriangle aria-hidden /> : <Circle aria-hidden />}
+            <span className="mw-ready__name">{x.name}</span><span className="mw-ready__state">{x.state}</span>
+          </li>
+        ))}
       </ul>
-      {start.length > 0 && (
-        <ol className="mw-start">
-          {start.map(([to, a, e]) => <li key={to}>{canOpen(to) ? <Link to={to}>{text(a, e)}</Link> : <span>{text(a, e)}</span>}</li>)}
-        </ol>
-      )}
-    </section>
+      {steps.length > 0 && <SetupSteps steps={steps} />}
+    </Card>
   );
 }

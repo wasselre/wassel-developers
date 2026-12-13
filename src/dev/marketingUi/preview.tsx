@@ -65,7 +65,7 @@ import { KitPage } from './kit';
 import { files, json, ME, stillPath, storagePath, type Request as SampleRequest } from './base';
 import { accounts, channels, socialResults } from './lanes/accounts';
 import { ads } from './lanes/ads';
-import { home } from './lanes/home';
+import { home, homeLast } from './lanes/home';
 import { library } from './lanes/library';
 import { planning, publishing } from './lanes/planning';
 import { withBrand } from './lanes/studio/brand';
@@ -83,7 +83,7 @@ if (!supabase) throw new Error('Start this preview with: node scripts/product/ma
 const params = new URLSearchParams(window.location.search);
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const framed = params.get('frame') !== 'none';
-const lanes = [home, brochuresLane, requestsLane, library, planning, accounts, ads];
+const lanes = [home, brochuresLane, requestsLane, library, planning, accounts, ads, homeLast];
 
 /* ── the app's own requests, answered here; anything else is refused ─────── */
 const fileRow = (id: string) => {

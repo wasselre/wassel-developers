@@ -318,18 +318,43 @@ async function checkScheduleReason(page, origin, width, lang) {
   console.log(`ok ${label}: disabled with «${said}» under it, tied by aria-describedby; Cancel keeps its height`);
 }
 
+/** What Meta's reviewers look for on an Instagram post's card, by its own labels: a number without its word is not enough. */
+const POST_WORDS = {
+  ar: ['المشاهدات', 'التفاعل', 'الإعجابات', 'التعليقات', 'الحفظ', 'الوصول', 'المشاركات'],
+  en: ['Views', 'Engagement', 'Likes', 'Comments', 'Saves', 'Reach', 'Shares'],
+};
+
 async function checkPostResults(page, origin, width, lang) {
   const label = `marketing-post-results-${width}-${lang}`;
   await open(page, origin, width, lang, '', '/m/social/results');
   const refresh = page.getByRole('button', { name: lang === 'ar' ? 'تحديث الأرقام' : 'Update numbers', exact: true });
   await refresh.waitFor({ state: 'visible' });
+  const tells = (text, where) => {
+    for (const expected of ['12,400', '10,200', '35', '12:00', lang === 'ar' ? 'ميتا' : 'Meta']) {
+      if (!text.includes(expected)) throw new Error(`${label}: missing «${expected}» in the post results ${where}`);
+    }
+    if (/[٠-٩۰-۹]/.test(text)) throw new Error(`${label}: Arabic-Indic digits in the post results ${where}`);
+  };
+  // The cards are the first view. Every Instagram card says the whole story, without switching view.
+  await page.locator('.post-card').first().waitFor({ state: 'visible' });
+  let instagramCards = 0;
+  for (const card of await page.locator('.post-card').all()) {
+    tells(await card.textContent(), 'cards');
+    if (!(await card.locator('[data-platform-mark="instagram"]').count())) continue;
+    instagramCards += 1;
+    const words = (await card.locator('dt').filter({ visible: true }).allInnerTexts()).map((word) => word.trim());
+    for (const word of POST_WORDS[lang]) {
+      if (!words.includes(word)) throw new Error(`${label}: an Instagram card does not say «${word}»`);
+    }
+  }
+  if (!instagramCards) throw new Error(`${label}: no Instagram card in the sample`);
+  await noSidewaysScroll(page, label);
+  await nothingClipped(page, label);
+  // The list holds the same numbers.
+  await page.getByRole('tab', { name: lang === 'ar' ? 'قائمة' : 'List', exact: true }).click();
   const table = page.locator('table');
   await table.waitFor({ state: 'visible' });
-  const text = await table.textContent();
-  for (const expected of ['12,400', '10,200', '35', '12:00', lang === 'ar' ? 'ميتا' : 'Meta']) {
-    if (!text.includes(expected)) throw new Error(`${label}: missing «${expected}» in the post results`);
-  }
-  if (/[٠-٩۰-۹]/.test(text)) throw new Error(`${label}: Arabic-Indic digits in the post results`);
+  tells(await table.textContent(), 'list');
   await refresh.click();
   const summary = lang === 'ar' ? 'حُدّثت أرقام منشورين (ميتا 1، النشر التلقائي 1).' : 'Updated 2 posts (Meta 1, automatic publishing 1).';
   const note = page.locator('.app-notice').filter({ hasText: summary });
@@ -349,7 +374,7 @@ async function checkWorkspacePostResults(page, origin, lang) {
   if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.getByLabel('Role', { exact: true }).selectOption('postResultsOnly');
   await page.getByRole('button', { name: lang === 'ar' ? 'تحديث الأرقام' : 'Update numbers', exact: true }).waitFor({ state: 'visible' });
-  await page.locator('table').waitFor({ state: 'visible' });
+  await page.locator('.post-card').first().waitFor({ state: 'visible' });
   await settle(page, label);
   await noSidewaysScroll(page, label);
   await nothingClipped(page, label);

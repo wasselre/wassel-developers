@@ -74,10 +74,23 @@ END $$;
 REVOKE ALL ON FUNCTION app_private.wa_stop_lock(text[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.wa_stop_lock(text[]) TO service_role;
 
+-- The conversation records of a chat, found by its number as the owner. Under a person's row security that search
+-- cannot use records_wid_idx and reads every conversation, so a person's door takes the ids from here and asks
+-- their row security about those only. app_private is not served to anyone (scripts/fleet/lib/roles.mjs).
+CREATE OR REPLACE FUNCTION app_private.wa_chat_records(p_chat text) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT ARRAY(SELECT r.id FROM public.records r WHERE r.data->>'wid' = p_chat
+                 AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'chats') ORDER BY r.created_at, r.id)
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_chat_records(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.wa_chat_records(text) TO authenticated, service_role;
+
 -- ---------------------------------------------------------------- the record of a way back
 CREATE TABLE IF NOT EXISTS public.app_whatsapp_opt_backs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   chat_wid text NOT NULL CHECK (length(chat_wid) BETWEEN 3 AND 120),
+  -- The conversation's record, as app_whatsapp_opt_outs keeps it: a person reads this row when they can open that one.
+  chat_record_id uuid,
   client_id uuid,
   how text NOT NULL CHECK (how IN ('keyword', 'person')),
   -- The customer's START.
@@ -99,7 +112,7 @@ GRANT ALL ON public.app_whatsapp_opt_backs TO service_role;
 DROP POLICY IF EXISTS app_whatsapp_opt_backs_read ON public.app_whatsapp_opt_backs;
 CREATE POLICY app_whatsapp_opt_backs_read ON public.app_whatsapp_opt_backs FOR SELECT TO authenticated
   USING ((SELECT app_private.has('sales', 'broadcasts.view') OR app_private.has('sales', 'broadcasts.send'))
-         OR ((SELECT app_private.has('sales', 'conversations.view')) AND EXISTS (SELECT 1 FROM public.records r WHERE r.data->>'wid' = chat_wid)));
+         OR ((SELECT app_private.has('sales', 'conversations.view')) AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = chat_record_id)));
 
 -- ---------------------------------------------------------------- the way back
 -- Clears the client's stop on all their chats. {back, chats}: back is whether a stop was cleared.
@@ -129,15 +142,15 @@ BEGIN
   IF v_rows = 0 AND NOT EXISTS (SELECT 1 FROM public.app_wa_agent_conversations c WHERE c.chat_wid = ANY (v_chats) AND c.status = 'stopped') THEN
     -- Nothing to clear. A START is still remembered on every chat, so an older stop that arrives late on any is over.
     IF p_how = 'keyword' THEN
-      INSERT INTO public.app_whatsapp_opt_backs(chat_wid, client_id, how, message_id, back_at)
-      SELECT w, v_client, 'keyword', p_message_id, v_at FROM unnest(v_chats) w ORDER BY w
+      INSERT INTO public.app_whatsapp_opt_backs(chat_wid, chat_record_id, client_id, how, message_id, back_at)
+      SELECT w, (app_private.wa_chat_records(w))[1], v_client, 'keyword', p_message_id, v_at FROM unnest(v_chats) w ORDER BY w
       ON CONFLICT (chat_wid, message_id) WHERE message_id IS NOT NULL DO NOTHING;
     END IF;
     RETURN '{"back":false,"chats":[]}';
   END IF;
   v_back_at := CASE WHEN p_how = 'keyword' THEN v_at ELSE coalesce(date_trunc('second', v_newest) + interval '1 second', date_trunc('second', now())) END;
-  INSERT INTO public.app_whatsapp_opt_backs(chat_wid, client_id, how, message_id, done_by, stopped_at, back_at)
-  SELECT w, v_client, p_how, nullif(p_message_id, ''), p_by, (SELECT o.opted_out_at FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = w), v_back_at
+  INSERT INTO public.app_whatsapp_opt_backs(chat_wid, chat_record_id, client_id, how, message_id, done_by, stopped_at, back_at)
+  SELECT w, (app_private.wa_chat_records(w))[1], v_client, p_how, nullif(p_message_id, ''), p_by, (SELECT o.opted_out_at FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = w), v_back_at
     FROM unnest(v_chats) w ORDER BY w
   ON CONFLICT (chat_wid, message_id) WHERE message_id IS NOT NULL DO NOTHING;
   -- Only what was read above: a stop filed this moment stays.
@@ -181,9 +194,11 @@ GRANT EXECUTE ON FUNCTION app_private.wa_opt_back_person(text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.app_wa_opt_back_staff(p_chat_wid text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_records uuid[] := app_private.wa_chat_records(p_chat_wid);
 BEGIN
-  -- Read as the person: only a conversation their own row security shows them.
-  IF NOT EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'chats' AND r.data->>'wid' = p_chat_wid) THEN
+  -- Read as the person: only a conversation their own row security shows them. The answer is the same for one they
+  -- cannot open and for one that does not exist.
+  IF NOT EXISTS (SELECT 1 FROM public.records r WHERE r.id = ANY (v_records)) THEN
     RAISE EXCEPTION 'Conversation access denied' USING ERRCODE = '42501';
   END IF;
   RETURN app_private.wa_opt_back_person(p_chat_wid);

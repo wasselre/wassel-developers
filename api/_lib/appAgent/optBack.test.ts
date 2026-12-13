@@ -262,6 +262,8 @@ describe('a person undoing the stop', () => {
     const me = await scalar<string>('select id from users where auth_uid=$1', [PEOPLE.agent]);
     expect((await backs(p)).map((b) => [b.how, b.done_by, b.message_id])).toEqual(Array(3).fill(['person', me, null]));
     expect(await block(p.chats[0]!)).toBeNull();
+    // Each row carries its own conversation, and a person reads the rows of those they can open.
+    expect(await scalar(`select bool_and(b.chat_record_id=r.id) from app_whatsapp_opt_backs b join records r on r.data->>'wid'=b.chat_wid where b.chat_wid=any($1)`, [p.chats])).toBe(true);
   });
   it('with no stop answers false and writes nothing', async () => {
     const p = await person(1);
@@ -283,7 +285,8 @@ describe('a person undoing the stop', () => {
     await stop(p.chats[0]!, at(0));
     // Holds the permission, but this conversation is not theirs to open.
     await expect(undo(p.chats[0]!, PEOPLE.agent)).rejects.toMatchObject({ code: '42501', message: 'Conversation access denied' });
-    await expect(undo('12025559998@c.us', PEOPLE.manager)).rejects.toMatchObject({ code: '42501' });
+    // A chat that does not exist gets the very same answer.
+    await expect(undo('12025559998@c.us', PEOPLE.agent)).rejects.toMatchObject({ code: '42501', message: 'Conversation access denied' });
     // Can open it, but holds no permission to send.
     const q2 = await person(1, PEOPLE.other, PEOPLE.manager);
     await q(`insert into app_whatsapp_opt_outs(chat_wid,source) values($1,'keyword')`, [q2.chats[0]]);

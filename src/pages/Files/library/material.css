@@ -52,39 +52,29 @@
 }
 
 /* ── the filter row and its sheet ─────────────────────────────────────────── */
-/* ListControls' inner wrappers step aside one level further than in the marketing row, so the search, the boxes, «More
-   filters» and the count keep one line, and the chips take a line of their own under it. */
+/* ListControls' inner wrappers step aside one level further than in the marketing row, so its parts share one line and wrap
+   in the order they are written, which is the order Tab takes. Nothing here may use `order`. */
 .marketing-filter-row.material-bar .standard-list-controls__filters-mask,
 .marketing-filter-row.material-bar .standard-list-controls__filters {
   display: contents;
 }
 
-.marketing-filter-row.material-bar .standard-list-controls__more {
-  order: 2;
-}
-
 /* The search gives way first, so the count keeps its place on the one line at 1366 with the side menu open. */
 @media (min-width: 768px) {
-  .marketing-filter-row.material-bar .standard-list-controls__search {
+  .marketing-filter-row.material-bar .standard-list-controls__bar > .standard-list-controls__search {
     flex: 1 1 200px;
     max-width: 320px;
   }
 }
 
-.marketing-filter-row.material-bar .standard-list-controls__filters .standard-list-controls__count {
-  order: 3;
-}
-
-.marketing-filter-row.material-bar:has(.standard-list-controls__active-chip, .standard-list-controls__clear-all)::after {
+/* Chips and «Clear all» start a line of their own after «More filters»; the count closes it. */
+.marketing-filter-row.material-bar:has(.standard-list-controls__active-chip) .standard-list-controls__quick::after,
+.marketing-filter-row.material-bar:has(.standard-list-controls__clear-all):not(:has(.standard-list-controls__empty)) .standard-list-controls__quick::after {
   flex: 0 0 100%;
-  order: 4;
-  height: 0;
-  margin-top: calc(-1 * var(--standard-space-8));
   content: '';
 }
 
 .marketing-filter-row.material-bar .standard-list-controls__active-chip {
-  order: 5;
   max-width: 100%;
 }
 
@@ -94,16 +84,7 @@
   text-overflow: ellipsis;
 }
 
-.marketing-filter-row.material-bar .standard-list-controls__clear-all,
-.marketing-filter-row.material-bar .standard-list-controls__filters > :has(> .standard-list-controls__clear-all) {
-  order: 6;
-}
-
-/* «No results» comes under the chips that caused it, and its own button is then the one that clears. */
-.marketing-filter-row.material-bar .standard-list-controls__empty {
-  order: 7;
-}
-
+/* «No results» has its own button, which is then the one that clears. */
 .marketing-filter-row.material-bar:has(.standard-list-controls__empty) .standard-list-controls__clear-all {
   display: none;
 }

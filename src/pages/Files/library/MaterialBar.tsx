@@ -171,18 +171,22 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
     </div>
   );
 
+  // Given to ListControls, so they come after the search for the eye and for Tab.
+  const boxes = (
+    <div className="marketing-filter-row__filters">
+      <TickFilter name="document_type" hideLabel label={names.document_type.label} all={text('كل الأنواع', 'All types')}
+        some={(count) => text(count === 2 ? 'نوعان' : count <= 10 ? `${count} أنواع` : `${count} نوعاً`, `${count} types`)}
+        options={countedChoices('document_type', types.map((type) => type.value))} value={listOf('document_type')} onChange={(next) => set('document_type', next)} />
+      <TickFilter name="reach" hideLabel label={names.reach.label} all={text('يراه: الكل', 'Seen by: all')}
+        options={countedChoices('reach')} value={listOf('reach')} onChange={(next) => set('reach', next)} />
+      <CompactFilter filter={{ key: 'sort', label: t('files.library.sort_by'), value: sort, onChange: (next) => onSort(next as BusinessFileSort), options: LIBRARY_SORTS.map((value) => ({ value, label: t(`files.library.sort.${value}`) })) }} />
+    </div>
+  );
+
   return (
     <div className="marketing-filter-row material-bar" role="group" aria-label={text('تصفية مواد التسويق', 'Filter the marketing material')} dir={standardDirection(language)} data-unanswered={unanswered || undefined}>
-      <div className="marketing-filter-row__filters">
-        <TickFilter name="document_type" hideLabel label={names.document_type.label} all={text('كل الأنواع', 'All types')}
-          some={(count) => text(count === 2 ? 'نوعان' : count <= 10 ? `${count} أنواع` : `${count} نوعاً`, `${count} types`)}
-          options={countedChoices('document_type', types.map((type) => type.value))} value={listOf('document_type')} onChange={(next) => set('document_type', next)} />
-        <TickFilter name="reach" hideLabel label={names.reach.label} all={text('يراه: الكل', 'Seen by: all')}
-          options={countedChoices('reach')} value={listOf('reach')} onChange={(next) => set('reach', next)} />
-        <CompactFilter filter={{ key: 'sort', label: t('files.library.sort_by'), value: sort, onChange: (next) => onSort(next as BusinessFileSort), options: LIBRARY_SORTS.map((value) => ({ value, label: t(`files.library.sort.${value}`) })) }} />
-      </div>
       <ListControls search={searchInput} onSearchChange={onSearchInput} searchLabel={text('ابحث في مواد التسويق', 'Search the marketing material')} searchPlaceholder={text('عنوان أو وصف أو وسم', 'Title, description or tag')}
-        quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} extraFilters={chips}
+        afterSearch={boxes} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} extraFilters={chips}
         outsideFiltersOn={(listOf('document_type').length > 0 ? 1 : 0) + (listOf('reach').length > 0 ? 1 : 0)} outsideFigureIsCount={false}
         moreFilters={sheet} resultCount={total} onClearFilters={onClear} />
     </div>

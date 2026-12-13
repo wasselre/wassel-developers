@@ -153,6 +153,7 @@
   /* The details' buttons in their own order, two across, so the post keeps most of the screen. */
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions .standard-button { height: auto; padding-inline: var(--standard-space-12); white-space: normal; }
+  .standard-overlay__surface:has(.publish-details) .marketing-modal-actions :is(.standard-button__content, .standard-button__label) { min-width: 0; white-space: normal; overflow-wrap: normal; text-align: center; }
   /* An odd last button takes its whole row, so no half of a row stays empty. */
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .publish-schedule, .publish-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }

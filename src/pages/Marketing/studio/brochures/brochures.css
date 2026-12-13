@@ -79,7 +79,9 @@
 .br-open__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); min-height: var(--standard-tap-computer); }
 .br-open__head h2 { min-width: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); line-height: 1.4; overflow-wrap: anywhere; }
 .br-open__body, .br-open__side { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-16); min-width: 0; }
-.br-thumbs { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+/* Five pages to a row, so a ten-page brochure fills two. */
+.br-thumbs { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); max-width: 312px; }
+.br-thumbs[data-shape='landscape'] { max-width: 392px; }
 .br-thumbs button { box-sizing: border-box; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: var(--standard-space-4); width: 56px; height: 72px; padding: var(--standard-space-4); border: 1px solid var(--standard-border-20); border-radius: 8px; background: var(--standard-white); color: var(--standard-earth); font-family: inherit; font-size: var(--standard-text-13); font-weight: var(--standard-weight-bold); line-height: 1; cursor: pointer; }
 .br-thumbs[data-shape='landscape'] button { width: 72px; height: 60px; }
 .br-thumbs button[aria-current] { padding: 3px; border: 2px solid var(--standard-copper); background: var(--standard-sand); color: var(--standard-shade); }
@@ -155,12 +157,9 @@
   .br-choices[data-choice='br-profile'] .br-choice__art { flex: 0 0 72px; height: 88px; }
 }
 @media (max-width: 767px) {
-  /* One row: the filters swipe sideways (P8.3) beside Grid | List. A card is its cover beside its words, so two brochures show. */
-  .br-bar { flex-wrap: nowrap; }
-  .br-bar > .standard-view-switch { flex: 0 0 auto; }
-  .br-bar > .studio-filters { flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .br-bar > .studio-filters::-webkit-scrollbar { display: none; }
-  .br-bar > .studio-filters > * { flex: 0 0 auto; white-space: nowrap; }
+  /* Every filter shows, on two lines (P8.1); Grid | List has its own line under them. A card is its cover beside its words. */
+  .br-bar > .studio-filters { flex: 1 0 100%; }
+  .br-bar > .standard-view-switch { margin-inline-start: auto; }
   .br-cards { gap: var(--standard-space-12); }
   .br-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-content: start; gap: var(--standard-space-8) var(--standard-space-12); padding: var(--standard-space-12); }
   .br-card > * { grid-column: 1 / -1; }

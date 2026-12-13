@@ -7,8 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileText, ListPlus, Loader2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
-import { DataList } from '@/components/ui/standard/DataList';
+import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { TextField } from '@/components/ui/standard/Field';
 import { number } from '@/components/ui/standard/format';
 import DualRangeSlider from '@/components/ui/DualRangeSlider';
@@ -65,7 +66,17 @@ interface UnitsInventoryProps {
   onSelectionChange?: (ids: string[]) => void;
   /** A host may open the shared unit drawer with its own client-option context. */
   onOpenUnit?: (unit: UnitView) => void;
+  /** A follow-up (Sales review, point 16): the units that suit the client. They come first in the list, in the chosen
+   *  order, each with a tag. null: the client gave nothing to match a unit on. Absent: a plain list. */
+  suitableIds?: string[] | null;
+  /** Inside the Projects & units window (one project, beside a task or a chat): few filters first, the price beside the
+   *  unit number, and no column that says nothing. */
+  windowed?: boolean;
+  /** Pick mode on a phone: the choose button joins the list's own selection bar, so one bar shows one count. */
+  selectionChoose?: { label: string; onClick: () => void };
 }
+
+type UnitRow = { id: string; unit: UnitView };
 
 /** Drop the punctuation reps omit when typing a code by hand (B-18 -> b18). */
 const stripSeparators = (s: string) => s.replace(/[\s\-_/.]/g, '');
@@ -78,7 +89,7 @@ export default function UnitsInventory(props: UnitsInventoryProps) {
   const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
   return <UnitsForScope key={`${actor}:${props.projectId ?? props.project?.id ?? 'all'}:${props.clientId ?? 'none'}`} {...props} />;
 }
-function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit }: UnitsInventoryProps) {
+function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit, suitableIds, windowed = false, selectionChoose }: UnitsInventoryProps) {
   const listRoot = useRef<HTMLDivElement>(null), route = useLocation(), navigate = useNavigate();
   const editorParams = new URLSearchParams(route.search), editorScope = `${projectId ?? project?.id ?? 'all'}:${clientId ?? 'none'}`;
   const editorHere = editorParams.get('inventory-editor-owner') === editorScope;
@@ -244,6 +255,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
     [isAr],
   );
 
+  const suitable = useMemo(() => new Set(suitableIds ?? []), [suitableIds]);
   const filtered = useMemo(() => {
     const pMin = priceMin ? Number(priceMin) : null;
     const pMax = priceMax ? Number(priceMax) : null;
@@ -267,8 +279,9 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
       if (aMax !== null && (u.area ?? 0) > aMax) return false;
       return true;
     });
-    return sortUnits(out, sortKey);
-  }, [allUnits, searchTokens, searchHaystack, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey]);
+    const sorted = sortUnits(out, sortKey);
+    return suitable.size ? [...sorted.filter((u) => suitable.has(u.id)), ...sorted.filter((u) => !suitable.has(u.id))] : sorted;
+  }, [suitable, allUnits, searchTokens, searchHaystack, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey]);
 
   // How many of THIS project's units sit under each status / type / floor
   // option. Drives both the count shown beside each choice and the decision to
@@ -372,6 +385,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
     [isAr, filtered, models, records, projectId],
   );
 
+  const [moreFilters, setMoreFilters] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
@@ -419,71 +433,31 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
       ? <CommercialPanel unit={unit.raw} isAr={isAr} editor={{ kind: editorKind, draftId: editorDraft }} onCloseEditor={closeCommercialEditor} />
       : <TaskPage title={isAr ? 'مسودة الحجز' : 'Reservation draft'} onClose={closeCommercialEditor}><p role="alert">{isAr ? 'هذه الوحدة أو المسودة غير متاحة في هذا العرض.' : 'This unit or draft is unavailable in this view.'}</p></TaskPage>;
   }
-  return (
-    <div ref={listRoot} className="space-y-3">
-      {/* Toolbar — search + the filter pills on one wrapping row. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <TextField label={isAr ? 'بحث الوحدات' : 'Search units'} type="search" value={search} onChange={setSearch} />
-        <InventorySelect className={selectCls(!!status)} value={status} onChange={(e) => setStatus(e.target.value)} title={isAr ? 'الحالة' : 'Status'}>
-          <option value="">{isAr ? 'كل الحالات' : 'All statuses'}</option>
-          <option value="open">{isAr ? 'متاحة للبيع' : 'Open for sale'}</option>
-          {STATUS_OPTIONS
-            .filter((o) => optionCounts.status.has(o.value) || o.value === status)
-            .map((o) => <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.status.get(o.value) ?? 0})</option>)}
-        </InventorySelect>
+  // The window shows one project (its name is the title): what decides comes first, and a fact no unit has is left out.
+  const arrange = (columns: Array<DataColumn<UnitRow>>) => !windowed ? columns
+    : ['unit', 'price', 'status', 'area', 'type', 'floor', 'building'].flatMap((key) => columns.filter((column) => column.key === key))
+      .filter(({ key }) => (key !== 'building' || allUnits.some((unit) => unit.building)) && (key !== 'floor' || allUnits.some((unit) => unit.floor)));
+  const typeFilter = (
         <InventorySelect className={selectCls(!!type)} value={type} onChange={(e) => setType(e.target.value)} title={isAr ? 'النوع' : 'Type'}>
           <option value="">{isAr ? 'كل الأنواع' : 'All types'}</option>
           {(typeField?.options ?? [])
             .filter((o) => optionCounts.type.has(o.value) || o.value === type)
             .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.type.get(o.value) ?? 0})</option>)}
         </InventorySelect>
+  );
+  const floorFilter = (
         <InventorySelect className={selectCls(!!floor)} value={floor} onChange={(e) => setFloor(e.target.value)} title={isAr ? 'الطابق' : 'Floor'}>
           <option value="">{isAr ? 'كل الطوابق' : 'All floors'}</option>
           {floorOptions
             .filter((o) => optionCounts.floor.has(o.value) || o.value === floor)
             .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.floor.get(o.value) ?? 0})</option>)}
         </InventorySelect>
-        <InventorySelect className={selectCls(false)} value={tableSort ? "table" : sortKey} onChange={(e) => { if (e.target.value !== "table") setSortKey(e.target.value as UnitSortKey); }} title={isAr ? 'الترتيب' : 'Sort'}>
-          {tableSort && <option value="table">{`${tableSort.key === 'price' ? isAr ? 'السعر' : 'Price' : isAr ? 'المساحة' : 'Area'} · ${tableSort.direction === 'ascending' ? isAr ? 'تصاعدي' : 'Ascending' : isAr ? 'تنازلي' : 'Descending'}`}</option>}
-          <option value="cheapest">{isAr ? 'الأرخص' : 'Cheapest'}</option>
-          <option value="largest">{isAr ? 'الأكبر مساحة' : 'Largest'}</option>
-          <option value="best_per_m2">{isAr ? 'أفضل سعر متر' : 'Best price/m²'}</option>
-          <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>
-        </InventorySelect>
-
-        {activeFilterCount > 0 && (
-          <Button
-            type="button"
-            onClick={clearFilters} variant="ghost"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-terracotta hover:bg-terracotta/10"
-          >
-            <X size={13} /> {isAr ? `مسح (${activeFilterCount})` : `Clear (${activeFilterCount})`}
-          </Button>
-        )}
-
-        {/* Units table PDF — send to the client (in a chat) or download. The PDF
-            reflects the CURRENT filter (`filtered`). */}
-        {filtered.length > 0 && (!chatPdf || projectView) && (
-          <div className="ms-auto">
-            {chatPdf ? (
-              <Button variant="secondary" className="text-xs py-1!" onClick={() => setPdfOpen(true)}>
-                <FileText size={13} className="inline -mt-0.5 me-1" />
-                {isAr ? `إرسال رابط الوحدات (${filtered.length})` : `Send units link (${filtered.length})`}
-              </Button>
-            ) : (
-              <Button variant="secondary" className="text-xs py-1!" disabled={downloading} onClick={() => void downloadTable()}>
-                {downloading ? <Loader2 size={13} className="inline -mt-0.5 me-1 animate-spin" /> : <Download size={13} className="inline -mt-0.5 me-1" />}
-                {isAr ? `تنزيل PDF (${filtered.length})` : `Download PDF (${filtered.length})`}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Price / area range sliders — drag either handle; the two ends are the
-          min and the max, bounded by this project's own unit range. */}
+  );
+  // Price / area range sliders — drag either handle; the two ends are the min and the max, bounded by this project's own
+  // unit range.
+  const rangeSliders = <>
       {((bedBounds && bedBounds.max > bedBounds.min) || (priceBounds && priceBounds.max > priceBounds.min) || (areaBounds && areaBounds.max > areaBounds.min)) && (
-        <div className="grid auto-cols-[minmax(180px,1fr)] grid-flow-col gap-4 overflow-x-auto rounded-lg border border-sand/40 bg-cream/20 px-3 py-2.5">
+        <div className={windowed ? 'grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4' : 'grid auto-cols-[minmax(180px,1fr)] grid-flow-col gap-4 overflow-x-auto rounded-lg border border-sand/40 bg-cream/20 px-3 py-2.5'}>
           {bedBounds && bedBounds.max > bedBounds.min && (
             <DualRangeSlider
               className="min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
@@ -537,6 +511,116 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
           )}
         </div>
       )}
+  </>;
+  const foldedCount = (type ? 1 : 0) + (floor ? 1 : 0) + (bedMin || bedMax ? 1 : 0) + (priceMin || priceMax ? 1 : 0) + (areaMin || areaMax ? 1 : 0);
+  const hasMoreFilters = foldedCount > 0 || optionCounts.type.size > 1 || optionCounts.floor.size > 1
+    || [bedBounds, priceBounds, areaBounds].some((bounds) => bounds && bounds.max > bounds.min);
+  return (
+    <div ref={listRoot} className="space-y-3">
+      {windowed ? <>
+        {/* A window beside the task: what narrows the list most is one row, the rest is folded (P13.S5.6). */}
+        <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1"><TextField label={isAr ? 'بحث الوحدات' : 'Search units'} type="search" value={search} onChange={setSearch} /></div>
+          <SearchPicker label={isAr ? 'الحالة' : 'Status'} noRecent value={status} onChange={setStatus} options={[
+            { value: '', label: isAr ? 'كل الحالات' : 'All statuses' }, { value: 'open', label: isAr ? 'متاحة للبيع' : 'Open for sale' },
+            ...STATUS_OPTIONS.filter((o) => optionCounts.status.has(o.value) || o.value === status).map((o) => ({ value: o.value, label: `${isAr ? o.label_ar : o.label_en} (${optionCounts.status.get(o.value) ?? 0})` }))]} />
+          <SearchPicker label={isAr ? 'الترتيب' : 'Sort'} noRecent value={tableSort ? 'table' : sortKey} onChange={(value) => { if (value !== 'table') setSortKey(value as UnitSortKey); }} options={[
+            ...(tableSort ? [{ value: 'table', label: `${tableSort.key === 'price' ? isAr ? 'السعر' : 'Price' : isAr ? 'المساحة' : 'Area'} · ${tableSort.direction === 'ascending' ? isAr ? 'تصاعدي' : 'Ascending' : isAr ? 'تنازلي' : 'Descending'}` }] : []),
+            { value: 'cheapest', label: isAr ? 'الأرخص' : 'Cheapest' }, { value: 'largest', label: isAr ? 'الأكبر مساحة' : 'Largest' },
+            { value: 'best_per_m2', label: isAr ? 'أفضل سعر متر' : 'Best price/m²' }, { value: 'newest', label: isAr ? 'الأحدث' : 'Newest' }]} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasMoreFilters && <Button variant="secondary" aria-expanded={moreFilters} onClick={() => setMoreFilters((open) => !open)}>
+            {isAr ? 'المزيد من التصفية' : 'More filters'}{foldedCount > 0 && <> (<bdi>{foldedCount}</bdi>)</>}
+          </Button>}
+          {activeFilterCount > 0 && (
+          <Button
+            type="button"
+            onClick={clearFilters} variant="ghost"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-terracotta hover:bg-terracotta/10"
+          >
+            <X size={13} /> {isAr ? `مسح (${activeFilterCount})` : `Clear (${activeFilterCount})`}
+          </Button>
+        )}
+          {filtered.length > 0 && (!chatPdf || projectView) && (
+          <div className="ms-auto">
+            {chatPdf ? (
+              <Button variant="secondary" className="text-xs py-1!" onClick={() => setPdfOpen(true)}>
+                <FileText size={13} className="inline -mt-0.5 me-1" />
+                {isAr ? `إرسال رابط الوحدات (${filtered.length})` : `Send units link (${filtered.length})`}
+              </Button>
+            ) : (
+              <Button variant="secondary" className="text-xs py-1!" disabled={downloading} onClick={() => void downloadTable()}>
+                {downloading ? <Loader2 size={13} className="inline -mt-0.5 me-1 animate-spin" /> : <Download size={13} className="inline -mt-0.5 me-1" />}
+                {isAr ? `تنزيل PDF (${filtered.length})` : `Download PDF (${filtered.length})`}
+              </Button>
+            )}
+          </div>
+        )}
+        </div>
+        {moreFilters && <div className="space-y-3 rounded-lg border border-sand/40 bg-white p-3">
+          {(optionCounts.type.size > 1 || type || optionCounts.floor.size > 1 || floor) && <div className="flex flex-wrap gap-3">
+            {(optionCounts.type.size > 1 || type) && typeFilter}
+            {(optionCounts.floor.size > 1 || floor) && floorFilter}
+          </div>}
+          {rangeSliders}
+        </div>}
+        {suitableIds !== undefined && allUnits.length > 0 && <p className="text-xs text-charcoal/70" role="status">{suitableIds === null
+        ? isAr ? 'أضف تفضيلات العميل ليظهر ما يناسبه أولاً.' : 'Add the client’s preferences to see what suits them first.'
+        : suitable.size ? isAr ? <>تناسب العميل: <bdi>{suitable.size}</bdi> · تظهر أولاً</> : <>Suits the client: <bdi>{suitable.size}</bdi> · shown first</>
+          : isAr ? 'لا توجد وحدة متاحة تطابق كل تفضيلات العميل.' : 'No available unit meets all the client’s preferences.'}</p>}
+      </> : <>
+      {/* Toolbar — search + the filter pills on one wrapping row. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <TextField label={isAr ? 'بحث الوحدات' : 'Search units'} type="search" value={search} onChange={setSearch} />
+        <InventorySelect className={selectCls(!!status)} value={status} onChange={(e) => setStatus(e.target.value)} title={isAr ? 'الحالة' : 'Status'}>
+          <option value="">{isAr ? 'كل الحالات' : 'All statuses'}</option>
+          <option value="open">{isAr ? 'متاحة للبيع' : 'Open for sale'}</option>
+          {STATUS_OPTIONS
+            .filter((o) => optionCounts.status.has(o.value) || o.value === status)
+            .map((o) => <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.status.get(o.value) ?? 0})</option>)}
+        </InventorySelect>
+        {typeFilter}
+        {floorFilter}
+        <InventorySelect className={selectCls(false)} value={tableSort ? "table" : sortKey} onChange={(e) => { if (e.target.value !== "table") setSortKey(e.target.value as UnitSortKey); }} title={isAr ? 'الترتيب' : 'Sort'}>
+          {tableSort && <option value="table">{`${tableSort.key === 'price' ? isAr ? 'السعر' : 'Price' : isAr ? 'المساحة' : 'Area'} · ${tableSort.direction === 'ascending' ? isAr ? 'تصاعدي' : 'Ascending' : isAr ? 'تنازلي' : 'Descending'}`}</option>}
+          <option value="cheapest">{isAr ? 'الأرخص' : 'Cheapest'}</option>
+          <option value="largest">{isAr ? 'الأكبر مساحة' : 'Largest'}</option>
+          <option value="best_per_m2">{isAr ? 'أفضل سعر متر' : 'Best price/m²'}</option>
+          <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>
+        </InventorySelect>
+
+        {activeFilterCount > 0 && (
+          <Button
+            type="button"
+            onClick={clearFilters} variant="ghost"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-terracotta hover:bg-terracotta/10"
+          >
+            <X size={13} /> {isAr ? `مسح (${activeFilterCount})` : `Clear (${activeFilterCount})`}
+          </Button>
+        )}
+
+        {/* Units table PDF — send to the client (in a chat) or download. The PDF
+            reflects the CURRENT filter (`filtered`). */}
+        {filtered.length > 0 && (!chatPdf || projectView) && (
+          <div className="ms-auto">
+            {chatPdf ? (
+              <Button variant="secondary" className="text-xs py-1!" onClick={() => setPdfOpen(true)}>
+                <FileText size={13} className="inline -mt-0.5 me-1" />
+                {isAr ? `إرسال رابط الوحدات (${filtered.length})` : `Send units link (${filtered.length})`}
+              </Button>
+            ) : (
+              <Button variant="secondary" className="text-xs py-1!" disabled={downloading} onClick={() => void downloadTable()}>
+                {downloading ? <Loader2 size={13} className="inline -mt-0.5 me-1 animate-spin" /> : <Download size={13} className="inline -mt-0.5 me-1" />}
+                {isAr ? `تنزيل PDF (${filtered.length})` : `Download PDF (${filtered.length})`}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {rangeSliders}
+      </>}
 
       {/* A client is in context: offer to carry a bedrooms / price / size /
           unit-type filter into the client's preferences (never without a yes). */}
@@ -566,12 +650,14 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
           )}
         </div>
       ) : (
-        <DataList rows={filtered.map((unit) => ({ id: unit.id, unit }))} total={filtered.length} limit={listState.limit} onLimitChange={listState.setLimit} sort={tableSort ?? { key: "external-order", direction: "ascending" }} onSortChange={listState.setSort}
+        <DataList rows={filtered.map((unit) => ({ id: unit.id, unit }))} total={filtered.length} limit={listState.limit} autoMore={suitableIds === undefined} onLimitChange={listState.setLimit} sort={tableSort ?? { key: "external-order", direction: "ascending" }} onSortChange={listState.setSort}
           selectedKeys={[...selected]} onSelectionChange={(keys) => setSelected(new Set(keys))}
           resetKey={JSON.stringify([search, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey])}
-          selectionActions={[{ key: 'compare', label: isAr ? 'مقارنة' : 'Compare', disabledReason: (rows) => rows.length < 2 ? isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.' : undefined, onClick: (rows) => { if (rows.length >= 2) setCompareOpen(true); } }]}
-          onOpen={({ unit }) => onOpenUnit ? onOpenUnit(unit) : setDrawerUnitId(unit.id)} columns={[
-            { key: 'unit', label: isAr ? 'رقم الوحدة' : 'Unit number', kind: 'text', primary: true, phone: 'title', value: ({ unit }) => unit.unitNumber ?? unit.code ?? '—' },
+          selectionActions={[...(selectionChoose ? [{ key: 'choose', label: selectionChoose.label, onClick: selectionChoose.onClick }] : []), { key: 'compare', tone: selectionChoose ? 'quiet' : 'secondary', label: isAr ? 'مقارنة' : 'Compare', disabledReason: (rows) => rows.length < 2 ? isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.' : undefined, onClick: (rows) => { if (rows.length >= 2) setCompareOpen(true); } }]}
+          onOpen={({ unit }) => onOpenUnit ? onOpenUnit(unit) : setDrawerUnitId(unit.id)} columns={arrange([
+            { key: 'unit', label: isAr ? 'رقم الوحدة' : 'Unit number', kind: 'text', primary: true, phone: 'title', value: ({ unit }) => unit.unitNumber ?? unit.code ?? '—',
+              // Beside the number, so it is seen without scrolling the table sideways.
+              render: suitable.size ? ({ unit }) => <span className="inline-flex flex-nowrap items-center gap-2 whitespace-nowrap"><bdi>{unit.unitNumber ?? unit.code ?? '—'}</bdi>{suitable.has(unit.id) && <StatusChip tone="success">{isAr ? 'تناسب العميل' : 'Suits the client'}</StatusChip>}</span> : undefined },
             { key: 'project', label: isAr ? 'المشروع' : 'Project', kind: 'text', phone: 'fact', value: ({ unit }) => projectViews.get(unit.projectId ?? '')?.name ?? '—' },
             { key: 'building', label: isAr ? 'المبنى' : 'Building', kind: 'text', value: ({ unit }) => unit.building ?? '—' },
             { key: 'type', label: isAr ? 'النوع' : 'Type', kind: 'text', phone: 'fact', value: ({ unit }) => unit.type ? isAr ? unit.type.label_ar : unit.type.label_en : '—' },
@@ -580,10 +666,11 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
             { key: 'price', label: isAr ? 'سعر القائمة' : 'List price', kind: 'money', phone: 'number', value: ({ unit }) => unit.totalPrice },
             { key: 'status', label: clientId ? isAr ? 'الحالة وخيارات العميل' : 'Status and client options' : isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: ({ unit }) => ({ label: unit.status ? isAr ? unit.status.label_ar : unit.status.label_en : '—' }),
               render: ({ unit }) => <span className="inventory-control-actions">{unit.status && <StatusChip tone={unit.status.value === 'sold' ? 'quiet' : 'sand'}>{isAr ? unit.status.label_ar : unit.status.label_en}</StatusChip>}{clientId && savedUnitStatus.get(unit.id) && <StatusChip tone={savedUnitStatus.get(unit.id) === 'eliminated' ? 'quiet' : 'success'}>{savedUnitStatus.get(unit.id) === 'eliminated' ? isAr ? 'مستبعدة' : 'Eliminated' : isAr ? 'ضمن الخيارات' : 'In options'}</StatusChip>}</span> },
-          ]} rowActions={({ unit }) => !clientId || (!optionsPending && savedUnitStatus.get(unit.id)) ? [] : [{ key: 'save', label: isAr ? 'حفظ الوحدة ضمن خيارات العميل' : 'Save unit to client options', text: isAr ? 'حفظ' : 'Save', icon: <ListPlus size={20} />, busy: savingUnitId === unit.id || optionsPending,
+          ])} rowActions={({ unit }) => !clientId || (!optionsPending && savedUnitStatus.get(unit.id)) ? [] : [{ key: 'save', label: isAr ? 'حفظ الوحدة ضمن خيارات العميل' : 'Save unit to client options', text: isAr ? 'حفظ' : 'Save', icon: <ListPlus size={20} />, busy: savingUnitId === unit.id || optionsPending,
             disabledReason: optionsPending ? isAr ? 'جارٍ تحميل خيارات العميل.' : 'Loading client options.' : undefined, onClick: () => { void handleSaveUnit(unit); } }]} />
       )}
-      <div className="text-xs text-charcoal/40">{isAr ? `${filtered.length} من ${allUnits.length} وحدة` : `${filtered.length} of ${allUnits.length} units`}</div>
+      {/* The list's own total says it; here the line shows only while a filter narrows the units. */}
+      {(!windowed || filtered.length < allUnits.length) && <div className="text-xs text-charcoal/40">{isAr ? `${filtered.length} من ${allUnits.length} وحدة` : `${filtered.length} of ${allUnits.length} units`}</div>}
 
       <UnitDrawer
         onCommercialEdit={openCommercialEditor}

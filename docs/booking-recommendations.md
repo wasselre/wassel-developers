@@ -23,7 +23,10 @@ ranked after confirmed matches. Known mismatches are excluded. No public/source
 company geography or records are copied.
 
 Each card opens the existing project/unit browser with the suggested unit
-selected. The agent can inspect its plan/details and save it to client options.
+selected. The opened project lists the free units that suit the client first
+(the same test, `bookingUnitFits`), each tagged «تناسب العميل», then the other units,
+then the payment plans. A client with no wish about the unit itself gets a plain list
+and one line saying why. The agent can inspect its plan/details and save it to client options.
 Saved unit choices restore when the deferred inventory arrives after startup;
 an explicit choice made in the task is preserved during later store updates.
 The development preview exercises this same matching code, with synthetic

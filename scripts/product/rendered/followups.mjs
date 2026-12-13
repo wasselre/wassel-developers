@@ -242,6 +242,50 @@ async function checkBooking(page, origin, width, lang) {
   return basics;
 }
 
+/**
+ * The project opened from the follow-up (Sales review, point 16): the units that suit the client first, each tagged, then
+ * the others, then the payment plans; a unit ticked from each part is chosen; without preferences one line says why
+ * nothing is tagged.
+ */
+async function checkProjectOrder(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const w = ar ? { browse: 'تصفح المشاريع والوحدات', suits: 'تناسب العميل', project: 'مشروع الشمال', choose: 'اختيار المشروع + 2 وحدة', add: 'أضف تفضيلات العميل ليظهر ما يناسبه أولاً.' }
+    : { browse: 'Browse projects & units', suits: 'Suits the client', project: 'مشروع الشمال', choose: 'Choose project + 2 units', add: 'Add the client’s preferences to see what suits them first.' };
+  const label = `followups-project-order-${width}-${lang}`;
+  const openProject = async () => {
+    await page.locator('[data-mode="task"] h1').waitFor();
+    await page.getByRole('button', { name: w.browse, exact: true }).click();
+    const sheet = page.getByRole('dialog').first();
+    await sheet.getByRole('button', { name: new RegExp(w.project) }).first().click();
+    await sheet.locator('[data-row-key]').first().waitFor();
+    return sheet;
+  };
+  await open(page, origin, width, q(lang));
+  const sheet = await openProject();
+  const rows = await sheet.locator('[data-row-key]').evaluateAll((list, suits) => [...new Map(list.map((row) => [row.dataset.rowKey, row])).values()].map((row) => `${/[NE]-\d+/.exec((row.closest('tr, li') ?? row).textContent)?.[0]}${(row.closest('tr, li') ?? row).textContent.includes(suits) ? '*' : ''}`), w.suits);
+  if (rows.join(' ') !== 'N-101* N-102* N-090 N-103') throw new Error(`${label}: the units are ${rows.join(' ')}`);
+  const under = await sheet.evaluate((el) => {
+    const last = [...el.querySelectorAll('[data-row-key]')].pop().getBoundingClientRect().bottom;
+    const plans = [...el.querySelectorAll('*')].filter((node) => !node.children.length && /خطة تجريبية/.test(node.textContent)).pop();
+    return plans ? plans.getBoundingClientRect().top - last : null;
+  });
+  if (!(under > 0)) throw new Error(`${label}: the payment plans are not after the units (${under})`);
+  if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) throw new Error(`${label}: the page scrolls sideways`);
+  const ticks = sheet.getByRole('checkbox', { name: /N-(102|090)/ });
+  if (await ticks.count() !== 2) throw new Error(`${label}: ${await ticks.count()} of 2 units can be ticked`);
+  for (const i of [0, 1]) await ticks.nth(i).click();
+  if (await page.locator('.standard-data-list__selection').count() !== 1) throw new Error(`${label}: not one selection bar`);
+  // On a phone the one bar holds the choose button too.
+  await (isPhone(width) ? page.locator('.standard-data-list__selection').getByRole('button', { name: ar ? 'اختيار' : 'Choose', exact: true }) : page.getByRole('button', { name: w.choose })).click();
+  await sheet.waitFor({ state: 'detached' });
+  const chosen = await page.locator('.fu-booking').textContent();
+  if (!chosen.includes('N-102') || !chosen.includes('N-090')) throw new Error(`${label}: both chosen units are not in the follow-up`);
+
+  await open(page, origin, width, q(lang, 'task=recovery'));
+  const plain = await openProject();
+  if (!(await plain.textContent()).includes(w.add) || (await plain.textContent()).includes(w.suits)) throw new Error(`${label}: without preferences the list does not say why nothing is marked`);
+}
+
 /** A refused completion is said in a banner in view; preferences save on their own; the appointment sheet. */
 async function checkFailuresAndForms(page, origin, width, lang) {
   const t = T[lang];
@@ -516,6 +560,8 @@ async function main() {
         console.log(`ok followups-forms-${width}-${lang}: refused completion in view, preferences autosave, corner sheet, appointment form`);
         await checkTaskKinds(page, server.origin, width, lang);
         console.log(`ok followups-kinds-${width}-${lang}: who called with a refusal, WhatsApp send phase, recovery card, read-only task`);
+        await checkProjectOrder(page, server.origin, width, lang);
+        console.log(`ok followups-project-order-${width}-${lang}: units that suit first, then the others, then payment plans; one tick from each part; no preferences`);
         await checkFinder(page, server.origin, width, lang);
         console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
         for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);

@@ -10,7 +10,7 @@ import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
 import { useModelsPending } from '@/lib/bootReadiness';
 import type { AppRecord } from '@/types';
 import { draftToMatchRequirements } from '@/lib/matching/requirements';
-import { hasBookingCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
+import { bookingUnitFits, hasBookingCriteria, hasUnitCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
 import { savedBookingSelection } from '@/lib/matching/bookingProjects';
 import type { ZoneOverride } from '@/lib/matching/bookingGeography';
 import { supabase } from '@/lib/supabase';
@@ -130,6 +130,11 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   const openUnitOption = options.filter(option => option.data.client_id === client.id && option.data.source_type === 'unit' && option.data.source_id === openUnitId).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
   const suggestions = useMemo(() => recommendBookingProjects({ projects, units: views, requirements, location, locationItems,
     geography: { cities, districts, overrides } }), [projects, views, requirements, location, locationItems, cities, districts, overrides]);
+  // The same test as the suggestions above, for the project that is open in the browser.
+  const suitableUnitIds = useMemo(() => (id: string): string[] | null => {
+    const opened = projects.find(p => p.id === id);
+    return !hasUnitCriteria(requirements) ? null : opened ? bookingUnitFits(opened, views.filter(u => u.projectId === id), requirements).map(fit => fit.unit.id) : [];
+  }, [projects, views, requirements]);
   const name = (p: AppRecord) => String(p.data.project_name ?? p.id);
   const pickProject = (id: string, selectedUnitIds: string[]) => { manuallySelected.current = true; setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
   const save = async () => {
@@ -224,7 +229,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     </div>
     {readOnly && unavailable && <p className="fu-hint">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
     {saveMessage && <FuNotice tone={saveFailed ? 'danger' : 'plain'} role={saveFailed ? 'alert' : 'status'}>{saveMessage}</FuNotice>}
-    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
+    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary suitableUnitIds={suitableUnitIds} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
       initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}

@@ -12,6 +12,7 @@ import {
   modelByName, fieldByCandidates, resolveProjectView, formatPriceRange, formatRange,
   rollupByKind, asRange, type ProjectView, type NumericRange,
 } from '@/lib/projects/projectView';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import { saveProjectToClient } from '@/lib/matching/saveUnitOption';
 import { saveConflictText } from '@/lib/parties/errors';
@@ -96,6 +97,8 @@ interface Props {
   /** Booking calls keep the summary small and own client-option unit actions. */
   compactProjectSummary?: boolean;
   onInspectUnit?: (unit: UnitView) => void;
+  /** A follow-up: the project's units that suit the client, best first; null when the client gave nothing to match on. */
+  suitableUnitIds?: (projectId: string) => string[] | null;
 }
 
 export interface ProjectUnitsPick {
@@ -113,7 +116,7 @@ const PAGE = 60;
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, onClose, pick, compactProjectSummary = false, onInspectUnit }: Props) {
+export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, onClose, pick, compactProjectSummary = false, onInspectUnit, suitableUnitIds }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
   const clientId = pick ? null : clientIdProp;
   const chatWid = pick ? null : chatWidProp;
@@ -282,6 +285,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
   const openView = useMemo(() => (openId ? views.find((v) => v.id === openId) ?? null : null), [views, openId]);
+  const openPrice = openView ? formatPriceRange(priceRangeFor(openView, projectsModel), isAr) : null;
   const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(null);
   // Bulk send: multi-select several projects and send them to this client in
   // order (text → PDF → pictures per project, one project at a time).
@@ -353,6 +357,10 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     }
   };
 
+  const choose = () => { if (pick && openView) pick.onPick({ projectId: openView.id, unitIds: pick.withUnits ? pickedUnitIds : [] }); };
+  // On a phone the list's selection bar takes the bottom of the screen: the choose button goes into it.
+  const narrow = useNarrowScreen();
+  const chooseInBar = narrow && !!pick?.withUnits && pickedUnitIds.length > 0;
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
   const selectCls = 'form-input text-sm py-1.5';
 
@@ -396,14 +404,23 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
                 ? (openView.name ?? L('مشروع', 'Project'))
                 : pick ? L('اختيار المشروع والوحدات', 'Choose project & units') : L('المشاريع والوحدات', 'Projects & units')}
             </h2>
-            <p className="truncate text-[11px] text-charcoal/60">
+            <p className={`${openView && compactProjectSummary ? '' : 'truncate '}text-[11px] text-charcoal/60`}>
               {openView
                 ? [openView.district, openView.city].filter(Boolean).join(isAr ? '، ' : ', ') || L('موقع غير محدد', 'No location')
                 : pick
                   ? L('اختر المشروع ثم الوحدات', 'Pick the project, then its units')
                   : L('تصفّح بدون مغادرة المحادثة', 'Browse without leaving the conversation')}
+              {openView && compactProjectSummary && openView.availableUnits != null && <> · {L(`${openView.availableUnits} وحدة متاحة`, `${openView.availableUnits} units available`)}</>}
+              {openView && compactProjectSummary && openPrice && <> · <bdi>{openPrice}</bdi></>}
             </p>
           </div>
+          {openView && compactProjectSummary && (
+            // A new tab on purpose: the task behind the window stays where it is.
+            <a href={`/model/all_projects/${openView.id}`} target="_blank" rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand px-3 py-1.5 text-xs font-medium text-charcoal/70 transition-colors hover:bg-cream">
+              <ExternalLink size={13} aria-hidden="true" />{L('الملف الكامل', 'Full record')}
+            </a>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -429,9 +446,10 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               clientId={clientRec ? clientId ?? null : null}
               onSend={() => setSendTarget({ id: openView.id, name: openView.name ?? '' })}
               onAdd={() => void addToOptions(openView)}
-              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), onChange: setPickedUnitIds } : null}
+              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
               compact={compactProjectSummary}
               onInspectUnit={onInspectUnit}
+              suitableIds={suitableUnitIds ? suitableUnitIds(openView.id) : undefined}
             />
           </div>
         ) : (
@@ -611,7 +629,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
           </>
         )}
         {/* Pick mode: confirm the open project (+ its ticked units) back to the form. */}
-        {pick && openView && (
+        {pick && openView && !chooseInBar && (
           <div className="flex shrink-0 items-center gap-2 border-t border-sand/40 bg-white px-3 py-2.5">
             <span className="min-w-0 flex-1 truncate text-xs text-charcoal/60">
               {pick.withUnits
@@ -622,7 +640,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
             </span>
             <button
               type="button"
-              onClick={() => pick.onPick({ projectId: openView.id, unitIds: pick.withUnits ? pickedUnitIds : [] })}
+              onClick={choose}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-terracotta"
             >
               <Check size={15} />
@@ -881,7 +899,7 @@ function ProjectRow({
 
 /** The opened project: facts, rep actions, then the real units inventory. */
 function ProjectDetail({
-  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null, compact = false, onInspectUnit,
+  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null, compact = false, onInspectUnit, suitableIds,
 }: {
   v: ProjectView;
   isAr: boolean;
@@ -893,9 +911,10 @@ function ProjectDetail({
   onSend: () => void;
   onAdd: () => void;
   /** Pick mode: the unit checkboxes are the unit choice. */
-  pickUnits?: { initial: string[]; onChange: (ids: string[]) => void } | null;
+  pickUnits?: { initial: string[]; onChange: (ids: string[]) => void; choose?: () => void } | null;
   compact?: boolean;
   onInspectUnit?: (unit: UnitView) => void;
+  suitableIds?: string[] | null;
 }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const img = useSignedImage(v.imageRef);
@@ -935,13 +954,15 @@ function ProjectDetail({
     return Array.isArray(menu) && menu.length > 0;
   }, [v.raw.data]);
 
+  const paymentPlans = hasPaymentPlans && (
+    <div>
+      <PaymentPlansTabPane projectId={v.id} chatPdf={chatPdf} />
+    </div>
+  );
+
   return (
     <div className="space-y-3">
-      {compact ? <div aria-label={L('ملخص المشروع', 'Project summary')} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-sand/50 bg-white px-3 py-2 text-xs">
-        {price && <span className="font-semibold text-chocolate">{price}</span>}
-        {v.availableUnits != null && <span className="text-charcoal/60">{L(`${v.availableUnits} وحدة متاحة`, `${v.availableUnits} units available`)}</span>}
-        <a href={`/model/all_projects/${v.id}`} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-1 py-1 font-semibold text-copper standard-link"><ExternalLink size={12}/>{L('الملف الكامل', 'Full record')}</a>
-      </div> : <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
+      {!compact && <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
         {img && <img src={img} alt="" className="h-36 w-full object-cover" loading="lazy" />}
         <div className="space-y-2 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1051,12 +1072,9 @@ function ProjectDetail({
           can send the project's plans (as a PDF or as a text message) without
           leaving the conversation. Shown only when the project actually has a
           plan menu, which is the Postgres rollup of its units' plan cards — the
-          same gate ProjectDetailPage uses. */}
-      {hasPaymentPlans && (
-        <div>
-          <PaymentPlansTabPane projectId={v.id} chatPdf={chatPdf} />
-        </div>
-      )}
+          same gate ProjectDetailPage uses. In a follow-up they come after the
+          units: first whether the project suits the client, then the payment. */}
+      {!compact && paymentPlans}
 
       {/* The project's real inventory — same component as the project page:
           filters, sort, unit drawer, and compare. Its table scrolls
@@ -1077,8 +1095,12 @@ function ProjectDetail({
           clientId={clientId}
           initialSelectedIds={pickUnits?.initial}
           onSelectionChange={pickUnits?.onChange}
+          suitableIds={suitableIds}
+          windowed
+          selectionChoose={pickUnits?.choose ? { label: L('اختيار', 'Choose'), onClick: pickUnits.choose } : undefined}
         />
       </div>
+      {compact && paymentPlans}
     </div>
   );
 }

@@ -74,11 +74,16 @@ export function buildFollowupsFixture({ status = 'ready', access: level = 'edit'
 
   row('cities', 601, { name_ar: 'الرياض', name_en: 'Riyadh', display_name: 'الرياض' });
   row('districts', 602, { name_ar: 'حي الشمال · نموذج', name_en: 'North district · Sample', city_lookup: id(601), centroid_lat: 24.8, centroid_lng: 46.6 });
-  row('all_projects', 101, { project_name: 'مشروع الشمال · نموذج', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready' });
+  row('all_projects', 101, { project_name: 'مشروع الشمال · نموذج', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready',
+    payment_plan_schedule: [{ plan: 'خطة تجريبية', down: 20, before_handover: 0, on_handover: 80, after_handover: 0 }] });
   row('all_projects', 102, { project_name: 'مشروع الشرق · نموذج', location: { city: id(601) }, unit_types: ['شقة'] });
   row('our_projects', 111, { project: id(101) });
   row('our_projects', 112, { project: id(102) });
-  row('units', 501, { project_id: id(101), unit_code: 'N-101', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 3, unit_area: 160, total_price: 1_200_000 });
+  row('units', 501, { project_id: id(101), unit_code: 'N-101', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 3, unit_area: 160, total_price: 1_200_000,
+    payment_plans: [{ plan: 'خطة تجريبية', down: 20, before_handover: 0, on_handover: 80, after_handover: 0 }] });
+  // Cheaper than what suits the client, but too small, and one that is sold: both belong after the units that suit.
+  row('units', 504, { project_id: id(101), unit_code: 'N-090', unit_type: 'شقة', unit_status: 'available', bedrooms: 2, bathrooms: 2, unit_area: 110, total_price: 900_000 });
+  row('units', 505, { project_id: id(101), unit_code: 'N-103', unit_type: 'شقة', unit_status: 'sold', bedrooms: 3, bathrooms: 3, unit_area: 150, total_price: 1_000_000 });
   row('units', 502, { project_id: id(101), unit_code: 'N-102', unit_type: 'شقة', unit_status: 'available', bedrooms: 4, bathrooms: 4, unit_area: 190, total_price: 1_400_000 });
   row('units', 503, { project_id: id(102), unit_code: 'E-201', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 2, unit_area: 150, total_price: 1_100_000 });
 

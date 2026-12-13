@@ -3,7 +3,7 @@ import type { AppRecord } from '@/types';
 import { SEED_MODELS } from '@/data/seedModels';
 import { resolveUnitView } from '@/lib/projects/unitView';
 import { draftToMatchRequirements } from './requirements';
-import { recommendBookingProjects, hasBookingCriteria, type BookingRecommendationInput } from './bookingRecommendations';
+import { bookingUnitFits, hasUnitCriteria, recommendBookingProjects, hasBookingCriteria, type BookingRecommendationInput } from './bookingRecommendations';
 import { bookingLocationFit, type BookingGeography } from './bookingGeography';
 
 const row = (id: string, data: Record<string, unknown> = {}) => ({ id, data } as AppRecord);
@@ -29,6 +29,17 @@ describe('booking inventory recommendations', () => {
   });
   it.each(['sold', 'reserved', 'under_offer', 'blocked', 'unknown'])('never offers a %s unit', status => {
     expect(recommend({ units: [unit('bad', { unit_status: status })] })).toEqual([]);
+  });
+  it('lists the units that suit the client in the open project with the same test as the suggestions', () => {
+    const req = { budget_max: 1_500_000, bedrooms: 3 };
+    const units = [unit('dear', { total_price: 1_400_000 }), unit('cheap', { total_price: 1_100_000 }), unit('sold', { unit_status: 'sold' }), unit('over', { total_price: 1_600_000 })];
+    expect(bookingUnitFits(project(), units, req).map(f => f.unit.id)).toEqual(['cheap', 'dear']);
+    expect(recommend({ units, requirements: req })[0]).toMatchObject({ bestUnit: { id: 'cheap' }, matchingUnitCount: 2 });
+  });
+  it('needs a wish about the unit itself: a place alone does not say which unit suits', () => {
+    expect(hasUnitCriteria({ zone: 'north', city: 'الرياض', districts: ['الشمال'] })).toBe(false);
+    expect(hasUnitCriteria({})).toBe(false);
+    expect([{ bedrooms: 3 }, { budget_max: 1 }, { property_types: ['شقة'] }, { max_unit_age: 0 }, { amenities: ['pool'] }].every(hasUnitCriteria)).toBe(true);
   });
   it('ignores rollups when no available unit meets all criteria', () => {
     const p = project(); p.data.inventory_counts = { open: 100, price_range: { min: 100_000, max: 1_000_000 } };

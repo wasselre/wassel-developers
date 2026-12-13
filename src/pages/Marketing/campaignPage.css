@@ -94,9 +94,13 @@
 /* The design pop-up: each version in its own device, its name under it. */
 .campaign-designs figure { flex: 0 1 300px; }
 
-@media (max-width: 767px) {
-  .campaign-fields, .campaign-ticks, .campaign-pair { grid-template-columns: minmax(0, 1fr); }
+/* A tablet's column is too narrow for two boxes: the date and the choices would wrap. */
+@media (max-width: 1023px) {
+  .campaign-fields { grid-template-columns: minmax(0, 1fr); }
   .campaign-fields > *, .campaign-fields > :is(:nth-child(2), :nth-child(3), :nth-child(6)) { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .campaign-ticks, .campaign-pair { grid-template-columns: minmax(0, 1fr); }
   .campaign-actions > .standard-button-wrap, .campaign-actions > a.standard-button { flex: 1 1 100%; }
   .campaign-actions .standard-button { width: 100%; }
   .campaign-created > .campaign-actions { flex: 1 1 100%; }

@@ -1,0 +1,97 @@
+/* The campaign page (CampaignDetail, the Meta card, the paused ad steps and Results). */
+.campaign-page { gap: var(--standard-space-16); }
+.campaign-page h3, .campaign-page h4, .campaign-page p { margin: 0; }
+
+/* The head: code, name, state and project on one row, one button at its end. */
+.campaign-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-16); }
+.campaign-head__title { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-16); min-width: 0; }
+.campaign-head .standard-page-top { width: auto; min-width: 0; }
+
+/* Cards: white, one line, no shadow (B4.1). */
+.campaign-card, .campaign-status { display: flex; flex-direction: column; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.campaign-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); min-height: 28px; }
+.app-marketing .campaign-card__head :is(h3, h4) { min-width: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); line-height: 1.4; }
+.campaign-card__head > .standard-status-chip { flex: none; }
+/* The ⓘ keeps its full tap area without making its card's head taller than its neighbour's. */
+.campaign-card__head .standard-help-button { margin-block: calc(-1 * var(--standard-space-8)); }
+.app-marketing .campaign-main > h4 { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.app-marketing .campaign-page .app-card { padding: var(--standard-space-16); border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); box-shadow: none; }
+.app-marketing .campaign-page .app-card-top { flex-wrap: wrap; gap: var(--standard-space-8); }
+.app-marketing .campaign-card__text { color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.6; }
+.app-marketing .campaign-card__foot { padding-block-start: var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.6; }
+
+/* One compact line that must stay in view (P13.S7.4). */
+.app-marketing .campaign-line { padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-cream); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: 1.6; overflow-wrap: anywhere; }
+.app-marketing .campaign-line--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.app-marketing .campaign-line--success { background: var(--standard-success-surface); color: var(--standard-success); }
+.campaign-line--action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); }
+.campaign-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); }
+.campaign-page a.standard-button { text-decoration: none; }
+.campaign-confirm { display: grid; gap: var(--standard-space-12); padding: var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+.app-marketing .campaign-confirm > p { font-size: var(--standard-text-16); line-height: 1.6; }
+.campaign-created { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-16); }
+.app-marketing .campaign-created__facts > p:first-child { font-size: var(--standard-text-16); }
+
+/* Two columns from a laptop's width: the steps or the numbers, and the ad beside them. */
+.campaign-columns, .campaign-main, .campaign-side, .campaign-results { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-16); min-width: 0; }
+@media (min-width: 1100px) { .campaign-columns { grid-template-columns: minmax(0, 2.2fr) minmax(320px, 1fr); align-items: start; } }
+
+/* Name and value pairs, two across. */
+.campaign-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-12) var(--standard-space-16); margin: 0; }
+.campaign-facts > div { min-width: 0; }
+.campaign-facts dt { color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.5; }
+.campaign-facts dd { display: grid; margin: 0; font-size: var(--standard-text-16); line-height: 1.5; overflow-wrap: anywhere; }
+.campaign-facts strong { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.campaign-facts small { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.campaign-facts--plan dd { display: block; }
+.campaign-facts--plan .app-project { font-size: var(--standard-text-16); }
+
+/* The ad plan's form. */
+.campaign-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
+/* Boxes by their width (P7.5): the date and the three destinations are the wide ones of their rows. */
+.campaign-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; gap: var(--standard-space-16); }
+.campaign-fields > * { grid-column: span 5; }
+.campaign-fields > :is(:nth-child(2), :nth-child(3), :nth-child(6)) { grid-column: span 7; }
+.campaign-field { display: grid; gap: var(--standard-space-4); min-width: 0; }
+.campaign-field--search { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--standard-space-8); }
+.campaign-fields > .campaign-field--wide { grid-column: 1 / -1; justify-items: start; gap: var(--standard-space-12); }
+.app-marketing .campaign-field__hint { color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.5; }
+.app-marketing .campaign-field__fact { font-size: var(--standard-text-16); }
+.campaign-field__fact > span { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.campaign-choose { display: grid; gap: var(--standard-space-8); }
+.app-marketing :is(.campaign-choose, .campaign-planned) > h4 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.campaign-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-4) var(--standard-space-16); }
+.campaign-consent { padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-cream); }
+
+/* The plan's files and the steps: one line each. */
+.campaign-planned { display: grid; gap: var(--standard-space-8); }
+.app-marketing .campaign-planned__caption { font-size: var(--standard-text-16); line-height: 1.7; white-space: pre-wrap; }
+.campaign-rows { display: grid; margin: 0; padding: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); list-style: none; }
+.campaign-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-12); min-height: 56px; padding: var(--standard-space-8) var(--standard-space-12); }
+.campaign-rows > li + li { border-block-start: 1px solid var(--standard-divider-10); }
+.campaign-rows__words { display: flex; flex: 1 1 200px; flex-wrap: wrap; align-items: baseline; gap: 0 var(--standard-space-12); min-width: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.campaign-rows__words > b { color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.app-marketing .campaign-rows__reason { flex: 1 0 100%; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.5; }
+.app-marketing .campaign-rows > [data-step='rejected'] > .campaign-rows__reason { color: var(--standard-danger); }
+.campaign-export__device { flex: 1 0 100%; padding-block: var(--standard-space-8); }
+
+/* At Meta: the state, its facts and the period in one card. */
+.campaign-page .campaign-status .app-camp-status { padding: 0; border: 0; border-radius: 0; background: none; }
+.campaign-status .app-camp-bar { padding-block-start: var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); }
+.campaign-status .app-camp-bar .standard-choice-buttons { width: auto; }
+.campaign-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-16); }
+.app-marketing .campaign-results .app-meta-table th { background: var(--standard-cream); }
+.app-marketing .campaign-results .app-meta-table :is(th, td) { padding-inline: var(--standard-space-8); white-space: nowrap; }
+
+/* The design pop-up: each version in its own device, its name under it. */
+.campaign-designs figure { flex: 0 1 300px; }
+
+@media (max-width: 767px) {
+  .campaign-fields, .campaign-ticks, .campaign-pair { grid-template-columns: minmax(0, 1fr); }
+  .campaign-fields > *, .campaign-fields > :is(:nth-child(2), :nth-child(3), :nth-child(6)) { grid-column: 1 / -1; }
+  .campaign-head > .standard-button-wrap, .campaign-actions > .standard-button-wrap, .campaign-actions > a.standard-button { flex: 1 1 100%; }
+  .campaign-head .standard-button, .campaign-actions .standard-button { width: 100%; }
+  .campaign-created > .campaign-actions { flex: 1 1 100%; }
+  .campaign-figures .standard-key-figure { padding-inline: var(--standard-space-8); }
+  .campaign-figures .standard-key-figure__label { font-size: var(--standard-text-13); }
+}

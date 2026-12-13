@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { workflowSteps, type WorkflowPlan, type WorkflowReceipt, type WorkflowView } from '@/lib/metaConnection/workflow';
-import { MetaWorkflowPanel, type WorkflowApi } from './StudioMetaWorkflow';
+import { useAppStore } from '@/stores/appStore';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { MetaWorkflowPanel, type ShownAd, type WorkflowApi } from './StudioMetaWorkflow';
 
 const campaignId = '00000000-0000-4000-8000-000000000154';
 const plan: WorkflowPlan = {
@@ -26,7 +28,9 @@ function fakeApi(first: WorkflowView, afterRun: WorkflowView = allCreated()): Wo
 }
 
 let tree: ReactTestRenderer | undefined;
-afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; });
+// The kit's fields ask for the screen's width.
+beforeEach(() => { vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout }); });
+afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 async function render(view: WorkflowView, { linked, ar = false, afterRun }: { linked: boolean; ar?: boolean; afterRun?: WorkflowView }) {
   const api = fakeApi(view, afterRun);
@@ -122,5 +126,102 @@ describe('Meta ad steps on a campaign already linked in Meta', () => {
     const { tree } = await render(allCreated(), { linked: false });
     expect(buttons(tree)).toContain('Add approved content');
     expect(textOf(tree.root)).not.toContain('the plan is read-only');
+  });
+});
+
+const noPlan: WorkflowView = { plan: null, steps: [], advertisingEnabled: false };
+const fileId = '00000000-0000-4000-8000-000000000900';
+const withFile = (): WorkflowView => {
+  const planned = { ...plan, settings: { ...plan.settings, lifetimeBudget: 99.9, endsAt: '2099-02-03T11:37:00.000Z' }, content: [{ ...plan.content[0]!, media: { vertical: [], feed: [
+    { fileId, assetId: 'a', bucket: 'b', path: 'p', mime: 'image/png', bytes: 1048576, width: 1080, height: 1350, sha256: 's', kind: 'image' as const, warnings: [] }] } }] };
+  return { plan: planned, advertisingEnabled: false, steps: workflowSteps(planned).map((step): WorkflowReceipt => ({ ...step, state: 'pending' })) };
+};
+async function setup(first: WorkflowView, extra: { waiting?: boolean; onShow?: (ad: ShownAd) => void; preview?: WorkflowApi['preview'] } = {}) {
+  useAppStore.setState({ language: 'en' });
+  const api = { ...fakeApi(first), prepare: vi.fn(async () => structuredClone(withFile())), preview: extra.preview } as unknown as WorkflowApi & { prepare: ReturnType<typeof vi.fn> };
+  await act(async () => {
+    tree = create(<MetaWorkflowPanel campaignId={campaignId} objective="traffic" lifetimeBudget={300} destination="website" url="https://example.com/"
+      items={[{ id: 'content-1', title: 'Approved design', approved: true, caption: 'Approved caption' }, { id: 'content-2', title: 'Draft', approved: false }]} ar={false} api={api} waiting={extra.waiting} onShow={extra.onShow} />);
+  });
+  return { tree: tree!, api };
+}
+const button = (t: ReactTestRenderer, name: string) => t.root.findAllByType('button').find((node) => textOf(node) === name)!;
+const press = (t: ReactTestRenderer, name: string) => act(async () => { button(t, name).props.onClick({ preventDefault() {} }); });
+const tick = (t: ReactTestRenderer, words: RegExp) => t.root.findAllByType('label').find((node) => words.test(textOf(node)))!.findByType('input');
+const type = (t: ReactTestRenderer, kind: string, value: string) => act(async () => { t.root.findAllByType('input').find((node) => node.props.type === kind)!.props.onChange({ target: { value } }); });
+const mains = (t: ReactTestRenderer) => t.root.findAllByType('button').filter((node) => node.props['data-tone'] === 'main').map(textOf);
+const CONSENT = /^I reviewed offer accuracy, image\/music rights, captions, destination links, safe areas and nondiscriminatory housing content\/targeting\.$/;
+
+describe('The ad plan form sends exactly what the person entered', () => {
+  it('keeps cents, the minute of the end date, the destination and the link', async () => {
+    const { tree, api } = await setup(noPlan);
+    await type(tree, 'number', '12.0');
+    // The box keeps «12.0» on the way to 12.05; it is never rewritten while typing.
+    expect(tree.root.findAllByType('input').find((node) => node.props.type === 'number')!.props).toMatchObject({ value: '12.0', min: 40, step: '0.01' });
+    await type(tree, 'number', '12.05');
+    await act(async () => { (tree.root.findByType(DateTimePicker).props.onChange as (value: string) => void)('2099-02-03T14:37'); });
+    await act(async () => { tree.root.findAllByProps({ role: 'radio' }).find((node) => node.type === 'button' && textOf(node) === 'WhatsApp')!.props.onClick(); });
+    await type(tree, 'url', 'https://example.com/a?b=1');
+    await act(async () => { tick(tree, /^Approved design/).props.onChange({ target: { checked: true } }); });
+    await act(async () => { tick(tree, CONSENT).props.onChange({ target: { checked: true } }); });
+    await press(tree, 'Check files and prepare ads');
+    expect(api.prepare).toHaveBeenCalledWith(campaignId, { lifetimeBudget: 12.05, endsAt: new Date('2099-02-03T14:37').toISOString(), country: 'SA', destination: 'whatsapp', url: 'https://example.com/a?b=1', policyReviewed: true }, ['content-1'], '');
+  });
+
+  it('sends an emptied budget as 0, as before, and refuses a date that has passed', async () => {
+    const { tree, api } = await setup(noPlan);
+    await type(tree, 'number', '');
+    await act(async () => { tick(tree, /^Approved design/).props.onChange({ target: { checked: true } }); });
+    await act(async () => { tick(tree, CONSENT).props.onChange({ target: { checked: true } }); });
+    const endsAt = tree.root.findByType(DateTimePicker).props.value as string;
+    await act(async () => { (tree.root.findByType(DateTimePicker).props.onChange as (value: string) => void)('2020-01-01T10:00'); });
+    expect(button(tree, 'Check files and prepare ads').props.disabled).toBe(true);
+    expect(textOf(tree.root)).toContain('Choose an end date in the future.');
+    await act(async () => { (tree.root.findByType(DateTimePicker).props.onChange as (value: string) => void)(endsAt); });
+    await press(tree, 'Check files and prepare ads');
+    expect(api.prepare.mock.calls[0]![1]).toMatchObject({ lifetimeBudget: 0 });
+  });
+
+  it('never ticks the review for the person, and clears it when the plan is edited', async () => {
+    const { tree } = await setup(noPlan);
+    expect(tick(tree, CONSENT).props).toMatchObject({ checked: false, disabled: false });
+    expect(tick(tree, /^Draft — needs approval$|^Draft  — needs approval$/).props.disabled).toBe(true);
+    act(() => tree.unmount());
+    const planned = await setup(withFile());
+    await press(planned.tree, 'Edit plan');
+    expect(tick(planned.tree, CONSENT).props.checked).toBe(false);
+    expect(planned.tree.root.findAllByType('input').find((node) => node.props.type === 'number')!.props.value).toBe('99.9');
+    expect(planned.tree.root.findByType(DateTimePicker).props.value).toBe(new Date(Date.parse('2099-02-03T11:37:00.000Z') - new Date('2099-02-03T11:37:00.000Z').getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  });
+});
+
+describe('One filled main button, and the approved export', () => {
+  it('has no main button while the campaign is not in Meta yet, and one at each step after', async () => {
+    expect(mains((await setup(noPlan, { waiting: true })).tree)).toEqual([]);
+    act(() => tree!.unmount());
+    const { tree: planned } = await setup(withFile());
+    expect(mains(planned)).toEqual(['Create all ads as paused']);
+    await press(planned, 'Create all ads as paused');
+    expect(mains(planned)).toEqual(['Confirm creation without activation']);
+    expect(textOf(planned.root)).toContain('Approved media will be uploaded to the connected ad account. Planned budgets are saved; campaigns, ad sets and ads stay PAUSED.');
+  });
+
+  it('loads the approved file only when pressed, and shows it with the approved caption and no headline or button', async () => {
+    const preview = vi.fn(async () => 'data:image/png,sample'), onShow = vi.fn();
+    const beside = await setup(withFile(), { preview, onShow });
+    expect(onShow).toHaveBeenCalledWith({ contentId: 'content-1', caption: 'Approved caption' });
+    expect(preview).not.toHaveBeenCalled();
+    await press(beside.tree, 'Review approved export');
+    expect(preview).toHaveBeenCalledWith(fileId);
+    expect(onShow).toHaveBeenLastCalledWith({ contentId: 'content-1', caption: 'Approved caption', format: '4:5', fileId, media: { type: 'image', url: 'data:image/png,sample', alt: 'Approved export: Approved design' } });
+    act(() => beside.tree.unmount());
+    // With no device beside the steps (a linked campaign, a phone) it opens under its button.
+    const alone = await setup(withFile(), { preview });
+    expect(alone.tree.root.findAllByType('img')).toHaveLength(0);
+    await press(alone.tree, 'Review approved export');
+    const device = alone.tree.root.findByType('figure');
+    expect(device.findByType('img').props.src).toBe('data:image/png,sample');
+    expect(textOf(device)).toContain('Approved caption');
+    expect(textOf(device)).not.toMatch(/Approved design|Sponsored|Learn more/);
   });
 });

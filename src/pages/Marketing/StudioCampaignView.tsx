@@ -5,6 +5,11 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { MultiSelectField } from '@/components/ui/standard/SelectField';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { DevicePreview } from '@/components/ui/standard/DevicePreview';
+import { PostPreview, type PreviewFormat, type PreviewMedia } from '@/components/ui/standard/PostPreview';
+import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
 import { MarketingButton, MarketingFieldControl, MarketingSelect } from './StandardControls';
 import { Fragment, createContext, useContext, useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -21,13 +26,15 @@ import {
   type AppNumbers, type CampaignPeriod, type ColumnKey, type NumberColumn, type RunState, type TableState, type ViewRow,
 } from "@/lib/metaInsights/campaignView";
 import type { MosAsset } from "@/lib/marketingOS/client";
+import type { Content } from "@/lib/marketingOS/app";
 import Thumb from "./components/Thumb";
-import { useAssetUrls } from "./lib/assetUrls";
+import { useAssetUrls, useLatchedUrl } from "./lib/assetUrls";
 import { AdLinkForm, RecentArrivals, ago, linkInput } from "./StudioAdLeads";
 import { AdDetails, formats, type Formats } from "./StudioMetaNumbers";
 import { dateText, Status } from "./StudioWorkspace";
 import "./metaNumbers.css";
 import "./campaignView.css";
+import "./campaignPage.css";
 
 /**
  * A paid campaign as it really is (docs/marketing-campaign-view.md): whether
@@ -97,10 +104,40 @@ export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, a
 
 }
 
-/** One of a creative's final files: `final` (feed) or `final_vertical` (stories and reels). */
-export interface CreativeImage { fileId: string | null; kind: string | null; role: string; thumbUrl?: string | null }
-/** The design the app holds for a Meta ad (its final files, feed first), for the ads table and its popup. */
-export interface Creative { title: string; images: CreativeImage[] }
+/** One of a creative's final files: `final` (feed) or `final_vertical` (stories and reels). `ratio`: its shape, when the app knows it. */
+export interface CreativeImage { fileId: string | null; kind: string | null; role: string; thumbUrl?: string | null; ratio?: string | null }
+/**
+ * The design the app holds for a Meta ad (its final files, feed first), for the ads table and its popup. `approved`: the
+ * words and files as they were approved, for the ad shown beside the results.
+ */
+export interface Creative { title: string; images: CreativeImage[]; approved?: { caption: string; images: CreativeImage[] } | null }
+
+/** What a person approved for a content item: its caption and its files (mos_content.data.app_approval). */
+export function approvalOf(content: Pick<Content, "data"> | undefined): { caption: string; fileIds: string[] } | null {
+  const saved = content?.data.app_approval as { caption?: unknown; files?: unknown } | null | undefined;
+  if (!saved || typeof saved !== "object") return null;
+  const files = Array.isArray(saved.files) ? saved.files as { file_id?: unknown }[] : [];
+  return { caption: typeof saved.caption === "string" ? saved.caption : "", fileIds: files.flatMap((x) => (typeof x?.file_id === "string" ? [x.file_id] : [])) };
+}
+
+const SHAPES: PreviewFormat[] = ["4:5", "9:16", "1:1", "16:9", "1.91:1", "16:19"];
+const shapeValue = (shape: string) => { const [w, h] = shape.split(":").map(Number); return w! / h!; };
+/** The preview shape closest to a file's own size; the preview never cuts or stretches the file. */
+export const formatOf = (width: number, height: number): PreviewFormat | undefined => (width > 0 && height > 0
+  ? SHAPES.reduce((best, shape) => (Math.abs(shapeValue(shape) - width / height) < Math.abs(shapeValue(best) - width / height) ? shape : best)) : undefined);
+const formatOfImage = (image: CreativeImage): PreviewFormat => SHAPES.find((shape) => shape === image.ratio) ?? (image.role === "final_vertical" ? "9:16" : "4:5");
+
+/**
+ * The ad in the shared device. It shows only what the app holds: the approved file, the approved caption and the
+ * connected account's name. The app stores no ad headline and no button label for this page, so neither is drawn.
+ */
+export function AdDevice({ ar, account, media, caption, format, emptyText, switchable = false, size = "medium", label }: {
+  ar: boolean; account?: string; media?: PreviewMedia | null; caption?: string; format?: PreviewFormat; emptyText?: string; switchable?: boolean; size?: "small" | "medium" | "large"; label?: string;
+}) {
+  return <DevicePreview label={label ?? (ar ? "كيف سيظهر الإعلان" : "How the ad will look")} switchable={switchable} size={size}>
+    <PostPreview kind="ad" format={format} account={{ name: account || (ar ? "الحساب المربوط" : "Connected account") }} media={media ? [media] : []} caption={caption || undefined} emptyText={emptyText} />
+  </DevicePreview>;
+}
 
 type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
 
@@ -110,11 +147,15 @@ type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
  * A campaign linked in Meta shows `workflow` above the tabs: its paused ad steps, which draw themselves only
  * while a step is unfinished, so a rejected or unconfirmed step can still be retried or rechecked.
  */
-export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false }: {
+export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false, head, account }: {
   campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
   content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
   /** The campaign box in `setup` reports the paused campaign created in Meta, before the app links it. */
   metaCreated?: boolean;
+  /** Draws the page's head. Before the campaign is linked its whole state is one word, so it sits beside the title. */
+  head?: (status: ReactNode) => ReactNode;
+  /** The connected account's name, for the ad shown beside the results. */
+  account?: string;
 }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [period, setPeriod] = useState<CampaignPeriod>("all");
@@ -155,31 +196,37 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
     : [["content", `${t("المحتوى", "Content")} (${f.n(contentCount)})`]];
   const shown: Tab = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0];
 
+  // Not linked yet: one word, beside the title. Linked: the state, its facts and the period share one card.
+  const beside = !!head && !!d.meta && !linked && !d.loading;
+
   return (
-    <div className="app-camp">
+    <div className="app-camp campaign-page">
+      {head?.(beside ? <RunBadge state={state} ar={ar} /> : null)}
       {d.feedback}{refreshAction.feedback}
+      {!beside && <div className="campaign-status">
       <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
         refreshing={refreshing} note={note} onRefresh={refresh} />
-      {workflowShown && workflow}
-      {!inMeta && !unknown && setup}
       {inMeta && (
         <div className="app-camp-bar">
           <ChoiceButtons label={t('الفترة', 'Period')} value={period} options={CAMPAIGN_PERIODS.map((value) => ({ value, label: periodLabel(value, ar) }))} onChange={(value) => setPeriod(value as CampaignPeriod)} />
           {d.range && <span className="app-meta-muted">{dateText(d.range.from, ar)} {ar ? "←" : "→"} {dateText(d.range.to, ar)}{d.loading && <> · {t("جارٍ التحميل…", "Loading…")}</>}</span>}
         </div>
       )}
+      </div>}
+      {workflowShown && workflow}
+      {!inMeta && !unknown && setup}
       <Tabs label={t('أقسام الحملة', 'Campaign sections')} selectedKey={shown} onChange={(key) => setTab(key as Tab)} items={tabs.map(([key, label]) => ({ key, label, content: null }))} />
       {d.appError && inMeta && shown !== "content" && (
         <p className="app-notice">{t("أرقام التطبيق (من راسل والعملاء) غير متاحة لحسابك: ", "The app's numbers (who messaged, leads) are not available to your account: ")}{d.appError}</p>
       )}
-      {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} />}
+      {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} creativeOf={creativeOf} account={account} />}
       {shown === "sets" && (
         <SetsTable rows={view.sets} ads={view.ads} table={setsTable} onTable={setSetsTable} ar={ar} f={f}
           onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
       )}
       {shown === "ads" && (
         <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} table={adsTable} onTable={setAdsTable} ar={ar} f={f}
-          creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} onSaved={() => setTick((x) => x + 1)} />
+          creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} account={account} onSaved={() => setTick((x) => x + 1)} />
       )}
       {shown === "content" && content}
       {shown === "arrivals" && <Arrivals campaignId={campaignId} apis={apis} ar={ar} />}
@@ -248,7 +295,22 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
 }
 
 // ------------------------------------------------------------------ results
-function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<typeof buildView>; period: CampaignPeriod; ar: boolean; f: Formats }) {
+/** The ad that spent the most among those whose approved design the app holds, as people meet it. */
+function ResultsAd({ name, approved, account, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; ar: boolean }) {
+  const image = approved.images[0]!;
+  const assets = useMemo(() => [{ file_id: image.fileId, url: null, thumb_url: image.thumbUrl ?? null, kind: (image.kind ?? "design") as MosAsset["kind"], mime_type: null }], [image.fileId, image.thumbUrl, image.kind]);
+  const urls = useAssetUrls(assets);
+  // Signed links are renewed while the page is open; the ad keeps its first one, so a playing video never restarts.
+  const { url } = useLatchedUrl(urls.urlFor(assets[0]) ?? urls.thumbFor(assets[0]), image.fileId ?? image.thumbUrl ?? null);
+  return <section className="campaign-card" aria-label={ar ? "الإعلان" : "The ad"}>
+    <div className="campaign-card__head"><h4>{ar ? "الإعلان" : "The ad"}</h4></div>
+    <p className="campaign-card__text">{name}</p>
+    <AdDevice ar={ar} account={account} caption={approved.caption} format={formatOfImage(image)} switchable media={url ? { type: image.kind === "video" ? "video" : "image", url, alt: name } : null}
+      emptyText={urls.error ? (ar ? "تعذّر عرض الملف." : "The file could not be shown.") : ar ? "جارٍ التحميل…" : "Loading…"} />
+  </section>;
+}
+
+function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; view: ReturnType<typeof buildView>; period: CampaignPeriod; ar: boolean; f: Formats; creativeOf?: (metaAdId: string) => Creative | null; account?: string }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const campaigns = view.campaigns.map((r) => r.obj!);
   const p = addSums(campaigns.map((o) => o.period));
@@ -257,32 +319,39 @@ function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<type
   const spend = p?.spend ?? (d.meta?.updated_at ? 0 : null);
   const reach = period === "all" ? campaigns.reduce<number | null>((a, o) => (o.total?.reach == null ? a : (a ?? 0) + o.total.reach), null) : null;
   const app = view.total;
-  const metaCards: [string, string, string | null][] = [
-    [t("الصرف", "Spend"), f.money(spend), period === "all" || period === "7d" || period === "30d" ? t(`اليوم ${f.money(today?.spend ?? 0)}`, `today ${f.money(today?.spend ?? 0)}`) : null],
+  const figure = (value: string) => <bdi dir="ltr">{value}</bdi>;
+  const metaFacts: Fact[] = [
     [t("الظهور", "Impressions"), f.n(p?.impressions), null],
     [t("الوصول", "Reach"), f.n(reach), period === "all" ? null : t("يُحسب منذ البداية فقط", "Only since the start")],
     [t("نقرات الرابط", "Link clicks"), f.n(p?.link_clicks), t(`${f.money(rt.cost_per_link_click)} للنقرة`, `${f.money(rt.cost_per_link_click)} each`)],
     [t("نسبة النقر CTR", "CTR (link)"), f.pct(rt.link_ctr), null],
     ["CPM", f.money(rt.cpm), t("لكل 1,000 ظهور", "per 1,000 impressions")],
   ];
-  const appCards: [string, string, string | null][] = [
-    [t("راسلوا من الإعلانات", "Messaged from the ads"), f.n(app?.messaged), costLine(spend, app?.messaged, ar, f)],
-    [t("العملاء", "Leads"), f.n(app?.leads), costLine(spend, app?.leads, ar, f)],
+  const appFacts: Fact[] = [
     [t("عملاء جدد", "New leads"), f.n(app?.newLeads), costLine(spend, app?.newLeads, ar, f)],
     [t("مواعيد", "Bookings"), f.n(app?.booked), costLine(spend, app?.booked, ar, f)],
     [t("زيارات", "Visits"), f.n(app?.visited), costLine(spend, app?.visited, ar, f)],
   ];
+  const ad = view.ads.flatMap((row) => { const approved = creativeOf?.(row.key)?.approved; return approved?.images.length ? [{ name: row.name, approved }] : []; })[0] ?? null;
   const days = dayRows(d.meta, d.apps);
   return (
-    <section className="app-stack" aria-label={t("النتائج", "Results")}>
-      <h4 className="app-camp-source">{t("من Meta", "From Meta")}</h4>
-      <div className="app-camp-cards">{metaCards.map(([label, value, sub]) => <Card key={label} label={label} value={value} sub={sub} />)}</div>
-      <h4 className="app-camp-source">{t("من التطبيق — من راسل فعلاً عبر واتساب", "From the app — people who actually messaged on WhatsApp")}</h4>
-      <div className="app-camp-cards app">{appCards.map(([label, value, sub]) => <Card key={label} label={label} value={value} sub={sub} />)}</div>
-      <p className="app-sidebar-note">
-        {t("يُحسب من راسل والعملاء والجدد في التطبيق من رسائل واتساب التي تحمل رقم الإعلان، لا من «محادثات» Meta: تعدّ Meta أشخاصاً لم يصلوا إلى واتساب.",
-          "Who messaged, leads and new leads come from the WhatsApp messages that carry the ad's ID, not Meta's «conversations»: Meta counts people who never reached WhatsApp.")}
-      </p>
+    <section className="campaign-results" aria-label={t("النتائج", "Results")}>
+      <KeyFigures label={t("النتائج", "Results")} className="campaign-figures" items={[
+        { key: "spend", label: t("الصرف", "Spend"), value: figure(f.money(spend)), kind: "figure", hint: period === "all" || period === "7d" || period === "30d" ? t(`اليوم ${f.money(today?.spend ?? 0)}`, `today ${f.money(today?.spend ?? 0)}`) : undefined },
+        { key: "leads", label: t("العملاء", "Leads"), value: figure(f.n(app?.leads)), kind: "figure" },
+        { key: "cost", label: t("تكلفة العميل", "Cost per lead"), value: figure(f.money(costPer(spend, app?.leads))), kind: "figure" },
+        { key: "messaged", label: t("راسلوا من الإعلانات", "Messaged from the ads"), value: figure(f.n(app?.messaged)), kind: "figure", hint: costLine(spend, app?.messaged, ar, f) ?? undefined },
+      ]} />
+      <div className={ad ? "campaign-columns" : "campaign-main"}>
+      <div className="campaign-main">
+      <div className="campaign-pair">
+        <section className="campaign-card"><div className="campaign-card__head"><h4>{t("من Meta", "From Meta")}</h4></div><Facts rows={metaFacts} /></section>
+        <section className="campaign-card"><div className="campaign-card__head"><h4>{t("من التطبيق", "From the app")}</h4>
+          <HelpButton topic={t("أرقام التطبيق", "The app's numbers")}>
+            {t("يُحسب من راسل والعملاء والجدد في التطبيق من رسائل واتساب التي تحمل رقم الإعلان، لا من «محادثات» Meta: تعدّ Meta أشخاصاً لم يصلوا إلى واتساب.",
+              "Who messaged, leads and new leads come from the WhatsApp messages that carry the ad's ID, not Meta's «conversations»: Meta counts people who never reached WhatsApp.")}
+          </HelpButton></div><p className="campaign-card__text">{t("من راسل فعلاً عبر واتساب", "People who actually messaged on WhatsApp")}</p><Facts rows={appFacts} /></section>
+      </div>
       <h4>{t("يوماً بيوم", "Day by day")}</h4>
       {days.length ? (
         <div className="app-table-wrap">
@@ -308,13 +377,16 @@ function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<type
             </tbody>
           </table>
         </div>
-      ) : <p className="app-sidebar-note">{t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")}</p>}
+      ) : <EmptyLine message={t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")} />}
       {(d.meta?.placements.length ?? 0) > 0 && (
         <>
           <h4>{t("أين ظهرت الإعلانات", "Where the ads showed")}</h4>
           <Placements rows={d.meta!.placements} ar={ar} f={f} />
         </>
       )}
+      </div>
+      {ad && <ResultsAd name={ad.name} approved={ad.approved} account={account} ar={ar} />}
+      </div>
     </section>
   );
 }
@@ -324,8 +396,10 @@ function costLine(spend: number | null, count: number | null | undefined, ar: bo
   return v == null ? null : ar ? `${f.money(v)} للواحد` : `${f.money(v)} each`;
 }
 
-function Card({ label, value, sub }: { label: string; value: string; sub: string | null }) {
-  return <div className="app-simple-card"><label>{label}</label><strong><bdi dir="ltr">{value}</bdi></strong><small>{sub ?? " "}</small></div>;
+/** A figure's name, its value, and the small line under it. */
+type Fact = [string, string, string | null];
+function Facts({ rows }: { rows: Fact[] }) {
+  return <dl className="campaign-facts">{rows.map(([label, value, sub]) => <div key={label}><dt>{label}</dt><dd><strong><bdi dir="ltr">{value}</bdi></strong>{sub && <small>{sub}</small>}</dd></div>)}</dl>;
 }
 
 function Placements({ rows, ar, f }: { rows: MetaCampaignNumbers["placements"]; ar: boolean; f: Formats }) {
@@ -680,9 +754,9 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
   );
 }
 
-function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, onSaved }: TableProps & {
+function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, onSaved }: TableProps & {
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
-  creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; onSaved: () => void;
+  creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; account?: string; onSaved: () => void;
 }) {
   const phone = useNarrowScreen();
   const t = (a: string, e: string) => (ar ? a : e);
@@ -797,7 +871,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
         </div>
       )}
       <p className="app-sidebar-note">{t("اضغط الإعلان لكل أرقامه واضغطه مرة أخرى للإغلاق؛ اضغط صورته لتراها كاملة.", "Tap an ad for all its numbers and again to close; tap its picture to see it full size.")}</p>
-      {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} ar={ar} onClose={() => setShownImage(null)} />}
+      {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} account={account} ar={ar} onClose={() => setShownImage(null)} />}
       {filters.dialog}
     </section></CampaignFilterContext.Provider>
   );
@@ -808,22 +882,23 @@ const ROLE: Record<string, [string, string]> = {
   final_vertical: ["The vertical version (stories and reels)", "النسخة العمودية (القصص والريلز)"],
 };
 
-/** An ad's design full size, in the workspace's popup: the final image, then its vertical version. */
-function AdImagePopup({ name, creative, ar, onClose }: { name: string; creative: Creative; ar: boolean; onClose: () => void }) {
+/** An ad's design in the shared device, in the workspace's popup: the final image, then its vertical version. */
+function AdImagePopup({ name, creative, account, ar, onClose }: { name: string; creative: Creative; account?: string; ar: boolean; onClose: () => void }) {
   const assets = useMemo(() => creative.images.map((i) => ({
     file_id: i.fileId, url: null, thumb_url: i.thumbUrl ?? null, kind: (i.kind ?? "design") as MosAsset["kind"], mime_type: null,
   })), [creative]);
   const urls = useAssetUrls(assets);
   return (
     <Overlay open title={name} onClose={onClose} size="wide" phonePresentation="full-screen"><p>{ar ? `من المحتوى: ${creative.title}` : `From the content: ${creative.title}`}</p>
-      <div className="app-camp-images">
+      <div className="app-camp-images campaign-designs">
         {creative.images.map((img, i) => {
           const src = urls.urlFor(assets[i]) ?? urls.thumbFor(assets[i]);
           const label = ROLE[img.role]?.[ar ? 1 : 0] ?? img.role;
           return (
             <figure key={`${img.role}-${i}`}>
-              {src ? (img.kind === "video" ? <video src={src} controls /> : <img src={src} alt={`${name} · ${label}`} />)
-                : <p className="app-meta-muted">{urls.loading ? (ar ? "جارٍ التحميل…" : "Loading…") : (ar ? "تعذّر عرض الملف." : "The file could not be shown.")}</p>}
+              <AdDevice ar={ar} account={account} label={`${name} · ${label}`} format={formatOfImage(img)} caption={creative.approved?.caption}
+                media={src ? { type: img.kind === "video" ? "video" : "image", url: src, alt: `${name} · ${label}` } : null}
+                emptyText={urls.loading ? (ar ? "جارٍ التحميل…" : "Loading…") : (ar ? "تعذّر عرض الملف." : "The file could not be shown.")} />
               <figcaption>{label}</figcaption>
             </figure>
           );

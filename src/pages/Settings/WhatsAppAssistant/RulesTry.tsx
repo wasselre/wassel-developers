@@ -103,16 +103,16 @@ export function RulesTry({ t, ar, model, settings, rules, company, canTry, tryRu
         <p className="wa-note">{live.shown.detail}</p>
       </div>}
     </div>
+    <div className="wa-try__actions">
+      {canTry && tryRunner && <Button tone="secondary" disabledReason={fullReason} onClick={runFull}>{t('Full reply from the AI', 'الرد الكامل من الذكاء الاصطناعي')}</Button>}
+      <Button tone="quiet" disabledReason={chat.length || text ? undefined : t('The chat is already empty.', 'المحادثة فارغة.')} onClick={() => { setChat([]); setLast(null); setText(''); setFullError(''); }}>{t('New chat', 'محادثة جديدة')}</Button>
+    </div>
     {/* On the shared phone (Saad, 13 Dec 2026): the customer's messages on one side, the assistant's in green on the other. */}
     <DevicePreview className="wa-try__chat" label={t('Test chat', 'محادثة التجربة')} caption={null}>
       <WhatsAppPreview readable language={ar ? 'ar' : 'en'} log={t('Test chat', 'محادثة التجربة')} business={{ name: (ar ? company.display_name_ar : company.display_name_en) || t('Your company', 'شركتك') }}
         emptyText={t('Write a message below, as a customer would.', 'اكتب رسالة بالأسفل كما يكتبها العميل.')}
         lines={chat.map((b, i) => ({ key: String(i), side: b.from === 'customer' ? 'in' as const : 'out' as const, note: b.from === 'ai', content: b.text }))} />
     </DevicePreview>
-    <div className="wa-try__actions">
-      {canTry && tryRunner && <Button tone="secondary" disabledReason={fullReason} onClick={runFull}>{t('Full reply from the AI', 'الرد الكامل من الذكاء الاصطناعي')}</Button>}
-      <Button tone="quiet" disabledReason={chat.length || text ? undefined : t('The chat is already empty.', 'المحادثة فارغة.')} onClick={() => { setChat([]); setLast(null); setText(''); setFullError(''); }}>{t('New chat', 'محادثة جديدة')}</Button>
-    </div>
     {fullError && <p role="alert" className="wa-problem">{fullError}</p>}
   </SettingsCard>;
 }

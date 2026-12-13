@@ -41,9 +41,10 @@ const grant = (keys: string[]): MyAccess => ({
 const ROLES: Record<string, MyAccess> = {
   owner: { user_id: ME, is_owner: true, workspaces: [] } as unknown as MyAccess,
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
-    'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library']),
+    'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library', 'assets.add']),
   writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make']),
   analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view']),
+  browseOnly: grant(['overview.view', 'assets.library']),
   rulesOnly: grant(['rules.view']),
   studioOnly: grant(['studio.view']),
   postResultsOnly: grant(['performance.view']),

@@ -53,9 +53,9 @@ const grant = (keys: string[]): MyAccess => ({
 } as unknown as MyAccess);
 const ROLES: Record<string, MyAccess> = {
   owner: { user_id: uuid(3), is_owner: true, workspaces: [] } as unknown as MyAccess,
-  manager: grant(['campaigns.view', 'campaigns.manage', 'campaigns.push', 'performance.view', 'content.view', 'content.plan', 'publishing.schedule', 'studio.view', 'studio.make', 'studio.approve', 'assets.library']),
+  manager: grant(['campaigns.view', 'campaigns.manage', 'campaigns.push', 'performance.view', 'content.view', 'content.plan', 'publishing.schedule', 'studio.view', 'studio.make', 'studio.approve', 'assets.library', 'assets.add']),
   writer: grant(['content.view', 'performance.view', 'studio.view', 'studio.make']),
-  designer: grant(['content.view', 'assets.library', 'studio.view']),
+  designer: grant(['content.view', 'assets.library', 'assets.add', 'studio.view']),
 };
 
 /* ── the shell ─────────────────────────────────────────────────────────── */

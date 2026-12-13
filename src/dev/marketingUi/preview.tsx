@@ -132,6 +132,8 @@ const fileAt = (path: string) => {
 const bucket = {
   createSignedUrl: async (path: string) => (fileAt(path) ? { data: { signedUrl: fileAt(path) }, error: null } : { data: null, error: new Error('sample file not found') }),
   createSignedUrls: async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: fileAt(path) ?? null, error: null })), error: null }),
+  // An upload's bytes go nowhere; its row is the library lane's.
+  upload: async () => ({ data: {}, error: null }), remove: async () => ({ data: [], error: null }), list: async () => ({ data: [], error: null }),
 };
 Object.defineProperty(supabase, 'storage', { value: { from: () => bucket } });
 supabase.auth.getSession = (async () => ({ data: { session: { access_token: 'sample', user: { id: ME } } }, error: null })) as unknown as typeof supabase.auth.getSession;

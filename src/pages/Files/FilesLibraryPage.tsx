@@ -73,6 +73,8 @@ import PostUploadModal from './library/PostUploadModal';
 import UploadDropzone from './components/UploadDropzone';
 import { MaterialBar } from './library/MaterialBar';
 import { MaterialEmpty } from './library/MaterialEmpty';
+import { useMaterialUpload } from './library/useMaterialUpload';
+import { useHas } from '@/lib/access/useAccess';
 import type { Asked } from './library/materialChoices';
 import { MATERIAL_GROUPING, materialSearchFilters, readMaterialAddress, writeMaterialAddress } from './library/materialAddress';
 
@@ -349,6 +351,13 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const [bulkLinkOpen, setBulkLinkOpen] = useState(false);
   /** Files from the most recent upload, driving the post-upload strip. */
   const [justUploaded, setJustUploaded] = useState<FileRow[]>([]);
+  // On Marketing material an upload is put on the page by its own step, which has its own permission.
+  const mayAddMaterial = useHas('marketing', 'assets.add');
+  const mayUpload = !shelf?.readOnly && (!material || mayAddMaterial);
+  const materialUpload = useMaterialUpload(useCallback((files: FileRow[]) => {
+    if (files.length) setJustUploaded(files);
+    setReloadKey((k) => k + 1);
+  }, []));
   const [bulkBusy, setBulkBusy] = useState(false);
 
   // A page change or a new query invalidates the selection: keeping ids from a
@@ -562,7 +571,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   /* The Library shipped with no upload affordance at all: with the flag on, the only way to add a file was to
      switch to the Legacy folders tab. Uploads here are FOLDERLESS by design (folderId null) — the Library organises
      by metadata, and dropping a file into a hidden "current folder" would be the folder model creeping back in. */
-  const uploadAction = shelf?.readOnly ? undefined : (
+  const uploadAction = !mayUpload ? undefined : (
     <Button icon={<Upload aria-hidden />} onClick={() => window.dispatchEvent(new Event('files:open-picker'))}>
       {t('files.upload.button')}
     </Button>
@@ -619,7 +628,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
               items={[{ key: 'grid', label: t('files.library.layout.grid') }, { key: 'list', label: t('files.library.layout.list') }]} />
           )}
           // On a phone the bulk bar takes the bottom while files are selected.
-          primary={narrow && selectedIds.size > 0 ? undefined : { label: t('files.upload.button'), onClick: openUpload }}
+          primary={!mayUpload || (narrow && selectedIds.size > 0) ? undefined : { label: t('files.upload.button'), onClick: openUpload }}
         />
       ) : !frameDrawsTitle ? (
         <PageTop
@@ -734,6 +743,13 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
 
           {/* Error card. Rendered ABOVE whatever is already on screen, never
               instead of it — see the header comment. */}
+          {materialUpload.failed && (
+            <FailureBanner message={t('files.material.not_shown')} attempt={materialUpload.attempt} onRetry={materialUpload.retry}
+              retryFailedMessage={t('files.material.retry_failed')} onClose={materialUpload.close} />
+          )}
+          {materialUpload.notAdded && (
+            <FailureBanner message={t(`files.material.${materialUpload.notAdded}`)} attempt={materialUpload.attempt} onClose={materialUpload.closeNote} />
+          )}
           {error && (
             <FailureBanner
               message={`${t('files.library.search_failed')} ${t(`files.library.search_failed_${error}`)} ${t('files.library.search_failed_hint')}`}
@@ -751,7 +767,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 // One project picked and nothing in it, or nothing at all. Upload stays in the page head (the bottom bar on a phone).
                 <MaterialEmpty
                   title={t(project ? 'files.library.empty_title' : 'files.library.empty.marketing.title')}
-                  body={t(project ? 'files.library.empty_filtered' : 'files.library.empty.marketing.body')}
+                  body={t(project ? 'files.library.empty_filtered' : mayUpload ? 'files.library.empty.marketing.body' : 'files.library.empty.marketing.body_view')}
                   action={project ? { label: t('files.library.clear_all'), onClick: () => navigate({ pathname: basePath, search: '' }) } : undefined}
                 />
               ) : !error && total === 0 ? (
@@ -835,9 +851,11 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
 
       <UploadDropzone
         folderId={null}
-        enabled={!shelf?.readOnly}
+        enabled={mayUpload}
         onUploaded={(rows) => {
           if (rows.length === 0) return;
+          // The dropzone keeps the handler an upload started with, so a project picked meanwhile doesn't take its files.
+          if (material) { void materialUpload.add(rows, project); return; }
           setJustUploaded(rows);
           setReloadKey((k) => k + 1);
         }}

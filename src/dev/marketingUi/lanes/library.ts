@@ -92,10 +92,32 @@ function search(body: Record<string, unknown>) {
   };
 }
 
+/** An upload as the app saves it: kept, and on the page only once the page adds it (app_marketing_material_add). */
+function saveUpload(body: Record<string, unknown>): Row {
+  const id = String(body.id), kind = ['video', 'pdf'].includes(String(body.kind)) ? body.kind as 'video' | 'pdf' : 'image', seed = rows.length, name = String(body.original_name);
+  const made = files.get(sampleFile(1900 + seed, seed, '16:9', name, kind))!;
+  files.set(id, { ...made, id });
+  const row = { ...rows[0]!, id, title: name.replace(/\.\w+$/, ''), document_type: 'other', primary_category: null, kind, original_name: name, mime_type: String(body.mime_type), size_bytes: Number(body.size_bytes), tags: [], created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), storage_path: storagePath(id), thumb_path: stillPath(id), link_count: 0, project: undefined, marketing: false, reach: 'staff' } as unknown as Row;
+  rows.unshift(row);
+  return row;
+}
+// ?add=fails: an upload is saved, and the first try to put it on the page fails. ?add=refused: it is not this person's to add.
+let failsLeft = address.get('add') === 'fails' ? 1 : 0;
+function addToPage(body: Record<string, unknown>) {
+  if (failsLeft > 0) { failsLeft--; return json(500, { message: 'sample failure' }); }
+  const ids = body.p_files as string[];
+  if (address.get('add') === 'refused') return json(200, { added: [], already: [], elsewhere: [], refused: ids });
+  for (const row of rows) if (ids.includes(row.id)) Object.assign(row, { marketing: true, project: body.p_project ?? undefined, link_count: body.p_project ? 1 : 0 });
+  return json(200, { added: ids, already: [], elsewhere: [], refused: [] });
+}
+
 export const library: Lane = {
   name: 'library',
   answer: ({ path, method, body }) => {
     if (path === '/rest/v1/rpc/business_files_search') return json(200, search(body));
+    if (path === '/rest/v1/files' && method === 'POST') return json(201, saveUpload(body));
+    if (path === '/rest/v1/rpc/app_marketing_material_add') return addToPage(body);
     if (path === '/rest/v1/file_document_types') return json(200, TYPES);
     if (path === '/rest/v1/file_vocabularies') return json(200, VOCAB);
     if (path === '/rest/v1/rpc/app_file_rights') return json(200, Object.fromEntries(((body.p_files ?? []) as string[]).map((id) => [id, { edit: true, approve: true, upkeep: true, delete: true }])));

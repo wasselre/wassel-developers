@@ -29,6 +29,7 @@
 | `designer.make` | Learn from designs, draft design profiles, draw designs, send them to content |
 | `designer.approve` | Approve a design profile or a finished design |
 | `assets.library` | The asset library |
+| `assets.add` | Upload on Marketing material. Seeded to the roles that held `assets.library` (migration `20261213204000`) |
 
 The server enforces every key: `app_authorize` in `api/_lib/studio/actions.ts`, `api/_lib/meta/http.ts` and `api/_lib/instagram/http.ts`, `app_private.has` in the database functions.
 

@@ -8,7 +8,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import type { LibraryFilters } from '@/types';
 
 interface Asked { q?: string; filters: LibraryFilters; sort: string; page: number }
-const { searches, store } = vi.hoisted(() => ({
+const { searches, store, access, put } = vi.hoisted(() => ({
+  access: { add: true }, put: { calls: [] as Array<[string[], string]>, answer: null as null | (() => unknown) },
   searches: [] as unknown[],
   store: { language: 'en', users: [], models: [] as Array<{ id: string; name: string }>, records: {}, currentUserId: 'me', addToast: () => undefined },
 }));
@@ -19,6 +20,13 @@ vi.mock('@/lib/files/library', () => ({
   libraryErrorReason: () => 'generic',
   searchBusinessFiles: async (args: unknown) => { searches.push(args); return { rows: [], total: 200, facets: { document_type: {}, linked_model: {} } }; },
   fetchPageLinks: async () => new Map(), listDocumentTypes: async () => [], listFileVocabularies: async () => [], fetchFileRights: async () => ({}),
+}));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key !== 'assets.add' || access.add }));
+vi.mock('@/lib/files/material', () => ({
+  addMarketingMaterial: async (ids: string[], project: string) => {
+    put.calls.push([ids, project]);
+    return put.answer ? put.answer() : { added: ids, already: [], elsewhere: [], refused: [] };
+  },
 }));
 vi.mock('@/lib/files/client', () => ({ deleteFile: vi.fn(), getFile: vi.fn(), signDownloadUrl: vi.fn(), signThumbUrls: async () => ({ thumb: {}, full: {} }) }));
 vi.mock('@/stores/appStore', () => {
@@ -54,6 +62,10 @@ import { MarketingPageHead } from '@/pages/Marketing/MarketingPageHead';
 import LibraryFilterBar from './library/LibraryFilterBar';
 import { MaterialBar } from './library/MaterialBar';
 import LibraryResults from './library/LibraryResults';
+import PostUploadModal from './library/PostUploadModal';
+import UploadDropzone from './components/UploadDropzone';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import type { FileRow } from '@/types';
 
 const P1 = '00000000-0000-4000-8000-000000000001', P2 = '00000000-0000-4000-8000-000000000002';
 let renderer: ReactTestRenderer | null = null;
@@ -78,7 +90,7 @@ async function open(element: React.ReactElement, at: string) {
 const material = (at = '/m/library') => open(<FilesLibraryPage basePath="/m/library" defaultView="marketing" shelf={{ titleAr: 'م', titleEn: 'M', material: true }} />, at);
 
 beforeEach(() => {
-  searches.length = 0; store.models = [];
+  searches.length = 0; store.models = []; access.add = true; put.calls = []; put.answer = null;
   vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }), addEventListener: () => undefined, removeEventListener: () => undefined, setTimeout, clearTimeout });
 });
 afterEach(() => { act(() => renderer?.unmount()); renderer = null; vi.unstubAllGlobals(); });
@@ -190,5 +202,66 @@ describe('the other pages that share the library ask as before', () => {
     expect(last().filters).toEqual({});
     expect(address).toBe(`/files?project=${P1}`);
     expect(results()).toMatchObject({ grouping: 'none', material: false });
+  });
+});
+
+describe('an upload on Marketing material', () => {
+  const dropzone = () => renderer!.root.findByType(UploadDropzone).props as Parameters<typeof UploadDropzone>[0];
+  const banners = () => renderer!.root.findAllByType(FailureBanner).map((b) => b.props as Parameters<typeof FailureBanner>[0]);
+  const details = () => renderer!.root.findAllByType(PostUploadModal).map((m) => (m.props as { files: FileRow[] }).files.map((f) => f.id));
+  const file = (id: string) => ({ id, original_name: `${id}.png` }) as FileRow;
+
+  it('puts the files on the page under the project, asks again, and then offers their details', async () => {
+    await material(`/m/library?project=${P1}`);
+    const before = asked.length;
+    await act(async () => { dropzone().onUploaded([file('a'), file('b')], []); });
+    expect(put.calls).toEqual([[['a', 'b'], P1]]);
+    expect(asked.length).toBe(before + 1);
+    expect(details()).toEqual([['a', 'b']]);
+    expect(banners()).toEqual([]);
+  });
+
+  it('keeps the project the upload started with', async () => {
+    await material(`/m/library?project=${P1}`);
+    const started = dropzone().onUploaded;
+    await pickProject(P2);
+    await act(async () => { started([file('a')], []); });
+    expect(put.calls).toEqual([[['a'], P1]]);
+  });
+
+  it('says so when the step fails, and Try again finishes it with the same files and project', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await material(`/m/library?project=${P1}`);
+    put.answer = () => { throw new Error('down'); };
+    await act(async () => { dropzone().onUploaded([file('a')], []); });
+    expect(banners().map((b) => b.message)).toEqual(['files.material.not_shown']);
+    expect(details()).toEqual([]);
+    await act(async () => { await expect(banners()[0]!.onRetry!()).rejects.toThrow(); });
+    expect(banners()).toHaveLength(1);
+    put.answer = null;
+    await pickProject(P2);
+    await act(async () => { await banners()[0]!.onRetry!(); });
+    expect(put.calls.at(-1)).toEqual([['a'], P1]);
+    expect(banners()).toEqual([]);
+    expect(details()).toEqual([['a']]);
+  });
+
+  it('says why a file was not added, and still offers the others', async () => {
+    await material();
+    put.answer = () => ({ added: ['a'], already: [], elsewhere: [], refused: ['b'] });
+    await act(async () => { dropzone().onUploaded([file('a'), file('b')], []); });
+    expect(banners().map((b) => [b.message, b.onRetry])).toEqual([['files.material.refused', undefined]]);
+    expect(details()).toEqual([['a']]);
+  });
+
+  it('is not offered without the permission; the other pages that share the library are as before', async () => {
+    access.add = false;
+    await material();
+    expect([head().primary, dropzone().enabled]).toEqual([undefined, false]);
+    act(() => renderer!.unmount());
+    await open(<FilesLibraryPage />, '/files');
+    expect(dropzone().enabled).toBe(true);
+    await act(async () => { dropzone().onUploaded([file('a')], []); });
+    expect([put.calls, details()]).toEqual([[], [['a']]]);
   });
 });

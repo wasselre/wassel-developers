@@ -34,6 +34,8 @@ A shelf is a fixed view in code over the same search (`src/lib/files/views.ts`, 
 
 Marketing material (`shelf.material`, `src/pages/Files/library/materialAddress.ts`) always searches with `marketing`, from its first search and after Clear all, and follows the workspace's project picker: `?project=<record id>` is sent as `record_id` (with the `all_projects` `model_id` once the models are loaded). It finds files linked directly to the project in `file_links`, not those linked only to its units.
 
+An upload there is saved as any file, then put on the page by `app_marketing_material_add(files, project)` (migration `20261213204000`), under the project that was picked when the upload started. It needs its own permission, `assets.add`, without which there is no Upload. A person adds only files they uploaded themselves, never one kept for named people; a file already on the page stays under its project. If that step fails, the file is kept and the page offers Try again (`useMaterialUpload.ts`). Files uploaded there before this release are not added.
+
 ## Changing a file
 
 The detail panel leads with who can see the file, its validity, where it is used and its type. Classification, asset nature, production state, owner and the other advanced metadata sit in its collapsed "More details" section; all fields use the same save. Search failures show a short localized reason and Try again, never raw technical text or a stack trace; diagnostics go to the console.

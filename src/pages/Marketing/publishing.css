@@ -62,7 +62,7 @@
 .publish-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); min-width: 0; }
 .publish-bar__month { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
 .publish-bar__month h2 { min-width: 148px; margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); text-align: center; }
-.publish-bar__status { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); margin-inline-start: auto; }
+.publish-bar > .marketing-filter-row { margin-inline-start: auto; }
 
 .publish-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .publish-month__weekday { padding: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center; }
@@ -71,7 +71,7 @@
 .publish-month__day > strong { display: grid; place-items: center; width: 24px; height: 24px; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .publish-month__day[data-outside] { background: var(--standard-cream); }
 .publish-month__day[data-outside] > strong { font-weight: var(--standard-weight-medium); }
-.publish-month__day[data-today] > strong { border-radius: var(--standard-radius-chip); background: var(--standard-sand); color: var(--standard-shade); font-weight: var(--standard-weight-extra-bold); }
+.publish-month__day[data-today] > strong { border-radius: var(--standard-radius-chip); background: var(--standard-shade); color: var(--standard-cream); font-weight: var(--standard-weight-extra-bold); }
 .publish-month__more { min-height: var(--standard-tap-computer); border: 1px solid var(--standard-border-14); border-radius: var(--standard-space-8); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); cursor: pointer; }
 .publish-month__more:hover { border-color: var(--standard-border-30); }
 .publish-month__more:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 1px; }
@@ -106,7 +106,7 @@ div.publish-days { gap: var(--standard-space-8); }
 @media (max-width: 767px) {
   .publish-bar__month { width: 100%; }
   .publish-bar__month h2 { flex: 1 1 auto; min-width: 0; }
-  .publish-bar__status { margin-inline-start: 0; }
+  .publish-bar > .marketing-filter-row { width: 100%; margin-inline-start: 0; }
   /* The details' buttons in their own order, two across, so the post keeps most of the screen. */
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .standard-overlay__surface:has(.publish-details) .marketing-modal-actions .standard-button { height: auto; white-space: normal; }

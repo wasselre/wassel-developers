@@ -29,6 +29,8 @@ import {
   dateText,
 } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
+import { MarketingFilterRow } from "./MarketingFilterRow";
+import { MarketingPageHead } from "./MarketingPageHead";
 import { useHas } from "@/lib/access/useAccess";
 import { CONNECT_REASONS, CONNECTIONS_HOLDER, SocialNav, platformName } from "./social/SocialPage";
 import { useCanAccessPage } from "@/hooks/usePermission";
@@ -38,12 +40,10 @@ import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease, FRESHNESS } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
-import { FilterChip } from "@/components/ui/standard/Chips";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
 import { formatMonth, formatTime } from "@/components/ui/standard/dates";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
 import { KeyFigures } from "@/components/ui/standard/KeyFigure";
-import { PageTop } from "@/components/ui/standard/PageTop";
 import { isPlatformKey } from "@/components/ui/standard/PlatformMark";
 import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { ViewSwitch, viewSwitchTabId } from "@/components/ui/standard/ViewSwitch";
@@ -678,7 +678,7 @@ export function OrganicPublishing() {
     return (
       <PostChip key={p.id} size={size} title={titleOf(p)} asset={contentAsset(s.data, p.content_id)}
         platform={isPlatformKey(p.platform) ? p.platform : undefined} icon={<Shape />}
-        state={[label(state(p)), placementLabel(p, catalog, s.ar), ...(size === "card" ? [timeText(p.scheduled_at, s.ar)] : [])].filter(Boolean).join(" · ")}
+        state={[label(state(p)), ...(size === "card" ? [placementLabel(p, catalog, s.ar), timeText(p.scheduled_at, s.ar)] : [])].filter(Boolean).join(" · ")}
         tone={state(p) === "published" || state(p) === "attention" ? state(p) as "published" | "attention" : ["scheduled", "publishing"].includes(state(p)) ? "scheduled" : "planned"}
         onClick={() => { setOpenDay(null); setSelected(p); }} />
     );
@@ -696,13 +696,13 @@ export function OrganicPublishing() {
   const Forward = s.ar ? ChevronLeft : ChevronRight;
   return (
     <div className="publish-page">
-      <PageTop phone={phone} title={s.text("النشر لدى المنصات", "Publishing to the platforms")}
-        help={{ topic: s.text("النشر لدى المنصات", "Publishing to the platforms"), content: <p>
+      <MarketingPageHead title={s.text("النشر لدى المنصات", "Publishing to the platforms")}
+        help={<p>
           {s.text(
             "ما سُلّم لكل منصة وما جرى له: المجدول والمنشور وما يحتاج إجراء. المواعيد المخططة في التقويم.",
             "What was handed to each platform and how it went: scheduled, posted and needing attention. Planned dates are on the Calendar.",
           )}
-        </p> }}
+        </p>}
         views={<ViewSwitch id={viewId} panelId={`${viewId}-panel`} label={s.text("عرض النشر", "Publishing view")} value={view} onChange={setView}
           items={[{ key: "calendar", label: s.text("تقويم", "Calendar") }, { key: "list", label: s.text("قائمة", "List") }]} />}
         primary={canSchedule ? { label: s.text("جدولة منشور", "Schedule publication"), onClick: () => setCreating(true) } : undefined} />
@@ -736,10 +736,10 @@ export function OrganicPublishing() {
               <span className="app-muted">{s.text("توقيت الرياض", "Riyadh time")}</span>
             </div>
           )}
-          <div className="publish-bar__status" role="group" aria-label={s.text("حالة المنشور", "Publication status")}>
-            <FilterChip pressed={filter === "all"} onChange={() => setFilter("all")}>{s.text("جميع الحالات", "All statuses")}</FilterChip>
-            <FilterChip pressed={filter === "cancelled"} onChange={(on) => setFilter(on ? "cancelled" : "all")}>{label("cancelled")}</FilterChip>
-          </div>
+          {/* The same filter as the four figures: a pressed figure is named here too, and its count is said once, there. */}
+          <MarketingFilterRow label={s.text("تصفية المنشورات", "Filter the publications")} resultCount={publications.length} totalShownElsewhere
+            filters={[{ key: "status", label: s.text("حالة المنشور", "Publication status"), value: filter, onChange: setFilter, home: filter === "cancelled" ? "all" : filter,
+              options: [{ value: "all", label: s.text("جميع الحالات", "All statuses") }, ...["scheduled", "publishing", "published", "attention", "cancelled"].map((key) => ({ value: key, label: label(key) }))] }]} />
         </div>
         {view === "calendar" ? (phone ? (
           monthDays.some((day) => onDay(day).length) ? (

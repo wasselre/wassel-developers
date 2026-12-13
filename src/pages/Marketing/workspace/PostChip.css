@@ -1,0 +1,81 @@
+/* One post as a picture chip (PostChip.tsx). Tokens only; logical sides, so Arabic and English lay out from their own. */
+.post-chip {
+  box-sizing: border-box;
+  display: block;
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--standard-space-8);
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-weight: var(--standard-weight-medium);
+  text-align: start;
+  text-decoration: none;
+}
+a.post-chip, button.post-chip { cursor: pointer; transition: border-color 120ms ease; }
+a.post-chip:hover, button.post-chip:hover { border-color: var(--standard-border-30); }
+a.post-chip:focus-visible, button.post-chip:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 1px; }
+
+.post-chip--scheduled { background: var(--standard-sand); }
+.post-chip--published { background: var(--standard-success-surface); }
+.post-chip--attention { background: var(--standard-danger-surface); }
+
+.post-chip__in { box-sizing: border-box; display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.post-chip__pic { position: relative; display: block; flex: 0 0 auto; width: 32px; height: 32px; pointer-events: none; }
+.post-chip__art { position: absolute; inset: 0; display: grid; overflow: hidden; border-radius: 6px; background: var(--standard-white); color: var(--standard-earth); }
+.post-chip__art svg { width: 16px; height: 16px; }
+/* Read aloud always; written out only where the picture is large enough to hold it (below). */
+.post-chip__missing { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.post-chip .post-chip__mark { position: absolute; inset-block-end: -3px; inset-inline-end: -4px; width: 18px; height: 18px; border-radius: 6px; background: var(--standard-white); }
+.post-chip .post-chip__mark svg { width: 10px; height: 10px; }
+
+.post-chip__words { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; font-size: var(--standard-text-14); line-height: 1.25; }
+/* The title reads in its own direction (so «…» cuts its end, never its start) but sits on the screen's own side. */
+.post-chip__title { display: block; overflow: hidden; font-weight: var(--standard-weight-bold); text-align: -webkit-match-parent; text-align: match-parent; text-overflow: ellipsis; white-space: nowrap; }
+.post-chip__line { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; color: var(--standard-earth); }
+.post-chip__state { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
+.post-chip__state > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-chip__icon { display: inline-flex; flex: 0 0 auto; }
+.post-chip__icon svg, .post-chip__flag svg { flex: 0 0 auto; width: 14px; height: 14px; }
+.post-chip__flag { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--standard-space-4); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+.post-chip--published .post-chip__line { color: var(--standard-success); }
+.post-chip--attention .post-chip__line { color: var(--standard-danger); }
+
+/* Month cell and tray: one 40 px chip (44 on a phone); the flag keeps its shape and its words are read aloud. */
+.post-chip--compact .post-chip__in { min-height: calc(var(--standard-tap-computer) - 2px); padding-inline: 3px var(--standard-space-4); }
+.post-chip--compact .post-chip__flag > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Phone row: picture beside the words, every word written out. */
+.post-chip--card { border-radius: var(--standard-radius-12); }
+.post-chip--card .post-chip__in { gap: var(--standard-space-12); padding: var(--standard-space-8); }
+.post-chip--card .post-chip__pic { width: 56px; height: 56px; }
+.post-chip--card .post-chip__art { border-radius: var(--standard-space-8); }
+.post-chip--card .post-chip__art svg { width: 20px; height: 20px; }
+.post-chip--card .post-chip__mark { width: 24px; height: 24px; border-radius: var(--standard-space-8); }
+.post-chip--card .post-chip__mark svg { width: 14px; height: 14px; }
+.post-chip--card .post-chip__words { gap: var(--standard-space-4); line-height: 1.35; }
+.post-chip--card .post-chip__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
+.post-chip--card .post-chip__line { flex-wrap: wrap; column-gap: var(--standard-space-12); }
+.post-chip--card .post-chip__state > span:last-child { overflow: visible; white-space: normal; }
+
+/* Week column: the picture on top, as wide as the card. */
+@container (max-width: 219px) {
+  .post-chip--card .post-chip__in { flex-direction: column; align-items: stretch; gap: var(--standard-space-8); }
+  .post-chip--card .post-chip__pic { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+  .post-chip--card .post-chip__mark { inset-block-end: var(--standard-space-4); inset-inline-end: var(--standard-space-4); }
+  .post-chip--card .post-chip__words { flex: 0 0 auto; }
+  .post-chip--card .post-chip__missing {
+    inset-inline: var(--standard-space-4); inset-block-start: calc(50% + 14px); width: auto; height: auto; clip-path: none;
+    color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center;
+  }
+}
+
+@media (max-width: 767px) {
+  .post-chip--compact .post-chip__in { min-height: calc(var(--standard-tap-phone) - 2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  a.post-chip, button.post-chip { transition: none; }
+}

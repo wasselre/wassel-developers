@@ -2,13 +2,11 @@
    shared with Results, Settings and the campaign page, which stay as they are. */
 .cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
 .cl > *, .cl-block > * { min-width: 0; }
-.cl .app-section-head, .cl .pa-bar, .cl .pa-local { margin: 0; }
-.cl .app-section-head h2 { font-size: var(--standard-text-24); font-weight: var(--standard-weight-bold); }
-.cl .app-section-head .app-actions { justify-content: flex-end; align-items: center; }
+.cl .pa-bar, .cl .pa-local { margin: 0; }
 .cl .app-btn { border-color: var(--standard-border-30); border-radius: var(--standard-radius-12); font-weight: var(--standard-weight-bold); }
 
 .cl-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-.cl-title h2, .cl-title h3 { margin: 0; overflow-wrap: anywhere; }
+.cl-title h2 { margin: 0; overflow-wrap: anywhere; }
 .cl-line { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
 
 /* Notices: one compact line each. */
@@ -18,6 +16,9 @@
 .cl .app-notice svg { margin-top: 0; }
 .cl .app-notice > span { min-width: 0; overflow-wrap: anywhere; }
 .cl .cl-notice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+
+/* Cost per reservation counts its own lines. */
+.cl-filters--uncounted .marketing-filter-row__count { display: none; }
 
 /* The shared boxes own their grid; .app-kpis only names the group for the rendered check. */
 .cl .cl-figures { gap: var(--standard-space-12); margin: 0; }
@@ -60,7 +61,7 @@
 
 /* Not at Meta yet: plain cards, the whole card opens its campaign. */
 .cl .cl-local { display: grid; gap: var(--standard-space-12); }
-.cl-local h3 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.cl-local h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .cl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--standard-space-16); }
 .cl-cards .cl-card { box-sizing: border-box; display: grid; align-content: start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); color: var(--standard-shade); }
 .cl-cards .cl-card:hover { border-color: var(--standard-earth); }
@@ -76,10 +77,6 @@
 }
 /* Phone: each row is one compact card: name and status, then its numbers, then its actions (P13.S9.4). */
 @media (max-width: 767px) {
-  .cl .app-section-head { flex-wrap: wrap; gap: var(--standard-space-8); }
-  .cl .app-section-head > div:first-child, .cl .app-section-head .app-actions { flex: 1 1 100%; }
-  .cl .app-section-head .app-actions > * { flex: 1 1 auto; }
-  .cl .app-section-head .app-actions .standard-actions-menu__trigger { width: 100%; }
   .cl .cl-cards { grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); }
   .cl-head { flex-wrap: wrap; }
   .cl-head__actions { flex: 1 1 100%; justify-content: flex-start; }

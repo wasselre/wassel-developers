@@ -3,7 +3,7 @@ import { SpendingProtection } from "./SpendingProtection";
 import XCampaigns from "./XCampaigns";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { useAppStore } from "@/stores/appStore";
 import { useCanAccessPage } from "@/hooks/usePermission";
@@ -14,7 +14,7 @@ import { costPerLead, belongsTo, isRunning, paidAdsApi, type ChangeOutcome, type
 import { coverageNotice, metaNumbers, metaTotalText } from "@/lib/paidAds/coverage";
 import type { MetaConnectionStatus } from "@/lib/metaConnection/types";
 import type { ManagedAction } from "@/lib/metaConnection/management";
-import { ErrorNotice, PlusButton, Status, useStudio } from "../StudioWorkspace";
+import { ErrorNotice, Status, useStudio } from "../StudioWorkspace";
 import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
@@ -25,7 +25,8 @@ import LinkedInCampaigns from "./LinkedInCampaigns";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
-import { MarketingSelect } from "../StandardControls";
+import { MarketingFilterRow, type MarketingFilter } from "../MarketingFilterRow";
+import { MarketingPageHead } from "../MarketingPageHead";
 import { Tabs } from "@/components/ui/standard/Tabs";
 import { ActionsMenu, type ActionsMenuItem } from "@/components/ui/standard/ActionsMenu";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
@@ -34,7 +35,7 @@ import { KeyFigures } from "@/components/ui/standard/KeyFigure";
 import { ListNotice, chipTone, rowMenuName } from "./CampaignListParts";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
-const PERIODS = [7, 30, 90];
+const PERIODS = [7, 30, 90], USUAL_PERIOD = 30;
 
 interface Pending { object: PaidObject; action: ManagedAction }
 
@@ -80,7 +81,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
   const canSnapchatView = useHas("marketing", "campaigns.view") && serviceOn('/api/snapchat-ads');
   const canLinkedinView = useHas("marketing", "campaigns.view") && serviceOn('/api/linkedin-ads');
   const [tab, setTab] = useState<Tab>("campaigns");
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(USUAL_PERIOD);
   const [ads, setAds] = useState<PaidAds | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connection, setConnection] = useState<MetaConnectionStatus | null>(null);
@@ -146,26 +147,23 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
     ["leads", s.text("العملاء حسب الإعلان", "Leads by ad"), on.ads.filter((a) => (a.leads ?? 0) > 0).length],
     ...(canCost ? [["results", s.text("تكلفة الحجز", "Cost per reservation"), null] as [Tab, string, number | null]] : []),
   ];
+  const filters: MarketingFilter[] = [
+    { key: "period", label: s.text("الفترة", "Period"), value: String(days), home: String(USUAL_PERIOD), onChange: (next) => setDays(Number(next)),
+      options: PERIODS.map((d) => ({ value: String(d), label: s.text(`آخر ${d} يوماً`, `Last ${d} days`) })) },
+    ...(tab === "results" ? [] : [{ key: "campaign", label: s.text("الحملة", "Campaign"), value: campaign, onChange: setCampaign,
+      options: [{ value: "", label: s.text("كل الحملات", "All campaigns") }, ...(ads?.campaigns ?? []).map((c) => ({ value: c.meta_id, label: c.name ?? c.meta_id }))] }]),
+  ];
   const management = connection?.management ?? false, spending = connection?.spending ?? false;
   const canOpenConnections = useCanAccessPage("marketing_connections");
   const reason = paidAdsReason(connection?.reason, serviceOn("/api/connect/start") && socialConnectPlatformEnabled("meta"));
 
   return (
     <div className="cl">
-      <div className="app-section-head">
-        <div className="cl-title">
-          <h2>{s.text("الإعلانات المدفوعة", "Paid ads")}</h2>
-          <HelpButton topic={s.text("الإعلانات المدفوعة", "Paid ads")}>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</HelpButton>
-        </div>
-        <div className="app-actions">
-          {canSpend && <ActionsMenu items={[{ key: "spend", label: s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees"), onClick: () => navigate("/m/spend") }]} />}
-          <button className="app-btn" disabled={refreshing} onClick={() => void refreshNumbers()}>
-            <RefreshCw size={15} className={refreshing ? "app-spin" : ""} />
-            {s.text("تحديث الأرقام", "Update numbers")}
-          </button>
-          {canManage && <PlusButton onClick={() => setCreating(true)}>{s.text("حملة جديدة", "New campaign")}</PlusButton>}
-        </div>
-      </div>
+      <MarketingPageHead title={s.text("الإعلانات المدفوعة", "Paid ads")}
+        help={s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}
+        primary={canManage ? { label: s.text("حملة جديدة", "New campaign"), onClick: () => setCreating(true) } : undefined}
+        secondary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy: refreshing, onClick: refreshNumbers }}
+        menu={canSpend ? [{ key: "spend", label: s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees"), onClick: () => navigate("/m/spend") }] : []} />
       <ErrorNotice error={error} />
       <div className="cl-notices">
       {note && <ListNotice plain role="status">{note}</ListNotice>}
@@ -195,14 +193,10 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
       <div className="pa-bar">
         <Tabs label={s.text("أقسام الإعلانات المدفوعة", "Paid ads sections")} selectedKey={tab} onChange={(key) => setTab(key as Tab)}
           items={tabs.map(([key, label, count]) => ({ key, label, ...(count === null ? {} : { count }), content: null }))} />
-        <div className="pa-filters">
-          <MarketingSelect label={s.text("الفترة", "Period")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            {PERIODS.map((d) => <option key={d} value={d}>{s.text(`آخر ${d} يوماً`, `Last ${d} days`)}</option>)}
-          </MarketingSelect>
-          {tab !== "results" && <MarketingSelect label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
-            <option value="">{s.text("كل الحملات", "All campaigns")}</option>
-            {(ads?.campaigns ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}</option>)}
-          </MarketingSelect>}
+        {/* Cost per reservation counts its own lines, so the row gives no count there. */}
+        <div className={tab === "results" ? "cl-filters cl-filters--uncounted" : "cl-filters"}>
+          <MarketingFilterRow label={s.text("تصفية الإعلانات المدفوعة", "Filter the paid ads")} filters={filters} totalShownElsewhere
+            resultCount={tab === "results" ? 0 : tab === "leads" ? broughtLeads(on.ads).length : on[tab].length} />
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}
@@ -220,7 +214,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
       {ads && tab === "leads" && <LeadsByAd ads={ads} rows={on.ads} f={f} />}
       {tab === "campaigns" && notOnMeta.length > 0 && (
         <section className="pa-local cl-local">
-          <div className="cl-title"><h3>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h3>
+          <div className="cl-title"><h2>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h2>
             <HelpButton topic={s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}>{s.text("افتح الحملة لإنشائها متوقفة، ثم جهّز مجموعاتها وإعلاناتها. لا يبدأ أي إنفاق.", "Open a campaign to create it paused, then prepare its ad sets and ads. No spending starts.")}</HelpButton></div>
           <div className="cl-cards">
             {notOnMeta.map((c) => (
@@ -303,11 +297,14 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
   );
 }
 
+/** The ads listed under «Leads by ad»: those that brought someone or spent. */
+const broughtLeads = (rows: PaidObject[]) => rows.filter((a) => (a.leads ?? 0) > 0 || (a.spend ?? 0) > 0);
+
 function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt }) {
   const s = useStudio();
   if (!ads.results) return <ListNotice>{s.text("عرض النتائج يتطلب صلاحية النتائج في دورك.", "Seeing results needs the results permission in your role.")}</ListNotice>;
   const numbers = metaNumbers(ads);
-  const sorted = [...rows].filter((a) => (a.leads ?? 0) > 0 || (a.spend ?? 0) > 0).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0));
+  const sorted = broughtLeads(rows).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0));
   if (!sorted.length) return <EmptyLine message={`${s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")}. ${s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")}`} />;
   const head = [s.text("الإعلان", "Ad"), s.text("العملاء", "Leads"), s.text("جدد", "New"), s.text("المحادثات", "Conversations"), s.text("الإنفاق", "Spend"), s.text("تكلفة العميل", "Cost per lead")];
   return (

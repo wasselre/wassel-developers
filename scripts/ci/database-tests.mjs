@@ -41,24 +41,33 @@ export function find(root) {
   return { all, list: notStarted(all, STARTERS.flatMap(([folder, pattern]) => under(folder, pattern)).map((file) => readFileSync(file, 'utf8'))) };
 }
 
+/** Why a test failed, in one line for the issue: its own words, else its first error. */
+export function reason(output) {
+  const lines = output.split('\n').map((line) => line.trim()).filter(Boolean);
+  const line = lines.find((text) => text.includes('KNOWN FAULT')) ?? lines.find((text) => /^(FAIL|not ok)\b/.test(text)) ?? lines.find((text) => /Error\b.*:/.test(text)) ?? 'no reason printed';
+  return line.replace(/^.*?(?=KNOWN FAULT)/, '').replace(/[`<>@]/g, '').slice(0, 400);
+}
+
 /**
  * Runs each test and returns { failed, lines }. `run(name)` returns { status, output }; `say` prints.
  * A test that fails prints its last lines; every failure is named again at the end.
  */
 export function runAll(list, { run, say, now = Date.now }) {
   const failed = [];
+  const why = {};
   for (const name of list) {
     const from = now(), { status, output } = run(name), took = `${((now() - from) / 1000).toFixed(1)} s`;
     if (status === 0) { say(`passed  ${name}  ${took}`); continue; }
     failed.push(name);
+    why[name] = status === null ? 'stopped: it took too long or was ended' : reason(output);
     say(`FAILED  ${name}  ${took}  (${status === null ? 'stopped: it took too long or was ended' : `exit ${status}`})`);
     for (const line of output.split('\n').filter((l) => l.trim()).slice(-40)) say(`    ${line}`);
   }
   const lines = !list.length ? ['No database test to run: the search found none, which is a fault in the search.']
-    : failed.length ? [`${failed.length} of ${list.length} database tests failed:`, ...failed.map((name) => `- ${name}`)]
+    : failed.length ? [`${failed.length} of ${list.length} database tests failed:`, ...failed.map((name) => `- ${name}: ${why[name]}`)]
       : [`All ${list.length} database tests passed.`];
   for (const line of lines) say(line);
-  return { failed, lines, ok: list.length > 0 && failed.length === 0 };
+  return { failed, why, lines, ok: list.length > 0 && failed.length === 0 };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -69,6 +78,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     say: (line) => console.log(line),
     run: (name) => { const r = spawnSync(process.execPath, [join('scripts', name)], { cwd: root, encoding: 'utf8', timeout: ONE_TEST_MS, maxBuffer: 1 << 28 }); return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }; },
   });
+  // One line for the issue (.github/workflows/database-nightly.yml, job report).
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `failed=${lines.join(' ').slice(0, 3000)}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
   process.exit(ok ? 0 : 1);
 }

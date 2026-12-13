@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { find, notStarted, runAll } from './database-tests.mjs';
+import { find, notStarted, reason, runAll } from './database-tests.mjs';
 
 describe('which database tests the nightly run takes', () => {
   const names = ['test-b-database.mjs', 'test-a-database.mjs', 'test-c-database.mjs', 'verify-a.mjs', 'b-database.test.mjs'];
@@ -32,7 +32,14 @@ describe('the run', () => {
     expect([ok, ran, failed]).toEqual([false, ['a', 'b', 'c'], ['a', 'c']]);
     expect(said).toContain('    FAIL the rule');
     expect(said).not.toContain('    quiet');
-    expect(said.slice(-3)).toEqual(['2 of 3 database tests failed:', '- a', '- c']);
+    expect(said.slice(-3)).toEqual(['2 of 3 database tests failed:', '- a: FAIL the rule', '- c: stopped: it took too long or was ended']);
+  });
+  it('says why in one line: the known fault, else the failed check, else the first error', () => {
+    expect(reason("ok a\nAssertionError [ERR_ASSERTION]: KNOWN FAULT, a client of `x`: more\n+ actual")).toBe('KNOWN FAULT, a client of x: more');
+    expect(reason('PASS a\nFAIL the rule\nError: late')).toBe('FAIL the rule');
+    expect(reason('node:internal\nAssertionError [ERR_ASSERTION]: Expected values to be equal:\n1')).toBe('AssertionError [ERR_ASSERTION]: Expected values to be equal:');
+    expect(reason('')).toBe('no reason printed');
+    expect(reason(`Error: ${'x'.repeat(900)}`)).toHaveLength(400);
   });
   it('fails when there is nothing to run', () => expect(go([], {}).ok).toBe(false));
 });

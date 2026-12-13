@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     # The tests take about 5 minutes on a PC; the script stops any single one after 10.
     timeout-minutes: 30
+    outputs:
+      failed: ${{ steps.tests.outputs.failed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +34,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/ci/database-tests.mjs
+      - id: tests
+        run: node scripts/ci/database-tests.mjs
 
   # A failed or stopped run opens one issue, or comments on it; a passing one closes it (scripts/ci/nightly-report.mjs).
   # Only the scheduled run does this: a run started by hand shows its own result, and may be on another branch.
@@ -57,4 +60,4 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT_TITLE: Nightly database tests failed
           REPORT_RUN: nightly run of the database tests
-          REPORT_NEXT: It holds no release. Open the run; its last lines name each test that failed. Fix the test or the database change, then the next nightly run closes this issue.
+          REPORT_NEXT: ${{ needs.database.outputs.failed || 'The run stopped before it could name a test; open it.' }} It holds no release. Fix the test or the database change, then the next nightly run closes this issue.

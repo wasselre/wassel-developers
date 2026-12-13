@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261213140000 (Sales review point 29): when a broker's commission may be paid,
+// Local PGlite checks for 20261213180000 (Sales review point 29): when a broker's commission may be paid,
 // and the proof of the payment. The chain of test-broker-campaigns-database.mjs, then this migration. The numbers
 // in the labels are the test list in the plan. Synthetic data only; nothing is sent.
 // Run with: node scripts/test-commission-timing-database.mjs

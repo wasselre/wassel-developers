@@ -16,6 +16,9 @@
 --     clients: the system doesn't choose, and the usual routing applies.
 --   * A client who moves to another employee takes their linked people along, and a relative's waiting reply with them.
 --   * Whoever may not see the client is never told their name: only which employee the client is with.
+--   * Any number can be linked, also one that writes to another department. So a link opens only the messages on the Sales
+--     lines, as an open reply does (open_reply_lines), and the chat's record only when every line it names is a Sales
+--     line: the record keeps the newest text of each line.
 -- No client, chat, call or task changes here. The client's second number (other_phone) stays as it is.
 -- Who: reading follows clients.view and the client's scope; adding, changing and removing follow clients.edit and it.
 BEGIN;
@@ -72,9 +75,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     FROM public.app_client_people p WHERE p.phone = public.ksa_phone_canon(p_phone) AND p.removed_at IS NULL
 $$;
 
--- The linked persons' chats the signed-in person may open: those of a client whose conversations they may see. Whoever only
--- has to answer one now reads it through the open reply (20261214220000). Asked once per read, not once per chat.
-CREATE FUNCTION app_private.linked_chats_visible() RETURNS text[]
+-- Does this chat's record name Sales lines only? device_id is its first line, lines all of them, and line_meta has the
+-- newest text of each (api/_lib/chatIngest.ts). A line we don't know, a shape we don't know or no line at all: no.
+CREATE FUNCTION app_private.chat_lines_within(p_data jsonb, p_lines text[]) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(bool_and(coalesce(n.line = ANY (p_lines), false)), false) FROM (
+    SELECT p_data->>'device_id' AS line WHERE jsonb_typeof(p_data->'device_id') <> 'null'
+    UNION ALL SELECT jsonb_array_elements_text(CASE jsonb_typeof(p_data->'lines') WHEN 'array' THEN p_data->'lines' WHEN 'null' THEN '[]' ELSE jsonb_build_array(p_data->'lines') END) WHERE p_data ? 'lines'
+    UNION ALL SELECT jsonb_object_keys(CASE jsonb_typeof(p_data->'line_meta') WHEN 'object' THEN p_data->'line_meta' WHEN 'null' THEN '{}' ELSE '{"":null}' END) WHERE p_data ? 'line_meta') n
+$$;
+
+-- The chats of the linked persons whose client's conversations the signed-in person may see. Their messages on the Sales
+-- lines open, whatever else is in the chat. Asked once per read, not once per message.
+CREATE FUNCTION app_private.linked_message_chats() RETURNS text[]
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE phones text[];
 BEGIN
@@ -91,9 +104,23 @@ BEGIN
          AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'chats'));
 END $$;
 
+-- Of those, the chats whose record opens too: the one place that decides it, for the read rule, record_allowed and
+-- sales_record_access. Whoever has to answer another one now reads it through the open reply (20261214220000).
+CREATE FUNCTION app_private.linked_chats_visible() RETURNS text[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE chats text[] := app_private.linked_message_chats(); lines text[];
+BEGIN
+  IF cardinality(chats) = 0 THEN RETURN '{}'; END IF;
+  lines := app_private.open_reply_lines();
+  RETURN ARRAY(SELECT r.data->>'wid' FROM public.records r
+     WHERE r.data->>'wid' = ANY (chats) AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'chats')
+     GROUP BY 1 HAVING bool_and(app_private.chat_lines_within(r.data, lines)));
+END $$;
+
 REVOKE ALL ON FUNCTION app_private.linked_person_only(text), app_private.chat_number(text), app_private.linked_client_of(text),
-  app_private.linked_person_name(text), app_private.linked_chats_visible() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION app_private.linked_chats_visible() TO authenticated;
+  app_private.linked_person_name(text), app_private.chat_lines_within(jsonb, text[]), app_private.linked_message_chats(), app_private.linked_chats_visible() FROM PUBLIC, anon, authenticated;
+-- The read rules below ask these three, so the reader must be allowed to.
+GRANT EXECUTE ON FUNCTION app_private.linked_message_chats(), app_private.linked_chats_visible(), app_private.open_reply_lines() TO authenticated;
 
 -- ---------------------------------------------------------------- the chat and the calls stay apart
 -- Every writer of a chat or a call passes here: the webhook, the phone system's import (which matches the second number
@@ -115,7 +142,7 @@ CREATE TRIGGER aa_app_linked_person_apart BEFORE INSERT OR UPDATE OF data ON pub
 CREATE POLICY app_linked_person_chat_read ON public.records FOR SELECT TO authenticated
   USING (model_id = ANY ((SELECT app_private.sales_model_ids('client_link'))::uuid[]) AND data->>'wid' = ANY ((SELECT app_private.linked_chats_visible())::text[]));
 CREATE POLICY app_linked_person_messages_read ON public.chat_messages FOR SELECT TO authenticated
-  USING (chat_wid = ANY ((SELECT app_private.linked_chats_visible())::text[]));
+  USING (chat_wid = ANY ((SELECT app_private.linked_message_chats())::text[]) AND device_id = ANY ((SELECT app_private.open_reply_lines())::text[]));
 
 -- ---------------------------------------------------------------- the places that ask
 CREATE OR REPLACE FUNCTION pg_temp.fn_patch(p_sig text, VARIADIC p_pairs text[]) RETURNS void LANGUAGE plpgsql AS $$

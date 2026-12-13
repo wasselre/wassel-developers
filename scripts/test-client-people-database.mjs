@@ -64,13 +64,20 @@ const unlink = (user, id, version) => as(U[user], () => q('select public.app_cli
 
 const chatRecord = (number) => uuid(90000000 + Number(number.slice(-6)));
 const drain = async () => { for (let i = 0; i < 40; i += 1) { const r = await scalar('select app_private.capture_drain_one()'); assert.notEqual(r, 'failed', 'a queue item failed'); if (r === 'empty') return; } throw new Error('the queue did not empty'); };
+/** What the webhook keeps on the chat's record for each of our numbers (api/_lib/chatIngest.ts): the newest text and the count too. */
+const onRecord = async (chat, line, text) => {
+  const d = (await rec(chat)).data, meta = d.line_meta ?? {};
+  await q('update records set data = data || $2::jsonb where id=$1', [chat, JSON.stringify({ device_id: d.device_id ?? line, lines: [...new Set([...(d.lines ?? (d.device_id ? [d.device_id] : [])), line])],
+    last_message_preview: text, unread_count: (d.unread_count ?? 0) + 1, line_meta: { ...meta, [line]: { last_message_preview: text, unread_count: (meta[line]?.unread_count ?? 0) + 1 } } })]);
+};
 /** A person writes. As in real use: the ad capture, the intake, the chat's link, the assistant's queue, then the capture queue. */
-const write = async (number, { line = SHARED, ad = null, webhook = true } = {}) => {
+const write = async (number, { line = SHARED, ad = null, webhook = true, text = 'Synthetic' } = {}) => {
   seq += 1;
   const id = `false_${number}@c.us_M${seq}`, chat = chatRecord(number), wid = `${number}@c.us`;
   await q('insert into records(id,model_id,data) values($1,$2,$3) on conflict (id) do nothing', [chat, MODEL.chats, JSON.stringify({ wid, phone: `+${number}`, kind: 'user' })]);
-  await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,from_phone,date,meta) values($1,$2,$3,$4,'in','text','Synthetic',$5,now(),$6)`,
-    [id, wid, chat, line, `+${number}`, JSON.stringify(ad ? { ad: { ad_id: ad, ad_title: 'Synthetic ad' } } : {})]);
+  await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,from_phone,date,meta) values($1,$2,$3,$4,'in','text',$7,$5,now(),$6)`,
+    [id, wid, chat, line, `+${number}`, JSON.stringify(ad ? { ad: { ad_id: ad, ad_title: 'Synthetic ad' } } : {}), text]);
+  await onRecord(chat, line, text);
   let queued = null, captured = null;
   if (webhook) {
     await service(async () => {
@@ -325,9 +332,95 @@ await test('a chat whose id hides the number is recognised when its record knows
   assert.equal(await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [wid]), 'paused');
   // It left the client, not the client's employee.
   await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) values($1,$2,$3,$4,'in','text','Synthetic',now())`, [`lid-${seq += 1}`, wid, chat, SHARED]);
+  await onRecord(chat, SHARED, 'Synthetic');
   const sees = (who) => as(U[who], async () => [(await q('select id from records where id=$1', [chat])).length, (await q('select id from chat_messages where chat_wid=$1', [wid])).length]);
   for (const who of ['nora', 'manager']) assert.deepEqual(await sees(who), [1, 1], who);
   for (const who of ['yusuf', 'viewer', 'outsider']) assert.deepEqual(await sees(who), [0, 0], who);
+});
+
+// Whoever may edit a client can link any number, also one that writes to another department.
+const TENANTS = 'app_tenants', SECRET = 'Synthetic text for the other department';
+const readsOf = (who, chat) => as(U[who], async () => ({
+  record: (await q('select data from records where id=$1', [chat])).length,
+  messages: (await q('select device_id, body from chat_messages where conversation_record_id=$1 order by device_id', [chat])).map((m) => m.device_id),
+  text: JSON.stringify([await q('select data from records where model_id=$1', [MODEL.chats]), await q('select * from chat_messages')]).includes(SECRET),
+}));
+const marks = (who, chat) => as(U[who], () => scalar('select public.app_chat_mark_read($1)', [chat])).then(() => true, (e) => { assert.match(e.message, /not available/); return false; });
+/** Directly by the chat's id: opening it, and for the employee marking it as read. Whoever sees every conversation may mark any chat, linked or not (record_allowed). */
+const opens = async (who, chat) => {
+  const normal = (await as(U[who], () => scalar('select public.app_open_reply_access($1)', [chat]))).access === 'normal';
+  if (who !== 'manager') assert.equal(await marks(who, chat), normal);
+  return normal;
+};
+const open = { record: 1, messages: [SHARED], text: false }, closed = { record: 0, messages: [SHARED], text: false };
+
+await test('privacy: linking a number that also writes to another department opens only its messages on the Sales lines', async () => {
+  const c = await newClient('nora'), tenant = phone();
+  const { chat } = await write(tenant, { line: TENANTS, webhook: false, text: SECRET });
+  const before = [await marks('nora', chat), await marks('manager', chat)];
+  await link('nora', c.id, tenant);
+  assert.deepEqual([await marks('nora', chat), await marks('manager', chat)], before, 'the link changes nothing there');
+  assert.equal(before[0], false);
+  for (const who of ['nora', 'manager']) assert.deepEqual(await readsOf(who, chat), { ...closed, messages: [] }, who);
+  await write(tenant);
+  await write(tenant);
+  for (const who of ['nora', 'manager']) {
+    assert.deepEqual(await readsOf(who, chat), { ...closed, messages: [SHARED, SHARED] }, who);
+    assert.equal(await opens(who, chat), false, `${who} by the chat's id`);
+  }
+  for (const who of ['yusuf', 'viewer', 'outsider']) assert.deepEqual(await readsOf(who, chat), { record: 0, messages: [], text: false }, who);
+  // Whoever must answer it does so through the open reply, which shows the Sales lines too.
+  await write(tenant);
+  await q('update app_response_obligations set assigned_user_id=$2, backup_user_id=null where customer_phone=$1', [tenant, U.nora]);
+  assert.equal((await as(U.nora, () => scalar('select public.app_open_reply_access($1)', [chat]))).access, 'open_reply');
+  const shown = await as(U.nora, () => scalar('select public.app_open_reply_messages($1)', [chat]));
+  assert.deepEqual([shown.messages.length, JSON.stringify(shown).includes(SECRET)], [3, false]);
+});
+
+await test('privacy: a Sales-only chat is open to the client\'s employee and the manager, and its record closes once another department\'s line is on it', async () => {
+  const c = await newClient('nora'), wife = phone();
+  await link('nora', c.id, wife);
+  const { chat } = await write(wife);
+  for (const who of ['nora', 'manager']) { assert.deepEqual(await readsOf(who, chat), open, who); assert.equal(await opens(who, chat), true, who); }
+  await write(wife, { line: TENANTS, webhook: false, text: SECRET });
+  for (const who of ['nora', 'manager']) { assert.deepEqual(await readsOf(who, chat), closed, who); assert.equal(await opens(who, chat), false, who); }
+});
+
+await test('privacy: the same for a chat whose id hides the number', async () => {
+  const c = await newClient('nora'), wife = phone(), chat = uuid(95000000 + (seq += 1)), wid = `7${wife}1@lid`;
+  const says = async (line, text) => {
+    await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) values($1,$2,$3,$4,'in','text',$5,now())`, [`lid-${seq += 1}`, wid, chat, line, text]);
+    await onRecord(chat, line, text);
+  };
+  await q('insert into records(id,model_id,data) values($1,$2,$3)', [chat, MODEL.chats, JSON.stringify({ wid, phone: `+${wife}` })]);
+  await link('nora', c.id, wife);
+  await says(SHARED, 'Synthetic');
+  for (const who of ['nora', 'manager']) { assert.deepEqual(await readsOf(who, chat), open, who); assert.equal(await opens(who, chat), true, who); }
+  await says(TENANTS, SECRET);
+  for (const who of ['nora', 'manager']) { assert.deepEqual(await readsOf(who, chat), closed, who); assert.equal(await opens(who, chat), false, who); }
+});
+
+await test('privacy: a chat\'s record opens only when every line it names is a Sales line, wherever it names it', async () => {
+  const c = await newClient('nora'), wife = phone();
+  await link('nora', c.id, wife);
+  const { chat } = await write(wife), kept = (await rec(chat)).data, M = { last_message_preview: SECRET };
+  const on = async (change) => { await q('update records set data=$2 where id=$1', [chat, JSON.stringify({ ...kept, ...change })]); return (await as(U.nora, () => q('select id from records where id=$1', [chat]))).length; };
+  for (const [label, change, want] of [
+    ['both Sales lines', { lines: [SHARED, LINE], line_meta: { [SHARED]: {}, [LINE]: {} } }, 1],
+    ['an old record with its first line only', { lines: undefined, line_meta: undefined }, 1],
+    ['the first line', { device_id: TENANTS }, 0], ['the first line as an object', { device_id: { id: TENANTS } }, 0],
+    ['one of the lines', { lines: [SHARED, TENANTS] }, 0], ['only a line\'s own preview', { line_meta: { [SHARED]: {}, [TENANTS]: M } }, 0],
+    ['lines that are no list', { lines: TENANTS }, 0], ['previews that are no list by line', { line_meta: [M] }, 0],
+    ['no line at all', { device_id: undefined, lines: undefined, line_meta: undefined }, 0], ['empty ones', { device_id: null, lines: [], line_meta: {} }, 0],
+  ]) assert.equal(await on(change), want, label);
+  await on({});
+  // The messages ask their own line, whatever the record forgot.
+  await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) values($1,$2,$3,$4,'in','text',$5,now())`, [`late-${seq += 1}`, `${wife}@c.us`, chat, TENANTS, SECRET]);
+  for (const who of ['nora', 'manager']) assert.deepEqual(await readsOf(who, chat), open, who);
+  // A line that stops being a Sales line takes its chats along.
+  await q("update app_whatsapp_connections set inbound_enabled=false where session_name=$1", [SHARED]);
+  try { for (const who of ['nora', 'manager']) assert.deepEqual(await readsOf(who, chat), { record: 0, messages: [], text: false }, who); }
+  finally { await q('update app_whatsapp_connections set inbound_enabled=true where session_name=$1', [SHARED]); }
 });
 
 for (const how of ['removed', 'number corrected']) await test(`after the person is ${how}, their old chat is still not the client's: the reminder goes to the client's chat, and a stop there is their own`, async () => {

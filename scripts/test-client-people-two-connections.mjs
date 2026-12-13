@@ -98,15 +98,20 @@ await test('the link while the assistant hands that chat over: no stuck pair', a
 
 // ---------------------------------------------------------------- the speed: 12,000 clients, each with a chat
 const SIZE = Number(process.env.SIZE || 12000);
+// What the webhook keeps per line; every third linked person also writes to another department.
+const onLines = (...lines) => JSON.stringify({ device_id: lines[0], lines, line_meta: Object.fromEntries(lines.map((l) => [l, { last_message_preview: 'x'.repeat(120), unread_count: 1 }])) });
+const ON_SALES = onLines(SESSION), MIXED = onLines(SESSION, 'app_tenants');
 await db.exec('SET session_replication_role = replica');
 await q(`insert into records(id,model_id,data) select md5('c'||i)::uuid, $1, jsonb_build_object('client_name','Client '||i,'phone_number','+9665'||(20000000+i),'client_owner', case when i % 40 = 0 then $2::text else $3::text end) from generate_series(1,$4::int) i`, [MODEL.clients, U.nora, U.manager, SIZE]);
-await q(`insert into records(id,model_id,data) select md5('h'||i)::uuid, $1, jsonb_build_object('wid','9665'||(20000000+i)||'@c.us','phone','+9665'||(20000000+i),'client_link',md5('c'||i)::uuid,'last_message_preview',repeat('x',120)) from generate_series(1,$2::int) i`, [MODEL.chats, SIZE]);
-await q(`insert into records(id,model_id,data) select md5('r'||i)::uuid, $1, jsonb_build_object('wid','9665'||(40000000+i)||'@c.us','phone','+9665'||(40000000+i)) from generate_series(1,500) i`, [MODEL.chats]);
+await q(`insert into records(id,model_id,data) select md5('h'||i)::uuid, $1, jsonb_build_object('wid','9665'||(20000000+i)||'@c.us','phone','+9665'||(20000000+i),'client_link',md5('c'||i)::uuid,'last_message_preview',repeat('x',120)) || $3::jsonb from generate_series(1,$2::int) i`, [MODEL.chats, SIZE, ON_SALES]);
+await q(`insert into records(id,model_id,data) select md5('r'||i)::uuid, $1, jsonb_build_object('wid','9665'||(40000000+i)||'@c.us','phone','+9665'||(40000000+i)) || case when i % 3 = 0 then $3::jsonb else $2::jsonb end from generate_series(1,500) i`, [MODEL.chats, ON_SALES, MIXED]);
 // Fifty chats hide the number and their record knows it.
-await q(`insert into records(id,model_id,data) select md5('l'||i)::uuid, $1, jsonb_build_object('wid','7'||(40000000+i)||'@lid','phone','+9665'||(40000000+i)) from generate_series(1,50) i`, [MODEL.chats]);
+await q(`insert into records(id,model_id,data) select md5('l'||i)::uuid, $1, jsonb_build_object('wid','7'||(40000000+i)||'@lid','phone','+9665'||(40000000+i)) || $2::jsonb from generate_series(1,50) i`, [MODEL.chats, ON_SALES]);
 await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) select 'm'||i||'-'||k, '9665'||(20000000+i)||'@c.us', md5('h'||i)::uuid, $1, 'in','text','Synthetic', now() from generate_series(1,$2::int) i, generate_series(1,3) k`, [SESSION, SIZE]);
+await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) select 'p'||i||'-'||k, '9665'||(40000000+i)||'@c.us', md5('r'||i)::uuid, case when k = 3 and i % 3 = 0 then 'app_tenants' else $1 end, 'in','text','Synthetic', now() from generate_series(1,500) i, generate_series(1,3) k`, [SESSION]);
+await q(`insert into app_whatsapp_connections(session_name, expected_phone, purpose, label_ar, label_en, pairing_enabled, paired_phone, inbound_enabled) values ($1,'+966' || '500000098','sales','مشترك','Shared',true,'+966' || '500000098',true)`, [SESSION]);
 await db.exec('SET session_replication_role = origin; ANALYZE');
-const READS = { 'the list of chats': `select id, data from records where model_id='${MODEL.chats}'`, 'one chat\'s messages': `select * from chat_messages where chat_wid='9665' || '20000040@c.us'`, 'one client': `select id from records where id=md5('c40')::uuid` };
+const READS = { 'the list of chats': `select id, data from records where model_id='${MODEL.chats}'`, 'one chat\'s messages': `select * from chat_messages where chat_wid='9665' || '20000040@c.us'`, 'a linked person\'s messages': `select * from chat_messages where chat_wid='9665' || '40000120@c.us'`, 'one client': `select id from records where id=md5('c40')::uuid` };
 const POLICIES = ['app_linked_person_chat_read ON public.records', 'app_linked_person_messages_read ON public.chat_messages'];
 const time = async (user, sql) => {
   await db.exec(`SELECT set_config('test.auth_uid','${user}',false); SET ROLE authenticated`);

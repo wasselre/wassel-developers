@@ -88,7 +88,7 @@ A wife, a father, a representative: the section "Linked people" (الأشخاص 
 - **Their chat is never the client's.** The link is only in `app_client_people`; a trigger keeps `client_link` empty on their chat and calls, whoever writes it. The assistant is off there, no reminder of the client goes there, and each person's stop is their own.
 - **No new client.** A message, an ad message or a call from a linked number makes none (`sales_intake`, `mos_capture_ad_acquisition`). A form they fill in themselves makes their own profile. With a profile of their own they are an ordinary client, and the link stays.
 - **Who answers:** on a shared line as for the client (their owner first); on a salesperson's own line the line's owner. A number linked to two clients goes by the usual routing, and the employee says which client it is about.
-- **Who sees what:** who may see the client's conversations may open the chat. Who only has to answer learns which employee the client is with, never the client's name.
+- **Who sees what:** who may see the client's conversations reads the person's messages on the Sales lines, never those on another department's. The chat itself is in their list only when every line its record names is a Sales line, because the record keeps the newest text of each line; one new message on another line takes it out. Whoever must answer such a chat does so through the open reply. Who only has to answer learns which employee the client is with, never the client's name.
 - **When the client moves** to another employee, the linked people and a waiting reply go along.
 - A chat whose id hides the number is recognised only when its record knows the number.
 

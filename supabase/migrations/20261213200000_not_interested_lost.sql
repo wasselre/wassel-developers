@@ -78,7 +78,7 @@ BEGIN
   IF edited IS DISTINCT FROM live THEN
     UPDATE public.app_sales_policy SET catalog = edited WHERE id;
     INSERT INTO public.app_sales_policy_versions(catalog, saved_by, note)
-    VALUES (edited, NULL, 'Not interested: the loss reason decides between Lost and Not qualified (owner, migration 20261213160000)');
+    VALUES (edited, NULL, 'Not interested: the loss reason decides between Lost and Not qualified (owner, migration 20261213200000)');
   END IF;
 END $catalog$;
 

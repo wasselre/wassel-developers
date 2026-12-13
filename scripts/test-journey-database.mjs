@@ -844,7 +844,7 @@ await test('the later migrations end exactly at config/sales-catalog.json, and n
   assert.deepEqual(byType(after), byType(CONFIG));
 });
 
-// ---------------------------------------------------------------- 20261213160000: not interested is Lost, by reason
+// ---------------------------------------------------------------- 20261213200000: not interested is Lost, by reason
 // The whole migration on clients recorded under the old rule, with the change history and the triggers
 // that cancel a closed client's tasks and copy the loss reason to the client, all taken from their migrations.
 const fn = (suffix, name) => file(suffix).match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;?`))[0].replace(/;?$/, ';');
@@ -871,7 +871,7 @@ const refused = async (reason, type = 'appointment_booking_call', outcome = 'not
   return c;
 };
 
-await test('before 20261213160000 every reason gives Not qualified; the migration moves the real ones to Lost and touches nothing else', async () => {
+await test('before 20261213200000 every reason gives Not qualified; the migration moves the real ones to Lost and touches nothing else', async () => {
   const old = {};
   for (const reason of Object.keys(REASONS)) old[reason] = await refused(reason);
   for (const c of Object.values(old)) assert.equal((await data(c)).client_stage, 'غير مؤهل');

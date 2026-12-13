@@ -8,7 +8,7 @@
  * - a page that scrolls sideways, or on past its end.
  * "turned" opens the page wide (1180) and then turns the tablet upright, as a person does.
  *
- *   node scripts/product/pm-tablet.mjs [--out <folder>] [--pages rent,units] [--modes open,turned,closed,phone,wide] [--langs en,ar]
+ *   node scripts/product/pm-tablet.mjs [--out <folder>] [--pages rent,units] [--modes open,turned,landscape,closed,phone,wide] [--langs en,ar]
  *     [--origin http://127.0.0.1:5430] [--list]
  * --out also writes a full-height picture of each page and findings.json. --list reports without failing.
  * Words that end in «…» are listed as notes, never as failures: a row of a table may end so when the whole is in its title.
@@ -78,6 +78,7 @@ export const PM_PAGES = [
 const MODES = {
   open: { size: [820, 1180] },
   turned: { from: [1180, 820], size: [820, 1180] },
+  landscape: { size: [1180, 820] },
   closed: { size: [820, 1180], query: '&menu=closed' },
   phone: { size: [390, 844] },
   wide: { size: [1366, 900] },
@@ -176,7 +177,7 @@ async function start() {
 async function main() {
   const wanted = arg('pages')?.split(','), out = arg('out');
   const pages = PM_PAGES.filter((p) => !wanted || wanted.includes(p.name));
-  const modes = (arg('modes') ?? 'open,turned,closed,phone').split(','), langs = (arg('langs') ?? 'en,ar').split(',');
+  const modes = (arg('modes') ?? 'open,turned,landscape,closed,phone').split(','), langs = (arg('langs') ?? 'en,ar').split(',');
   const server = arg('origin') ? { origin: arg('origin') } : await start();
   const browser = await chromium.launch({ executablePath: process.env.DESIGN_BROWSER_EXE || chromium.executablePath(), headless: true });
   const found = [];

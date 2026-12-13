@@ -643,6 +643,8 @@ body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(s
 .chats-stop-line__icon { width: 16px; height: 16px; flex: none; color: var(--standard-copper); }
 .chats-stop-line__text { margin: 0; flex: 1 1 auto; min-width: 0; font-size: var(--standard-text-14); line-height: 1.35; color: var(--standard-earth); }
 .chats-stop-line__row .standard-button-wrap { flex: none; }
+.chats-stop-line__ask { margin: 0; font-size: var(--standard-text-18); line-height: var(--standard-line-paragraph); color: var(--standard-shade); }
+.chats-stop-line__ask + .standard-failure-banner { margin-top: var(--standard-space-16); }
 @container (max-width: 220px) {
   .chats-stop-line__row { flex-direction: column; align-items: flex-start; gap: var(--standard-space-4); padding: var(--standard-space-4) 0 0; }
   .chats-stop-line__icon { display: none; }

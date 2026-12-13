@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BellOff } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
-import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
-import { useStandardLanguage } from '@/components/ui/standard/language';
-import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { standardText, useStandardLanguage } from '@/components/ui/standard/language';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useHas } from '@/lib/access/useAccess';
 import { loadStopEntry, startAutomaticMessages, type StopEntry } from '@/lib/whatsappCloud/stopList';
 import { whenText } from './chatFormat';
@@ -12,6 +12,7 @@ import { failureWords } from './failureWords';
 const TEXT = {
   ar: {
     stopped: 'أوقف العميل الرسائل التلقائية',
+    stoppedByPerson: 'الرسائل التلقائية متوقفة',
     undo: 'تراجع',
     title: 'إعادة الرسائل التلقائية؟',
     consequence: 'فقط إذا كان العميل يريدها وأُوقفت بالخطأ. يُحفظ اسمك والوقت.',
@@ -20,6 +21,7 @@ const TEXT = {
   },
   en: {
     stopped: 'Customer stopped automatic messages',
+    stoppedByPerson: 'Automatic messages stopped',
     undo: 'Undo',
     title: 'Start automatic messages again?',
     consequence: 'Only if the customer wants them and they were stopped by mistake. Your name and the time are kept.',
@@ -28,41 +30,88 @@ const TEXT = {
   },
 } as const;
 
+/** The server saves a customer's «stop» just after the message itself, so the list is read once more this much later. */
+const AFTER_MESSAGE_MS = 3000;
+
 /**
  * One quiet line above the message box when this customer is on the stop list: every automatic message has ended,
  * since when, and «Undo» for a mistake (Saad, 13 Dec 2026). Writing to the customer by hand still works, so nothing
  * here touches the message box. Render it with `key={chatWid}`.
  * @param newest changes whenever the conversation moves; the list is read again then, with no polling of its own.
+ * @param inbound the customer's newest message; a new one is followed by one later read.
+ * @param onUndone takes focus to the message box once the line, and the button that had it, are gone.
  */
-export default function StopLine({ chatWid, newest }: { chatWid: string; newest: string | null }) {
+export default function StopLine({ chatWid, newest, inbound, onUndone }: {
+  chatWid: string;
+  newest: string | null;
+  inbound: string | null;
+  onUndone?: () => void;
+}) {
   const language = useStandardLanguage();
   const isAr = language === 'ar';
   const t = TEXT[language];
   const canUndo = useHas('sales', 'conversations.send');
   const [entry, setEntry] = useState<StopEntry | null>(null);
   const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const [failure, setFailure] = useState<{ attempt: number; message: string } | null>(null);
+  const runningText = standardText[language].running;
   // Only the latest read counts: one that started before an undo must not bring the line back.
-  const read = useRef(0);
+  const turn = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++turn.current;
+    void loadStopEntry(chatWid)
+      .then((row) => { if (turn.current === mine) setEntry(row); })
+      .catch((err: unknown) => console.error('[stop-line] stop list:', err));
+  }, [chatWid]);
 
   useEffect(() => {
-    const turn = ++read.current;
-    void loadStopEntry(chatWid)
-      .then((row) => { if (read.current === turn) setEntry(row); })
-      .catch((err: unknown) => console.error('[stop-line] stop list:', err));
-    return () => { read.current += 1; };
-  }, [chatWid, newest]);
+    read();
+    return () => { turn.current += 1; };
+  }, [read, newest]);
 
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  const seenInbound = useRef(inbound);
+  useEffect(() => {
+    if (!inbound || seenInbound.current === inbound) return;
+    seenInbound.current = inbound;
+    const timer = setTimeout(read, AFTER_MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [read, inbound]);
+
+  const ask = () => { setFailure(null); setAsking(true); };
+  const close = () => { if (!running.current) setAsking(false); };
   const undo = async () => {
-    let back: boolean;
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    let problem: string | null;
     try {
       // Not taken off by this press: a colleague may have done it first, so the list itself decides.
-      back = (await startAutomaticMessages(chatWid)) || (await loadStopEntry(chatWid)) === null;
+      const back = (await startAutomaticMessages(chatWid)) || (await loadStopEntry(chatWid)) === null;
+      problem = back ? null : t.still;
     } catch (err) {
-      throw new UserFacingError(failureWords(err, isAr));
+      problem = failureWords(err, isAr);
     }
-    if (!back) throw new UserFacingError(t.still);
-    read.current += 1;
+    running.current = false;
+    if (!alive.current) return;
+    setBusy(false);
+    if (problem) {
+      const message = problem;
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message }));
+      return;
+    }
+    turn.current += 1;
     setEntry(null);
+    setAsking(false);
+    // After the window has closed and tried to give focus back to «Undo», which is gone.
+    setTimeout(() => onUndone?.(), 0);
   };
 
   return (
@@ -72,21 +121,25 @@ export default function StopLine({ chatWid, newest }: { chatWid: string; newest:
           <div className="chats-stop-line__row">
             <BellOff className="chats-stop-line__icon" aria-hidden="true" />
             <p className="chats-stop-line__text">
-              {t.stopped} <span aria-hidden="true">·</span> <bdi>{whenText(entry.opted_out_at, language)}</bdi>
+              {entry.source === 'person' ? t.stoppedByPerson : t.stopped} <span aria-hidden="true">·</span> <bdi>{whenText(entry.opted_out_at, language)}</bdi>
             </p>
-            {canUndo && <Button tone="quiet" onClick={() => setAsking(true)} aria-haspopup="dialog">{t.undo}</Button>}
+            {canUndo && <Button tone="quiet" onClick={ask} aria-haspopup="dialog">{t.undo}</Button>}
           </div>
         </div>
       )}
-      {/* Outside the line, so the window closes by itself after the line has gone. */}
-      <ConfirmAction
+      {/* Not ConfirmAction: its red button is for what cannot be undone (P1.3), and a stop can be recorded again. */}
+      <Overlay
         open={asking}
-        onClose={() => setAsking(false)}
+        onClose={close}
         title={t.title}
-        consequence={t.consequence}
-        actionLabel={t.action}
-        onConfirm={undo}
-      />
+        closeBlocked={busy}
+        closeDisabledReason={busy ? runningText : undefined}
+        primary={{ label: t.action, onClick: undo, busy }}
+        secondary={{ label: standardText[language].cancel, onClick: close, disabledReason: busy ? runningText : undefined, initialFocus: true }}
+      >
+        <p className="chats-stop-line__ask">{t.consequence}</p>
+        {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+      </Overlay>
     </>
   );
 }

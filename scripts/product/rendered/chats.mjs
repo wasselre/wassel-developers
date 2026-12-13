@@ -836,6 +836,68 @@ async function checkLineKinds(page, origin, width, lang) {
   console.log(`ok ${label}: rows say ${words.official} and ${words.wassel} beside the name; each open chat says its kind; a Wassel chat's template action is disabled with its reason in one row of ${tall} px; none on the official chat`);
 }
 
+/**
+ * A customer who stopped automatic messages: one quiet line above the message box, whole and inside its column, with
+ * the message box still on the screen; «تراجع» asks in the standard window, keeps it open in words when refused, and
+ * takes the line away when it goes through. A person who may not send sees the line without the button.
+ */
+async function checkStopLine(page, origin, [width, height], lang, frame = false) {
+  const label = `chats-stop-line-${width}-${lang}${frame ? '-sales' : ''}`;
+  const en = lang === 'en';
+  const words = en ? { line: 'Customer stopped automatic messages', undo: 'Undo', confirm: 'Start automatic messages', refused: 'nothing was changed' }
+    : { line: 'أوقف العميل الرسائل التلقائية', undo: 'تراجع', confirm: 'إعادة الرسائل التلقائية', refused: 'لم يتغيّر شيء' };
+  const q = (stop, extra = '') => `?open=client&stop=${stop}${extra}${frame ? '&frame=sales' : ''}${en ? '&lang=en' : ''}`;
+  const line = page.locator('[data-stop-line]');
+  const undo = line.getByRole('button', { name: words.undo });
+  await open(page, origin, width, q('1'), height);
+  await line.waitFor({ state: 'visible' });
+  if (!(await line.innerText()).includes(words.line)) throw new Error(`${label}: the line says «${await line.innerText()}»`);
+  const boxes = await page.evaluate(() => {
+    const rect = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
+    return { line: rect('[data-stop-line]'), text: rect('.chats-stop-line__text'), button: rect('[data-stop-line] button'), composer: rect('.chats-detail__composer .chats-composer'), screen: window.innerHeight };
+  });
+  for (const part of ['text', 'button']) {
+    if (boxes[part].left < boxes.line.left - 0.5 || boxes[part].right > boxes.line.right + 0.5) throw new Error(`${label}: the ${part} leaves the line ${JSON.stringify(boxes)}`);
+  }
+  const apart = boxes.text.right <= boxes.button.left + 0.5 || boxes.button.right <= boxes.text.left + 0.5 || boxes.text.bottom <= boxes.button.top + 0.5;
+  if (!apart) throw new Error(`${label}: the button covers the words ${JSON.stringify(boxes)}`);
+  if (boxes.composer.bottom > boxes.screen + 0.5 || boxes.composer.top < boxes.line.bottom - 0.5) throw new Error(`${label}: the message box is off the screen or covered ${JSON.stringify(boxes)}`);
+  // The tablet's chat column with the side menu open is another job; there only the line itself is measured.
+  if (!frame) {
+    if (boxes.line.height > 56) throw new Error(`${label}: the line is ${Math.round(boxes.line.height)} px tall (at most 56)`);
+    await checkBasics(page, label, width, 1);
+  }
+
+  await undo.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  if (!frame) await checkBasics(page, `${label}-undo`, width, 1);
+  if (await dialog.locator('button[data-tone="danger"]').count()) throw new Error(`${label}: the undo is a red button`);
+  const focusIn = (selector) => page.waitForFunction((s) => document.activeElement?.matches(s), selector, { timeout: 5000 }).catch(() => { throw new Error(`${label}: focus is not on ${selector}`); });
+  await focusIn('[role="dialog"] button[data-tone="quiet"], [role="dialog"] button[data-tone="secondary"]');
+  if ((await page.evaluate(() => document.activeElement.textContent)).trim() !== (en ? 'Cancel' : 'إلغاء')) throw new Error(`${label}: the window does not open on Cancel`);
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'hidden' });
+  await focusIn('[data-stop-line] button');
+  await undo.click();
+  await dialog.getByRole('button', { name: words.confirm }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await focusIn('.chats-composer__input');
+  if (await line.count()) throw new Error(`${label}: the line is still there after the undo`);
+
+  await open(page, origin, width, q('1', '&fail=undo'), height);
+  await undo.click();
+  await dialog.getByRole('button', { name: words.confirm }).click();
+  await dialog.getByRole('alert').waitFor({ state: 'visible' });
+  if (!(await dialog.getByRole('alert').innerText()).includes(words.refused)) throw new Error(`${label}: the refusal is not said in words`);
+  if (!await line.count()) throw new Error(`${label}: the line left although the undo was refused`);
+
+  await open(page, origin, width, q('view'), height);
+  await line.waitFor({ state: 'visible' });
+  if (await undo.count()) throw new Error(`${label}: a person who may not send can undo`);
+  console.log(`ok ${label}: the line is whole (${Math.round(boxes.line.height)} px) above the message box; undo asks, says a refusal and takes the line away; no undo without the right to send`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -871,6 +933,10 @@ async function main() {
       await checkStates(page, server.origin, width);
     }
     for (const width of [360, 390, 1366]) for (const lang of ['ar', 'en']) await checkLineKinds(page, server.origin, width, lang);
+    for (const lang of ['ar', 'en']) {
+      for (const size of [[390, 844], [1366, 900]]) await checkStopLine(page, server.origin, size, lang);
+      await checkStopLine(page, server.origin, [820, 1180], lang, true);
+    }
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkPageFits(page, server.origin, size, lang);

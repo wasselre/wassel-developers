@@ -112,7 +112,7 @@ if (params.has('stop')) {
     await new Promise((resolve) => setTimeout(resolve, 400));
     if (name !== 'app_wa_opt_back_staff' || fail === 'undo') return { data: null, error: { message: 'sample refusal' } };
     stopped.delete(args.p_chat_wid);
-    return { data: { back: true, chats: [args.p_chat_wid] }, error: null };
+    return { data: { back: true, chat_count: 1 }, error: null };
   };
   setPreviewBackend({ capability: whatsappCloudCapability, database: { from: read, rpc } as never });
 }

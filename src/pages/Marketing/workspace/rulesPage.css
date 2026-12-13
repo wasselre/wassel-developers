@@ -4,11 +4,10 @@
 .rules-page h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
 .rules-page h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 
-/* One row: back, title and its explanation, then the main action. */
-.rules-head { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); }
-.rules-head__title { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); }
-.rules-head__title h1 { overflow-wrap: anywhere; }
-.rules-head .app-btn { flex: 0 0 auto; white-space: nowrap; font-size: var(--standard-text-16); }
+/* One rule: back, then the page's head on the same row (P13.F4). */
+.rules-head { display: flex; min-width: 0; align-items: center; gap: var(--standard-space-12); }
+.rules-head > .standard-page-top { flex: 1 1 0; min-width: 0; }
+.rules-back { flex: 0 0 auto; white-space: nowrap; font-size: var(--standard-text-16); }
 
 .rules-note { display: flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); }
 .rules-note svg { flex: 0 0 auto; color: var(--standard-copper); }
@@ -23,16 +22,20 @@
 .rules-name { display: inline-flex; min-height: var(--standard-tap-computer); align-items: center; gap: var(--standard-space-4); }
 .rules-name svg { flex: 0 0 auto; }
 .rules-list .standard-data-list__table :is(th, td), .rules-results .standard-data-list__table :is(th, td) { min-width: 0; }
-.rules-list .standard-data-list__table .standard-data-list__identifying, .rules-results .standard-data-list__table .standard-data-list__identifying { min-width: 168px; }
-/* The page scrolls, not the table inside it; the status column keeps to its tag. */
+.rules-results .standard-data-list__table .standard-data-list__identifying { min-width: 168px; }
+/* The page scrolls, not the table inside it. The status keeps to its tag, so what a rule watches and its last check
+   get the room to fit two lines at 1366 (P13.S5.1). */
 .rules-list .standard-data-list__table-scroll, .rules-results .standard-data-list__table-scroll { max-height: none; }
-.rules-list .standard-data-list__table :is(th, td):nth-child(3) { width: 136px; }
+.rules-list .standard-data-list__table :is(th, td) { padding: var(--standard-space-4) var(--standard-space-8); }
+.rules-list .standard-data-list__table :is(th, td):nth-child(1) { width: 16%; min-width: 160px; }
+.rules-list .standard-data-list__table :is(th, td):nth-child(3) { width: 1%; }
+.rules-list td .rules-warn { min-width: 150px; }
+/* On a phone every fact is its name with its value under it. */
+.rules-list .standard-data-list__card-fact { display: grid; }
 .rules-figure { white-space: nowrap; }
 .rules-list .standard-data-list__row-actions { gap: var(--standard-space-8); align-items: flex-start; }
 .rules-list .standard-data-list__row-actions .standard-button { width: max-content; align-self: flex-start; justify-self: start; }
 .rules-list .standard-data-list__row-actions .standard-button__reason { max-width: 176px; }
-.rules-list .standard-button__content > span { display: inline-flex; align-items: center; gap: var(--standard-space-8); }
-.rules-list .standard-data-list__action-icon { display: inline-flex; }
 .rules-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-8); }
 .rules-run { display: block; font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
 .rules-run .app-muted { color: var(--standard-earth); font-size: inherit; }

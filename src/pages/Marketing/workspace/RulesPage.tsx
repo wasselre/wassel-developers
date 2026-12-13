@@ -1,13 +1,12 @@
 import { MarketingSaveBar, MarketingFieldControl } from '../StandardControls';
 import { MarketingSelect, MarketingTick } from '../StandardControls';
 import { MarketingButton } from '../StandardControls';
-import { MarketingPageTitle } from '../StandardControls';
+import { MarketingPageHead } from '../MarketingPageHead';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BellRing, Play, Plus, Trash2 } from 'lucide-react';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
-import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { ShortList } from '@/components/ui/standard/ShortList';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { useHas } from '@/lib/access/useAccess';
@@ -60,6 +59,7 @@ function RunLine({ run }: { run: RuleRun | null }) {
 export function RulesPage() {
   const s = useStudio();
   const w = useWorkspace();
+  const navigate = useNavigate();
   const canManage = useHas('marketing', 'rules.manage');
   const [requests] = useState(() => createRequestOwner<string>());
   const [list, setList] = useState<RuleList | null>(null);
@@ -119,18 +119,14 @@ export function RulesPage() {
   ];
   return (
     <div className="rules-page">
-      <div className="rules-head">
-        <div className="rules-head__title">
-          <MarketingPageTitle>{text('القواعد', 'Rules')}</MarketingPageTitle>
-          <HelpButton topic={text('القواعد', 'Rules')}>
+      <MarketingPageHead title={text('القواعد', 'Rules')}
+        primary={canManage ? { label: text('قاعدة جديدة', 'New rule'), onClick: () => navigate(s.href('/m/rules/new')) } : undefined}
+        help={<>
             <p>{text('قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'Company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
             <p>{text(
               'القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.',
               'A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers. Check now tries a rule; nobody is told while it is off.')}</p>
-          </HelpButton>
-        </div>
-        {canManage && <Link className="app-btn primary" to={s.href('/m/rules/new')}><Plus size={16} aria-hidden /> {text('قاعدة جديدة', 'New rule')}</Link>}
-      </div>
+        </>} />
       {list && !list.automatic && <p className="rules-note" role="note"><BellRing size={20} aria-hidden /> <span>{text(
         'تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات.',
         'Rules that are on are checked after each import of Meta’s numbers; your company imports by hand, with Refresh now on Campaigns.')}</span></p>}
@@ -144,8 +140,7 @@ export function RulesPage() {
       {rules && rules.length > 0 && (
         <div className="rules-list">
           <DataList rows={rules as Array<Rule & Record<string, unknown>>} columns={columns} totalShownElsewhere phoneFactColumns={1} rowActions={canManage ? (r) => [
-            // `next` keeps the words on the button; DataList draws the others as bare icons.
-            { key: 'check', next: true, icon: <Play size={20} aria-hidden />, text: r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now'), label: text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`), busy: busy !== null, onClick: () => void run('rule_check', r) },
+            { key: 'check', text: r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now'), label: text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`), busy: busy !== null, onClick: () => void run('rule_check', r) },
             { key: 'switch', text: r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on'), label: `${r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}: ${r.name}`, busy: busy !== null, onClick: () => void run(r.enabled ? 'rule_disable' : 'rule_enable', r),
               disabledReason: !r.enabled && unheard(r) ? text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first') : undefined },
           ] : undefined} />
@@ -342,11 +337,11 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   ];
   return (
     <div className="rules-page">
-      <div className="rules-head"><div className="rules-head__title">
+      <div className="rules-head">
       <Link className="app-btn rules-back" to={s.href('/m/rules')}><Back size={20} aria-hidden /> {text('القواعد', 'Rules')}</Link>
-      <MarketingPageTitle>{isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}</MarketingPageTitle>
-      <HelpButton topic={text('القاعدة', 'The rule')}><p>{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p></HelpButton>
-      </div></div>
+      <MarketingPageHead title={isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}
+        help={<p>{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>} />
+      </div>
       {currentFile?.rule.enabled && currentFile.rule.tellable === 0 && <p className="rules-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
       {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
       {readError && <div className="app-notice danger rules-alert" role="alert">

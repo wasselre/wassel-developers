@@ -149,7 +149,7 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
           options={[{ value: '', label: text('الكل', 'All') }, ...modelChoices.map(({ value, count }) => ({ value, label: modelLabel(value, models, ar), description: count === undefined ? undefined : t('files.library.group.count', { count }) }))]}
           onChange={(value) => set('linked_model', value)} />
         <SearchPicker label={t('files.library.filter.record')} noRecent value={filters.record_id ?? ''} valueLabel={filters.record_id ? record.chosen : undefined}
-          placeholder={filters.linked_model ? text('الكل', 'All') : text('اختر النموذج أولاً', 'Choose a model first')} disabled={!filters.linked_model && !filters.record_id}
+          placeholder={filters.linked_model ? text('الكل', 'All') : text('اختر النموذج أولاً', 'Pick a model')} disabled={!filters.linked_model && !filters.record_id}
           searchPlaceholder={t('files.library.filter.record_search')} onSearch={record.search} options={record.options}
           onChange={(value) => { if (value && record.modelId) onFilters({ ...filters, model_id: record.modelId, record_id: value }); else onFilters(withoutRecord()); }} />
         {ticks('owner_user_id', countedChoices('owner_user_id'))}
@@ -184,8 +184,8 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
   );
 
   return (
-    <div className="marketing-filter-row material-bar" role="group" aria-label={text('تصفية مواد التسويق', 'Filter the marketing material')} dir={standardDirection(language)} data-unanswered={unanswered || undefined}>
-      <ListControls search={searchInput} onSearchChange={onSearchInput} searchLabel={text('ابحث في مواد التسويق', 'Search the marketing material')} searchPlaceholder={text('عنوان أو وصف أو وسم', 'Title, description or tag')}
+    <div className="marketing-filter-row material-bar" role="group" aria-label={text('تصفية المواد التسويقية', 'Filter the marketing material')} dir={standardDirection(language)} data-unanswered={unanswered || undefined}>
+      <ListControls search={searchInput} onSearchChange={onSearchInput} searchLabel={text('ابحث في المواد التسويقية', 'Search the marketing material')} searchPlaceholder={text('عنوان أو وصف أو وسم', 'Title, description or tag')}
         afterSearch={boxes} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} extraFilters={chips}
         outsideFiltersOn={(listOf('document_type').length > 0 ? 1 : 0) + (listOf('reach').length > 0 ? 1 : 0)} outsideFigureIsCount={false}
         moreFilters={sheet} resultCount={total} onClearFilters={onClear} />

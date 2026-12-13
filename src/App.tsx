@@ -208,7 +208,7 @@ function MovedToShell({ to }: { to: string }) {
 function MarketingAssetLibrary() {
   // The Marketing shelf (docs/library.md): every Marketing asset, under its own name.
   return <FilesLibraryPage basePath="/m/library" defaultView="marketing" shelf={{
-    titleAr: 'مواد التسويق', titleEn: 'Marketing material',
+    titleAr: 'مواد تسويقية', titleEn: 'Marketing material',
     hintAr: 'التصوير الخام والتصاميم والحقوق. التصميم المعتمد يصبح جاهزاً للعملاء.',
     hintEn: 'Raw footage, designs and rights. An approved design becomes client-ready.',
     material: true,

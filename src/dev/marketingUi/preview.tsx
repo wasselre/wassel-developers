@@ -165,7 +165,7 @@ document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
 const designer = withPictures(marketingStudioFixture.designer);
 const writer = withBrand(withWriterRows(marketingStudioFixture.writer));
 const library_ = <FilesLibraryPage basePath="/m/library" defaultView="marketing" shelf={{
-  titleAr: 'مواد التسويق', titleEn: 'Marketing material',
+  titleAr: 'مواد تسويقية', titleEn: 'Marketing material',
   hintAr: 'التصوير الخام والتصاميم والحقوق. التصميم المعتمد يصبح جاهزاً للعملاء.',
   hintEn: 'Raw footage, designs and rights. An approved design becomes client-ready.',
   material: true,

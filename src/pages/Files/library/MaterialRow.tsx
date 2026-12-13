@@ -10,9 +10,14 @@ import { formatVideoDuration } from '@/lib/files/transcripts';
 import { useAppStore } from '@/stores/appStore';
 import type { BusinessFileRow, FileDocumentTypeRow, PageLinkSummary } from '@/types';
 import ThumbImg from '../components/ThumbImg';
-import { documentTypeLabel, ownerLabel, shortDate } from './labels';
+import { documentTypeLabel, ownerLabel } from './labels';
 import { materialTags } from './MaterialTile';
 import './material.css';
+
+/** «4 Dec 2026»: the library's own short date writes the day with a zero, «04 Dec 2026». */
+export function rowDate(iso: string, ar: boolean): string {
+  return new Date(iso).toLocaleDateString(ar ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 interface Props {
   file: BusinessFileRow;
@@ -61,7 +66,7 @@ export default function MaterialRow({ file, types, links, thumbUrl, fullUrl, hid
         <span className="material-row__fact" dir="auto" title={linked}>{linked}</span>
         <span className="material-row__fact material-row__owner" dir="auto">{ownerLabel(file.owner_user_id, users, ar)}</span>
         <span className="material-row__fact material-row__end">
-          <span>{shortDate(file.created_at, ar)}</span>
+          <span>{rowDate(file.created_at, ar)}</span>
           <span className="material-row__size">{formatBytes(file.size_bytes, ar)}{duration && <> · <bdi>{duration}</bdi></>}</span>
         </span>
       </span>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -19,6 +19,7 @@ import { isRetiredClient } from '@/lib/clients/retirement';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
 import { normalizePhone, telUrl } from '@/lib/phone';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -188,6 +189,8 @@ const TEXT = {
     preferences: 'تفضيلات العميل',
     actions: 'إجراءات',
     call: 'اتصال',
+    more: 'المزيد',
+    moreFor: (name: string) => `إجراءات أخرى لـ${name}`,
     callNumber: (phone: string) => `اتصال ${phone}`,
     whatsapp: 'واتساب',
     record: 'تسجيل النتيجة',
@@ -229,6 +232,8 @@ const TEXT = {
     preferences: 'Client preferences',
     actions: 'Actions',
     call: 'Call',
+    more: 'More',
+    moreFor: (name: string) => `More actions for ${name}`,
     callNumber: (phone: string) => `Call ${phone}`,
     whatsapp: 'WhatsApp',
     record: 'Record the result',
@@ -241,8 +246,31 @@ const TEXT = {
 } as const;
 
 type ViewKey = keyof (typeof TEXT)['ar']['views'];
-/** A phone shows the first three and the rest under «المزيد»: today's work has its own page. */
-const VIEW_KEYS: ViewKey[] = ['all', 'recent', 'late', 'today', 'week'];
+/** Late clients are urgent, so they stay beside «كل العملاء». A phone shows the first three, the rest under «المزيد». */
+const VIEW_KEYS: ViewKey[] = ['all', 'late', 'recent', 'today', 'week'];
+
+/**
+ * Narrower than this (a tablet, or beside the side menu) the full table would cut off a row's actions. The row then has
+ * four columns: the stage sits with the client, and the actions are one button and a menu.
+ */
+const ROOMY_WIDTH = 1000;
+
+/** Whether the page itself, not the window, is narrower than the full table needs. */
+function useTightPage() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || typeof element.getBoundingClientRect !== 'function') return;
+    const measure = () => setTight(element.getBoundingClientRect().width < ROOMY_WIDTH);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, tight] as const;
+}
 
 // --- Filters in the URL (F5) ----------------------------------------------------------
 
@@ -309,6 +337,9 @@ interface ClientRow extends DataRow {
   nextText: string | null;
   budget: number | null;
   latest: string | null;
+  /** The latest outcome's words, and the task it was recorded on. */
+  latestResult: string | null;
+  latestType: string | null;
   /** When the latest outcome was recorded. */
   latestAt: string | null;
   status: string | null;
@@ -387,6 +418,8 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     nextText: nextType,
     budget: budgetOf(v),
     latest: latestType ? (latestResult ? `${latestType} — ${latestResult}` : latestType) : null,
+    latestResult,
+    latestType,
     latestAt: sc.followup.latest?.at ?? null,
     status: v.statusLabel ?? v.status,
     owner: v.ownerName ?? t.noRep,
@@ -483,6 +516,8 @@ export default function MyClientsPage() {
   const isAr = language === 'ar';
   const t = TEXT[language];
   const narrow = useNarrowScreen();
+  const [pageRef, tightPage] = useTightPage();
+  const tight = tightPage && !narrow;
 
   const { openWhatsApp } = useClientWhatsApp();
 
@@ -509,6 +544,11 @@ export default function MyClientsPage() {
   const teamScope = isManager && !activeQuick.includes('mine');
   // BW-7: back from a client's follow-up returns to this list as it is, filters included.
   const returnTo = `${location.pathname}${list.query}`;
+  // On a phone the filters are one line that swipes: the chosen view is brought into sight.
+  useEffect(() => {
+    if (!narrow) return;
+    pageRef.current?.querySelector?.('.standard-list-controls__view[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [narrow, view, pageRef]);
 
   const now = useClientListClock();
 
@@ -782,7 +822,8 @@ export default function MyClientsPage() {
   };
 
   // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
-  const projectChips = names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
+  // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters take two lines, not five.
+  const projectChips = !tight && names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
   const projectCondition = filters.fields.projects;
   const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
   const quickFilters = [
@@ -936,8 +977,12 @@ export default function MyClientsPage() {
     value: (row) => row.latestAt,
     render: (row) => (
       <span className="flex flex-col" data-latest-outcome="">
-        <span>{row.latest ?? '—'}</span>
-        {row.latestAt && <Num>{whenText(row.latestAt, language, now) ?? ''}</Num>}
+        {/* What happened first; which task it was and when, small under it. */}
+        <span className="font-bold">{row.latestResult ?? row.latestType ?? '—'}</span>
+        <span className="text-sm font-medium text-brand-earth">
+          {row.latestResult && row.latestType && <>{row.latestType} · </>}
+          <span className={tight ? undefined : 'whitespace-nowrap'}><Num>{whenText(row.latestAt, language, now) ?? ''}</Num></span>
+        </span>
       </span>
     ),
   };
@@ -953,33 +998,43 @@ export default function MyClientsPage() {
       // the number is the call link under the card instead.
       render: (row) => (
         <span className="flex flex-col">
-          <span>{row.name}</span>
-          {row.code && <Num className="text-sm font-medium text-brand-earth">{row.code}</Num>}
-          {!narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
+          {tight && row.stage
+            ? <span className="flex flex-wrap items-center gap-1"><span>{row.name}</span><span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{row.stage.label}</StatusChip></span></span>
+            : <span>{row.name}</span>}
+          {/* «آخر التعاملات» keeps its rows short: the code and the number share a line. */}
+          {(recent || tight) && !narrow ? (row.code || row.phone) && (
+            <span className="text-sm font-medium text-brand-earth">
+              {row.code && <Num className="whitespace-nowrap">{row.code}</Num>}{row.code && row.phone && ' · '}
+              {row.phone && <bdi dir="ltr" className="whitespace-nowrap text-brand-shade">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
+            </span>
+          ) : row.code && <Num className="text-sm font-medium text-brand-earth">{row.code}</Num>}
+          {!recent && !tight && !narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
           {/* UI-SI-05: a manager's computer table names the rep here rather than in its own column, so the actions fit. */}
           {!narrow && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
+          {tight && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
         </span>
       ),
     },
     ...(recent ? [outcomeColumn] : []),
-    {
+    ...(tight ? [] : [{
       key: 'stage',
       label: t.columns.stage,
-      kind: 'status',
-      phone: 'chip',
+      kind: 'status' as const,
+      phone: 'chip' as const,
       // One line, so a longer stage name ("Visit appointment") never breaks out of its chip. UI-SI-05: on a computer the
       // status sits under it, so the row's actions fit beside the side menu at 1366.
       // On a computer a stored stage more specific than its step shows the step as the chip and its own name under it,
       // as the stage bar does (P12), so the longest English name never widens the table past the side menu.
-      render: (row) => (
+      render: (row: ClientRow) => (
         <span className="flex flex-col items-start gap-1">
           {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!narrow && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
-          {!narrow && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
+          {!narrow && !recent && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
           {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
-          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
+          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
+          {!narrow && recent && !row.status && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
         </span>
       ),
-    },
+    }]),
     {
       key: 'next',
       label: t.columns.next,
@@ -992,7 +1047,7 @@ export default function MyClientsPage() {
         // K4 / UI-1, UI-7: the time is kept whole; the line may wrap at the middle dot.
         const at = when?.indexOf(' · ') ?? -1;
         return (
-          <span className="flex flex-col">
+          <span className={`flex flex-col${tight ? ' text-sm' : ''}`}>
             {row.nextText && <span>{row.nextText}</span>}
             {/* This view is in the order of the outcomes, so a late next step says so here, not by coming first. */}
             {recent && row.lateBy && <span><StatusChip tone="danger">{row.lateBy}</StatusChip></span>}
@@ -1015,12 +1070,33 @@ export default function MyClientsPage() {
       phone: 'number' as const,
       render: (row: ClientRow) => {
         const text = budgetText(row.sc.view, language);
-        return text ? <Num>{text}</Num> : <span>—</span>;
+        return text ? <span className={tight ? 'text-sm' : undefined} style={tight ? { whiteSpace: 'normal' } : undefined}>{tight ? text.split(' – ').map((part, index) => <span key={part}>{index > 0 && ' – '}<Num>{part}</Num></span>) : <Num>{text}</Num>}</span> : <span>—</span>;
       },
     }]),
     // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
     ...(narrow && !recent ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
     ...(narrow ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
+    // A tight page: the next step (or the call) as a button and the rest in one menu, so none is cut off (owner rule 11).
+    // The menu is its icon alone, named for the client: a worded one leaves no room beside «WhatsApp» at 820.
+    ...(tight ? [{
+      key: 'rowActions',
+      label: t.actions,
+      kind: 'text' as const,
+      render: (row: ClientRow) => {
+        const actions = rowActions(row);
+        const main = actions.find((action) => action.next) ?? actions[0];
+        const run = (action: DataRowAction) => { if (action.href) window.location.href = action.href; else action.onClick?.(); };
+        return (
+          <span className="flex min-w-max items-center gap-1 whitespace-nowrap [&>*]:shrink-0" data-tight-actions="">
+            {main && <Button tone="secondary" icon={main.icon} aria-label={main.label} aria-haspopup={main.opensDialog ? 'dialog' : undefined} onClick={() => run(main)}>{main.text ?? main.label}</Button>}
+            {actions.length > 1 && (
+              <ActionsMenu compact label={t.more} ariaLabel={t.moreFor(row.name)}
+                items={actions.filter((action) => action !== main).map((action) => ({ key: action.key, label: action.label, onClick: () => run(action) }))} />
+            )}
+          </span>
+        );
+      },
+    }] : []),
     ...(showOwner && narrow ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
   ];
 
@@ -1038,7 +1114,7 @@ export default function MyClientsPage() {
   const viewEmpty = teamScope && (view === 'today' || view === 'week') ? t.viewEmptyTeam[view] : t.viewEmpty[view];
 
   return (
-    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
+    <div ref={pageRef} className="mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
       {/* BW-5: the count follows the scope — everyone's, the manager's own, or the chosen rep's. */}
       <PageTop title={t.title} count={status === 'ready' ? sales.length : undefined} action={addButton} phone={narrow} />
       <ScreenState
@@ -1070,6 +1146,8 @@ export default function MyClientsPage() {
             moreFilters={moreFilters}
             resultCount={visible.length}
             onClearFilters={list.clear}
+            fitViews={tight}
+            totalShownElsewhere={tight}
           />
           {!narrow && (
             <div className="flex flex-wrap items-center gap-4">
@@ -1110,7 +1188,7 @@ export default function MyClientsPage() {
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
               lateReason={recent ? undefined : (row) => row.late}
               quietRow={(row) => row.closed}
-              rowActions={rowActions}
+              rowActions={tight ? undefined : rowActions}
               rowActionsLabel={t.actions}
               total={rows.length}
               filtered={list.filtered}

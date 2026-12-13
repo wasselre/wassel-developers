@@ -352,6 +352,25 @@ main:has(.shell-tabs-in-menu) {
 
 .shell-bar--computer .shell-bar__name {
   font-size: var(--standard-text-20);
+  /* On a computer a title wraps between words only ("Marke|ting" at 768): the tools beside it give way instead. */
+  overflow-wrap: normal;
+}
+.shell-bar--computer .shell-bar__start:has(> .shell-bar__name) { min-width: min-content; }
+
+/*
+ * A narrow computer bar (a tablet, or a small laptop beside the side menu): the person's name and the profile preview
+ * keep their icon alone, 40 px like the buttons beside them, so the place's name has the room. Each keeps its full name
+ * in its accessible name and tooltip, and the preview's whole circle still opens its list.
+ */
+.shell-bar--computer .shell-bar__row { container: shell-bar / inline-size; }
+@container shell-bar (max-width: 720px) {
+  .shell-bar__who { display: none; }
+  /* Alone, the icon is all there is to see, so it is as dark as the ones beside it. */
+  .shell-bar__tools .pill:has(> .shell-bar__who) > svg,
+  .shell-bar__tools .shell-bar__preview > svg { color: var(--standard-shade); }
+  .shell-bar__tools .shell-bar__preview { position: relative; justify-content: center; padding-inline: 0; }
+  .shell-bar__preview > select { position: absolute; inset: 0; width: 100%; padding: 0; opacity: 0; }
+  .shell-bar__preview:focus-within { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 }
 
 .shell-bar__breadcrumb ol {

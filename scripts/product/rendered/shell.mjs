@@ -31,6 +31,9 @@
  *     form's unsaved-changes question (DB-UI-2, DB-RV-2, DB-BW-3); the new-client form has one breadcrumb (DB-UI-3);
  *   - Property management's Today (the real page): one title, no eyebrow or second heading, standard chips, no copper
  *     text and nothing under 13 px, and each card's section link a quiet button 40/44 px tall (DB-UI-1, DB-UI-6);
+ *   - on a tablet beside the side menu (768 and 820) the top bar stays 56 px, the place's name keeps one line and is never
+ *     covered, and the person and the profile preview are icons of 40 px that keep their full accessible name;
+ *   - on a phone the side menu casts its shadow only while it is open, never as a grey strip on the page;
  *   - no request leaves the preview, and the page throws no error.
  * Exits 1 on failure.
  */
@@ -1097,6 +1100,53 @@ async function checkTwoLines(browser, { screen, name }, width, lang) {
   return label;
 }
 
+/** A tablet beside the side menu: "Settings" once stood one letter a line here, and the bar was 216 px tall. */
+async function checkTabletBar(browser, screen, width, lang) {
+  const label = `tablet bar ${screen} ${width} ${lang}`;
+  const opened = await openPage(browser, width, 900, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const facts = await page.evaluate(() => {
+    const range = document.createRange();
+    const name = document.querySelector('.shell-bar__name, .shell-bar__breadcrumb ol');
+    range.selectNodeContents(name);
+    const words = range.getBoundingClientRect();
+    const tools = document.querySelector('.shell-bar__tools').getBoundingClientRect();
+    const shown = (element) => { const box = element.getBoundingClientRect(); return { width: box.width, height: box.height, name: element.getAttribute('aria-label') ?? '' }; };
+    return {
+      bar: document.querySelector('.shell-bar__row').getBoundingClientRect().height,
+      words: { width: words.width, height: words.height },
+      covered: Math.min(words.right, tools.right) - Math.max(words.left, tools.left),
+      toolsInside: tools.left >= -1 && tools.right <= window.innerWidth + 1,
+      person: shown(document.querySelector('.shell-bar__tools button:has(> .shell-bar__who)')),
+      preview: shown(document.querySelector('.shell-bar__preview > select')),
+    };
+  });
+  if (Math.abs(facts.bar - 56) > 0.5) throw new Error(`${label}: the top bar is ${facts.bar} px, expected 56`);
+  if (facts.words.width < 40 || facts.words.height > 42) throw new Error(`${label}: the place's name is not on one line: ${JSON.stringify(facts.words)}`);
+  if (facts.covered > 0 || !facts.toolsInside) throw new Error(`${label}: the bar's buttons cover the place's name or leave the screen: ${JSON.stringify(facts)}`);
+  for (const button of [facts.person, facts.preview]) {
+    if (!button.name || button.width < 36 || button.width > 48 || button.height < 39.5) throw new Error(`${label}: not a named 40 px icon: ${JSON.stringify(button)}`);
+  }
+  await tapSizes(page, '.shell-bar__tools', false, label);
+  await close(opened, label);
+  return label;
+}
+
+/** A phone: the closed side menu stands just off the screen, so a shadow on it drew a grey strip down every page. */
+async function checkDrawerShadow(browser, screen, lang) {
+  const label = `side menu shadow ${screen} ${lang}`;
+  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const shadow = () => page.evaluate(() => getComputedStyle(document.querySelector('.sidebar')).boxShadow);
+  const closed = await shadow();
+  if (closed !== 'none') throw new Error(`${label}: the closed side menu has a shadow (${closed})`);
+  await page.getByRole('button', { name: lang === 'ar' ? 'فتح القائمة' : 'Open menu' }).click();
+  await page.locator('.sidebar.is-open').waitFor({ state: 'visible', timeout: TIMEOUT });
+  if ((await shadow()) === 'none') throw new Error(`${label}: the open side menu has no shadow`);
+  await close(opened, label);
+  return label;
+}
+
 let server = null;
 let browser = null;
 const passed = [];
@@ -1122,6 +1172,12 @@ try {
     for (const width of NARROW_WIDTHS) {
       for (const lang of LANGS) passed.push(await checkNarrowBar(browser, item, width, lang));
     }
+  }
+  for (const lang of LANGS) {
+    for (const screen of ['settings', 'sales', 'hr', 'finance']) {
+      for (const width of [768, 820]) passed.push(await checkTabletBar(browser, screen, width, lang));
+    }
+    for (const screen of ['sales', 'hr', 'finance']) passed.push(await checkDrawerShadow(browser, screen, lang));
   }
   for (const width of [...new Set([320, 350, 360])]) {
     for (const lang of LANGS) passed.push(await checkLateSection(browser, width, lang));

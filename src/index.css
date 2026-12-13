@@ -161,10 +161,11 @@
   @media (max-width: 767px) {
     .sidebar {
       inset-inline-start: calc(-1 * var(--sidebar-width));
-      box-shadow: 0 0 40px rgba(48, 40, 32, 0.18);
     }
+    /* The shadow only while the drawer is open: closed, it reached 40 px onto every page as a grey strip. */
     .sidebar.is-open {
       inset-inline-start: 0;
+      box-shadow: 0 0 40px rgba(48, 40, 32, 0.18);
     }
     .main-content {
       margin-inline-start: 0;

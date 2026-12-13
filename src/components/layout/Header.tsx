@@ -467,8 +467,8 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
           {/* ── Profile preview switcher (explicit per-user grant only) ── */}
           {previewSwitcher && (
             <div
-              className={`flex items-center gap-1.5 pill ${previewProfile ? 'bg-gold/20 ring-1 ring-gold/50' : ''}`}
-              title={isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}
+              className={`shell-bar__preview flex items-center gap-1.5 pill ${previewProfile ? 'bg-gold/20 ring-1 ring-gold/50' : ''}`}
+              title={`${isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}${previewProfile ? `: ${isAr ? previewProfile.label_ar : previewProfile.label_en}` : ''}`}
             >
               <Eye size={14} aria-hidden="true" className={previewProfile ? 'text-terracotta' : 'text-charcoal/40'} />
               {previewSwitcher}
@@ -481,11 +481,11 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
               type="button"
               onClick={() => navigate('/profile')}
               className="flex items-center justify-center gap-2 pill hover:bg-white/80 transition-colors"
-              title={authEmail}
+              title={displayName === authEmail ? authEmail : `${displayName} · ${authEmail}`}
               aria-label={displayName}
             >
               <User size={14} aria-hidden="true" className="text-charcoal/40" />
-              <span className="text-sm font-bold text-charcoal">{displayName}</span>
+              <span className="shell-bar__who text-sm font-bold text-charcoal">{displayName}</span>
             </button>
           )}
           {devUserSwitcher && (

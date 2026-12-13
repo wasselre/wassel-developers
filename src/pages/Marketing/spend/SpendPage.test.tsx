@@ -8,10 +8,14 @@ vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (state: { langua
 vi.mock('./GoogleTransparency', () => ({ default: () => null }));
 vi.mock('./MetaAccountOverview', () => ({ default: () => null }));
 vi.mock('./ClientOwnedSpend', () => ({ default: () => null }));
-vi.mock('@/pages/Records/components/DateTimePicker', () => ({
-  default: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <input data-picker aria-label="date" value={value} onChange={event => onChange(event.target.value)} />,
+// No browser here: the shared pop-ups and pickers ask for the screen's width.
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
+vi.mock('@/components/ui/standard/DatePicker', () => ({
+  DatePicker: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <input data-picker aria-label="date" value={value} onChange={event => onChange(event.target.value)} />,
 }));
 import SpendPage, { daysRange, Money, readSpendStatement, spendMoney, validRange } from './SpendPage';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { KeyFigure } from '@/components/ui/standard/KeyFigure';
 import { supabase } from '@/lib/supabase';
 
 const nodeText = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value)
@@ -73,6 +77,22 @@ describe('ad spend statement', () => {
     await act(async () => { renderer.unmount(); });
   });
 
+  it('says so on one card when the period has no spend, and tells a person with no permission whom to ask', async () => {
+    if (!supabase) throw new Error('The test Supabase client must exist.');
+    const rpc = vi.mocked(supabase.rpc);
+    const json = async () => {
+      let renderer!: ReactTestRenderer;
+      await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
+      const out = JSON.stringify(renderer.toJSON());
+      await act(async () => { renderer.unmount(); });
+      return out;
+    };
+    rpc.mockResolvedValue({ data: [], error: null } as never);
+    expect(await json()).toContain('لا يوجد إنفاق مسجل في هذه الفترة');
+    rpc.mockResolvedValue({ data: null, error: { code: '42501' } } as never);
+    expect(await json()).toContain('لا تملك صلاحية عرض الإنفاق. اطلبها من مسؤول مساحة التسويق.');
+  });
+
   describe('Wassel’s fee follows the fee setting (owner, 16 Nov: no fee for now)', () => {
     const row = (fee: number, spend = 100) => ({ campaign_ref: `C-${spend}-${fee}`, platform: 'google_ads', external_campaign_id: null, platform_spend: spend, fee, total: spend + fee, impressions: 100, clicks: 5 });
     async function mount(readFee: () => Promise<number | null>, rows: ReturnType<typeof row>[]) {
@@ -85,7 +105,10 @@ describe('ad spend statement', () => {
       const read = () => ({
         json: JSON.stringify(renderer.toJSON()),
         headers: renderer.root.findAllByType('th').filter(node => node.props.scope === 'col').map(node => nodeText(node.props.children)),
-        tiles: renderer.root.findAllByType('dt').map(node => nodeText(node.props.children)),
+        // The summary boxes (KeyFigure), then the phone cards' labels.
+        tiles: [...renderer.root.findAllByType(KeyFigure).map(node => node.props.label as string), ...renderer.root.findAllByType('dt').map(node => nodeText(node.props.children))],
+        boxes: renderer.root.findAllByType(KeyFigure).map(node => [node.props.label, renderToStaticMarkup(<>{node.props.value}</>).replace(/<[^>]+>/g, ''), nodeText((node.props.hint as { props?: unknown } | undefined) ?? '')]),
+        help: renderer.root.findAllByType(HelpButton).map(node => nodeText(node.props.children)).join(' '),
         title: nodeText(renderer.root.findByType('h1').props.children),
         bdis: renderer.root.findAllByType('bdi').map(node => nodeText(node.props.children)),
       });
@@ -99,14 +122,18 @@ describe('ad spend statement', () => {
     }
 
     it('with the fee off shows one total-spend figure: no fee, no separate total, a title without fees', async () => {
-      const { json, headers, tiles, title } = await render(0, [row(0)]);
+      const { json, headers, tiles, boxes, help, title } = await render(0, [row(0)]);
       expect(title).toBe('إنفاق الإعلانات');
       expect(headers).toEqual(['الحملة', 'إجمالي الإنفاق', 'النقرات', 'مرات الظهور']);
       // One summary tile; the phone card has one money line too (its dt list: total spend, clicks, impressions).
       expect(tiles.filter(label => label === 'إجمالي الإنفاق')).toHaveLength(2);
       expect(tiles).not.toContain('الإجمالي');
       expect(tiles).not.toContain('إنفاق المنصة');
-      expect(json).toContain('ما صرفته المنصات على حملاتك.');
+      // The explanation, with the tax sentence, sits behind the ⓘ beside the title.
+      expect(help).toContain('ما صرفته المنصات على حملاتك.');
+      expect(help).toContain('لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.');
+      expect(help).not.toContain('رسوم');
+      expect(boxes).toEqual([['إجمالي الإنفاق', '100.00 ريال', ''], ['النقرات', '5', ''], ['مرات الظهور', '100', '']]);
       expect(json).not.toContain('رسوم');
       expect(json).not.toContain('30%');
     });
@@ -118,10 +145,12 @@ describe('ad spend statement', () => {
     });
 
     it('with the fee on names the real percentage, isolated so it reads correctly in Arabic', async () => {
-      const { headers, title, json, bdis, tiles } = await render(12.5, [row(12.5)]);
+      const { headers, title, json, bdis, tiles, boxes } = await render(12.5, [row(12.5)]);
       expect(title).toBe('إنفاق الإعلانات ورسوم وصل');
       expect(headers).toEqual(['الحملة', 'إنفاق المنصة', 'رسوم خدمة الإعلانات من وصل (12.5%)', 'الإجمالي', 'النقرات', 'مرات الظهور']);
       expect(tiles).toContain('رسوم خدمة الإعلانات من وصل (12.5%)');
+      expect(boxes.slice(0, 3)).toEqual([['إنفاق المنصة', '100.00 ريال', ''], ['رسوم خدمة الإعلانات من وصل', '12.50 ريال', '12.5%'], ['الإجمالي', '112.50 ريال', '']]);
+      expect(boxes[3]!.slice(0, 2)).toEqual(['النقرات', '5']);
       // Header, tile and phone line each carry the percentage in its own <bdi>.
       expect(bdis.filter(text => text === '12.5%')).toHaveLength(3);
       expect(json).not.toContain('30%');

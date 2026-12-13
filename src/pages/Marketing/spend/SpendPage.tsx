@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ReceiptText } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ReceiptText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
-import DateTimePicker from '@/pages/Records/components/DateTimePicker';
+import { FilterChip } from '@/components/ui/standard/Chips';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
 import { platformLabel } from '../connections/model';
 import { adFeeBase, feePctText, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
+import './spend.css';
 
 export interface SpendStatementRow {
   campaign_ref: string;
@@ -60,8 +64,8 @@ export async function readSpendStatement(from: string, to: string): Promise<Spen
 }
 
 function LoadingRows({ label }: { label: string }) {
-  return <div className="space-y-3" role="status" aria-label={label}>
-    {[0, 1, 2].map(row => <div key={row} className="h-20 animate-pulse rounded-2xl bg-sand" />)}
+  return <div className="spend-loading" role="status" aria-label={label}>
+    {[0, 1, 2].map(row => <div key={row} />)}
   </div>;
 }
 
@@ -138,87 +142,97 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
     ...(fee.show ? [['fee', feeLabel], ['total', text('الإجمالي', 'Total')]] as Array<[string, ReactNode]> : []),
     ['clicks', text('النقرات', 'Clicks')], ['impressions', text('مرات الظهور', 'Impressions')],
   ];
-  const tiles: Array<['platform_spend' | 'fee' | 'total', ReactNode]> = fee.show
-    ? [['platform_spend', spendLabel], ['fee', feeLabel], ['total', text('الإجمالي', 'Total')]]
-    : [['platform_spend', spendLabel]];
+  // Summed from the rows on screen. Four boxes at most: with a fee on, impressions sit under the clicks (P13.S3.1).
+  const impressions = <><bdi>{spendNumber(total('impressions'), ar)}</bdi> {text('ظهور', 'impressions')}</>;
+  const figures: KeyFigureItem[] = fee.show ? [
+    { key: 'platform_spend', label: spendLabel, value: <Money value={total('platform_spend')} ar={ar} /> },
+    { key: 'fee', label: adFeeBase(ar), value: <Money value={total('fee')} ar={ar} />, hint: fee.pct === null ? undefined : <bdi>{feePctText(fee.pct)}%</bdi> },
+    { key: 'total', label: text('الإجمالي', 'Total'), value: <Money value={total('total')} ar={ar} /> },
+    { key: 'clicks', label: text('النقرات', 'Clicks'), value: spendNumber(total('clicks'), ar), hint: impressions },
+  ] : [
+    { key: 'platform_spend', label: spendLabel, value: <Money value={total('platform_spend')} ar={ar} /> },
+    { key: 'clicks', label: text('النقرات', 'Clicks'), value: spendNumber(total('clicks'), ar) },
+    { key: 'impressions', label: text('مرات الظهور', 'Impressions'), value: spendNumber(total('impressions'), ar) },
+  ];
+  const title = fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend');
+  const ready = rows && !showLoading && !error ? rows : null;
+  const Back = ar ? ArrowRight : ArrowLeft;
 
-  return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-[#6B4226]"><Link to="/m/campaigns" className="standard-link">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('كشف الإنفاق', 'Spend statement')}</span></nav>
-        <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-[#302820]">{fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend')}</h1>
-        <p className="mt-2 text-base leading-7 text-[#6B4226]">{fee.show
-          ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
-          : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>
+  return <div className="spend-page" dir={ar ? 'rtl' : 'ltr'}>
+    <div className="spend-head">
+      <div className="spend-title">
+        <h1>{title}</h1>
+        <HelpButton topic={title}>
+          <p>{fee.show
+            ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
+            : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>
+        </HelpButton>
       </div>
-      <Link className="app-btn" to="/m/campaigns">{text('العودة إلى الحملات', 'Back to campaigns')}</Link>
+      <Link className="app-btn" to="/m/campaigns"><Back size={20} aria-hidden="true" /> {text('العودة إلى الحملات', 'Back to campaigns')}</Link>
     </div>
 
-    <MetaAccountOverview />
-
-    <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4 md:p-6" aria-labelledby="spend-range-title">
-      <h2 id="spend-range-title" className="text-xl font-bold text-[#302820]">{text('الفترة', 'Date range')}</h2>
-      <div className="mt-4 flex flex-wrap gap-2" aria-label={text('فترات سريعة', 'Quick date ranges')}>
+    <section className="spend-card spend-range" aria-label={text('الفترة', 'Date range')}>
+      <div className="spend-range__quick" role="group" aria-label={text('فترات سريعة', 'Quick date ranges')}>
         {QUICK_DAYS.map(days => {
           const quick = daysRange(days);
           const on = range.from === quick.from && range.to === quick.to;
-          return <button key={days} type="button" aria-pressed={on} disabled={showLoading && on} className={`min-h-11 rounded-full px-4 py-2 text-base font-bold ${on ? 'bg-[#302820] text-[#F8F5E9]' : 'bg-[#E8D9C0] text-[#302820]'}`} onClick={() => choose(quick)}>
-            {text(`آخر ${days} يوماً`, `Last ${days} days`)}
-          </button>;
+          return <FilterChip key={days} pressed={on} disabled={showLoading && on} onChange={() => choose(quick)}>{text(`آخر ${days} يوماً`, `Last ${days} days`)}</FilterChip>;
         })}
       </div>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block text-base font-bold text-[#302820]"><span className="mb-2 block">{text('من', 'From')}</span><DateTimePicker mode="date" value={range.from} onChange={from => choose({ ...range, from })} /></label>
-        <label className="block text-base font-bold text-[#302820]"><span className="mb-2 block">{text('إلى', 'To')}</span><DateTimePicker mode="date" value={range.to} onChange={to => choose({ ...range, to })} /></label>
-      </div>
-      {loaded && <p className="mt-3 text-base text-[#6B4226]" aria-live="polite">{text('الأرقام المعروضة:', 'Showing:')} <bdi>{rangeText(loaded.from, loaded.to, ar)}</bdi></p>}
-      {invalidRange && <p className="mt-2 text-base text-[#8E2F22]" role="alert">{text('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.', 'Choose a start date that does not follow the end date.')}</p>}
+      <div className="spend-range__date"><DatePicker label={text('من', 'From')} value={range.from} onChange={from => choose({ ...range, from })} allowPast past /></div>
+      <div className="spend-range__date"><DatePicker label={text('إلى', 'To')} value={range.to} onChange={to => choose({ ...range, to })} allowPast past /></div>
+      {loaded && <p className="spend-range__shown" aria-live="polite">{text('الأرقام المعروضة:', 'Showing:')} <bdi>{rangeText(loaded.from, loaded.to, ar)}</bdi></p>}
+      {invalidRange && <p className="spend-range__wrong" role="alert">{text('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.', 'Choose a start date that does not follow the end date.')}</p>}
     </section>
 
-    {error && <section className="rounded-2xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">
-      <p>{error}</p><button type="button" className="app-btn mt-3" disabled={invalidRange} onClick={() => void load(range.from, range.to)}>{text('إعادة المحاولة', 'Try again')}</button>
-    </section>}
-    {showLoading && <LoadingRows label={text('جارٍ تحميل الإنفاق', 'Loading ad spend')} />}
-    {rows && !showLoading && !error && <>
-      <dl className={`grid gap-4 ${fee.show ? 'sm:grid-cols-3' : 'grid-cols-1'}`}>
-        {tiles.map(([key, label]) => <div key={key} className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4">
-          <dt className="text-base text-[#6B4226]">{label}</dt><dd className="mt-2 text-xl font-extrabold text-[#302820]"><Money value={total(key)} ar={ar} /></dd>
-        </div>)}
-      </dl>
-      {!rows.length ? <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-8 text-center">
-        <ReceiptText className="mx-auto text-[#B8734F]" size={32} aria-hidden="true" />
-        <h2 className="mt-4 text-xl font-bold text-[#302820]">{text('لا يوجد إنفاق مسجل في هذه الفترة', 'No recorded spend in this period')}</h2>
-        <p className="mt-2 text-base text-[#6B4226]">{fee.show
-          ? text('تظهر هنا أرقام المنصة ورسوم وصل بعد استيراد الإنفاق وتسويته.', 'Platform numbers and Wassel fees appear here after spend is imported and settled.')
-          : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
-        <Link className="app-btn mt-4 inline-flex" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
-      </section> : <section aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
-        <div className="hidden overflow-x-auto rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white md:block">
-          <table className={`w-full ${fee.show ? 'min-w-[960px]' : 'min-w-[720px]'} border-collapse text-start`}>
-            <thead><tr className="bg-[#E8D9C0]">{columns.map(([key, label], index) => <th key={key} className={`p-4 text-start text-base text-[#302820] ${index === 0 ? 'sticky start-0 bg-[#E8D9C0]' : ''}`} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{rows.map(row => <tr key={`${row.platform}:${row.campaign_ref}`} className="border-t border-[rgba(107,66,38,0.10)]">
-              <th className="sticky start-0 bg-white p-4 text-start text-base text-[#302820]" scope="row"><bdi>{row.campaign_ref}</bdi><span className="mt-1 block text-sm font-normal text-[#6B4226]">{platformLabel(row.platform, ar)}</span></th>
-              <td className="p-4 text-base text-[#302820]"><Money value={row.platform_spend} ar={ar} /></td>
-              {fee.show && <td className="p-4 text-base text-[#302820]"><Money value={row.fee} ar={ar} /></td>}
-              {fee.show && <td className="p-4 text-base font-bold text-[#302820]"><Money value={row.total} ar={ar} /></td>}
-              <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.clicks, ar)}</bdi></td>
-              <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.impressions, ar)}</bdi></td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <div className="space-y-4 md:hidden">{rows.map(row => <article key={`${row.platform}:${row.campaign_ref}`} className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4">
-          <h2 className="text-xl font-bold text-[#302820]"><bdi>{row.campaign_ref}</bdi></h2>
-          <p className="mt-1 text-base text-[#6B4226]">{platformLabel(row.platform, ar)}</p>
-          <dl className="mt-4 space-y-3 text-base">
-            <div><dt className="text-[#6B4226]">{spendLabel}</dt><dd className={fee.show ? 'font-bold text-[#302820]' : 'text-xl font-extrabold text-[#302820]'}><Money value={row.platform_spend} ar={ar} /></dd></div>
-            {fee.show && <div><dt className="text-[#6B4226]">{feeLabel}</dt><dd className="font-bold text-[#302820]"><Money value={row.fee} ar={ar} /></dd></div>}
-            {fee.show && <div className="border-t border-[rgba(107,66,38,0.10)] pt-3"><dt className="text-[#6B4226]">{text('الإجمالي', 'Total')}</dt><dd className="text-xl font-extrabold text-[#302820]"><Money value={row.total} ar={ar} /></dd></div>}
-            <div className="flex gap-8"><div><dt className="text-[#6B4226]">{text('النقرات', 'Clicks')}</dt><dd><bdi>{spendNumber(row.clicks, ar)}</bdi></dd></div><div><dt className="text-[#6B4226]">{text('مرات الظهور', 'Impressions')}</dt><dd><bdi>{spendNumber(row.impressions, ar)}</bdi></dd></div></div>
-          </dl>
-        </article>)}</div>
-      </section>}
-    </>}
-    <ClientOwnedSpend range={loaded} ar={ar} />
-    <GoogleTransparency />
+    {ready && <KeyFigures className={`spend-figures${fee.show ? '' : ' spend-figures--three'}`} label={text('أرقام الفترة', 'Figures for the range')} items={figures} />}
+
+    {/* The statements and, when the company pays Meta itself, that account beside them (on a phone, after the first). The account's card keeps its place
+        in the tree while the statement loads, so Meta's window and its notices are never lost. */}
+    <div className="spend-columns">
+      <div className="spend-main">
+        {error && <section className="spend-failed" role="alert">
+          <p>{error}</p><button type="button" className="app-btn" disabled={invalidRange} onClick={() => void load(range.from, range.to)}>{text('إعادة المحاولة', 'Try again')}</button>
+        </section>}
+        {showLoading && <LoadingRows label={text('جارٍ تحميل الإنفاق', 'Loading ad spend')} />}
+        {ready && (!ready.length ? <section className="spend-card spend-empty">
+          <ReceiptText size={24} aria-hidden="true" />
+          <div>
+            <h2>{text('لا يوجد إنفاق مسجل في هذه الفترة', 'No recorded spend in this period')}</h2>
+            <p>{fee.show
+              ? text('تظهر هنا أرقام المنصة ورسوم وصل بعد استيراد الإنفاق وتسويته.', 'Platform numbers and Wassel fees appear here after spend is imported and settled.')
+              : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
+          </div>
+          <Link className="app-btn" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
+        </section> : <section aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
+          <div className="spend-table">
+            <table>
+              <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
+              <tbody>{ready.map(row => <tr key={`${row.platform}:${row.campaign_ref}`}>
+                <th scope="row"><bdi>{row.campaign_ref}</bdi><span>{platformLabel(row.platform, ar)}</span></th>
+                <td><Money value={row.platform_spend} ar={ar} /></td>
+                {fee.show && <td><Money value={row.fee} ar={ar} /></td>}
+                {fee.show && <td className="spend-strong"><Money value={row.total} ar={ar} /></td>}
+                <td><bdi>{spendNumber(row.clicks, ar)}</bdi></td>
+                <td><bdi>{spendNumber(row.impressions, ar)}</bdi></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <div className="spend-cards">{ready.map(row => <article key={`${row.platform}:${row.campaign_ref}`} className="spend-card">
+            <h2><bdi>{row.campaign_ref}</bdi> <span>{platformLabel(row.platform, ar)}</span></h2>
+            <dl className="spend-facts">
+              <div><dt>{spendLabel}</dt><dd><Money value={row.platform_spend} ar={ar} /></dd></div>
+              {fee.show && <div><dt>{feeLabel}</dt><dd><Money value={row.fee} ar={ar} /></dd></div>}
+              {fee.show && <div><dt>{text('الإجمالي', 'Total')}</dt><dd><Money value={row.total} ar={ar} /></dd></div>}
+              <div><dt>{text('النقرات', 'Clicks')}</dt><dd><bdi>{spendNumber(row.clicks, ar)}</bdi></dd></div>
+              <div><dt>{text('مرات الظهور', 'Impressions')}</dt><dd><bdi>{spendNumber(row.impressions, ar)}</bdi></dd></div>
+            </dl>
+          </article>)}</div>
+        </section>)}
+      </div>
+      <div className="spend-side"><MetaAccountOverview /></div>
+      <ClientOwnedSpend range={loaded} ar={ar} />
+      <GoogleTransparency />
+    </div>
   </div>;
 }

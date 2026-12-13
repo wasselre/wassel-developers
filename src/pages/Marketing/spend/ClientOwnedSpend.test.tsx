@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (state: { language: string }) => T) => select({ language: 'ar' }) }));
 vi.mock('./GoogleTransparency', () => ({ default: () => null }));
-vi.mock('@/pages/Records/components/DateTimePicker', () => ({ default: () => null }));
+// No browser here: the shared pop-ups and pickers ask for the screen's width.
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
 import ClientOwnedSpend, { readClientOwnedSpend, type ClientOwnedRow } from './ClientOwnedSpend';
 import { supabase } from '@/lib/supabase';
 

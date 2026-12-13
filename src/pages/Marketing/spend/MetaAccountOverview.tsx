@@ -17,6 +17,7 @@ import { loadMetaSdk, openAdsPaymentDialog, paymentDialogSettings, type DialogSe
 import {
   CLOSED_STATUSES, metaBillingPageUrl, UNPAID_STATUSES, type MetaBillingOverview, type PaymentNote, type PaymentState,
 } from '@/lib/metaBilling/overview';
+import './spend.css';
 
 type Ok = Extract<MetaBillingOverview, { state: 'ok' }>;
 type Status =
@@ -191,12 +192,12 @@ export default function MetaAccountOverview({
 
   if (!may || status.kind === 'hidden') return null;
 
-  const frame = (children: ReactNode, sentence = true) => <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4 md:p-6" aria-labelledby="meta-account-title">
-    <h2 id="meta-account-title" className="text-xl font-bold text-[#302820]">{text('حساب إعلانات ميتا', 'Meta ad account')}</h2>
-    {sentence && <p className="mt-2 text-base leading-7 text-[#6B4226]">{ok?.feeOnSpend
+  const frame = (children: ReactNode, sentence = true) => <section className="spend-card spend-meta" aria-labelledby="meta-account-title">
+    <h2 id="meta-account-title">{text('حساب إعلانات ميتا', 'Meta ad account')}</h2>
+    {sentence && <p className="spend-quiet">{ok?.feeOnSpend
       ? text('تحاسبك ميتا مباشرة على وسيلة الدفع في حسابك. وصل لا تدفع لميتا، وتخصم من محفظتك رسوم خدمتها فقط على الإنفاق الفعلي.', 'Meta bills the payment method on your own account directly. Wassel does not pay Meta and charges your wallet only its service fee on real spend.')
       : text('تحاسبك ميتا مباشرة على وسيلة الدفع في حسابك. وصل لا تدفع لميتا ولا تخصم من محفظتك شيئاً لهذا الحساب.', 'Meta bills the payment method on your own account directly. Wassel does not pay Meta and charges nothing from your wallet for this account.')}</p>}
-    <div className="mt-4">{children}</div>
+    {children}
   </section>;
 
   if (status.kind === 'loading') return frame(<LoadingShapes variant="cards" rows={1} label={text('جارٍ تحميل حساب إعلانات ميتا', 'Loading the Meta ad account')} />);
@@ -273,13 +274,13 @@ export default function MetaAccountOverview({
     await afterPopup();
   };
 
-  const popupButton = (label: string) => <div className="mt-4 space-y-3">
-    {popupReady && <p className="text-base text-[#6B4226]">{text('سجّل الدخول إلى فيسبوك بحساب شخص يدير المدفوعات لهذا الحساب الإعلاني.', 'Sign in to Facebook as someone who manages payments for this ad account.')}</p>}
-    <div className="flex flex-wrap items-start gap-3">
+  const popupButton = (label: string) => <div className="spend-stack">
+    {popupReady && <p className="spend-quiet">{text('سجّل الدخول إلى فيسبوك بحساب شخص يدير المدفوعات لهذا الحساب الإعلاني.', 'Sign in to Facebook as someone who manages payments for this ad account.')}</p>}
+    <div className="spend-buttons">
       {popupReady && <Button icon={<CreditCard aria-hidden="true" />} busy={opening} onClick={() => void addPayment().catch(() => undefined)}>{label}</Button>}
       {(!popupReady || unpaid) && <BillingLink adAccountId={ok.account.id} ar={ar} linkRef={billingLinkRef} />}
     </div>
-    {!popupReady && !sdkFailed && <p className="text-base text-[#6B4226]">{dialogReason(dialog, ar)}</p>}
+    {!popupReady && !sdkFailed && <p className="spend-quiet">{dialogReason(dialog, ar)}</p>}
     {opening && closedHint && <Button tone="secondary" busy={rereading} onClick={() => { setOpening(false); void afterPopup(); }}>
       {text('أغلقتُ نافذة ميتا — تحقق الآن', 'I closed Meta\'s window — check now')}
     </Button>}
@@ -294,40 +295,40 @@ export default function MetaAccountOverview({
   }
 
   return frame(<>
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="spend-buttons">
       <StatusChip tone={words.tone}>{words.chip}</StatusChip>
-      {ok.paymentLabel && <span className="text-base text-[#6B4226]"><bdi>{ok.paymentLabel}</bdi></span>}
+      {ok.paymentLabel && <span className="spend-quiet"><bdi>{ok.paymentLabel}</bdi></span>}
       {statusWords && <StatusChip tone={accountStatus === 1 ? 'sand' : 'danger'}>{text(`الحساب: ${statusWords[0]}`, `Account: ${statusWords[1]}`)}</StatusChip>}
     </div>
-    <p className="mt-3 text-base leading-7 text-[#302820]">{words.line}</p>
-    {unpaid && <p className="mt-2 text-base leading-7 text-[#8E2F22]">{text('لم تستطع ميتا تحصيل المبلغ من بطاقتك. سدّد المبلغ المستحق أو غيّر البطاقة في صفحة «الفوترة والمدفوعات» لدى ميتا.', 'Meta could not charge your card. Pay the amount due or change the card in Meta\'s Billing & payments.')}</p>}
-    {disableLine && <p className="mt-2 text-base leading-7 text-[#8E2F22]">{disableLine}</p>}
-    {manageMissing && <div className="mt-3">
+    <p>{words.line}</p>
+    {unpaid && <p className="spend-danger">{text('لم تستطع ميتا تحصيل المبلغ من بطاقتك. سدّد المبلغ المستحق أو غيّر البطاقة في صفحة «الفوترة والمدفوعات» لدى ميتا.', 'Meta could not charge your card. Pay the amount due or change the card in Meta\'s Billing & payments.')}</p>}
+    {disableLine && <p className="spend-danger">{disableLine}</p>}
+    {manageMissing && <div>
       <Button tone="secondary" busy={rereading} onClick={() => void checkAgain()}>{text('قراءة الحالة من ميتا مجدداً', 'Check again with Meta')}</Button>
     </div>}
-    {closed && <div className="mt-4"><BillingLink adAccountId={ok.account.id} ar={ar} /></div>}
+    {closed && <div><BillingLink adAccountId={ok.account.id} ar={ar} /></div>}
     {!closed && ok.payment === 'none' && popupButton(text('إضافة وسيلة دفع في ميتا', 'Add a payment method in Meta'))}
     {!closed && ok.payment !== 'none' && unpaid && popupButton(text('تغيير وسيلة الدفع في ميتا', 'Change payment method in Meta'))}
-    {popupFailure && <div className="mt-3">
+    {popupFailure && <div>
       <FailureBanner message={popupFailure.message} attempt={popupFailure.attempt} onRetry={popupReady ? () => addPayment(true) : undefined} onClose={() => setPopupFailure(null)} />
     </div>}
-    {notice && <p ref={noticeRef} tabIndex={-1} className="mt-3 text-base font-bold text-[#2F5634] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B8734F]" role="status">{notice}</p>}
-    <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <div><dt className="text-base text-[#6B4226]">{text('عملة الحساب', 'Account currency')}</dt><dd className="mt-1 text-lg font-bold text-[#302820]">{currencyWords(ok.account.currency, ar)} <span className="text-base font-medium text-[#6B4226]"><Num>{ok.account.currency}</Num></span></dd></div>
-      <div><dt className="text-base text-[#6B4226]">{text('أنفقت منذ البداية', 'Amount spent')}</dt><dd className="mt-1 text-lg font-bold text-[#302820]">{money(ok.account.amountSpent, ok.account.currency, ar)}</dd></div>
-      <div><dt className="text-base text-[#6B4226]">{text('حد الإنفاق', 'Spending limit')}</dt><dd className="mt-1 text-lg font-bold text-[#302820]">{ok.account.spendCap === null ? text('بلا حد', 'No limit') : money(ok.account.spendCap, ok.account.currency, ar)}</dd></div>
-      <div><dt className="text-base text-[#6B4226]">{text('المستحق لميتا', 'Due to Meta')}</dt><dd className="mt-1 text-lg font-bold text-[#302820]">{money(ok.account.balance, ok.account.currency, ar)}</dd></div>
+    {notice && <p ref={noticeRef} tabIndex={-1} className="spend-notice" role="status">{notice}</p>}
+    <dl className="spend-facts spend-facts--pair">
+      <div><dt>{text('عملة الحساب', 'Account currency')}</dt><dd>{currencyWords(ok.account.currency, ar)} <span className="spend-quiet"><Num>{ok.account.currency}</Num></span></dd></div>
+      <div><dt>{text('أنفقت منذ البداية', 'Amount spent')}</dt><dd>{money(ok.account.amountSpent, ok.account.currency, ar)}</dd></div>
+      <div><dt>{text('حد الإنفاق', 'Spending limit')}</dt><dd>{ok.account.spendCap === null ? text('بلا حد', 'No limit') : money(ok.account.spendCap, ok.account.currency, ar)}</dd></div>
+      <div><dt>{text('المستحق لميتا', 'Due to Meta')}</dt><dd>{money(ok.account.balance, ok.account.currency, ar)}</dd></div>
     </dl>
-    <p className="mt-2 text-base text-[#6B4226]">{text('قُرئ من ميتا: ', 'Read from Meta: ')}<Num>{when(ok.readAt, ar)}</Num></p>
-    <h3 className="mt-6 text-lg font-bold text-[#302820]">{text('الحملات النشطة', 'Active campaigns')}</h3>
-    <p className="mt-1 text-base text-[#6B4226]">{ok.spendReadAt
+    <p className="spend-quiet">{text('قُرئ من ميتا: ', 'Read from Meta: ')}<Num>{when(ok.readAt, ar)}</Num></p>
+    <h3>{text('الحملات النشطة', 'Active campaigns')}</h3>
+    <p className="spend-quiet">{ok.spendReadAt
       ? <>{text('إنفاق الحملات حتى آخر استيراد: ', 'Campaign spend as of the last import: ')}<Num>{when(ok.spendReadAt, ar)}</Num></>
       : text('لم يُستورد إنفاق الحملات من ميتا بعد.', 'Campaign spend has not been imported from Meta yet.')}</p>
     {ok.campaigns.length === 0
-      ? <p className="mt-2 text-base text-[#6B4226]">{text('لا توجد حملات نشطة على هذا الحساب في آخر استيراد من ميتا.', 'No active campaigns on this account in the last import from Meta.')}</p>
-      : <ul className="mt-2 divide-y divide-[rgba(107,66,38,0.10)]">{ok.campaigns.map(campaign => <li key={campaign.metaId} className="py-3">
-        <p className="text-base font-bold text-[#302820]"><bdi>{campaign.name}</bdi></p>
-        <p className="mt-1 text-base text-[#6B4226]">
+      ? <p className="spend-quiet">{text('لا توجد حملات نشطة على هذا الحساب في آخر استيراد من ميتا.', 'No active campaigns on this account in the last import from Meta.')}</p>
+      : <ul className="spend-list">{ok.campaigns.map(campaign => <li key={campaign.metaId}>
+        <p className="spend-strong"><bdi>{campaign.name}</bdi></p>
+        <p className="spend-quiet">
           {campaign.lifetimeBudget !== null ? <>{text('الميزانية الكاملة: ', 'Lifetime budget: ')}{money(campaign.lifetimeBudget, ok.account.currency, ar)}</>
             : campaign.dailyBudget !== null ? <>{text('الميزانية اليومية: ', 'Daily budget: ')}{money(campaign.dailyBudget, ok.account.currency, ar)}</>
               : text('الميزانية على مستوى المجموعات الإعلانية', 'Budget set on the ad sets')}
@@ -335,7 +336,7 @@ export default function MetaAccountOverview({
           {campaign.spend !== null ? <>{text('أُنفق منذ بدء الحملة: ', 'Spent since the campaign started: ')}{money(campaign.spend, ok.account.currency, ar)}</> : text('لم يُستورد الإنفاق بعد', 'Spend not imported yet')}
         </p>
       </li>)}</ul>}
-    {!manageMissing && <div className="mt-4">
+    {!manageMissing && <div>
       <Button tone="quiet" busy={rereading} onClick={() => void checkAgain()}>{text('قراءة الحالة من ميتا مجدداً', 'Check again with Meta')}</Button>
     </div>}
   </>);

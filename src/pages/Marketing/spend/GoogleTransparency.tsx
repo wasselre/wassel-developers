@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { MonthPicker } from '@/components/ui/standard/MonthPicker';
 import { supabase } from '@/lib/supabase';
 import { useCan } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
@@ -6,6 +8,7 @@ import type { Connection } from '@/lib/socialConnections';
 import { listConnections } from '../connections/client';
 import { splitRevoked } from '../connections/model';
 import { buildGoogleTransparency, type GoogleTransparencyRow, type GoogleTransparencySourceRow } from '../../../../api/_lib/ads/googleTransparency';
+import './spend.css';
 
 function monthBounds(month: string): { from: string; to: string } {
   const year = Number(month.slice(0, 4));
@@ -64,30 +67,32 @@ export default function GoogleTransparency({ loadConnections = listConnections }
   if (access === 'none' || hasGoogle === false) return null;
   const number = (value: number) => new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { maximumFractionDigits: 0 }).format(value);
   const money = (value: number, currency: string) => <span><bdi>{new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}</bdi> {currency === 'SAR' ? (ar ? 'ريال' : 'SAR') : <bdi>{currency}</bdi>}</span>;
-  return <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4 md:p-6" aria-labelledby="google-transparency-title">
-    <h2 id="google-transparency-title" className="text-xl font-bold text-[#302820]">{text('كشف Google Ads الشهري', 'Monthly Google Ads statement')}</h2>
-    <p className="mt-2 text-base leading-7 text-[#6B4226]">{text('تكلفة Google الفعلية لكل حساب. لا تشمل هذه الأرقام ضريبة إضافية.', 'Actual Google cost for each account. These figures include no additional tax.')}</p>
-    <div className="mt-4 flex flex-wrap gap-2" aria-label={text('شهر الكشف', 'Statement month')}>
-      {months.map(value => <button key={value} type="button" aria-pressed={month === value} className={`min-h-11 rounded-full px-4 py-2 text-base font-bold ${month === value ? 'bg-[#302820] text-[#F8F5E9]' : 'bg-[#E8D9C0] text-[#302820]'}`} onClick={() => setMonth(value)}>
-        <bdi>{monthLabel(value, ar)}</bdi>
-      </button>)}
+  return <section className="spend-card" aria-labelledby="google-transparency-title">
+    <div className="spend-head">
+      <div className="spend-title">
+        <h2 id="google-transparency-title">{text('كشف Google Ads الشهري', 'Monthly Google Ads statement')}</h2>
+        <HelpButton topic={text('كشف Google Ads الشهري', 'Monthly Google Ads statement')}>
+          <p>{text('تكلفة Google الفعلية لكل حساب. لا تشمل هذه الأرقام ضريبة إضافية.', 'Actual Google cost for each account. These figures include no additional tax.')}</p>
+        </HelpButton>
+      </div>
+      {/* The same six months as before: the picker refuses any other. */}
+      <div className="spend-month"><MonthPicker label={text('شهر الكشف', 'Statement month')} value={month} onChange={setMonth} min={months[months.length - 1]} max={months[0]} /></div>
     </div>
-    {error && <div className="mt-4 rounded-2xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">
+    {error && <div className="spend-failed" role="alert">
       <p>{text('تعذر تحميل كشف Google. تحقق من صلاحية عرض الإنفاق ثم أعد المحاولة.', 'The Google statement could not be loaded. Check your spend-view permission and try again.')}</p>
-      <button type="button" className="app-btn mt-3" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</button>
+      <button type="button" className="app-btn" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</button>
     </div>}
-    {!rows && !error && <div className="mt-4 space-y-3" role="status" aria-label={text('جارٍ تحميل كشف Google', 'Loading the Google statement')}>
-      {[0, 1].map(row => <div key={row} className="h-20 animate-pulse rounded-2xl bg-[#E8D9C0]" aria-hidden="true" />)}
+    {!rows && !error && <div className="spend-loading" role="status" aria-label={text('جارٍ تحميل كشف Google', 'Loading the Google statement')}>
+      <div aria-hidden="true" />
     </div>}
-    {rows && !rows.length && <p className="mt-4 rounded-2xl bg-[#F8F5E9] p-4 text-base text-[#6B4226]">{text('لا توجد تكلفة مسجلة من Google في هذا الشهر.', 'No Google cost is recorded for this month.')}</p>}
-    {rows?.map(row => <article key={`${row.customerId}:${row.month}:${row.currency}`} className="mt-4 rounded-2xl border border-[rgba(107,66,38,0.14)] p-4">
-      <h3 className="text-lg font-bold text-[#302820]">{text('حساب Google Ads', 'Google Ads account')} <bdi>{row.customerId}</bdi></h3>
-      <p className="mt-1 text-base text-[#6B4226]"><bdi>{monthLabel(row.month, ar)}</bdi></p>
-      <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div><dt className="text-base text-[#6B4226]">{text('التكلفة الفعلية من Google', 'Actual Google cost')}</dt><dd className="mt-1 text-xl font-extrabold text-[#302820]">{money(row.googleSpend, row.currency)}</dd></div>
-        <div><dt className="text-base text-[#6B4226]">{text('النقرات', 'Clicks')}</dt><dd className="mt-1 text-xl font-bold text-[#302820]"><bdi>{number(row.clicks)}</bdi></dd></div>
-        <div><dt className="text-base text-[#6B4226]">{text('مرات الظهور', 'Impressions')}</dt><dd className="mt-1 text-xl font-bold text-[#302820]"><bdi>{number(row.impressions)}</bdi></dd></div>
-        <div><dt className="text-base text-[#6B4226]">{text('العملة', 'Currency')}</dt><dd className="mt-1 text-xl font-bold text-[#302820]">{row.currency === 'SAR' ? text('ريال سعودي', 'Saudi riyal') : <bdi>{row.currency}</bdi>}</dd></div>
+    {rows && !rows.length && <p className="spend-quiet">{text('لا توجد تكلفة مسجلة من Google في هذا الشهر.', 'No Google cost is recorded for this month.')}</p>}
+    {rows?.map(row => <article key={`${row.customerId}:${row.month}:${row.currency}`} className="spend-row">
+      <h3>{text('حساب Google Ads', 'Google Ads account')} <bdi>{row.customerId}</bdi> · <bdi>{monthLabel(row.month, ar)}</bdi></h3>
+      <dl className="spend-facts spend-facts--four">
+        <div><dt>{text('التكلفة الفعلية من Google', 'Actual Google cost')}</dt><dd className="spend-big">{money(row.googleSpend, row.currency)}</dd></div>
+        <div><dt>{text('النقرات', 'Clicks')}</dt><dd><bdi>{number(row.clicks)}</bdi></dd></div>
+        <div><dt>{text('مرات الظهور', 'Impressions')}</dt><dd><bdi>{number(row.impressions)}</bdi></dd></div>
+        <div><dt>{text('العملة', 'Currency')}</dt><dd>{row.currency === 'SAR' ? text('ريال سعودي', 'Saudi riyal') : <bdi>{row.currency}</bdi>}</dd></div>
       </dl>
     </article>)}
   </section>;

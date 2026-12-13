@@ -6,6 +6,7 @@ import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { useStudio } from "../StudioWorkspace";
 import "@/components/ui/standard/tokens.css";
 import "@/components/ui/standard/Tabs.css";
+import "@/components/ui/standard/ViewSwitch.css";
 import "./studioViews.css";
 
 /*
@@ -50,6 +51,42 @@ export function DesignerViews() {
   const s = useStudio();
   return (
     <StudioViews label={s.text("عروض المصمم", "The designer's views")} views={[
+      { to: "/m/studio/designer", label: s.text("التصاميم", "Designs") },
+      { to: "/m/studio/designer/profiles", label: s.text("ملفات التصميم", "Design profiles") },
+    ]} />
+  );
+}
+
+/**
+ * The same addresses as the compact switch of a page's header row (P13.S1.6), in the standard ViewSwitch's look. They stay
+ * links, so a deep link opens a view and Back returns to the last one. Use it instead of the row above, never with it.
+ */
+export function StudioViewSwitch({ label, views }: { label: string; views: StudioView[] }) {
+  const s = useStudio();
+  if (views.length < 2) return null;
+  return (
+    <nav className="standard-view-switch studio-view-switch" aria-label={label} dir={s.ar ? "rtl" : "ltr"}>
+      {views.map((v) => <NavLink key={v.to} end to={s.href(v.to)} className="standard-view-switch__view">{v.label}</NavLink>)}
+    </nav>
+  );
+}
+
+/** Cards | Writing profiles, for the header row. */
+export function WriterViewSwitch() {
+  const s = useStudio();
+  return (
+    <StudioViewSwitch label={s.text("عروض الكاتب", "The writer's views")} views={[
+      { to: "/m/studio", label: s.text("البطاقات", "Cards") },
+      { to: "/m/studio/profiles", label: s.text("ملفات الكتابة", "Writing profiles") },
+    ]} />
+  );
+}
+
+/** Designs | Design profiles, for the header row. */
+export function DesignerViewSwitch() {
+  const s = useStudio();
+  return (
+    <StudioViewSwitch label={s.text("عروض المصمم", "The designer's views")} views={[
       { to: "/m/studio/designer", label: s.text("التصاميم", "Designs") },
       { to: "/m/studio/designer/profiles", label: s.text("ملفات التصميم", "Design profiles") },
     ]} />

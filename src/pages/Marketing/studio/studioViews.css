@@ -80,3 +80,14 @@
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);
 }
+
+/* The views as links in the header row: the standard compact switch (ViewSwitch.css), with the open view marked by
+   aria-current the way that switch marks its chosen tab. */
+.studio-view-switch .standard-view-switch__view {
+  text-decoration: none;
+}
+
+.studio-view-switch .standard-view-switch__view[aria-current='page'] {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}

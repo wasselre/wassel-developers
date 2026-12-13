@@ -1,5 +1,6 @@
 /** The redesign's shared pieces on one page (marketing-ui-preview.html#/kit), each with sample content, for review. */
 import { useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
 import { FormatPicker } from '@/components/ui/standard/FormatPicker';
 import { useStandardLanguage } from '@/components/ui/standard/language';
@@ -40,6 +41,9 @@ export function KitPage() {
           views={<ViewSwitch id="kit-view" panelId="kit-panel" label={t('العرض', 'View')} value={view} onChange={setView} items={[{ key: 'grid', label: t('صور', 'Pictures') }, { key: 'list', label: t('قائمة', 'List') }]} />}
           primary={{ label: t('محتوى جديد', 'New content'), onClick: nothing }} secondary={{ label: t('تخطيط دفعة', 'Plan a batch'), onClick: nothing }}
           menu={[{ key: 'batches', label: t('الدفعات', 'Batches'), onClick: nothing }, { key: 'export', label: t('تنزيل القائمة', 'Download the list'), onClick: nothing, disabledReason: t('لا منشورات بعد.', 'No posts yet.') }]} /></div>
+        <div className="app-marketing"><MarketingPageHead title={t('حملة شقق الواحة', 'Oasis flats campaign')} kind="C-157" tags={[{ key: 'status', label: t('ليست في Meta', 'Not in Meta') }]}
+          back={<a className="app-back" href="#/kit">{ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {t('جميع الحملات', 'All campaigns')}</a>}
+          secondary={{ label: t('إضافة محتوى', 'Add content'), onClick: nothing }} /></div>
         <div id="kit-panel" role="tabpanel" aria-labelledby="kit-view-tab-grid" hidden />
       </Part>
 

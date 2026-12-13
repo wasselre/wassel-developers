@@ -601,6 +601,11 @@
   white-space: normal;
 }
 
+/* One column needs none of the width a full table keeps. */
+.brokers-one-column-list .standard-data-list__table {
+  min-width: 0;
+}
+
 /* The same room has none for the search and the filters side by side: they stack, as on a phone. */
 .brokers-filter {
   container-type: inline-size;

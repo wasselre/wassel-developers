@@ -462,10 +462,10 @@ async function checkTabletCommissions(page, origin) {
   if (!(await dialog(page).textContent()).includes('سبب إلغاء العمولة')) throw new Error('commissions-820: the menu does not open the cancellation');
   await closeSheet(page);
   console.log('ok commissions-820: no action cut off; the menu holds the rest and works');
-  // The same tablet with the app's side menu open: about 430 px are left for the page.
-  for (const lang of ['', '&lang=en']) for (const [screen, ready] of [['commissions', '[data-tight-actions]'], ['deals', '[data-row-open]']]) {
+  // The same tablet beside the app's side menu: about 430 px are left with the menu open, 630 px with it folded.
+  for (const room of [490, 698]) for (const lang of ['', '&lang=en']) for (const [screen, ready] of [['commissions', '[data-tight-actions]'], ['deals', '[data-row-open]']]) {
     await open(page, origin, 820, `?screen=${screen}${lang}`);
-    await page.locator('.design-brokers__main').evaluate((main) => { main.style.boxSizing = 'border-box'; main.style.width = '458px'; });
+    await page.locator('.design-brokers__main').evaluate((main, wide) => { main.style.boxSizing = 'border-box'; main.style.width = `${wide}px`; }, room);
     await page.locator(ready).first().waitFor({ state: 'visible' });
     await page.waitForTimeout(300);
     const out = await page.locator('.design-brokers__main').evaluate((main) => {
@@ -474,8 +474,16 @@ async function checkTabletCommissions(page, origin) {
       const sideways = [...main.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => String(e.className).slice(0, 40));
       return [...bad, ...sideways];
     });
-    if (out.length) throw new Error(`${screen}-820-menu${lang}: past the page's edge or behind a sideways scroll: ${out.join(' | ')}`);
-    console.log(`ok ${screen}-820-menu${lang}: every button whole beside an open side menu`);
+    if (out.length) throw new Error(`${screen}-820-room-${room}${lang}: past the page's edge or behind a sideways scroll: ${out.join(' | ')}`);
+    console.log(`ok ${screen}-820-room-${room}${lang}: every button whole beside the side menu`);
+    if (screen !== 'commissions') continue;
+    // The row's own button does its own job, and the details still open.
+    await page.getByRole('button', { name: lang ? /^Review the basis · / : /^مراجعة الأساس · / }).first().click();
+    await dialog(page).locator('.brokers-facts').waitFor({ state: 'visible' });
+    await closeSheet(page);
+    await page.getByRole('button', { name: lang ? /^Details · / : /^التفاصيل · / }).first().click();
+    await dialog(page).waitFor({ state: 'visible' });
+    await closeSheet(page);
   }
 }
 

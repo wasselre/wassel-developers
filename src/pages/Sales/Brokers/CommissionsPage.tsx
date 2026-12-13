@@ -51,8 +51,8 @@ const stageText = (c: Commission, isAr: boolean) => (c.deal ? STAGE_LABEL[dealSt
 
 /** Narrower than this (a tablet, or beside the side menu) the table would cut off a row's actions. */
 const ROOMY_WIDTH = 1000;
-/** Narrower than this (a tablet with the side menu open) a row is one column: its facts, then its actions. */
-const ONE_COLUMN_WIDTH = 620;
+/** Narrower than this (a tablet beside the side menu, folded or open) a row is one column: its facts, then its actions. */
+const ONE_COLUMN_WIDTH = 780;
 /** Whether the page itself, not the window, is narrower than the full table needs (as the clients list does). */
 function useTightPage() {
   const ref = useRef<HTMLDivElement>(null);
@@ -167,8 +167,7 @@ export default function CommissionsPage() {
   };
   const anyActions = canReview || canApprove || canPay || canCancel || canRecover;
   // A tight page: the next step as a button and the rest in one menu, so none is cut off (owner UI rule 11).
-  const tightActions = (r: CommissionRow) => {
-    const actions = rowActions(r);
+  const tightActions = (r: CommissionRow, actions = rowActions(r)) => {
     const main = actions.find((a) => a.next) ?? actions[0];
     const rest = actions.filter((a) => a !== main);
     return <span className="brokers-tight-actions" data-tight-actions="">
@@ -177,9 +176,11 @@ export default function CommissionsPage() {
         items={rest.map((a) => ({ key: a.key, label: typeof a.text === 'string' ? a.text : a.label, disabledReason: a.disabledReason, onClick: () => a.onClick?.() }))} />}
     </span>;
   };
-  if (tight && !cramped && anyActions) columns.push({ key: 'rowActions', label: t('إجراءات', 'Actions'), kind: 'text', value: () => '', render: tightActions });
+  if (tight && !cramped && anyActions) columns.push({ key: 'rowActions', label: t('إجراءات', 'Actions'), kind: 'text', value: () => '', render: (r) => tightActions(r) });
+  // The row itself is not a button here, because its actions are inside it: «التفاصيل» opens it instead.
+  const withDetails = (r: CommissionRow): DataRowAction[] => [...rowActions(r), { key: 'details', label: `${t('التفاصيل', 'Details')} · ${r.c.broker.name} · ${r.c.client.name ?? ''}`, text: t('التفاصيل', 'Details'), opensDialog: true, onClick: () => setSheet({ kind: 'details', c: r.c }) }];
   const oneColumn: DataColumn<CommissionRow>[] = [{ key: 'broker', label: t('العمولة', 'Commission'), kind: 'text', primary: true, value: (r) => r.c.broker.name,
-    render: (r) => <span className="brokers-one-column">{columns.map((c) => <span key={c.key}>{c.render?.(r)}</span>)}{anyActions && rowActions(r).length > 0 && tightActions(r)}</span> }];
+    render: (r) => <span className="brokers-one-column">{columns.map((c) => <span key={c.key}>{c.render?.(r)}</span>)}{tightActions(r, withDetails(r))}</span> }];
 
   return (
     <div ref={pageRef} className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
@@ -215,11 +216,11 @@ export default function CommissionsPage() {
           {failure && data && failure.attempt !== closed && (
             <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
           )}
-          <DataList rows={rows} columns={cramped ? oneColumn : columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
-            onOpen={(r) => setSheet({ kind: 'details', c: r.c })}
+          <div className={cramped ? 'brokers-one-column-list' : undefined}><DataList rows={rows} columns={cramped ? oneColumn : columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
+            onOpen={cramped ? undefined : (r) => setSheet({ kind: 'details', c: r.c })}
             rowActions={anyActions && !tight ? rowActions : undefined} rowActionsLabel={t('إجراءات', 'Actions')}
             quietRow={(r) => r.c.status === 'cancelled'}
-            empty={{ text: t('لا توجد عمولات في هذا العرض.', 'No commissions in this view.') }} />
+            empty={{ text: t('لا توجد عمولات في هذا العرض.', 'No commissions in this view.') }} /></div>
         </div>
       </ScreenState>
       {sheet?.kind === 'details' && <DetailsSheet c={sheet.c} onClose={() => setSheet(null)} />}

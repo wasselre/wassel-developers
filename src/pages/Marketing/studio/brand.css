@@ -39,6 +39,7 @@
 .br-swatches li { display: grid; align-content: start; min-width: 0; }
 .br-swatch { height: 72px; margin-block-end: var(--standard-space-8); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-white); }
 .br-swatches strong { overflow: hidden; font-weight: var(--standard-weight-bold); text-overflow: ellipsis; white-space: nowrap; }
+[dir='rtl'] .br-swatches strong { text-align: right; }
 .br-swatch__code { color: var(--standard-earth); font-size: var(--standard-text-14); }
 .br-wrong { color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
 
@@ -76,10 +77,10 @@
 /* Samples, not buttons: nothing happens under the pointer. */
 .br-ctas { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: var(--standard-space-12); }
 .br-ctas li { display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: var(--standard-space-4); min-width: 0; text-align: center; }
-.br-cta { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--standard-space-4) var(--standard-space-12); border: 2px solid var(--br-cta, var(--standard-sand)); border-radius: var(--standard-radius-12); background: var(--br-cta, var(--standard-sand)); color: var(--standard-shade); font-weight: var(--standard-weight-bold); line-height: 1.4; overflow-wrap: anywhere; }
+.br-cta { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--standard-space-4) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--br-cta, var(--standard-sand)); color: var(--standard-shade); font-weight: var(--standard-weight-bold); line-height: 1.4; overflow-wrap: anywhere; }
 .br-cta[data-ink='white'] { color: var(--standard-white); }
 /* A middling colour carries neither ink, so the words stand on white inside it, as WordsArt's plate. */
-.br-cta[data-plate] { background: var(--standard-white); }
+.br-cta[data-plate] { border: 2px solid var(--br-cta); background: var(--standard-white); }
 .br-cta__other { color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
 
 /* One save bar: in reach while the board scrolls on a computer; a phone keeps the standard bottom bar. */

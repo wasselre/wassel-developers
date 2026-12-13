@@ -61,7 +61,7 @@ export function ColoursCard({ b, set, canEdit, changed, editing, onEdit, newHex,
           {b.colors.map((c, i) => (
             <li key={i}>
               <span className="br-swatch" style={colourCodeOk(c.hex) ? { background: c.hex } : undefined} aria-hidden="true" />
-              <strong title={c.name}><bdi>{c.name.trim() || s.text('بلا اسم', 'No name')}</bdi></strong>
+              <strong dir="auto" title={c.name}>{c.name.trim() || s.text('بلا اسم', 'No name')}</strong>
               {colourCodeOk(c.hex) ? <span className="br-swatch__code"><bdi dir="ltr">{c.hex}</bdi></span> : <span className="br-wrong">{s.text('صحّح الرمز', 'Fix the code')}</span>}
             </li>
           ))}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Play, Send, UserX } from 'lucide-react';
+import { AlertTriangle, BellRing, Building2, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Play, Send, UserX } from 'lucide-react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState } from '@/lib/marketingOS/app';
 import type { CostReport } from '@/lib/campaignResults/client';
@@ -26,7 +26,6 @@ import { platformName } from '../social/SocialPage';
 import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
-import { counted, WORDS } from './facts';
 import { homePosts, nextPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
@@ -293,10 +292,14 @@ export function HomePage() {
               <EmptyLine message={text('لا مشاريع بعد. يبدأ التسويق من مشروع في المخزون: أسعاره ومساحاته ووحداته المتاحة.', 'No projects yet. Marketing starts from a project in inventory: its prices, areas and available units.')}
                 action={{ label: text('افتح المخزون', 'Open inventory'), onClick: () => navigate('/model/all_projects') }} />
             ) : (
-              <ul className="mw-glance">
+              <div className="mw-glance">
+              {/* On a computer the four facts are named once, here; each fact still says its name to a screen reader. */}
+              <div className="mw-glance__row mw-glance__heads" aria-hidden="true"><span />{[text('الإنتاج', 'Production'), text('النشر', 'Posting'), text('الإعلانات', 'Ads'), text('النتائج', 'Results')].map((head) => <span key={head}>{head}</span>)}</div>
+              <ul>
                 {shown.slice(0, canOpen('/m/projects') ? PROJECTS : undefined).map((p) => <Journey key={p.id} id={p.id} name={p.project_name} summary={projects?.find((x) => x.id === p.id)} canFacts={canFacts}
                   result={results ? results.find((r) => r.project_id === p.id) ?? null : undefined} />)}
               </ul>
+              </div>
             )}
           </Card>
         </div>
@@ -466,29 +469,44 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
         : summary.approved.fingerprint !== summary.fingerprint ? { tone: 'danger', label: text('تغيّر المخزون', 'Inventory moved') }
           : { tone: 'good', label: text(`معتمدة · الإصدار ${n(true, summary.approved.version)}`, `Approved · version ${summary.approved.version}`) };
   // A step the role cannot open is plain text, never a way out of Marketing.
-  const step = (label: string, body: ReactNode, to: string) => {
-    const inside = <><span className="mw-glance__label">{label}</span><span className="mw-glance__values">{body}</span></>;
+  const step = (label: string, to: string, count: number | null, ...lines: [string, ...string[]]) => {
+    const inside = (
+      <>
+        <span className="mw-glance__label">{label}</span>
+        <b className="mw-glance__number" data-quiet={!count || undefined}>{count === null ? <span aria-hidden="true">—</span> : <bdi>{n(ar, count)}</bdi>}</b>
+        {lines.map((line) => <span key={line} className="mw-glance__line">{line}</span>)}
+      </>
+    );
     return canOpen(to) ? <Link className="mw-glance__step" to={to}>{inside}</Link> : <div className="mw-glance__step">{inside}</div>;
   };
-  const value = (count: number, words: string) => <span className="mw-glance__value" data-zero={count === 0 || undefined}><b><bdi>{n(ar, count)}</bdi></b> {words}</span>;
-  const page = `/m/projects/${id}`;
+  const of = (count: number, arabic: string, english: string) => text(`${n(true, count)} ${arabic}`, `${count} ${english}`);
+  const page = `/m/projects/${id}`, open = canOpen(page), recheck = `/m/content?project=${id}`;
+  const Forward = ar ? ChevronLeft : ChevronRight;
   return (
-    <li>
-      <div className="mw-glance__head">
-        {canOpen(page) ? <Link to={page} className="mw-glance__name"><bdi>{name}</bdi></Link> : <span className="mw-glance__name"><bdi>{name}</bdi></span>}
-        {facts && summary && <Status tone={facts.tone}>{facts.label}</Status>}
+    <li className="mw-glance__project">
+      {/* The name's link covers the whole row; the four facts and the action sit over it and keep their own pages. */}
+      <div className="mw-glance__row">
+        <div className="mw-glance__who">
+          <span className="mw-glance__tile" aria-hidden="true"><Building2 /></span>
+          <span className="mw-glance__names">
+            {open ? <Link to={page} className="mw-glance__name"><bdi>{name}</bdi></Link> : <span className="mw-glance__name"><bdi>{name}</bdi></span>}
+            {facts && summary && <Status tone={facts.tone}>{facts.label}</Status>}
+          </span>
+        </div>
+        {step(text('الإنتاج', 'Production'), recheck, counts.in_progress, text('قيد العمل', 'in progress'), of(counts.approved, 'معتمد', 'approved'))}
+        {step(text('النشر', 'Posting'), `/m/calendar?project=${id}`, planned.length + scheduled.length, of(planned.length, 'مخطط', 'planned'), of(scheduled.length, 'مجدول', 'scheduled'), of(published.length, 'منشور', 'posted'))}
+        {step(text('الإعلانات', 'Ads'), `/m/campaigns?project=${id}`, campaigns.length, campaigns.length === 1 ? text('حملة', 'campaign') : text('حملات', 'campaigns'))}
+        {result ? step(text('النتائج', 'Results'), `/m/results?project=${id}`, result.signed, text('حجز موقّع', 'signed'), of(result.arrivals ?? 0, 'وصلوا', 'arrived'))
+          : step(text('النتائج', 'Results'), `/m/results?project=${id}`, null, result === null ? text('لا نتائج', 'no results') : text('العملاء والزيارات', 'clients, visits'))}
+        {open && <Forward className="mw-glance__open" aria-hidden />}
       </div>
-      <div className="mw-glance__steps">
-        {step(text('الإنتاج', 'Production'), <>
-          {value(counts.in_progress, text('قيد العمل', 'in progress'))}{value(counts.approved, text('معتمد', 'approved'))}
-          {counts.stale > 0 && <Status tone="danger">{text(`تحتاج تحققًا: ${n(true, counts.stale)}`, `${counts.stale} to recheck`)}</Status>}
-        </>, `/m/content?project=${id}`)}
-        {step(text('النشر', 'Posting'), <>{value(planned.length, text('مخطط', 'planned'))}{value(scheduled.length, text('مجدول', 'scheduled'))}{value(published.length, text('منشور', 'posted'))}</>, `/m/calendar?project=${id}`)}
-        {step(text('الإعلانات', 'Ads'), campaigns.length === 0 ? text('لا حملات', 'No campaigns') : <span className="mw-glance__value"><b>{counted(ar, campaigns.length, WORDS.campaign)}</b></span>, `/m/campaigns?project=${id}`)}
-        {step(text('النتائج', 'Results'), result === undefined ? text('العملاء والزيارات والحجوزات', 'Clients, visits, reservations')
-          : result === null ? text('لا نتائج حملات', 'No campaign results')
-            : <>{value(result.arrivals ?? 0, text('وصلوا', 'arrived'))}{value(result.signed, text('حجوزات موقّعة', 'signed'))}</>, `/m/results?project=${id}`)}
-      </div>
+      {counts.stale > 0 && (
+        <div className="mw-glance__alert">
+          <FileWarning aria-hidden />
+          <span>{text(`أعمال معتمدة تغيّرت حقائقها: ${n(true, counts.stale)}`, `${counts.stale} approved ${counts.stale === 1 ? 'piece has' : 'pieces have'} changed facts`)}</span>
+          {canOpen(recheck) && <ButtonLink to={recheck} label={text(`تحقق من أعمال ${name}`, `Recheck the work of ${name}`)}>{text('تحقق منها', 'Recheck')}</ButtonLink>}
+        </div>
+      )}
     </li>
   );
 }

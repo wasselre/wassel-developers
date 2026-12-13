@@ -1,0 +1,74 @@
+/** The redesign's shared pieces on one page (marketing-ui-preview.html#/kit), each with sample content, for review. */
+import { useState, type ReactNode } from 'react';
+import { DevicePreview } from '@/components/ui/standard/DevicePreview';
+import { FormatPicker } from '@/components/ui/standard/FormatPicker';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { PLATFORM_KEYS, PlatformMark } from '@/components/ui/standard/PlatformMark';
+import { PostPreview, type PreviewMedia } from '@/components/ui/standard/PostPreview';
+import { FORMAT_KEYS } from '@/lib/studioDesigner/core/formats';
+import { designerSizes, placementSizes } from '@/pages/Marketing/lib/sizeChoices';
+import { picture } from './base';
+import { placements } from './lanes/planning';
+import reel from './media/sample-reel.mp4';
+
+const card = 'grid gap-4 content-start rounded-2xl border border-[rgba(107,66,38,0.2)] bg-white p-4';
+function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return <section id={id} className="grid gap-4" data-kit={id}><h2 className="font-tajawal text-xl font-bold">{title}</h2>{children}</section>;
+}
+
+export function KitPage() {
+  const ar = useStandardLanguage() === 'ar';
+  const t = (a: string, e: string) => (ar ? a : e);
+  const [placementsChosen, setPlacements] = useState<string[]>(['instagram_feed', 'instagram_story']);
+  const [sizes, setSizes] = useState<string[]>(['4x5']);
+  const account = { name: t('واحة هومز', 'Waha Homes'), handle: 'waha.homes' };
+  const image = (seed: number, ratio: Parameters<typeof picture>[1], words = ''): PreviewMedia => ({ type: 'image', url: picture(seed, ratio, words), alt: t('واجهة المشروع', 'The project’s front') });
+  const video: PreviewMedia = { type: 'video', url: reel, alt: t('جولة في المشروع', 'A walk through the project'), poster: picture(5, '9:16') };
+  const caption = t('ثلاث غرف نوم وصالة تفتح على الحديقة. اطلب المخطط اليوم.', 'Three bedrooms and a living room that opens to the garden. Ask for the plan today.');
+  const label = t('كيف سيظهر المنشور', 'How the post will look');
+  return (
+    <div className="grid gap-8 py-2">
+      <h1 className="font-tajawal text-[28px] font-bold">{t('القطع المشتركة', 'Shared pieces')}</h1>
+
+      <Part id="marks" title={t('علامات المنصات', 'Platform marks')}>
+        <div className={`${card} grid-cols-3 md:grid-cols-9`}>
+          {PLATFORM_KEYS.map((key) => <span key={key} className="grid justify-items-center gap-2"><PlatformMark platform={key} size={48} named /><PlatformMark platform={key} /><PlatformMark platform={key} size={24} /></span>)}
+        </div>
+      </Part>
+
+      <Part id="phones" title={t('الهاتف', 'The phone')}>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className={card}><DevicePreview label={label}><PostPreview kind="feed" platform="instagram" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="story" platform="instagram" account={account} media={[image(1, '9:16', t('يوم الزيارات', 'Open day'))]} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="reel" platform="tiktok" account={account} media={[video]} caption={t('جولة في الشقة النموذجية.', 'A walk through the model home.')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="ad" platform="facebook" format="1:1" sponsored account={account} media={[image(3, '1:1'), image(4, '1:1'), image(6, '1:1')]} headline={t('شقق تبدأ من 640,000 ريال', 'Homes from 640,000 SAR')} caption={caption} cta={t('اطلب التفاصيل', 'Ask for details')} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label}><PostPreview kind="feed" platform="linkedin" account={account} headline={t('ثلاث غرف تطل على الحديقة', 'Three rooms over the garden')} caption={caption} /></DevicePreview></div>
+          <div className={card}><DevicePreview label={label} size="small"><PostPreview kind="story" platform="snapchat" account={account} emptyText={t('لا تصميم بعد', 'No design yet')} /></DevicePreview></div>
+        </div>
+      </Part>
+
+      <Part id="laptops" title={t('الحاسوب والتبديل', 'The laptop and the switch')}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className={card}><DevicePreview label={label} switchable><PostPreview kind="feed" platform="facebook" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></DevicePreview></div>
+          <Laptop label={label}><PostPreview kind="feed" platform="facebook" account={account} media={[image(0, '4:5', t('بيتك يبدأ هنا', 'Your home starts here'))]} caption={caption} /></Laptop>
+          <Laptop label={label}><PostPreview kind="reel" platform="instagram" account={account} media={[video]} caption={caption} /></Laptop>
+          <Laptop label={t('صفحات البروشور', 'The brochure’s pages')}><PostPreview kind="document" account={{ name: t('بروشور مشروع الواحة', 'Waha brochure') }} media={[1, 2, 3, 4].map((seed) => image(seed, '16:9'))} /></Laptop>
+          <Laptop label={label}><PostPreview kind="page" account={{ name: t('واحة هومز', 'Waha Homes'), handle: 'waha.example' }} media={[image(3, '16:9')]} headline={t('مشروع الواحة', 'Waha project')} caption={caption} cta={t('اطلب المخطط', 'Ask for the plan')} /></Laptop>
+          <Laptop label={label}><PostPreview kind="feed" platform="linkedin" account={account} headline={t('ثلاث غرف تطل على الحديقة', 'Three rooms over the garden')} caption={caption} /></Laptop>
+        </div>
+      </Part>
+
+      <Part id="formats" title={t('اختيار المقاس', 'Choosing a size')}>
+        <div className={card}>
+          <FormatPicker multiple label={t('أين يظهر؟', 'Where will it show?')} value={placementsChosen} onChange={setPlacements} options={placementSizes(placements, ar)} keepOne={t('اختر مكاناً واحداً على الأقل.', 'Choose at least one place.')} />
+        </div>
+        <div className={card}>
+          <FormatPicker multiple label={t('مقاسات التصميم', 'Design sizes')} value={sizes} onChange={setSizes} options={designerSizes(FORMAT_KEYS, ar)} keepOne={t('اختر مقاساً واحداً على الأقل.', 'Choose at least one size.')} />
+        </div>
+      </Part>
+    </div>
+  );
+}
+function Laptop({ label, children }: { label: string; children: ReactNode }) {
+  return <div className={card}><DevicePreview label={label} device="laptop">{children}</DevicePreview></div>;
+}

@@ -1,0 +1,91 @@
+/*
+ * The post on a device's screen. `device-screen` is DevicePreview's screen: a screen wider than tall is the laptop. Words over
+ * a picture always sit on the solid shade band, so they read on any picture (A1).
+ */
+.standard-post { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 100%; background: var(--standard-white); color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); text-align: start; }
+.standard-post svg { flex: 0 0 auto; }
+
+.standard-post__who { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); }
+.standard-post__avatar { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 32px; height: 32px; overflow: hidden; border-radius: var(--standard-radius-chip); background: var(--standard-sand); color: var(--standard-shade); font-weight: var(--standard-weight-bold); }
+.standard-post__avatar img { width: 100%; height: 100%; object-fit: cover; }
+.standard-post__names { display: grid; flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.standard-post__name, .standard-post__under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standard-post__name { font-weight: var(--standard-weight-bold); }
+.standard-post__under { color: var(--standard-earth); }
+/* A long handle is cut at its end («waha.ho…»), in Arabic too. */
+.standard-post__under > bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
+.standard-post[dir='rtl'] .standard-post__under > bdi { text-align: right; }
+
+.standard-post__media { position: relative; box-sizing: border-box; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 100%; min-width: 0; aspect-ratio: var(--post-ratio); overflow: hidden; background: var(--standard-cream); }
+.standard-post__media img, .standard-post__media video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.standard-post__media video { background: var(--standard-shade); }
+.standard-post__empty { box-sizing: border-box; display: grid; align-content: center; justify-items: center; gap: var(--standard-space-12); width: 100%; height: 100%; padding: var(--standard-space-16); background: var(--standard-cream); color: var(--standard-earth); text-align: center; }
+.standard-post__empty strong { font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); line-height: 1.4; color: var(--standard-shade); overflow-wrap: anywhere; }
+.standard-post__empty svg { width: 28px; height: 28px; color: var(--standard-copper); }
+
+.standard-post__icons { display: flex; gap: var(--standard-space-12); padding: var(--standard-space-8) var(--standard-space-12) 0; }
+.standard-post__icons svg { width: 20px; height: 20px; }
+.standard-post__icons svg:last-child { margin-inline-start: auto; }
+.standard-post__words { display: grid; align-content: start; gap: var(--standard-space-4); padding: var(--standard-space-8) var(--standard-space-12) var(--standard-space-12); }
+.standard-post__headline { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.standard-post__caption { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.standard-post__cta { display: block; margin-block-start: var(--standard-space-4); padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-weight: var(--standard-weight-bold); text-align: center; }
+
+.standard-post__pages { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); padding: var(--standard-space-8) var(--standard-space-8) 0; color: var(--standard-earth); font-weight: var(--standard-weight-bold); }
+.standard-post__pages button { display: inline-flex; align-items: center; justify-content: center; width: var(--standard-tap-computer); height: var(--standard-tap-computer); padding: 0; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); cursor: pointer; }
+.standard-post__pages button:disabled { background: var(--standard-cream); border-color: var(--standard-border-14); color: var(--standard-border-30); cursor: default; }
+.standard-post__pages button:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.standard-post__pages svg { width: 20px; height: 20px; }
+@media (max-width: 767px) { .standard-post__pages button { width: var(--standard-tap-phone); height: var(--standard-tap-phone); } }
+
+/* Story and Reel: the picture fills the screen; who, icons and words sit on it. */
+.standard-post:is([data-layout='story'], [data-layout='reel']) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; overflow: hidden; background: var(--standard-shade); }
+.standard-post:is([data-layout='story'], [data-layout='reel']) > * { grid-column: 1; }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__media { grid-row: 1 / -1; align-self: center; justify-self: center; max-width: 100%; max-height: 100%; }
+.standard-post:is([data-layout='story'], [data-layout='reel']) :is(.standard-post__who, .standard-post__words) { z-index: 1; margin: var(--standard-space-8); border-radius: var(--standard-radius-12); background: var(--standard-shade); color: var(--standard-cream); }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__who { grid-row: 1; padding: var(--standard-space-4) var(--standard-space-8); }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__under { color: var(--standard-sand); }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__words { grid-row: 3; align-self: end; max-height: 34cqh; overflow: hidden auto; padding: var(--standard-space-8) var(--standard-space-12); }
+/* A player's own controls sit at the picture's foot, so the words move up over it. */
+.standard-post:is([data-layout='story'], [data-layout='reel']):has(video) .standard-post__words { margin-block-end: 64px; }
+.standard-post[data-layout='story'] .standard-post__icons { display: none; }
+.standard-post[data-layout='reel'] .standard-post__icons { z-index: 1; grid-row: 2; align-self: end; justify-self: end; flex-direction: column; margin-inline-end: var(--standard-space-8); padding: var(--standard-space-12) var(--standard-space-8); border-radius: var(--standard-radius-chip); background: var(--standard-shade); color: var(--standard-cream); }
+.standard-post[data-layout='reel'] .standard-post__icons svg:last-child { margin: 0; }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__pages { z-index: 1; grid-row: 2; align-self: center; }
+.standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__pages > span { padding: 0 var(--standard-space-8); border-radius: var(--standard-radius-chip); background: var(--standard-shade); color: var(--standard-cream); }
+
+/* An ad's button follows its headline, as platforms draw it, so the first screen always shows it. */
+.standard-post[data-kind='ad'] .standard-post__caption { order: 1; }
+
+/* A document: one whole page at a time. */
+.standard-post[data-layout='document'] { height: 100%; }
+.standard-post[data-layout='document'] .standard-post__icons { display: none; }
+.standard-post[data-layout='document'] .standard-post__media { flex: 1 1 0; min-height: 0; aspect-ratio: auto; padding: var(--standard-space-8); }
+.standard-post[data-layout='document'] .standard-post__pages { padding-block: var(--standard-space-8); }
+
+/* A web page: who it belongs to on top, its picture, then its words and button. */
+.standard-post[data-layout='page'] .standard-post__icons { display: none; }
+.standard-post[data-layout='page'] .standard-post__media img { object-fit: cover; }
+.standard-post[data-layout='page'] .standard-post__words { gap: var(--standard-space-8); padding: var(--standard-space-16); }
+.standard-post[data-layout='page'] .standard-post__headline { font-size: var(--standard-text-20); }
+
+/* On the laptop a feed post is one card: its picture on one side, who, icons and words on the other. */
+@container device-screen (orientation: landscape) {
+  .standard-post[data-layout='feed'] { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto auto auto minmax(0, 1fr); height: 100%; }
+  .standard-post[data-layout='feed'] .standard-post__media { grid-column: 1; grid-row: 1 / -1; align-self: stretch; aspect-ratio: auto; max-height: 100cqh; }
+  .standard-post[data-layout='feed'] > :not(.standard-post__media) { grid-column: 2; }
+  .standard-post[data-layout='feed'] .standard-post__who { grid-row: 1; }
+  .standard-post[data-layout='feed'] .standard-post__pages { grid-row: 2; }
+  .standard-post[data-layout='feed'] .standard-post__icons { grid-row: 3; }
+  .standard-post[data-layout='feed'] .standard-post__words { grid-row: 4; max-height: 100%; overflow: hidden auto; }
+  .standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__media { width: auto; height: 100%; }
+  .standard-post:is([data-layout='story'], [data-layout='reel']) :is(.standard-post__who, .standard-post__words) { justify-self: start; max-width: 30cqw; }
+  .standard-post:is([data-layout='story'], [data-layout='reel']):has(video) .standard-post__words { margin-block-end: var(--standard-space-8); }
+  .standard-post[data-layout='page'] .standard-post__media { max-height: 56cqh; }
+}
+/* A laptop drawn on a phone's page is small: the picture keeps the room and the drawn icons go. */
+@container device-screen (orientation: landscape) and (max-width: 340px) {
+  .standard-post .standard-post__icons { display: none; }
+  .standard-post:is([data-layout='story'], [data-layout='reel']) .standard-post__words { display: none; }
+  .standard-post:is([data-layout='story'], [data-layout='reel']) .standard-platform-mark { display: none; }
+}

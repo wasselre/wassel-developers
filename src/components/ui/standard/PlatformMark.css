@@ -1,0 +1,19 @@
+/* Equal cream tiles; the glyph is always the same share of the tile, so nine different logos read as one set. */
+.standard-platform-mark {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+}
+.standard-platform-mark svg { display: block; width: 50%; height: 50%; fill: currentColor; }
+.standard-platform-mark--24 { width: 24px; height: 24px; border-radius: 8px; }
+.standard-platform-mark--24 svg { width: 14px; height: 14px; }
+.standard-platform-mark--32 { width: 32px; height: 32px; border-radius: 8px; }
+.standard-platform-mark--48 { width: 48px; height: 48px; }

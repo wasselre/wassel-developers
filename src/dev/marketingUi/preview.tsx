@@ -61,6 +61,7 @@ import { ProjectPage, ProjectsPage } from '@/pages/Marketing/workspace/ProjectsP
 import { ReadinessPage } from '@/pages/Marketing/workspace/ReadinessPage';
 import { ResultsPage } from '@/pages/Marketing/workspace/ResultsPage';
 import { RulePage, RulesPage } from '@/pages/Marketing/workspace/RulesPage';
+import { KitPage } from './kit';
 import { files, json, ME, stillPath, storagePath, type Request as SampleRequest } from './base';
 import { accounts, channels, socialResults } from './lanes/accounts';
 import { ads } from './lanes/ads';
@@ -196,6 +197,7 @@ function Preview() {
       <Route element={<MarketingShell shell={shell} api={marketingWorkspaceFixture.api} costReport={marketingWorkspaceFixture.costReport} metaConnection={marketingWorkspaceFixture.metaConnection} />}>
         {PAGES.map(([path, element]) => <Route key={path} path={path} element={element} />)}
       </Route>
+      <Route path="/kit" element={<KitPage />} />
       <Route path="*" element={<Navigate to="/m" replace />} />
     </Routes></Frame>
   </DesignerApiProvider></WriterApiProvider></UndoProvider></HashRouter>;

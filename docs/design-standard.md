@@ -396,6 +396,8 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 | F6 | Sheets slide up, pop-ups fade in, both in 200 ms; nothing else moves. |
 | F7 | The page never scrolls sideways at 390 px or 1366 px wide. |
 
+Recorded owner decision, 13 December 2026 (Saad): the phone/laptop switch in the shared device preview may turn the device; nothing else moves. It is the `turn` prop of `DevicePreview` (`src/components/ui/standard/DevicePreview.tsx`): at most 300 ms, and none under `prefers-reduced-motion`.
+
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, phone measurements): F4 changed from "On a phone the workspace menu is a bottom bar of at most 5 items, the current one marked; a record page replaces it with its own contact bar (L2.4)." to the text above. A record page's own contact bar (L2.4) stands. While F4 is withdrawn, checklist row 16 does not apply its phone-menu check.
 
 ## 6. States (S): every screen draws all five

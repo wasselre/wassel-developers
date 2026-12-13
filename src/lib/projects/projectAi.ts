@@ -2,9 +2,13 @@
 // plus compact fact builders. The old narrating call to /api/project-ai had no caller and was removed
 // (Projects & Inventory V1, P1 dead code).
 
+import { plainRiyal } from '@/components/ui/standard/format';
 import { formatPriceRange, type ProjectView } from './projectView';
 import type { UnitView } from './unitView';
 import { FINDER_GROUP_KEYS, type FinderResponse } from '@/lib/matching/projectFinder';
+
+/** The AI reads plain letters, never the screen's invisible signs. */
+const plainRange = (text: string | null) => text && plainRiyal(text);
 
 // ── deterministic data-quality audit ────────────────────────────────────────
 
@@ -116,7 +120,7 @@ export function projectFacts(view: ProjectView, isAr: boolean): Record<string, u
     available_units: view.availableUnits,
     sold_units: view.soldUnits,
     reserved_units: view.reservedUnits,
-    price_range: formatPriceRange(view.priceRange, isAr),
+    price_range: plainRange(formatPriceRange(view.priceRange, isAr)),
     area_range: view.areaRange,
     has_geo: view.hasGeo,
     is_targeted: view.isTargeted,

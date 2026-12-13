@@ -41,6 +41,11 @@ export function withRiyal(amount: string, language: StandardLanguage = 'ar') {
   return language === 'ar' ? `\u2067\u2066${amount}\u2069\u00a0${AR_UNIT}\u2069` : `SAR\u00a0${amount}`;
 }
 
+/** The same words as plain letters, for a text that leaves the screen, such as what an AI reads: no invisible signs. */
+export function plainRiyal(text: string) {
+  return text.replace(/[\u2066-\u2069\u061c]/g, '').replace(/\u00a0/g, ' ');
+}
+
 /** A short amount with a word, «1.34 مليون ر.س» / "SAR 1.34m": the symbol stands left of the whole. */
 export function shortWithRiyal(amount: string, language: StandardLanguage = 'ar') {
   return language === 'ar' ? `\u2067${amount}\u00a0${AR_UNIT}\u2069` : withRiyal(amount, 'en');

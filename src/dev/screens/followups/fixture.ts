@@ -60,6 +60,10 @@ export function buildFollowupsFixture({ status = 'ready', access: level = 'edit'
     if (!models.some((m) => m.name === name)) models.push({ ...SEED_MODELS[0]!, id: id(n), name, schema: { sections: [], section_selector_field_id: null } });
   }
   const model = (name: string) => models.find((m) => m.name === name)!;
+  // The loss reasons, as companies have them (the seed models leave the field out).
+  const reasons = [['price', 'السعر', 'Price'], ['location', 'الموقع', 'Location'], ['not_serious', 'غير جاد', 'Not Serious'], ['other', 'أخرى', 'Other']];
+  model('followups').schema.sections[0]!.fields.push({ id: 'lost_reason', name: 'lost_reason', label_ar: 'سبب الخسارة', label_en: 'Lost reason', type: 'dropdown',
+    options: reasons.map(([value, label_ar, label_en]) => ({ id: value, value, label_ar, label_en })) } as unknown as AppModel['schema']['sections'][number]['fields'][number]);
   const records: Record<string, AppRecord[]> = Object.fromEntries(models.map((m) => [m.id, []]));
   const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
   const row = (name: string, n: number, data: Record<string, unknown>) => {

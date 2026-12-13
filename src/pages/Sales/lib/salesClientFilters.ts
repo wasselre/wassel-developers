@@ -4,7 +4,7 @@
 //   search  → client NAME or PHONE NUMBER only. A query made of digits
 //             (Arabic-Indic digits, "+", spaces and dashes allowed) is a phone
 //             search; anything else is a name search. Always narrows the list.
-//   filters → seven fields (stage, status, next action, projects, units, tags,
+//   filters → eight fields (stage, status, lost reason, next action, projects, units, tags,
 //             client preferences). Each field holds a condition — any of (OR), all of
 //             (AND, multi-value fields only), none of (NOT), is empty, is not
 //             empty — and the active fields combine with AND (all) or OR (any).
@@ -12,6 +12,8 @@
 //             AND / OR.
 //
 // Field values per client:
+//   lostReason → why the client was lost, plus the group "wants to buy, offer
+//                didn't fit" for the reasons that mean it (salesProcess/lostReasons).
 //   nextAction → the type of the client's next open follow-up (what the card
 //                shows), falling back to the derived next_action_type.
 //   projects   → active project Client Options + reservation/offer projects.
@@ -20,6 +22,7 @@
 import type { AppModel, AppRecord } from '@/types';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 import { activeOptionRefs, optionRecordsByClient } from '@/lib/matching/clientOptionIndex';
+import { wantsToBuyReason } from '@/lib/salesProcess/lostReasons';
 import type { SalesClient } from './salesClients';
 
 export type FilterOp = 'any' | 'all' | 'none' | 'empty' | 'not_empty';
@@ -30,11 +33,11 @@ export interface FieldCondition {
   values: string[];
 }
 
-export type MainFieldKey = 'stage' | 'status' | 'nextAction' | 'projects' | 'units' | 'tags';
+export type MainFieldKey = 'stage' | 'status' | 'lostReason' | 'nextAction' | 'projects' | 'units' | 'tags';
 export type PreferenceFieldKey = 'unitType' | 'readiness' | 'city' | 'district';
 export type FieldKey = MainFieldKey | PreferenceFieldKey;
 
-export const MAIN_FIELDS: MainFieldKey[] = ['stage', 'status', 'nextAction', 'projects', 'units', 'tags'];
+export const MAIN_FIELDS: MainFieldKey[] = ['stage', 'status', 'lostReason', 'nextAction', 'projects', 'units', 'tags'];
 export const PREFERENCE_FIELDS: PreferenceFieldKey[] = ['unitType', 'readiness', 'city', 'district'];
 
 /** Fields a client can hold several values of — the only ones where AND applies. */
@@ -62,7 +65,7 @@ export const EMPTY_CONDITION: FieldCondition = { op: 'any', values: [] };
 export const EMPTY_SALES_FILTERS: SalesClientFilters = {
   search: '',
   match: 'and',
-  fields: { stage: EMPTY_CONDITION, status: EMPTY_CONDITION, nextAction: EMPTY_CONDITION, projects: EMPTY_CONDITION, units: EMPTY_CONDITION, tags: EMPTY_CONDITION },
+  fields: { stage: EMPTY_CONDITION, status: EMPTY_CONDITION, lostReason: EMPTY_CONDITION, nextAction: EMPTY_CONDITION, projects: EMPTY_CONDITION, units: EMPTY_CONDITION, tags: EMPTY_CONDITION },
   preferences: {
     match: 'and',
     fields: { unitType: EMPTY_CONDITION, readiness: EMPTY_CONDITION, city: EMPTY_CONDITION, district: EMPTY_CONDITION },
@@ -235,6 +238,9 @@ export function splitDistricts(v: string | null): string[] {
   return v ? v.split(/،\s*|,\s*/).map((s) => s.trim()).filter(Boolean) : [];
 }
 
+/** The lost-reason filter's group: every client who still wants to buy. A reason's own key never has a hyphen. */
+export const WANTS_TO_BUY = 'wants-to-buy';
+
 const one = (v: string | null | undefined): string[] => (v ? [v] : []);
 
 /** The values a client holds for one filter field. */
@@ -245,6 +251,8 @@ export function fieldValues(sc: SalesClient, facts: SalesClientFacts, key: Field
       return one(v.stage);
     case 'status':
       return one(v.status);
+    case 'lostReason':
+      return [...(wantsToBuyReason(v) ? [WANTS_TO_BUY] : []), ...one(v.lostReason)];
     case 'nextAction':
       return one(nextActionKey(sc));
     case 'projects':

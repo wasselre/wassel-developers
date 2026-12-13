@@ -5,6 +5,7 @@ import type { AppRecord } from '@/types';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess/config';
+import { wantsToBuyLine, wantsToBuyReason } from '@/lib/salesProcess/lostReasons';
 import { CLIENT_OPTION_STATUS_META, type ClientOptionStatus } from '@/lib/matching/clientOptions';
 import { followupChannel } from '@/pages/Sales/lib/myWork';
 import { Button } from '@/components/ui/standard/Button';
@@ -221,6 +222,17 @@ export function wantsSentence(view: ClientView, language: StandardLanguage): str
   return [unit ?? t.property, places.length ? `${t.in} ${places.join(t.sep)}` : null, budget].filter(Boolean).join(' ');
 }
 
+/** What the employee wrote with the result that lost this client: the newest one with a loss reason. */
+export function lostWords(ctx: ClientViewCtx, clientId: string): string | null {
+  const model = ctx.models.find((m) => m.name === 'followups');
+  const first = (value: unknown) => String((Array.isArray(value) ? value[0] : value) ?? '');
+  const at = (record: AppRecord) => Date.parse(String(record.data.actual_datetime ?? record.created_at)) || 0;
+  const [last] = (model ? ctx.records[model.id] ?? [] : [])
+    .filter((r) => first(r.data.client_id) === clientId && nonEmptyString(r.data.lost_reason) && r.data.followup_status === 'completed')
+    .sort((a, b) => at(b) - at(a));
+  return last ? nonEmptyString(last.data.outcome_notes) : null;
+}
+
 export interface OverviewActions {
   /** `tel:` for the client's phone, or null without one. */
   phoneHref: string | null;
@@ -386,6 +398,8 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
     .filter((item) => item.id !== view.nextFollowupId && !(item.date && Date.parse(item.date) > now))
     .slice(0, 3);
   const wants = wantsSentence(view, language);
+  const saidNo = wantsToBuyReason(view);
+  const words = saidNo && lostWords(ctx, view.id);
 
   return (
     <div className="client-page__overview">
@@ -393,6 +407,12 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
 
       <section className="client-page__card" aria-labelledby="client-wants-title">
         <h2 id="client-wants-title" className="client-page__kicker">{t.wants}</h2>
+        {saidNo && (
+          <div data-wants-to-buy="">
+            <p className="client-page__sentence">{wantsToBuyLine(saidNo, language)}</p>
+            {words && <p className="client-page__meta" dir="auto">{words}</p>}
+          </div>
+        )}
         {wants
           ? <p className="client-page__sentence">{wants}</p>
           : <p className="client-page__empty">{t.wantsUnknown}</p>}

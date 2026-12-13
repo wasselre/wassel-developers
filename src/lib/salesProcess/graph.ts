@@ -12,6 +12,7 @@ import type {
   NextActionPreview, OutcomeWaiting, SalesProcessConfig,
 } from './types';
 import { choiceLabel, getOutcome } from './outcomes';
+import { statusLabel } from './statusLabel';
 import { stagesOf, stageWords } from './lostReasons';
 import { PROCESSES, getProcess, processOfMilestone, processOfSequence, processOfTaskType, type ProcessDef, type ProcessKey } from './processes';
 import { actionDelay, effectiveVariant, getSetting, partKey, ruleOf, type ActionPart, type ServiceSettings } from './processEdits';
@@ -20,6 +21,7 @@ import type { DutyKey } from '@/lib/access/types';
 
 type Catalog = SalesProcessConfig;
 export type Lang = 'en' | 'ar';
+export { statusLabel };
 
 // ---------------------------------------------------------------- inputs
 export interface GraphTaskType { key: string; active: boolean; name_en?: string; name_ar?: string; role_ids?: string[] }
@@ -155,11 +157,6 @@ export const outcomeLabel = (value: string, lang: Lang) => {
   return o ? L(lang, o.label_en, o.label_ar) : value;
 };
 /** English names of the client statuses the canvas shows as endings. */
-const STATUS_EN: Record<string, string> = {
-  'غير متجاوب': 'Unresponsive', 'تعذّر التواصل بعد الزيارة': 'Unreachable after the visit', 'لا يوجد رد': 'No answer', 'غير مهتم': 'Not interested',
-  'رقم خاطئ': 'Invalid number', 'مكرر': 'Duplicate', 'يريد إيجار': 'Wants rent', 'تم الإفراغ': 'Transferred', 'تم إلغاء الموعد': 'Appointment cancelled', 'يتم البحث': 'Searching',
-};
-export const statusLabel = (status: string, lang: Lang) => (lang === 'ar' ? status : STATUS_EN[status] ?? status);
 const roleName = (roles: GraphRole[], key: string, lang: Lang) => {
   const r = roles.find((x) => x.key === key);
   return r ? L(lang, r.name_en, r.name_ar) : key;

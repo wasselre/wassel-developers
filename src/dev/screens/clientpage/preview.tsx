@@ -21,6 +21,7 @@ import {
   CLIENT_NO_NEXT,
   CLIENT_RETIRED,
   CLIENT_COLLEAGUE,
+  CLIENT_WANTS,
   CLIENT_WHATSAPP,
   type ClientPageStatus,
 } from './fixture';
@@ -36,6 +37,7 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?client=late|new|whatsapp                a late call with options sent, a new client, a WhatsApp step with no phone
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the page reads
  *   ?client=retired                          a client the call result retired (un-retire, then «تراجع»)
+ *   ?client=wants                            a lost client who still wants to buy (refused the price)
  *   ?access=view                             may view but not edit the client
  *   ?access=team&client=colleague            views every client, edits only their own: a colleague's client (BW-FS-2)
  *   ?save=fail                               every save is refused, to show the failure messages
@@ -56,7 +58,7 @@ const params = new URLSearchParams(window.location.search);
 const statuses: ClientPageStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: ClientPageStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
-const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP, retired: CLIENT_RETIRED, colleague: CLIENT_COLLEAGUE };
+const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP, retired: CLIENT_RETIRED, colleague: CLIENT_COLLEAGUE, wants: CLIENT_WANTS };
 const saveFails = params.get('save') === 'fail';
 const refused = { status: 'conflict', kind: 'hard_stop', message: 'The preview refused this save.' } as const;
 const startClient = status === 'empty' ? CLIENT_MISSING : clients[params.get('client') ?? ''] ?? CLIENT_LATE_CALL;

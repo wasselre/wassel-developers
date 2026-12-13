@@ -407,6 +407,46 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(booked.get('clients-x-stage')).toBe(`any:${encodeURIComponent('حجز')}`);
   });
 
+  it('marks a lost client who still wants to buy, with why they said no, in place of the status', () => {
+    const line = 'يريد الشراء · رفض السعر';
+    const html = render({ role: 'manager', search: `?clients-x-stage=any:${encodeURIComponent('خاسر')}` });
+    expect(html).toContain(line);
+    expect(html).toContain('يريد الشراء · رفض الوحدة');
+    // Lost for another reason: no line. «خاسر» stays the only stage chip on every row.
+    const rows = [...html.matchAll(/<tr\b[\s\S]*?<\/tr>/g)].map((match) => match[0]).filter((row) => row.includes('عميل تجريبي'));
+    expect(rows).toHaveLength(7);
+    expect(rows.filter((row) => row.includes('data-wants-to-buy'))).toHaveLength(4);
+    for (const row of rows) expect(row.includes('data-wants-to-buy') && row.includes('data-stage-status')).toBe(false);
+    // Once on a phone card too, and in English.
+    expect(count(render({ role: 'manager', search: `?clients-x-stage=any:${encodeURIComponent('خاسر')}`, phone: true }), /data-wants-to-buy/g)).toBe(4);
+    expect(render({ role: 'manager', search: '?clients-x-lostReason=any:price', language: 'en' })).toContain('Wants to buy · refused: price');
+  });
+
+  it('filters by loss reason: the group first, then the reasons in use, a company\'s own under its name', () => {
+    const open = (search: string) => {
+      setUp({ role: 'manager', search });
+      let renderer: ReactTestRenderer | null = null;
+      act(() => { renderer = create(<MemoryRouter initialEntries={[`/sales-workspace/clients${search}`]}><MyClientsPage /></MemoryRouter>); });
+      const sheet = renderer!.root.findByType(ListControls).props.moreFilters as React.ReactElement;
+      let content: ReactTestRenderer | null = null;
+      act(() => { content = create(<MemoryRouter>{sheet}</MemoryRouter>); });
+      return content!.root.findAll((node) => node.type === ConditionFilter && node.props.fieldKey === 'lostReason')[0]!;
+    };
+    const field = open('?clients-f=open,mine');
+    expect(field.props.label).toBe('سبب الخسارة');
+    const all = open('');
+    expect(all.props.options.map((o: { label: string }) => o.label.replace(/[\u2068\u2069]/g, ''))).toEqual([
+      'يريد الشراء ولم يناسبه العرض (4)', 'السعر (2)', 'الوحدة غير مناسبة (1)', 'اشترى من جهة أخرى (2)', 'التوقيت (1)', 'معرض منافس (1)']);
+    // Choosing one asks for lost clients, so «بدون المغلقين» goes off.
+    const before = open('?clients-f=open');
+    act(() => before.props.onChange({ op: 'any', values: ['wants-to-buy'] }));
+    const replace = window.history.replaceState as unknown as ReturnType<typeof vi.fn>;
+    const url = new URL(String(replace.mock.calls.at(-1)?.[2]), 'https://app.invalid');
+    expect(url.searchParams.get('clients-x-lostReason')).toBe('any:wants-to-buy');
+    expect(url.searchParams.get('clients-f') ?? '').not.toContain('open');
+    expect(tableRows(render({ role: 'manager', search: '?clients-x-lostReason=any:wants-to-buy' }))).toHaveLength(4);
+  });
+
   it('puts the count after an Arabic name in English, isolated as <bdi> does', () => {
     setUp({ language: 'en', search: '?clients-x-tags=any:%D8%B9%D9%85%D9%8A%D9%84%20%D9%85%D9%85%D9%8A%D8%B2' });
     const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);

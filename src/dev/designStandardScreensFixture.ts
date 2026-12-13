@@ -16,6 +16,8 @@ export const SCREEN_AGENT_ID = id(1);
 export const SCREEN_MANAGER_ID = id(9);
 
 const STAGES = ['جديد', 'مهتم', 'الاتصال لحجز موعد', 'موعد زيارة', 'زيارة', 'متابعة بعد الزيارة', 'طلب حجز', 'حجز', 'تمويل', 'مغلق ناجح', 'خاسر', 'طلب غير مجاب'];
+/** Why each lost sample client was lost; the last is a reason a company added itself. */
+const LOST_REASONS = ['price', 'bought_elsewhere', 'unit_not_suitable', 'timing_issue', 'معرض منافس'];
 const STATUSES = ['مهتم', 'جديد', 'متابعة'];
 const BUDGETS = [null, { min: 700_000, max: 900_000 }, { min: 1_000_000, max: 1_600_000 }, { min: 2_000_000, max: 2_800_000 }, { min: null, max: 4_000_000 }];
 const TAGS = [['عميل مميز'], [], ['يفضل الاتصال مساءً'], []];
@@ -58,6 +60,11 @@ export function buildClientsScreenFixture({ role = 'agent', status = 'ready', no
 } = {}) {
   const models = structuredClone(SEED_MODELS);
   const model = (name: string) => models.find((m) => m.name === name)!;
+  // The follow-up's loss reasons, as companies have them (the seed models leave the field out).
+  const lostReason = { id: 'lost_reason', name: 'lost_reason', label_ar: 'سبب الخسارة', label_en: 'Lost reason', type: 'dropdown', options: [
+    ['price', 'السعر', 'Price'], ['unit_not_suitable', 'الوحدة غير مناسبة', 'Unit Not Suitable'], ['bought_elsewhere', 'اشترى من جهة أخرى', 'Bought Elsewhere'], ['timing_issue', 'التوقيت', 'Timing'],
+  ].map(([value, label_ar, label_en]) => ({ id: value, value, label_ar, label_en })) };
+  model('followups').schema.sections[0]!.fields.push(lostReason as unknown as (typeof models)[number]['schema']['sections'][number]['fields'][number]);
   const records: Record<string, AppRecord[]> = Object.fromEntries(models.map((m) => [m.id, []]));
   const at = (days: number, hour = 9) => {
     const date = new Date(now + days * 86_400_000);
@@ -86,6 +93,7 @@ export function buildClientsScreenFixture({ role = 'agent', status = 'ready', no
         client_owner: id(owner),
         client_stage: STAGES[index % STAGES.length],
         client_status: STATUSES[index % STATUSES.length],
+        lost_reason: STAGES[index % STAGES.length] === 'خاسر' ? LOST_REASONS[Math.floor(index / STAGES.length) % LOST_REASONS.length] : null,
         client_sources: SOURCES[index % SOURCES.length],
         budget: BUDGETS[index % BUDGETS.length],
         tags: TAGS[index % TAGS.length],

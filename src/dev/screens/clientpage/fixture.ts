@@ -23,6 +23,8 @@ export const CLIENT_WHATSAPP = id(203);
 export const CLIENT_RETIRED = id(204);
 /** A colleague's client due for a visit: seen with view on all clients, editable only by its own rep (BW-FS-2). */
 export const CLIENT_COLLEAGUE = id(205);
+/** A lost client who still wants to buy: refused the price twice, the second time with other words. */
+export const CLIENT_WANTS = id(206);
 /** A client nobody has (the empty state: not found). */
 export const CLIENT_MISSING = id(299);
 
@@ -89,6 +91,14 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_name: 'زميل · عميل تجريبي', client_id: 'TEST-205', phone_number: '+966500000205', client_owner: id(2),
     client_stage: 'موعد زيارة', client_status: 'متابعة',
   });
+
+  row('clients', 206, {
+    client_name: 'ماجد · عميل تجريبي', client_id: 'TEST-206', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'خاسر', client_status: 'غير مهتم', lost_reason: 'price', lost_at: at(-72), lifecycle_health: 'closed',
+    preferred_unit_type: ['فيلا'], budget: { min: null, max: 1_200_000 }, last_activity_at: at(-72),
+  });
+  row('followups', 306, { client_id: id(206), followup_type: ['whatsapp_follow_up'], followup_status: 'completed', call_result: 'not_interested', lost_reason: 'location', outcome_notes: 'كلام قديم', actual_datetime: at(-240), sales_rep: CLIENT_PAGE_REP_ID });
+  row('followups', 307, { client_id: id(206), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'not_interested', lost_reason: 'price', outcome_notes: 'أعجبته الفيلا لكن السعر أعلى من ميزانيته بمئة ألف. يرغب إن نزل السعر.', actual_datetime: at(-72), sales_rep: CLIENT_PAGE_REP_ID });
 
   row('followups', 301, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: at(-2), sales_rep: CLIENT_PAGE_REP_ID, notes: 'سألت أمس عن دفعة أولى أقل من 10%' });
   row('followups', 302, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: yesterdayEvening, sales_rep: CLIENT_PAGE_REP_ID });

@@ -11,6 +11,7 @@ import {
   validateFollowUpCompletion,
 } from '@/lib/salesProcess';
 import { choiceLabel } from '@/lib/salesProcess/outcomes';
+import { statusLabel } from '@/lib/salesProcess/statusLabel';
 import { stageForReason, stageWords } from '@/lib/salesProcess/lostReasons';
 import CallEvidence from './CallEvidence';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
@@ -391,7 +392,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                   <span className="fu-strong">{isAr ? 'سيقوم النظام بـ: ' : 'The system will: '}</span>
                   {stageText && <span>{isAr ? `نقل العميل إلى مرحلة «${stageText}». ` : `move the client to "${stageText}". `}</span>}
                   {outcomeCfg?.client_update_preview?.status && (
-                    <span>{isAr ? `تحديث الحالة إلى «${outcomeCfg.client_update_preview.status}». ` : `set status "${outcomeCfg.client_update_preview.status}". `}</span>
+                    <span>{isAr ? `تحديث الحالة إلى «${outcomeCfg.client_update_preview.status}». ` : `Set the status to "${statusLabel(outcomeCfg.client_update_preview.status, 'en')}". `}</span>
                   )}
                   {!taskId && outcomeCfg?.next_action_preview && (outcomeCfg.next_action_preview.kind !== 'none' || reachedCap) && (
                     <span>{isAr ? (outcomeCfg.next_action_preview.note_ar ?? 'إنشاء الإجراء التالي.') : (outcomeCfg.next_action_preview.note_en ?? 'create the next action.')}</span>

@@ -13,7 +13,7 @@ import {
 import type { FilterOption } from '@/pages/Clients/components/ClientsFilterBar';
 import { nextActionTypeLabel } from '@/pages/Clients/lib/lifecycleDisplay';
 import { whenText } from '@/pages/Clients/components/tabs/OverviewTab';
-import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig } from '@/lib/salesProcess';
+import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig, wantsToBuyShort, wantsToBuyReason } from '@/lib/salesProcess';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
@@ -42,6 +42,7 @@ import {
   EMPTY_CONDITION,
   MAIN_FIELDS,
   PREFERENCE_FIELDS,
+  WANTS_TO_BUY,
   buildSalesClientFacts,
   conditionIsActive,
   factsFor,
@@ -126,6 +127,7 @@ function saveChoice(key: string, value: string): void {
 const FIELD_LABELS: Record<FieldKey, { ar: string; en: string }> = {
   stage: { ar: 'المرحلة', en: 'Stage' },
   status: { ar: 'الحالة', en: 'Status' },
+  lostReason: { ar: 'سبب الخسارة', en: 'Loss reason' },
   nextAction: { ar: 'الإجراء التالي', en: 'Next action' },
   projects: { ar: 'المشاريع', en: 'Projects' },
   units: { ar: 'الوحدات', en: 'Units' },
@@ -145,7 +147,7 @@ function isClosedClient(view: ClientView): boolean {
 }
 
 /** K3 / BW-2: the sheet's fields in the order they are used day to day. */
-const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'units', 'tags'];
+const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'lostReason', 'units', 'tags'];
 /** With this many projects or fewer, each project is a quick chip too. */
 const PROJECT_CHIP_LIMIT = 5;
 const PROJECT_CHIP = 'project:';
@@ -198,6 +200,7 @@ const TEXT = {
     columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
+    wantsGroup: 'يريد الشراء ولم يناسبه العرض',
     lateFollowup: 'متابعة متأخرة',
   },
   en: {
@@ -241,6 +244,7 @@ const TEXT = {
     columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
     unnamed: 'Unnamed client',
     noRep: 'No rep',
+    wantsGroup: 'Wants to buy, offer didn’t fit',
     lateFollowup: 'Late follow-up',
   },
 } as const;
@@ -343,6 +347,8 @@ interface ClientRow extends DataRow {
   /** When the latest outcome was recorded. */
   latestAt: string | null;
   status: string | null;
+  /** "Wants to buy · refused: price": a lost client who may buy something else. */
+  wants: string | null;
   owner: string;
   late?: string;
   /** How late the next step is, in words; '' when it is not late. */
@@ -406,6 +412,7 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
   const latestType = followupTypeLabel(sc.followup.latest?.typeKey ?? null, isAr);
   const latestResult = outcomeLabel(sc.followup.latest?.result ?? null, isAr);
   const scheduled = sc.followup.next?.scheduledISO ? Date.parse(sc.followup.next.scheduledISO) : NaN;
+  const wantsReason = wantsToBuyReason(v);
   const lateness = Number.isFinite(scheduled) ? lateWords(now - scheduled, language) : '';
   return {
     id: v.id,
@@ -422,6 +429,7 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     latestType,
     latestAt: sc.followup.latest?.at ?? null,
     status: v.statusLabel ?? v.status,
+    wants: wantsReason && wantsToBuyShort(wantsReason, language),
     owner: v.ownerName ?? t.noRep,
     // L1.3: the reason a late client is first, with how late in words (P11.2).
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
@@ -731,6 +739,7 @@ export default function MyClientsPage() {
     const projectCounts = new Map<string, number>();
     const unitCounts = new Map<string, number>();
     const tagCounts = new Map<string, number>();
+    const lostCounts = new Map<string, number>();
     const nextKeys = new Set<string>();
     sales.forEach((sc) => {
       const f = factsFor(facts, sc.view.id);
@@ -738,6 +747,7 @@ export default function MyClientsPage() {
       f.unitIds.forEach((id) => {
         if (unitListed(id)) unitCounts.set(id, (unitCounts.get(id) ?? 0) + 1);
       });
+      fieldValues(sc, f, 'lostReason').forEach((reason) => lostCounts.set(reason, (lostCounts.get(reason) ?? 0) + 1));
       f.tags.forEach((t) => tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1));
       const key = nextActionKey(sc);
       if (key) nextKeys.add(key);
@@ -751,9 +761,19 @@ export default function MyClientsPage() {
       ...[...nextKeys].filter((k) => !known.has(k)).map((k) => ({ value: k, label: nextActionTypeLabel(k, isAr) ?? k })),
     ];
 
+    // The reasons and their names belong to the follow-up, where they are recorded; the client carries only the value.
+    const reasonNames = new Map((fieldBySlug(models.find((m) => m.name === 'followups') ?? null, 'lost_reason')?.options ?? [])
+      .map((o) => [o.value, (isAr ? o.label_ar : o.label_en) || o.value]));
+    const chosenReasons = filters.fields.lostReason.values;
+    const lostReasons = [WANTS_TO_BUY, ...reasonNames.keys(), ...[...lostCounts.keys()].filter((key) => key !== WANTS_TO_BUY && !reasonNames.has(key))]
+      .filter((key) => lostCounts.has(key) || chosenReasons.includes(key))
+      .map((key) => ({ value: key, label: counted(key === WANTS_TO_BUY ? TEXT[language].wantsGroup : reasonNames.get(key) ?? key, lostCounts.get(key) ?? 0) }));
+
     const fields: Record<FieldKey, FilterOption[]> = {
       stage: toOpts('client_stage'),
       status: toOpts('client_status'),
+      // The group first, then only the reasons some client has (or that are chosen); a company's own reason under its name.
+      lostReason: lostReasons,
       nextAction: nextActions,
       projects: withCounts(projectCounts, names.projectName),
       units: withCounts(unitCounts, names.unitName),
@@ -778,7 +798,7 @@ export default function MyClientsPage() {
       }
     }
     return fields;
-  }, [clientsModel, sales, facts, filters.fields, filters.preferences.fields, isAr, names, language]);
+  }, [models, clientsModel, sales, facts, filters.fields, filters.preferences.fields, isAr, names, language]);
 
   const valueName = (key: FieldKey) => (value: string) => {
     if (key === 'projects') return names.projectName(value);
@@ -811,7 +831,9 @@ export default function MyClientsPage() {
     if (filters.preferences.match === 'or' && prefsBefore <= 1 && prefsAfter >= 2) list.setExtra('prefMatch', '');
     // FF-BW-3: picking a closed stage («خاسر», «مغلق ناجح», …) asks for closed clients, so «بدون المغلقين» turns off
     // rather than leave an empty list (as a chosen rep and «عملائي», BW-3).
-    if (key === 'stage' && next.op === 'any' && next.values.some((value) => CLOSED_STAGES.has(value.trim())) && list.filters.includes('open')) {
+    // A loss reason asks for lost clients the same way.
+    const asksForClosed = key === 'lostReason' ? next.values.length > 0 : key === 'stage' && next.values.some((value) => CLOSED_STAGES.has(value.trim()));
+    if (next.op === 'any' && asksForClosed && list.filters.includes('open')) {
       list.setFilters(list.filters.filter((filter) => filter !== 'open'));
     }
   };
@@ -1011,7 +1033,8 @@ export default function MyClientsPage() {
           {!recent && !tight && !narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
           {/* UI-SI-05: a manager's computer table names the rep here rather than in its own column, so the actions fit. */}
           {!narrow && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
-          {tight && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
+          {(tight || narrow) && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
+          {tight && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
         </span>
       ),
     },
@@ -1028,9 +1051,11 @@ export default function MyClientsPage() {
       render: (row: ClientRow) => (
         <span className="flex flex-col items-start gap-1">
           {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!narrow && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
+          {/* A lost client who still wants to buy: the reason says more than the status, so it takes the status's line. */}
+          {!narrow && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
           {!narrow && !recent && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
           {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
-          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
+          {!narrow && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
           {!narrow && recent && !row.status && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
         </span>
       ),

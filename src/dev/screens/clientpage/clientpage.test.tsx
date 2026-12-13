@@ -12,6 +12,7 @@ import {
   CLIENT_LATE_CALL,
   CLIENT_MISSING,
   CLIENT_NO_NEXT,
+  CLIENT_WANTS,
   CLIENT_WHATSAPP,
   type ClientPageAccess,
   type ClientPageStatus,
@@ -196,6 +197,17 @@ describe('whenText (B6.8)', () => {
     expect(whenText('2026-11-11T21:12:00+03:00', 'en', now)).toMatch(/^Yesterday 9:12/);
     expect(whenText('2026-11-08T16:30:00+03:00', 'ar', now)).toBe('الأحد 8 نوفمبر · 4:30 م');
     expect(whenText(null, 'ar', now)).toBeNull();
+  });
+});
+
+describe('a lost client who still wants to buy', () => {
+  it('says why they said no, with the employee\'s newest words under it, and only for them', () => {
+    const html = render({ client: CLIENT_WANTS });
+    expect(html).toContain('يريد الشراء. رفض بسبب السعر');
+    expect(html.match(/data-wants-to-buy[\s\S]*?<\/div>/)![0]).toContain('السعر أعلى من ميزانيته');
+    expect(html.match(/data-wants-to-buy[\s\S]*?<\/div>/)![0]).not.toContain('كلام قديم');
+    expect(render({ client: CLIENT_WANTS, language: 'en' })).toContain('Wants to buy. Said no because of the price');
+    expect(render({ client: CLIENT_LATE_CALL })).not.toContain('data-wants-to-buy');
   });
 });
 

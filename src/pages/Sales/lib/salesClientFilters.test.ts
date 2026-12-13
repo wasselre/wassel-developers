@@ -16,6 +16,7 @@ import {
   opsFor,
   salesClientMatches,
   salesFiltersAreEmpty,
+  WANTS_TO_BUY,
   type FieldCondition,
   type FilterMatch,
   type FilterOp,
@@ -42,6 +43,7 @@ const client = (view: Partial<ClientView> = {}, next: string | null = null): Sal
   followup: next ? { ...emptyFollowupSummary(), next: { typeKey: next, scheduledISO: null, bucket: 'none' } } : emptyFollowupSummary(),
 });
 
+const LOST = { stage: 'خاسر', isRetired: false } as const;
 const noFacts: SalesClientFacts = { projectIds: new Set(), unitIds: new Set(), readiness: [], tags: [] };
 const cond = (op: FilterOp, ...values: string[]): FieldCondition => ({ op, values });
 const filters = (
@@ -208,5 +210,22 @@ describe('buildSalesClientFacts', () => {
     expect(factsFor(index, 'c3').tags).toEqual([]);
     expect([...factsFor(index, 'c2').unitIds]).toEqual(['u2']);
     expect(factsFor(index, 'c3').projectIds.size).toBe(0);
+  });
+});
+
+describe('loss reason', () => {
+  const found = (values: string[], view: Partial<ClientView>) => salesClientMatches(client(view), noFacts, filters({ lostReason: cond('any', ...values) }));
+
+  it('"wants to buy, offer didn\'t fit" finds lost clients with a reason that means it, and nobody else', () => {
+    for (const lostReason of ['price', 'location', 'unit_not_suitable', 'timing_issue', 'financing_issue']) expect(found([WANTS_TO_BUY], { ...LOST, lostReason }), lostReason).toBe(true);
+    for (const lostReason of ['bought_elsewhere', 'other', 'not_serious', 'invalid_number', 'duplicate', 'a_company_reason', null]) expect(found([WANTS_TO_BUY], { ...LOST, lostReason }), String(lostReason)).toBe(false);
+    expect(found([WANTS_TO_BUY], { ...LOST, lostReason: 'price', isRetired: true })).toBe(false);
+    expect(found([WANTS_TO_BUY], { stage: 'مهتم', isRetired: false, lostReason: 'price' })).toBe(false);
+  });
+
+  it('a single reason is its own choice, a company\'s own included', () => {
+    expect(found(['price'], { ...LOST, lostReason: 'price' })).toBe(true);
+    expect(found(['price'], { ...LOST, lostReason: 'location' })).toBe(false);
+    expect(found(['a_company_reason'], { ...LOST, lostReason: 'a_company_reason' })).toBe(true);
   });
 });

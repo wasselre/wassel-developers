@@ -1,14 +1,11 @@
 /* /m/spend and its blocks: layout only, in the standard's tokens. Every class starts with `spend-`. */
-.spend-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); }
+.mw-page.spend-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); }
 .spend-page, .spend-card { color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
-.spend-page p, .spend-page dl, .spend-page dd, .spend-page h2, .spend-page h3 { margin: 0; }
-.spend-page h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
-.spend-page h3 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.mw-page.spend-page :is(p, dl, dd, h2, h3) { margin: 0; }
+.mw-page.spend-page h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.mw-page.spend-page h3 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 .spend-page .app-btn { flex: 0 0 auto; font-size: var(--standard-text-16); }
 
-/* Back, then the page's head on the same row (P13.F4); on a phone the title takes the next line. */
-.spend-top { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); }
-.spend-top > .standard-page-top { flex: 1 1 320px; min-width: 0; }
 .spend-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); }
 .spend-title { display: flex; min-width: 0; align-items: center; gap: var(--standard-space-8); }
 
@@ -72,8 +69,8 @@
 .spend-table th:first-child { position: sticky; inset-inline-start: 0; background: var(--standard-white); }
 .spend-table tbody th > span { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: 20px; }
 .spend-cards { display: grid; gap: var(--standard-space-12); }
-.spend-cards h2 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--standard-space-12); font-size: var(--standard-text-18); }
-.spend-cards h2 > span { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.mw-page .spend-cards h2 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--standard-space-12); font-size: var(--standard-text-18); }
+.mw-page .spend-cards h2 > span { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
 .spend-cards .spend-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--standard-space-12); }
 .spend-cards .spend-facts dt { flex: 1 1 0; min-width: 50%; }
 

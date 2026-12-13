@@ -161,13 +161,11 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   const loadedIsChosen = loaded?.from === range.from && loaded.to === range.to;
   const Back = ar ? ArrowRight : ArrowLeft;
 
-  return <div className="spend-page" dir={ar ? 'rtl' : 'ltr'}>
-    <div className="spend-top">
-      <Link className="app-btn" to="/m/campaigns"><Back size={20} aria-hidden="true" /> {text('العودة إلى الحملات', 'Back to campaigns')}</Link>
-      <MarketingPageHead title={title} help={<p>{fee.show
-            ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
+  return <div className="mw-page spend-page" dir={ar ? 'rtl' : 'ltr'}>
+    <MarketingPageHead title={title} back={<Link className="app-btn" to="/m/campaigns"><Back size={20} aria-hidden="true" /> {text('العودة إلى الحملات', 'Back to campaigns')}</Link>}
+      help={<p>{fee.show
+        ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
             : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>} />
-    </div>
 
     <section className="spend-card spend-range" aria-label={text('الفترة', 'Date range')}>
       <ChoiceButtons label={text('فترات سريعة', 'Quick date ranges')} value={quickOn ? String(quickOn) : ''} onChange={days => choose(daysRange(Number(days)))}

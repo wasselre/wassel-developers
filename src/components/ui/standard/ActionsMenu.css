@@ -105,3 +105,8 @@
     min-height: var(--standard-tap-phone);
   }
 }
+
+/* Only the ⋯ shows: the words beside it are out of sight, so they leave no gap and the icon stays in the middle. */
+.standard-actions-menu__trigger--compact .standard-button__content {
+  gap: 0;
+}

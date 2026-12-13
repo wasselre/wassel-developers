@@ -96,6 +96,7 @@ div.publish-days { gap: var(--standard-space-8); }
 .publish-list .publish-list__creative a { display: flex; align-items: center; min-height: 24px; }
 .publish-list__outcome { display: flex; align-items: center; gap: var(--standard-space-8); white-space: nowrap; }
 .publish-list td:last-child .standard-button { min-width: max-content; }
+.publish-list td:nth-child(3) { min-width: 140px; }
 .publish-list .app-project { white-space: nowrap; }
 
 .publish-cards { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
@@ -109,7 +110,9 @@ div.publish-days { gap: var(--standard-space-8); }
   .publish-bar__month { width: 100%; }
   .publish-bar__month h2 { flex: 1 1 auto; min-width: 0; }
   .publish-bar__status { margin-inline-start: 0; }
-  .publish-details__preview { grid-row: auto; }
+  /* The details' buttons in their own order, two across, so the post keeps most of the screen. */
+  .standard-overlay__surface:has(.publish-details) .marketing-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .standard-overlay__surface:has(.publish-details) .marketing-modal-actions .standard-button { height: auto; white-space: normal; }
   .publish-schedule, .publish-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .publish-schedule__preview, .publish-details__preview { position: static; grid-column: 1; grid-row: auto; }
   .publish-schedule__form .app-fields { grid-template-columns: minmax(0, 1fr); }

@@ -603,6 +603,8 @@ async function checkMoney(page, origin, width, lang) {
   await open(page, origin, width, at('d7'));
   await card.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-card`, width, 1);
+  const short = await card.locator('.standard-key-figure__label').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+  if (short.length) throw new Error(`${label}: shortened names over the figures: ${short.join(', ')}`);
   await press(card, 'مراجعة الطلب', 'Review the request');
   await says(dialog(page), '15,000');
   await checkBasics(page, `${label}-approve`, width, 1);

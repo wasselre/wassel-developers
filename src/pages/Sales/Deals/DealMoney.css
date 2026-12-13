@@ -191,3 +191,10 @@
     justify-content: flex-start;
   }
 }
+
+/* A name is never shortened here: beside the side menu and on a phone the longest one takes a second line. */
+.deal-money-card .standard-key-figure__label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}

@@ -138,7 +138,8 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
     return row(s.id, <>{w(stepTitle(s))} {amount(s.amount)} <StatusChip tone={TONE[s.status]}>{noTarget ? t('تُختار الصفقة', 'Choose the deal') : w(stepStatus(s))}</StatusChip></>,
       <>
         {s.target && <span className="deal-money-step__meta">{t('إلى', 'To')} <bdi>{unitLabel(s.target, isAr)}</bdi>{s.transfer_reference && <> · {t('مرجع التحويل', 'transfer')} <Code>{s.transfer_reference}</Code></>}</span>}
-        {s.payee && <span className="deal-money-step__meta">{t('يستلمه', 'Goes to')} <bdi><strong>{s.payee}</strong></bdi>: <bdi>{s.payee_reason}</bdi></span>}
+        {s.payee && <span className="deal-money-step__meta">{t('يستلمه', 'Goes to')} <bdi><strong>{s.payee}</strong></bdi></span>}
+        {s.payee_reason && <span className="deal-money-step__meta"><bdi>{s.payee_reason}</bdi></span>}
         {(s.reason || s.evidence) && <span className="deal-money-step__meta">{apart(s.reason, s.evidence)}</span>}
         {line(who(['طلبه', 'Asked by'], s.requested_by, s.requested_at), who(['اعتمده', 'Approved by'], s.approved_by, s.approved_at), who(['صرفه', 'Paid by'], s.paid_by, s.paid_on ?? s.paid_at),
           who(s.status === 'reversed' ? ['عكسه', 'Reversed by'] : ['رفضه', 'Rejected by'], s.closed_by, s.closed_at), s.close_reason)}
@@ -175,7 +176,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
         <KeyFigures label={t('أرقام مبلغ العميل', 'The client’s money in figures')} items={[
           { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), value: bare(m.totals.paid), hint: movedIn > 0 ? t(`منقول ${bare(movedIn)}`, `${bare(movedIn)} moved in`) : undefined },
           { key: 'kept', label: t('المحتجز (ر.س)', 'Kept (SAR)'), value: bare(m.totals.kept) },
-          { key: 'out', label: t('مُسترد أو منقول (ر.س)', 'Refunded or moved (SAR)'), value: bare(refunded + moved), hint: refunded > 0 && moved > 0 ? t(`مُسترد ${bare(refunded)} · منقول ${bare(moved)}`, `${bare(refunded)} refunded · ${bare(moved)} moved`)
+          { key: 'out', label: t('مُسترد أو منقول\u00a0(ر.س)', 'Refunded or moved\u00a0(SAR)'), value: bare(refunded + moved), hint: refunded > 0 && moved > 0 ? t(`مُسترد ${bare(refunded)} · منقول ${bare(moved)}`, `${bare(refunded)} refunded · ${bare(moved)} moved`)
             : refunded > 0 ? t('مُسترد', 'Refunded') : moved > 0 ? t('منقول', 'Moved') : undefined },
           { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`بانتظار ${bare(waiting)}`, `${bare(waiting)} waiting`) : undefined },
         ]} />
@@ -212,7 +213,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
         ]} />
         <Note tone="warn">{t('إذا وافقت فلن يُحسب هذا المبلغ مدفوعاً من العميل.', 'If you agree, this amount does not count as paid by the client.')}</Note>
       </ReviewSheet>}
-      {sheet?.kind === 'record_again' && <ReviewSheet title={t('تسجيل الدفعة من جديد', 'Record the payment again')} action={t('تسجيل الدفعة', 'Record the payment')} onRefuse={close} onClose={close}
+      {sheet?.kind === 'record_again' && <ReviewSheet title={t('تسجيل الدفعة من جديد', 'Record the payment again')} action={t('تسجيل الدفعة', 'Record the payment')} refuse={t('تراجع', 'Back')} onRefuse={close} onClose={close}
         onSubmit={async () => {
           const p = sheet.payment;
           await collections.action('payment_record', tx, { instalment_id: p.instalment_id, amount: p.amount, paid_on: p.paid_on, method: p.method, reference: p.reference, receipt_file_id: p.receipt_file_id, request_id: sheet.request });
@@ -253,7 +254,7 @@ function ApproveStep({ step, twoPeople, onSubmit, onRefuse, onClose }: { step: M
         { label: t('التاريخ', 'Date'), value: <Num>{dayLabel(step.requested_at, lang)}</Num> },
         step.target ? { label: t('ينتقل إلى', 'Moves to'), value: unitLabel(step.target, isAr), wide: true } : null,
         step.transfer_reference ? { label: t('مرجع التحويل بين المشروعين', 'Transfer between the projects'), value: <Code>{step.transfer_reference}</Code>, wide: true } : null,
-        step.kind === 'refund' ? { label: t('يستلمه', 'Goes to'), value: step.payee ? <><bdi>{step.payee}</bdi>: <bdi>{step.payee_reason}</bdi></> : t('العميل', 'The client'), wide: true } : null,
+        step.kind === 'refund' ? { label: t('يستلمه', 'Goes to'), value: step.payee ? <><bdi>{step.payee}</bdi><br /><bdi>{step.payee_reason}</bdi></> : t('العميل', 'The client'), wide: true } : null,
         step.reason ? { label: t('السبب', 'Reason'), value: step.reason, wide: true } : null,
         step.evidence ? { label: t('البند أو الإثبات', 'Clause or evidence'), value: step.evidence, wide: true } : null,
       ]} />

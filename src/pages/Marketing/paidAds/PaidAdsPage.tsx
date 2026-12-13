@@ -158,7 +158,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
   const reason = paidAdsReason(connection?.reason, serviceOn("/api/connect/start") && socialConnectPlatformEnabled("meta"));
 
   return (
-    <div className="cl">
+    <div className="mw-page cl">
       <MarketingPageHead title={s.text("الإعلانات المدفوعة", "Paid ads")}
         help={s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}
         primary={canManage ? { label: s.text("حملة جديدة", "New campaign"), onClick: () => setCreating(true) } : undefined}

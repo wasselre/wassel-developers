@@ -1,6 +1,6 @@
 /* The Campaigns list (/m/campaigns). Every rule sits under .cl, the page's own box: the .pa-* and .app-* classes are
    shared with Results, Settings and the campaign page, which stay as they are. */
-.cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
+.mw-page.cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
 .cl > *, .cl-block > * { min-width: 0; }
 .cl .pa-bar, .cl .pa-local { margin: 0; }
 /* The tabs keep their own room for a panel under them. */
@@ -8,7 +8,7 @@
 .cl .app-btn { border-color: var(--standard-border-30); border-radius: var(--standard-radius-12); font-weight: var(--standard-weight-bold); }
 
 .cl-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-.cl-title h2 { margin: 0; overflow-wrap: anywhere; }
+.mw-page .cl-title h2 { margin: 0; overflow-wrap: anywhere; }
 .cl-line { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
 
 /* Notices: one compact line each. */
@@ -31,7 +31,7 @@
 .cl-block h3 { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
 .cl-head { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; }
 .cl-head__words { flex: 1 1 0; min-width: 0; }
-.cl-head h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.mw-page .cl-head h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .cl-head__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; }
 .cl-head__actions:empty { display: none; }
 .cl-head__actions .li-action-with-reason { justify-items: end; }
@@ -69,7 +69,7 @@
 
 /* Not at Meta yet: plain cards, the whole card opens its campaign. */
 .cl .cl-local { display: grid; gap: var(--standard-space-12); }
-.cl-local h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.mw-page .cl-local h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .cl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--standard-space-16); }
 .cl-cards .cl-card { box-sizing: border-box; display: grid; align-content: start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); color: var(--standard-shade); }
 .cl-cards .cl-card:hover { border-color: var(--standard-earth); }

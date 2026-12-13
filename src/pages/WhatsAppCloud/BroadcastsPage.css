@@ -190,15 +190,12 @@
   line-clamp: 2;
 }
 
-.broadcasts-preview {
-  margin: 0;
-  padding: var(--standard-space-12);
-  border-radius: var(--standard-radius-12);
-  background: var(--standard-cream);
-  color: var(--standard-shade);
-  font-size: var(--standard-text-16);
-  line-height: var(--standard-line-paragraph);
-  white-space: pre-wrap;
+/* The message on a phone: beside the form from 1280 px, under the chosen template below that. */
+.broadcasts-phone { min-width: 0; }
+.broadcasts-phone[data-empty] { display: none; }
+@media (min-width: 1280px) {
+  .broadcasts-form { position: relative; align-content: start; min-height: 640px; padding-inline-end: 336px; }
+  .broadcasts-phone, .broadcasts-phone[data-empty] { position: absolute; inset-block-start: var(--standard-space-16); inset-inline-end: var(--standard-space-24); display: block; width: 280px; }
 }
 
 .broadcasts-reach {

@@ -25,6 +25,7 @@ import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
 import BroadcastSpendCard, { META_PRICING_URL, metaWhatsAppBillingUrl } from './BroadcastSpendCard';
+import { TemplatePhone, templateMessage } from './TemplatePhone';
 import './BroadcastsPage.css';
 
 const STATUS: Record<CloudBroadcast['status'], [string, string, StatusTone]> = {
@@ -162,6 +163,7 @@ export default function BroadcastsPage() {
   const edit = (next: Draft) => { setReach(null); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
   const update = (next: Draft) => { setDraft(next); setReview(null); };
   const filled = draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0;
+  const shown = templateMessage(chosen?.components ?? null);
   // W7: a greyed button says what is still missing.
   const missing = !draft ? '' : !draft.name.trim() ? t('Write a name first.', 'اكتب اسماً أولاً.')
     : !chosen ? t('Choose an approved template.', 'اختر قالباً معتمداً.')
@@ -241,7 +243,12 @@ export default function BroadcastsPage() {
           </div>
           <TemplatePicker ar={ar} loaded={templatesLoaded} templates={lineTemplates} chosen={chosen}
             onChoose={(template) => update({ ...draft, template_name: template.name, template_language: template.language, params: [] })} />
-          {chosen && <p className="broadcasts-preview" dir="auto">{templateBody(chosen).text}</p>}
+          {/* Beside the form on a wide screen, under the chosen template on a narrower one. */}
+          <div className="broadcasts-phone" data-empty={!chosen || undefined}>
+            <TemplatePhone message={shown.message} samples={draft.params.some((value) => value.trim()) ? draft.params : shown.samples} rtl={chosen ? chosen.language.startsWith('ar') : ar}
+              line={lines.find((line) => line.session_name === draft.session_name)} fallbackName={t('Your company', 'شركتك')}
+              label={t('How the customer sees it', 'كما يراه العميل')} caption={t('How the customer sees it', 'كما يراه العميل')} emptyText={t('Choose a template to see it here.', 'اختر قالباً ليظهر هنا.')} />
+          </div>
           {paramCount > 0 && <Group label={t("Template values: write {{name|customer}} to put the customer's name", 'قيم القالب: اكتب {{name|عميلنا}} ليظهر اسم العميل')}>
             <div className="broadcasts-form__row broadcasts-form__row--3">{Array.from({ length: paramCount }, (_, index) => (
               <TextField key={index} label={t(`Value {{${index + 1}}}`, `القيمة {{${index + 1}}}`)} required value={draft.params[index] ?? ''}

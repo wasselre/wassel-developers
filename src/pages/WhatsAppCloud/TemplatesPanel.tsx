@@ -15,6 +15,7 @@ import { cloudCapability } from '@/lib/whatsappCloud/client';
 import { createTemplate, deleteTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import { qualityLabel, rejectionLabel } from './format';
+import { TemplatePhone, templateMessage } from './TemplatePhone';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -114,53 +115,6 @@ export function templateComponents(draft: Draft): unknown[] {
   return components;
 }
 
-/** The parts WhatsApp shows, from a saved template's components. */
-export function templateParts(template: Pick<CloudTemplate, 'components'>): { header: string; body: string; footer: string; buttons: string[]; media: string | null } {
-  const part = (type: string) => (template.components ?? []).find((c) => (c.type ?? '').toUpperCase() === type);
-  const head = part('HEADER');
-  const media = head && head.format && head.format.toUpperCase() !== 'TEXT' ? head.format.toUpperCase() : null;
-  return {
-    header: media ? '' : head?.text ?? '',
-    body: part('BODY')?.text ?? '',
-    footer: part('FOOTER')?.text ?? '',
-    buttons: (part('BUTTONS')?.buttons ?? []).map((b) => b.text ?? '').filter(Boolean),
-    media,
-  };
-}
-
-/** Body text with each {{n}} drawn as a small sand mark, so the changing values stand out. */
-function BodyText({ text }: { text: string }) {
-  const pieces = text.split(/(\{\{\s*\d+\s*\}\})/g);
-  return (
-    <>
-      {pieces.map((piece, i) => /^\{\{\s*\d+\s*\}\}$/.test(piece)
-        ? <bdi key={i} className="mx-0.5 rounded-md bg-sand/60 px-1 font-bold text-(--standard-earth)">{piece.replace(/\s/g, '')}</bdi>
-        : <span key={i}>{piece}</span>)}
-    </>
-  );
-}
-
-/** One template as the customer sees it in WhatsApp: a white message on the cream chat ground. */
-export function MessagePreview({ header, body, footer, buttons, media, rtl, emptyText }: {
-  header: string; body: string; footer: string; buttons: string[]; media?: string | null; rtl: boolean; emptyText: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-sand/70 bg-cream p-3" dir={rtl ? 'rtl' : 'ltr'}>
-      <div className="max-w-sm rounded-xl border border-sand/60 bg-white p-3 text-base leading-relaxed text-charcoal">
-        {media && <p className="mb-2 rounded-lg bg-sand/40 px-2 py-6 text-center text-sm font-bold text-(--standard-earth)">{media}</p>}
-        {header && <p className="mb-1 font-bold" dir="auto">{header}</p>}
-        <p className="whitespace-pre-wrap break-words" dir="auto">{body.trim() ? <BodyText text={body} /> : <span className="text-(--standard-earth)">{emptyText}</span>}</p>
-        {footer && <p className="mt-2 text-sm text-(--standard-earth)" dir="auto">{footer}</p>}
-      </div>
-      {buttons.length > 0 && (
-        <div className="mt-1.5 grid max-w-sm gap-1.5">
-          {buttons.map((label, i) => <span key={i} className="rounded-xl border border-sand/60 bg-white px-3 py-2 text-center text-sm font-bold text-(--standard-earth)" dir="auto">{label}</span>)}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** When Meta was last asked, short enough for a box's hint line: the time today, else the day. */
 export function checkedAt(iso: string, ar: boolean, now = new Date()): string {
   const date = new Date(iso);
@@ -198,6 +152,8 @@ export default function TemplatesPanel() {
 
   const all = templates ?? [];
   const accounts = useMemo(() => [...new Map(lines.map((l) => [l.waba_id, l])).values()], [lines]);
+  /** A line of the account to show the template from: one with a name at Meta before one without. */
+  const lineOf = (wabaId: string) => lines.find((l) => l.waba_id === wabaId && l.verified_name) ?? lines.find((l) => l.waba_id === wabaId);
   const params = draft ? [...draft.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].length : 0;
   const counts = useMemo(() => {
     const c = { all: all.length, approved: 0, review: 0, stopped: 0 };
@@ -255,8 +211,6 @@ export default function TemplatesPanel() {
   const rowActions = (r: Row): DataRowAction[] => [
     ...(canManage && capability.templateManagementEnabled ? [{ key: 'delete', label: t('Delete', 'حذف'), icon: <Trash2 size={18} />, opensDialog: true, onClick: () => setRemoving(all.find((tpl) => tpl.template_id === r.template_id) ?? r) }] : []),
   ];
-
-  const view = viewing ? templateParts(viewing) : null;
 
   return (
     <section className="max-w-6xl" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp templates">
@@ -339,8 +293,8 @@ export default function TemplatesPanel() {
             </div>
             <div className="grid min-w-0 content-start gap-1.5">
               <span className="text-sm font-bold text-(--standard-earth)">{t('How the customer sees it', 'كما يراه العميل')}</span>
-              <MessagePreview header={draft.header} body={draft.body} footer={draft.footer} buttons={draft.buttons.map((b) => b.trim()).filter(Boolean)}
-                rtl={draft.language === 'ar'} emptyText={t('Your message shows here.', 'تظهر رسالتك هنا.')} />
+              <TemplatePhone {...templateMessage(templateComponents(draft) as CloudTemplate['components'])} rtl={draft.language === 'ar'} line={lineOf(draft.wabaId)} fallbackName={t('Your company', 'شركتك')}
+                label={t('How the customer sees it', 'كما يراه العميل')} emptyText={draft.language === 'ar' ? 'تظهر رسالتك هنا.' : 'Your message shows here.'} />
             </div>
           </div>
         )}
@@ -378,7 +332,7 @@ export default function TemplatesPanel() {
       <Overlay open={viewing !== null} onClose={() => setViewing(null)} title={viewing?.name ?? ''}
         primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: () => useTemplate(viewing), disabledReason: useReason(viewing) } : undefined}
         secondary={{ label: t('Close', 'إغلاق'), onClick: () => setViewing(null) }}>
-        {viewing && view && (
+        {viewing && (
           <div className="grid gap-3" dir={ar ? 'rtl' : 'ltr'}>
             <div className="flex flex-wrap items-center gap-2 text-sm text-(--standard-earth)">
               <StatusChip tone={statusTone(viewing.status)}>{statusLabel(viewing.status, ar)}</StatusChip>
@@ -388,7 +342,8 @@ export default function TemplatesPanel() {
               {viewing.quality_score && <><span aria-hidden="true">·</span><span>{t('Quality', 'الجودة')}: {qualityLabel(viewing.quality_score, ar)}</span></>}
             </div>
             {viewing.rejected_reason && <p className="rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(viewing.rejected_reason, ar)}</p>}
-            <MessagePreview {...view} rtl={viewing.language.startsWith('ar')} emptyText="—" />
+            <TemplatePhone {...templateMessage(viewing.components)} rtl={viewing.language.startsWith('ar')} line={lineOf(viewing.waba_id)} fallbackName={t('Your company', 'شركتك')}
+              label={t('How the customer sees it', 'كما يراه العميل')} emptyText="—" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-(--standard-earth)">{t('Checked with Meta', 'آخر تحديث من ميتا')} {formatFull(new Date(viewing.synced_at), new Date(), ar ? 'ar' : 'en')}</p>
               {/* On a phone a row has no buttons of its own, so delete sits here; the sheet closes before the question opens (one pop-up at a time). */}

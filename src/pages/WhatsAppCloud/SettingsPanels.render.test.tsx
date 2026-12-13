@@ -33,7 +33,8 @@ vi.mock('@/components/ui/standard/SearchPicker', () => ({
 
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import TagsPanel from './TagsPanel';
-import TemplatesPanel, { figureOf, languageName, statusTone, templateParts } from './TemplatesPanel';
+import TemplatesPanel, { figureOf, languageName, statusTone } from './TemplatesPanel';
+import { shownValue, templateMessage } from './TemplatePhone';
 import { tagCounts } from './TagsPanel';
 import { conversationCount, rejectionLabel } from './format';
 
@@ -155,7 +156,10 @@ describe('WhatsApp settings panels', () => {
     expect(languageName('ar', true)).toBe('العربية');
     expect([statusTone('APPROVED'), statusTone('REJECTED'), statusTone('PENDING'), statusTone('PAUSED')]).toEqual(['success', 'danger', 'sand', 'quiet']);
     expect([figureOf('APPROVED'), figureOf('IN_APPEAL'), figureOf('DISABLED')]).toEqual(['approved', 'review', 'stopped']);
-    expect(templateParts(template)).toEqual({ header: 'News', body: 'Hello {{1}}', footer: '', buttons: ['Stop'], media: null });
+    expect(templateMessage(template.components)).toEqual({ message: { header: { type: 'text', text: 'News' }, body: 'Hello {{1}}', footer: undefined, buttons: [{ text: 'Stop', kind: 'reply' }] }, samples: [] });
+    expect(templateMessage([{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi {{1}}', example: { body_text: [['Ahmad']] } }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Open' }, { type: 'FLOW', text: 'Book' }] }]))
+      .toEqual({ message: { header: { type: 'image' }, body: 'Hi {{1}}', footer: undefined, buttons: [{ text: 'Open', kind: 'link' }, { text: 'Book', kind: 'form' }] }, samples: ['Ahmad'] });
+    expect(shownValue('{{name|customer}}')).toBe('customer');
     expect(tagCounts(new Map([['a', ['x', 'y']], ['b', ['x']]]))).toEqual(new Map([['x', 2], ['y', 1]]));
   });
 

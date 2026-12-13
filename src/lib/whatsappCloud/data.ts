@@ -26,7 +26,7 @@ export interface CloudTemplate {
   language: string;
   category: string;
   status: string;
-  components: Array<{ type?: string; text?: string; format?: string; buttons?: Array<{ type?: string; text?: string }> }>;
+  components: Array<{ type?: string; text?: string; format?: string; buttons?: Array<{ type?: string; text?: string }>; example?: { body_text?: string[][]; header_text?: string[] } }>;
   quality_score: string | null;
   rejected_reason: string | null;
   synced_at: string;
@@ -269,10 +269,12 @@ export interface OfficialLine {
   session_name: string;
   waba_id: string;
   verified_name: string | null;
+  /** Meta's review of that name; 'APPROVED' when customers may see it. */
+  name_status: string | null;
 }
 
 export async function loadOfficialLines(): Promise<OfficialLine[]> {
-  const { data, error } = await db().from('app_whatsapp_cloud_lines').select('session_name, waba_id, verified_name').order('session_name');
+  const { data, error } = await db().from('app_whatsapp_cloud_lines').select('session_name, waba_id, verified_name, name_status').order('session_name');
   if (error) throw new Error(error.message);
   return data as OfficialLine[];
 }

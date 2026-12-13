@@ -207,7 +207,7 @@ export function ReadBoundary<T>({ read, t, isAr, empty, isEmpty, emptyAction, sh
 }
 
 export function Figure({ label, value, note, strong = false, wide = false }: { label: string; value: string; note?: string; strong?: boolean; wide?: boolean }) {
-  return <div className={`min-w-0${wide ? ' col-span-2 sm:col-span-1' : ''}`}>
+  return <div className={`min-w-0${wide ? ' col-span-2' : ''}`}>
     <div className="text-base leading-6 text-brand-earth">{label}</div>
     <div className={`${strong ? 'text-2xl sm:text-3xl text-brand-earth' : 'text-lg text-brand-shade'} font-extrabold leading-normal wrap-break-word`}><bdi>{value}</bdi></div>
     {note && <div className="text-sm leading-6 text-brand-earth">{note}</div>}

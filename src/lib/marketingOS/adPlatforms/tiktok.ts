@@ -139,7 +139,7 @@ export const tiktokSchema: PlatformSchema = {
             { value: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', ar: 'يومية مرنة (متوسط أسبوعي)', en: 'Dynamic daily (weekly average)' },
           ],
         },
-        { key: 'budget', control: 'money', ar: 'الميزانية (ريال)', en: 'Budget (SAR)' },
+        { key: 'budget', control: 'money', ar: 'الميزانية (ر.س)', en: 'Budget (SAR)' },
         {
           key: 'optimization_goal',
           control: 'select',
@@ -192,7 +192,7 @@ export const tiktokSchema: PlatformSchema = {
         {
           key: 'bid_price',
           control: 'money',
-          ar: 'سقف المزايدة (ريال)',
+          ar: 'سقف المزايدة (ر.س)',
           en: 'Bid cap (SAR)',
           hint_ar: 'للفوترة CPC/CPM/CPV',
           hint_en: 'for CPC/CPM/CPV billing',
@@ -201,7 +201,7 @@ export const tiktokSchema: PlatformSchema = {
         {
           key: 'conversion_bid_price',
           control: 'money',
-          ar: 'التكلفة المستهدفة للتحويل (ريال)',
+          ar: 'التكلفة المستهدفة للتحويل (ر.س)',
           en: 'Target cost per conversion (SAR)',
           hint_ar: 'للفوترة oCPM',
           hint_en: 'for oCPM billing',

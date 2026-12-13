@@ -341,5 +341,6 @@ function Briefing({ text }: { text: string }) {
   }
   flushBullets();
 
-  return <div className="fu-briefing">{blocks}</div>;
+  // The assistant wrote these words, so an amount in them stays as it was written (B6.2: the symbol is for the app's own).
+  return <div className="fu-briefing currency-letters">{blocks}</div>;
 }

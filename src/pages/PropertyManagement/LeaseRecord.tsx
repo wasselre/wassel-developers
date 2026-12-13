@@ -767,7 +767,7 @@ export function LeaseRecord({
                       {t("النسخة", "Version")}{" "}
                       <bdi>{String(v.version_no ?? "—")}</bdi>
                     </span>
-                    <span className="pm-lease__item-meta">
+                    <span className="pm-lease__item-meta riyal-label">
                       {pmDay(v.starts_on, language)} ·{" "}
                       {t("الإيجار السنوي (ر.س): ", "Yearly rent (SAR): ")}
                       <Num>{plain(v.annual_rent)}</Num>

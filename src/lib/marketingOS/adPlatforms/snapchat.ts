@@ -73,7 +73,7 @@ export const snapchatSchema: PlatformSchema = {
         {
           key: 'daily_budget_micro',
           control: 'money',
-          ar: 'الميزانية اليومية (ريال)',
+          ar: 'الميزانية اليومية (ر.س)',
           en: 'Daily budget (SAR)',
           visibleWhen: { key: 'budget_mode', anyOf: ['DAILY'] },
           hint_ar: 'الحد الأدنى ٥ ريالات تقريبًا — تُحوَّل إلى ميكرو عند الربط',
@@ -82,7 +82,7 @@ export const snapchatSchema: PlatformSchema = {
         {
           key: 'lifetime_budget_micro',
           control: 'money',
-          ar: 'الميزانية الإجمالية (ريال)',
+          ar: 'الميزانية الإجمالية (ر.س)',
           en: 'Lifetime budget (SAR)',
           visibleWhen: { key: 'budget_mode', anyOf: ['LIFETIME'] },
         },
@@ -100,7 +100,7 @@ export const snapchatSchema: PlatformSchema = {
         {
           key: 'bid_micro',
           control: 'money',
-          ar: 'قيمة المزايدة (ريال)',
+          ar: 'قيمة المزايدة (ر.س)',
           en: 'Bid amount (SAR)',
           visibleWhen: { key: 'bid_strategy', anyOf: ['LOWEST_COST_WITH_MAX_BID', 'TARGET_COST'] },
         },

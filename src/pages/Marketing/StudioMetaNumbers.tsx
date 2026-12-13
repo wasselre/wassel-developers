@@ -1,3 +1,4 @@
+import { money as sar } from '@/components/ui/standard/format';
 import { Fragment, useState, type ReactNode } from "react";
 import {
   actionLabel,
@@ -35,7 +36,7 @@ export function formats(ar: boolean, currency: string | null) {
     n: (v: number | null | undefined) => (v == null ? "—" : nf(0).format(v)),
     d: (v: number | null | undefined, digits = 2) => (v == null ? "—" : nf(digits).format(v)),
     pct: (v: number | null | undefined) => (v == null ? "—" : `${nf(2).format(v)}%`),
-    money: (v: number | null | undefined) => (v == null ? "—" : money.formatToParts(v).map((part) => ar && (currency || "SAR") === "SAR" && part.type === "currency" ? "ريال" : part.value).join("")),
+    money: (v: number | null | undefined) => (v == null ? "—" : (currency || "SAR") === "SAR" ? sar(v, ar ? "ar" : "en") : money.format(v)),
     secs: (v: number | null | undefined) => (v == null ? "—" : `${nf(1).format(v)} ${ar ? "ث" : "s"}`),
   };
 }

@@ -132,7 +132,7 @@ describe('The date under an ad that is out', () => {
 it('writes the plan\'s budget as the page writes money', () => {
   expect(formats(false, 'SAR').money(100).replace(/\s/g, ' ')).toBe('SAR 100.00');
   expect(formats(true, 'SAR').money(100).replace(/\s/g, ' ')).toContain('100.00');
-  expect(formats(true, 'SAR').money(100)).toContain('ريال');
+  expect(formats(true, 'SAR').money(100)).toContain('ر.س');
 });
 
 it('tells the ad steps when the campaign is on at Meta', async () => {

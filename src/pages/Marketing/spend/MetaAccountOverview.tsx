@@ -315,7 +315,7 @@ export default function MetaAccountOverview({
     </div>}
     {notice && <p ref={noticeRef} tabIndex={-1} className="spend-notice" role="status">{notice}</p>}
     <dl className="spend-facts spend-facts--pair">
-      <div><dt>{text('عملة الحساب', 'Account currency')}</dt><dd>{currencyWords(ok.account.currency, ar)} <span className="spend-quiet"><Num>{ok.account.currency}</Num></span></dd></div>
+      <div><dt>{text('عملة الحساب', 'Account currency')}</dt><dd>{currencyWords(ok.account.currency, ar)} <span className="spend-quiet currency-letters"><Num>{ok.account.currency}</Num></span></dd></div>
       <div><dt>{text('أنفقت منذ البداية', 'Amount spent')}</dt><dd>{money(ok.account.amountSpent, ok.account.currency, ar)}</dd></div>
       <div><dt>{text('حد الإنفاق', 'Spending limit')}</dt><dd>{ok.account.spendCap === null ? text('بلا حد', 'No limit') : money(ok.account.spendCap, ok.account.currency, ar)}</dd></div>
       <div><dt>{text('المستحق لميتا', 'Due to Meta')}</dt><dd>{money(ok.account.balance, ok.account.currency, ar)}</dd></div>

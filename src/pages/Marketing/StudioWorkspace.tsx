@@ -1,3 +1,4 @@
+import { riyalUnit, withRiyal } from '@/components/ui/standard/format';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useMarketingApi, useMarketingRead, MarketingReadFeedback } from './MarketingFeedback';
@@ -120,9 +121,10 @@ export function Status({
   return <StatusChip tone={tone === 'danger' ? 'danger' : tone === 'success' || tone === 'good' ? 'success' : ['attention', 'warning', 'purple', 'harvest', 'info'].includes(tone) ? 'sand' : 'quiet'}>{children}</StatusChip>;
 }
 /** A currency as it reads beside a number. */
-export const currencyLabel = (currency: string, ar: boolean) => (ar && currency === "SAR" ? "ريال" : currency);
+export const currencyLabel = (currency: string, ar: boolean) => (currency === "SAR" ? riyalUnit(ar ? "ar" : "en") : currency);
 export function Money({ value }: { value: number | null | undefined }) {
   const { ar, currency } = useStudio();
+  if (value != null && currency === "SAR") return <bdi>{withRiyal(displayNumber(value, 0), ar ? "ar" : "en")}</bdi>;
   return (
     <>
       <bdi dir="ltr">{value == null

@@ -6,6 +6,7 @@
  * Meta schema, snapchat, tiktok) and null for the rest (google, x,
  * youtube…), which keep the legacy free-text targeting brief.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { metaSchema } from './meta';
 import { snapchatSchema } from './snapchat';
 import { tiktokSchema } from './tiktok';
@@ -120,9 +121,7 @@ export const settingsSummary = (
     const v = settings[k];
     if (typeof v === 'number' && v > 0) {
       const daily = k.startsWith('daily') || settings.budget_mode === 'BUDGET_MODE_DAY';
-      parts.push(isAr
-        ? `${v.toLocaleString('ar-SA')} ريال${daily ? '/يوم' : ''}`
-        : `${v.toLocaleString('en-US')} SAR${daily ? '/day' : ''}`);
+      parts.push(`${withRiyal(v.toLocaleString('en-US'), isAr ? 'ar' : 'en')}${daily ? (isAr ? '/يوم' : '/day') : ''}`);
       break;
     }
   }

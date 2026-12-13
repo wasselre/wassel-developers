@@ -71,14 +71,14 @@ export const metaSchema: PlatformSchema = {
         {
           key: 'daily_budget',
           control: 'money',
-          ar: 'الميزانية اليومية (ريال)',
+          ar: 'الميزانية اليومية (ر.س)',
           en: 'Daily budget (SAR)',
           visibleWhen: { key: 'budget_mode', anyOf: ['DAILY'] },
         },
         {
           key: 'lifetime_budget',
           control: 'money',
-          ar: 'الميزانية الإجمالية (ريال)',
+          ar: 'الميزانية الإجمالية (ر.س)',
           en: 'Lifetime budget (SAR)',
           visibleWhen: { key: 'budget_mode', anyOf: ['LIFETIME'] },
         },

@@ -50,7 +50,7 @@ describe('the account in the phone of «This week’s posts»', () => {
       ...(page.studio.data as object), projects: [{ id: 'p', project_name: 'Sample project' }], accounts: [{ id: 'a', platform: 'instagram', handle, is_connected: true }],
       content: [{ id: 'c', project_id: 'p', title: 'A post', data: {}, organic_platforms: platform ? [platform] : [], placements: [], target_publish_at: at }],
       publications: handed ? [{ id: 'u', content_id: 'c', account_id: 'a', platform: 'instagram', placement: 'instagram_feed', status: 'scheduled', scheduled_at: at, published_at: null }] : [],
-      ...(design ? { links: [{ content_id: 'c', asset_id: 's', role: 'final', superseded_at: null }], assets: [{ id: 's', file_id: 'f', kind: 'photo', mime_type: 'image/png', aspect_ratio: '4:5' }] } : {}),
+      ...(design ? { links: [{ content_id: 'c', asset_id: 's', role: 'final', superseded_at: null }], assets: [{ id: 's', file_id: 'f', kind: 'photo', mime_type: 'image/png', aspect_ratio: '4:5' }] } : { links: [], assets: [] }),
     };
     await open();
     return shown();

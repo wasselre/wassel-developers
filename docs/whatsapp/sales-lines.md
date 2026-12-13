@@ -68,9 +68,12 @@ Settings → Sales → **Project messages**:
 
 A message on an owned sales line is captured by Level Zero, like the official line:
 
-- The client is found or created by phone. A new client belongs to the line's owner.
-- The reply deadline starts at the first message.
-- The obligation stays with the line's owner. The escalation tick never moves it, because only the owner can answer from that number.
+- The client is found or created by phone. A new client is the line owner's, with the first call and the reply, whichever of the three paths brings the message first: the webhook, the capture queue or an ad (migration 20261214130000, owner's rule of 13 Dec 2026).
+- The reply deadline starts at the first message. Off shift, the deadlines of the first call and of the reply count from the owner's next shift, plus the company's own target for each.
+- On leave the client stays the owner's. The cover, or without one the person on duty, makes the first call and gets the reply.
+- The owner is gone (not active, not a Sales member, or no clients view): new clients go to the person on duty, and what is still open is handed on at once. Clients already theirs stay.
+- The open first call and the reply are always with one person, who keeps them until they are done. Only somebody who goes on leave or is gone hands them on.
+- The app lets anybody who may open the conversation answer on that line; the line itself is not asked.
 - Any outgoing message on the line (from the phone or the app) is the owner's reply.
 
 The company number is `waha:<session>`, so these deadlines are reported separately from the official line's.
@@ -78,6 +81,7 @@ The company number is `waha:<session>`, so these deadlines are reported separate
 ## Tests
 
 - `node scripts/test-sales-lines-database.mjs`: 5 PGlite checks.
+- `node scripts/test-line-owner-database.mjs`: whose a new client of a person's line is, on every migration. The on-shift, off-shift and leave cases by each path are in `test-whatsapp-capture-database.mjs`.
 - `npx vitest run src/lib/isolation`.
 - `npx vitest run src/lib/projectSend/priceList.test.ts`: which files count as a price list and which files each answer sends.
 - Preview: `/project-send-preview.html` (synthetic data, nothing sent).

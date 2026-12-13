@@ -237,7 +237,10 @@ const today = (suffix, name) => {
 };
 await db.exec('CREATE TABLE IF NOT EXISTS public.app_model_grants(model_name text PRIMARY KEY, view_key text)'); // empty: the default keys
 for (const [suffix, name] of [['_sales_s7_fixes.sql', 'sales_can_take'], ['_sales_s7_fixes.sql', 'sales_allocate_pick_data'], ['_sales_s7_fixes.sql', 'sales_allocate_pick'],
-  ['_sales_s7_recheck1.sql', 'client_kept_by'], ['_sales_s7_recheck1.sql', 'sales_allocate']]) await db.exec(today(suffix, name));
+  ['_sales_s7_recheck1.sql', 'client_kept_by'], ['_sales_s7_recheck1.sql', 'sales_allocate'],
+  ['_sales_s7_fixes.sql', 'client_creator_keeps'], ['_sales_s7_recheck1.sql', 'duty_assign_task']]) await db.exec(today(suffix, name));
+await db.exec('CREATE TRIGGER ab_app_creator_keeps_client BEFORE INSERT ON public.records FOR EACH ROW EXECUTE FUNCTION app_private.client_creator_keeps()');
+await load('_line_owner_customer.sql');
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed += 1; console.log('ok', name); };

@@ -490,15 +490,15 @@ export default function ConnectionsPage() {
       danger={false}
       title={text('ربط Meta مرة أخرى؟', 'Connect Meta again?')}
       message={<>
-        <span>{text('حساباتك في Meta متصلة الآن. إن ألغيت لدى Meta فلن يتغير شيء.', 'Your Meta accounts are connected now. If you cancel at Meta, nothing changes.')}</span>
-        <span className="mt-3 block">{text('إن سجّلت الدخول بحساب آخر أو اخترت حسابات أقل، فقد يتوقف وصل عن استخدام الحسابات الحالية: ', 'If you sign in with another account or choose fewer accounts, Wassel may stop using the current ones: ')}<bdi className="font-bold">{metaAccounts.filter(account => account.account_kind !== 'business').map(account => accountDisplayName(account, ar)).join(ar ? '، ' : ', ')}</bdi>{text('. للاحتفاظ بها اخترها كلها من جديد.', '. To keep them, choose all of them again.')}</span>
+        <span>{text('ستُفتح نافذة Meta. إن ألغيت هناك فلن يتغير شيء.', 'Meta’s window opens next. Cancel there and nothing changes.')}</span>
+        <span className="mt-3 block">{text('مع حساب آخر أو حسابات أقل، قد تتوقف وصل عن استخدام: ', 'With another login or fewer accounts, Wassel may stop using: ')}<bdi className="font-bold">{metaAccounts.filter(account => account.account_kind !== 'business').map(account => accountDisplayName(account, ar)).join(ar ? '، ' : ', ')}</bdi>{text('. للاحتفاظ بها اخترها كلها من جديد.', '. To keep them, choose them all again.')}</span>
         {connectingAgain && disconnectBlockers.length > 0 && <span className="mt-3 block rounded-xl bg-[#F6DED8] p-3 text-[#8E2F22]" role="alert">
           {text('هذه الحملات تعمل على الحساب الحالي أو بقي من ميزانيتها، وستبقى في Meta دون أن يديرها وصل إن استُبدل الحساب:', 'These campaigns run on the current account or have budget left. If the account is replaced, they stay in Meta with nothing in Wassel managing them:')}
           <span className="mt-1 block">{disconnectBlockers.map(campaign => campaign.name).join(ar ? '، ' : ', ')}</span>
         </span>}
       </>}
       confirmLabel={text('المتابعة إلى Meta', 'Continue to Meta')}
-      cancelLabel={text('إبقاء الربط الحالي', 'Keep the current connection')}
+      cancelLabel={text('إلغاء', 'Cancel')}
       busy={Boolean(busy)}
       onClose={() => setConnectingAgain(false)}
       onConfirm={() => { setConnectingAgain(false); if (metaCard) void connect(metaCard); }}

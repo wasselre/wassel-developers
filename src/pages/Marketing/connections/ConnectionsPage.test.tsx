@@ -814,13 +814,13 @@ describe('Connections page', () => {
       const plain = await render();
       await act(async () => { buttons(metaCard(plain.renderer), 'Connect')[0]!.props.onClick(); });
       const words = textOf(plain.renderer.root as unknown as Node);
-      expect(words).toContain('If you cancel at Meta, nothing changes.');
+      expect(words).toContain('Cancel there and nothing changes.');
       expect(words).toContain('Account page, Account ig, Account ads');
-      expect(words).toContain('To keep them, choose all of them again.');
+      expect(words).toContain('To keep them, choose them all again.');
       expect(startConnection).not.toHaveBeenCalled();
       const question = plain.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!;
       await act(async () => { question.props.onClose(); });
-      expect(textOf(plain.renderer.root as unknown as Node)).not.toContain('If you cancel at Meta');
+      expect(textOf(plain.renderer.root as unknown as Node)).not.toContain('Cancel there');
       expect(startConnection).not.toHaveBeenCalled();
       await act(async () => { plain.renderer.unmount(); });
     });

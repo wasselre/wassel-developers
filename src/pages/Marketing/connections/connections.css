@@ -25,7 +25,10 @@
 .connections-danger { color: var(--standard-danger); }
 
 /* The cards' places while they load: Google's is the tall one, so the rows keep the size the cards will have. */
-.connections-skeleton { min-height: 148px; border-radius: var(--standard-radius-16); background: var(--standard-sand); }
+.connections-skeleton { box-sizing: border-box; min-height: 148px; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.connections-skeleton::before, .connections-skeleton::after { content: ''; display: block; border-radius: var(--standard-radius-12); background: var(--standard-sand); }
+.connections-skeleton::before { width: 55%; height: 40px; }
+.connections-skeleton::after { width: 35%; height: 16px; margin-top: var(--standard-space-12); }
 .connections-skeleton[data-platform='google_ads'] { min-height: 420px; }
 
 /* A block under the cards. */

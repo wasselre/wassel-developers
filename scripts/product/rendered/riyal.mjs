@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+/**
+ * Money on every sample page (design standard B6.2; owner decision, 13 December 2026): the official riyal symbol stands left
+ * of the number, in Arabic and English, and no page mixes it with "SAR", «ر.س» or «ريال».
+ *
+ * The text on the page is letters; the app's font draws the symbol (src/components/ui/standard/format.ts). So this reads the
+ * text, the font and its features, and fails when a visible amount or unit:
+ *   - stays in letters (no mark from the shared helper, and no label that draws the unit);
+ *   - is in another font than the app's, which has no symbol;
+ *   - writes the old word «ريال», or the unit after the number in English;
+ *   - parts from its number over two lines (1366, 820 and 390 px).
+ * It also proves the two promises made to the owner: without the font a price shows as letters, and a copied price has letters.
+ *
+ * Sample pages only, on a fake project; no request leaves the page.
+ *   node scripts/product/rendered/riyal.mjs [--origin http://127.0.0.1:5173] [--only finance,property]
+ */
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+import { startMarketingPreview } from '../marketing-ui-preview.mjs';
+import { withAppFonts } from '../app-fonts.mjs';
+
+/** Every sample page that shows money, or may: by address. A page opened in a view of its own is named once per view. */
+const PAGES = [
+  'ad-leads-preview.html', 'ai-usage-preview.html', 'brokers-campaigns-preview.html', 'brokers-collections-preview.html', 'campaign-preview.html',
+  'client-profile-preview.html', 'client-surfaces-preview.html', 'dashboards-preview.html', 'design-standard-brokers-preview.html',
+  'design-standard-chats-preview.html', 'design-standard-clientboard-preview.html', 'design-standard-clientpage-preview.html',
+  'design-standard-clienttabs-preview.html', 'design-standard-controls-preview.html', 'design-standard-dashboards-preview.html',
+  'design-standard-finance-preview.html', 'design-standard-finance-preview.html?bill=b1', 'design-standard-financing-preview.html',
+  'design-standard-followups-preview.html', 'design-standard-header-preview.html', 'design-standard-hr-preview.html',
+  'design-standard-inventory-nested-preview.html', 'design-standard-inventory-preview.html', 'design-standard-legal-preview.html',
+  'design-standard-managerboard-preview.html', 'design-standard-mywork-preview.html', 'design-standard-people-plan-preview.html?view=plan&tab=subscriptions',
+  'design-standard-people-plan-preview.html?view=plan&tab=usage', 'design-standard-people-plan-preview.html?view=plan&tab=statements',
+  'design-standard-people-plan-preview.html?view=plan&tab=settings', 'design-standard-people-plan-preview.html?view=ai',
+  'design-standard-pm-lease-preview.html', 'design-standard-preview.html', 'design-standard-procurement-preview.html',
+  'design-standard-procurement-preview.html?screen=orders', 'design-standard-property-preview.html', 'design-standard-property-preview.html?first=buildings',
+  'design-standard-public-pages-preview.html', 'design-standard-records-preview.html', 'design-standard-salesreports-preview.html',
+  'design-standard-salesreports-preview.html?screen=reports', 'design-standard-screens-preview.html', 'design-standard-settings-preview.html',
+  'design-standard-shared-preview.html', 'design-standard-task-preview.html', 'file-ai-settings-preview.html', 'finance-preview.html', 'hr-preview.html',
+  'legal-preview.html', 'marketing-preview.html', 'marketing-workspace-preview.html', 'plan-usage-preview.html', 'pm-dashboard-preview.html',
+  'procurement-preview.html', 'property-management-preview.html?section=today&rent=1', 'property-management-preview.html?section=rent&rent=1',
+  'property-management-preview.html?section=rent&rent=1&pm-rent-x-lease=l2', 'property-management-preview.html?section=finance&rent=1',
+  'reservation-tool-preview.html', 'sales-preview.html', 'settings-preview.html', 'whatsapp-line-order-preview.html', 'whatsapp-lines-preview.html',
+  'whatsapp-official-preview.html', 'marketing-ui-preview.html#/m', 'marketing-ui-preview.html#/m/spend', 'marketing-ui-preview.html#/m/rules',
+  'marketing-ui-preview.html#/m/projects', 'marketing-ui-preview.html#/m/results',
+];
+/** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
+const NARROW = ['property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview'];
+
+const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
+const only = arg('only')?.split(',');
+
+/** Runs in the page. */
+function readMoney() {
+  const word = /(^|[^A-Z])SAR(?![A-Z])|ر\.س/, found = { letters: [], font: [], old: [], order: [], parted: [] };
+  let drawn = 0;
+  const seen = (element) => { const box = element.getBoundingClientRect(); return box.width > 1 && box.height > 1; };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode, text = node.data, parent = node.parentElement;
+    if (!parent || !seen(parent) || parent.closest('style, script, input, textarea, option, .currency-letters')) continue;
+    const where = `${parent.tagName.toLowerCase()}.${String(parent.className?.baseVal ?? parent.className).trim().split(/\s+/).slice(0, 2).join('.')} «${text.trim().replace(/\s+/g, ' ').slice(0, 70)}»`;
+    if (/\d[\d,.]*⁩?[\s ]*ريال(?!\s*(سعودي|قطري|عماني))|\(ريال\)/.test(text)) found.old.push(where);
+    if (/\d[\d,.]*[\s ]SAR(?![A-Z])/.test(text)) found.order.push(where);
+    for (const amount of text.matchAll(/SAR -?\d[\d,.]*|\d[\d,.]*⁩? ر\.س/g)) {
+      const range = document.createRange(); range.setStart(node, amount.index); range.setEnd(node, amount.index + amount[0].length);
+      const lines = new Set([...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top / 8)));
+      if (lines.size > 1) found.parted.push(where);
+    }
+    if (!word.test(text)) continue;
+    const style = getComputedStyle(parent), rest = text.replace(/SAR /g, '').replace(/ر\.س؜/g, '');
+    if (!/^["']?Wassel Tajawal/.test(style.fontFamily)) { found.font.push(where); continue; }
+    const alone = /ss02/.test(style.fontFeatureSettings), bracket = /ss01/.test(style.fontFeatureSettings) && !/(^|[^(A-Z])SAR(?![A-Z])|[^(]ر\.س/.test(rest);
+    if (word.test(rest) && !alone && !bracket) found.letters.push(where); else drawn += 1;
+  }
+  return { drawn, ...Object.fromEntries(Object.entries(found).map(([name, list]) => [name, [...new Set(list)]])) };
+}
+
+const SAYS = { letters: 'still in letters', font: 'not in the app’s font', old: 'the old word ريال', order: 'the unit after the number', parted: 'the symbol and its number on two lines' };
+
+async function main() {
+  const given = arg('origin'), { origin, child } = given ? { origin: given } : await startMarketingPreview();
+  const executablePath = [process.env.DESIGN_BROWSER_EXE, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
+  const browser = await chromium.launch({ executablePath });
+  const faults = []; let amounts = 0, pages = 0;
+  const open = async (path, lang, width, { fonts = true, permissions = [] } = {}) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', timezoneId: 'Asia/Riyadh', permissions });
+    if (fonts) await withAppFonts(context);
+    const page = await context.newPage();
+    if (!fonts) await page.route('**/WasselTajawal*', (route) => route.abort());
+    const [address, hash] = path.split('#');
+    await page.goto(`${origin}/${address}${address.includes('?') ? '&' : '?'}lang=${lang}${hash ? `#${hash}` : ''}`, { timeout: 120000 });
+    await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => undefined);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    return { page, context };
+  };
+  try {
+    const jobs = PAGES.filter((path) => !only || only.some((part) => path.includes(part)))
+      .flatMap((path) => ['en', 'ar'].flatMap((lang) => (NARROW.some((part) => path.startsWith(part)) ? [1366, 820, 390] : [1366]).map((width) => ({ path, lang, width }))));
+    const work = async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const label = `${job.path} ${job.lang} ${job.width}`;
+        try {
+          const { page, context } = await open(job.path, job.lang, job.width);
+          const read = await page.evaluate(readMoney);
+          await context.close();
+          pages += 1; amounts += read.drawn;
+          for (const [kind, says] of Object.entries(SAYS)) for (const where of read[kind]) faults.push(`${label}: ${says}: ${where}`);
+        } catch (error) { faults.push(`${label}: did not open: ${error.message.split('\n')[0]}`); }
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+
+    // The two promises: no font, still letters; copied, letters.
+    for (const lang of ['en', 'ar']) {
+      const bare = await open('design-standard-finance-preview.html', lang, 820, { fonts: false });
+      const loaded = await bare.page.evaluate(() => [...document.fonts].some((face) => /Wassel Tajawal/.test(face.family) && face.status === 'loaded'));
+      const words = await bare.page.locator('body').innerText();
+      if (loaded) faults.push(`no font ${lang}: the app's font loaded, so nothing was proven`);
+      if (!/SAR \d|ر\.س/.test(words) || /⃁/.test(words)) faults.push(`no font ${lang}: a price is not letters without the font`);
+      await bare.context.close();
+      const copy = await open('design-standard-finance-preview.html', lang, 1366);
+      const copied = await copy.page.evaluate(() => { const selection = getSelection(); selection.selectAllChildren(document.body); return selection.toString(); });
+      if (!(lang === 'en' ? /SAR\s\d[\d,]*\.\d\d/ : /\d[\d,]*\.\d\d⁩?\sر\.س/).test(copied)) faults.push(`copy ${lang}: a copied price has no letters`);
+      await copy.context.close();
+    }
+  } finally {
+    await browser.close();
+    child?.kill('SIGTERM');
+  }
+  if (!only && amounts < 300) faults.push(`only ${amounts} amounts and units were found, so the pages did not draw as expected`);
+  if (faults.length) throw new Error(`${faults.length} place(s) break B6.2:\n  ${faults.sort().join('\n  ')}`);
+  console.log(`ok riyal: ${amounts} amounts and units on ${pages} sample pages draw the symbol, left of the number and on one line; without the font and when copied they are letters.`);
+}
+
+main().then(() => process.exit(0)).catch((error) => { console.error(`FAIL riyal: ${error.message}`); process.exit(1); });

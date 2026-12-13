@@ -357,6 +357,11 @@
   gap: var(--standard-space-8);
 }
 
+/* The bar is wide and stays on screen: a reason keeps its own width in it, so the bar stays low. */
+.standard-data-list__selection-actions .standard-button__reason {
+  max-width: none;
+}
+
 .standard-data-list__total {
   display: flex;
   align-items: center;

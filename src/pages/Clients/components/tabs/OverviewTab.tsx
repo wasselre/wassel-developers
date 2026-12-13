@@ -17,6 +17,7 @@ import { useStandardLanguage, type StandardLanguage } from '@/components/ui/stan
 import { Num } from '@/components/ui/standard/Num';
 import { buildClientTimeline, isOverdue, nonEmptyString, type ClientView, type ClientViewCtx } from '../../lib/clientView';
 import { nextActionTypeLabel } from '../../lib/lifecycleDisplay';
+import { RetiredFacts } from '../retire/RetiredFacts';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES): «loading», never «none». */
 const OPTIONS_MODELS = ['client_property_options'];
@@ -294,6 +295,7 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
         <p className="client-page__kicker">{t.nextStep}</p>
         <h2 id="client-next-title" className="client-page__next-title">{t.retired}</h2>
         <p className="client-page__why">{t.retiredWhy}</p>
+        <RetiredFacts data={ctx.records[ctx.models.find((m) => m.name === 'clients')?.id ?? '']?.find((r) => r.id === view.id)?.data ?? {}} />
         {onUnretire && (
           <div className="client-page__actions">
             <Button icon={<ArchiveRestore aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={onUnretire}>{t.unretire}</Button>

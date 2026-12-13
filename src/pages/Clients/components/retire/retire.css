@@ -1,0 +1,9 @@
+/* «تقاعد»: the retire window, and what the client's page says about it. */
+.client-retire { display: flex; flex-direction: column; gap: var(--standard-space-16); color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-paragraph); }
+.client-retire p { margin: 0; }
+.client-retire .client-retire__hint { margin-top: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); }
+
+.client-retired { display: grid; gap: var(--standard-space-8); margin: 0; font-size: var(--standard-text-16); color: var(--standard-shade); }
+.client-retired > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: baseline; gap: var(--standard-space-8); }
+.client-retired dt { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.client-retired dd { margin: 0; overflow-wrap: anywhere; }

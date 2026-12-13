@@ -81,7 +81,8 @@ import { recordPageTitle } from './recordTitles';
 import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, findLinkedRecord, knownLinkCheck, linkedRecordIndex, retireOffered, retireStateOf, salesRouted } from './salesRouted';
 import type { HeldDelete } from './components/LinkedDeleteHold';
 import { LinkedDeleteHold } from './components/LinkedDeleteHold';
-import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from '@/pages/Clients/lib/retire';
+import { RETIRE_TEXT } from '@/pages/Clients/lib/retire';
+import RetireWindow from '@/pages/Clients/components/retire/RetireWindow';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -1455,10 +1456,6 @@ function GenericRecordFormPage() {
   const knownLinked = knownLinks ? knownLinkCheck(knownLinks, models, records, isAr) : null;
   // BW4-UI-1: retire is advised only where it is open: a client this person may change and not retired yet.
   const retireState = retireStateOf(model, existingRecord, canEditExisting);
-  const followupsModelIdForRetire = models.find((m) => m.name === 'followups')?.id;
-  const openFollowupsOnRetire = existingRecord && followupsModelIdForRetire
-    ? (records[followupsModelIdForRetire] ?? []).filter((r) => cancelledOnRetire(r.data ?? {}, existingRecord.id)).length
-    : 0;
   // The linked-record check (the browser's records, then the server) comes before the delete question.
   const requestDelete = async () => {
     if (!existingRecord || checkingDelete || salesRouted(model, existingRecord) || knownLinked) return;
@@ -1471,12 +1468,9 @@ function GenericRecordFormPage() {
       setCheckingDelete(false);
     }
   };
-  /** Retire instead of delete (clients): the store's retireClient, as the client page's «تقاعد»; the page stays. */
-  const retireInstead = async () => {
-    if (!existingRecord) return;
-    const result = await useAppStore.getState().retireClient(existingRecord.id);
-    if (result?.status !== 'saved') throw new UserFacingError(retireFailureText(result, lang));
-    addToast(RETIRE_TEXT[lang].retiredDone(recordPageTitle(model, existingRecord, isAr, { models, records })), 'success');
+  /** Retired instead of deleted (clients), in the client page's own window; the page stays. */
+  const retiredInstead = () => {
+    if (existingRecord) addToast(RETIRE_TEXT[lang].retiredDone(recordPageTitle(model, existingRecord, isAr, { models, records })), 'success');
   };
 
   // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first; the question stays open and busy until it answers. Only a
@@ -1932,15 +1926,8 @@ function GenericRecordFormPage() {
           onClose={() => setHeldDelete(null)}
         />
       )}
-      {existingRecord && retireOffered(model) && (
-        <ConfirmAction
-          open={confirmRetire}
-          onClose={() => setConfirmRetire(false)}
-          title={RETIRE_TEXT[lang].retireTitle}
-          consequence={RETIRE_TEXT[lang].retireConsequence(openFollowupsOnRetire)}
-          actionLabel={RETIRE_TEXT[lang].retireAction}
-          onConfirm={retireInstead}
-        />
+      {existingRecord && retireOffered(model) && confirmRetire && (
+        <RetireWindow clientId={existingRecord.id} onClose={() => setConfirmRetire(false)} onRetired={retiredInstead} />
       )}
 
       {/* Unsaved-changes guard — leaving a dirty form by back, a breadcrumb or prev/next. Save & Exit saves then

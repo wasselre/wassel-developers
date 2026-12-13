@@ -188,7 +188,12 @@
   flex: 1 1 280px;
 }
 
-.client-tab__row:hover {
+/* A moment, not a record: nothing to open. */
+.client-tab__row--still {
+  cursor: default;
+}
+
+.client-tab__row:not(.client-tab__row--still):hover {
   border-color: var(--standard-border-30);
 }
 

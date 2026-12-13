@@ -21,7 +21,6 @@ import { RecordContactBar, type RecordContactBarProps } from '@/components/ui/st
 import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { StageBar } from '@/components/ui/standard/StageBar';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from './lib/retire';
 import type { AppRecord, SaveResult } from '@/types';
@@ -38,6 +37,7 @@ import { profileDestination, type ProfileTabKey } from './lib/profileNavigation'
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { useClientWhatsApp } from './lib/useClientWhatsApp';
 import { OutcomeRequestLine } from './components/outcome/OutcomeRequestLine';
+import RetireWindow from './components/retire/RetireWindow';
 import OverviewTab, { LatestActivity } from './components/tabs/OverviewTab';
 import ProfileTab from './components/tabs/ProfileTab';
 import ActivityTab from './components/tabs/ActivityTab';
@@ -209,7 +209,6 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const initialized = useAppStore((s) => s.initialized);
   const currentUserId = useAppStore((s) => s.currentUserId);
   const addToast = useAppStore((s) => s.addToast);
-  const retireClient = useAppStore((s) => s.retireClient);
   const unretireClient = useAppStore((s) => s.unretireClient);
   const saveRecord = useAppStore((s) => s.saveRecord);
   const isAr = language === 'ar';
@@ -379,18 +378,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     setShowFollowupModal(true);
   };
   const failure = (result: SaveResult | null) => retireFailureText(result, lang);
-  // The follow-ups the database will cancel on retire, counted from what the store holds.
-  const openFollowups = client && followupsModelId
-    ? (records[followupsModelId] ?? []).filter((r) => cancelledOnRetire(r.data, client.id)).length
-    : 0;
-  /** Retire cannot be undone (its open follow-ups are cancelled), so it asks first and says what is lost (P3.2). */
-  const retire = async () => {
-    if (!client) return;
-    const result = await retireClient(client.id);
-    if (result?.status !== 'saved') throw new UserFacingError(failure(result));
-    // Said where the person is working: above the contact bar, or at the top of the side column (as F1).
-    setNotice(t.retiredDone(name));
-  };
+  // Said where the person is working: above the contact bar, or at the top of the side column (as F1).
+  const retired = () => setNotice(t.retiredDone(name));
   /** Un-retire happens at once; «تراجع» puts back the exact retirement it replaced (P3.1, P5.2). */
   const unretire = async () => {
     if (!client || !clientsModel) return;
@@ -584,16 +573,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
         </Overlay>
       )}
 
-      {ready && (
-        <ConfirmAction
-          open={confirmRetire}
-          onClose={() => setConfirmRetire(false)}
-          title={t.retireTitle}
-          consequence={t.retireConsequence(openFollowups)}
-          actionLabel={t.retireAction}
-          onConfirm={retire}
-        />
-      )}
+      {/* Retire cannot be undone (its open follow-ups are cancelled), so it asks first and says what is lost (P3.2). */}
+      {ready && confirmRetire && <RetireWindow clientId={client.id} onClose={() => setConfirmRetire(false)} onRetired={retired} />}
 
       {/* Create follow-up */}
       {/* DB-BW-5: the short form (type, when, who, note); the full record form keeps every field. */}

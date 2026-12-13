@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CircleDot } from 'lucide-react';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -7,6 +7,7 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 import { useAppStore } from '@/stores/appStore';
+import { loadRetirements, retirementMoments, type Retirement, type RetirementMoment } from '../../lib/retirements';
 import { when } from './tabParts';
 import { CorrectOutcomeButton } from '../outcome/CorrectOutcomeButton';
 
@@ -23,7 +24,7 @@ const TONE: Record<FollowupTone, StatusTone> = {
   cancelled: 'quiet',
 };
 
-type Row = TimelineItem & { followup?: FollowupCard; data?: Record<string, unknown> };
+type Row = TimelineItem & { followup?: FollowupCard; data?: Record<string, unknown>; moment?: RetirementMoment };
 
 /** Which row was opened, so back can return focus to it (C2, BW-CT-5). Per tab, gone once used. */
 const OPENED_KEY = 'client-timeline-opened';
@@ -41,6 +42,14 @@ function dayKey(item: TimelineItem, isAr: boolean): string {
 export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
   const navigate = useNavigate();
   const language = isAr ? 'ar' : 'en';
+  // When they were retired and came back is in the change history, not in a record of its own. Where it can't be read,
+  // the rest of the activity stays as it is.
+  const [retirements, setRetirements] = useState<Retirement[]>([]);
+  useEffect(() => {
+    let current = true;
+    void loadRetirements(view.id).then((list) => { if (current) setRetirements(Array.isArray(list) ? list : []); }, () => undefined);
+    return () => { current = false; };
+  }, [view.id, view.isRetired]);
   // Follow-ups say what they are (type, status, result, why, what came next)
   // and sit on the day they were done, cancelled or are due.
   const items = useMemo<Row[]>(() => {
@@ -51,9 +60,13 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
       const followup = describeFollowup(rec.data, isAr, rec.updated_at);
       return { ...item, followup, data: rec.data, date: followup.dateISO ?? item.date };
     });
+    for (const moment of retirementMoments(retirements, language)) {
+      const by = ctx.users.find((u) => u.id === moment.by);
+      rows.push({ id: moment.key, modelId: '', modelName: 'retirement', typeLabel: moment.title, date: moment.at, ownerName: by ? (isAr ? by.name_ar || by.name_en : by.name_en || by.name_ar) : null, status: null, summary: moment.line, href: '', moment });
+    }
     const t = (r: Row) => { const v = r.date ? Date.parse(r.date) : NaN; return Number.isNaN(v) ? -Infinity : v; };
     return rows.sort((a, b) => t(b) - t(a));
-  }, [ctx, view.id, isAr]);
+  }, [ctx, view.id, isAr, language, retirements]);
   // «رجوع» points right in Arabic, so "open" points left (B5.4).
   const Chevron = isAr ? ChevronLeft : ChevronRight;
   // A model that links to clients still loading after boot (client options
@@ -123,6 +136,16 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
           <ul className="client-tab__list">
             {group.items.map((item) => (
               <li key={`${item.modelName}-${item.id}`} className={item.data ? 'client-tab__row-line' : undefined}>
+                {item.moment ? (
+                  <div className="client-tab__row client-tab__row--still" data-client-moment={item.id}>
+                    <span className="client-tab__row-icon" aria-hidden="true"><CircleDot /></span>
+                    <span className="client-tab__row-body">
+                      <span className="client-tab__chips"><span className="client-tab__sub">{item.typeLabel}</span></span>
+                      {item.summary && <span className="client-tab__text"><bdi>{item.summary}</bdi></span>}
+                      <span className="client-tab__meta">{when(item.date, language) ?? undated}{item.ownerName ? <> · <bdi>{item.ownerName}</bdi></> : ''}</span>
+                    </span>
+                  </div>
+                ) : (
                 <button type="button" onClick={() => open(item)} className="client-tab__row" data-timeline-row={`${item.modelName}-${item.id}`}>
                   <span className="client-tab__row-icon" aria-hidden="true"><CircleDot /></span>
                   {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} language={language} undated={undated} /> : (
@@ -140,6 +163,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
                   )}
                   <span className="client-tab__row-end" aria-hidden="true"><Chevron /></span>
                 </button>
+                )}
                 {item.data && <CorrectOutcomeButton followup={{ id: item.id, data: item.data }} about={[item.followup?.title, item.followup?.result].filter(Boolean).join(' · ')} />}
               </li>
             ))}

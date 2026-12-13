@@ -40,6 +40,7 @@ import {
   TASK_INCOMING,
   TASK_MISSING,
   TASK_RECOVERY,
+  TASK_RETURNED,
   TASK_WHATSAPP,
   type FollowupsStatus,
 } from './fixture';
@@ -54,7 +55,7 @@ if (!import.meta.env.DEV) throw new Error('The follow-ups preview is development
  * The real follow-up workspace (FollowUpWorkspacePage) and the follow-up project finder (SuggestedProjectsPage) on
  * sample data, for review without signing in.
  *   ?task=booking|whatsapp|incoming|recovery|done   a late booking call, a WhatsApp sequence step, a missed call from
- *                                                   a new number, a no-show recovery call, a completed call
+ *                                                   a new number, a no-show recovery call, a completed call, a returned client's call
  *   ?screen=finder                                  the follow-up's project finder (for the booking call)
  *   ?finder=empty|needs|failed|timeout              the finder's other answers
  *   ?projects=many                                  eight more projects with places, names overlapping on the map
@@ -73,7 +74,7 @@ const params = new URLSearchParams(window.location.search);
 const statuses: FollowupsStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: FollowupsStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
-const tasks: Record<string, string> = { booking: TASK_BOOKING, whatsapp: TASK_WHATSAPP, incoming: TASK_INCOMING, recovery: TASK_RECOVERY, done: TASK_DONE };
+const tasks: Record<string, string> = { booking: TASK_BOOKING, whatsapp: TASK_WHATSAPP, incoming: TASK_INCOMING, recovery: TASK_RECOVERY, done: TASK_DONE, returned: TASK_RETURNED };
 const saveFails = params.get('save') === 'fail';
 const finderKind = params.get('finder');
 const refused = { status: 'conflict', kind: 'hard_stop', message: 'The preview refused this save.' } as const;

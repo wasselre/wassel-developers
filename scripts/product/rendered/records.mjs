@@ -754,6 +754,7 @@ async function checkLinkedHold(page, origin, width, lang) {
   if (!first.includes(W.linked) || !first.includes(W.retire) || !first.includes(W.count)) throw new Error(`${label}: the explanation does not name the follow-up, count it and offer retire (${first})`);
   if (!first.includes(W.ifAny)) throw new Error(`${label}: retire does not say open follow-ups are cancelled (BW4-BW-4)`);
   if (hedge.test(first)) throw new Error(`${label}: the explanation hedges`);
+  await heldDialog.locator('[data-client-retire] textarea').fill('Synthetic'); // the reason is asked here too (docs/client-retire.md)
   await heldDialog.getByRole('button', { name: W.retireAction, exact: true }).click();
   await heldDialog.waitFor({ state: 'detached' });
   await toast(W.retired).waitFor({ state: 'visible' });
@@ -775,6 +776,7 @@ async function checkLinkedHold(page, origin, width, lang) {
   assertNotSelfNamed(label, 'the server-found hold pop-up', heldText, names[1]);
   if (!heldText.includes(W.linked) || !heldText.includes(W.retire) || !heldText.includes(`${W.count}`)) throw new Error(`${label}: the server-found explanation does not name, count and offer retire (${heldText})`);
   if (!(await page.evaluate(() => window.recordsPreview.deletes.map((ask) => ask.call))).includes('find_linked')) throw new Error(`${label}: the server was not asked for linked records`);
+  await heldDialog.locator('[data-client-retire] textarea').fill('Synthetic'); // the reason is asked here too (docs/client-retire.md)
   await heldDialog.getByRole('button', { name: W.retireAction, exact: true }).click();
   await heldDialog.waitFor({ state: 'detached' });
   if ((await recordDeletes()).length) throw new Error(`${label}: a linked client was sent to record_delete`);
@@ -871,8 +873,9 @@ async function checkLinkedHold(page, origin, width, lang) {
   const deleteBox = await formDelete.boundingBox();
   if (!box || !deleteBox || box.height < deleteBox.height - 1 || (isPhone(width) && box.height < 44)) throw new Error(`${label}: «${W.retireAction}» is ${box?.height}px tall («حذف» ${deleteBox?.height}px)`);
   await retireButton.click();
-  const retireConfirm = page.getByRole('dialog').filter({ has: page.locator('.standard-confirm__action') });
-  await retireConfirm.locator('.standard-confirm__action').click();
+  const retireConfirm = page.getByRole('dialog').filter({ has: page.locator('[data-client-retire]') });
+  await retireConfirm.locator('textarea').fill('Synthetic');
+  await retireConfirm.getByRole('button', { name: W.retireAction, exact: true }).click();
   await retireConfirm.waitFor({ state: 'detached' });
   try { await page.locator('body').filter({ hasText: W.retiredWords }).waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: the retired client's page does not say it is retired`); }
   if (await retireButton.count() || (await page.locator('body').textContent()).includes(W.retire)) throw new Error(`${label}: the retired client's page still advises retire`);

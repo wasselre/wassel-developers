@@ -49,6 +49,9 @@ export const DERIVED_READONLY_SLUGS = [
   'is_retired',
   'retired_at',
   'retired_reason',
+  'retired_note',
+  'retired_return_on',
+  'retired_by',
 ] as const;
 
 export type DerivedReadOnlySlug = (typeof DERIVED_READONLY_SLUGS)[number];
@@ -156,6 +159,8 @@ export interface ClientView {
   isRetired: boolean;
   retiredAt: string | null;
   retiredReason: string | null;
+  /** The day (YYYY-MM-DD) a retired client returns, if one was agreed (docs/client-retire.md). */
+  retiredReturnOn: string | null;
   // Preferences
   preferredUnitType: string[];
   budget: NumericRange | null;
@@ -635,6 +640,7 @@ export function resolveClientView(client: AppRecord, ctx: ClientViewCtx): Client
     isRetired: data.is_retired === true,
     retiredAt: nonEmptyString(data.retired_at),
     retiredReason: nonEmptyString(data.retired_reason),
+    retiredReturnOn: nonEmptyString(data.retired_return_on),
     preferredUnitType: asStringArray(data.preferred_unit_type),
     budget: readRange(data.budget),
     preferredCity: cityNames[0] ?? null,

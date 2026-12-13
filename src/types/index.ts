@@ -2604,8 +2604,8 @@ export interface AppState {
   deleteRecord: (modelId: string, recordId: string) => void;
   /** Retire a client — hides it from lists + every count without deleting it.
    *  Reversible via `unretireClient` and auto-reversed when the client messages
-   *  us again (DB trigger). No-op if the id isn't a loaded clients record. */
-  retireClient: (recordId: string, reason?: string) => Promise<SaveResult | null>;
+   *  us again (DB trigger) or on the day given. No-op if the id isn't a loaded clients record. */
+  retireClient: (recordId: string, why: RetireDetails) => Promise<SaveResult | null>;
   /** Un-retire a client — clears the retirement flag so it re-appears. */
   unretireClient: (recordId: string) => Promise<SaveResult | null>;
   /** Read-only single-record refresh from `unified_records`, merged through the
@@ -3094,3 +3094,6 @@ export interface AgentQuestion {
   status: 'open' | 'answered' | 'answered_directly' | 'dismissed';
   created_at: string;
 }
+
+/** Why a client is retired, in the person's words, and the day (YYYY-MM-DD) they return, if any (docs/client-retire.md). */
+export interface RetireDetails { note: string; returnOn: string | null }

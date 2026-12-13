@@ -258,6 +258,7 @@ async function checkReady(page, origin, width, height, lang) {
   await confirm.getByRole('button', { name: t.retireAction }).waitFor({ state: 'visible' });
   if (!(await confirm.textContent()).includes(t.consequence)) throw new Error(`${label}: the retire question does not say the open follow-ups are cancelled`);
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE)) throw new Error(`${label}: retired before confirming`);
+  await confirm.locator('[data-client-retire] textarea').fill('Synthetic');
   await confirm.getByRole('button', { name: t.retireAction }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== true) throw new Error(`${label}: retire did not change the client`);
@@ -398,6 +399,7 @@ async function checkVariants(page, origin, width, height, lang) {
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: t.tools }).click();
   await page.getByRole('dialog').getByRole('button', { name: t.retire, exact: true }).click();
+  await page.getByRole('dialog').locator('[data-client-retire] textarea').fill('Synthetic');
   await page.getByRole('dialog').getByRole('button', { name: t.retireAction }).click();
   await page.locator('[role="dialog"] .standard-failure-banner').waitFor({ state: 'visible' });
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE)) throw new Error(`${label}: a refused retire changed the client`);

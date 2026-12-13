@@ -26,6 +26,7 @@ import QuickAppointmentModal from './components/QuickAppointmentModal';
 import AppointmentStepCard, { appointmentStepMode } from './components/AppointmentStepCard';
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
+import { ClientReturnNotice } from './components/ClientReturnNotice';
 import { CorrectOutcomeButton } from '@/pages/Clients/components/outcome/CorrectOutcomeButton';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
 import { salesRpc } from '@/lib/appSales/client';
@@ -498,6 +499,7 @@ export default function FollowUpWorkspacePage() {
         phones={ctx.phones}
       />
 
+      <ClientReturnNotice data={record.data} />
       {record.data.initial_contact_satisfied === true && <FuNotice tone="sand">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</FuNotice>}
       <PrimaryAction
         phones={ctx.phones}

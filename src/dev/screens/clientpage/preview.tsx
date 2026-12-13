@@ -15,7 +15,8 @@ import ClientDetailModal from '@/pages/Followups/components/ClientDetailModal';
 import { installCoveragePreview } from '@/pages/Followups/components/QuickFollowupModal';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
-import type { AppRecord } from '@/types';
+import type { AppRecord, RetireDetails } from '@/types';
+import type { Retirement } from '@/pages/Clients/lib/retirements';
 import {
   buildClientPageFixture,
   ownerMoveAnswers,
@@ -27,6 +28,7 @@ import {
   CLIENT_WANTS,
   CLIENT_FINANCING,
   CLIENT_WHATSAPP,
+  CLIENT_PAGE_REP_ID,
   type ClientPageStatus,
 } from './fixture';
 import { installCorrectOutcomePreview, isCorrectCase } from './correctOutcome';
@@ -50,6 +52,8 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?save=fail                               every save is refused, to show the failure messages
  *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
  *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
+ *   ?client=retired&why=1                    a client somebody retired, with the reason and the day they return
+ *   ?history=1                               the client was retired once before and returned on the agreed day
  *   ?menu=open|closed                        beside the app's side menu, open or closed
  *   ?client=financing&tab=activity&correct=today|request|…   «تصحيح النتيجة» with sample answers (correctOutcome.ts);
  *                                            &closed=1 leaves the window closed, as a person finds the page
@@ -89,6 +93,10 @@ window.WebSocket = class {
 
 const levels = ['view', 'team', 'manager'] as const;
 const fixture = buildClientPageFixture({ status, access: levels.find((level) => level === params.get('access')) ?? 'edit' });
+if (params.get('why') === '1') {
+  const row = Object.values(fixture.records).flat().find((r) => r.id === CLIENT_RETIRED);
+  if (row) Object.assign(row.data, { client_name: language === 'ar' ? 'سارة · عميلة تجريبية' : 'Sara · sample client', retired_reason: 'manual', retired_note: language === 'ar' ? 'يشتري بعد انتهاء العام الدراسي' : 'Buying after the school year', retired_return_on: `${new Date().getFullYear() + 1}-06-01` });
+}
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];
@@ -108,6 +116,7 @@ const linkedPeople = params.get('people') === 'some' ? [
 ] : [];
 installSalesPreviewRpc(async (name, args) => {
   if (name === 'app_client_people') return linkedPeople;
+  if (name === 'app_client_retirements') return retirements;
   if (name === 'app_sales_owner_move_people') return ownerMove.people;
   if (name === 'app_sales_owner_move_summary') return ownerMove.summary((args.p_clients as string[])[0]!, args.p_to as string | null);
   if (name === 'app_sales_owner_move') {
@@ -153,21 +162,26 @@ useAppStore.setState({
   },
   openChatComposer: (request: unknown) => { asked.composer.push(request); },
   // Retire and un-retire change the sample client in memory only, as the store would after a save.
-  retireClient: async (recordId: string) => {
+  retireClient: async (recordId: string, why: RetireDetails) => {
     asked.retire.push(recordId);
     if (saveFails) return refused;
-    setRetired(recordId, true);
+    setRetired(recordId, why);
     return { status: 'saved' };
   },
   unretireClient: async (recordId: string) => {
     asked.unretire.push(recordId);
     if (saveFails) return refused;
-    setRetired(recordId, false);
+    setRetired(recordId, null);
     return { status: 'saved' };
   },
 } as never);
 
-function setRetired(recordId: string, retired: boolean) {
+/** The change history of this page's sample: what was retired and brought back here, and one earlier time. */
+const retirements: Retirement[] = params.get('history') === '1' ? [{ id: 1, at: new Date(Date.now() - 200 * 86_400_000).toISOString(), reason: 'manual', note: language === 'ar' ? 'يشتري بعد انتهاء العام الدراسي' : 'Buying after the school year', return_on: new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10), by: CLIENT_PAGE_REP_ID, back_at: new Date(Date.now() - 20 * 86_400_000).toISOString(), back_by: null, back_source: 'return_date' }] : [];
+function setRetired(recordId: string, why: RetireDetails | null) {
+  const retired = why !== null, by = useAppStore.getState().currentUserId;
+  if (why) retirements.unshift({ id: retirements.length + 1, at: new Date().toISOString(), reason: 'manual', note: why.note, return_on: why.returnOn, by, back_at: null, back_by: null, back_source: null });
+  else if (retirements[0] && !retirements[0].back_at) Object.assign(retirements[0], { back_at: new Date().toISOString(), back_by: by });
   useAppStore.setState((state) => {
     const clientsModel = state.models.find((m) => m.name === 'clients');
     if (!clientsModel) return {};
@@ -175,7 +189,7 @@ function setRetired(recordId: string, retired: boolean) {
       records: {
         ...state.records,
         [clientsModel.id]: (state.records[clientsModel.id] ?? []).map((record) => (record.id === recordId
-          ? { ...record, version: (record.version ?? 1) + 1, data: { ...record.data, is_retired: retired, retired_at: retired ? new Date().toISOString() : null, retired_reason: retired ? 'manual' : null } }
+          ? { ...record, version: (record.version ?? 1) + 1, data: { ...record.data, is_retired: retired, retired_at: retired ? new Date().toISOString() : null, retired_reason: retired ? 'manual' : null, ...(why ? { retired_note: why.note, retired_return_on: why.returnOn, retired_by: by } : {}) } }
           : record)),
       },
     };

@@ -24,6 +24,8 @@ export const TASK_INCOMING = id(303);
 export const TASK_RECOVERY = id(304);
 /** A completed booking call (read-only). */
 export const TASK_DONE = id(305);
+/** The call for a client who returned on the day agreed when they were retired. */
+export const TASK_RETURNED = id(306);
 /** A follow-up nobody has (the empty state: not found). */
 export const TASK_MISSING = id(399);
 export const CLIENT_SARA = id(201);
@@ -143,6 +145,11 @@ export function buildFollowupsFixture({ status = 'ready', access: level = 'edit'
   row('followups', 305, {
     client_id: id(201), client_phone: '+966500000201', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['appointment_booking_call'],
     followup_status: 'completed', call_result: 'no_answer', actual_datetime: at(-26), scheduled_datetime: at(-27), followup_number: 1,
+  });
+  row('followups', 306, {
+    client_id: id(201), sales_rep: FOLLOWUPS_REP_ID, followup_type: ['follow_up_call_after_visit'],
+    followup_status: 'open', scheduled_datetime: at(1), followup_number: 1, next_action_rule: 'client_return',
+    client_return_note: 'يشتري بعد انتهاء العام الدراسي', client_return_by: FOLLOWUPS_REP_ID,
   });
   row('appointments', 401, { client_id: id(202), appointment_date: at(-20), appointment_status: 'no_show', project_id: id(111), sales_rep: FOLLOWUPS_REP_ID });
   row('client_property_options', 551, { client_id: id(201), source_type: 'project', source_id: id(101), source_name: 'مشروع الشمال · نموذج', status: 'suitable', added_from: 'manual' });

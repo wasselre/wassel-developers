@@ -92,6 +92,12 @@ export function describeFollowup(data: Record<string, unknown>, isAr: boolean, u
   }
   if (str(data.client_messaged_at)) lines.push(isAr ? 'فُتحت لأن العميل راسل على واتساب' : 'Opened because the client messaged on WhatsApp');
 
+  // The day agreed when they were retired (docs/client-retire.md).
+  if (data.next_action_rule === 'client_return') {
+    const why = str(data.client_return_note);
+    lines.push(`${isAr ? 'عاد العميل في التاريخ المتفق عليه' : 'The client returned on the agreed day'}${why ? `${isAr ? '. سبب التقاعد: ' : '. Why they were retired: '}${why}` : ''}`);
+  }
+
   const notes = str(data.outcome_notes) ?? str(data.call_list_note) ?? str(data.notes);
   if (notes) lines.push(notes);
 

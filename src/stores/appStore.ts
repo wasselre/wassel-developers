@@ -109,7 +109,7 @@ import type {
   FreezeCoercionFailure,
   FreezeResult,
   SaveRecordOpts,
-  SaveResult,
+  RetireDetails, SaveResult,
 } from '@/types';
 import { activityLogger } from '@/lib/activityLogger';
 import { chatStatusRefusalMessage, classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
@@ -4881,7 +4881,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // (unfrozen) clients record — the client keeps all its data + relationships
   // and is only hidden from lists and every count. Writes go through
   // `saveRecord` so they surface + persist failures like any other save.
-  retireClient: async (recordId: string, reason = 'manual'): Promise<SaveResult | null> => {
+  retireClient: async (recordId: string, why: RetireDetails): Promise<SaveResult | null> => {
     const state = get();
     const clientsModel = state.models.find((m) => m.name === 'clients');
     if (!clientsModel) return null;
@@ -4893,7 +4893,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...rec.data,
         is_retired: true,
         retired_at: new Date().toISOString(),
-        retired_reason: reason,
+        retired_reason: 'manual',
+        // The database checks these, writes who did it itself, and takes all three off when the client is back.
+        retired_note: why.note,
+        retired_return_on: why.returnOn,
+        retired_by: state.currentUserId,
       },
     };
     return get().saveRecord(updated);
@@ -4904,10 +4908,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!clientsModel) return null;
     const rec = (state.records[clientsModel.id] ?? []).find((r) => r.id === recordId);
     if (!rec) return null;
+    const { retired_note: _note, retired_return_on: _day, retired_by: _by, ...rest } = rec.data;
     const updated: AppRecord = {
       ...rec,
       data: {
-        ...rec.data,
+        ...rest,
         is_retired: false,
         retired_at: null,
         retired_reason: null,

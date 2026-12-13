@@ -80,6 +80,9 @@ const SAVE_STOPS: Array<[RegExp, [ar: string, en: string]]> = [
 
 /** The sales rules' own refusals (app_private.sales_save) that a record form can meet, worded. */
 const SALES_RULES: Array<[RegExp, [ar: string, en: string]]> = [
+  [/^Say why this client is retired/i, ['اكتب سبب تقاعد العميل.', 'Write why this client is retired.']],
+  [/^The reason is too long/i, ['السبب أطول من 500 حرف. اختصره ثم أعد المحاولة.', 'The reason is longer than 500 letters. Shorten it and try again.']],
+  [/^The return day must be after today|^Choose a valid day for the return/i, ['اختر تاريخ رجوع بعد اليوم.', 'Choose a return day after today.']],
   [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل موجود؛ افتح سجله، أو اطلب من مسؤوله أو المدير إن لم تستطع فتحه.', "This phone already belongs to a client; open that record, or ask its owner or a manager if you can't."]],
   [/^Choose an active sales employee/i, ['اختر موظف مبيعات نشطاً ليكون المسؤول.', 'Choose an active sales employee as the owner.']],
   [/^Look the number up again/i, ['أعد كتابة الرقم ثم سجّل الزيارة.', 'Type the number again, then log the visit.']],

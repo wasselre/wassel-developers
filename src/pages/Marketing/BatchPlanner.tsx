@@ -154,7 +154,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   };
   const postEditor = (post: PlannedPost, onChange: (next: PlannedPost) => void) => (
     <>
-      <PostSpecEditor ar={s.ar} catalog={catalog} allowed={allowed} value={post} onChange={onChange} />
+      <PostSpecEditor compact ar={s.ar} catalog={catalog} allowed={allowed} value={post} onChange={onChange} />
       <PostBrief value={post.brief} fallback={plan.brief} ar={s.ar} onChange={(brief) => onChange({ ...post, brief })} />
     </>
   );

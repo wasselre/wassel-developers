@@ -9,17 +9,14 @@ import { normalizeText } from '../../../src/lib/whatsappFlows/text.js';
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
 import { uuidV5FromWidSync } from '../chatIngest.js';
 import { getServiceSupabase } from '../supabaseServer.js';
-import { recordOutboundMessage } from '../whatsappSendAuth.js';
+import { fileStart, fileStop } from '../whatsappStop.js';
 import { flowsOnInbound } from './flows.js';
 import type { CloudLineRecord } from './lines.js';
-import { sendOnCloudLine } from './send.js';
 import type { CloudInboundMessage, CloudStatus } from './webhook.js';
 
 /** Words that stop broadcasts, and words that start them again (folded as keywords are). */
 export const STOP_WORDS = ['stop', 'unsubscribe', 'ايقاف', 'الغاء الاشتراك', ...EXTRA_OPT_OUT_EXACT].map(normalizeText);
 export const START_WORDS = ['start', 'اشتراك'].map(normalizeText);
-
-const STOPPED_REPLY = 'تم إيقاف رسائلنا الجماعية لك. للعودة اكتب: اشتراك\nYou will not receive our broadcasts any more. To join again, reply START.';
 
 export function broadcastsOn(): boolean {
   const c = whatsappCloudCapability;
@@ -30,25 +27,13 @@ export function broadcastsOn(): boolean {
 export async function optOutWord(line: CloudLineRecord, message: CloudInboundMessage, chatWid: string): Promise<boolean> {
   if (message.type !== 'text' || !message.text) return false;
   const said = normalizeText(message.text);
-  const db = getServiceSupabase();
   if (START_WORDS.includes(said)) {
-    const { error } = await db.from('app_whatsapp_opt_outs').delete().eq('chat_wid', chatWid);
-    if (error) throw new Error(`Opt-outs: ${error.message}`);
+    await fileStart({ chatWid, messageId: message.messageId, at: message.sentAt });
     return true;
   }
   // isExtraOptOutWord also reads «وقف» with a direction mark or a rare diacritic inside it, which normalizeText turns into a space.
   if (!STOP_WORDS.includes(said) && !isExtraOptOutWord(message.text)) return false;
-  const { error } = await db.from('app_whatsapp_opt_outs').upsert(
-    { chat_wid: chatWid, chat_record_id: uuidV5FromWidSync(chatWid), source: 'keyword', note: message.text.slice(0, 300) },
-    { onConflict: 'chat_wid' },
-  );
-  if (error) throw new Error(`Opt-outs: ${error.message}`);
-  const recipient = message.fromPhone ? `+${message.fromPhone}` : message.userId;
-  if (broadcastsOn() && recipient) {
-    const reference = `optout:${message.messageId}`;
-    const sent = await sendOnCloudLine(line, { phone: recipient, body: STOPPED_REPLY, reference });
-    await recordOutboundMessage({ chatWid, deviceId: line.session, body: STOPPED_REPLY, reference, sendSource: 'opt_out', messageWid: sent.wid, outcome: 'accepted' });
-  }
+  await fileStop({ session: line.session, chatWid, messageId: message.messageId, text: message.text, at: message.sentAt });
   return true;
 }
 
@@ -68,6 +53,7 @@ export async function afterInbound(line: CloudLineRecord, message: CloudInboundM
       chatRecordId: uuidV5FromWidSync(chatWid),
       contactName: message.profileName,
       messageId: message.messageId,
+      sentAt: message.sentAt,
       text: message.text ?? reply?.title ?? null,
       choiceId: reply && reply.kind !== 'button' ? reply.id : null,
       buttonPayload: reply?.kind === 'button' ? reply.id : null,

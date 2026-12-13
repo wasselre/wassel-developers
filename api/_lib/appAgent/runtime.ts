@@ -13,6 +13,7 @@ import { whatsappAgent as config, whatsapp } from '../../../config/runtimeBindin
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
 import { readLine, sendOnLine, uploadFile, WhatsAppLineDownError } from '../whatsappGateway.js';
 import { readDownLine } from '../whatsappLine.js';
+import { confirmStop } from '../whatsappStop.js';
 import { cloudLineForSend } from '../whatsappCloud/lines.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
@@ -59,8 +60,11 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const plan = await planAgentTurn(context, generate);
     const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
     // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
-    // confirmed to the customer, `if (result?.stopped) await confirmStop(session, chatWid, messageId)`. `stopped` is
-    // false when the customer had already come back after that message. It must never fail the saved turn.
+    // confirmed to the customer. `stopped` is false when the customer had already come back after that message.
+    // It never fails the saved turn: confirmStop catches its own failures and takes ten seconds at most.
+    const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
+    if (result?.stopped && asked)
+        await confirmStop(context.session, context.chat_wid, asked);
     if (result?.committed && context.messages.length > MEMORY_WINDOW) {
         const work: MemoryWork = budgetMs => updateChatMemory(svc, job, context, memoryGenerate, entity, budgetMs);
         if (later)

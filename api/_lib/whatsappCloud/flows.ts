@@ -48,6 +48,8 @@ export interface FlowInbound {
   chatRecordId: string | null;
   contactName: string | null;
   messageId: string;
+  /** When the customer sent it. A stop ends only the runs from before it, so a run counts from this time. */
+  sentAt?: string | null;
   text: string | null;
   /** The id of a tapped reply button or list row. */
   choiceId: string | null;
@@ -223,6 +225,21 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
   }
 }
 
+/**
+ * The run is still this runner's: a customer's stop, a colleague or a pause can end it between two steps. The stop
+ * list is read too: a run being made while the stop was saved was not there yet for the stop to end.
+ */
+async function stillMine(run: RunRow, leaseToken: string, now: Date): Promise<boolean> {
+  const { data, error } = await db().from('app_whatsapp_flow_runs').select('started_at').eq('id', run.id).eq('lease_token', leaseToken).in('status', [...LIVE]).maybeSingle();
+  if (error) throw new Error(`Flow runs: ${error.message}`);
+  if (!data) return false;
+  const { data: stop, error: stopError } = await db().from('app_whatsapp_opt_outs').select('chat_wid')
+    .eq('chat_wid', run.chat_wid).gte('opted_out_at', (data as { started_at: string }).started_at).maybeSingle();
+  if (stopError) throw new Error(`Opt-outs: ${stopError.message}`);
+  if (stop) await release(run.id, leaseToken, { status: 'stopped', last_error: 'opted_out', ended_at: now.toISOString(), wake_at: null });
+  return !stop;
+}
+
 async function release(runId: string, leaseToken: string, patch: Record<string, unknown>): Promise<void> {
   const { error } = await db().from('app_whatsapp_flow_runs')
     .update({ ...patch, lease_until: null, lease_token: null, updated_at: new Date().toISOString() })
@@ -266,6 +283,7 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
     const step = stepFlow(graph, state, { now, timeZone: TIME_ZONE, contact: { name: run.contact_name, phone: phoneOf(run.chat_wid) }, tags, windowOpen: open }, next);
     next = { type: 'none' };
     for (const action of step.actions) {
+      if (!(await stillMine(run, leaseToken, now))) return;
       const applied = await applyAction({ ...run, state }, line, action, tags);
       if (applied.ok) continue;
       if (applied.retry) {
@@ -337,6 +355,7 @@ export async function flowsOnInbound(message: FlowInbound, now: Date = new Date(
       trigger: match.trigger,
       status: 'running',
       state: newRunState(flow.published_graph),
+      started_at: new Date(Math.min(now.getTime(), Date.parse(message.sentAt ?? '') || now.getTime())).toISOString(),
     }).select('id').single();
     if (error) {
       // Another message started a run for this customer a moment ago; that one goes on.

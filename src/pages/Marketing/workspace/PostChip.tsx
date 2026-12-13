@@ -52,7 +52,8 @@ export interface PostChipProps {
 
 /**
  * One post as a small picture chip: what it looks like, its name, where it goes and how it stands. A card lays itself
- * out by its own width: picture on top in a narrow week column, picture beside the words in a wide row.
+ * out by its own width: picture on top in a narrow week column, picture beside the words in a wide row. A work with no
+ * picture yet keeps a small shape beside its name in both, never a large empty frame.
  * It asks for its own picture: the chips drawn together are gathered into one request (useSignedThumb), so a page needs
  * no <ThumbSigner> around them, and a chip that is not on screen asks for nothing.
  */
@@ -77,7 +78,7 @@ export function PostChip({ title, asset, platform, icon, state, short, tone, fla
       </span>
     </span>
   );
-  const shared = { className: `post-chip post-chip--${size} post-chip--${tone}`, title: [title, state, flag].filter(Boolean).join(' · ') };
+  const shared = { className: `post-chip post-chip--${size} post-chip--${tone}${asset ? '' : ' post-chip--bare'}`, title: [title, state, flag].filter(Boolean).join(' · ') };
   // The chip itself never starts a browser drag; a page that lets people drag one wraps it.
   if (to) return <Link {...shared} to={to} draggable={false} onClick={onClick}>{body}</Link>;
   if (onClick) return <button {...shared} type="button" onClick={onClick}>{body}</button>;

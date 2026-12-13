@@ -34,6 +34,11 @@ describe('the asset that pictures a work', () => {
 describe('the picture chip', () => {
   const draw = (props: Partial<PostChipProps> = {}) => renderToStaticMarkup(<MemoryRouter><PostChip title="Garden view" asset={null} state="Scheduled" tone="scheduled" {...props} /></MemoryRouter>);
 
+  it('keeps a small shape, never a large empty frame, for a work with no picture yet', () => {
+    expect(draw({ size: 'card' })).toContain('post-chip--bare');
+    expect(draw({ size: 'card' })).toContain('No picture yet');
+    expect(draw({ size: 'card', asset: { file_id: 'file-a', url: null, thumb_url: null, kind: 'photo', mime_type: 'image/png' } })).not.toContain('post-chip--bare');
+  });
   it('is a link, a button or plain text, by what it is given', () => {
     expect(draw({ to: '/m/content/1' })).toMatch(/^<a .*href="\/m\/content\/1"/);
     expect(draw({ onClick: vi.fn() })).toMatch(/^<button .*type="button"/);

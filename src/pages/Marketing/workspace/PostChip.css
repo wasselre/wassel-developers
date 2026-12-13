@@ -77,6 +77,16 @@ a.post-chip:focus-visible, button.post-chip:focus-visible { outline: 2px solid v
     inset-inline: var(--standard-space-4); inset-block-start: calc(50% + 14px); width: auto; height: auto; clip-path: none;
     color: var(--standard-earth); font-size: var(--standard-text-14); text-align: center;
   }
+  /* No picture yet: a small shape beside the name, the state under both. The words «No picture yet» are still read aloud. */
+  .post-chip--card.post-chip--bare .post-chip__in { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; }
+  .post-chip--card.post-chip--bare .post-chip__pic { width: 32px; height: 32px; }
+  .post-chip--card.post-chip--bare .post-chip__art svg { width: 16px; height: 16px; }
+  .post-chip--card.post-chip--bare .post-chip__mark { inset-block-end: -3px; inset-inline-end: -4px; width: 18px; height: 18px; border-radius: 6px; }
+  .post-chip--card.post-chip--bare .post-chip__mark svg { width: 10px; height: 10px; }
+  .post-chip--card.post-chip--bare .post-chip__missing { inset: auto; width: 1px; height: 1px; clip-path: inset(50%); }
+  .post-chip--card.post-chip--bare .post-chip__words { display: contents; }
+  .post-chip--card.post-chip--bare .post-chip__title { -webkit-line-clamp: 3; font-size: var(--standard-text-14); line-height: 1.35; }
+  .post-chip--card.post-chip--bare .post-chip__line { grid-column: 1 / -1; font-size: var(--standard-text-14); line-height: 1.35; }
 }
 
 @media (max-width: 767px) {

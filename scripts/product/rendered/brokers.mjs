@@ -378,7 +378,18 @@ async function checkRules(page, origin, width) {
   for (const text of ['متى تُستحق العمولة', 'بعد الإفراغ', 'بعد تأكيد الحجز']) if (!(await body(page)).includes(text)) throw new Error(`${label}: the rules are missing «${text}»`);
   await visibleMain(page).first().click();
   await page.getByRole('status').filter({ hasText: 'حُفظت القواعد.' }).waitFor({ state: 'visible' });
-  console.log(`ok ${label}: rules save with Arabic digits read`);
+  // Changing when a commission is due asks about the unpaid ones; the answer starts as no.
+  if (await page.locator('[data-apply-unpaid]').count()) throw new Error(`${label}: the question shows with nothing changed`);
+  await page.getByRole('button', { name: 'بعد تأكيد الحجز', exact: true }).or(page.getByRole('radio', { name: 'بعد تأكيد الحجز', exact: true })).first().click();
+  const ask = page.locator('[data-apply-unpaid]');
+  await ask.waitFor({ state: 'visible' });
+  if (!(await ask.textContent()).includes('تبقى على موعدها الحالي')) throw new Error(`${label}: the answer does not start as no`);
+  await ask.getByText('نعم', { exact: true }).click();
+  if (!(await ask.textContent()).includes('يمكن صرف المعتمد منها الآن')) throw new Error(`${label}: yes does not say what happens`);
+  await checkBasics(page, `${label}-ask`, width, 1);
+  await visibleMain(page).first().click();
+  await page.getByRole('status').filter({ hasText: 'من العمولات غير المصروفة' }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: rules save with Arabic digits read; the unpaid commissions follow only on a yes`);
 }
 
 async function checkCommissions(page, origin, width, lang) {

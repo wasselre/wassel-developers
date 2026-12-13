@@ -99,7 +99,7 @@ Migration `20261103400200_broker_review.sql`, Nuzul audit B02 and C02.
 
 Owner decision, 13 Dec 2026 (Sales review point 29), migration `20261213140000_commission_timing.sql`.
 
-- **The moment.** `commission_due` says when: after the title transfer (the default) or after the reservation is confirmed. Each commission keeps the moment it was created with (`due_rule`); changing the setting applies to new ones. Those that existed when the setting arrived wait for the title transfer.
+- **The moment.** `commission_due` says when: after the title transfer (the default) or after the reservation is confirmed. Each commission keeps the moment it was created with (`due_rule`); changing the setting applies to new ones. When unpaid commissions wait for the old moment, the screen asks whether they follow; the answer starts as no, paid and cancelled ones never change, and the log keeps who, when, both moments and which commissions (`apply_to_unpaid`, owner, 13 Dec 2026). Those that existed when the setting arrived wait for the title transfer.
 - **Reviewing and approving** can happen earlier. Paying before the moment is refused (`commission_not_due`), by `app_private.commission_due_at`, the one place it is decided.
 - **Proof.** Paying needs a reference or a receipt (`payment_proof`). The receipt is the payer's own upload and never sits on the reservation, because people who see a deal do not all see its commission. Whoever may see the commission may open it (`app_files_follow_commission`).
 - **The list** shows the deal's stage, worked out as on the Deals page. It sends statuses only: no bank, amount or date of the financing.

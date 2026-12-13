@@ -124,6 +124,8 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     return change();
   };
 
+  const unpaid = () => { const open = commissions.filter((c) => c.status === 'pending' || c.status === 'approved');
+    return { confirmation: open.filter((c) => c.due_rule === 'confirmation').length, title_transfer: open.filter((c) => c.due_rule === 'title_transfer').length }; };
   const brokersApi: BrokersApi = {
     directory: () => read(() => ({ rules, brokers })),
     saveBroker: (input) => write(() => {
@@ -143,8 +145,18 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
       registrations.unshift(reg(`r${registrations.length + 1}`, b, c, projects.findIndex((p) => p.id === i.project_id), 'active', 0, rules.registration_valid_days));
     }) as Promise<void>,
     endRegistration: (id, reason) => write(() => { Object.assign(registrations.find((r) => r.id === id)!, { state: 'ended', end_reason: reason, ended_at: now() }); }) as Promise<void>,
-    rules: () => read(() => rules),
-    saveRules: async (next) => { await write(() => { rules = clone(next); }); return clone(rules); },
+    rules: () => read(() => ({ ...rules, unpaid: unpaid() })),
+    saveRules: async ({ apply_to_unpaid: yes, ...next }) => {
+      let applied = 0;
+      await write(() => {
+        if (yes && next.commission_due !== rules.commission_due) for (const c of commissions) if ((c.status === 'pending' || c.status === 'approved') && c.due_rule !== next.commission_due) {
+          c.due_rule = next.commission_due; applied += 1;
+          c.is_due = next.commission_due === 'confirmation' || c.deal?.status === 'sold';
+        }
+        rules = clone(next);
+      });
+      return { ...clone(rules), applied, unpaid: unpaid() };
+    },
     commissions: (f) => read(() => {
       const scoped = commissions.filter((c) => (!f.project || c.project.id === f.project) && (!f.broker || c.broker.id === f.broker));
       const totals = Object.fromEntries((['pending', 'approved', 'paid', 'cancelled'] as const).map((s) => {

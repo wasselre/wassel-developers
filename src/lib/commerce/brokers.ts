@@ -35,7 +35,13 @@ export interface BrokerRules {
   registration_valid_days: number; multiple_brokers: boolean; default_commission_percent: number;
   /** Absent where the database does not have the setting yet: the screen then does not offer it. */
   commission_due?: CommissionDue;
+  /** Unpaid commissions waiting for each moment; only for whoever may change the rules. */
+  unpaid?: Record<CommissionDue, number>;
+  /** After a save: how many unpaid commissions took the new moment. */
+  applied?: number;
 }
+/** What a save sends. `apply_to_unpaid` absent means no. */
+export type BrokerRulesSave = Omit<BrokerRules, 'unpaid' | 'applied'> & { apply_to_unpaid?: boolean };
 export interface BrokerDirectory { rules: BrokerRules; brokers: Broker[] }
 export interface BrokerInput {
   id?: string; name: string; company: string; phone: string; fal_licence: string; status: BrokerStatus;
@@ -157,7 +163,7 @@ export interface BrokersApi {
   register: (input: { broker_id: string; client_id: string; project_id: string; note: string }) => Promise<void>;
   endRegistration: (id: string, reason: string) => Promise<void>;
   rules: () => Promise<BrokerRules>;
-  saveRules: (rules: BrokerRules) => Promise<BrokerRules>;
+  saveRules: (rules: BrokerRulesSave) => Promise<BrokerRules>;
   commissions: (f: CommissionFilters) => Promise<CommissionList>;
   commissionAction: (action: CommissionAction, id: string, payload?: Record<string, unknown>) => Promise<void>;
   /** Keeps a payment receipt as the person's own file; paying puts it on the commission. */

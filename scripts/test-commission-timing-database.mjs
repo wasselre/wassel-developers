@@ -484,6 +484,79 @@ await test('20: the list says the deal’s facts for its stage, when it is due, 
   assert.deepEqual([c.is_due, c.deal.status], [false, 'cancelled']);
 });
 
+// Saad, 13 Dec 2026: a change of the setting asks whether the unpaid commissions follow.
+const apply = (commission_due, apply_to_unpaid) => bAction(U.manager, 'rules_save', { ...RULES, commission_due, ...(apply_to_unpaid === undefined ? {} : { apply_to_unpaid }) });
+const dues = async () => Object.fromEntries((await q('select id, due_rule from app_commissions')).map((r) => [r.id, r.due_rule]));
+const unpaidIds = async () => (await q("select id from app_commissions where status in ('pending','approved') order by id")).map((r) => r.id);
+const lastRules = async () => (await q("select actor_id, details from app_commerce_log where entity='rules' order by id desc limit 1"))[0];
+
+await test('apply: no, and an old screen that does not ask, leave every commission as it was', async () => {
+  const before = await dues();
+  for (const answer of [undefined, false, null, 'true', 1]) {
+    const out = await apply('confirmation', answer);
+    assert.equal(out.applied, 0, String(answer));
+    assert.deepEqual(await dues(), before);
+    assert.deepEqual((await lastRules()).details.applied_to, []);
+    await apply('title_transfer', false);
+  }
+});
+
+await test('apply: yes moves the unpaid ones both ways, never a paid or cancelled one, and the log says which', async () => {
+  const waiting = await approve(await dealFor()), pending = await dealFor();
+  const closed = await q("select id, due_rule, status, amount, paid_on from app_commissions where status in ('paid','cancelled') order by id");
+  const before = await dues(), open = await unpaidIds();
+  const toMove = open.filter((id) => before[id] === 'title_transfer');
+  assert.deepEqual((await rulesNow()).unpaid, { title_transfer: toMove.length, confirmation: open.length - toMove.length });
+  const out = await apply('confirmation', true);
+  assert.deepEqual([out.applied, out.unpaid], [toMove.length, { title_transfer: 0, confirmation: open.length }]);
+  const entry = await lastRules();
+  assert.equal(entry.actor_id, U.manager);
+  assert.deepEqual([entry.details.commission_due_before, entry.details.commission_due, [...entry.details.applied_to].sort()], ['title_transfer', 'confirmation', [...toMove].sort()]);
+  const own = (await log('commission', waiting.id)).at(-1);
+  assert.deepEqual([own.action, own.actor_id, own.details], ['commission_due_changed', U.manager, { from: 'title_transfer', to: 'confirmation' }]);
+  assert.ok((await log('commission', waiting.id))[0].at);
+  // The approved one can be paid now; the pending one still needs its approval.
+  await cAction(U.payer, 'pay', waiting.id, { reference: 'TRX-A1' });
+  await refused(cAction(U.payer, 'pay', pending.id, { reference: 'TRX-A2' }), 'WS409', /commission_state/);
+  // Back, with yes: an approved one waits again; the one just paid stays paid with the moment it had.
+  await approve(pending);
+  await apply('title_transfer', true);
+  await refused(cAction(U.payer, 'pay', pending.id, { reference: 'TRX-A2' }), 'WS409', /commission_not_due/);
+  const paid = await commissionOf(waiting.tx);
+  assert.deepEqual([paid.status, paid.due_rule], ['paid', 'confirmation']);
+  assert.deepEqual(await q("select id, due_rule, status, amount, paid_on from app_commissions where status in ('paid','cancelled') and id <> $1 order by id", [waiting.id]), closed);
+});
+
+await test('apply: one paid after the screen counted is left alone; saving again without a change moves nothing', async () => {
+  await apply('confirmation', true);
+  const paidMeanwhile = await approve(await dealFor()), other = await dealFor();
+  const counted = (await rulesNow()).unpaid.confirmation;
+  await cAction(U.payer, 'pay', paidMeanwhile.id, { reference: 'TRX-A3' });
+  assert.equal((await apply('title_transfer', true)).applied, counted - 1);
+  assert.equal((await commissionOf(paidMeanwhile.tx)).due_rule, 'confirmation');
+  assert.equal((await commissionOf(other.tx)).due_rule, 'title_transfer');
+  const before = await dues();
+  await setDue('confirmation');
+  assert.equal((await apply('confirmation', true)).applied, 0, 'no change of the setting, nothing to follow');
+  assert.deepEqual(await dues(), before);
+  assert.equal((await lastRules()).details.applied_to, undefined);
+  await apply('title_transfer', false);
+});
+
+await test('apply: none unpaid, refused rules and people without the permission move nothing', async () => {
+  const before = await dues();
+  for (const user of [U.yusuf, U.payer, U.approver]) await refused(bAction(user, 'rules_save', { ...RULES, commission_due: 'confirmation', apply_to_unpaid: true }), 'WS403', /brokers.settings/);
+  await refused(bAction(U.manager, 'rules_save', { ...RULES, registration_valid_days: 0, commission_due: 'confirmation', apply_to_unpaid: true }), 'WS422', /rules_valid_days/);
+  assert.deepEqual(await dues(), before);
+  assert.equal((await rulesNow()).commission_due, 'title_transfer');
+  // An agent reads the rules without the count of commissions.
+  assert.equal((await asUser(U.yusuf, () => scalar('select public.app_broker_rules()'))).unpaid, undefined);
+  for (const id of await unpaidIds()) await cAction(U.manager, 'cancel', id, { reason: 'Synthetic clean-up' });
+  const out = await apply('confirmation', true);
+  assert.deepEqual([out.applied, out.unpaid], [0, { title_transfer: 0, confirmation: 0 }]);
+  await apply('title_transfer', false);
+});
+
 await test('no commission step failed on the way', async () => {
   assert.equal(await scalar(`select count(*)::int from system_alerts where kind='commission_step_failed'`), 0);
 });

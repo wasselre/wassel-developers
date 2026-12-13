@@ -4,6 +4,7 @@ import { dealError } from '@/lib/deals/errors';
 import {
   countLabel, dayLabel, daysWords, latin, moneyText, percentText, readDecimal, refusalCode, refusalText, screenStatus,
 } from '@/pages/Sales/Brokers/brokersStandard';
+import { applyQuestion } from '@/pages/Sales/Brokers/BrokerRules';
 import { buildBrokersFixture } from './fixture';
 
 const NOW = new Date('2026-11-12T09:00:00Z');
@@ -68,6 +69,18 @@ describe('brokers, commissions and the deal panel on the design standard', () =>
     await brokersApi.commissionAction('pay', '1', { paid_on: '2026-11-12', receipt_file_id: await brokersApi.uploadReceipt(new File(['x'], 'r.pdf')) });
     expect((await brokersApi.commissions(all)).commissions.find((c) => c.id === '1')).toMatchObject({ status: 'paid', payment_receipt_file_id: 'receipt-new' });
     expect((await brokersApi.commissions(all)).commissions.find((c) => c.id === '3')?.status).toBe('approved');
+  });
+
+  it('asks about the unpaid commissions in the right words, and moves them only on a yes', async () => {
+    expect([1, 2, 3, 11, 103].map((n) => applyQuestion(n, true))).toEqual(['تطبيقه على العمولة غير المصروفة أيضاً؟', 'تطبيقه على العمولتين غير المصروفتين أيضاً؟',
+      'تطبيقه على 3 عمولات غير مصروفة أيضاً؟', 'تطبيقه على 11 عمولة غير مصروفة أيضاً؟', 'تطبيقه على 103 عمولات غير مصروفة أيضاً؟']);
+    expect(applyQuestion(2, false)).toBe('Apply it to the 2 unpaid commissions too?');
+    const { brokersApi } = buildBrokersFixture({ role: 'manager', status: 'ready', fail: '', many: false });
+    const { unpaid, ...rules } = await brokersApi.rules();
+    expect(unpaid).toEqual({ confirmation: 0, title_transfer: 3 });
+    expect(await brokersApi.saveRules({ ...rules, commission_due: 'confirmation' })).toMatchObject({ applied: 0, unpaid: { title_transfer: 3 } });
+    await brokersApi.saveRules({ ...rules, commission_due: 'title_transfer' });
+    expect(await brokersApi.saveRules({ ...rules, commission_due: 'confirmation', apply_to_unpaid: true })).toMatchObject({ applied: 3, unpaid: { confirmation: 3, title_transfer: 0 } });
   });
 
   it('tells no access from a failure a retry can fix (S3, S4)', () => {

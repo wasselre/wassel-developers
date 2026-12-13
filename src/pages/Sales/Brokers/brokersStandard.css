@@ -551,3 +551,7 @@
   gap: var(--standard-space-16) var(--standard-space-24);
   align-items: start;
 }
+
+.brokers-rules__ask {
+  margin-top: var(--standard-space-16);
+}

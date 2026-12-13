@@ -7,8 +7,10 @@
 --    after the reservation is confirmed. It lives with the other broker rules
 --    (app_workspaces.settings->'brokers'->'commission_due') and is changed with the same permission.
 --    A screen that does not send it keeps the stored choice.
--- 2. Each commission keeps the moment it was created with (due_rule), so changing the setting never
---    moves one that exists. The setting is new, so no company can have chosen anything else yet:
+-- 2. Each commission keeps the moment it was created with (due_rule). Whoever changes the setting is
+--    asked whether the unpaid commissions follow (owner, 13 Dec 2026); the answer starts as no, and a
+--    screen that does not ask means no. Paid and cancelled ones never change, and each one that
+--    follows is written to the log. The setting is new, so no company can have chosen anything else yet:
 --    every existing commission takes the default. Paid and cancelled ones are finished and are not
 --    asked again.
 -- 3. Reviewing and approving stay possible at any time. Paying is refused until the commission is
@@ -47,11 +49,6 @@ SELECT pg_temp.lk_patch('app_private.broker_rules_normalize(jsonb)',
   END IF;
   RETURN jsonb_build_object('commission_due', p->>'commission_due', 'registration_valid_days', days::int,$new$);
 
-SELECT pg_temp.lk_patch('public.app_broker_action(text,jsonb)',
-  $old$    rules := app_private.broker_rules_normalize(p);$old$,
-  $new$    -- A screen from before the setting does not send it: the stored choice stays.
-    rules := app_private.broker_rules_normalize(jsonb_build_object('commission_due', rules->>'commission_due') || p);$new$);
-
 -- ---------------------------------------------------------------- each commission's moment and its receipt
 ALTER TABLE public.app_commissions
   ADD COLUMN due_rule text NOT NULL DEFAULT 'title_transfer' CHECK (due_rule IN ('confirmation', 'title_transfer')),
@@ -79,6 +76,54 @@ SELECT pg_temp.lk_patch('app_private.commission_create(public.records)',
   ON CONFLICT$new$,
   $old$'percent', pct, 'amount', round(base * pct / 100, 2)));$old$,
   $new$'percent', pct, 'amount', round(base * pct / 100, 2), 'due_rule', app_private.broker_rules(ws)->>'commission_due'));$new$);
+
+-- ---------------------------------------------------------------- changing the setting
+-- How many unpaid commissions wait for each moment.
+CREATE FUNCTION app_private.commission_unpaid(p_ws uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT jsonb_build_object('confirmation', count(*) FILTER (WHERE c.due_rule = 'confirmation'), 'title_transfer', count(*) FILTER (WHERE c.due_rule = 'title_transfer'))
+    FROM public.app_commissions c WHERE c.workspace_id = p_ws AND c.status IN ('pending', 'approved') $$;
+
+-- The unpaid commissions take the new moment; the caller has checked the permission. A commission
+-- paid or cancelled in the meantime is left alone: its status is read again under its own lock.
+CREATE FUNCTION app_private.commission_due_apply(p_ws uuid, p_rule text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE c record; moved jsonb := '[]'::jsonb;
+BEGIN
+  FOR c IN SELECT x.id, x.reservation_id, x.due_rule FROM public.app_commissions x
+            WHERE x.workspace_id = p_ws AND x.status IN ('pending', 'approved') AND x.due_rule <> p_rule ORDER BY x.id FOR UPDATE LOOP
+    UPDATE public.app_commissions SET due_rule = p_rule WHERE id = c.id;
+    PERFORM app_private.commerce_log('commission', c.id, 'commission_due_changed', c.reservation_id, jsonb_build_object('from', c.due_rule, 'to', p_rule));
+    moved := moved || to_jsonb(c.id);
+  END LOOP;
+  RETURN moved;
+END $$;
+
+SELECT pg_temp.lk_patch('public.app_broker_action(text,jsonb)',
+  $old$  name_ text; company_ text;$old$,
+  $new$  due_before text; moved jsonb := '[]'::jsonb; name_ text; company_ text;$new$,
+  $old$    rules := app_private.broker_rules_normalize(p);$old$,
+  $new$    -- One change of the rules at a time, read again once it is this one's turn.
+    PERFORM 1 FROM public.app_workspaces WHERE id = ws FOR NO KEY UPDATE;
+    due_before := app_private.broker_rules(ws)->>'commission_due';
+    -- A screen from before the setting does not send it: the stored choice stays.
+    rules := app_private.broker_rules_normalize(jsonb_build_object('commission_due', due_before) || p);$new$,
+  $old$    PERFORM app_private.commerce_log('rules', ws, 'broker_rules_saved', NULL, rules);
+    RETURN rules;$old$,
+  $new$    -- Only a plain yes, and only with a change, moves the unpaid commissions.
+    IF rules->>'commission_due' <> due_before AND p->'apply_to_unpaid' = 'true'::jsonb THEN
+      moved := app_private.commission_due_apply(ws, rules->>'commission_due');
+    END IF;
+    PERFORM app_private.commerce_log('rules', ws, 'broker_rules_saved', NULL, rules || CASE WHEN rules->>'commission_due' <> due_before
+      THEN jsonb_build_object('commission_due_before', due_before, 'applied_to', moved) ELSE '{}'::jsonb END);
+    RETURN rules || jsonb_build_object('applied', jsonb_array_length(moved), 'unpaid', app_private.commission_unpaid(ws));$new$);
+
+-- Whoever may change the rules also sees how many unpaid commissions a change could reach.
+SELECT pg_temp.lk_patch('public.app_broker_rules()',
+  $old$  RETURN app_private.broker_rules(app_private.workspace_of_kind('sales'));$old$,
+  $new$  RETURN app_private.broker_rules(app_private.workspace_of_kind('sales'))
+    || CASE WHEN app_private.is_foundation_administrator() OR app_private.has('sales', 'brokers.settings')
+            THEN jsonb_build_object('unpaid', app_private.commission_unpaid(app_private.workspace_of_kind('sales'))) ELSE '{}'::jsonb END;$new$);
 
 -- ---------------------------------------------------------------- paying
 SELECT pg_temp.lk_patch('public.app_commission_action(text,uuid,jsonb)',
@@ -130,7 +175,7 @@ CREATE POLICY app_files_follow_commission ON public.files FOR SELECT TO authenti
   USING (confidentiality IS DISTINCT FROM 'restricted' AND storage_bucket IS DISTINCT FROM 'call-recordings'
     AND app_private.file_commission_visible(id));
 
-REVOKE ALL ON FUNCTION app_private.commission_due_at(text, public.records) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.commission_due_at(text, public.records), app_private.commission_unpaid(uuid), app_private.commission_due_apply(uuid, text) FROM PUBLIC, anon, authenticated;
 -- The files read rule runs as the reader.
 REVOKE ALL ON FUNCTION app_private.file_commission_visible(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION app_private.file_commission_visible(uuid) TO authenticated;

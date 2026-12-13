@@ -70,12 +70,17 @@ const wordsRoom = (facts: ScreenFacts) => (facts.cta ? 245 : 170);
 /** Under the app's own top line on the phone. */
 const TOP = 96;
 /**
+ * Where a picture that is not upright starts: in the middle of the room above the words, as in the apps. A video goes
+ * down only as far as leaves the column of actions its room under the player's controls (270 px in its small size).
+ */
+const startOf = (facts: ScreenFacts, foot: number, h: number) => TOP + Math.max(0, Math.min((foot - TOP - wordsRoom(facts) - h) / 2, facts.video ? foot - TOP - h - 280 : Infinity));
+/**
  * A full-screen video or picture on the phone. A 9:16 one is as wide as the screen and stands on the menu bar, with a
  * soft continuation above it; any other shape lies whole on black, above the words.
  */
 export function tallPhone(facts: ScreenFacts, bar: number): { media: Box; under: ReactNode; arrows: Box } {
   const foot = PHONE.height - bar, h = Math.min(390 / facts.ratio, foot), w = h * facts.ratio;
-  const media = { x: (390 - w) / 2, y: isTall(facts) ? foot - h : facts.video ? TOP : TOP + Math.max(0, (foot - TOP - wordsRoom(facts) - h) / 2), w, h };
+  const media = { x: (390 - w) / 2, y: isTall(facts) ? foot - h : startOf(facts, foot, h), w, h };
   return {
     media, under: isTall(facts) && facts.still ? <div className="pf-fill" style={{ height: media.y + 80, backgroundImage: `url("${facts.still}")` }} /> : undefined,
     // Under a picture's headline and above the column of actions, so our own arrows never lie on either.
@@ -90,11 +95,11 @@ export function Shades({ facts, bar = 0, top = true }: { facts: ScreenFacts; bar
 /** Where the words start from the bottom: above a full-screen video's controls, or on the black under any other shape. */
 export const tallFoot = (bottom: number, facts: ScreenFacts) => (isTall(facts) ? above(bottom, facts) : bottom);
 /**
- * A video that is not upright lies whole at the top of the phone, with the words under it. Its actions stand there too,
+ * A video that is not upright lies whole on the phone, with the words under it. Its actions stand there too,
  * smaller when there is little room; beside a 4:5 one there is none, so they stand on the video, above its controls.
  */
 export function tallSide(facts: ScreenFacts, bar: number): { style: CSSProperties; className: string } {
-  const end = TOP + 390 / facts.ratio, room = PHONE.height - bar - end;
+  const h = 390 / facts.ratio, foot = PHONE.height - bar, end = startOf(facts, foot, h) + h, room = foot - end;
   if (isTall(facts) || !facts.video || room > 390) return { style: { bottom: tallFoot(bar + 12, facts) }, className: '' };
   return { style: { bottom: room > 270 ? bar + 8 : above(PHONE.height - end, facts) }, className: 'pf-side--small' };
 }

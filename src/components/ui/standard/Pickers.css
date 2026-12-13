@@ -38,7 +38,9 @@
   cursor: pointer;
 }
 
-.standard-picker-trigger:focus-visible {
+/* The frame is drawn around the value box below, once. Named twice so a workspace's own rule for every button
+   (Marketing, the customer pages) does not add a second one around the label and the box. */
+button.standard-picker-trigger.standard-picker-trigger:focus-visible {
   outline: none;
 }
 

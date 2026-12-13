@@ -121,6 +121,15 @@ async function main() {
         assert(!await page.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith(':standard-draft:setup-team-entries'))), 'An entirely acknowledged invitation batch retained its draft.');
         await layout('invitation-ack-refresh-retried');
         await open('scenario=long-choices'); await name().waitFor();
+        // Every control the keyboard reaches shows its focus, with one frame: a text box once had its own and the app-wide one.
+        const frames = () => page.evaluate(() => {
+          const ring = (element) => { const style = getComputedStyle(element); return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2; };
+          const now = document.activeElement; if (!now || now === document.body) return null;
+          const around = [now]; for (let up = now.parentElement; up && around.length < 4; up = up.parentElement) around.push(up);
+          return { control: `${now.tagName} ${now.className} ${now.getAttribute('aria-label') ?? now.textContent?.slice(0, 30)}`, text: now.matches('.standard-field__input'), count: [...around, ...now.querySelectorAll('*')].filter(ring).length };
+        });
+        let textBoxes = 0; for (let step = 0; step < 40; step += 1) { await page.keyboard.press('Tab'); const focus = await frames(); if (!focus) continue; textBoxes += Number(focus.text); assert(focus.count === 1, `The focused control shows ${focus.count} frames, expected one: ${focus.control}`); }
+        assert(textBoxes >= 3, `The keyboard reached ${textBoxes} text boxes, expected three or more.`);
         await entry(0).getByRole('button', { name: new RegExp(t('Workspace', 'مساحة العمل')) }).click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox'); await layout('workspace-long-picker');
         await page.getByRole('option', { name: t('TEST workspace 1', 'مساحة تجريبية 1'), exact: true }).click();
         const roleTrigger = entry(0).getByRole('button', { name: new RegExp(t('Role', 'الدور')) }); await roleTrigger.waitFor(); await page.waitForTimeout(250); await roleTrigger.click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox'); await layout('role-long-picker'); await page.keyboard.press('Escape');

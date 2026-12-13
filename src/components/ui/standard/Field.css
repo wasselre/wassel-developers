@@ -33,6 +33,12 @@
   outline-offset: 2px;
 }
 
+/* One frame, not two: the box above shows the focus for the mouse and the keyboard alike, so the app-wide ring of
+   brand.css is not drawn again, square, around the words inside it. */
+.standard-field__box .standard-field__input:focus-visible {
+  outline: 0;
+}
+
 .standard-field__box--error {
   border-color: var(--standard-danger);
 }

@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { resolveUnitView } from '@/lib/projects/unitView';
 import { saveProjectToClient, saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import type { SaveOptionResult } from '@/lib/matching/clientOptions';
+import { soldSentence } from '@/lib/projects/soldUnits';
 import ProjectsUnitsBrowser from '@/pages/Chats/components/ProjectsUnitsBrowser';
 import ProjectDetailPage from '@/pages/Projects/ProjectDetailPage';
 import UnitDrawer from '@/pages/Projects/components/UnitDrawer';
@@ -123,6 +124,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   useEffect(() => {
     onSelectionChange?.({ projectId: project?.id ?? null, unitIds: JSON.parse(selectedUnitIdsKey) as string[] });
   }, [project?.id, selectedUnitIdsKey, onSelectionChange]);
+  const soldChosen = selectedUnits.filter((unit) => unit.status?.value === 'sold').map((unit) => unit.unitNumber ?? unit.code ?? '');
   const unavailable = selectedUnits.length !== unitIds.length || selectedUnits.some(unit => unit.status?.value !== 'available');
   const openUnit = views.find(unit => unit.id === openUnitId) ?? null;
   const openUnitProject = projects.find(p => p.id === openUnit?.projectId);
@@ -196,6 +198,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   const saveReason = readOnly ? undefined
     : !project ? L('اختر مشروعاً أولاً من «تصفح المشاريع والوحدات».', 'Choose a project first with «Browse projects & units».')
       : !canSave ? L('تحتاج صلاحية إضافة خيارات العميل.', 'You need permission to add client options.')
+        : soldChosen.length ? soldSentence(soldChosen, isAr, false)
         : unavailable ? L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')
           : undefined;
 
@@ -239,7 +242,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
     {readOnly && unavailable && <p className="fu-hint">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
     {saveMessage && <FuNotice tone={saveFailed ? 'danger' : 'plain'} role={saveFailed ? 'alert' : 'status'}>{saveMessage}</FuNotice>}
     {browserSeed && <ProjectsUnitsBrowser compactProjectSummary unitCard={unitCard} suitableUnitIds={suitableUnitIds} projectPlace={projectPlace} sendFrom={{ clientId: client.id, taskId: followupId, readOnly }} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
-      initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
+      initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true, soldLocked: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}
     {/* The project page needs more room than the 440 px standard Overlay (PARITY D2, an orchestrator decision). */}

@@ -7,11 +7,12 @@
 // as the full form), and reports the new id so the workspace can link it to the
 // follow-up.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { Building2 } from 'lucide-react';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import type { PickedToolClient } from '@/pages/Sales/components/ClientSearch';
+import { soldSentence } from '@/lib/projects/soldUnits';
 import { useProjectUnitsPicker } from '@/pages/Records/components/ProjectUnitsPicker';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -121,8 +122,19 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     projectValue: data.project_id,
     unitIds: Array.isArray(data.units) ? (data.units as string[]) : [],
     withUnits: true,
+    soldLocked: true,
     onChange: ({ projectValue, unitIds }) => setData((d) => ({ ...d, project_id: projectValue, units: unitIds })),
   });
+
+  // A new appointment: a unit sold since it was chosen leaves it, and a line says which.
+  const [soldNotice, setSoldNotice] = useState('');
+  const soldKey = picker.soldUnits.map((unit) => unit.id).join(',');
+  useEffect(() => {
+    if (!soldKey) return;
+    const gone = soldKey.split(',');
+    setSoldNotice(soldSentence(picker.soldUnits.map((unit) => unit.label), isAr, true));
+    setData((d) => ({ ...d, units: (Array.isArray(d.units) ? (d.units as string[]) : []).filter((id) => !gone.includes(id)) }));
+  }, [soldKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!apptModel) return null;
 
@@ -212,6 +224,7 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
             onClick={picker.openBrowser}
             icon={<Building2 />}
           />
+          {soldNotice && <p className="fu-hint" role="status">{soldNotice}</p>}
           {fields.map((field) => field.type === 'datetime' ? (
             <DateTimePicker
               key={field.id}

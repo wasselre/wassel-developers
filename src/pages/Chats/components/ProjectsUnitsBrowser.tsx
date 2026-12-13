@@ -119,6 +119,8 @@ export interface ProjectUnitsPick {
   initialProjectId?: string | null;
   /** Units already chosen for that project. */
   initialUnitIds?: string[];
+  /** A sold unit shows but can't be chosen: a follow-up and an appointment, never a visit or an owner's request. */
+  soldLocked?: boolean;
   /** The form also stores units (both current callers do). */
   withUnits: boolean;
   onPick: (result: { projectId: string; unitIds: string[] }) => void;
@@ -404,9 +406,9 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   const [unitPlace, setUnitPlace] = useState<HTMLElement | null>(null);
   // «Choose this unit» on the card ticks it in the list underneath, which keeps the choice.
   const [tick, setTick] = useState<{ id: string; chosen: boolean; nonce: number } | null>(null);
-  const choosing = !!pick?.withUnits;
+  const choosing = !!pick?.withUnits, soldLocked = !!pick?.soldLocked;
   const unitPlaceValue = useMemo<UnitPlace | null>(() => unitPlace && { element: unitPlace, close: onClose,
-    choice: choosing ? { ids: pickedUnitIds, set: (id, chosen) => setTick((last) => ({ id, chosen, nonce: (last?.nonce ?? 0) + 1 })) } : null }, [unitPlace, onClose, choosing, pickedUnitIds]);
+    choice: choosing ? { ids: pickedUnitIds, soldLocked, set: (id, chosen) => setTick((last) => ({ id, chosen, nonce: (last?.nonce ?? 0) + 1 })) } : null }, [unitPlace, onClose, choosing, soldLocked, pickedUnitIds]);
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
@@ -669,7 +671,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               clientId={clientRec ? clientId ?? null : null}
               onSend={() => setSendTarget({ id: openView.id, name: openView.name ?? '' })}
               onAdd={() => void addToOptions(openView)}
-              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), tick, onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
+              pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), tick, soldLocked: !!pick.soldLocked, onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
               compact={compactProjectSummary}
               summary={compactProjectSummary ? <ProjectCard v={openView} isAr={isAr} variant="open" facts={factsOf(openView)} place={projectPlace?.(openView.id) ?? null} send={sendFrom ? sendOf(openView) : undefined} /> : null}
               onInspectUnit={onInspectUnit}
@@ -964,7 +966,7 @@ function ProjectDetail({
   onSend: () => void;
   onAdd: () => void;
   /** Pick mode: the unit checkboxes are the unit choice. */
-  pickUnits?: { initial: string[]; tick: { id: string; chosen: boolean; nonce: number } | null; onChange: (ids: string[]) => void; choose?: () => void } | null;
+  pickUnits?: { initial: string[]; tick: { id: string; chosen: boolean; nonce: number } | null; soldLocked: boolean; onChange: (ids: string[]) => void; choose?: () => void } | null;
   compact?: boolean;
   /** A follow-up: the project's card, above its units. */
   summary?: ReactNode;
@@ -1151,6 +1153,7 @@ function ProjectDetail({
           clientId={clientId}
           initialSelectedIds={pickUnits?.initial}
           tick={pickUnits?.tick}
+          soldLocked={pickUnits?.soldLocked}
           onSelectionChange={pickUnits?.onChange}
           suitableIds={suitableIds}
           windowed

@@ -35,6 +35,8 @@ interface PickerOptions {
   unitIds: string[];
   /** Also choose units (false → project only). */
   withUnits: boolean;
+  /** A sold unit can't be chosen (a follow-up, an appointment). Not for a visit or an owner's request. */
+  soldLocked?: boolean;
   onChange: (next: { projectValue: string; unitIds: string[] }) => void;
 }
 
@@ -43,6 +45,8 @@ export interface ProjectUnitsPicker {
   openBrowser: () => void;
   projectName: string | null;
   unitLabels: string[];
+  /** The chosen units that are sold now, by name. */
+  soldUnits: Array<{ id: string; label: string }>;
   withUnits: boolean;
   /** The browser element (null while closed) — render it OUTSIDE any modal. */
   browser: ReactNode;
@@ -54,7 +58,7 @@ const firstId = (v: unknown): string | null => {
 };
 
 export function useProjectUnitsPicker({
-  projectLookupModelId, projectValue, unitIds, withUnits, onChange,
+  projectLookupModelId, projectValue, unitIds, withUnits, soldLocked = false, onChange,
 }: PickerOptions): ProjectUnitsPicker {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -94,6 +98,12 @@ export function useProjectUnitsPicker({
     });
   }, [unitsModel, records, unitIds, isAr]);
 
+  const soldUnits = useMemo(() => {
+    if (!soldLocked || !unitsModel) return [];
+    return (records[unitsModel.id] ?? []).filter((r) => unitIds.includes(r.id) && r.data.unit_status === 'sold')
+      .map((r) => ({ id: r.id, label: String(r.data.unit_number || r.data.unit_code || recordTitle(unitsModel, r, isAr)) }));
+  }, [soldLocked, unitsModel, records, unitIds, isAr]);
+
   const handlePick = ({ projectId, unitIds: picked }: { projectId: string; unitIds: string[] }) => {
     let value = projectId;
     if (storesOurProjects) {
@@ -117,12 +127,12 @@ export function useProjectUnitsPicker({
     <Suspense fallback={null}>
       <ProjectsUnitsBrowser
         onClose={() => setOpen(false)}
-        pick={{ initialProjectId: currentAllProjectId, initialUnitIds: unitIds, withUnits, onPick: handlePick }}
+        pick={{ initialProjectId: currentAllProjectId, initialUnitIds: unitIds, withUnits, soldLocked, onPick: handlePick }}
       />
     </Suspense>
   ) : null;
 
-  return { open, openBrowser: () => setOpen(true), projectName, unitLabels, withUnits, browser };
+  return { open, openBrowser: () => setOpen(true), projectName, unitLabels, soldUnits, withUnits, browser };
 }
 
 /** The form's summary of the choice; clicking it opens the browser. */
@@ -183,6 +193,8 @@ export function ProjectUnitsPickerField({
     projectValue: recordData?.[projectSlug],
     unitIds: Array.isArray(value) ? (value as string[]) : typeof value === 'string' && value ? [value] : [],
     withUnits: true,
+    // An appointment can't take a sold unit; a visit to one is still recorded.
+    soldLocked: owner.name === 'appointments',
     onChange: ({ projectValue, unitIds }) =>
       onPatch({ [projectSlug]: projectValue, [field.name]: field.is_multi ? unitIds : unitIds[0] ?? undefined }),
   });

@@ -16,6 +16,7 @@ import DualRangeSlider from '@/components/ui/DualRangeSlider';
 import { normalizeForSearch } from '@/lib/recordSearch';
 import { modelByName, fieldByCandidates, resolveProjectView, type OptionView, type ProjectView } from '@/lib/projects/projectView';
 import { resolveUnitView, unitsForProject, sortUnits, unitOccupiesLevel, unitLevelCounts, type UnitView, type UnitSortKey } from '@/lib/projects/unitView';
+import { soldSentence } from '@/lib/projects/soldUnits';
 import { saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import { useModelsPending } from '@/lib/bootReadiness';
 import type { ClientOptionStatus } from '@/lib/matching/clientOptions';
@@ -63,6 +64,8 @@ interface UnitsInventoryProps {
    * and reported on every change. Absent → selection is only for Compare.
    */
   initialSelectedIds?: string[];
+  /** A follow-up and an appointment: a sold unit still shows, but can't be chosen (Saad, 13 Dec 2026). */
+  soldLocked?: boolean;
   /** A choice made outside the list, on the unit's card. A new nonce asks again. */
   tick?: { id: string; chosen: boolean; nonce: number } | null;
   onSelectionChange?: (ids: string[]) => void;
@@ -91,7 +94,7 @@ export default function UnitsInventory(props: UnitsInventoryProps) {
   const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
   return <UnitsForScope key={`${actor}:${props.projectId ?? props.project?.id ?? 'all'}:${props.clientId ?? 'none'}`} {...props} />;
 }
-function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, tick, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit, suitableIds, windowed = false, selectionChoose }: UnitsInventoryProps) {
+function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, tick, soldLocked = false, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit, suitableIds, windowed = false, selectionChoose }: UnitsInventoryProps) {
   const listRoot = useRef<HTMLDivElement>(null), route = useLocation(), navigate = useNavigate();
   const editorParams = new URLSearchParams(route.search), editorScope = `${projectId ?? project?.id ?? 'all'}:${clientId ?? 'none'}`;
   const editorHere = editorParams.get('inventory-editor-owner') === editorScope;
@@ -147,6 +150,16 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
     ticked.current = tick.nonce;
     setSelected((before) => { const next = new Set(before); if (tick.chosen) next.add(tick.id); else next.delete(tick.id); return next; });
   }, [tick]);
+  // Ticked here, then sold by someone else before it was confirmed: it leaves the choice, and a line says which. What the
+  // record already held stays as it was; a person takes that out themselves.
+  const [soldNotice, setSoldNotice] = useState('');
+  useEffect(() => {
+    if (!soldLocked) return;
+    const kept = new Set(initialSelectedIds ?? []), gone = allUnits.filter((unit) => selected.has(unit.id) && unit.status?.value === 'sold' && !kept.has(unit.id));
+    if (!gone.length) return;
+    setSelected((before) => new Set([...before].filter((id) => !gone.some((unit) => unit.id === id))));
+    setSoldNotice(soldSentence(gone.map((unit) => unit.unitNumber ?? unit.code ?? ''), isAr, true));
+  }, [soldLocked, allUnits, selected, initialSelectedIds, isAr]);
   useEffect(() => {
     onSelectionChange?.([...selected]);
     // Report the SELECTION only; a new callback identity each render must not re-fire it.
@@ -646,6 +659,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
         />
       )}
 
+      {soldNotice && <p className="inventory-sold-notice" role="status">{soldNotice}</p>}
       {/* Selection action bar */}
       {/* Table */}
       {filtered.length === 0 ? (
@@ -659,6 +673,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
         </div>
       ) : (
         <DataList rows={filtered.map((unit) => ({ id: unit.id, unit }))} total={filtered.length} limit={listState.limit} autoMore={suitableIds === undefined} onLimitChange={listState.setLimit} sort={tableSort ?? { key: "external-order", direction: "ascending" }} onSortChange={listState.setSort}
+          selectDisabledReason={soldLocked ? ({ unit }) => (unit.status?.value === 'sold' ? isAr ? 'مباعة' : 'Sold' : undefined) : undefined}
           selectedKeys={[...selected]} onSelectionChange={(keys) => setSelected(new Set(keys))}
           resetKey={JSON.stringify([search, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey])}
           selectionActions={[...(selectionChoose ? [{ key: 'choose', label: selectionChoose.label, onClick: selectionChoose.onClick }] : []), { key: 'compare', tone: selectionChoose ? 'quiet' : 'secondary', label: isAr ? 'مقارنة' : 'Compare', disabledReason: (rows) => rows.length < 2 ? isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.' : undefined, onClick: (rows) => { if (rows.length >= 2) setCompareOpen(true); } }]}

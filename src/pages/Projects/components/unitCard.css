@@ -48,3 +48,6 @@
 .unit-page__foot { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); border-top: 1px solid var(--standard-border-14); background: var(--standard-white); }
 @media (max-width: 767px) { .unit-page__foot > .standard-button-wrap { flex: 1; } .unit-page__foot .standard-button { width: 100%; } }
 .unit-page .unit-card__actions button { border-radius: var(--standard-radius-chip); }
+
+/* A unit that was sold while it was ticked: which one, above the list. */
+.inventory-sold-notice { margin: 0 0 var(--standard-space-8); padding: var(--standard-space-12) var(--standard-space-16); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-14); }

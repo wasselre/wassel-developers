@@ -394,7 +394,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
   // Inside a window that gave its place: the unit replaces what the window shows, with Back to the list.
   if (place) return createPortal(
     <UnitPage title={shownTitle} project={projectName ?? ''} isAr={isAr} onBack={onClose} onCloseWindow={place.close}
-      foot={place.choice && <UnitChoice chosen={place.choice.ids.includes(unit.id)} isAr={isAr} onChange={(chosen) => { place.choice?.set(unit.id, chosen); onClose(); }} />}>{body}{pdfWindow}</UnitPage>, place.element);
+      foot={place.choice && <UnitChoice chosen={place.choice.ids.includes(unit.id)} sold={place.choice.soldLocked && unit.status?.value === 'sold'} isAr={isAr} onChange={(chosen) => { place.choice?.set(unit.id, chosen); onClose(); }} />}>{body}{pdfWindow}</UnitPage>, place.element);
   return (
     <Overlay open title={shownTitle} onClose={onClose} size="wide" phonePresentation="full-screen"
       secondary={{ label: L('إغلاق', 'Close'), onClick: onClose }}>
@@ -405,10 +405,10 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
 }
 
 /** Choosing from the card itself: it ticks the unit in the list and goes back there. */
-function UnitChoice({ chosen, isAr, onChange }: { chosen: boolean; isAr: boolean; onChange: (chosen: boolean) => void }) {
+function UnitChoice({ chosen, sold, isAr, onChange }: { chosen: boolean; sold: boolean; isAr: boolean; onChange: (chosen: boolean) => void }) {
   return chosen
     ? <><StatusChip tone="success">{isAr ? 'وحدة مختارة' : 'Chosen'}</StatusChip><StandardButton tone="secondary" onClick={() => onChange(false)}>{isAr ? 'إزالة من الاختيار' : 'Remove from the choice'}</StandardButton></>
-    : <StandardButton icon={<Check aria-hidden="true" />} onClick={() => onChange(true)}>{isAr ? 'اختيار هذه الوحدة' : 'Choose this unit'}</StandardButton>;
+    : <StandardButton icon={<Check aria-hidden="true" />} disabledReason={sold ? (isAr ? 'هذه الوحدة مباعة.' : 'This unit is sold.') : undefined} onClick={() => onChange(true)}>{isAr ? 'اختيار هذه الوحدة' : 'Choose this unit'}</StandardButton>;
 }
 
 /** The unit in the window's own place. Focus starts on Back, and Escape goes back to the list, not out of the window. */

@@ -295,6 +295,11 @@ async function checkProjectOrder(page, origin, width, lang) {
   await page.keyboard.press('Escape');
   await sheet.locator('.unit-page').waitFor({ state: 'detached' });
   if (!await sheet.locator('[data-row-key]').first().isVisible()) throw new Error(`${label}: Escape from a unit does not go back to the list`);
+  // A sold unit shows, but its box is grey with the word, and its card can't choose it (Saad, 13 Dec 2026).
+  const sold = sheet.getByRole('checkbox', { name: /N-103/ });
+  if (!await sold.isDisabled()) throw new Error(`${label}: a sold unit can be ticked`);
+  const why = await page.locator(`[id="${await sold.getAttribute('aria-describedby')}"]`).textContent();
+  if (why !== (ar ? 'مباعة' : 'Sold')) throw new Error(`${label}: the sold unit's box says «${why}»`);
   const ticks = sheet.getByRole('checkbox', { name: /N-(102|090)/ });
   if (await ticks.count() !== 2) throw new Error(`${label}: ${await ticks.count()} of 2 units can be ticked`);
   for (const i of [0, 1]) await ticks.nth(i).click();

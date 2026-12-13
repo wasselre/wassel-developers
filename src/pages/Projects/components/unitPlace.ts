@@ -7,6 +7,6 @@ export interface UnitPlace {
   /** Closes the whole window. */
   close: () => void;
   /** When the window is for choosing units: which are chosen, and how to change one. */
-  choice: { ids: string[]; set: (unitId: string, chosen: boolean) => void } | null;
+  choice: { ids: string[]; soldLocked: boolean; set: (unitId: string, chosen: boolean) => void } | null;
 }
 export const UnitPlaceContext = createContext<UnitPlace | null>(null);

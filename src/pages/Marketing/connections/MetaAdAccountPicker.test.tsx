@@ -161,8 +161,48 @@ describe('Meta ad account picker', () => {
     await act(async () => { renderer.unmount(); });
     state.list = listOf([account('101', { chosen: true })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
     const chosenRenderer = await render();
+    await act(async () => { buttons(chosenRenderer, 'التفاصيل')[0]!.props.onClick(); });
     expect(all(chosenRenderer)).toContain('المستخدمان لحملاتك');
     await act(async () => { chosenRenderer.unmount(); });
+  });
+
+  it('folds both lists once both choices are fine, says the account used, and opens them when something is to choose or mend', async () => {
+    const both = { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] };
+    const used = { chosen: true, chosenHealth: 'connected' };
+    const opened = async (accounts: MetaAdAccountOption[], extra: Partial<MetaAdAccountList> = both) => {
+      state.list = listOf(accounts, extra);
+      const renderer = await render();
+      const toggle = buttons(renderer, 'التفاصيل')[0]!;
+      const out = { open: toggle.props['aria-expanded'], text: all(renderer), name: toggle.props['aria-label'] };
+      await act(async () => { renderer.unmount(); });
+      return out;
+    };
+    const folded = await opened([account('101', used), account('102')]);
+    expect(folded).toMatchObject({ open: false, name: 'التفاصيل: حملاتك في Meta' });
+    expect(folded.text).toContain('حملاتك تعمل على: Account 101');
+    expect(folded.text).not.toContain('Account 102');
+    expect((await opened([account('101')])).open).toBe(true);
+    expect((await opened([account('101', used)], { identities: [page, ig] })).open).toBe(true);
+    expect((await opened([account('101', { ...used, hasFundingSource: false })])).open).toBe(true);
+    expect((await opened([account('101', { ...used, loginHealth: 'needs_reconnect' })])).open).toBe(true);
+    expect((await opened([account('101', used)], { identities: [{ ...page, chosen: true, health: 'needs_reconnect' }, { ...ig, chosen: true }] })).open).toBe(true);
+    const disabled = await opened([account('101', { ...used, status: 'disabled' })]);
+    expect(disabled.open).toBe(true);
+    expect(disabled.text).toContain('حملاتك تعمل على: Account 101موقوف من Meta');
+  });
+
+  it('stays open after a choice that settles everything, and folds only when the person folds it', async () => {
+    state.list = listOf([account('101')], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
+    const renderer = await render();
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
+    await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    const toggle = () => buttons(renderer, 'التفاصيل')[0]!;
+    expect(toggle().props['aria-expanded']).toBe(true);
+    expect(all(renderer)).toContain('الحساب المستخدم لحملاتك');
+    await act(async () => { toggle().props.onClick(); });
+    expect(toggle().props['aria-expanded']).toBe(false);
+    expect(all(renderer)).toContain('حملاتك تعمل على: Account 101');
+    await act(async () => { renderer.unmount(); });
   });
 
   it('offers Refresh list when the list changed, and Reconnect when the login ended', async () => {

@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { useStandardLanguage } from '@/components/ui/standard/language';
 import '@/components/ui/standard/tokens.css';
 import './connections.css';
 
@@ -8,6 +11,14 @@ import './connections.css';
  * with its visible reason. One line on a wide box, stacked in a narrow one (the box's own width decides).
  * Layout only: every word, button and reason comes from the block that uses it.
  */
+/** Folds a block's lists with the platform cards' own Details button; `name` says whose details, for a screen reader. */
+export function DetailsToggle({ name, open, controls, onToggle }: { name: string; open: boolean; controls: string; onToggle: () => void }) {
+  const ar = useStandardLanguage() === 'ar';
+  const label = ar ? 'التفاصيل' : 'Details';
+  return <div className="connections-actions"><Button type="button" tone="quiet" className="platform-card__toggle" aria-expanded={open} aria-controls={open ? controls : undefined}
+    aria-label={`${label}: ${name}`} icon={<ChevronDown aria-hidden="true" />} onClick={onToggle}>{label}</Button></div>;
+}
+
 export function AccountList({ label, children }: { label: string; children: ReactNode }) {
   return <div className="connections-rows"><ul className="connections-rows__list" aria-label={label}>{children}</ul></div>;
 }

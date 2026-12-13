@@ -839,7 +839,7 @@ describe('Connections page', () => {
     const earlier = (detail: string | null) => ({ ...customer, id: 'earlier', health: 'revoked', health_detail: detail }) as Connection;
     const refused = 'Consent was revoked or has expired. Reconnect to keep using this account.';
     const many = Array.from({ length: 8 }, (_, index) => ({ ...customer, id: `c${index}`, external_id: `c${index}` }) as Connection);
-    const STATES: [string, Connection[], 'card' | 'line', boolean?][] = [
+    const STATES: [string, Connection[], 'card' | 'details', boolean?][] = [
       ['nothing connected', [], 'card'],
       ['nothing connected, no permission', [], 'card', false],
       ['another platform only', [row('t', 'tiktok', 'connected')], 'card'],
@@ -850,12 +850,12 @@ describe('Connections page', () => {
       ['an earlier account to add back', [login, customer, earlier(null)], 'card'],
       ['an earlier account that waits', [login, customer, earlier('Comes back at the next Google sign-in.')], 'card'],
       ['an earlier account this sign-in cannot open', [login, customer, earlier('This Google login does not open this account. Sign in with a Google login that can.')], 'card'],
-      ['connected', [login, customer], 'line'],
-      ['connected, no permission', [login, customer], 'line', false],
-      ['more than five accounts', [login, ...many], 'line'],
+      ['connected', [login, customer], 'details'],
+      ['connected, no permission', [login, customer], 'details', false],
+      ['more than five accounts', [login, ...many], 'details'],
     ];
 
-    it.each(STATES)('%s: the full words and the link once, outside Details, whatever is open', async (_name, rows, place, manage = true) => {
+    it.each(STATES)('%s: the full words and the link once, above any sign-in button whatever is open, else in Google’s Details', async (_name, rows, place, manage = true) => {
       state.google = true;
       state.canManage = manage;
       for (const language of ['en', 'ar'] as const) {
@@ -865,48 +865,49 @@ describe('Connections page', () => {
         for (const open of [false, true]) {
           const google = await card(f.renderer, 'google_ads', open);
           const notices = f.renderer.root.findAll(node => node.type === 'p' && node.props.id === 'google-ads-data-use');
-          expect(notices).toHaveLength(1);
+          const seen = place === 'card' || open;
+          expect(notices).toHaveLength(seen ? 1 : 0);
+          if (!seen) continue;
           expect(textOf(notices[0] as unknown as Node)).toBe(WORDS[language][0]);
           const links = f.renderer.root.findAll(node => node.type === 'a' && node.props.href === 'https://wassel.re/privacy');
           expect(links.map(link => textOf(link as unknown as Node))).toEqual([WORDS[language][1]]);
           const inCard = google.find(node => node.type === 'article').findAll(node => node.props.id === 'google-ads-data-use');
           expect(inCard.length > 0).toBe(place === 'card');
           for (const panel of f.renderer.root.findAll(node => node.type === 'div' && node.props.className === 'platform-card__details')) {
-            expect(panel.findAll(node => node.props.id === 'google-ads-data-use')).toHaveLength(0);
+            expect(panel.findAll(node => node.props.id === 'google-ads-data-use').length > 0).toBe(place === 'details');
           }
         }
         await act(async () => { f.renderer.unmount(); });
       }
     });
 
-    it('moves into the card while the account choice offers a Google sign-in, and back under the row after', async () => {
+    it('moves into the card while the account choice offers a Google sign-in, and back into Details after', async () => {
       state.google = true;
       state.language = 'en';
       state.rows = [login, customer];
       const f = await render();
-      const places = () => {
+      const inCard = () => {
         const all = f.renderer.root.findAll(node => node.type === 'p' && node.props.id === 'google-ads-data-use');
-        expect(all.map(node => textOf(node as unknown as Node))).toEqual([WORDS.en[0]]);
-        expect(f.renderer.root.findAll(node => node.type === 'a' && node.props.href === 'https://wassel.re/privacy')).toHaveLength(1);
-        const article = f.renderer.root.find(node => node.type === 'article' && node.props['data-platform'] === 'google_ads');
-        return article.findAll(node => node.props.id === 'google-ads-data-use').length > 0 ? 'card' : 'line';
+        expect(all.map(node => textOf(node as unknown as Node))).toEqual(all.length ? [WORDS.en[0]] : []);
+        return f.renderer.root.find(node => node.type === 'article' && node.props['data-platform'] === 'google_ads').findAll(node => node.props.id === 'google-ads-data-use').length > 0;
       };
-      expect(places()).toBe('line');
+      expect(inCard()).toBe(false);
       await act(async () => { choice.offered!(true); });
-      expect(places()).toBe('card');
+      expect(inCard()).toBe(true);
       await act(async () => { choice.offered!(false); });
-      expect(places()).toBe('line');
+      expect(inCard()).toBe(false);
+      expect(textOf(await card(f.renderer, 'google_ads', true) as unknown as Node)).toContain(WORDS.en[0]);
       await act(async () => { f.renderer.unmount(); });
     });
 
-    it('stands right after Google’s card in the list of cards, named for Google Ads', async () => {
+    it('is no card of its own: the list of cards holds the six platforms and, when open, one card’s details', async () => {
       state.language = 'en';
       state.rows = [login, customer];
       const f = await render();
-      const items = f.renderer.root.findAll(node => typeof node.type === 'string' && node.props.role === 'listitem');
-      const line = items.findIndex(node => node.props.className === 'connections-google-line');
-      expect(items[line]!.props['aria-label']).toBe('Google Ads');
-      expect(items[line - 1]!.props['data-platform']).toBe('google_ads');
+      const items = () => f.renderer.root.findAll(node => typeof node.type === 'string' && node.props.role === 'listitem').length;
+      expect(items()).toBe(6);
+      await card(f.renderer, 'google_ads', true);
+      expect(items()).toBe(7);
       await act(async () => { f.renderer.unmount(); });
     });
 

@@ -11,7 +11,7 @@ import {
   chooseMetaAdAccount, chooseMetaIdentity, listMetaAdAccounts, PickerRequestError,
   type MetaAdAccountList, type MetaAdAccountOption, type MetaIdentityOption, type MetaSwitchBlocker,
 } from './client';
-import { AccountList, AccountRow } from './AccountRows';
+import { AccountList, AccountRow, DetailsToggle } from './AccountRows';
 
 /**
  * B7: the client chooses the Meta ad account, Facebook Page and Instagram account Wassel runs its campaigns with.
@@ -106,6 +106,12 @@ export default function MetaAdAccountPicker({
   const chosenPage = pages.find(page => page.chosen) ?? null;
   const chosenInstagram = identities.find(identity => identity.kind === 'ig_account' && identity.chosen) ?? null;
   const identityChosen = Boolean(chosenPage && chosenInstagram);
+  // Folded at first once both choices are made and fine; open while something is to choose or to mend, so nobody misses it
+  // (Saad, 13 Dec 2026). A choice keeps the lists open: what was pressed never folds away under the person's hands.
+  const needsLook = Boolean(list && !list.managedPresent && (!chosen || !identityChosen || chosenNeedsReconnect || chosen.status !== 'active' || !chosen.hasFundingSource
+    || !healthy(chosenPage!.health) || !healthy(chosenInstagram!.health)));
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const open = unfolded ?? needsLook;
 
   useEffect(() => {
     if (!onSummary) return;
@@ -136,6 +142,7 @@ export default function MetaAdAccountPicker({
   }
 
   async function choose(account: MetaAdAccountOption) {
+    setUnfolded(true);
     const previous = chosen;
     setBusy(account.id);
     setFailure(null);
@@ -158,6 +165,7 @@ export default function MetaAdAccountPicker({
   }
 
   async function chooseIdentity(page: MetaIdentityOption, instagram: MetaIdentityOption) {
+    setUnfolded(true);
     const before = chosenPage && chosenInstagram ? [chosenPage, chosenInstagram] as const : null;
     setBusy(`${page.id}:${instagram.id}`);
     setFailure(null);
@@ -227,8 +235,9 @@ export default function MetaAdAccountPicker({
     </div>
 
     {list?.managedPresent && <p className="connections-line connections-line--text">{text('شركتك تستخدم حساب إعلانات تديره وصل، فالحملات تعمل عليه لا على هذه القائمة. لتغيير ذلك تواصل مع وصل.', 'Your company uses an ad account Wassel manages, so campaigns run there, not on this list. Contact Wassel to change this.')}</p>}
-    {!list?.managedPresent && chosen && !chosenNeedsReconnect && <p className="connections-line connections-line--text connections-line--success" role="status">
+    {!list?.managedPresent && chosen && !chosenNeedsReconnect && <p className={`connections-line connections-line--text${chosen.status === 'active' ? ' connections-line--success' : ''}`} role="status">
       {text('حملاتك تعمل على: ', 'Your campaigns run on: ')}<bdi className="font-bold">{chosen.accountName}</bdi>
+      {chosen.status !== 'active' && <span className="connections-danger block font-bold">{pair(STATUS[chosen.status].label)}</span>}
       {!chosen.hasFundingSource && <span className="connections-danger block font-bold">{text('لن تعمل الإعلانات حتى تُضاف طريقة دفع لدى Meta.', 'Ads will not run until a payment method is added in Meta.')}</span>}
     </p>}
     {!list?.managedPresent && chosenNeedsReconnect && chosen && <div className="connections-line connections-line--danger" role="alert">
@@ -250,8 +259,8 @@ export default function MetaAdAccountPicker({
       {canManage && <div className="connections-actions"><Button tone="secondary" busy={reconnecting} icon={<RefreshCw aria-hidden="true" />} onClick={onReconnect}>{text('إعادة ربط Meta', 'Reconnect Meta')}</Button></div>}
     </div>}
 
-    {/* Both choices stay open on the page: Meta's reviewers go straight to them. */}
-    {list && <div className="connections-columns">
+    {list && (accounts.length > 0 || pages.length > 0) && <DetailsToggle name={text('حملاتك في Meta', 'Your Meta campaigns')} open={open} controls="meta-ad-account-lists" onToggle={() => setUnfolded(!open)} />}
+    {list && open && <div className="connections-columns" id="meta-ad-account-lists">
       {accounts.length > 0 && <div className="connections-column">
         <h3>{text('حساب الإعلانات', 'Ad account')}</h3>
         {blockers.length > 0 && !list.managedPresent && <div className="connections-line connections-line--text">

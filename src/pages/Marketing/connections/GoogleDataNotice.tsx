@@ -1,13 +1,13 @@
-import { PlatformMark } from '@/components/ui/standard/PlatformMark';
 import './connections.css';
 
 /** The notice's id, on whichever place shows it: Google's Connect button points to it (aria-describedby). */
 export const GOOGLE_DATA_USE_ID = 'google-ads-data-use';
 
 /**
- * Google's data notice and its privacy link, word for word as Google approved them. Always visible and exactly once on
- * the page while Google is on, never behind Details or ⓘ: in Google's card above its button while any Google sign-in is
- * offered (googleSignInOffered, model.ts), else as the line under that row of cards (CEO, 13 Dec 2026).
+ * Google's data notice and its privacy link, word for word as Google approved them. While Google is on it is on the page
+ * exactly once, never shortened and never behind ⓘ: in Google's card above its button, always in sight, while any Google
+ * sign-in is offered (googleSignInOffered, model.ts); once Google is connected and none is, in the card's Details (Saad,
+ * 13 Dec 2026). Google asks for a notice that is prominent, timely and in context, so never move it away from the button.
  */
 export function GoogleDataNotice({ ar }: { ar: boolean }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
@@ -21,16 +21,4 @@ export function GoogleDataNotice({ ar }: { ar: boolean }) {
       {text('سياسة الخصوصية لبيانات Google Ads', 'Privacy policy for Google Ads data')}
     </a>
   </>;
-}
-
-/** The notice as its own item of the cards' grid, full width under Google's row; comes right after Google's card. */
-export function GoogleDataNoticeLine({ ar }: { ar: boolean }) {
-  const name = ar ? 'إعلانات جوجل' : 'Google Ads';
-  return <div role="listitem" className="connections-google-line" aria-label={name}>
-    <PlatformMark platform="google_ads" size={32} />
-    <div className="connections-google-line__text">
-      <strong>{name}</strong>
-      <GoogleDataNotice ar={ar} />
-    </div>
-  </div>;
 }

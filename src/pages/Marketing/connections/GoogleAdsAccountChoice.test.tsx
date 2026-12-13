@@ -70,6 +70,28 @@ describe('Google Ads account choice (B13)', () => {
     expect(text).toContain('الحساب المستخدم لحملات Google');
   });
 
+  it('folds the list once a working account is chosen, still naming it, and opens it when the account needs a look', async () => {
+    const opened = async (accounts: GoogleAdsAccountOption[]) => {
+      state.accounts = accounts;
+      const renderer = await render();
+      const toggle = () => buttons(renderer, 'التفاصيل')[0]!;
+      const first = { open: toggle().props['aria-expanded'], text: all(renderer) };
+      await act(async () => { toggle().props.onClick(); });
+      const then = { open: toggle().props['aria-expanded'], text: all(renderer) };
+      await act(async () => { renderer.unmount(); });
+      return { first, then };
+    };
+    const fine = await opened([account('7890', { chosen: true }), account('3210')]);
+    expect(fine.first.open).toBe(false);
+    expect(fine.first.text).toContain('حملات Google تعمل على: Account 7890');
+    expect(fine.first.text).not.toContain('Account 3210');
+    expect(fine.then.open).toBe(true);
+    expect(fine.then.text).toContain('Account 3210');
+    expect((await opened([account('7890')])).first.open).toBe(true);
+    expect((await opened([account('7890', { chosen: true, connected: false })])).first.open).toBe(true);
+    expect((await opened([account('7890', { chosen: true, readable: false })])).first.open).toBe(true);
+  });
+
   it('explains a refused switch in plain words', async () => {
     state.accounts = [account('7890')];
     state.choose.mockRejectedValue(new PickerRequestError(409, 'campaigns_active'));

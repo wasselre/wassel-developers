@@ -6,7 +6,7 @@ import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { chooseGoogleAdsAccount, listGoogleAdsAccounts, PickerRequestError, type GoogleAdsAccountOption } from './client';
-import { AccountList, AccountRow } from './AccountRows';
+import { AccountList, AccountRow, DetailsToggle } from './AccountRows';
 
 /**
  * B13: the client chooses the one Google Ads account Wassel runs campaigns on (B14/B18 read the choice). The list
@@ -62,6 +62,7 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
   useEffect(() => { void load(); }, [load]);
 
   async function choose(account: GoogleAdsAccountOption) {
+    setUnfolded(true);
     setBusy(account.id);
     setFailure(null);
     setNotice('');
@@ -79,6 +80,9 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
   }
 
   const chosen = accounts?.find(account => account.chosen) ?? null;
+  // Folded at first once a working account is chosen; open while one is to choose or to mend. A choice keeps the list open.
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const open = unfolded ?? !(chosen && chosen.connected && chosen.readable && !chosen.manager);
   const visible = accounts && (showAll || accounts.length <= FOLD_AFTER) ? accounts : accounts?.slice(0, FOLD_AFTER) ?? [];
   const reason = (account: GoogleAdsAccountOption): string | undefined => {
     if (!canManage || busy) return undefined;
@@ -126,7 +130,8 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
       <p>{text('ربط Google يحتاج إعادة ربط قبل اختيار حساب أو تشغيل أي حملة.', 'The Google connection needs reconnecting before an account can be chosen or any campaign can run.')}</p>
       {canManage && <Button tone="secondary" onClick={onReconnect}>{text('إعادة ربط Google', 'Reconnect Google')}</Button>}
     </div>}
-    {accounts && accounts.length > 0 && <AccountList label={text('حسابات Google Ads المتاحة', 'Available Google Ads accounts')}>
+    {accounts && accounts.length > 0 && <DetailsToggle name={text('حملاتك في Google', 'Your Google campaigns')} open={open} controls="google-ads-account-list" onToggle={() => setUnfolded(!open)} />}
+    {accounts && accounts.length > 0 && open && <div id="google-ads-account-list" className="connections-column"><AccountList label={text('حسابات Google Ads المتاحة', 'Available Google Ads accounts')}>
       {visible.map(account => <AccountRow key={account.id} heading="h3" name={<bdi>{account.displayName}</bdi>} chosen={account.chosen}
         action={account.chosen
           ? <p className="connections-used"><Check size={20} aria-hidden="true" />{text('الحساب المستخدم لحملات Google', 'The account your Google campaigns use')}</p>
@@ -140,9 +145,10 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
           {account.currency && <> · {text('العملة', 'Currency')} <bdi>{account.currency}</bdi></>}
         </p>
       </AccountRow>)}
-    </AccountList>}
-    {accounts && accounts.length > FOLD_AFTER && !showAll && <div className="connections-actions"><Button tone="quiet" onClick={() => setShowAll(true)}>
+    </AccountList>
+    {accounts.length > FOLD_AFTER && !showAll && <div className="connections-actions"><Button tone="quiet" onClick={() => setShowAll(true)}>
       {text('عرض كل الحسابات', 'Show all')} <bdi>{accounts.length}</bdi>
     </Button></div>}
+    </div>}
   </section>;
 }

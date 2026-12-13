@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link2 } from 'lucide-react';
 import { Button as StandardButton } from '@/components/ui/standard/Button';
@@ -20,7 +20,7 @@ import GoogleAdsBillingLink from './GoogleAdsBillingLink';
 import LinkedInAdsBillingAdmin from './LinkedInAdsBillingAdmin';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { AccountList, AccountRow } from './AccountRows';
-import { GOOGLE_DATA_USE_ID, GoogleDataNotice, GoogleDataNoticeLine } from './GoogleDataNotice';
+import { GOOGLE_DATA_USE_ID, GoogleDataNotice } from './GoogleDataNotice';
 import { PlatformCard, PlatformCardGrid } from './PlatformCard';
 import './connections.css';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
@@ -219,7 +219,7 @@ function ConnectionCard({
   };
   const name = text(card.labelAr, card.labelEn);
   const label = enabled ? statusLabel(status, ar) : text('غير متاح بعد', 'Not available yet');
-  // The words stay above the button while any Google sign-in is offered; else the page draws them under the row.
+  // The words stay above the button while any Google sign-in is offered; else they are at the end of the card's Details.
   const googleNotice = enabled && card.key === 'google_ads' && googleSignIn;
   const reconnecting = enabled && status === 'connected' ? accounts.filter(needsReconnect).length : 0;
   const reason = enabled && (status === 'needs_reconnect' || reconnectAnyway) ? reconnectReason(card, rows) : null;
@@ -284,6 +284,10 @@ function ConnectionCard({
         </AccountRow>)}
       </AccountList>
     </>}
+    {enabled && card.key === 'google_ads' && !googleNotice && <div className="connections-details__notice">
+      <h3>{text('بيانات Google Ads', 'Google Ads data')}</h3>
+      <GoogleDataNotice ar={ar} />
+    </div>}
   </div>;
   return <PlatformCard platform={card.key} id={`connection-${card.key}`} name={name}
     status={{ label, tone: enabled ? STATUS_TONES[status] : 'sand' }}
@@ -495,14 +499,12 @@ export default function ConnectionsPage() {
       <StandardButton type="button" tone="secondary" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</StandardButton>
     </section>}
     {rows && !loading && <PlatformCardGrid label={text('المنصات', 'Platforms')}>
-      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <Fragment key={card.key}><ConnectionCard card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
+      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
         onConnect={card => void connect(card)} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
         reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }}
-        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />
-        {card.key === 'google_ads' && socialConnectPlatformEnabled('google_ads') && !googleSignIn && <GoogleDataNoticeLine ar={ar} />}
-      </Fragment>)}
+        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />)}
     </PlatformCardGrid>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}

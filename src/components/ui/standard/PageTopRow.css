@@ -21,6 +21,7 @@
   row-gap: var(--standard-space-4);
   min-width: 0;
 }
+.standard-page-top__title-words { display: flex; flex: 0 1 auto; align-items: center; column-gap: var(--standard-space-12); min-width: 0; max-width: 100%; }
 .standard-page-top .standard-page-top__title-line h1 { flex: 0 1 auto; overflow-wrap: break-word; }
 .standard-page-top__help { flex: 0 0 auto; }
 .standard-page-top__kind {

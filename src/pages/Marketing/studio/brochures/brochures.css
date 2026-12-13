@@ -63,7 +63,8 @@
 .br-row__buttons { display: flex; align-items: center; justify-content: flex-end; gap: var(--standard-space-8); }
 .br-row__notes { grid-column: 2 / -1; display: grid; gap: var(--standard-space-8); }
 .br-row__notes:not(:empty) { padding-block-start: var(--standard-space-8); }
-@media (max-width: 767px) {
+/* By the list's own room, not the screen's: a tablet beside the side menu leaves it about 480 px. */
+@container br-desk (max-width: 719.98px) {
   .br-row { grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--standard-space-8) var(--standard-space-12); padding-block: var(--standard-space-12); }
   .br-row__words { grid-column: 2 / -1; }
   /* The whole status on its own line, then the buttons: beside them its words were cut. */
@@ -107,7 +108,7 @@
 .br-steps li[data-done] .br-steps__mark { background: var(--standard-success-surface); color: var(--standard-success); }
 .br-steps__state { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); white-space: nowrap; }
 .br-step { margin-inline-end: var(--standard-space-8); }
-.br-nothing { display: flex; align-items: center; gap: var(--standard-space-8); min-height: var(--standard-tap-phone); margin: var(--standard-space-8) 0 0; color: var(--standard-earth); }
+.br-nothing { display: flex; align-items: center; gap: var(--standard-space-8); min-height: var(--standard-tap-phone); margin: var(--standard-space-16) 0 0; color: var(--standard-earth); }
 .br-nothing svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
 
 /* Make a brochure. */
@@ -135,7 +136,7 @@
 .br-line--read { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); justify-items: start; padding-block-start: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }
 .br-line--read > .standard-field { width: 100%; }
 .br-sources, .br-types { display: grid; margin: 0; padding: 0; list-style: none; }
-.br-sources li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--standard-space-12); min-height: 60px; }
+.br-sources li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--standard-space-12); min-height: 60px; padding-block: var(--standard-space-8); }
 .br-sources li + li, .br-types li + li { border-top: 1px solid var(--standard-divider-10); }
 .br-sources__why { grid-column: 1 / -1; margin: 0; padding-block-end: var(--standard-space-12); color: var(--standard-danger); font-size: var(--standard-text-14); }
 .br-types li { display: grid; justify-items: start; gap: var(--standard-space-8); padding-block: var(--standard-space-12); }

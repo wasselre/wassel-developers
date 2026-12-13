@@ -14,6 +14,7 @@ import { captureTaskPageReturn, restoreTaskPageReturn, type TaskPageReturn } fro
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { NOT_IN_PLAN } from '@/lib/aiPlanText';
+import { useTight } from './useTight';
 import { MarketingPageHead } from '../../MarketingPageHead';
 import { ErrorNotice, useStudio } from '../../StudioWorkspace';
 import { useAct, useLoad } from '../common';
@@ -42,7 +43,8 @@ type View = 'brochures' | 'library';
  */
 export function BrochuresPage() {
   const s = useStudio();
-  const narrow = useNarrowScreen();
+  // A tablet beside the side menu has no room for the pages beside the list either, so they open over it as on a phone.
+  const phone = useNarrowScreen(), { box, tight } = useTight<HTMLDivElement>(720), narrow = phone || tight;
   const { name } = useBrochureName();
   const canMake = useHas('marketing', 'studio.brochure_make');
   const canRelease = useHas('marketing', 'studio.brochure_release');
@@ -241,7 +243,7 @@ export function BrochuresPage() {
   }
   const failed = [overview, status, waiting, run].find((r) => r.error);
   return (
-    <div className="br-page">
+    <div ref={box} className="br-page">
       <MarketingPageHead title={s.text('البروشورات', 'Brochures')}
         help={<p>{s.text('بروشورات مطبوعة لمشاريع الشركة بهويتها، من معلومات المشروع الموثّقة وصوره. لا يُرسل بروشور حتى يعتمده من يملك صلاحية «اعتماد البروشورات للإرسال».', "Printed brochures for the company's projects in its own brand, from the project's verified facts and pictures. No brochure is sent until someone who may release brochures for sending releases it.")}</p>}
         views={canMake && o ? (

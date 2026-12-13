@@ -4,7 +4,7 @@
  * Instagram's title, ring, menu or web address, so no platform is drawn as another one.
  */
 import {
-  at, Avatar, BROWSER, Browser, Caption, Dots, HomeBar, inside, LAPTOP, NoPicture, number, PageDots, PHONE, Shape, StatusBar, WORDS,
+  at, Avatar, BROWSER, Browser, Caption, Dots, HomeBar, inside, knownNone, LAPTOP, NoPicture, number, PageDots, PHONE, Shape, StatusBar, when, WORDS,
   type Box, type DrawnScreen, type ScreenFacts, type ShapeName,
 } from './parts';
 
@@ -26,6 +26,7 @@ function Who({ facts, ring = true }: { facts: ScreenFacts; ring?: boolean }) {
 }
 function Likes({ facts }: { facts: ScreenFacts }) {
   const words = WORDS[facts.ar ? 'ar' : 'en'];
+  if (!facts.stats?.likes && !knownNone(facts, 'likes')) return null;
   return facts.stats?.likes
     ? <div className="drawn-strong">{number(facts.stats.likes)} {words.likes}</div>
     : <div>{words.first} <b className="drawn-strong">{words.likeThis}</b></div>;
@@ -68,7 +69,7 @@ function phoneFeed(facts: ScreenFacts): DrawnScreen {
         <Likes facts={facts} />
         {facts.headline && !facts.empty && !facts.cta && <div className="drawn-strong drawn-line" dir="auto">{facts.headline}</div>}
         {facts.caption && <Caption by={handleOf(facts)} text={facts.caption} lines={2} more={words.more} />}
-        <small>{words.now}</small>
+        <small>{when(facts)}</small>
       </div>
       {room > 60 && <div className="drawn-next"><i /><b /><span /></div>}
       <TabBar facts={facts} on="home" />
@@ -86,7 +87,7 @@ function phoneStory(facts: ScreenFacts): DrawnScreen {
       <NoPicture facts={facts} box={media} />
       <div className="ig-story-top" style={{ top: 50 }}>
         <div className="ig-progress">{Array.from({ length: Math.max(1, Math.min(facts.count, 8)) }, (_, key) => <i key={key}><b style={{ width: key < facts.at ? '100%' : key === facts.at ? '40%' : 0 }} /></i>)}</div>
-        <div className="ig-who"><Avatar facts={facts} size={32} /><span className="ig-who__names"><span><bdi className="drawn-strong">{handleOf(facts)}</bdi> {!facts.sponsored && <small>{words.now}</small>}</span>{(facts.sponsored || facts.place) && <small>{facts.sponsored ? words.sponsored : facts.place}</small>}</span><Dots /><Shape name="close" size={22} /></div>
+        <div className="ig-who"><Avatar facts={facts} size={32} /><span className="ig-who__names"><span><bdi className="drawn-strong">{handleOf(facts)}</bdi> {!facts.sponsored && <small>{when(facts)}</small>}</span>{(facts.sponsored || facts.place) && <small>{facts.sponsored ? words.sponsored : facts.place}</small>}</span><Dots /><Shape name="close" size={22} /></div>
       </div>
       <div className="ig-story-foot" style={{ top: 50 + media.h }}>
         {facts.cta ? <span className="ig-story-cta">{facts.headline && !facts.empty && <span dir="auto">{facts.headline}</span>}<b>{facts.cta}</b></span>
@@ -163,8 +164,8 @@ function laptopFeed(facts: ScreenFacts): DrawnScreen {
       {facts.count > 1 && <span className="ig-card-dots" style={at({ x, y: y + h - 22, w })}><PageDots at={facts.at} count={facts.count} /></span>}
       <div className="ig-talk" style={at({ x: facts.ar ? x - 400 : x + w, y, w: 400, h })}>
         <Who facts={facts} />
-        <div className="ig-talk__words"><Avatar facts={facts} size={30} /><div>{facts.headline && !facts.empty && <div className="drawn-strong" dir="auto">{facts.headline}</div>}{facts.caption && <Caption by={handleOf(facts)} text={facts.caption} lines={h < 520 ? 4 : 7} more={words.more} />}<small>{words.now}</small></div></div>
-        <div className="ig-talk__none">{!facts.stats?.comments && <><b>{words.noComments}</b><span>{words.start}</span></>}</div>
+        <div className="ig-talk__words"><Avatar facts={facts} size={30} /><div>{facts.headline && !facts.empty && <div className="drawn-strong" dir="auto">{facts.headline}</div>}{facts.caption && <Caption by={handleOf(facts)} text={facts.caption} lines={h < 520 ? 4 : 7} more={words.more} />}<small>{when(facts)}</small></div></div>
+        <div className="ig-talk__none">{knownNone(facts, 'comments') && <><b>{words.noComments}</b><span>{words.start}</span></>}</div>
         {facts.cta && <div className="ig-cta"><b>{facts.cta}<Shape name="forward" size={14} flip={facts.ar} /></b></div>}
         <div className="ig-talk__acts"><div className="ig-actions"><Act name="heart" value={facts.stats?.likes} /><Act name="comment" value={facts.stats?.comments} /><Act name="send" value={facts.stats?.shares} /><Shape name="save" /></div><Likes facts={facts} /></div>
         <div className="ig-talk__add"><span>{words.addComment}</span><b>{words.post}</b></div>
@@ -184,7 +185,7 @@ function laptopStory(facts: ScreenFacts): DrawnScreen {
       <NoPicture facts={facts} box={media} />
       <div className="ig-story-top ig-story-top--web" style={{ top: media.y, left: media.x, width: media.w }}>
         <div className="ig-progress">{Array.from({ length: Math.max(1, Math.min(facts.count, 8)) }, (_, key) => <i key={key}><b style={{ width: key < facts.at ? '100%' : key === facts.at ? '40%' : 0 }} /></i>)}</div>
-        <div className="ig-who"><Avatar facts={facts} size={30} /><span className="ig-who__names"><span><bdi className="drawn-strong">{handleOf(facts)}</bdi> {!facts.sponsored && <small>{words.now}</small>}</span>{facts.sponsored && <small>{words.sponsored}</small>}</span><Dots /></div>
+        <div className="ig-who"><Avatar facts={facts} size={30} /><span className="ig-who__names"><span><bdi className="drawn-strong">{handleOf(facts)}</bdi> {!facts.sponsored && <small>{when(facts)}</small>}</span>{facts.sponsored && <small>{words.sponsored}</small>}</span><Dots /></div>
       </div>
       <div className="ig-story-foot" style={{ ...at({ x: media.x, y: media.y + media.h, w: media.w }), paddingInline: 0 }}>
         {facts.cta ? <span className="ig-story-cta"><b>{facts.cta}</b></span> : <><span className="ig-reply">{words.sendMessage}</span><Shape name="heart" size={24} /><Shape name="send" size={24} /></>}

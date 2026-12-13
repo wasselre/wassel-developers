@@ -13,6 +13,7 @@ import { ShownDevice } from './DevicePreview';
 import { instagram } from './deviceScreens/instagram';
 import { documentScreen, pageScreen } from './deviceScreens/papers';
 import { LAPTOP, PHONE, type PostNumbers, type ScreenFacts } from './deviceScreens/parts';
+import { formatDate, toDateValue } from './dates';
 import { standardDirection, useStandardLanguage } from './language';
 import { platformName, type PlatformKey } from './PlatformMark';
 import './tokens.css';
@@ -50,6 +51,11 @@ export interface PostPreviewProps {
   emptyText?: string;
   /** The post's real numbers once it is out. Leave out before that; nothing is made up in their place. */
   stats?: PostNumbers;
+  /**
+   * The post is already out, since this moment. Its date takes the place of «الآن», and the lines for no likes or comments
+   * are written only when the number is really 0; an unknown number writes nothing.
+   */
+  publishedAt?: string | Date;
   /** Which picture or page shows; follow `onIndexChange` with it. Leave out to let the preview keep its own place. */
   index?: number;
   onIndexChange?: (index: number) => void;
@@ -92,7 +98,7 @@ function useScale(canvas: number) {
 }
 
 export function PostPreview({
-  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, stats, index, onIndexChange,
+  kind, platform, format, account, media = [], mediaSlot, headline, caption, cta, sponsored = false, emptyText, stats, publishedAt, index, onIndexChange,
 }: PostPreviewProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
@@ -112,6 +118,7 @@ export function PostPreview({
     ar: language === 'ar', view, layout, app: platform ? platformName(platform, 'en') : '', name: account.name, handle: account.handle?.replace(/^@/, ''), avatarUrl: account.avatarUrl, place: account.place,
     sponsored, headline, caption, cta, ratio: RATIO[shape], empty, emptyText: emptyText ?? text.empty, video: Boolean(mediaSlot) || shown?.type === 'video',
     still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats,
+    published: publishedAt === undefined ? undefined : formatDate(toDateValue(new Date(publishedAt)), new Date(), language),
   };
   const screen = layout === 'document' ? documentScreen(facts) : layout === 'page' ? pageScreen(facts) : instagram(facts);
   const spot = (box: { x: number; y: number; w: number; h: number }): CSSProperties => ({ left: `${(box.x / canvas.width) * 100}%`, top: `${(box.y / canvas.height) * 100}%`, width: `${(box.w / canvas.width) * 100}%`, height: `${(box.h / canvas.height) * 100}%` });
@@ -121,7 +128,7 @@ export function PostPreview({
   const what = layout === 'document' ? text.document : layout === 'page' ? text.web : layout === 'story' ? text.story : layout === 'reel' ? text.reel : text.post;
   const told = [
     `${language === 'ar' ? [what, platform && platformName(platform, 'ar')].filter(Boolean).join(' ') : [platform && platformName(platform, 'en'), what].filter(Boolean).join(' ')} ${text[view]}, ${text.by} ${account.name}`,
-    sponsored && text.sponsored, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
+    sponsored && text.sponsored, facts.published, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
     stats?.likes && `${stats.likes} ${text.likes}`, stats?.comments && `${stats.comments} ${text.comments}`,
   ].filter((part): part is string => Boolean(part)).map((part) => part.trim().replace(/[.。]$/, '')).join('. ');
   const Back = language === 'ar' ? ChevronRight : ChevronLeft;

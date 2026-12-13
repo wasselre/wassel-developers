@@ -164,10 +164,12 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
       )}
       {narrow
         // On a phone the two share one ⋯, so the chosen project keeps its name.
-        ? <ActionsMenu compact label={text('أدوات التسويق', 'Marketing tools')} items={[
+        ? <span className="mw-tools" data-busy={refreshing || undefined}>
+          {refreshing && <span className="mw-tools__busy" role="status"><RefreshCw className="app-spin" aria-hidden="true" /><span className="standard-visually-hidden">{text('جارٍ التحديث', 'Refreshing')}</span></span>}
+          <ActionsMenu compact label={text('أدوات التسويق', 'Marketing tools')} items={[
           { key: 'refresh', label: text('تحديث', 'Refresh'), onClick: () => { void reread(); }, ...(refreshing ? { disabledReason: text('جارٍ التحديث.', 'Refreshing now.') } : {}) },
           ...(settingsShown ? [{ key: 'settings', label: text('إعدادات التسويق', 'Marketing settings'), onClick: () => navigate(href('/m/settings')) }] : []),
-        ]} />
+        ]} /></span>
         : <>
           <IconButton className="mw-tool" label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')} disabled={refreshing} icon={<RefreshCw className={refreshing ? 'app-spin' : ''} />} onClick={reread} />
           {settingsShown && (

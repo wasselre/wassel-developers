@@ -127,6 +127,15 @@ describe('the app drawn around a post', () => {
     expect(text(root)).not.toContain('Be the first');
   });
 
+  it('shows the date of a post that is out, and says nothing about a number it does not know', async () => {
+    const root = await draw(<PostPreview kind="feed" platform="instagram" account={account} media={[picture(1)]} publishedAt="2026-12-01T09:00:00Z" />);
+    expect(text(root)).toContain('1 December');
+    expect(text(root)).not.toContain('Just now');
+    expect(text(root)).not.toContain('Be the first');
+    await act(async () => { view!.update(<PostPreview kind="feed" platform="instagram" account={account} media={[picture(1)]} publishedAt="2026-12-01T09:00:00Z" stats={{ likes: 0 }} />); });
+    expect(text(root)).toContain('Be the first to like this');
+  });
+
   it('never draws one platform as another', async () => {
     const root = await draw(<PostPreview kind="reel" platform="tiktok" account={account} media={[picture(1)]} />);
     expect(text(root)).toContain('TikTok');

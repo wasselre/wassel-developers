@@ -44,11 +44,11 @@ export function KitPage() {
       </Part>
 
       <Part id="filters" title={t('صف التصفية', 'The filter row')}>
-        <MarketingFilterRow label={t('تصفية المنشورات', 'Filter the posts')} resultCount={12} totalShownElsewhere
+        <MarketingFilterRow label={t('تصفية المنشورات', 'Filter the posts')} resultCount={12} totalShownElsewhere onClear={() => { setQuery(''); setStatus('all'); setType('all'); }}
           search={{ value: query, onChange: setQuery, label: t('ابحث في المنشورات', 'Search the posts'), placeholder: t('العنوان أو الرقم', 'Title or number') }}
           filters={[{ key: 'status', label: t('الحالة', 'Status'), value: status, onChange: setStatus, options: [{ value: 'all', label: t('كل الحالات', 'All statuses') }, { value: 'approved', label: t('معتمد', 'Approved') }, { value: 'published', label: t('منشور', 'Published') }] }]}
           more={[{ key: 'type', label: t('النوع', 'Type'), value: type, onChange: setType, options: [{ value: 'all', label: t('كل الأنواع', 'All types') }, { value: 'image', label: t('صورة', 'Picture') }, { value: 'video', label: t('فيديو', 'Video') }] }]} />
-        <MarketingFilterRow label={t('تصفية الحملات', 'Filter the campaigns')} resultCount={4}
+        <MarketingFilterRow label={t('تصفية الحملات', 'Filter the campaigns')} resultCount={4} onClear={() => setOwner('all')}
           filters={[{ key: 'period', label: t('الفترة', 'Period'), value: 'd30', onChange: nothing, options: [{ value: 'd30', label: t('آخر 30 يوماً', 'Last 30 days') }, { value: 'd7', label: t('آخر 7 أيام', 'Last 7 days') }] },
             { key: 'owner', label: t('الحملة', 'Campaign'), value: owner, onChange: setOwner, options: [{ value: 'all', label: t('كل الحملات', 'All campaigns') }, { value: 'waha', label: t('حملة الواحة', 'Waha campaign') }] }]} />
       </Part>

@@ -40,6 +40,8 @@ export interface ScreenFacts {
   at: number;
   count: number;
   stats?: PostNumbers;
+  /** The post is out: its date, ready to show. */
+  published?: string;
 }
 export interface Box { x: number; y: number; w: number; h: number; round?: number }
 export interface DrawnScreen {
@@ -65,6 +67,11 @@ export const WORDS = {
     home: 'Home', search: 'Search', reels: 'Reels', messages: 'Messages', notifications: 'Notifications', create: 'Create', profile: 'Profile', viewComments: 'View comments', done: 'Done',
   },
 } as const;
+
+/** When the post says it was posted: its date once it is out, «الآن» while it is only a preview. */
+export const when = (facts: ScreenFacts) => facts.published ?? WORDS[facts.ar ? 'ar' : 'en'].now;
+/** Whether the app may say there is none of it yet. For a post that is out, only a real 0 says so; unknown says nothing. */
+export const knownNone = (facts: ScreenFacts, key: keyof PostNumbers) => (facts.published ? facts.stats?.[key] === 0 : !facts.stats?.[key]);
 
 const SHAPES = {
   heart: <path d="M12 20.500S3 15 3 8.700A4.700 4.700 0 0 1 12 6.600 4.700 4.700 0 0 1 21 8.700C21 15 12 20.500 12 20.500z" />,

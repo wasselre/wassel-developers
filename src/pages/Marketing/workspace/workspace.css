@@ -59,6 +59,10 @@
 .mw-project { flex: 0 1 180px; width: 180px; min-width: 112px; }
 .mw-project .standard-picker-trigger__value > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mw-tool { box-sizing: border-box; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: var(--standard-tap-computer); min-width: var(--standard-tap-computer); height: var(--standard-tap-computer); min-height: var(--standard-tap-computer); padding: 0; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); }
+/* While the phone's refresh runs, the ⋯ turns into the turning arrows in its own place. */
+.mw-tools { position: relative; flex: 0 0 auto; }
+.mw-tools__busy { position: absolute; z-index: 1; inset: 1px; display: grid; place-items: center; border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); pointer-events: none; }
+.mw-tools__busy svg { width: 20px; height: 20px; }
 .mw-tool:hover { background: var(--standard-cream); }
 .mw-tool:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .mw-tool svg { width: 20px; height: 20px; }

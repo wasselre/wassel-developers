@@ -1,23 +1,17 @@
-/* The search, then the compact filters, then «المزيد» and the count: one row on a computer; on a phone the search, then the
-   filters two by two. The boxes are the standard picker's own 40 and 44 px (P7.1). ListControls' own wrappers step
-   aside (display: contents), so its parts and the compact filters share this one row. */
+/* The search, the compact filters, «المزيد», then the count: one row on a computer; on a phone the search, then the filters
+   two by two. The boxes are the standard picker's own 40 and 44 px (P7.1); the search, the «المزيد» button and the chips
+   are ListControls' own looks. */
 .marketing-filter-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; font-family: var(--standard-font-family); color: var(--standard-shade); }
-.marketing-filter-row > .standard-list-controls, .marketing-filter-row .standard-list-controls__bar { display: contents; }
-.marketing-filter-row .standard-list-controls__search { flex: 0 1 280px; min-width: 200px; order: 0; }
-.marketing-filter-row__filters { display: flex; flex-wrap: wrap; order: 1; gap: var(--standard-space-8); min-width: 0; }
-.marketing-filter-row .standard-list-controls__filters-mask { flex: 0 1 auto; order: 2; min-width: 0; }
-.marketing-filter-row .standard-list-controls > :not(.standard-list-controls__bar) { flex: 1 0 100%; order: 3; }
-/* The row's name for screen readers is enough; the boxes say the rest. */
-.marketing-filter-row .standard-list-controls__filters-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.marketing-filter-row > .standard-list-controls__search { flex: 0 1 280px; min-width: 200px; }
+.marketing-filter-row > .standard-list-controls__empty { flex: 1 0 100%; }
 .marketing-filter { width: 176px; min-width: 0; }
 .marketing-filter .standard-picker-trigger__value > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marketing-filter[data-on] .standard-picker-trigger__value { border-color: var(--standard-earth); background: var(--standard-sand); }
-.marketing-filter-row__count { order: 3; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.marketing-filter-row__count { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .marketing-filter-row__more { display: grid; gap: var(--standard-space-16); }
 
 @media (max-width: 767px) {
   .marketing-filter-row { gap: var(--standard-space-8); }
-  .marketing-filter-row .standard-list-controls__search { flex: 1 0 100%; min-width: 0; }
-  .marketing-filter-row__filters { display: contents; }
-  .marketing-filter { flex: 1 1 calc(50% - 8px); order: 1; width: auto; }
+  .marketing-filter-row > .standard-list-controls__search { flex: 1 0 100%; min-width: 0; }
+  .marketing-filter { flex: 1 1 calc(50% - 8px); width: auto; }
 }

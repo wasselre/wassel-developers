@@ -27,6 +27,7 @@ import { TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { money } from '@/components/ui/standard/format';
 import { dealError } from '@/lib/deals/errors';
 
 export interface ReservationFile { id: string; name: string; mime?: string }
@@ -303,8 +304,14 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
                 viewLabel={t('عرض النموذج الموقّع', 'View the signed form')} note={t('موقّع ورقياً', 'Signed on paper')} view={viewFile} />
             : attach('signed_document'), d.client_signed_at ?? d.signed_document_at)}
           {step(!!d.payment_evidence_file_id, t('إيصال الدفع', 'Payment receipt'), d.payment_evidence_file_id
-            ? <ReservationFilePreview fileId={String(d.payment_evidence_file_id)} name={fileName(d.payment_evidence_file_id)} isAr={isAr}
+            // The amount beside its receipt, so one that does not match is seen before it is confirmed.
+            ? <div className="reservation-paid" data-testid="amount-and-receipt">
+              <dl className="reservation-paid__amount"><dt>{t('مبلغ الحجز المسجّل', 'Reservation amount on record')}</dt>
+                <dd>{d.reservation_amount == null || d.reservation_amount === '' ? t('غير مسجّل', 'Not recorded') : money(Number(d.reservation_amount), isAr ? 'ar' : 'en')}</dd>
+                <dd className="inventory-metadata">{t('طابقه مع الإيصال قبل التأكيد.', 'Match it with the receipt before you confirm.')}</dd></dl>
+              <ReservationFilePreview large fileId={String(d.payment_evidence_file_id)} name={fileName(d.payment_evidence_file_id)} isAr={isAr}
                 viewLabel={t('عرض الإيصال', 'View the receipt')} note={d.payment_evidence_via === 'link' ? t('رفعه العميل من الرابط', 'Uploaded by the client on the link') : t('أرفقه الموظف', 'Attached by staff')} view={viewFile} />
+              </div>
             : attach('payment_evidence'), d.payment_evidence_at)}
           {step(!!d.payment_method, t('طريقة الدفع', 'Payment method'), !canAct ? undefined : (
             <div className="mt-1 flex flex-wrap items-center gap-1">

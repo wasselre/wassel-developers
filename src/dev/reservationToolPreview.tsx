@@ -48,9 +48,6 @@ const gateActions:ReservationGateActions={
   else if(action==='attach_reservation_file')Object.assign(d,{[`${payload.kind}_file_id`]:payload.file_id,[`${payload.kind}_at`]:now});
   else if(action==='set_payment_method')d.payment_method=payload.payment_method;
   else if(action==='confirm_reservation'){if(!d.sent_at||!d.signed_document_file_id||!d.payment_evidence_file_id)throw Error('The reservation cannot be confirmed yet');d.reservation_status='confirmed';}
-  else if(action==='request_refund')Object.assign(d,{refund_status:'requested',refund_amount:payload.refund_amount});
-  else if(action==='approve_refund')d.refund_status='approved';
-  else if(action==='mark_refund_paid')d.refund_status='paid';
   useAppStore.setState(s=>({records:{...s.records,[rm]:(s.records[rm]??[]).map(r=>r.id===txId?{...r,data:d,version:(r.version??1)+1}:r)}}));
  },
 };

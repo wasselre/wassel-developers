@@ -5,6 +5,16 @@
 .inventory-file-preview { display:flex; flex-wrap:wrap; gap:var(--standard-space-12); padding:var(--standard-space-12); border:1px solid var(--standard-border-20); border-radius:var(--standard-radius-12); }
 .inventory-file-preview__details { flex:1; min-width:0; overflow-wrap:anywhere; }
 .inventory-file-preview__details > p { margin-block:0 var(--standard-space-8); }
+.inventory-file-preview--large > .standard-button { height:auto; max-width:100%; padding:var(--standard-space-8); }
+.inventory-file-preview--large > .standard-button img { display:block; max-width:100%; max-height:220px; object-fit:contain; }
+.inventory-file-preview--large .inventory-file-preview__details { flex:1 1 180px; }
+/* The amount and its receipt side by side; under 480 px of room the amount goes above. */
+.reservation-paid { display:flex; flex-wrap:wrap; gap:var(--standard-space-12); align-items:flex-start; margin-block-start:var(--standard-space-8); }
+.reservation-paid > .inventory-file-preview { flex:2 1 280px; min-width:0; }
+.reservation-paid__amount { flex:1 1 180px; margin:0; }
+.reservation-paid__amount dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.reservation-paid__amount dd { margin:0; }
+.reservation-paid__amount dd:first-of-type { font-size:var(--standard-text-24); font-weight:var(--standard-weight-extra-bold); }
 .inventory-control-actions { display:flex; flex-wrap:wrap; gap:var(--standard-space-8); align-items:center; }
 .inventory-document-viewer { display:flex; flex-direction:column; height:70vh; min-height:360px; min-width:0; }
 

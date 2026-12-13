@@ -12,6 +12,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { InventoryDateField, InventoryForm, InventorySelect, InventoryButton } from '@/pages/ProjectsInventory/InventoryControls';
 import ReservationGates, { ReservationGateActionsContext, type ReservationGateActions } from '@/pages/ProjectsInventory/ReservationGates';
+import { DealMoneyApiContext } from '@/lib/deals/money';
+import { moneyApiOf, sampleMoney } from '../brokers/moneyFixture';
 import { SmsDisabledError, type StaffSigningState } from '@/lib/reservations/signing';
 import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
 import ReservationFilePreview from '@/pages/ProjectsInventory/ReservationFilePreview';
@@ -40,7 +42,10 @@ fixture.access.model_grants.push({ ...fixture.access.model_grants[0]!, model: 'c
 fixture.access.workspaces[0]!.permissions['partner_inventory.manage'] = 'all';
 const offer: AppRecord = { id: '00000000-0000-4000-9001-000000000001', model_id: model('offer_prices').id, version: Number(params.get('offer-version')) === 2 ? 2 : 1, data: { unit_id: unit.id, client_id: clients[0]!.id, sales_rep: fixture.currentUserId, offer_amount: 1000.25, offer_status: 'draft', offer_date: '2026-11-20', valid_until: '2026-11-27T20:37:00+03:00', terms: '', notes: '' }, created_at: stamp, updated_at: stamp };
 fixture.records[offer.model_id] = [offer];
-fixture.records[model('reservations').id] = [];
+// ?money=1: a confirmed reservation whose client has paid, so cancelling it must decide on that money.
+const paidReservation: AppRecord = { ...offer, id: 'd4', model_id: model('reservations').id, data: { unit_id: unit.id, client_id: clients[0]!.id, reservation_status: 'confirmed', reservation_number: 'TEST-R4', agreed_price: 1000000, reservation_amount: 20000, payment_status: 'paid', expires_at: '2026-12-30T20:37:00+03:00' } };
+fixture.records[model('reservations').id] = params.get('money') ? [paidReservation] : [];
+const moneyApi = moneyApiOf(sampleMoney([{ id: 'd4', unit: '21', status: 'confirmed' }]), { request: true, approve: true, pay: true }, async (work) => work());
 const calls: Array<{ name: string; args: unknown }> = []; let actionRefused = false;
 installAccessPreviewRpc(async (name) => name === 'app_access_me' ? fixture.access : []);
 installRecordFilesPreview({ list: async () => [], types: async () => [] });
@@ -54,6 +59,7 @@ installInventoryPreviewRpc(async (name, args) => {
       offer.data = { ...offer.data, ...Object.fromEntries(['client_id','sales_rep','offer_amount','offer_date','valid_until','terms','notes'].filter(key=>key in payload).map(key=>[key,payload[key]])) };
       offer.version = (offer.version ?? 1) + 1; offer.updated_at = '2026-11-19T10:01:00.000Z';
     }
+    if (args?.p_action === 'cancel_reservation') paidReservation.data = { ...paidReservation.data, reservation_status: 'cancelled' };
     return { transaction_id: offer.id };
   }
   if (name === 'app_inventory_snapshot_lean') return { records: fixture.snapshotRecords(), events: [], documents: [], discount_limit: 5, server_time: stamp };
@@ -86,7 +92,7 @@ const gateOperation = async (name: string, args: unknown) => {
 };
 const gateState = (): StaffSigningState => ({ events: [], document_hash: 'TEST-only-hash', data: gateData, document: null, link: { created_at: stamp, phone_masked: 'TEST masked phone', last_code_at: null, verified_at: null }, signatures: [], signed_copy: gateData.reservation_status === 'confirmed' ? { file_id: 'TEST-signed', created_at: stamp } : null, company_signature_ready: true, held: false });
 const gateActions: ReservationGateActions = {
-  run: async (name, id, payload) => { await gateOperation(`gate:${name}`, { id, payload }); gateWrote = true; if (name === 'set_payment_method') gateData = { ...gateData, payment_method: payload?.payment_method }; if (name === 'confirm_reservation') gateData = { ...gateData, reservation_status: 'confirmed' }; if (name === 'request_refund') gateData = { ...gateData, refund_status: 'requested', refund_amount: payload?.refund_amount }; },
+  run: async (name, id, payload) => { await gateOperation(`gate:${name}`, { id, payload }); gateWrote = true; if (name === 'set_payment_method') gateData = { ...gateData, payment_method: payload?.payment_method }; if (name === 'confirm_reservation') gateData = { ...gateData, reservation_status: 'confirmed' }; },
   listFiles: async () => { await gateOperation('gate.files', {}); return [{ id: 'TEST-receipt', name: 'TEST receipt.pdf', mime: 'application/pdf' }]; },
   staff: async <T,>(name: string, id: string, payload?: Record<string, unknown>) => { await gateOperation(`gate.${name}`, { id, payload }); if (name === 'revoke_link') gateWrote = true; return gateState() as T; },
   sms: async () => { await gateOperation('gate.sms', {}); throw new SmsDisabledError(); },
@@ -110,6 +116,6 @@ function LegacyModalCase(){const [open,setOpen]=useState(false),[note,setNote]=u
 function HostedUnits() { const [open,setOpen]=useState(true);return <Modal open={open} onClose={()=>setOpen(false)} title={ar?'وحدات المشروع التجريبي':'TEST project units'} maxWidth="max-w-6xl"><UnitsInventory isAr={ar}/></Modal>; }
 function Preview() { const partnerCanManage = useAppStore((state) => state.profiles.some((profile) => profile.is_admin)); return <BrowserRouter><TaskPageBoundary><main className="inventory-commercial" style={{ maxWidth: 1050, padding: 20, marginInline: 'auto' }}><h1>{ar ? 'معاينة المخزون التجريبية' : 'TEST nested inventory'}</h1>
   {params.get('case')==='legacy-modal'?<LegacyModalCase/>:params.get('case') === 'gates' ? <GatePreview /> : params.get('case') === 'partner' ? <PartnerInventory isAr={ar} canManage={partnerCanManage} api={partnerApi} /> : params.get('case') === 'file' ? <ReservationFilePreview fileId="TEST-file" name="TEST original reservation PDF" viewLabel={ar ? 'عرض الملف' : 'View file'} isAr={ar} view={viewFile} />
-    : params.get('case') === 'commercial' ? <CommercialPanel unit={unit} isAr={ar} /> : params.get('case') === 'units' ? params.get('host') === 'modal' ? <HostedUnits/> : <UnitsInventory isAr={ar} /> : <Controls />}
+    : params.get('case') === 'commercial' ? <DealMoneyApiContext.Provider value={moneyApi}><CommercialPanel unit={unit} isAr={ar} /></DealMoneyApiContext.Provider> : params.get('case') === 'units' ? params.get('host') === 'modal' ? <HostedUnits/> : <UnitsInventory isAr={ar} /> : <Controls />}
 </main></TaskPageBoundary></BrowserRouter>; }
 createRoot(document.getElementById('root')!).render(<Preview />);

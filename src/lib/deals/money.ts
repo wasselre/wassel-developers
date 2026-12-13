@@ -54,7 +54,11 @@ export interface DealMoneyApi {
   /** The payer's own upload, on no record: people who see a deal do not all see its amounts. */
   uploadReceipt: (file: File) => Promise<string>;
   openFile: (id: string) => Promise<void>;
+  /** The company's switch (refunds.settings): whether the client's money needs two people. */
+  rules: () => Promise<MoneyRules>;
+  saveRules: (rules: MoneyRules) => Promise<MoneyRules>;
 }
+export interface MoneyRules { two_people: boolean }
 async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured');
   const { data, error } = await supabase.rpc(name, args);
@@ -66,6 +70,8 @@ export const supabaseDealMoneyApi: DealMoneyApi = {
   action: async (action, tx, payload) => { await call('app_deal_money_action', { p_action: action, p_tx: tx, p_payload: payload }); },
   uploadReceipt: async (file) => (await (await import('@/lib/files/client')).uploadFile(file, {})).id,
   openFile: async (id) => { window.open((await (await import('@/lib/files/client')).signDownloadUrl(id)).url, '_blank', 'noopener'); },
+  rules: () => call('app_refund_settings', {}),
+  saveRules: (rules) => call('app_refund_settings_save', { p_settings: rules }),
 };
 export const DealMoneyApiContext = createContext<DealMoneyApi>(supabaseDealMoneyApi);
 

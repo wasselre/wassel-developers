@@ -95,7 +95,10 @@ function request(m: SampleMoney, p: Record<string, unknown>) {
 }
 
 export function moneyApiOf(all: Record<string, SampleMoney>, can: DealMoneyFull['can'], write: (work: () => void) => Promise<unknown>): DealMoneyApi {
+  let two = true;
   return {
+    rules: async () => ({ two_people: two }),
+    saveRules: async (next) => { await write(() => { two = next.two_people; }); return { two_people: two }; },
     load: async (tx) => answer(all[tx] ?? blank(), true, can),
     uploadReceipt: async (file) => `sample-${file.name}`,
     openFile: async () => undefined,

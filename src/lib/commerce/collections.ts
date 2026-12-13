@@ -158,7 +158,10 @@ export function reminderHealth(s: ReminderStatus): ReminderHealth {
 }
 export type CollectionAction = 'schedule_save' | 'payment_record' | 'payment_void' | 'waive' | 'unwaive';
 
+/** Money that came from another deal of the client (docs/sales/deal-money.md): undone on that deal's money card, not here. */
+export const MOVED = 'deal_move';
 export const methodLabel = (rules: CollectionRules | null, value: string, isAr: boolean) => {
+  if (value === MOVED) return isAr ? 'منقول من صفقة أخرى' : 'Moved from another deal';
   const m = rules?.payment_methods.find((x) => x.value === value);
   return m ? (isAr ? m.label_ar : m.label_en) : value;
 };

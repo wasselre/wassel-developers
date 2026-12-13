@@ -106,7 +106,7 @@ const WORDS: Record<string, [string, string]> = {
   money_decision: ['اختر ما يحدث للمبلغ.', 'Choose what happens to the money.'],
   money_decided: ['سبق أن تقرر مصير مبلغ هذه الصفقة؛ حدّث الصفحة.', 'This deal’s money was already decided on; reload it.'],
   money_nothing: ['لا يوجد مبلغ متبقٍ لتقرير مصيره.', 'There is nothing left to decide on.'],
-  money_amount: ['اكتب المبلغ، بخانتين عشريتين كحد أقصى.', 'Write the amount, with at most two decimals.'],
+  money_amount: ['اكتب المبلغ بالريال، بخانتين عشريتين كحد أقصى.', 'Write the amount in SAR, with at most two decimals.'],
   money_state: ['تغيّرت حالة هذه الخطوة؛ حدّث الصفحة.', 'This step’s status has changed; reload it.'],
   money_history: ['الخطوات المسجلة لا تُعدَّل ولا تُحذف؛ اعكسها مع السبب.', 'Recorded steps are not edited or deleted; reverse them with a reason.'],
   move_not_ready: ['نقل المبلغ إلى وحدة أخرى غير متاح بعد.', 'Moving money to another unit is not available yet.'],

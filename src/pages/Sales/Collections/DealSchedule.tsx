@@ -8,7 +8,7 @@ import { useCallback, useContext, useEffect, useState } from 'react';
 import { Banknote, CalendarRange, FileText, Loader2, Pencil, Plus, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import {
-  CollectionsApiContext, INSTALMENT_STATUS_LABEL, INSTALMENT_STATUS_TONE, methodLabel,
+  CollectionsApiContext, INSTALMENT_STATUS_LABEL, INSTALMENT_STATUS_TONE, methodLabel, MOVED,
   type DealSchedule as Schedule, type InstalmentLine, type ScheduleRow, type UnitPlan,
 } from '@/lib/commerce/collections';
 import { commerceError } from '@/lib/commerce/errors';
@@ -96,7 +96,7 @@ function Line({ l, isAr, data, reservationId, active, onChanged }: { l: Instalme
       {l.payments.map((p) => <li key={p.id} className={`text-[11px] ${p.voided_at ? 'text-charcoal/40 line-through' : 'text-charcoal/70'}`}>
         <span className="me-2">{sar(p.amount, isAr)} · {dayText(p.paid_on, isAr)} · {methodLabel(data.rules, p.method, isAr)}{p.reference ? ` · ${p.reference}` : ''}{(isAr ? p.by_ar : p.by_en ?? p.by_ar) ? ` · ${isAr ? p.by_ar : p.by_en ?? p.by_ar}` : ''}</span>
         {p.receipt_file_id && <button type="button" className="me-2 inline-flex items-center gap-0.5 text-copper no-underline" onClick={() => void api.openReceipt(p.receipt_file_id!).catch((e: unknown) => setError(commerceError(e, isAr)))}><FileText size={11} />{t('الإيصال', 'Receipt')}</button>}
-        {!p.voided_at && canVoid && <button type="button" className="text-red-700" onClick={() => setOpen(open === p.id ? null : p.id)}>{t('عكس الدفعة', 'Reverse')}</button>}
+        {!p.voided_at && canVoid && p.method !== MOVED && <button type="button" className="text-red-700" onClick={() => setOpen(open === p.id ? null : p.id)}>{t('عكس الدفعة', 'Reverse')}</button>}
         {p.voided_at && p.void_reason && <span className="no-underline"> ({p.void_reason})</span>}
         {open === p.id && <ReasonForm isAr={isAr} label={t('سبب عكس الدفعة', 'Why is it reversed?')} action={t('عكس الدفعة', 'Reverse the payment')}
           onSubmit={async (reason) => { await api.action('payment_void', reservationId, { payment_id: p.id, reason }); setOpen(null); onChanged(); }} onClose={() => setOpen(null)} />}

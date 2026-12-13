@@ -10,9 +10,9 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import ImagePreview from '@/components/ui/ImagePreview';
 const PdfViewer = lazy(() => import('@/components/ui/PdfViewer'));
 export interface ViewableFile { url: string; mime_type: string }
-interface Props { fileId: string; name: string; viewLabel: string; isAr: boolean; note?: string; view: (fileId: string) => Promise<ViewableFile> }
+interface Props { fileId: string; name: string; viewLabel: string; isAr: boolean; note?: string; /** Show the picture itself, big enough to read beside what it proves. */ large?: boolean; view: (fileId: string) => Promise<ViewableFile> }
 export default function ReservationFilePreview(props: Props) { const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`); return <ScopedPreview key={`${actor}:${props.fileId}`} {...props} />; }
-function ScopedPreview({ fileId, name, viewLabel, isAr, view, note }: Props) {
+function ScopedPreview({ fileId, name, viewLabel, isAr, view, note, large }: Props) {
   const t = (ar: string, en: string) => isAr ? ar : en;
   const [file, setFile] = useState<ViewableFile | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0), [open, setOpen] = useState(false);
   const mounted = useRef(true), request = useRef(0), scope = useRef(fileId); scope.current = fileId;
@@ -23,9 +23,9 @@ function ScopedPreview({ fileId, name, viewLabel, isAr, view, note }: Props) {
   }, [fileId, view]);
   useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; request.current++; }; }, [load]);
   const image = !!file?.mime_type.startsWith('image/'), pdf = file?.mime_type === 'application/pdf';
-  return <div className="inventory-file-preview">
+  return <div className={`inventory-file-preview${large ? ' inventory-file-preview--large' : ''}`}>
     <Button tone="secondary" onClick={() => setOpen(true)} disabled={!file} aria-label={viewLabel}>
-      {image ? <img src={file!.url} alt="" width={48} height={48} style={{ objectFit: 'cover' }} /> : <FileText size={24} aria-hidden />}
+      {image ? large ? <img src={file!.url} alt="" /> : <img src={file!.url} alt="" width={48} height={48} style={{ objectFit: 'cover' }} /> : <FileText size={24} aria-hidden />}
     </Button>
     <div className="inventory-file-preview__details"><p>{name}</p>{note && <p className="inventory-metadata">{note}</p>}
       {!file && !failed && <LoadingShapes variant="cards" />}

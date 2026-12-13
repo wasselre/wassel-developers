@@ -32,6 +32,7 @@ import CoverageSection from './CoverageSection';
 import TestNumbersSection from './TestNumbersSection';
 import ProjectMessagesSection from './ProjectMessagesSection';
 import ReservationFormSection from './ReservationFormSection';
+import { MoneyRules } from '@/pages/Sales/Deals/MoneyRules';
 import { CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 import ManagerBoardSection from './ManagerBoardSection';
 
@@ -51,6 +52,7 @@ const SECTIONS = [
   { id: 'reservation_form', en: 'Reservation form', ar: 'نموذج الحجز' },
   { id: 'manager_board', en: 'Manager board', ar: 'لوحة المدير' },
   { id: 'collections', en: 'Collections', ar: 'التحصيل' },
+  { id: 'client_money', en: 'Client’s money', ar: 'مبلغ العميل' },
   { id: 'test_numbers', en: 'Test numbers', ar: 'أرقام الاختبار' },
   { id: 'general', en: 'Workspace', ar: 'المساحة' },
 ] as const;
@@ -64,7 +66,7 @@ const GROUPS: Array<{ id: string; ar: string; en: string; shortAr: string; short
   { id: 'people', shortAr: 'الأعضاء', shortEn: 'Members', ar: 'الأعضاء والفرق', en: 'Members and teams', sections: ['members', 'teams'] },
   { id: 'roles', shortAr: 'الأدوار', shortEn: 'Roles', ar: 'الأدوار والصلاحيات', en: 'Roles and permissions', sections: ['roles'] },
   { id: 'work', shortAr: 'المهام', shortEn: 'Tasks', ar: 'المهام والدوام', en: 'Tasks and hours', sections: ['workflow', 'capacity', 'coverage'] },
-  { id: 'selling', shortAr: 'البيع', shortEn: 'Selling', ar: 'البيع', en: 'Selling', sections: ['project_messages', 'reservation_form', 'manager_board', 'collections', 'test_numbers'] },
+  { id: 'selling', shortAr: 'البيع', shortEn: 'Selling', ar: 'البيع', en: 'Selling', sections: ['project_messages', 'reservation_form', 'manager_board', 'collections', 'client_money', 'test_numbers'] },
   { id: 'general', shortAr: 'عام', shortEn: 'General', ar: 'عام', en: 'General', sections: ['general'] },
 ];
 /** Workspaces whose work is staffed by shifts (Level Zero). */
@@ -72,9 +74,9 @@ const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
 /** Workspaces whose task types something runs: Sales' tasks and Marketing's production steps. Elsewhere those tabs would do nothing. */
 const TASK_KINDS: WorkspaceKind[] = ['sales', 'marketing'];
 /** Sections and links opened by a feature's own permission rather than by workspace administration. */
-const SECTION_KEYS: Partial<Record<SectionId | 'assistant' | 'line_alerts', string>> = { collections: 'collections.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
+const SECTION_KEYS: Partial<Record<SectionId | 'assistant' | 'line_alerts', string>> = { collections: 'collections.settings', client_money: 'refunds.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
 const NO_TEAMS_KINDS: WorkspaceKind[] = ['brokers'];
-const SALES_ONLY: SectionId[] = ['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'collections', 'manager_board'];
+const SALES_ONLY: SectionId[] = ['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'collections', 'client_money', 'manager_board'];
 
 /**
  * One workspace's settings. `only` fixes the workspace (Sales → الإعدادات); otherwise `?workspace=<kind>` names it and,
@@ -172,6 +174,7 @@ function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSetti
       case 'reservation_form': return <ReservationFormSection {...p} />;
       case 'manager_board': return <ManagerBoardSection isAr={isAr} />;
       case 'collections': return <CollectionRulesPanel />;
+      case 'client_money': return <MoneyRules />;
       case 'test_numbers': return <TestNumbersSection {...p} />;
       case 'general': return <>
         <GeneralSection {...p} />

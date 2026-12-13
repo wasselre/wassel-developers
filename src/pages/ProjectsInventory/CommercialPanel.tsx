@@ -46,6 +46,7 @@ import ReservationTool from "@/components/ReservationTool";
 import ReservationGates from "./ReservationGates";
 import { useHas } from "@/lib/access/useAccess";
 import { dealError } from "@/lib/deals/errors";
+import { CancelReservation } from "@/pages/Sales/Deals/CancelReservation";
 
 export interface CommercialEditorRequest { kind: 'offer' | 'reservation'; draftId: string }
 interface CommercialProps { unit: AppRecord; isAr: boolean; editor?: CommercialEditorRequest; onRequestEditor?: (request: CommercialEditorRequest) => void; onCloseEditor?: () => void }
@@ -67,7 +68,9 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
   const sectionRef = useRef<HTMLElement>(null), draftValidation = useStandardForm(), askValidation = useStandardForm();
   const lastCommand = useRef<{ action: string; id?: string; payload: Record<string, unknown> } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Actions that need their reason or evidence first (docs/sales/lead-to-keys.md): cancelling,
+  // The reservation being cancelled: its window also decides on the money paid (docs/sales/deal-money.md).
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  // Actions that need their reason or evidence first (docs/sales/lead-to-keys.md):
   // approving a discount (a reason) and recording the sale (the deed or sale contract number).
   const [ask, setAsk] = useState<{ action: string; id: string; field: "reason" | "deed_number" } | null>(null);
   const [askValue, setAskValue] = useState("");
@@ -349,7 +352,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
     secondary={{ label: txt('تراجع', 'Back'), initialFocus: true, onClick: () => { if (!busy) { setAsk(null); setError(null); lastCommand.current = null; } } }}>
     <InventoryForm form={askValidation} onSubmit={() => { void submitAsk(); }}>
       <TextField label={ask.field === 'deed_number' ? txt('رقم الصك أو عقد البيع (يُسجَّل الإفراغ والبيع معاً)', 'Deed or sale contract number (records the transfer and the sale together)')
-        : ask.action === 'approve_offer' ? txt('سبب اعتماد الخصم', 'Why the discount is approved') : txt('سبب إلغاء الحجز', 'Why the reservation is cancelled')}
+        : txt('سبب اعتماد الخصم', 'Why the discount is approved')}
         dir={ask.field === 'deed_number' ? 'ltr' : undefined} value={askValue} onChange={setAskValue} maxLength={ask.field === 'deed_number' ? 60 : 500} required disabled={busy} />
       {error && <FailureBanner message={error} attempt={attempt} onRetry={lastCommand.current ? retryLast : undefined} onClose={() => setError(null)} />}
     </InventoryForm>
@@ -682,18 +685,23 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
                   String(r.data.reservation_status),
                 ) &&
                   canUnit &&
-                  askBtn(
-                    txt("إلغاء الحجز", "Cancel Reservation"),
-                    "cancel_reservation",
-                    r.id,
-                    "reason",
-                  )}
+                  <InventoryButton type="button" aria-haspopup="dialog" disabled={busy || !inventory.ready} onClick={() => setCancelling(r.id)}
+                    data-inventory-action="cancel_reservation" data-inventory-transaction={r.id}>
+                    {txt("إلغاء الحجز", "Cancel Reservation")}
+                  </InventoryButton>}
                 {r.data.reservation_status === "confirmed" &&
                   canUnit &&
                   askBtn(txt("تسجيل البيع", "Mark as Sold"), "sell", r.id, "deed_number")}
               </div>
             )}
             {askForm(r.id)}
+            {cancelling === r.id && <CancelReservation id={r.id} onClose={() => setCancelling(null)}
+              context={[clientName(r.data.client_id), unit.data.unit_number && txt(`وحدة ${unit.data.unit_number}`, `Unit ${unit.data.unit_number}`)].filter(Boolean).join(' · ')}
+              onCancel={async (payload) => {
+                if (!canUnit || !can(rm, 'edit')) throw new UserFacingError(txt('الإجراء لم يعد متاحاً. راجع الصلاحيات والحالة الحالية.', 'This action is no longer available. Check the current permissions and status.'));
+                await inventoryAction('cancel_reservation', unit.id, r.id, payload);
+                if (mounted.current) setCancelling(null);
+              }} />}
             <ReservationGates
               reservation={r}
               isAr={isAr}

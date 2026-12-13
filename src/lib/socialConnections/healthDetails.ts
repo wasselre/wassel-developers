@@ -43,7 +43,7 @@ function missingScopesText(detail: string, arabic: boolean): string {
   const known = allowed.length > 0 && allowed.length <= 3 && missing.every(scope => ALLOWS.some(([scopes]) => scopes.includes(scope)));
   if (arabic) return `${known ? `لم تُمنح وصل بعد في ميتا إذن ${allowed.map(([, words]) => words).join('، و')}.` : 'لم تُمنح وصل بعد كل الأذونات التي تحتاجها في ميتا.'} أعد الربط واسمح بذلك. إن بقيت هذه الرسالة فتواصل مع الدعم.`;
   const list = allowed.map(([, , words]) => words);
-  const words = list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list.at(-1)}` : list[0];
+  const words = list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}` : list[0];
   return `${known ? `Wassel isn't allowed to ${words} in Meta yet.` : 'Wassel isn\'t allowed everything it needs in Meta yet.'} Reconnect and allow it. If this message stays, contact support.`;
 }
 

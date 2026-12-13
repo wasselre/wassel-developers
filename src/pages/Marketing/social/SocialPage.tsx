@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { CheckCircle2, RefreshCw } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { useCanAccessPage } from "@/hooks/usePermission";

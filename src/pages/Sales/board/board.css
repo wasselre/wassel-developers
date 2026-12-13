@@ -68,6 +68,17 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* By the page's own room: on a tablet beside the side menu four in a row are narrower than their words. */
+.board__counters-room {
+  container-type: inline-size;
+}
+
+@container (max-width: 700px) {
+  .board__counters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .board__counter {
   box-sizing: border-box;
   display: flex;

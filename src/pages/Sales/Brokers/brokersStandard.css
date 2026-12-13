@@ -611,6 +611,11 @@
   min-width: 0;
 }
 
+/* One column scrolls with its page: a box of its own cut the last commission in half. */
+.brokers-one-column-list .standard-data-list__table-scroll {
+  max-height: none;
+}
+
 /* The same room has none for the search and the filters side by side: they stack, as on a phone. */
 .brokers-filter {
   container-type: inline-size;

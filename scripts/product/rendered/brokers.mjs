@@ -464,7 +464,7 @@ async function checkTabletCommissions(page, origin) {
   await closeSheet(page);
   console.log('ok commissions-820: no action cut off; the menu holds the rest and works');
   // The same tablet beside the app's side menu: about 430 px are left with the menu open, 630 px with it folded.
-  for (const room of [490, 698]) for (const lang of ['', '&lang=en']) for (const [screen, ready] of [['commissions', '[data-tight-actions]'], ['deals', '[data-row-open]']]) {
+  for (const room of [490, 698]) for (const lang of ['', '&lang=en']) for (const [screen, ready] of [['commissions', '[data-tight-actions]'], ['deals', '[data-row-open]'], ['brokers', '.standard-data-list__cards button'], ['brokers&brokers-section=registrations', '.standard-data-list__cards button']]) {
     await open(page, origin, 820, `?screen=${screen}${lang}`);
     await page.locator('.design-brokers__main').evaluate((main, wide) => { main.style.boxSizing = 'border-box'; main.style.width = `${wide}px`; }, room);
     await page.locator(ready).first().waitFor({ state: 'visible' });
@@ -475,7 +475,9 @@ async function checkTabletCommissions(page, origin) {
       const sideways = [...main.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => String(e.className).slice(0, 40));
       // The filter row is as high as what it holds: a starting size meant for a row must not become empty height in a column.
       const empty = [...main.querySelectorAll('.standard-list-controls__filters-mask')].filter((e) => e.getBoundingClientRect().height > e.firstElementChild.getBoundingClientRect().height + 24).map((e) => `empty space under the filters (${Math.round(e.getBoundingClientRect().height)} px)`);
-      return [...bad, ...sideways, ...empty];
+      // One list on the page scrolls with it: a box of its own cuts the last row.
+      const boxed = [...main.querySelectorAll('.brokers-one-column-list .standard-data-list__table-scroll')].filter((e) => e.scrollHeight > e.clientHeight + 1).map(() => 'the list is cut by a box of its own');
+      return [...bad, ...sideways, ...empty, ...boxed];
     });
     if (out.length) throw new Error(`${screen}-820-room-${room}${lang}: past the page's edge, behind a sideways scroll, or empty: ${out.join(' | ')}`);
     console.log(`ok ${screen}-820-room-${room}${lang}: every button whole beside the side menu`);

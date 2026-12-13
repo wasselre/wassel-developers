@@ -19,7 +19,7 @@ import { standardDirection } from '@/components/ui/standard/language';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { PageTop } from '@/components/ui/standard/PageTop';
-import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { Tabs } from '@/components/ui/standard/Tabs';
@@ -114,11 +114,16 @@ export default function BrokersPage({ only }: { only?: BrokersView } = {}) {
   );
 }
 
+/** Narrower than this (a tablet, beside the side menu folded or open) the tables hide their rows' buttons: the rows are cards. */
+const TABLE_WIDTH = 780;
+
 interface BrokerRow extends DataRow { broker: Broker }
 
 function Directory() {
   const { isAr, t } = useWords();
   const narrow = useNarrowScreen();
+  const [pageRef, squeezed] = useNarrowPage(TABLE_WIDTH);
+  const slim = squeezed > 0 && !narrow;
   const api = useContext(BrokersApiContext);
   const canManage = useHas('brokers', 'brokerage.directory.manage');
   const { data, failure, loading, reload } = useLoad(() => api.directory(), [api]);
@@ -145,13 +150,13 @@ function Directory() {
       render: (r) => <StatusChip tone={STATUS_TONE[r.broker.status]}>{BROKER_STATUS_LABEL[r.broker.status][isAr ? 0 : 1]}</StatusChip> },
   ];
   const rowActions = (r: BrokerRow): DataRowAction[] => [
-    ...callAction(r.broker.phone, r.broker.name, narrow, t),
+    ...callAction(r.broker.phone, r.broker.name, narrow || slim, t),
     ...(canManage ? [{ key: 'edit', label: `${t('تعديل', 'Edit')} ${r.broker.name}`, text: t('تعديل', 'Edit'), icon: <icons.settings />, opensDialog: true, next: true, onClick: () => setEditing(r.broker) }] : []),
   ];
   const add = canManage ? <Button icon={<icons.plus />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => setEditing('new')}>{t('وسيط جديد', 'New broker')}</Button> : null;
 
   return (
-    <div className="brokers-screen">
+    <div ref={pageRef} className="brokers-screen">
       <ScreenState
         status={screen}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -160,6 +165,7 @@ function Directory() {
       >
         <div className="brokers-screen">
           <ListControls
+            stacked={slim}
             views={[{ key: 'all', label: t('كل الحالات', 'All statuses'), count: brokers.length },
               ...BROKER_STATUSES.map((s) => ({ key: s, label: BROKER_STATUS_LABEL[s][isAr ? 0 : 1], count: counts[s] }))]}
             activeView={list.view || 'all'}
@@ -179,6 +185,7 @@ function Directory() {
             <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
           )}
           <DataList
+            cards={slim}
             rows={rows}
             columns={columns}
             rowActions={rowActions}
@@ -248,6 +255,8 @@ interface RegistrationRow extends DataRow { registration: Registration }
 function Registrations() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
+  const [pageRef, squeezed] = useNarrowPage(TABLE_WIDTH);
+  const slim = squeezed > 0 && !narrow;
   const api = useContext(BrokersApiContext);
   const canManage = useHas('brokers', 'brokerage.registrations.manage');
   // Every loaded registration is drawn: the server's own «عرض المزيد» below loads the next 200 (R5).
@@ -302,7 +311,7 @@ function Registrations() {
   const add = canManage && data ? <Button icon={<icons.plus />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => { setDone(''); setAdding(true); }}>{t('تسجيل عميل', 'Register a client')}</Button> : null;
 
   return (
-    <div className="brokers-screen">
+    <div ref={pageRef} className="brokers-screen">
       <ScreenState
         status={screen}
         loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -313,6 +322,7 @@ function Registrations() {
             views={[{ key: 'all', label: t('كل الحالات', 'All statuses'), count: filters.state ? null : String(total) },
               ...REGISTRATION_STATES.map((s) => ({ key: s, label: REGISTRATION_STATE_LABEL[s][isAr ? 0 : 1], count: filters.state === s ? String(total) : null }))]} />
           <ListControls
+            stacked={slim}
             views={[]}
             activeView={list.view || 'all'}
             onViewChange={list.setView}
@@ -340,6 +350,7 @@ function Registrations() {
             <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
           )}
           <DataList
+            cards={slim}
             rows={rows}
             columns={columns}
             rowActions={canManage ? rowActions : undefined}

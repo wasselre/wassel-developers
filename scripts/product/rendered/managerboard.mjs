@@ -339,6 +339,20 @@ async function checkGridRoom(page, origin, lang) {
   console.log(`ok ${label}: the grid has the whole ${room.content} px (${room.scroll}/${room.width}, no sideways scroll) with no empty panel, and a cell opens its list beside it`);
 }
 
+/** A tablet beside the side menu: about 430 px are left with the menu open, 630 px folded. The four figures keep their words whole. */
+async function checkCounters(page, origin, lang) {
+  for (const room of [430, 634, 820]) {
+    const label = `managerboard-counters-${room}-${lang}`;
+    await open(page, origin, 820, 1180, `?role=manager${lang === 'en' ? '&lang=en' : ''}`);
+    await page.locator('.board__counter').first().waitFor({ state: 'visible' });
+    await page.locator('.board__counters-room').evaluate((box, wide) => { box.style.width = `${wide}px`; box.style.maxWidth = '100%'; }, room);
+    await settle(page, label);
+    const out = await page.locator('.board__counter').evaluateAll((all) => all.filter((e) => { const box = e.getBoundingClientRect(); return [...e.children].some((c) => { const r = c.getBoundingClientRect(); return r.left < box.left || r.right > box.right + 0.5 || c.scrollWidth > c.clientWidth + 1; }); }).map((e) => e.textContent));
+    if (out.length) throw new Error(`${label}: words past their box: ${out.join(' | ')}`);
+  }
+  console.log(`ok managerboard-counters-${lang}: the four figures keep their words beside the side menu, open or folded`);
+}
+
 async function checkDeals(page, origin, width, height) {
   const w = WORDS.ar;
   const label = `managerboard-${width}-deals`;
@@ -425,6 +439,7 @@ async function main() {
       for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);
     }
     for (const lang of ['ar', 'en']) await checkGridRoom(page, server.origin, lang);
+    for (const lang of ['ar', 'en']) await checkCounters(page, server.origin, lang);
     for (const lang of ['ar', 'en']) await checkAlertLink(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok managerboard preview: no request to another origin, /api or /rest');

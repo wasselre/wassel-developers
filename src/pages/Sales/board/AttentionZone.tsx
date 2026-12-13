@@ -59,9 +59,9 @@ export function AttentionCounters({ data, person, kind, onKind }: Pick<Props, 'd
     ...(data.scope !== 'own' ? [{ k: 'faults' as const, value: v.channels.length + v.alerts.length, label: `${t('Connection faults', 'أعطال الربط')}${everyone}`, late: false }] : []),
   ];
   return (
-    <div className="board__counters" role="group" aria-label={t('Counters', 'العدادات')}>
+    <div className="board__counters-room"><div className="board__counters" role="group" aria-label={t('Counters', 'العدادات')}>
       {counters.map((c) => <Counter key={c.k} value={n(c.value)} label={c.label} late={c.late && c.value > 0} pressed={kind === c.k} onClick={() => onKind(kind === c.k ? null : c.k)} />)}
-    </div>
+    </div></div>
   );
 }
 

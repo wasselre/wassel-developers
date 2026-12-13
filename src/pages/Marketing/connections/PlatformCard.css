@@ -1,0 +1,37 @@
+/* PlatformCard (Connections and Accounts). Widths are the grid's own, so the app's side menu never squeezes the cards. */
+.platform-cards { container: platform-cards / inline-size; min-width: 0; }
+.platform-cards__grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row dense; gap: var(--standard-space-16); }
+@container platform-cards (min-width: 600px) { .platform-cards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container platform-cards (min-width: 900px) { .platform-cards__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.platform-card,
+.platform-card__details {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+}
+.platform-card { display: flex; flex-direction: column; gap: var(--standard-space-12); }
+.platform-card__details { grid-column: 1 / -1; }
+
+.platform-card__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--standard-space-12); min-width: 0; }
+.platform-card__name { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: anywhere; }
+/* With a line under the name, the mark stands beside both and the line has the width of the name and the status. */
+.platform-card__head:has(.platform-card__subtitle) > .standard-platform-mark { grid-row: 1 / span 2; align-self: start; margin-top: var(--standard-space-4); }
+.platform-card__head > .platform-card__subtitle { grid-column: 2 / -1; }
+.platform-card p { margin: 0; overflow-wrap: anywhere; }
+.platform-card__subtitle { color: var(--standard-earth); }
+.platform-card__line { font-size: var(--standard-text-16); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.platform-card__note { color: var(--standard-earth); overflow-wrap: anywhere; }
+.platform-card__notice { font-size: var(--standard-text-16); }
+[dir='rtl'] .platform-card__notice { line-height: var(--standard-line-paragraph); }
+
+/* The buttons of one row sit on one line, whatever each card says above them. */
+.platform-card__foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); margin-top: auto; padding-top: var(--standard-space-4); min-width: 0; }
+.platform-card__toggle[aria-expanded='true'] svg { transform: rotate(180deg); }

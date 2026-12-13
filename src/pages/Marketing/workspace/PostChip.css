@@ -50,7 +50,7 @@ a.post-chip:focus-visible, button.post-chip:focus-visible { outline: 2px solid v
 .post-chip--compact .post-chip__in { padding-block: 2px; }
 /* As wide as its words and read from its own side: aligned the other way, Chrome drops the «…» of a name cut after two lines. */
 .post-chip--compact .post-chip__title { align-self: flex-start; max-width: 100%; text-align: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
-.post-chip__alert { position: absolute; inset-block-start: -3px; inset-inline-start: -4px; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--standard-danger); border-radius: 6px; background: var(--standard-danger-surface); color: var(--standard-danger); }
+.post-chip__alert { position: absolute; inset-block-start: -7px; inset-inline-start: -8px; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--standard-danger); border-radius: 6px; background: var(--standard-danger-surface); color: var(--standard-danger); }
 .post-chip__alert svg { width: 12px; height: 12px; }
 .post-chip__read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

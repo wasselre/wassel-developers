@@ -18,7 +18,8 @@ vi.mock('./client', async importOriginal => ({
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
 vi.mock('@/lib/modules/useModules', () => ({ useModules: () => ({ modules: [], on: (key: string) => key !== 'paid_ads' || state.paidAds, loading: false, error: false }) }));
-vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section> }));
+const choice = vi.hoisted(() => ({ offered: undefined as undefined | ((offered: boolean) => void) }));
+vi.mock('./GoogleAdsAccountChoice', () => ({ default: ({ onSignInOffered }: { onSignInOffered?: (offered: boolean) => void }) => { choice.offered = onSignInOffered; return <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section>; } }));
 vi.mock('./MetaAdAccountPicker', async () => {
   const { useEffect } = await import('react');
   return { default: ({ onSummary }: { onSummary?: (summary: { needsChoice: boolean; needsReconnect: boolean }) => void }) => {
@@ -876,6 +877,26 @@ describe('Connections page', () => {
         }
         await act(async () => { f.renderer.unmount(); });
       }
+    });
+
+    it('moves into the card while the account choice offers a Google sign-in, and back under the row after', async () => {
+      state.google = true;
+      state.language = 'en';
+      state.rows = [login, customer];
+      const f = await render();
+      const places = () => {
+        const all = f.renderer.root.findAll(node => node.type === 'p' && node.props.id === 'google-ads-data-use');
+        expect(all.map(node => textOf(node as unknown as Node))).toEqual([WORDS.en[0]]);
+        expect(f.renderer.root.findAll(node => node.type === 'a' && node.props.href === 'https://wassel.re/privacy')).toHaveLength(1);
+        const article = f.renderer.root.find(node => node.type === 'article' && node.props['data-platform'] === 'google_ads');
+        return article.findAll(node => node.props.id === 'google-ads-data-use').length > 0 ? 'card' : 'line';
+      };
+      expect(places()).toBe('line');
+      await act(async () => { choice.offered!(true); });
+      expect(places()).toBe('card');
+      await act(async () => { choice.offered!(false); });
+      expect(places()).toBe('line');
+      await act(async () => { f.renderer.unmount(); });
     });
 
     it('stands right after Google’s card in the list of cards, named for Google Ads', async () => {

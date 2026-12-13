@@ -27,9 +27,10 @@ const account = (id: string, extra: Partial<GoogleAdsAccountOption> = {}): Googl
 type Node = { children: Array<Node | string> | null };
 const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
 const reconnect = vi.fn();
+const signInOffered = vi.fn();
 async function render(canManage = true) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<GoogleAdsAccountChoice ar canManage={canManage} onReconnect={reconnect} />); });
+  await act(async () => { renderer = create(<GoogleAdsAccountChoice ar canManage={canManage} onReconnect={reconnect} onSignInOffered={signInOffered} />); });
   return renderer;
 }
 const buttons = (renderer: ReactTestRenderer, label: string) => renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
@@ -42,6 +43,7 @@ describe('Google Ads account choice (B13)', () => {
     state.fail = null;
     state.choose.mockReset(); state.choose.mockResolvedValue(undefined);
     reconnect.mockReset();
+    signInOffered.mockReset();
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -102,5 +104,45 @@ describe('Google Ads account choice (B13)', () => {
     expect(reconnect).toHaveBeenCalledOnce();
     state.accounts = [account('7890')];
     expect(buttons(await render(), 'إعادة ربط Google')).toHaveLength(0);
+  });
+
+  describe('tells the page while it offers a Google sign-in, so Google’s data notice stands in the card', () => {
+    const offered = () => signInOffered.mock.calls.at(-1)?.[0] ?? false;
+
+    it.each(['account_unreadable', 'not_connected'])('a choice refused with %s, though every account shows connected, until the banner is closed', async code => {
+      state.accounts = [account('7890')];
+      state.choose.mockRejectedValue(new PickerRequestError(409, code));
+      const renderer = await render();
+      expect(offered()).toBe(false);
+      await act(async () => { buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+      expect(buttons(renderer, 'إعادة ربط Google')).toHaveLength(1);
+      expect(offered()).toBe(true);
+      await act(async () => { renderer.root.find(node => node.type === 'button' && node.props['aria-label'] === 'إغلاق').props.onClick(); });
+      expect(buttons(renderer, 'إعادة ربط Google')).toHaveLength(0);
+      expect(offered()).toBe(false);
+    });
+
+    it.each(['manager_account', 'choice_not_found', 'campaigns_active', 'network'])('not for a choice refused with %s, which offers no sign-in', async code => {
+      state.accounts = [account('7890')];
+      state.choose.mockRejectedValue(new PickerRequestError(409, code));
+      const renderer = await render();
+      await act(async () => { buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+      expect(buttons(renderer, 'إعادة ربط Google')).toHaveLength(0);
+      expect(offered()).toBe(false);
+    });
+
+    it('no accounts, or one that needs reconnecting, only for a person who sees the button, and never once it is gone', async () => {
+      for (const accounts of [[], [account('7890'), account('3210', { connected: false })]]) {
+        state.accounts = accounts;
+        for (const canManage of [true, false]) {
+          signInOffered.mockReset();
+          const renderer = await render(canManage);
+          expect(buttons(renderer, 'إعادة ربط Google')).toHaveLength(canManage ? 1 : 0);
+          expect(offered()).toBe(canManage);
+          await act(async () => { renderer.unmount(); });
+          expect(offered()).toBe(false);
+        }
+      }
+    });
   });
 });

@@ -133,6 +133,7 @@ function ConnectionCard({
   open,
   onToggle,
   onReveal,
+  googleSignIn,
 }: {
   card: ConnectionCardDefinition;
   rows: Connection[];
@@ -161,6 +162,8 @@ function ConnectionCard({
   onToggle: () => void;
   /** Open these details if no card's are: something in them needs reading. */
   onReveal: () => void;
+  /** The page offers a Google sign-in somewhere, so Google's data notice stands in its card. */
+  googleSignIn: boolean;
 }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const { live: accounts, revoked } = splitRevoked(cardAccounts(card, rows));
@@ -217,7 +220,7 @@ function ConnectionCard({
   const name = text(card.labelAr, card.labelEn);
   const label = enabled ? statusLabel(status, ar) : text('غير متاح بعد', 'Not available yet');
   // The words stay above the button while any Google sign-in is offered; else the page draws them under the row.
-  const googleNotice = enabled && card.key === 'google_ads' && googleSignInOffered(rows);
+  const googleNotice = enabled && card.key === 'google_ads' && googleSignIn;
   const reconnecting = enabled && status === 'connected' ? accounts.filter(needsReconnect).length : 0;
   const reason = enabled && (status === 'needs_reconnect' || reconnectAnyway) ? reconnectReason(card, rows) : null;
   const wait = text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.');
@@ -324,6 +327,8 @@ export default function ConnectionsPage() {
   const [erased, setErased] = useState<{ code: string; name: string } | null>(null);
   const [pickerSummary, setPickerSummary] = useState<PickerSummary | null>(null);
   const [pickerKey, setPickerKey] = useState(0);
+  // Google's account choice offers «Reconnect Google», which the stored rows alone may not show (a refused choice).
+  const [choiceOffersSignIn, setChoiceOffersSignIn] = useState(false);
   const [disconnectBlockers, setDisconnectBlockers] = useState<MetaSwitchBlocker[]>([]);
   const { on: moduleOn } = useModules();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -438,6 +443,7 @@ export default function ConnectionsPage() {
   const googleLoginStored = Boolean(rows?.some(row => row.platform === 'google_ads' && row.account_kind === 'login' && row.mode === 'client_owned' && row.health !== 'revoked'));
   const showGoogleAccountChoice = googleLoginStored && serviceOn('/api/connect/google-ads-account') && moduleOn('paid_ads');
   const googleCard = CONNECTION_CARDS.find(card => card.key === 'google_ads');
+  const googleSignIn = choiceOffersSignIn || googleSignInOffered(rows ?? []);
   // B24: the client chooses the LinkedIn ad account and makes Wassel its billing admin; the card hides itself when
   // there is neither a sign-in nor a billing-admin record.
   // Shown even without a stored sign-in: "Stop Wassel paying" must stay reachable after a disconnect (W-M2).
@@ -481,7 +487,7 @@ export default function ConnectionsPage() {
     {legacyError && <p className="connections-line connections-line--text connections-line--plain" role="status">{text('تعذر فحص وضع حساب الشركة الخاص؛ حالة الحسابات المسجلة ظاهرة أدناه.', 'The company-owned account fallback could not be checked; registered account status is shown below.')}</p>}
     {loading && <div className="platform-cards" role="status" aria-label={text('جارٍ تحميل الحسابات المتصلة', 'Loading connected accounts')}>
       <div className="platform-cards__grid" aria-hidden="true">
-        {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <div key={card.key} data-tall={(card.key === 'google_ads' && googleSignInOffered(rows ?? [])) || undefined} className="connections-skeleton animate-pulse motion-reduce:animate-none" />)}
+        {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <div key={card.key} data-tall={(card.key === 'google_ads' && googleSignIn) || undefined} className="connections-skeleton animate-pulse motion-reduce:animate-none" />)}
       </div>
     </div>}
     {error && !loading && <section className="connections-line connections-line--danger" role="alert">
@@ -494,8 +500,8 @@ export default function ConnectionsPage() {
         reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }}
-        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} />
-        {card.key === 'google_ads' && socialConnectPlatformEnabled('google_ads') && !googleSignInOffered(rows) && <GoogleDataNoticeLine ar={ar} />}
+        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />
+        {card.key === 'google_ads' && socialConnectPlatformEnabled('google_ads') && !googleSignIn && <GoogleDataNoticeLine ar={ar} />}
       </Fragment>)}
     </PlatformCardGrid>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
@@ -503,7 +509,7 @@ export default function ConnectionsPage() {
       onChanged={() => void load()} onSummary={onPickerSummary} />}
     {rows && showGoogleAccountChoice && googleCard && <div className="connections-pair">
       <GoogleAdsAccountChoice key={`google-${pickerKey}`} ar={ar} canManage={canManage}
-        onReconnect={() => void connect(googleCard)} onChanged={() => void load()} />
+        onReconnect={() => void connect(googleCard)} onChanged={() => void load()} onSignInOffered={setChoiceOffersSignIn} />
       {serviceOn('/api/google-ads') && <GoogleAdsBillingLink ar={ar} />}
     </div>}
     {rows && showLinkedinAds && linkedinCard && <LinkedInAdsBillingAdmin key={`linkedin-${pickerKey}`} ar={ar} canManage={canManage}

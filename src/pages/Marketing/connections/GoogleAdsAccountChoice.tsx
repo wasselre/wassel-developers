@@ -29,12 +29,17 @@ const FAILURES: Record<string, Pair> = {
 const GENERIC: Pair = ['لم يُحفظ الاختيار: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The choice was not saved: the server could not be reached. Nothing changed; try again.'];
 const FOLD_AFTER = 5;
 
-export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onChanged }: {
+/** The refusals whose way forward is a new Google sign-in. */
+const needsSignIn = (code: string) => code === 'account_unreadable' || code === 'not_connected';
+
+export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onChanged, onSignInOffered }: {
   ar: boolean;
   canManage: boolean;
   /** Starts the Google login again (startConnection('google_ads')). */
   onReconnect: () => void;
   onChanged?: () => void;
+  /** Whether a «Reconnect Google» button shows here, so the page keeps Google's data notice in its card (false once this block is gone). */
+  onSignInOffered?: (offered: boolean) => void;
 }) {
   const text = useCallback((arabic: string, english: string) => ar ? arabic : english, [ar]);
   const pair = (value: Pair) => text(value[0], value[1]);
@@ -82,6 +87,13 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
     if (!account.connected) return text('يحتاج إعادة ربط Google.', 'Needs Google reconnected.');
     return undefined;
   };
+  const signInOffered = Boolean(failure && needsSignIn(failure.code))
+    || (canManage && Boolean(accounts && (accounts.length === 0 || accounts.some(account => !account.connected))));
+  useEffect(() => {
+    if (!signInOffered) return;
+    onSignInOffered?.(true);
+    return () => onSignInOffered?.(false);
+  }, [signInOffered, onSignInOffered]);
   const loadMessage = loadError?.status === 403
     ? loadError.code === 'MODULE_NOT_IN_PLAN'
       ? text('الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.')
@@ -98,7 +110,7 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
     {!canManage && <p className="text-chocolate">{text('اختيار الحساب لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Choosing the account needs the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {notice && <p className="connections-line connections-line--text connections-line--success" role="status">{notice}</p>}
     {failure && <FailureBanner message={pair(FAILURES[failure.code] ?? GENERIC)} attempt={failure.attempt} onClose={() => setFailure(null)}
-      {...(failure.code === 'account_unreadable' || failure.code === 'not_connected'
+      {...(needsSignIn(failure.code)
         ? { retryLabel: text('إعادة ربط Google', 'Reconnect Google'), onRetry: onReconnect }
         : { retryLabel: text('تحديث القائمة', 'Refresh list'), onRetry: async () => { await load(); setFailure(null); } })} />}
 

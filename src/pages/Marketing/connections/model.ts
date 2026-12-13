@@ -135,11 +135,11 @@ export function selfOpeningCard(rows: Connection[]): ConnectPlatform | null {
 }
 
 /**
- * Whether the page offers a Google sign-in anywhere, so Google's data notice must stand in its card, above the button.
+ * Whether the stored rows mean the page offers a Google sign-in, so Google's data notice must stand in its card, above the button.
  * False only when Google is connected, every live Google row is connected, the sign-in has a Google Ads account (else
  * the account choice offers «إعادة ربط Google»), and no earlier account can be added back or waits for a sign-in.
  * Reads the rows alone: without the permission or service behind a button it may say yes, which only keeps the notice
- * in the card.
+ * in the card. The account choice tells the page itself when it offers one for another reason (onSignInOffered).
  */
 export function googleSignInOffered(rows: Connection[]): boolean {
   const { live, revoked } = splitRevoked(rows.filter(row => row.platform === 'google_ads'));

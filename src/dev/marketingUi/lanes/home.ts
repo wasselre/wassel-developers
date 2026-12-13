@@ -6,6 +6,8 @@
  *   ?home=failed  the check of what is waiting fails, and so does a second try
  *   ?home=loading the check never answers
  *   ?home=many    eight projects
+ *   ?home=bare    the same posts, none with a design yet
+ *   ?home=empty   the same work with no date, so no post at all
  */
 import { marketingWorkspaceFixture } from '@/dev/marketingWorkspacePreview';
 import type { Attention, ProjectSummary, Readiness } from '@/pages/Marketing/workspace/api';
@@ -42,6 +44,15 @@ export const homeLast: Lane = {
       data.publications = data.publications.map((p) => ({ ...p, hold_reason: null, hold_detail: null, bundle_error: null, status: p.hold_reason ? 'cancelled' : p.status }));
     }
     if (state === 'first') Object.assign(data, { content: [], campaigns: [], tasks: [], publications: [], execution: [], projects: [], assets: [], links: [] });
+    if (state === 'bare') {
+      data.links = [];
+      data.execution = data.execution.map((e) => ({ ...e, snapshot: { ...e.snapshot, files: [] } }));
+    }
+    if (state === 'empty') {
+      data.content = data.content.map((c) => ({ ...c, target_publish_at: null }));
+      data.publications = [];
+      data.execution = [];
+    }
     if (state === 'many') {
       data.projects = [...data.projects, ...['حي الزهور', 'شرفات النسيم', 'دار السلام', 'مجمع الربيع', 'واجهة البحر'].map((project_name, i) => ({ id: uuid(900 + i), project_name }))];
     }

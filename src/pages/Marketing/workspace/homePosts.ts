@@ -95,6 +95,16 @@ export function weekCounts(posts: HomePost[], today: string) {
 /** The next post to go out, else the last one. */
 export const nextPost = (posts: HomePost[], today: string): HomePost | undefined => posts.find((p) => p.day >= today && waiting(p)) ?? posts[posts.length - 1];
 
+export const hasDesign = (post: HomePost): boolean => post.files.length > 0;
+/** The post a week or a day opens on: the next one that has a design to show, else the next one. */
+export const openingPost = (posts: HomePost[], today: string): HomePost | undefined => nextPost(posts.filter(hasDesign), today) ?? nextPost(posts, today);
+
+/** A list of posts starts with what is held back and what still goes out; a plan whose day has passed follows, and what was posted comes last. */
+export function inListOrder(posts: HomePost[], today: string): HomePost[] {
+  const rank = (post: HomePost) => (post.kind === 'published' ? 2 : post.kind === 'attention' || post.day >= today ? 0 : 1);
+  return [...posts].sort((a, b) => rank(a) - rank(b));
+}
+
 const FORMATS: PreviewFormat[] = ['4:5', '9:16', '1:1', '16:9', '1.91:1', '16:19'];
 /** How the kit draws it: a story, a Reel, or a post in the feed, in the picture's own shape. */
 export function previewShape(post: HomePost): Pick<PostPreviewProps, 'kind' | 'format'> {

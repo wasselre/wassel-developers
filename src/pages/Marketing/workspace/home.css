@@ -43,6 +43,8 @@
 .mw-week__facts strong { font-size: var(--standard-text-16); overflow-wrap: anywhere; }
 .mw-week__facts span { font-size: var(--standard-text-14); color: var(--standard-earth); }
 .mw-week__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); min-width: 0; }
+.mw-week__state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-8); }
+.mw-week__none { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
 .mw-week__turn { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .mw-week__turn .standard-icon-button { border-color: var(--standard-border-30); background: var(--standard-white); }
 .mw-week__turn .standard-icon-button:disabled { border-color: var(--standard-border-14); background: var(--standard-cream); color: var(--standard-border-30); }

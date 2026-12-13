@@ -26,7 +26,7 @@ import { platformName } from '../social/SocialPage';
 import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
-import { homePosts, nextPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
+import { hasDesign, homePosts, inListOrder, openingPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
 import './home.css';
@@ -317,8 +317,8 @@ const KIND: Record<HomePostKind, [string, string, StatusTone]> = {
 };
 /** Sunday to Saturday, short enough for seven columns; a day is read aloud with its full date. */
 const DAYS: [string, string][] = [['أحد', 'Sun'], ['اثنين', 'Mon'], ['ثلاثاء', 'Tue'], ['أربعاء', 'Wed'], ['خميس', 'Thu'], ['جمعة', 'Fri'], ['سبت', 'Sat']];
-/** Posts a phone lists before «عرض المزيد». */
-const PHONE_POSTS = 4;
+/** Posts the list shows before «عرض المزيد». */
+const LISTED_POSTS = 4;
 
 /** A post's still picture. A video without one signs to the video itself, which is no picture. */
 function useStill(post: HomePost): string | null {
@@ -338,7 +338,7 @@ function WeekStrip({ days, posts, today, chosen, onChoose }: { days: string[]; p
     <ul className="mw-strip" aria-label={text('أيام الأسبوع', 'Days of the week')}>
       {days.map((day, i) => {
         const on = posts.filter((p) => p.day === day);
-        const first = nextPost(on, today);
+        const first = openingPost(on, today);
         const head = <span className="mw-strip__day" data-today={day === today || undefined} aria-hidden="true"><span>{DAYS[i]![ar ? 0 : 1]}</span><bdi>{Number(day.slice(8))}</bdi></span>;
         const name = `${formatDate(day, new Date(), ar ? 'ar' : 'en')}${day === today ? text('، اليوم', ', today') : ''}`;
         const size = on.length === 0 ? text('لا منشورات', 'no posts') : on.length === 1 ? text('منشور واحد', '1 post') : text(`المنشورات: ${n(true, on.length)}`, `${on.length} posts`);
@@ -359,7 +359,10 @@ function WeekStrip({ days, posts, today, chosen, onChoose }: { days: string[]; p
   );
 }
 
-/** This week's posts: the chosen one in the phone over the week's seven days; on a phone, the seven days over a list. */
+/**
+ * This week's posts: the seven days, then the chosen post in the phone. A chosen post with no design is one line, with no
+ * phone to draw (P13). On a phone, and in a week where nothing has a design yet, the seven days stand over a list.
+ */
 function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   const s = useStudio();
   const canOpen = useCanOpen();
@@ -370,7 +373,7 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   const [day, setDay] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const week = postsToShow(posts, today);
-  const post = week.posts.find((p) => p.key === picked) ?? nextPost(week.posts, today);
+  const post = week.posts.find((p) => p.key === picked) ?? openingPost(week.posts, today);
   const language = ar ? 'ar' : 'en';
   const when = (p: HomePost) => (p.at ? formatFull(new Date(p.at), new Date(), language) : formatDate(p.day, new Date(), language));
   const where = (p: HomePost) => [p.platform && platformName(p.platform, ar), when(p)].filter(Boolean).join(' · ');
@@ -382,13 +385,14 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
       action={calendar && post && <ButtonLink to={s.href('/m/calendar')}>{text('التقويم', 'Calendar')}</ButtonLink>}>{children}</Card>
   );
   if (!post) return card(<EmptyLine message={text('لا منشورات مخططة.', 'No posts planned.')} action={calendar ? { label: text('خطّط المواعيد', 'Plan dates'), onClick: () => navigate(s.href('/m/calendar')) } : undefined} />);
-  if (narrow) {
-    // The list starts with what needs attention and what goes out next; what was already posted comes last. A day shows its own.
-    const listed = day ? week.posts.filter((p) => p.day === day) : [...week.posts.filter((p) => p.kind !== 'published'), ...week.posts.filter((p) => p.kind === 'published')];
-    const rows = all || day ? listed : listed.slice(0, PHONE_POSTS);
+  const designs = week.posts.some(hasDesign);
+  if (narrow || !designs) {
+    const listed = day ? week.posts.filter((p) => p.day === day) : inListOrder(week.posts, today);
+    const rows = all || day ? listed : listed.slice(0, LISTED_POSTS);
     return card(
       <>
         <WeekStrip days={week.days} posts={week.posts} today={today} chosen={day} onChoose={(next) => setDay(next === day ? null : next)} />
+        {!designs && <p className="mw-week__none">{text('لا تصميم لأي منها بعد.', 'None of them has a design yet.')}</p>}
         <ul className="mw-week__list">
           {rows.map((p) => {
             const body = <><PostPicture post={p} /><span className="mw-week__facts"><strong><bdi>{p.content.title}</bdi></strong><span>{where(p)}</span>{chip(p)}</span></>;
@@ -405,8 +409,8 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   const sameDay = week.posts.filter((p) => p.day === post.day), at = sameDay.indexOf(post);
   return card(
     <>
-      <WeekStrip days={week.days} posts={week.posts} today={today} chosen={post.day} onChoose={(next) => setPicked(nextPost(week.posts.filter((p) => p.day === next), today)?.key ?? null)} />
-      <ChosenPost key={post.key} post={post} handle={data.accounts.find((a) => (post.accountId ? a.id === post.accountId : a.platform === post.platform && a.is_connected))?.handle} />
+      <WeekStrip days={week.days} posts={week.posts} today={today} chosen={post.day} onChoose={(next) => setPicked(openingPost(week.posts.filter((p) => p.day === next), today)?.key ?? null)} />
+      {hasDesign(post) && <ChosenPost key={post.key} post={post} handle={data.accounts.find((a) => (post.accountId ? a.id === post.accountId : a.platform === post.platform && a.is_connected))?.handle} />}
       {sameDay.length > 1 && (
         <div className="mw-week__turn">
           <IconButton label={text('المنشور السابق في هذا اليوم', 'Previous post this day')} icon={<Back />} disabled={at === 0} onClick={() => setPicked(sameDay[at - 1]!.key)} />
@@ -417,7 +421,7 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
       <div className="mw-week__facts">
         <strong><bdi>{post.content.title}</bdi></strong>
         <span>{where(post)}</span>
-        <div className="mw-week__line">{chip(post)}
+        <div className="mw-week__line"><span className="mw-week__state">{chip(post)}{!hasDesign(post) && text('لا تصميم بعد', 'No design yet')}</span>
           {canOpen(`/m/content/${post.content.id}`) && <ButtonLink to={`/m/content/${post.content.id}`} label={text(`افتح المنشور: ${post.content.title}`, `Open post: ${post.content.title}`)}>{text('افتح المنشور', 'Open post')}</ButtonLink>}
         </div>
       </div>
@@ -439,7 +443,7 @@ function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
   return (
     <DevicePreview size="medium" label={text(`كيف سيظهر المنشور: ${post.content.title}`, `How the post will look: ${post.content.title}`)}>
       <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: handle || platformName(platform, ar) }} media={media} caption={caption}
-        emptyText={!post.files.length ? text('لا تصميم بعد', 'No design yet') : urls.error ? text('تعذّر فتح الصورة', 'The picture could not be opened') : text('جارٍ فتح الصورة…', 'Opening the picture…')} />
+        emptyText={urls.error ? text('تعذّر فتح الصورة', 'The picture could not be opened') : text('جارٍ فتح الصورة…', 'Opening the picture…')} />
     </DevicePreview>
   );
 }

@@ -5,6 +5,7 @@
  *   ?accounts=off         automatic publishing is not switched on
  *   ?accounts=not-set-up  the company's social link is not set up
  *   ?accounts=unknown     the server has not said any platform's route
+ *   ?accounts=own         the partner service is not set up, Wassel's own connections post, and one name is not read yet
  *   ?accounts=loading     the status never arrives
  *   ?accounts=failed      neither the status nor the routes can be read
  * Add &role=writer for someone who cannot open Connections.
@@ -43,6 +44,10 @@ const STATES: Record<string, { routes?: PublishRouteView[]; error?: string; load
   },
   off: { routes: off, load: async () => ({ ...ready, activated: false }) },
   'not-set-up': { routes: off, load: async () => ({ ...ready, activated: false, team: 'not_configured' }) },
+  own: {
+    routes: [posting('instagram', 'in_house', 'Instagram business account 17800000000000000'), posting('facebook', 'in_house', 'Waha Homes'), posting('tiktok', 'in_house', 'waha.homes'), closed('snapchat', 'bridge_account_missing'), closed('linkedin', 'not_available'), closed('x', 'in_house_blocked')],
+    load: async () => ({ ...ready, team: 'not_configured' }),
+  },
   unknown: { load: async () => ready },
   loading: { routes: off, load: () => new Promise(() => undefined) },
   failed: { error: 'Publishing could not be reached.', load: async () => { throw new Error('Publishing could not be reached.'); } },

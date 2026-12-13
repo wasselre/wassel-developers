@@ -10,6 +10,7 @@ import { ErrorNotice, StudioEmpty, dateText, useStudio } from "../StudioWorkspac
 import { MarketingPageHead } from "../MarketingPageHead";
 import { PlatformCard, PlatformCardGrid } from "../connections/PlatformCard";
 import { useOptionalWorkspace } from "../workspace/context";
+import { accountName } from "./accountName";
 import { LinkedInComments } from "./LinkedInComments";
 import "./publishRoutes.css";
 import "./socialAccounts.css";
@@ -84,9 +85,10 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
   useEffect(() => { void refresh(); }, [refresh]);
   const routes = routesFor(s.instagram.routes, Boolean(s.instagram.error));
   const canOpenConnections = useCanAccessPage("marketing_connections");
-  // The company's link to the partner service is not usable, or publishing is off: said once (WF-4).
+  // Nothing can be posted at all: the company's link to the partner service is not usable, or publishing is off. Said once
+  // (WF-4). When one platform posts, by any route, the page says nothing of the kind: each card tells its own state.
   // While the status is still loading the cards hold back the publishing-off line too, so nothing flashes (UI-D1).
-  const pageNotice = !view ? null
+  const pageNotice = !view || routes.some((r) => r.route) ? null
     : view.team !== "ok" ? nextStep(view, s)
       : !view.activated ? s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. The support team switches it on; you can plan posts on the calendar, and nothing is sent.")
         : null;
@@ -107,7 +109,8 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       <PlatformCardGrid label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {
           const channel = view?.channels.find((c) => c.platform === r.platform);
-          const handle = r.handle ?? channel?.handle ?? null;
+          const known = r.handle ?? channel?.handle ?? null;
+          const name = accountName(r.platform, known);
           const held = (pageNotice || !view) && r.reason === "publishing_off";
           return (
             <PlatformCard
@@ -117,8 +120,8 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
               name={PLATFORM[r.platform].name[s.ar ? 0 : 1]}
               subtitle={PLATFORM[r.platform].supports[s.ar ? 0 : 1]}
               status={{ label: routeBadge(r.route, s.ar), tone: r.route ? "success" : "sand" }}
-              account={r.route && handle ? `@${handle}` : undefined}
-              line={!r.route && handle && <bdi dir="ltr">@{handle}</bdi>}
+              account={r.route && name ? name : undefined}
+              line={known && (name ? !r.route && <bdi dir="auto">{name}</bdi> : s.text("لم يُقرأ اسم الحساب بعد", "Name not read yet"))}
               note={r.route
                 ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
                 : !held && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}

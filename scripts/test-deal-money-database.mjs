@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261213210000 (Sales review points 22 and 23): a cancelled deal's money,
+// Local PGlite checks for 20261213210000 and 20261213211000 (Sales review points 22 and 23): a cancelled deal's money,
 // its refunds, deductions and the two-person rule. The chain of "from lead to keys", the broker
 // review, the commission timing and, when its file is there, «not interested», in
 // their release order; then this migration. The numbers in the labels are the test list in the
@@ -69,15 +69,16 @@ const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
     signatory: { name: 'Synthetic Signatory', title: 'Manager' }, signature_image: PNG }), f.version]));
 }
 const PJ = await insert('all_projects', { project_name: 'Synthetic project one' });
-const mkUnit = async () => insert('units', { project_id: PJ, unit_number: 'M' + (++unitSeq), total_price: 800000, unit_status: 'available', unit_type: 'دور' });
+const PJ2 = await insert('all_projects', { project_name: 'Synthetic project two' });
+const mkUnit = async (project = PJ) => insert('units', { project_id: project, unit_number: 'M' + (++unitSeq), total_price: 800000, unit_status: 'available', unit_type: 'دور' });
 const file = async (user, record = null, confidentiality = 'internal') => {
   const id = crypto.randomUUID();
   await q(`insert into files(id,mime_type,record_id,uploaded_by_user_id,storage_path,confidentiality) values($1,'application/pdf',$2,$3,$4,$5)`, [id, record, user, 'synthetic/' + id, confidentiality]);
   return id;
 };
 /** A request: sent and signed, with a receipt unless told otherwise. The deposit is 20,000. */
-const requested = async ({ owner = P.yusuf, receipt = true, c = null } = {}) => {
-  const cid = c ?? await client(owner), u = await mkUnit();
+const requested = async ({ owner = P.yusuf, receipt = true, c = null, project = PJ } = {}) => {
+  const cid = c ?? await client(owner), u = await mkUnit(project);
   const tx = (await asUser(owner, () => scalar('select public.app_generate_reservation($1,$2,$3,$4)', [crypto.randomUUID(), u, JSON.stringify({ client_id: cid, sales_rep: owner, agreed_price: 800000,
     reservation_amount: 20000, reservation_days: 30, payment_status: 'pending', document_fields: { client_id_number: '1000000001', client_phone: '0551234567' } }), JSON.stringify({ type: 'doc', content: [] })]))).transaction_id;
   await inv(owner, 'mark_reservation_sent', u, tx, { channel: 'other' });
@@ -134,6 +135,11 @@ const OLD = {};
   OLD.data = await q(`select id, data from records where data ? 'refund_status' order by id`);
 }
 await load(db, '_deal_money.sql');
+{
+  const d = await confirmed();
+  await refused(inv(P.manager, 'cancel_reservation', d.u, d.tx, { reason: 'x', money: { kind: 'move', request_id: crypto.randomUUID() } }), 'WS422', /move_not_ready/);
+}
+await load(db, '_deal_moves.sql');
 await db.exec(`ALTER TABLE public.files ENABLE ROW LEVEL SECURITY; GRANT SELECT ON public.files TO authenticated;`);
 
 // One refund permission each, and a person who cancels only through the inventory permission.
@@ -603,7 +609,6 @@ await test('11: cancelling with money and no decision saves nothing; with nothin
   await refused(cancel(d, decision('refund', { amount: 120000.01 })), 'WS422', /money_over/);
   await refused(cancel(d, decision('refund', { amount: 0 })), 'WS422', /money_amount/);
   await refused(cancel(d, decision('nothing')), 'WS422', /money_decision/);
-  await refused(cancel(d, decision('move')), 'WS422', /move_not_ready/);
   assert.equal((await data(d.tx)).reservation_status, 'confirmed');
   assert.equal((await data(d.u)).unit_status, 'reserved');
   assert.equal(await scalar('select count(*)::int from app_deal_settlements where reservation_id=$1', [d.tx]), 0);
@@ -708,6 +713,209 @@ await test('16: what was recorded is never edited or deleted, whatever path writ
   for (const t of ['app_deal_money_steps', 'app_deal_settlements', 'app_deal_deposit_checks', 'app_deal_reversal_checks']) await refused(asUser(P.owner, () => q(`select * from ${t}`)), '42501');
   // Removing a person's account only clears their name.
   await q('update app_deal_money_steps set requested_by=null where id=$1', [s.id]);
+});
+
+// ================================================================ moves
+const moveTo = (target, amount, extra = {}) => ({ amount, ...(target ? { target_reservation_id: target.tx } : {}), ...extra });
+/** Deal A, cancelled with 120,000 and nothing decided but a small refund; deal B of the same client. */
+const pair = async (b = {}, kind = requested) => {
+  const a = await withPayment();
+  const target = await kind({ c: a.c, receipt: false, ...b });
+  await cancel(a, decision('refund', { amount: 1000 }));
+  return [a, target];
+};
+const okMove = (user, a, id, b) => act(user, 'approve', a.tx, { step_id: id, target_reservation_id: b.tx });
+const move = async (a, b, amount, extra) => { const id = (await ask(P.asker, a, 'move', amount, moveTo(b, amount, extra))).step_id; await okMove(P.approver, a, id, b); return id; };
+const lines = async (tx) => (await asUser(P.manager, () => scalar('select public.app_deal_schedule($1)', [tx]))).lines;
+const plan = (tx, rows) => collect(P.manager, 'schedule_save', tx, { source: 'manual', rows });
+const instalments = async (d) => plan(d.tx, [{ due_date: today, amount: 60000, label_en: 'One' }, { due_date: await dayFrom(90), amount: 720000, label_en: 'Two' }]);
+const inB = async (tx) => (await money(P.manager, tx)).totals;
+
+await test('the worked example with a move: 40,000 covers deal B\'s deposit, then 20,000 of its first instalment', async () => {
+  const a = await withPayment(), b = await requested({ c: a.c, receipt: false });
+  await cancel(a, decision('move', moveTo(b, 40000)));
+  const [s] = await steps(a.tx);
+  assert.deepEqual([s.kind, Number(s.amount), s.target_reservation_id, s.reason], ['move', 40000, b.tx, 'Client withdrew']);
+  assert.deepEqual(await totals(a.tx), [120000, 0, 0, 40000, 80000]);
+  // Shown before the approval: where it goes, and whose deal.
+  const shown = (await money(P.approver, a.tx)).steps[0];
+  assert.deepEqual([shown.preview.to_deposit, shown.preview.lines, shown.preview.unplaced, shown.target.id], [20000, [], 20000, b.tx]);
+  assert.equal((await money(P.approver, b.tx)).moved_in.length, 0, 'nothing moves before it is approved');
+  await refused(inv(P.manager, 'confirm_reservation', b.u, b.tx), 'P0001', /payment evidence/);
+  await okMove(P.approver, a, s.id, b);
+  assert.deepEqual(await totals(a.tx), [120000, 0, 0, 0, 80000]);
+  assert.deepEqual([Number((await inB(b.tx)).paid), Number((await inB(b.tx)).moved_in), Number((await inB(b.tx)).own_deposit)], [40000, 40000, 0]);
+  // 19: the covered deposit confirms the new reservation, with no receipt of its own.
+  await inv(P.manager, 'confirm_reservation', b.u, b.tx);
+  assert.equal((await data(b.tx)).reservation_status, 'confirmed');
+  assert.equal(Number((await inB(b.tx)).paid), 40000, 'confirming does not count the deposit again');
+  // 18: the schedule saved later takes the rest, in date order, once.
+  await instalments(b);
+  assert.deepEqual((await lines(b.tx)).map((l) => [Number(l.paid), l.payments.map((p) => [Number(p.amount), p.method, p.move_step_id])]), [[20000, [[20000, 'deal_move', s.id]]], [0, []]]);
+  const now = await asUser(P.manager, () => scalar('select public.app_deal_schedule($1)', [b.tx]));
+  await collect(P.manager, 'schedule_save', b.tx, { source: 'manual', expected_version: now.schedule.version, rows: now.lines.map((l) => ({ id: l.id, due_date: l.due_date, amount: l.amount, label_en: l.label_en })) });
+  assert.equal(Number((await inB(b.tx)).paid), 40000);
+  assert.equal(Number((await lines(b.tx))[0].paid), 20000, 'saving it again places nothing twice');
+  assert.equal((await money(P.manager, b.tx)).moved_in[0].unplaced, 0);
+  // The rest of A is refunded as before.
+  const rest = (await ask(P.asker, a, 'refund', 80000)).step_id;
+  await act(P.approver, 'approve', a.tx, { step_id: rest }); await act(P.payer, 'pay', a.tx, { step_id: rest, ...PROOF });
+  assert.equal(await state(a.tx), 'settled');
+});
+
+await test('17: only an open reservation of the same client, and not more than it still needs', async () => {
+  const [a, b] = await pair();
+  const other = await requested({ receipt: false }), sold = await confirmed({ c: a.c }), gone = await requested({ c: a.c, receipt: false }), late = await requested({ c: a.c, receipt: false });
+  await setData(sold.tx, { reservation_status: 'sold', sale_evidence: { deed_number: 'D-1' } }); await cancel(gone, { reason: 'x' });
+  await setData(late.tx, { expires_at: '2026-01-01T00:00:00Z' });
+  for (const t of [other, a, { tx: crypto.randomUUID() }, { tx: 'nonsense' }]) await refused(ask(P.asker, a, 'move', 5000, moveTo(t, 5000)), 'WS422', /move_target/);
+  for (const t of [sold, gone, late]) await refused(ask(P.asker, a, 'move', 5000, moveTo(t, 5000)), 'WS409', /move_target_closed/);
+  await refused(ask(P.asker, a, 'move', 119000.01, moveTo(b, 119000.01)), 'WS422', /money_over/);
+  await setData(b.tx, { agreed_price: 50000 });
+  await refused(ask(P.asker, a, 'move', 50000.01, moveTo(b, 50000.01)), 'WS422', /move_over: .*50000/);
+  await refused(ask(P.asker, a, 'refund', 5000, { target_reservation_id: b.tx }), 'WS422', /move_target/);
+  // Two moves, each small enough alone: the second no longer fits when it is approved.
+  const one = (await ask(P.asker, a, 'move', 30000, moveTo(b, 30000))).step_id, two = (await ask(P.asker, a, 'move', 30000, moveTo(b, 30000))).step_id;
+  await okMove(P.approver, a, one, b);
+  await refused(okMove(P.approver, a, two, b), 'WS422', /move_over: .*20000/);
+  // A receipt of its own that is not confirmed yet is taken into account.
+  const own = await requested({ c: a.c }); await setData(own.tx, { agreed_price: 50000 });
+  await refused(ask(P.asker, a, 'move', 30000.01, moveTo(own, 30000.01)), 'WS422', /move_over: .*30000/);
+  assert.deepEqual((await money(P.asker, a.tx)).targets.map((t) => t.id).sort(), [b.tx, own.tx].sort(), 'the choices offered are the ones that work');
+});
+
+await test('9: a move is approved by neither the one who asked nor the one who chose the deal, system owners included', async () => {
+  for (const who of [P.manager, P.owner]) {
+    const a = await withPayment(), b = await requested({ c: a.c, receipt: false });
+    await cancel(a, decision('move', moveTo(b, 5000)), who);
+    const [s] = await steps(a.tx);
+    assert.equal((await money(who, a.tx)).steps[0].blocked, 'own_request');
+    await refused(okMove(who, a, s.id, b), 'WS403', /two_people_request/);
+    // Somebody else chooses the deal: now neither of the two.
+    const c = await requested({ c: a.c, receipt: false });
+    await act(P.manager2, 'choose_target', a.tx, { step_id: s.id, target_reservation_id: c.tx });
+    for (const user of [who, P.manager2]) await refused(okMove(user, a, s.id, c), 'WS403', /two_people_request/);
+    // The approver had the old deal on the screen.
+    for (const target of [b.tx, undefined]) await refused(act(P.approver, 'approve', a.tx, { step_id: s.id, target_reservation_id: target }), 'WS409', /stale/);
+    assert.equal(Number((await inB(b.tx)).paid) + Number((await inB(c.tx)).paid), 0);
+    await okMove(P.approver, a, s.id, c);
+    await refused(act(P.asker, 'choose_target', a.tx, { step_id: s.id, target_reservation_id: b.tx }), 'WS409', /money_state/);
+    await refused(q('update app_deal_money_steps set target_reservation_id=$2 where id=$1', [s.id, b.tx]), 'WS409', /money_history/);
+  }
+  for (const user of [P.approver, P.payer, P.reader, P.yusuf]) await refused(act(user, 'choose_target', (await confirmed()).tx, {}), 'WS403', /refunds.request/);
+});
+
+await test('20: two projects need the reference of the transfer between their accounts', async () => {
+  const [a, b] = await pair({ project: PJ2 });
+  await refused(ask(P.asker, a, 'move', 5000, moveTo(b, 5000)), 'WS422', /move_transfer/);
+  await refused(ask(P.asker, a, 'move', 5000, moveTo(b, 5000, { transfer_reference: ' ' })), 'WS422', /move_transfer/);
+  await move(a, b, 5000, { transfer_reference: 'TR-7' });
+  const s = (await money(P.manager, a.tx)).steps.find((x) => x.kind === 'move');
+  assert.deepEqual([s.transfer_reference, s.status, s.to_deposit], ['TR-7', 'approved', 5000]);
+});
+
+await test('18: a confirmed deal\'s instalments, the earliest first, skipping what is paid or waived', async () => {
+  const [a, b] = await pair({ receipt: true }, confirmed);
+  await plan(b.tx, [{ due_date: await dayFrom(90), amount: 730000, label_en: 'Last' }, { due_date: today, amount: 10000, label_en: 'First' }, { due_date: await dayFrom(10), amount: 15000, label_en: 'Waived' }, { due_date: await dayFrom(30), amount: 25000, label_en: 'Third' }]);
+  const rows = await lines(b.tx), by = (n) => rows.find((l) => l.label_en === n).id;
+  await collect(P.manager, 'payment_record', b.tx, { instalment_id: by('First'), amount: 4000, paid_on: today, method: 'bank_transfer', reference: 'IN-3', request_id: crypto.randomUUID() });
+  await collect(P.manager, 'waive', b.tx, { instalment_id: by('Waived'), reason: 'Agreed' });
+  const id = (await ask(P.asker, a, 'move', 40000, moveTo(b, 40000))).step_id;
+  const shown = (await money(P.approver, a.tx)).steps.find((x) => x.id === id).preview;
+  assert.deepEqual([shown.to_deposit, shown.unplaced, shown.lines.map((l) => [l.label_en, Number(l.amount)])], [0, 0, [['First', 6000], ['Third', 25000], ['Last', 9000]]]);
+  await okMove(P.approver, a, id, b);
+  assert.deepEqual(Object.fromEntries((await lines(b.tx)).map((l) => [l.label_en, Number(l.paid)])), { First: 10000, Waived: 0, Third: 25000, Last: 9000 }, 'what was shown is what happened');
+  assert.deepEqual([Number((await inB(b.tx)).paid), Number((await inB(b.tx)).payments), Number((await inB(b.tx)).deposit)], [64000, 4000, 20000], 'moved money is not one of the client\'s own payments');
+  const moved = (await lines(b.tx)).flatMap((l) => l.payments).find((p) => p.move_step_id);
+  await refused(collect(P.manager, 'payment_void', b.tx, { payment_id: moved.id, reason: 'x' }), 'WS409', /payment_moved/);
+});
+
+await test('a part of the deposit: the client pays the rest with a receipt, and it counts once', async () => {
+  const [a, b] = await pair();
+  await move(a, b, 5000);
+  await refused(inv(P.manager, 'confirm_reservation', b.u, b.tx), 'P0001', /payment evidence/);
+  await inv(b.owner, 'attach_reservation_file', b.u, b.tx, { kind: 'payment_evidence', file_id: await file(b.owner, b.tx) });
+  await inv(P.manager, 'confirm_reservation', b.u, b.tx);
+  assert.deepEqual([Number((await inB(b.tx)).paid), Number((await inB(b.tx)).deposit)], [20000, 15000]);
+  // With the deposit saved as 0 an approved move is the evidence, and the money waits for the schedule.
+  const [c, d] = await pair(); await setData(d.tx, { reservation_amount: 0 });
+  await move(c, d, 7000);
+  await inv(P.manager, 'confirm_reservation', d.u, d.tx);
+  assert.deepEqual([Number((await inB(d.tx)).paid), (await money(P.manager, d.tx)).moved_in[0].unplaced], [7000, 7000]);
+});
+
+await test('a covered deposit holds the unit past its expiry, as a receipt does', async () => {
+  const [a, b] = await pair(), [c, d] = await pair();
+  await move(a, b, 20000); await move(c, d, 19999);
+  for (const x of [b, d]) await setData(x.tx, { expires_at: '2026-01-01T00:00:00Z' });
+  await q('select app_private.reservation_expiry_tick(now())');
+  assert.deepEqual([(await data(b.tx)).reservation_status, (await data(d.tx)).reservation_status], ['draft', 'expired']);
+  assert.equal(await state(d.tx), 'decision', 'the part that was moved to the one that expired is not lost');
+  await inv(P.manager, 'confirm_reservation', b.u, b.tx);
+});
+
+await test('21: deal B cancelled: the moved money is available there, once, and B\'s own rules hold', async () => {
+  const [a, b] = await pair({ receipt: true }, confirmed);
+  await instalments(b); await move(a, b, 40000);
+  await cancel(b, decision('refund'));
+  assert.deepEqual(await totals(b.tx), [60000, 0, 0, 60000, 0]);
+  assert.deepEqual(await totals(a.tx), [120000, 0, 0, 1000, 79000], 'and not on deal A');
+  // Covered deposit, no receipt: nothing to type, nothing asked twice.
+  const [c, d] = await pair(); await move(c, d, 20000); await inv(P.manager, 'confirm_reservation', d.u, d.tx);
+  await refused(cancel(d, { reason: 'x' }), 'WS422', /money_decision_required/);
+  await cancel(d, decision('refund'));
+  assert.deepEqual([await totals(d.tx), await state(d.tx)], [[20000, 0, 0, 20000, 0], 'to_approve']);
+  // On to a third deal.
+  const e = await requested({ c: c.c, receipt: false });
+  const [s] = await steps(d.tx); await act(P.approver, 'reject', d.tx, { step_id: s.id, reason: 'Moves on' });
+  await move(d, e, 20000);
+  assert.deepEqual([await state(d.tx), Number((await inB(e.tx)).paid)], ['settled', 20000]);
+});
+
+await test('22: reversing a move gives everything back, unless the money is used on the other deal', async () => {
+  const [a, b] = await pair({ receipt: true }, confirmed); await instalments(b);
+  const id = await move(a, b, 70000);
+  await refused(act(P.approver, 'reverse', a.tx, { step_id: id }), 'WS422', /reason_required/);
+  await act(P.approver, 'reverse', a.tx, { step_id: id, reason: 'Wrong unit' });
+  assert.deepEqual([await totals(a.tx), Number((await inB(b.tx)).paid), (await lines(b.tx)).map((l) => Number(l.paid))], [[120000, 0, 0, 1000, 119000], 20000, [0, 0]]);
+  await cancel(b, decision('refund'));
+  assert.equal(await state(b.tx), 'to_approve', 'the payments undone with the move are not payments somebody reversed');
+  // The deposit of a confirmed reservation stays until that one is cancelled.
+  const [c, d] = await pair(); const dep = await move(c, d, 20000); await inv(P.manager, 'confirm_reservation', d.u, d.tx);
+  await refused(act(P.approver, 'reverse', c.tx, { step_id: dep, reason: 'x' }), 'WS409', /move_in_use/);
+  await cancel(d, decision('refund'));
+  await refused(act(P.approver, 'reverse', c.tx, { step_id: dep, reason: 'x' }), 'WS409', /move_spent/);
+  const [s] = await steps(d.tx); await act(P.approver, 'reject', d.tx, { step_id: s.id, reason: 'Back to the first deal' });
+  await act(P.approver, 'reverse', c.tx, { step_id: dep, reason: 'Back' });
+  assert.deepEqual([await totals(c.tx), await totals(d.tx)], [[120000, 0, 0, 1000, 119000], [0, 0, 0, 0, 0]]);
+  // Still a request: it loses the deposit, and cannot be confirmed on it.
+  const [e, g] = await pair(); const draft = await move(e, g, 20000);
+  assert.ok((await data(g.tx)).deposit_moved_step);
+  await act(P.approver, 'reverse', e.tx, { step_id: draft, reason: 'x' });
+  assert.ok(!(await data(g.tx)).deposit_moved_step);
+  await refused(inv(P.manager, 'confirm_reservation', g.u, g.tx), 'P0001', /payment evidence/);
+});
+
+await test('23: the deal chosen later; one that closed meanwhile is refused and another is chosen', async () => {
+  const a = await withPayment(); await cancel(a, decision('move'));
+  assert.equal(await state(a.tx), 'choose_target');
+  await unsettled(a.tx);
+  const [s] = await steps(a.tx);
+  assert.equal(Number(s.amount), 120000);
+  await refused(act(P.approver, 'approve', a.tx, { step_id: s.id }), 'WS409', /move_choose/);
+  await refused(act(P.asker, 'choose_target', a.tx, { step_id: s.id, target_reservation_id: null }), 'WS422', /move_target/);
+  const b = await requested({ c: a.c, receipt: false }), c = await requested({ c: a.c, receipt: false });
+  await act(P.asker, 'choose_target', a.tx, { step_id: s.id, target_reservation_id: b.tx });
+  assert.equal(await state(a.tx), 'to_approve');
+  await cancel(b, { reason: 'x' });
+  await refused(okMove(P.approver, a, s.id, b), 'WS409', /move_target_closed/);
+  await act(P.asker, 'choose_target', a.tx, { step_id: s.id, target_reservation_id: c.tx });
+  await okMove(P.approver, a, s.id, c);
+  assert.equal(await state(a.tx), 'settled');
+  for (const user of [P.reader]) assert.deepEqual(await money(user, c.tx), { state: null, visible: false });
+  const said = await q(`select action, details from app_inventory_events where transaction_id=$1 and action='money_moved_in'`, [c.tx]);
+  assert.equal(said.length, 1);
+  assert.ok(!JSON.stringify(said).includes('120000'));
 });
 
 // ================================================================ around it

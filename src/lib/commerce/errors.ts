@@ -108,6 +108,13 @@ const WORDS: Record<string, [string, string]> = {
   money_state: ['تغيّرت حالة هذه الخطوة؛ حدّث الصفحة.', 'This step’s status has changed; reload it.'],
   money_history: ['الخطوات المسجلة لا تُعدَّل ولا تُحذف؛ اعكسها مع السبب.', 'Recorded steps are not edited or deleted; reverse them with a reason.'],
   move_not_ready: ['نقل المبلغ إلى وحدة أخرى غير متاح بعد.', 'Moving money to another unit is not available yet.'],
+  move_target: ['اختر حجزاً آخر للعميل نفسه.', 'Choose another reservation of the same client.'],
+  move_target_closed: ['هذا الحجز لم يعد مفتوحاً؛ اختر غيره.', 'That reservation is no longer open; choose another one.'],
+  move_transfer: ['الوحدتان في مشروعين مختلفين؛ اكتب مرجع التحويل البنكي بين حسابيهما.', 'The two units are in different projects; write the reference of the bank transfer between their accounts.'],
+  move_choose: ['اختر أولاً الصفقة التي ينتقل إليها المبلغ.', 'Choose the deal this money goes to first.'],
+  move_in_use: ['هذا المبلغ عربون لحجز مؤكد؛ ألغِ ذلك الحجز أولاً.', 'This money is the deposit of a confirmed reservation; cancel that one first.'],
+  move_spent: ['هذا المبلغ مُسترد أو محتجز أو منقول في الصفقة الأخرى، أو بانتظار إجراء فيها.', 'This money was already refunded, kept or moved on the other deal, or waits there.'],
+  payment_moved: ['جاء هذا المبلغ من صفقة أخرى؛ اعكس النقل من هناك.', 'This money came from another deal; reverse the move there.'],
   deduction_type: ['اختر سبب الخصم.', 'Choose what the deduction is for.'],
   received_amount: ['اكتب المبلغ الذي وصل فعلاً، من صفر إلى سعر الصفقة.', 'Write how much really arrived, from 0 to the deal’s price.'],
   received_note: ['اكتب كيف عرفت المبلغ الذي وصل؛ سيراجعه زميل آخر.', 'Write how you know the amount that arrived; a colleague checks it.'],
@@ -141,6 +148,7 @@ const WORDS: Record<string, [string, string]> = {
 const FIGURES: Record<string, (n: string[], isAr: boolean) => string> = {
   schedule_total: (n, isAr) => (isAr ? `مجموع الدفعات ${n[0]} والصفقة تحتاج ${n[1]}.` : `The instalments add up to ${n[0]}, and the deal needs ${n[1]}.`),
   payment_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتبقي على هذه الدفعة (${n[0]}).` : `The payment is more than what is left on this instalment (${n[0]}).`),
+  move_over: (n, isAr) => (isAr ? `المبلغ أكبر مما تحتاجه تلك الصفقة (${n[0]}).` : `The amount is more than what that deal still needs (${n[0]}).`),
   money_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتاح (${n[0]}).` : `The amount is more than what is available (${n[0]}).`),
 };
 

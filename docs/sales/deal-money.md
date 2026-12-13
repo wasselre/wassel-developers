@@ -4,14 +4,15 @@ Owner request, 13 Dec 2026 (Sales review, points 22 and 23). Before this, a canc
 refunded once, up to its deposit, by one person and with no proof. Instalments already paid could not be
 refunded, and a deal nobody asked to refund left the list with the client's money in it.
 
-Migration `20261213210000_deal_money.sql`. Moving money to another unit is the next migration; until
-then it is refused (`move_not_ready`).
+Migrations `20261213210000_deal_money.sql` (refunds, deductions) and `20261213211000_deal_moves.sql` (moving
+money to the client's other unit). They are released together, with the screens.
 
 ## The one rule
 
 `available = paid - refunded - moved - approved deductions - what still waits`
 
-*Paid* is the deposit received plus the instalment payments that were not reversed. What waits for
+*Paid* is the deposit received, plus the instalment payments that were not reversed, plus money moved in from
+the client's other deals. What waits for
 approval or payout holds its amount, so it cannot be spent twice. Only `app_private.deal_money_rows`
 adds this up; every list, card and refusal reads it.
 
@@ -26,6 +27,7 @@ deal is **settled** only when nothing is available and nothing waits.
 | `deposit_retype` | That person did not agree; type it again |
 | `reversal_check` | An instalment payment was reversed and not recorded again; a second person agrees to it |
 | `reversal_record` | They did not agree; record the payment again in Collections |
+| `choose_target` | A move waits for the deal it goes to |
 | `to_approve` | A request waits for approval |
 | `to_pay` | An approved refund waits for its payout |
 | `open` | Nothing waits, but money is left |
@@ -34,7 +36,7 @@ deal is **settled** only when nothing is available and nothing waits.
 ## Cancelling
 
 `app_inventory_action('cancel_reservation', …)` takes `money` beside `reason`:
-`{ kind: 'refund' | 'keep', amount?, reason?, request_id, received_amount?, received_note?, payee?, payee_reason? }`. The
+`{ kind: 'refund' | 'keep' | 'move', target_reservation_id?, transfer_reference?, amount?, reason?, request_id, received_amount?, received_note?, payee?, payee_reason? }`. The
 cancellation and the decision are saved together or not at all. With nothing paid, nothing changes. Money
 may have arrived when there is a receipt, a confirmation, or a payment status of paid or cheque received:
 a reservation with no receipt file still asks.
@@ -52,7 +54,8 @@ a reservation with no receipt file still asks.
 | Action | Permission | Rules |
 | --- | --- | --- |
 | `decide` | `refunds.request` | For a deal cancelled before this, or expired |
-| `request` | `refunds.request` | Kind `refund`, `deduction` (penalty, admin fee, actual cost, other) or `keep` (the rest). A reason, and not more than what is available |
+| `request` | `refunds.request` | Kind `refund`, `deduction` (penalty, admin fee, actual cost, other), `keep` (the rest) or `move`. A reason, and not more than what is available |
+| `choose_target` | `refunds.request` | The open deal a waiting move goes to; can change until it is approved |
 | `correct_deposit` | `refunds.request` | A typed deposit only, with a reason, never below what is used |
 | `approve_deposit`, `reject_deposit` | `refunds.approve` | A waiting typed deposit (`check_id`); rejecting needs a reason |
 | `agree_reversal`, `refuse_reversal` | `refunds.approve` | A reversed payment (`payment_id`); refusing needs a reason |
@@ -68,6 +71,30 @@ amount and the reason; the deal's timeline names the step without its amount. De
 
 An instalment payment on a closed deal cannot be reversed once its money is refunded, kept or waiting
 (`void_settled`).
+
+## Moving money to another unit
+
+A move goes to an open reservation (requested or confirmed) of the same client, chosen with the request or
+later. It is not more than that deal still needs. Two projects need the reference of the bank transfer
+between their accounts. The approver sees the deal and where the money lands, and approves that deal: if
+somebody chooses another one meanwhile, the approval is refused (`stale`).
+
+Approved, it covers:
+
+1. the new deal's deposit, when that reservation is still a request with no receipt of its own;
+2. then its earliest instalments that are not paid or waived;
+3. what is left waits for a schedule, and is placed when the schedule is saved.
+
+A deposit covered in full holds the unit and confirms the reservation as a receipt does
+(`deposit_moved_step`). A part of it does not: the client's receipt for the rest is still needed.
+
+The money counts once. It leaves the cancelled deal and is paid on the new one (`moved_in`). The instalment
+payments it makes carry `move_step_id` and the method `deal_move`; Collections cannot reverse them
+(`payment_moved`). If the new deal is cancelled, the money is available there.
+
+Reversing a move gives everything back, except:
+- it is the deposit of a confirmed or sold reservation (`move_in_use`): cancel that one first;
+- the other deal closed and the money was refunded, kept or moved there, or waits (`move_spent`).
 
 ## A typed deposit
 
@@ -110,13 +137,19 @@ A reservation's own amount cannot be lowered: it is written when the request is 
 On at first, for everyone, system owners included (owner, 13 Dec 2026):
 
 - **Refund:** the same person may ask and approve; somebody else records the payout.
-- **Deduction or no refund** (and later a move): somebody other than the one who asked approves it, because
-  nobody acts after that approval.
+- **Deduction, no refund or move:** somebody other than the one who asked approves it, because
+  nobody acts after that approval. For a move, also not the one who chose the deal.
 - **Payment reversed on the deal:** somebody other than the one who reversed it, cancelled or decided agrees to it.
 - **Typed deposit that needs a check:** somebody other than the one who typed it agrees to it.
 
 `app_refund_settings_save({ two_people })` turns it off for the company. It needs `refunds.settings`, and
 the change is logged with the value before. The rule is read when the step is taken.
+
+## Known limit
+
+Somebody who writes a low reservation amount in the request and confirms it alone is not stopped: the app only
+knows the amount they wrote. The receipt on the deal is the evidence, so the confirmation shows the two side
+by side.
 
 ## Who has what at first
 

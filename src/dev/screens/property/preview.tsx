@@ -47,6 +47,7 @@ import PropertiesPage from '@/pages/PropertyManagement/PropertiesPage';
 import { useAppStore } from '@/stores/appStore';
 import { ME, buildPropertyApi, type PropertyStatus } from './fixture';
 import { buildingsFixture } from './buildingsFixture';
+import { AppShellFrame } from './appShell';
 import { BuildingsApiContext } from '@/pages/PropertyManagement/properties/buildingsApi';
 import { EjarApiContext, ejarApi, type EjarApi, type RecordPaper } from '@/lib/propertyManagement/ejar';
 import '@/index.css';
@@ -76,6 +77,8 @@ const status: PropertyStatus = statuses.find((value) => value === params.get('st
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 /** ?frame=app: the room the app's side menu and workspace margins leave at this width (UI-SI-12). */
 const appFrame = params.get('frame') === 'app';
+/** ?frame=shell: inside the app's real side menu, top bar and section bar (?menu=closed folds the side menu to icons). */
+const shellFrame = params.get('frame') === 'shell';
 
 const blocked = () => Promise.reject(new Error('The properties preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -165,6 +168,22 @@ function otherLanguageHref(lang: 'ar' | 'en') {
   return window.location.pathname + (query ? '?' + query : '') + window.location.hash;
 }
 
+/** The note, the page's padding and the screen; inside the app's own frame the frame brings its own padding and no note shows. */
+function PreviewPage({ narrow, lang, children }: { narrow: boolean; lang: 'ar' | 'en'; children: React.ReactNode }) {
+  if (shellFrame) return <AppShellFrame screen={params.get('screen') ?? 'properties'} language={lang}>{children}</AppShellFrame>;
+  return (
+    <div className={`property-preview property-preview--${narrow ? 'phone' : 'computer'}${appFrame ? ' property-preview--app' : ''}`} dir={standardDirection(lang)} lang={lang} data-status={status}>
+      <p className="property-preview__note">
+        {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
+        {' · '}
+        {/* A real link (works without script); the list state written since the page loaded is read again at the click. */}
+        <a href={otherLanguageHref(lang)} lang={lang === 'ar' ? 'en' : 'ar'} onClick={(event) => { event.currentTarget.href = otherLanguageHref(lang); }}>{lang === 'ar' ? 'English' : 'العربية'}</a>
+      </p>
+      <main className="property-preview__main">{children}</main>
+    </div>
+  );
+}
+
 function Preview() {
   const lang = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -174,21 +193,13 @@ function Preview() {
   }, [lang]);
   return (
     <BrowserRouter basename={BASE}>
-      <div className={`property-preview property-preview--${narrow ? 'phone' : 'computer'}${appFrame ? ' property-preview--app' : ''}`} dir={standardDirection(lang)} lang={lang} data-status={status}>
-        <p className="property-preview__note">
-          {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
-          {' · '}
-          {/* A real link (works without script); the list state written since the page loaded is read again at the click. */}
-          <a href={otherLanguageHref(lang)} lang={lang === 'ar' ? 'en' : 'ar'} onClick={(event) => { event.currentTarget.href = otherLanguageHref(lang); }}>{lang === 'ar' ? 'English' : 'العربية'}</a>
-        </p>
-        <main className="property-preview__main">
+      <PreviewPage narrow={narrow} lang={lang}>
           <PmPapersContext.Provider value={paperDepth.api}><EjarApiContext.Provider value={recordPapersApi}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
               <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
           </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></BuildingsApiContext.Provider></EjarApiContext.Provider></PmPapersContext.Provider>
-        </main>
-      </div>
+      </PreviewPage>
     </BrowserRouter>
   );
 }

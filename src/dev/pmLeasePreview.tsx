@@ -32,6 +32,7 @@ import {CreateLeaseTask} from '@/pages/PropertyManagement/lease/CreateLeaseTask'
 import {LeasePagesApiContext, type LeasePagesApi} from '@/pages/PropertyManagement/lease/leasePagesApi';
 import {RentCeilingSetting} from '@/pages/PropertyManagement/lease/RentCeilingSetting';
 import {addDays, toDateValue} from '@/components/ui/standard/dates';
+import {AppShellFrame} from './screens/property/appShell';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -428,9 +429,11 @@ function LocationProbe() {
 
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
+  // ?frame=shell: inside the app's real side menu, top bar and section bar.
+  const screen = <TaskPageBoundary><Screen /></TaskPageBoundary>;
   return <div dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'en'}>
     <PmApiContext.Provider value={pmApi}><EjarApiContext.Provider value={ejarApi}><PmPapersContext.Provider value={papersApi}><LeasePagesApiContext.Provider value={pages}>
-      <MemoryRouter initialEntries={['/property-management/leasing']}><LocationProbe /><TaskPageBoundary><Screen /></TaskPageBoundary></MemoryRouter>
+      <MemoryRouter initialEntries={['/property-management/leasing']}><LocationProbe />{params.get('frame') === 'shell' ? <AppShellFrame screen={view === 'person' ? 'people' : 'leasing'} language={isAr ? 'ar' : 'en'}>{screen}</AppShellFrame> : screen}</MemoryRouter>
     </LeasePagesApiContext.Provider></PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }

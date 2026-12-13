@@ -19,6 +19,7 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
+import { AppShellFrame } from './appShell';
 import DashboardPage from '@/pages/PropertyManagement/dashboard/DashboardPage';
 import { DashboardApiContext, type Dashboard, type DashboardApi, type DashboardQuery } from '@/pages/PropertyManagement/dashboard/dashboardApi';
 import '@/index.css';
@@ -157,13 +158,16 @@ function Preview() {
   const lang = useStandardLanguage();
   const narrow = useNarrowScreen();
   React.useEffect(() => { document.documentElement.dir = standardDirection(lang); document.documentElement.lang = lang; }, [lang]);
+  const screen = <DashboardApiContext.Provider value={api}>
+    <Routes><Route path="*" element={<DashboardPage />} /></Routes>
+  </DashboardApiContext.Provider>;
+  // ?frame=shell: inside the app's real side menu, top bar and section bar.
+  if (params.get('frame') === 'shell') return <BrowserRouter basename={BASE}><AppShellFrame screen="dashboard" language={lang}>{screen}</AppShellFrame></BrowserRouter>;
   return <BrowserRouter basename={BASE}>
     <div className={`property-preview property-preview--${narrow ? 'phone' : 'computer'}${appFrame ? ' property-preview--app' : ''}`} dir={standardDirection(lang)} lang={lang}>
       <p className="property-preview__note">{lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}</p>
       <main className="property-preview__main">
-        <DashboardApiContext.Provider value={api}>
-          <Routes><Route path="*" element={<DashboardPage />} /></Routes>
-        </DashboardApiContext.Provider>
+        {screen}
       </main>
     </div>
   </BrowserRouter>;

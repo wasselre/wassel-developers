@@ -225,6 +225,7 @@
 
 .legal-asked--turn {
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
 }
 
 .legal-asked strong {
@@ -344,6 +345,7 @@
   padding: var(--standard-space-12) var(--standard-space-16);
   border-radius: var(--standard-radius-12);
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-danger);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
@@ -374,6 +376,6 @@
 .legal-file-link {display:inline-flex;min-width:0;max-width:100%;align-items:center;flex-wrap:wrap;gap:var(--standard-space-8);}
 .legal-file-link .standard-button {max-width:100%;overflow-wrap:anywhere;white-space:normal;}
 .legal-card .legal-card__head h2 {font-family:var(--standard-font-family);font-size:var(--standard-text-20);color:var(--standard-shade);line-height:var(--standard-line-interface);}
-.legal-note--danger {color:var(--standard-danger);border-color:var(--standard-danger);background:var(--standard-danger-surface);}
+.legal-note--danger {color:var(--standard-danger);border-color:var(--standard-danger);background:var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth);}
 
 fieldset.legal-form {min-inline-size:0;margin:0;padding:0;border:0;}

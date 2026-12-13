@@ -107,8 +107,8 @@
   line-height: var(--standard-line-paragraph);
 }
 .hatif-onboarding__notice svg { flex: none; margin-top: var(--standard-space-4); }
-.hatif-onboarding__notice--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
-.hatif-onboarding__notice--success { background: var(--standard-success-surface); color: var(--standard-success); }
+.hatif-onboarding__notice--danger { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); }
+.hatif-onboarding__notice--success { background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); }
 .hatif-onboarding__notice--waiting { background: var(--standard-cream); color: var(--standard-shade); border: 1px solid var(--standard-border-20); }
 .hatif-onboarding__notice--waiting svg { color: var(--standard-copper); }
 

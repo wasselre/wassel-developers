@@ -123,6 +123,7 @@
   padding: var(--standard-space-12) var(--standard-space-16);
   border-radius: var(--standard-radius-12);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-shade);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
@@ -130,6 +131,7 @@
 
 .board__notice--success {
   background: var(--standard-success-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-success);
 }
 

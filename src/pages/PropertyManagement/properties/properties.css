@@ -77,12 +77,14 @@
   padding: var(--standard-space-8) var(--standard-space-16);
   border-radius: var(--standard-radius-12);
   background: var(--standard-success-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-success);
   font-weight: var(--standard-weight-bold);
 }
 
 .pm-props__notice--warn {
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-danger);
 }
 

@@ -97,6 +97,7 @@
 .proc-std-note--warn {
   border: 1px solid var(--standard-border-30);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-shade);
 }
 
@@ -284,6 +285,7 @@
   padding: 0 var(--standard-space-8);
   border-radius: var(--standard-radius-chip);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-shade);
   font-weight: var(--standard-weight-extra-bold);
 }

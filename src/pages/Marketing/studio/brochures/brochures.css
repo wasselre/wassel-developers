@@ -8,11 +8,11 @@
 .broch-in-question { margin-block-start: var(--standard-space-12); }
 
 /* One compact line: sand for what applies now, the danger pair for what failed (B1.6). */
-.broch-note { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: var(--standard-line-interface); }
+.broch-note { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: var(--standard-line-interface); }
 .broch-note > span { min-width: 0; overflow-wrap: anywhere; }
 .broch-note svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-earth); }
 .broch-note[data-danger], .broch-note[data-danger] svg { color: var(--standard-danger); }
-.broch-note[data-danger] { background: var(--standard-danger-surface); }
+.broch-note[data-danger] { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); }
 .broch-note .standard-link--tap { margin-block: calc(var(--standard-space-12) * -1); }
 .broch-issues { margin: 0; padding-inline-start: var(--standard-space-16); color: var(--standard-earth); font-size: var(--standard-text-14); list-style: disc; }
 .broch-files { align-self: flex-start; font-size: var(--standard-text-14); }

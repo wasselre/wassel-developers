@@ -44,7 +44,7 @@
 .standard-choice-buttons__choice:disabled:not([aria-checked='true'], [aria-pressed='true']) {
   border-color: var(--standard-border-14);
   background: transparent;
-  color: var(--standard-hint);
+  color: var(--standard-button-off-words, var(--standard-hint));
 }
 
 @media (min-width: 768px) {

@@ -34,6 +34,7 @@ vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => f
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage, { GOOGLE_READD_SESSION_KEY } from './ConnectionsPage';
 import { PlatformCard } from './PlatformCard';
+import { startConnection } from './client';
 
 function row(id: string, platform: Connection['platform'], health: Connection['health']): Connection {
   return {
@@ -940,5 +941,90 @@ describe('Connections page', () => {
     const alert = (await card(f.renderer, 'google_ads', false)).find(node => node.type === 'p' && node.props.role === 'alert');
     expect(textOf(alert as unknown as Node)).toContain('الخدمة غير متاحة الآن');
     await act(async () => { f.renderer.unmount(); });
+  });
+
+  describe('Connect while Meta is connected', () => {
+    const own = (id: string, platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection =>
+      ({ ...row(id, platform, health), account_kind, mode: 'client_owned' });
+    const connected = () => [own('login', 'meta', 'business'), own('page', 'facebook', 'page'), own('ig', 'instagram', 'ig_account'), own('ads', 'meta', 'ad_account')];
+    const metaCard = (renderer: ReactTestRenderer) => renderer.root.find(node => node.type === PlatformCard && node.props.platform === 'meta');
+    const buttons = (node: ReactTestRenderer['root'], label: string) => node.findAll(child => child.type === 'button' && textOf(child as unknown as Node).trim() === label);
+
+    it('offers Connect on the card without opening Details, above the accounts, and every account keeps Disconnect', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      const f = await render();
+      expect(buttons(metaCard(f.renderer), 'Connect')).toHaveLength(1);
+      const opened = await card(f.renderer, 'meta');
+      expect(buttons(opened, 'Connect')).toHaveLength(1);
+      expect(buttons(opened, 'Connect')[0]!.props['aria-label']).toBe('Connect Meta account');
+      expect(buttons(opened, 'Disconnect')).toHaveLength(4);
+      const words = textOf(opened as unknown as Node);
+      expect(words.indexOf('Connect', words.indexOf('4 accounts'))).toBeLessThan(words.indexOf('Account page'));
+      await act(async () => { f.renderer.unmount(); });
+    });
+
+    it('asks first, names the accounts and campaigns at risk, and starts nothing when the person keeps the connection', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      state.picker = true;
+      vi.mocked(startConnection).mockClear();
+      const f = await render();
+      // This picker sample asks for a reconnect; without it the card is plainly connected.
+      expect(buttons(metaCard(f.renderer), 'Reconnect')).toHaveLength(1);
+      await act(async () => { f.renderer.unmount(); });
+      state.picker = false;
+      const plain = await render();
+      await act(async () => { buttons(metaCard(plain.renderer), 'Connect')[0]!.props.onClick(); });
+      const words = textOf(plain.renderer.root as unknown as Node);
+      expect(words).toContain('Cancel there and nothing changes.');
+      expect(words).toContain('Account page, Account ig, Account ads');
+      expect(words).toContain('To keep them, choose them all again.');
+      expect(startConnection).not.toHaveBeenCalled();
+      const question = plain.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!;
+      await act(async () => { question.props.onClose(); });
+      expect(textOf(plain.renderer.root as unknown as Node)).not.toContain('Cancel there');
+      expect(startConnection).not.toHaveBeenCalled();
+      await act(async () => { plain.renderer.unmount(); });
+    });
+
+    it('opens Meta only after the question is confirmed', async () => {
+      state.language = 'en';
+      state.rows = connected();
+      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
+      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
+      const f = await render();
+      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
+      await act(async () => { await f.renderer.root.findAll(node => node.props.title === 'Connect Meta again?')[0]!.props.onConfirm(); });
+      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
+      expect(textOf(f.renderer.root as unknown as Node)).toContain('no account changed');
+      expect(buttons(await card(f.renderer, 'meta'), 'Disconnect')).toHaveLength(4);
+      await act(async () => { f.renderer.unmount(); });
+    });
+
+    it('shows no Connect on a healthy card for accounts Wassel manages, other platforms, or someone who cannot manage', async () => {
+      state.language = 'en';
+      state.rows = [{ ...own('login', 'meta', 'business'), mode: 'wassel_managed' }, own('tik', 'tiktok', 'profile')];
+      const managed = await render();
+      expect(buttons(metaCard(managed.renderer), 'Connect')).toHaveLength(0);
+      expect(buttons(managed.renderer.root.find(node => node.type === PlatformCard && node.props.platform === 'tiktok'), 'Connect')).toHaveLength(0);
+      await act(async () => { managed.renderer.unmount(); });
+      state.rows = connected();
+      state.canManage = false;
+      const viewer = await render();
+      expect(buttons(metaCard(viewer.renderer), 'Connect')).toHaveLength(0);
+      await act(async () => { viewer.renderer.unmount(); });
+    });
+
+    it('a first connection is not asked about', async () => {
+      state.language = 'en';
+      state.rows = [];
+      vi.stubGlobal('window', { location: { assign: vi.fn() }, sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout, clearTimeout });
+      vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('not_configured'));
+      const f = await render();
+      await act(async () => { buttons(metaCard(f.renderer), 'Connect')[0]!.props.onClick(); });
+      expect(startConnection).toHaveBeenCalledExactlyOnceWith('meta');
+      await act(async () => { f.renderer.unmount(); });
+    });
   });
 });

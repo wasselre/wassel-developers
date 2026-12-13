@@ -36,9 +36,9 @@ const textOf = (node: Node | string | null): string => node === null ? '' : type
 
 const reconnect = vi.fn();
 const changed = vi.fn();
-async function render(canManage = true) {
+async function render(canManage = true, keepListsOpen?: boolean) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<MetaAdAccountPicker ar canManage={canManage} onReconnect={reconnect} onChanged={changed} />); });
+  await act(async () => { renderer = create(<MetaAdAccountPicker ar canManage={canManage} onReconnect={reconnect} onChanged={changed} keepListsOpen={keepListsOpen} />); });
   return renderer;
 }
 const buttons = (renderer: ReactTestRenderer, label: string) => renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
@@ -161,9 +161,18 @@ describe('Meta ad account picker', () => {
     await act(async () => { renderer.unmount(); });
     state.list = listOf([account('101', { chosen: true })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
     const chosenRenderer = await render();
-    await act(async () => { buttons(chosenRenderer, 'التفاصيل')[0]!.props.onClick(); });
     expect(all(chosenRenderer)).toContain('المستخدمان لحملاتك');
     await act(async () => { chosenRenderer.unmount(); });
+  });
+
+  it('shows both lists without a Details button while Meta reviews the page, also once both choices are made', async () => {
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
+    const renderer = await render();
+    expect(buttons(renderer, 'التفاصيل')).toHaveLength(0);
+    expect(all(renderer)).toContain('Account 102');
+    expect(all(renderer)).toContain('الحساب المستخدم لحملاتك');
+    expect(all(renderer)).toContain('المستخدمان لحملاتك');
+    await act(async () => { renderer.unmount(); });
   });
 
   it('folds both lists once both choices are fine, says the account used, and opens them when something is to choose or mend', async () => {
@@ -171,7 +180,7 @@ describe('Meta ad account picker', () => {
     const used = { chosen: true, chosenHealth: 'connected' };
     const opened = async (accounts: MetaAdAccountOption[], extra: Partial<MetaAdAccountList> = both) => {
       state.list = listOf(accounts, extra);
-      const renderer = await render();
+      const renderer = await render(true, false);
       const toggle = buttons(renderer, 'التفاصيل')[0]!;
       const out = { open: toggle.props['aria-expanded'], text: all(renderer), name: toggle.props['aria-label'] };
       await act(async () => { renderer.unmount(); });
@@ -193,7 +202,7 @@ describe('Meta ad account picker', () => {
 
   it('stays open after a choice that settles everything, and folds only when the person folds it', async () => {
     state.list = listOf([account('101')], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
-    const renderer = await render();
+    const renderer = await render(true, false);
     state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
     await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
     const toggle = () => buttons(renderer, 'التفاصيل')[0]!;

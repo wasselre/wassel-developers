@@ -294,7 +294,7 @@ function ConnectionCard({
     line={accounts.length > 0 && <bdi>{accountCount(accounts.length, ar)}</bdi>}
     note={note}
     notice={googleNotice && <GoogleDataNotice ar={ar} />}
-    action={controls && (status !== 'connected' || reconnectAnyway) && <StandardButton type="button" tone={primary ? 'main' : 'secondary'} disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
+    action={controls && (status !== 'connected' || reconnectAnyway || connectAgain) && <StandardButton type="button" tone={primary ? 'main' : 'secondary'} disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
       icon={<Link2 aria-hidden="true" />} aria-describedby={googleNotice ? GOOGLE_DATA_USE_ID : undefined}
       aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة الربط في ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط الحساب في ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
@@ -500,8 +500,8 @@ export default function ConnectionsPage() {
     </section>}
     {rows && !loading && <PlatformCardGrid label={text('المنصات', 'Platforms')}>
       {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
-        onConnect={card => void connect(card)} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
-        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
+        onConnect={card => { if (card.key === 'meta' && metaLoginStored && cardStatus(card, rows) === 'connected' && !pickerSummary?.needsReconnect) setConnectingAgain(true); else void connect(card); }} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectAgain={card.key === 'meta' && metaLoginStored} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }}
         open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} googleSignIn={googleSignIn} />)}

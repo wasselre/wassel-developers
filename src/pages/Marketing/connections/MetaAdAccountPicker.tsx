@@ -57,7 +57,7 @@ export interface PickerSummary {
 }
 
 export default function MetaAdAccountPicker({
-  ar, canManage, onReconnect, reconnecting = false, onChanged, onSummary,
+  ar, canManage, onReconnect, reconnecting = false, onChanged, onSummary, keepListsOpen = true,
 }: {
   ar: boolean;
   canManage: boolean;
@@ -67,6 +67,11 @@ export default function MetaAdAccountPicker({
   /** The connections list above changed (BW-9). */
   onChanged?: () => void;
   onSummary?: (summary: PickerSummary) => void;
+  /**
+   * Meta's reviewer must see both choice lists without opening anything (META-REVIEW-KEEP, 13 Dec 2026). After Meta
+   * approves, make the default false: the lists then fold once both choices are made and fine, as Saad asked.
+   */
+  keepListsOpen?: boolean;
 }) {
   const text = useCallback((arabic: string, english: string) => ar ? arabic : english, [ar]);
   const pair = (value: Pair) => text(value[0], value[1]);
@@ -111,7 +116,7 @@ export default function MetaAdAccountPicker({
   const needsLook = Boolean(list && !list.managedPresent && (!chosen || !identityChosen || chosenNeedsReconnect || chosen.status !== 'active' || !chosen.hasFundingSource
     || !healthy(chosenPage!.health) || !healthy(chosenInstagram!.health)));
   const [unfolded, setUnfolded] = useState<boolean | null>(null);
-  const open = unfolded ?? needsLook;
+  const open = keepListsOpen || (unfolded ?? needsLook);
 
   useEffect(() => {
     if (!onSummary) return;
@@ -259,7 +264,7 @@ export default function MetaAdAccountPicker({
       {canManage && <div className="connections-actions"><Button tone="secondary" busy={reconnecting} icon={<RefreshCw aria-hidden="true" />} onClick={onReconnect}>{text('إعادة ربط Meta', 'Reconnect Meta')}</Button></div>}
     </div>}
 
-    {list && (accounts.length > 0 || pages.length > 0) && <DetailsToggle name={text('حملاتك في Meta', 'Your Meta campaigns')} open={open} controls="meta-ad-account-lists" onToggle={() => setUnfolded(!open)} />}
+    {!keepListsOpen && list && (accounts.length > 0 || pages.length > 0) && <DetailsToggle name={text('حملاتك في Meta', 'Your Meta campaigns')} open={open} controls="meta-ad-account-lists" onToggle={() => setUnfolded(!open)} />}
     {list && open && <div className="connections-columns" id="meta-ad-account-lists">
       {accounts.length > 0 && <div className="connections-column">
         <h3>{text('حساب الإعلانات', 'Ad account')}</h3>

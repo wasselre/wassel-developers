@@ -64,8 +64,10 @@ interface Numbers {
   links: AdLink[] | null; canManage: boolean;
   /** The account days the numbers cover. */
   range: { from: string; to: string } | null;
+  /** The period these numbers were read for: while a new period loads, the numbers on screen are still the last one's. */
+  read: CampaignPeriod | null;
 }
-const EMPTY: Numbers = { loading: true, meta: null, metaError: "", apps: null, appError: "", links: null, canManage: false, range: null };
+const EMPTY: Numbers = { loading: true, meta: null, metaError: "", apps: null, appError: "", links: null, canManage: false, range: null, read: null };
 
 /** Meta first (it knows the account's today and when the campaign started), then the app's people for the same days. */
 export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, apis: CampaignApis, tick: number, people = true): Numbers {
@@ -101,7 +103,7 @@ export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, a
         } else appError ||= marketingFailure(ar);
       }
       if (request === readTicket.current) partialFailure.current = Boolean(appError);
-      return { loading: false, meta, metaError: '', apps, appError, links, canManage, range: { from, to: r.to } };
+      return { loading: false, meta, metaError: '', apps, appError, links, canManage, range: { from, to: r.to }, read: period };
   }, [campaignId, period, tick, people]);
   const retry = async () => { if (!await q.reload() || partialFailure.current) throw new Error('campaign_read_refused'); };
   return { ...EMPTY, ...(q.data ?? {}), loading: q.loading, metaError: q.error ?? '', feedback: <><MarketingReadFeedback reads={[q]} />{q.data?.appError && <FailureBanner placement="in-place" message={q.data.appError} attempt={readTicket.current} onRetry={retry} />}</>, retry };
@@ -136,12 +138,12 @@ const formatOfImage = (image: CreativeImage): PreviewFormat => SHAPES.find((shap
  * the approved caption, the connected account and, once the ad runs, Meta's own counts for it. The app stores no ad
  * headline and no button label for this page, so neither is drawn.
  */
-export function AdDevice({ ar, account, media, caption, format, emptyText, switchable = false, label, platform = "instagram", stats }: {
+export function AdDevice({ ar, account, media, caption, format, emptyText, switchable = false, label, platform = "instagram", stats, publishedAt }: {
   ar: boolean; account?: string; media?: PreviewMedia | null; caption?: string; format?: PreviewFormat; emptyText?: string; switchable?: boolean; label?: string;
-  platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"];
+  platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"]; publishedAt?: string;
 }) {
   return <DevicePreview label={label ?? (ar ? "كيف سيظهر الإعلان" : "How the ad will look")} switchable={switchable}>
-    <PostPreview kind="ad" platform={platform} sponsored stats={stats} format={format} account={{ name: account || (ar ? "الحساب المربوط" : "Connected account"), handle: platform === "instagram" ? account : undefined }} media={media ? [media] : []} caption={caption || undefined} emptyText={emptyText} />
+    <PostPreview kind="ad" platform={platform} sponsored stats={stats} publishedAt={publishedAt} format={format} account={{ name: account || (ar ? "الحساب المربوط" : "Connected account"), handle: platform === "instagram" ? account : undefined }} media={media ? [media] : []} caption={caption || undefined} emptyText={emptyText} />
   </DevicePreview>;
 }
 
@@ -188,6 +190,10 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   const lastLinked = useRef<{ campaignId: string; linked: boolean } | null>(null);
   if (d.meta) lastLinked.current = { campaignId, linked };
   const workflowShown = d.meta ? linked : lastLinked.current?.campaignId === campaignId && lastLinked.current.linked;
+  // The campaign's first day with numbers, known from a «since start» read and kept while a shorter period shows.
+  const started = useRef<{ campaignId: string; day: string | null } | null>(null);
+  if (d.meta && d.read === "all") started.current = { campaignId, day: firstDay(d.meta) };
+  const startedOn = started.current?.campaignId === campaignId ? started.current.day : null;
   const state = runState(d.meta, linked, metaCreated);
   const view = useMemo(() => buildView(d.meta, d.apps, d.links), [d.meta, d.apps, d.links]);
   const f = formats(ar, d.meta?.currency ?? null);
@@ -229,14 +235,14 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
       {d.appError && inMeta && shown !== "content" && (
         <p className="app-notice">{t("أرقام التطبيق (من راسل والعملاء) غير متاحة لحسابك: ", "The app's numbers (who messaged, leads) are not available to your account: ")}{d.appError}</p>
       )}
-      {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} creativeOf={creativeOf} account={account} />}
+      {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} creativeOf={creativeOf} account={account} startedOn={startedOn} />}
       {shown === "sets" && (
         <SetsTable rows={view.sets} ads={view.ads} table={setsTable} onTable={setSetsTable} ar={ar} f={f}
           onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
       )}
       {shown === "ads" && (
         <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} table={adsTable} onTable={setAdsTable} ar={ar} f={f}
-          creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} account={account} onSaved={() => setTick((x) => x + 1)} />
+          creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} account={account} startedOn={startedOn} onSaved={() => setTick((x) => x + 1)} />
       )}
       {shown === "content" && content}
       {shown === "arrivals" && <Arrivals campaignId={campaignId} apis={apis} ar={ar} />}
@@ -319,8 +325,16 @@ export function adStats(placements: { platform: string }[], period: CampaignPeri
   return { likes: total?.reactions ?? sum?.reactions, comments: total?.comments ?? sum?.comments, shares: total?.shares ?? sum?.shares };
 }
 
+/**
+ * The day an ad that has been shown to people is dated from: its campaign's first day with numbers. The app's read holds no
+ * start of the ad's own (Meta's total is dated from the start of the report, not of the ad). An ad nobody has seen yet has none.
+ */
+export function adOutSince(obj: Pick<MetaObject, "total" | "period"> | null, startedOn: string | null): string | undefined {
+  return startedOn && ((obj?.total?.reach ?? 0) > 0 || (obj?.total?.impressions ?? 0) > 0 || (obj?.period?.impressions ?? 0) > 0) ? startedOn : undefined;
+}
+
 /** The ad that spent the most among those whose approved design the app holds, as people meet it. */
-function ResultsAd({ name, approved, account, platform, stats, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"]; ar: boolean }) {
+function ResultsAd({ name, approved, account, platform, stats, publishedAt, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"]; publishedAt?: string; ar: boolean }) {
   const image = approved.images[0]!;
   const assets = useMemo(() => [{ file_id: image.fileId, url: null, thumb_url: image.thumbUrl ?? null, kind: (image.kind ?? "design") as MosAsset["kind"], mime_type: null }], [image.fileId, image.thumbUrl, image.kind]);
   const urls = useAssetUrls(assets);
@@ -329,12 +343,12 @@ function ResultsAd({ name, approved, account, platform, stats, ar }: { name: str
   return <section className="campaign-card" aria-label={ar ? "الإعلان" : "The ad"}>
     <div className="campaign-card__head"><h4>{ar ? "الإعلان" : "The ad"}</h4></div>
     <p className="campaign-card__text">{name}</p>
-    <AdDevice ar={ar} account={account} platform={platform} stats={stats} caption={approved.caption} format={formatOfImage(image)} switchable media={url ? { type: image.kind === "video" ? "video" : "image", url, alt: name } : null}
+    <AdDevice ar={ar} account={account} platform={platform} stats={stats} publishedAt={publishedAt} caption={approved.caption} format={formatOfImage(image)} switchable media={url ? { type: image.kind === "video" ? "video" : "image", url, alt: name } : null}
       emptyText={urls.error ? (ar ? "تعذّر عرض الملف." : "The file could not be shown.") : ar ? "جارٍ التحميل…" : "Loading…"} />
   </section>;
 }
 
-function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; view: ReturnType<typeof buildView>; period: CampaignPeriod; ar: boolean; f: Formats; creativeOf?: (metaAdId: string) => Creative | null; account?: string }) {
+function Results({ d, view, period, ar, f, creativeOf, account, startedOn }: { d: Numbers; view: ReturnType<typeof buildView>; period: CampaignPeriod; ar: boolean; f: Formats; creativeOf?: (metaAdId: string) => Creative | null; account?: string; startedOn: string | null }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const campaigns = view.campaigns.map((r) => r.obj!);
   const p = addSums(campaigns.map((o) => o.period));
@@ -357,7 +371,7 @@ function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; 
     [t("زيارات", "Visits"), f.n(app?.visited), costLine(spend, app?.visited, ar, f)],
   ];
   const ad = view.ads.flatMap((row) => { const approved = creativeOf?.(row.key)?.approved; return approved?.images.length ? [{ row, approved }] : []; })[0] ?? null;
-  const stats = adStats(d.meta?.placements ?? [], period, ad?.row.obj ?? null);
+  const stats = adStats(d.meta?.placements ?? [], d.read ?? period, ad?.row.obj ?? null);
   // A campaign that ran on Facebook alone is not drawn as Instagram.
   const platforms = new Set((d.meta?.placements ?? []).map((x) => x.platform));
   const platform = platforms.size > 0 && !platforms.has("instagram") ? "facebook" as const : "instagram" as const;
@@ -413,7 +427,7 @@ function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; 
         </>
       )}
       </div>
-      {ad && <ResultsAd name={ad.row.name} approved={ad.approved} account={account} platform={platform} stats={stats} ar={ar} />}
+      {ad && <ResultsAd name={ad.row.name} approved={ad.approved} account={account} platform={platform} stats={stats} publishedAt={adOutSince(ad.row.obj, startedOn)} ar={ar} />}
       </div>
     </section>
   );
@@ -789,15 +803,15 @@ function AdThumb({ image, alt }: { image: CreativeImage | null; alt: string }) {
   return <Thumb fileId={image?.fileId ?? null} thumbUrl={image?.thumbUrl ?? still} kind={image?.kind ?? "image"} size="md" alt={alt} />;
 }
 
-function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, onSaved }: TableProps & {
+function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, account, startedOn, onSaved }: TableProps & {
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
-  creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; account?: string; onSaved: () => void;
+  creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; account?: string; startedOn: string | null; onSaved: () => void;
 }) {
   const phone = useNarrowScreen();
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<AdLinkInput | null>(null);
-  const [shownImage, setShownImage] = useState<{ name: string; creative: Creative } | null>(null);
+  const [shownImage, setShownImage] = useState<{ name: string; creative: Creative; publishedAt?: string } | null>(null);
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
   const inSet = filter ? rows.filter((r) => r.setId === filter) : rows;
   const shown = tableRows(inSet, table, ar ? "ar" : "en");
@@ -829,7 +843,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
             const thumb = <AdThumb image={first} alt={creative?.title ?? r.name} />;
             return <article className="app-card marketing-campaign-card" key={r.key}>
               <div className="marketing-campaign-card__identity">
-                {creative ? <MarketingButton className="app-camp-thumb" aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)} onClick={() => setShownImage({ name: r.name, creative })}>{thumb}</MarketingButton> : null}
+                {creative ? <MarketingButton className="app-camp-thumb" aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)} onClick={() => setShownImage({ name: r.name, creative, publishedAt: adOutSince(r.obj, startedOn) })}>{thumb}</MarketingButton> : null}
                 <div><MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}><strong>{r.name}</strong></MarketingButton><RowStatus o={r.obj} ar={ar} />
                 {!creative && <p className="app-sidebar-note">{t('لا تصميم في التطبيق', 'No design in the app')}</p>}
                 {set && !filter && <p>{set.name}</p>}{r.link && !r.link.active && <p className="app-camp-warn">{t('الربط متوقف', 'Link off')}</p>}</div>
@@ -837,7 +851,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
               <PhoneNumbers row={r} ar={ar} f={f} />
               <MarketingButton aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? t('أخفِ الأرقام', 'Hide all numbers') : t('كل الأرقام', 'All numbers')}</MarketingButton>
               {isOpen && <><DetailActions ar={ar} onClose={() => toggle(r.key)}>
-                {creative && <MarketingButton onClick={() => setShownImage({ name: r.name, creative })}>{t('اعرض التصميم', 'Show the design')}</MarketingButton>}
+                {creative && <MarketingButton onClick={() => setShownImage({ name: r.name, creative, publishedAt: adOutSince(r.obj, startedOn) })}>{t('اعرض التصميم', 'Show the design')}</MarketingButton>}
                 {canManage && (r.link ? <MarketingButton onClick={() => setForm(linkInput(r.link!))}>{t('تعديل ربط الإعلان', 'Edit the ad link')}</MarketingButton> : <MarketingButton onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t('تسمية الإعلان', 'Name the ad')}</MarketingButton>)}
               </DetailActions><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></>}
             </article>;
@@ -870,7 +884,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                           {creative ? (
                             <MarketingButton type="button" className="app-camp-thumb" title={t("اعرض التصميم", "Show the design")}
                               aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)}
-                              onClick={(e) => { e.stopPropagation(); setShownImage({ name: r.name, creative }); }}>{thumb}</MarketingButton>
+                              onClick={(e) => { e.stopPropagation(); setShownImage({ name: r.name, creative, publishedAt: adOutSince(r.obj, startedOn) }); }}>{thumb}</MarketingButton>
                           ) : thumb}
                           <div>
                             <MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></MarketingButton>
@@ -890,7 +904,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                       <tr className="app-meta-details-row">
                         <td colSpan={cols}>
                           <DetailActions ar={ar} onClose={() => toggle(r.key)}>
-                            {creative && <MarketingButton className="app-btn" onClick={() => setShownImage({ name: r.name, creative })}>{t("اعرض التصميم", "Show the design")}</MarketingButton>}
+                            {creative && <MarketingButton className="app-btn" onClick={() => setShownImage({ name: r.name, creative, publishedAt: adOutSince(r.obj, startedOn) })}>{t("اعرض التصميم", "Show the design")}</MarketingButton>}
                             {canManage && (r.link
                               ? <MarketingButton className="app-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</MarketingButton>
                               : <MarketingButton className="app-btn" onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t("تسمية الإعلان", "Name the ad")}</MarketingButton>)}
@@ -907,7 +921,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
         </div>
       )}
       <p className="app-sidebar-note">{t("اضغط الإعلان لكل أرقامه واضغطه مرة أخرى للإغلاق؛ اضغط صورته لتراها كاملة.", "Tap an ad for all its numbers and again to close; tap its picture to see it full size.")}</p>
-      {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} account={account} ar={ar} onClose={() => setShownImage(null)} />}
+      {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} publishedAt={shownImage.publishedAt} account={account} ar={ar} onClose={() => setShownImage(null)} />}
       {filters.dialog}
     </section></CampaignFilterContext.Provider>
   );
@@ -919,7 +933,7 @@ const ROLE: Record<string, [string, string]> = {
 };
 
 /** An ad's design in the shared device, in the workspace's popup: the final image, then its vertical version. */
-function AdImagePopup({ name, creative, account, ar, onClose }: { name: string; creative: Creative; account?: string; ar: boolean; onClose: () => void }) {
+function AdImagePopup({ name, creative, publishedAt, account, ar, onClose }: { name: string; creative: Creative; publishedAt?: string; account?: string; ar: boolean; onClose: () => void }) {
   const assets = useMemo(() => creative.images.map((i) => ({
     file_id: i.fileId, url: null, thumb_url: i.thumbUrl ?? null, kind: (i.kind ?? "design") as MosAsset["kind"], mime_type: null,
   })), [creative]);
@@ -932,7 +946,7 @@ function AdImagePopup({ name, creative, account, ar, onClose }: { name: string; 
           const label = ROLE[img.role]?.[ar ? 1 : 0] ?? img.role;
           return (
             <figure key={`${img.role}-${i}`}>
-              <AdDevice ar={ar} account={account} label={`${name} · ${label}`} format={formatOfImage(img)} caption={creative.approved?.caption}
+              <AdDevice ar={ar} account={account} label={`${name} · ${label}`} format={formatOfImage(img)} publishedAt={publishedAt} caption={creative.approved?.caption}
                 media={src ? { type: img.kind === "video" ? "video" : "image", url: src, alt: `${name} · ${label}` } : null}
                 emptyText={urls.loading ? (ar ? "جارٍ التحميل…" : "Loading…") : (ar ? "تعذّر عرض الملف." : "The file could not be shown.")} />
               <figcaption>{label}</figcaption>

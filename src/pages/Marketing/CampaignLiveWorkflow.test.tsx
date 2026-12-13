@@ -7,7 +7,8 @@ vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((select: (state
 vi.mock('@/lib/studioWriter/client', () => ({ useWriterApi: () => ({}) }));
 vi.mock('@/lib/studioDesigner/client', () => ({ useDesignerApi: () => ({}) }));
 
-import { adStats, CampaignLive, type CampaignApis } from './StudioCampaignView';
+import { formats } from './StudioMetaNumbers';
+import { adOutSince, adStats, CampaignLive, type CampaignApis, type Creative } from './StudioCampaignView';
 
 const numbers = (linked: boolean): MetaCampaignNumbers => ({
   enabled: true, timezone: 'Asia/Riyadh', currency: 'SAR', today: '2026-11-28', from: '2026-11-01', to: '2026-11-28',
@@ -26,7 +27,7 @@ const apis = (linked: boolean): CampaignApis => ({
 let tree: ReactTestRenderer | undefined;
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
-async function render(linked: boolean, given = apis(linked), metaCreated?: boolean) {
+async function render(linked: boolean, given = apis(linked), metaCreated?: boolean, creativeOf?: (id: string) => Creative | null) {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('addEventListener', () => undefined);
@@ -34,7 +35,7 @@ async function render(linked: boolean, given = apis(linked), metaCreated?: boole
   vi.stubGlobal('window', globalThis);
   await act(async () => {
     tree = create(<CampaignLive campaignId="00000000-0000-4000-8000-000000000154" projectId="p" ar={false} apis={given}
-      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} metaCreated={metaCreated} />);
+      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} metaCreated={metaCreated} creativeOf={creativeOf} />);
   });
   await act(async () => { await Promise.resolve(); });
   return tree!;
@@ -98,3 +99,37 @@ describe('The counts under the ad shown beside the results', () => {
     expect(adStats(ran('audience_network'), 'all', obj)).toBeUndefined();
   });
 });
+
+describe('The date under an ad that is out', () => {
+  const seen = { total: { reach: 920 }, period: null } as unknown as Parameters<typeof adOutSince>[0];
+  const unseen = { total: { reach: 0 }, period: { impressions: 0 } } as unknown as Parameters<typeof adOutSince>[0];
+  it('is the campaign\'s first day with numbers, and none for an ad nobody has seen or a campaign that has not started', () => {
+    expect(adOutSince(seen, '2026-12-05')).toBe('2026-12-05');
+    expect(adOutSince(unseen, '2026-12-05')).toBeUndefined();
+    expect(adOutSince(null, '2026-12-05')).toBeUndefined();
+    expect(adOutSince(seen, null)).toBeUndefined();
+  });
+
+  it('stays the first day since the start while a shorter period shows', async () => {
+    const meta = (from: string | null) => ({ ...numbers(true), placements: [{ platform: 'instagram', position: 'feed', spend: 1, impressions: 1, clicks: 0, link_clicks: 0, conversations: 0 }],
+      objects: [{ meta_id: 'ad1', level: 'ad', name: 'Ad', campaign_meta_id: 'c', adset_meta_id: null, effective_status: 'ACTIVE', issues: [], period: { spend: 5, impressions: 9 }, today: null, total: { reach: 9, reactions: 3 }, link: null }],
+      days: ['2026-11-28', '2026-11-20', '2026-11-12'].filter((day) => !from || day >= from).map((day) => ({ day, spend: 2, impressions: 3 })) }) as unknown as MetaCampaignNumbers;
+    const given = apis(true);
+    vi.mocked(given.meta.campaign).mockImplementation(async (_id, from) => meta(from));
+    const t = await render(true, given, undefined, () => ({ title: 'Design', images: [], approved: { caption: 'Words', images: [{ fileId: null, kind: 'design', role: 'final', thumbUrl: 'data:,x' }] } }));
+    const preview = () => t.root.find((node) => node.props.kind === 'ad' && 'publishedAt' in node.props).props;
+    expect(preview()).toMatchObject({ publishedAt: '2026-11-12', stats: { likes: 3 } });
+    const periods = t.root.find((node) => node.props.label === 'Period' && typeof node.props.onChange === 'function');
+    await act(async () => { periods.props.onChange('7d'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(preview().publishedAt).toBe('2026-11-12');
+    expect(preview().stats).toBeUndefined();
+  });
+});
+
+it('writes the plan\'s budget as the page writes money', () => {
+  expect(formats(false, 'SAR').money(100).replace(/\s/g, ' ')).toBe('SAR 100.00');
+  expect(formats(true, 'SAR').money(100).replace(/\s/g, ' ')).toContain('100.00');
+  expect(formats(true, 'SAR').money(100)).toContain('ريال');
+});
+

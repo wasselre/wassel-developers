@@ -12,7 +12,8 @@ import { MarketingFormApiContext } from './StudioForms';
 import { useHas } from "@/lib/access/useAccess";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useStudio, StudioEmpty, ProjectChip, Money, dateText } from "./StudioWorkspace";
+import { useStudio, StudioEmpty, ProjectChip, dateText } from "./StudioWorkspace";
+import { formats } from "./StudioMetaNumbers";
 import "./campaignPage.css";
 
 import { ExecutionCard } from './StudioPages';
@@ -173,7 +174,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
                   <div>
                     <dt>{s.text("الميزانية اليومية المخططة", "Planned daily budget")}</dt>
                     <dd>
-                      <Money value={settings?.daily_budget} />
+                      <bdi dir="ltr">{formats(s.ar, s.currency).money(settings?.daily_budget)}</bdi>
                     </dd>
                   </div>
                   <div>

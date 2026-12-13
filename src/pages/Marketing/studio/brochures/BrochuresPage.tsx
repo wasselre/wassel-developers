@@ -229,7 +229,6 @@ export function BrochuresPage() {
           onConfirm={() => { const a = ask; setAsk(null); a.run(); }}
         />
       )}
-      {costDialog}
     </>
   );
 
@@ -238,6 +237,7 @@ export function BrochuresPage() {
       <>
         <MakeBrochure value={choices} onChange={patch} profiles={profiles} list={list} reason={makeReason} busy={busy} onMake={make} onClose={closeMake} />
         {questions}
+        {costDialog}
       </>
     );
   }
@@ -285,11 +285,14 @@ export function BrochuresPage() {
       </div>
 
       {narrow && pressed && (
-        <Overlay open title={name(pressed.row)} phonePresentation="full-screen" onClose={() => setSheet(false)} suspend={Boolean(releasing || ask)}>
+        <Overlay open title={name(pressed.row)} phonePresentation="full-screen" onClose={() => setSheet(false)}>
           <BrochurePages key={pressed.row.id} item={pressed} desk={desk} readPages={readPages} heading={false} />
+          {/* Asked from this window, the question is a step of it; closing it shows the brochure again. */}
+          {questions}
         </Overlay>
       )}
-      {questions}
+      {!(narrow && pressed) && questions}
+      {costDialog}
     </div>
   );
 }

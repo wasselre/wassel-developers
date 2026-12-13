@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
-import Modal from './Modal';
-import Button from './Button';
+import { standardText, useStandardLanguage } from './standard/language';
+import { Overlay } from './standard/Overlay';
+import './standard/ConfirmAction.css';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -10,20 +10,20 @@ interface ConfirmModalProps {
   message: ReactNode;
   confirmLabel: string;
   cancelLabel: string;
-  /** Renders the confirm button red + a warning glyph. Default true — this
+  /** Draws the confirm button in the standard's danger tone. Default true — this
    *  component exists mostly for destructive actions. */
   danger?: boolean;
-  /** Disables both buttons + spinner on confirm while the action runs. */
+  /** Locks both buttons, keeps the window open and spins the confirm button while the action runs. */
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
 
 /**
- * App-styled replacement for window.confirm — Wassel palette, RTL-aware,
- * Esc/overlay-click to cancel. Use for every destructive confirmation;
- * native browser popups ("app.invalid says…") are off-brand and can't
- * explain consequences properly.
+ * App-styled replacement for window.confirm, drawn with the standard Overlay and its buttons (P1, P3): Escape, the X
+ * and pressing outside cancel, except while busy, and focus starts on the cancel button. Opened from inside an
+ * Overlay's content it becomes a step of that window, which shows again on closing (P3.6: no second window on top).
+ * For a plain consequence, or a name to type first, use the standard ConfirmAction.
  */
 export default function ConfirmModal({
   open,
@@ -36,36 +36,18 @@ export default function ConfirmModal({
   onConfirm,
   onClose,
 }: ConfirmModalProps) {
+  const running = standardText[useStandardLanguage()].running;
   return (
-    <Modal
+    <Overlay
       open={open}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      maxWidth="max-w-md"
-      footer={
-        <>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            {cancelLabel}
-          </Button>
-          <Button variant={danger ? 'danger' : 'primary'} disabled={busy} onClick={onConfirm}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : null}
-            {confirmLabel}
-          </Button>
-        </>
-      }
+      onClose={onClose}
+      title={title}
+      replace
+      closeBlocked={busy}
+      primary={{ label: confirmLabel, onClick: () => { onConfirm(); }, busy, tone: danger ? 'danger' : 'main' }}
+      secondary={{ label: cancelLabel, onClick: onClose, disabledReason: busy ? running : undefined, initialFocus: true }}
     >
-      <div className="flex items-start gap-3">
-        {danger && (
-          <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
-            <AlertTriangle size={20} className="text-red-500" />
-          </div>
-        )}
-        <div className="min-w-0">
-          <h3 className="font-bold text-charcoal mb-1">{title}</h3>
-          <div className="text-sm text-charcoal/60 leading-relaxed wrap-break-word">{message}</div>
-        </div>
-      </div>
-    </Modal>
+      <div className="standard-confirm__consequence wrap-anywhere">{message}</div>
+    </Overlay>
   );
 }

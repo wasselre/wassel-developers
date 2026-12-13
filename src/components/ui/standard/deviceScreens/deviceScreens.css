@@ -95,10 +95,16 @@
 /* The status line and the title stay readable on a light picture. */
 .ig-reel-dusk { position: absolute; inset: 0 0 auto; height: 190px; background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0)); }
 .ig-reel-words, .ig-reel-side { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-.ig-reel-side .drawn-shape { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.ig-reel-side { font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 7px rgba(0, 0, 0, 0.5); }
+.ig-reel-side .drawn-shape { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.35)); }
+/* A pale video: a soft shade behind the column of actions keeps its white signs and numbers readable on every app. */
+.ig-reel-side:not(.ig-reel-side--web), .pf-tall .pf-side { isolation: isolate; }
+.ig-reel-side:not(.ig-reel-side--web)::before, .pf-tall .pf-side::before { content: ''; position: absolute; z-index: -1; inset-block: -34px -20px; inset-inline: -40px -14px; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.26) 55%, rgba(0, 0, 0, 0)); pointer-events: none; }
 .ig-reel-side--web { text-shadow: none; }
 .ig-reel-side--web .drawn-shape { filter: none; }
 .ig-reel-shade { position: absolute; inset-inline: 0; height: 280px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.75)); }
+/* Over a video the words stand higher, above its controls, so the shade starts higher too. */
+.ig-reel-shade[data-video] { height: 360px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6) 40%, rgba(0, 0, 0, 0.6) 80%, rgba(0, 0, 0, 0)); }
 .ig-reel-top { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 2px 18px; font-size: 22px; font-weight: 700; }
 .ig-reel-side { position: absolute; inset-inline-end: 12px; display: grid; justify-items: center; gap: 18px; font-size: 12px; }
 .ig-reel-side > span { display: grid; justify-items: center; gap: 3px; }

@@ -162,7 +162,7 @@ function phoneReel(facts: ScreenFacts): DrawnScreen {
     under: facts.still ? <div className="ig-reel-fill" style={{ height: media.y + 50, backgroundImage: `url("${facts.still}")` }} /> : undefined,
     over: <div className="drawn-dark">
       <NoPicture facts={facts} box={media} />
-      <div className="ig-reel-dusk" /><div className="ig-reel-shade" style={{ bottom: above(62, facts, 64) }} />
+      <div className="ig-reel-dusk" /><div className="ig-reel-shade" data-video={facts.video || undefined} style={{ bottom: above(62, facts, 64) }} />
       <StatusBar />
       <div className="ig-reel-top"><span>{isInstagram(facts) ? words.reels : facts.app}</span>{isInstagram(facts) && <Shape name="camera" size={26} />}</div>
       <div className="ig-reel-side" style={{ bottom: above(88, facts) }}><ReelActions facts={facts} /></div>

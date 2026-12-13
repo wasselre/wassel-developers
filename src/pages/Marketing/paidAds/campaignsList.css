@@ -19,8 +19,6 @@
 .cl .app-notice > span { min-width: 0; overflow-wrap: anywhere; }
 .cl .cl-notice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 
-/* Cost per reservation counts its own lines. */
-.cl-filters--uncounted .marketing-filter-row__count { display: none; }
 
 /* The shared boxes own their grid; .app-kpis only names the group for the rendered check. */
 .cl .cl-figures { gap: var(--standard-space-12); margin: 0; }

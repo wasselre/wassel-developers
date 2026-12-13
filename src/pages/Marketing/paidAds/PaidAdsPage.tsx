@@ -193,10 +193,11 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
       <div className="pa-bar">
         <Tabs label={s.text("أقسام الإعلانات المدفوعة", "Paid ads sections")} selectedKey={tab} onChange={(key) => setTab(key as Tab)}
           items={tabs.map(([key, label, count]) => ({ key, label, ...(count === null ? {} : { count }), content: null }))} />
-        {/* Cost per reservation counts its own lines, so the row gives no count there. */}
-        <div className={tab === "results" ? "cl-filters cl-filters--uncounted" : "cl-filters"}>
+        {/* Cost per reservation counts its own lines, so the row gives no count there, nor before the ads are read. */}
+        <div className="cl-filters">
           <MarketingFilterRow label={s.text("تصفية الإعلانات المدفوعة", "Filter the paid ads")} filters={filters} totalShownElsewhere
-            resultCount={tab === "results" ? 0 : tab === "leads" ? broughtLeads(on.ads).length : on[tab].length} />
+            onClear={() => { setDays(USUAL_PERIOD); setCampaign(""); }}
+            resultCount={!ads || tab === "results" ? undefined : tab === "leads" ? broughtLeads(on.ads).length : on[tab].length} />
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}

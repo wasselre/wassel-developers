@@ -58,7 +58,7 @@ export function ContentTasks() {
     { key: 'mine', label: s.text('يتطلب عملي', 'Needs my action'), value: scoped.filter((c) => openTask(c, s.data.tasks)?.assignee_user_id === s.userId).length },
     { key: 'production', label: s.text('قيد الإنتاج', 'In production'), value: scoped.filter((c) => openTask(c, s.data.tasks)).length },
     { key: 'overdue', label: s.text('متأخر', 'Overdue'), value: scoped.filter((c) => overdue(c, s.data.tasks)).length },
-    { key: 'approved', label: s.text('معتمد للتنفيذ', 'Approved for execution'), value: scoped.filter((c) => approved(c, s.data.tasks)).length },
+    { key: 'approved', label: s.text('معتمد', 'Approved'), value: scoped.filter((c) => approved(c, s.data.tasks)).length },
   ];
   const filtered = Boolean(f.query.trim() || f.purpose || f.type || f.stage || f.owner) || figure !== null;
   const standalone = s.data.standalone.filter((t) => t.status === 'open' && (!mine || t.assignee_user_id === s.userId) && (!s.project || t.project_id === s.project));

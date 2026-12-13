@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ confirm: vi.fn(async () => undefined), order: [] as string[], commit: {} as Record<string, unknown> }));
 vi.mock('../whatsappStop.js', () => ({ confirmStop: f.confirm }));
-vi.mock('../companyProfile.js', async (original) => ({ ...await original<object>(), loadCompanyProfile: async () => ({ display_name_ar: 'شركة الاختبار', display_name_en: 'Test Developer' }) }));
+vi.mock('../companyProfile.js', async (original) => ({ ...await original<object>(), loadCompanyProfile: async () => ({ display_name_ar: 'شركة الاختبار', display_name_en: 'Sample Homes' }) }));
 
 import { runClaimedAgent } from './runtime';
 

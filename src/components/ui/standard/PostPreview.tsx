@@ -10,7 +10,7 @@
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ShownDevice } from './DevicePreview';
-import { instagram } from './deviceScreens/instagram';
+import { lookFor } from './deviceScreens/looks';
 import { documentScreen, pageScreen } from './deviceScreens/papers';
 import { LAPTOP, PHONE, type PostNumbers, type ScreenComment, type ScreenFacts } from './deviceScreens/parts';
 import { useScale } from './deviceScreens/scale';
@@ -116,7 +116,7 @@ export function PostPreview({
     still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats, comments, commentsOpen,
     published: publishedAt === undefined ? undefined : formatDate(toDateValue(new Date(publishedAt)), new Date(), language),
   };
-  const screen = layout === 'document' ? documentScreen(facts) : layout === 'page' ? pageScreen(facts) : instagram(facts);
+  const screen = layout === 'document' ? documentScreen(facts) : layout === 'page' ? pageScreen(facts) : lookFor(facts);
   const spot = (box: { x: number; y: number; w: number; h: number }): CSSProperties => ({ left: `${(box.x / canvas.width) * 100}%`, top: `${(box.y / canvas.height) * 100}%`, width: `${(box.w / canvas.width) * 100}%`, height: `${(box.h / canvas.height) * 100}%` });
   const round = screen.media.round ?? 0;
   const layer: CSSProperties = { width: canvas.width, height: canvas.height };

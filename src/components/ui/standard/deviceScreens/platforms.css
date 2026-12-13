@@ -1,0 +1,90 @@
+/*
+ * The other platforms' own screens inside a device (shared.tsx and one file per platform). Their colours and text sizes
+ * are the apps', as docs/design-standard.md records under B1 (13 Dec 2026), for this folder only.
+ */
+.pf-mark { display: inline-grid; flex: none; place-items: center; }
+.pf-mark .standard-platform-mark, .pf-mark .standard-platform-mark svg { width: 100%; height: 100%; border: 0; border-radius: 0; background: none; color: inherit; }
+/* A cut caption: the marks above its next Arabic line do not show under the last one. */
+.fb-text .drawn-caption > p, .li-text .drawn-caption > p, .xx-text .drawn-caption > p, .pf-words .drawn-caption > p { clip-path: inset(-6px -2px 2px); }
+/* A play sign or a pin stays readable when its shape is filled. */
+.drawn-shape[fill='currentColor'] .pf-hole { fill: var(--pf-hole, #000000); stroke: none; }
+/* No picture yet, on a full-screen look: its words keep clear of the actions and the caption. */
+.pf-tall .drawn-empty { padding: 28px 66px 190px; }
+.tk--web > .drawn-empty, .yt--web > .drawn-empty { background: #262626; color: #c4c4c4; }
+.tk--web > .drawn-empty strong, .yt--web > .drawn-empty strong { color: #ffffff; }
+.tk--web > .drawn-empty, .yt--web > .drawn-empty, .sc > .drawn-empty, .drawn-dark.fb > .drawn-empty { border-radius: 14px; }
+.pf-tall > .drawn-empty { border-radius: 0; }
+/* Our arrows stand higher on these screens; the picture's place in words stays for screen readers only. */
+.standard-post:has(.pf-tall) .standard-post__pages > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The picture's own top, turned over, so its colours run on upward without a seam. */
+.pf-fill { position: absolute; inset: -20px -20px auto; background-position: top; background-size: cover; filter: blur(14px); transform: scaleY(-1); }
+.pf-dusk { position: absolute; inset: 0 0 auto; height: 180px; background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0)); }
+.pf-shade { position: absolute; inset-inline: 0; height: 300px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.75)); }
+.pf-behind { overflow: hidden; background: #e4e6eb; }
+.pf-behind i { position: absolute; inset: -30px; background-position: center; background-size: cover; filter: blur(22px) brightness(0.85); }
+.pf-words { position: absolute; inset-inline: 12px 82px; display: grid; justify-items: start; gap: 7px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 7px rgba(0, 0, 0, 0.5); }
+.pf-words > * { max-width: 100%; }
+.pf-shade[data-video] { height: 360px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6) 40%, rgba(0, 0, 0, 0.6) 80%, rgba(0, 0, 0, 0)); }
+.pf-words--small > :is(.tk-place, .tk-sound, .fb-chips, .sc-sound, .yt-music) { display: none; }
+.pf-side--small { transform: scale(0.84); transform-origin: bottom center; }
+.pf-side--small > :is(.tk-disc, .yt-sound) { display: none; }
+.pf-words--web { inset-inline: 16px 20px; }
+.pf-side { position: absolute; inset-inline-end: 6px; display: grid; justify-items: center; gap: 14px; width: 60px; font-size: 12px; text-align: center; }
+.pf-side > span { display: grid; justify-items: center; gap: 2px; }
+.pf-side > span > i { display: grid; place-items: center; font-style: normal; }
+.pf-side > span > b { font-weight: 600; line-height: 1.2; }
+.pf-tall .pf-side { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 7px rgba(0, 0, 0, 0.5); }
+.pf-tall .pf-side i > .drawn-shape { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.35)); }
+.pf-side--web { inset-inline-end: auto; width: 64px; }
+.pf-side--web > span > i { width: 46px; height: 46px; border-radius: 50%; background: #f1f1f2; }
+.pf-tabs { position: absolute; inset: auto 0 0; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: space-around; height: 72px; padding: 8px 4px 0; font-size: 10px; }
+.pf-tabs > span { display: grid; justify-items: center; gap: 2px; min-width: 56px; }
+.pf-tabs > span > b { font-weight: 500; line-height: 1.3; white-space: nowrap; }
+.pf-tabs > span[data-on] > b { font-weight: 700; }
+.pf-progress { display: flex; gap: 4px; }
+.pf-progress i { flex: 1; height: 2px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.4); }
+.pf-progress b { display: block; height: 2px; background: #ffffff; }
+.pf-blank { display: grid; gap: 14px; }
+.pf-blank > span { display: flex; align-items: center; gap: 12px; }
+.pf-blank i { flex: none; width: 34px; height: 34px; border-radius: 6px; background: #e4e6eb; }
+.pf-blank[data-round] i { border-radius: 50%; }
+.pf-blank b { height: 9px; border-radius: 5px; background: #e4e6eb; }
+.pf-card { border-radius: 14px; background: #000000; }
+.pf-incard { inset: auto; overflow: hidden; border-radius: 14px; }
+.pf-menu { position: absolute; inset-block: 88px 0; inset-inline-start: 0; box-sizing: border-box; width: 210px; padding: 16px 18px; background: #ffffff; font-size: 16px; }
+.pf-menu > span { display: flex; align-items: center; gap: 13px; padding: 9px 0; font-weight: 600; }
+.pf-turn { position: absolute; top: 385px; inset-inline-end: 22px; display: grid; gap: 14px; }
+.pf-turn i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #f1f1f2; }
+
+/* TikTok */
+.tk-top { position: relative; display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 14px; font-size: 17px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+.tk-top > span { display: flex; gap: 20px; }
+.tk-top b { position: relative; font-weight: 600; opacity: 0.75; }
+.tk-top b[data-on] { font-weight: 700; opacity: 1; }
+.tk-top b[data-on]::after { position: absolute; bottom: -5px; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 2px; background: #ffffff; content: ''; }
+.tk .pf-words > strong { font-size: 17px; font-weight: 700; }
+.tk-side { gap: 12px; }
+.tk-face { position: relative; margin-bottom: 10px; }
+.tk-face .drawn-avatar { border: 1.5px solid #ffffff; }
+.pf-side > .tk-face > i { position: absolute; bottom: -9px; width: 20px; height: 20px; border-radius: 50%; background: #fe2c55; color: #ffffff; }
+.tk-bubble { position: relative; display: block; }
+.tk-bubble > svg:last-child { position: absolute; inset: 0; fill: #3a3a3a; }
+.pf-side > .tk-disc { padding: 9px; border-radius: 50%; background: repeating-radial-gradient(circle, #111111 0 2px, #2c2c2c 2px 4px); }
+.tk-place { display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.4); font-size: 12px; }
+.tk-ad { padding: 2px 7px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); font-size: 12px; }
+.tk-cta { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 12px; border-radius: 4px; background: #fe2c55; font-size: 15px; font-weight: 600; text-shadow: none; }
+.tk-sound { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tk-sound > span { min-width: 0; }
+.tk-dots { position: absolute; inset-inline: 0; }
+.tk-dots i { background: rgba(255, 255, 255, 0.45); }
+.tk-dots i[data-on] { background: #ffffff; }
+.tk-tabs { background: #000000; }
+.tk-tabs > span:not([data-on]) { opacity: 0.8; }
+.tk-tabs > span:nth-child(3) { opacity: 1; }
+.tk-plus { display: grid; place-items: center; width: 38px; height: 28px; margin-top: 4px; border-radius: 8px; background: #ffffff; box-shadow: -4px 0 0 #25f4ee, 4px 0 0 #fe2c55; color: #000000; }
+.tk-logo { display: flex; align-items: center; justify-content: flex-start; gap: 5px; margin-bottom: 14px; font-size: 25px; font-weight: 800; letter-spacing: -0.5px; }
+[dir='rtl'] .tk-logo { justify-content: flex-end; }
+.tk-logo .pf-mark { filter: drop-shadow(-1.2px -1px 0 #25f4ee) drop-shadow(1.2px 1px 0 #fe2c55); }
+.tk-search { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 9px 14px; border-radius: 22px; background: #f1f1f2; color: #75757a; font-size: 15px; }
+.tk--web .pf-menu > span[data-on] { color: #fe2c55; }
+.tk--web .pf-side .tk-bubble > svg:last-child { fill: #f1f1f2; }

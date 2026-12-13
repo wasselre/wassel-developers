@@ -11,6 +11,7 @@
  *     ?connections=1…20 the Connections page in one of the states listed in lanes/ads.ts
  *     ?tiktok=bundle    TikTok through the partner service; default: Wassel's own connection, with its posting options
  *   #/kit             the shared pieces on one page
+ *   #/platforms       each platform's own app around a post; ?app=tiktok for one of them
  *
  * Start it with scripts/product/marketing-ui-preview.mjs (it gives the fake project the app needs to start). Each lane
  * keeps its sample data in its own file under lanes/.
@@ -62,6 +63,7 @@ import { ReadinessPage } from '@/pages/Marketing/workspace/ReadinessPage';
 import { ResultsPage } from '@/pages/Marketing/workspace/ResultsPage';
 import { RulePage, RulesPage } from '@/pages/Marketing/workspace/RulesPage';
 import { KitPage } from './kit';
+import { PlatformsPage } from './platforms';
 import { files, json, ME, stillPath, storagePath, type Request as SampleRequest } from './base';
 import { accounts, channels, socialResults } from './lanes/accounts';
 import { ads } from './lanes/ads';
@@ -199,6 +201,7 @@ function Preview() {
         {PAGES.map(([path, element]) => <Route key={path} path={path} element={element} />)}
       </Route>
       <Route path="/kit" element={<KitPage />} />
+      <Route path="/platforms" element={<PlatformsPage />} />
       <Route path="*" element={<Navigate to="/m" replace />} />
     </Routes></Frame>
   </DesignerApiProvider></WriterApiProvider></UndoProvider></HashRouter>;

@@ -19,7 +19,7 @@
 .home-attention__card { box-sizing: border-box; min-width: 0; min-height: var(--standard-tap-phone); padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-cream); color: var(--standard-shade); text-align: start; font: inherit; cursor: pointer; }
 .home-attention__card > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); font-size: var(--standard-text-24); font-weight: var(--standard-weight-bold); }
 .home-attention__card > strong { display: block; margin-top: var(--standard-space-8); font-size: var(--standard-text-14); }
-.home-attention__card--late { border-color: var(--standard-danger); background: var(--standard-danger-surface); color: var(--standard-danger); }
+.home-attention__card--late { border-color: var(--standard-danger); background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); }
 .home-attention__card[aria-expanded='true'] { outline: 2px solid var(--standard-earth); outline-offset: 2px; }
 .home-attention__card:focus-visible { outline: 2px solid var(--standard-earth); outline-offset: 3px; }
 .home-metric { min-width: 0; padding: var(--standard-space-16); border-radius: var(--standard-radius-16); background: var(--standard-cream); }

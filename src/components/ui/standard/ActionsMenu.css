@@ -81,7 +81,7 @@
 /* Greyed, as a disabled button is, and still readable with its reason (W7, owner decision 2026-12-06). */
 .standard-actions-menu__item--disabled {
   background: transparent;
-  color: var(--standard-hint);
+  color: var(--standard-button-off-words, var(--standard-hint));
   cursor: not-allowed;
 }
 

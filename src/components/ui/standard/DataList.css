@@ -326,13 +326,9 @@
   border: 1px solid var(--standard-border-20);
   border-radius: var(--standard-radius-12);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
-}
-
-/* Hint brown is too pale on the bar's sand (3.6:1, A1), so a button that cannot be pressed yet keeps earth words here. */
-.standard-data-list__selection .standard-button:disabled:not(.standard-button--busy) {
-  color: var(--standard-earth);
 }
 
 /* Computer: stays in view at the top while the list scrolls. */

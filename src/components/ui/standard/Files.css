@@ -214,6 +214,7 @@ button.standard-file-row__open:focus-visible {
   padding: var(--standard-space-8) var(--standard-space-12);
   border-radius: var(--standard-radius-12);
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
 }
 
 .standard-file-row__failure p {

@@ -12,8 +12,8 @@
 .sr-std__card { display: flex; flex-direction: column; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 .sr-std__filters { display: grid; gap: var(--standard-space-12); }
 @media (min-width: 768px) { .sr-std__filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.sr-std__note { margin: 0; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); font-size: var(--standard-text-16); }
-.sr-std__note--danger { background: var(--standard-danger-surface); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+.sr-std__note { margin: 0; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); font-size: var(--standard-text-16); }
+.sr-std__note--danger { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
 
 /* L3.1: four counters, each opening the records it counts. */
 .sr-std__counters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8); }

@@ -110,7 +110,7 @@
 .standard-filter-chip:disabled:not([aria-pressed='true']) {
   border-color: var(--standard-border-14);
   background: transparent;
-  color: var(--standard-hint);
+  color: var(--standard-button-off-words, var(--standard-hint));
 }
 
 @media (min-width: 768px) {

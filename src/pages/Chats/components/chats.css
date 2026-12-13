@@ -230,7 +230,7 @@
   color: var(--standard-shade); border-radius: var(--standard-radius-16);
 }
 .chats-bubble--in { background: var(--standard-white); border: 1px solid var(--standard-border-14); border-end-start-radius: 4px; }
-.chats-bubble--out { background: var(--standard-sand); border-end-end-radius: 4px; }
+.chats-bubble--out { background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); border-end-end-radius: 4px; }
 .chats-bubble--failed { border: 1px solid var(--standard-danger); }
 .chats-bubble__sender { margin-bottom: 2px; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .chats-bubble__quote {
@@ -257,8 +257,6 @@
 }
 .chats-bubble__action-row { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .chats-bubble__reason { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
-/* Our own bubble is sand, too dark for hint brown (A1): a button that cannot be pressed yet keeps earth words in it. */
-.chats-bubble--out .standard-button:disabled:not(.standard-button--busy) { color: var(--standard-earth); }
 .chats-bubble__saved.standard-button:disabled:not(.standard-button--busy) {
   background: var(--standard-success-surface); color: var(--standard-success); border-color: var(--standard-success-surface);
 }
@@ -300,7 +298,7 @@
   border-radius: var(--standard-radius-12); background: var(--standard-cream); border: 1px solid var(--standard-border-14);
   font-size: var(--standard-text-14); color: var(--standard-earth);
 }
-.chats-media__state--failed { background: var(--standard-danger-surface); border-color: var(--standard-danger-surface); color: var(--standard-danger); }
+.chats-media__state--failed { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); border-color: var(--standard-danger-surface); color: var(--standard-danger); }
 .chats-media__state-icon { width: 16px; height: 16px; flex: none; margin-top: 3px; }
 .chats-media__state-title { font-weight: var(--standard-weight-bold); }
 .chats-media__state-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -375,7 +373,7 @@
   padding-inline-start: var(--standard-space-12); border-radius: var(--standard-radius-12);
   font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold);
 }
-.chats-composer__notice--success { background: var(--standard-success-surface); color: var(--standard-success); }
+.chats-composer__notice--success { background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); }
 .chats-composer__notice--info { background: var(--standard-cream); color: var(--standard-earth); }
 .chats-composer__notice-text { flex: 1; min-width: 0; }
 
@@ -438,10 +436,10 @@
   padding: var(--standard-space-12) var(--standard-space-16); border-radius: var(--standard-radius-12);
   font-size: var(--standard-text-16); line-height: 1.5;
 }
-.chats-note--sand { background: var(--standard-sand); color: var(--standard-shade); }
+.chats-note--sand { background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); color: var(--standard-shade); }
 .chats-note--quiet { background: var(--standard-cream); color: var(--standard-shade); border: 1px solid var(--standard-border-14); }
-.chats-note--success { background: var(--standard-success-surface); color: var(--standard-success); }
-.chats-note--danger { background: var(--standard-danger-surface); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+.chats-note--success { background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); }
+.chats-note--danger { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
 .chats-note__icon { width: 20px; height: 20px; flex: none; margin-top: 2px; }
 
 .chats-card {

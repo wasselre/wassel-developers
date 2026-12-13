@@ -289,6 +289,7 @@
   padding-inline-start: var(--standard-space-12);
   border-radius: var(--standard-radius-chip);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-shade);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);

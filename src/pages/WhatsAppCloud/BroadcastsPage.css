@@ -50,9 +50,9 @@
   overflow-wrap: anywhere;
 }
 
-.broadcasts-line--sand { background: var(--standard-sand); color: var(--standard-shade); }
-.broadcasts-line--success { background: var(--standard-success-surface); color: var(--standard-success); }
-.broadcasts-line--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.broadcasts-line--sand { background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); color: var(--standard-shade); }
+.broadcasts-line--success { background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); }
+.broadcasts-line--danger { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); }
 
 .broadcasts-quiet {
   margin: 0;

@@ -85,11 +85,13 @@
   outline-offset: 2px;
 }
 
-/* A button that cannot be pressed yet, whatever its kind (P1.8): no fill, a faint border, its words in hint brown. */
-.standard-button:disabled:not(.standard-button--busy) {
+/* A button that cannot be pressed yet, whatever its kind (P1.8): no fill, a faint border, its words in hint brown. Hint
+   brown is too pale on sand, red or green (A1): such a ground sets --standard-button-off-words to earth on itself. A
+   button that says «Saved» keeps its own look for those two seconds, also when its page disables it then. */
+.standard-button:disabled:not(.standard-button--busy, [data-result='saved']) {
   border-color: var(--standard-border-14);
   background: transparent;
-  color: var(--standard-hint);
+  color: var(--standard-button-off-words, var(--standard-hint));
   cursor: not-allowed;
 }
 

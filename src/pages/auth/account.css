@@ -15,7 +15,7 @@
 .standard-account__form { display: grid; gap: 16px; }
 .standard-account__language { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
 .standard-account__footer { margin-block-start: 24px; text-align: center; }
-.standard-account__notice { padding: 12px 16px; border-radius: 12px; background: var(--standard-success-surface); color: var(--standard-success); font-size: 14px; line-height: 1.75; }
+.standard-account__notice { padding: 12px 16px; border-radius: 12px; background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); font-size: 14px; line-height: 1.75; }
 .standard-account__actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .standard-account__qr { display: grid; justify-items: center; gap: 16px; min-inline-size: 0; }
 .standard-account__qr img { max-inline-size: 100%; border: 1px solid var(--standard-border-14); border-radius: 12px; padding: 8px; }

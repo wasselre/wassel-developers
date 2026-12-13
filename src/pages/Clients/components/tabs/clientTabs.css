@@ -246,12 +246,14 @@
 .client-tab__result--done {
   border-color: var(--standard-success);
   background: var(--standard-success-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-success);
 }
 
 .client-tab__result--failed {
   border-color: var(--standard-danger);
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-danger);
 }
 
@@ -282,6 +284,7 @@
   border-inline-start: 4px solid var(--standard-danger);
   border-radius: var(--standard-radius-12);
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-danger);
   font-size: var(--standard-text-14);
   font-weight: var(--standard-weight-bold);

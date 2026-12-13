@@ -15,7 +15,7 @@
 
 /* What just happened, and a note still being written: one line each. */
 .cal-live:empty { display: none; }
-.cal-message { padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
+.cal-message { padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); --standard-button-off-words: var(--standard-earth); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
 .cal-message:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .cal-kept { display: flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); }
 .cal-kept > span:not(.standard-button-wrap) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

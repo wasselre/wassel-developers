@@ -232,17 +232,20 @@
 .fu-notice--sand {
   border-color: var(--standard-border-14);
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
 }
 
 .fu-notice--danger {
   border-color: var(--standard-danger-surface);
   background: var(--standard-danger-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-danger);
 }
 
 .fu-notice--success {
   border-color: var(--standard-success-surface);
   background: var(--standard-success-surface);
+  --standard-button-off-words: var(--standard-earth);
   color: var(--standard-success);
 }
 
@@ -268,6 +271,7 @@
 
 .fu-notice-row--sand {
   background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
 }
 
 .fu-notice-row p {

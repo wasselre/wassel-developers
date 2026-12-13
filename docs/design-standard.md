@@ -102,11 +102,13 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | P1.5 | A disabled button stays visible with its reason under it (W7); never hide the only way forward; in an actions menu an action that cannot be used yet stays listed, greyed, with its reason, and only a missing permission removes it. |
 | P1.6 | Do not use a link-styled text for an action that changes data; use a quiet button. |
 | P1.7 | On a phone the main button of a task screen is full width and 48 to 52 px tall, within thumb reach. |
-| P1.8 | A button that cannot be pressed yet has no fill, a border at 14% and its words in hint brown (B1.9), whatever its kind; its reason stays under it (P1.5, W7). |
+| P1.8 | A button that cannot be pressed yet has no fill, a border at 14% and its words in hint brown (B1.9), whatever its kind; its reason stays under it (P1.5, W7). On a coloured ground (sand, red or green) the words stay earth, because hint brown is too pale there (A1). |
 
 Recorded owner decision, 6 December 2026 (Property Management study of Osool, owner UI rules 3, 8 and 11): P1.1 changed from "The family is: main (earth fill, cream text), secondary (white, earth border and text), quiet (earth text only), danger (`#8E2F22` fill, white text), icon button (44 × 44, `aria-label`)." to the text above, so a quiet button reads as a button and not as a link. P1.5 changed from "A disabled button stays visible with its reason under it (W7); never hide the only way forward." to the text above: several secondary buttons side by side become one actions menu, the shared `ActionsMenu` (`src/components/ui/standard/ActionsMenu.tsx`), and the menu never hides an action only because it cannot be used yet.
 
 Recorded owner decision, 13 December 2026 (Saad, "yes to all nine", after seeing before and after pictures in English and Arabic): P1.8 and B1.9 added. Before, a button that could not be pressed had a cream fill and earth words, close to the quiet button, so it looked as if it could be pressed. The pictures showed `#7F7063`, which is 4.4:1 on the cream page ground; `#7C6D60` looks the same and keeps A1 (4.5:1) on white and on cream. The look is drawn once in the shared button (`src/components/ui/standard/Button.css`); no page draws its own.
+
+Recorded owner decision, 13 December 2026 (Saad, "yes to all ten", to the question whether buttons that cannot be pressed yet keep today's brown on coloured backgrounds): one sentence added to P1.8. Hint brown is 3.6 to 4.1:1 on sand, red and green, under A1's 4.5:1. Each such ground sets the words' colour once on itself (`--standard-button-off-words`); on white and cream nothing changes.
 
 ### P2 Date and time (version 2 quick picks, version 3 free times)
 | Rule | |

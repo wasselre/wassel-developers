@@ -42,6 +42,7 @@ const PAGES = [
   'legal-preview.html', 'marketing-preview.html', 'marketing-workspace-preview.html', 'plan-usage-preview.html', 'pm-dashboard-preview.html',
   'procurement-preview.html', 'property-management-preview.html?section=today&rent=1', 'property-management-preview.html?section=rent&rent=1',
   'property-management-preview.html?section=rent&rent=1&pm-rent-x-lease=l2', 'property-management-preview.html?section=finance&rent=1',
+  ...['leasing', 'properties', 'maintenance', 'agreements'].map((section) => `property-management-preview.html?section=${section}&rent=1`),
   'reservation-tool-preview.html', 'sales-preview.html', 'settings-preview.html', 'whatsapp-line-order-preview.html', 'whatsapp-lines-preview.html',
   'whatsapp-official-preview.html', 'marketing-ui-preview.html#/m', 'marketing-ui-preview.html#/m/spend', 'marketing-ui-preview.html#/m/rules',
   'marketing-ui-preview.html#/m/projects', 'marketing-ui-preview.html#/m/results',
@@ -55,7 +56,7 @@ const PAGES = [
   'design-standard-followups-preview.html?screen=finder', 'design-standard-chats-preview.html?screen=picker',
 ];
 /** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
-const NARROW = ['fixture/', 'property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];
+const NARROW = ['fixture/', 'property-management-preview.html', 'design-standard-pm-lease', 'design-standard-property', 'design-standard-chats', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const only = arg('only')?.split(',');

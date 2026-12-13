@@ -119,7 +119,7 @@ const sums = (k: number, a: { spend: number; views: number; clicks: number }): M
 });
 const object = (patch: Partial<MetaObject> & Pick<MetaObject, 'meta_id' | 'level' | 'name'>, k: number, a: ReturnType<typeof total>): MetaObject => ({
   campaign_meta_id: META_CAMPAIGN, adset_meta_id: null, status: 'ACTIVE', effective_status: 'ACTIVE', objective: null, optimization_goal: 'LINK_CLICKS', daily_budget: null, lifetime_budget: null, budget_remaining: null, learning_stage: null, issues: [], listed_at: null,
-  period: k ? sums(k, a) : null, today: sums(1 / DAYS, a), total: { reach: Math.round(a.views * 0.6), frequency: 1.7 } as MetaObject['total'], link: null, ...patch,
+  period: k ? sums(k, a) : null, today: sums(1 / DAYS, a), total: { reach: Math.round(a.views * 0.6), frequency: 1.7, reactions: Math.round(a.clicks * 0.4), comments: 14, shares: 9 } as MetaObject['total'], link: null, ...patch,
 });
 function numbers(from: string | null, to: string | null): MetaCampaignNumbers {
   const linked = LINKED.includes(state ?? ''), base: MetaCampaignNumbers = {

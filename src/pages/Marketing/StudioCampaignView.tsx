@@ -10,8 +10,10 @@ import { PostPreview, type PostPreviewProps, type PreviewFormat, type PreviewMed
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import type { PageTag } from '@/components/ui/standard/PageTop';
+import { MarketingFilterRow } from './MarketingFilterRow';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
-import { MarketingButton, MarketingFieldControl, MarketingSelect } from './StandardControls';
+import { MarketingButton, MarketingFieldControl } from './StandardControls';
 import { Fragment, createContext, useContext, useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
@@ -149,13 +151,15 @@ type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
  * A campaign linked in Meta shows `workflow` above the tabs: its paused ad steps, which draw themselves only
  * while a step is unfinished, so a rejected or unconfirmed step can still be retried or rechecked.
  */
-export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false, head, account }: {
+export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf, metaCreated = false, head, project, account }: {
   campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
   content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
   /** The campaign box in `setup` reports the paused campaign created in Meta, before the app links it. */
   metaCreated?: boolean;
   /** Draws the page's head. Before the campaign is linked its whole state is one word, so it sits beside the title. */
-  head?: (status: ReactNode) => ReactNode;
+  head?: (status: PageTag | null) => ReactNode;
+  /** The campaign's project. Before Meta the plan beside the steps names it, so it is drawn once the campaign is linked (P13.S2.1). */
+  project?: ReactNode;
   /** The connected account's name, for the ad shown beside the results. */
   account?: string;
 }) {
@@ -203,7 +207,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
 
   return (
     <div className="app-camp campaign-page">
-      {head?.(beside ? <RunBadge state={state} ar={ar} /> : null)}
+      {head?.(beside ? { key: "state", label: runLabel(state.key, ar), tone: "quiet" } : null)}
       {d.feedback}{refreshAction.feedback}
       {!beside && <div className="campaign-status">
       <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
@@ -212,8 +216,10 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
         <div className="app-camp-bar">
           <ChoiceButtons label={t('الفترة', 'Period')} value={period} options={CAMPAIGN_PERIODS.map((value) => ({ value, label: periodLabel(value, ar) }))} onChange={(value) => setPeriod(value as CampaignPeriod)} />
           {d.range && <span className="app-meta-muted">{dateText(d.range.from, ar)} {ar ? "←" : "→"} {dateText(d.range.to, ar)}{d.loading && <> · {t("جارٍ التحميل…", "Loading…")}</>}</span>}
+          {linked && project && <span className="campaign-status__project">{project}</span>}
         </div>
       )}
+      {unknown && project}
       </div>}
       {workflowShown && workflow}
       {!inMeta && !unknown && setup}
@@ -781,7 +787,8 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
     <CampaignFilterContext.Provider value={filters.value}><section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
       <div className="app-camp-bar">
         {sets.length > 1 && (
-          <MarketingSelect label={t('المجموعة', 'Ad set')} value={filter ?? ''} onChange={(event) => onFilter(event.target.value || null)}><option value="">{t('كل المجموعات', 'All ad sets')}</option>{sets.map((set) => <option key={set.key} value={set.key}>{set.name}</option>)}</MarketingSelect>
+          <MarketingFilterRow label={t('الإعلانات', 'Ads')} resultCount={inSet.length} totalShownElsewhere filters={[{ key: 'set', label: t('المجموعة', 'Ad set'), value: filter ?? '', home: '',
+            options: [{ value: '', label: t('كل المجموعات', 'All ad sets') }, ...sets.map((set) => ({ value: set.key, label: set.name }))], onChange: (value) => onFilter(value || null) }]} />
         )}
         {canManage && !form && (
           <MarketingButton className="app-btn" onClick={() => setForm({ meta_ad_id: "", label: "" })}>{t("تسمية إعلان", "Name an ad")}</MarketingButton>

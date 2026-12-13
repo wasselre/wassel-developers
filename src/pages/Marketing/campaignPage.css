@@ -2,10 +2,11 @@
 .campaign-page { gap: var(--standard-space-16); }
 .campaign-page h3, .campaign-page h4, .campaign-page p { margin: 0; }
 
-/* The head: code, name, state and project on one row, one button at its end. */
-.campaign-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-16); }
-.campaign-head__title { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-16); min-width: 0; }
-.campaign-head .standard-page-top { width: auto; min-width: 0; }
+/* The way back and the page's head on one row. */
+.campaign-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-16); }
+.campaign-head .app-back { margin: 0; }
+.campaign-head .standard-page-top { flex: 1 1 420px; min-width: 0; margin: 0; }
+.campaign-status__project { margin-inline-start: auto; }
 
 /* Cards: white, one line, no shadow (B4.1). */
 .campaign-card, .campaign-status { display: flex; flex-direction: column; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
@@ -86,8 +87,8 @@
 .campaign-status .app-camp-bar .standard-choice-buttons { width: auto; }
 .campaign-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-16); }
 .app-marketing .campaign-page .app-meta-band th { background: var(--standard-cream); }
-/* The ad set choices have a label over them: the button beside them sits on their line. */
-.campaign-page .app-stack > .app-camp-bar { align-items: flex-end; }
+/* The ad set choice and the button beside it, on one line. */
+.campaign-page .app-stack > .app-camp-bar { align-items: center; justify-content: space-between; }
 .app-marketing .campaign-results .app-meta-table :is(th, td) { padding-inline: var(--standard-space-8); white-space: nowrap; }
 
 /* The design pop-up: each version in its own device, its name under it. */
@@ -96,8 +97,8 @@
 @media (max-width: 767px) {
   .campaign-fields, .campaign-ticks, .campaign-pair { grid-template-columns: minmax(0, 1fr); }
   .campaign-fields > *, .campaign-fields > :is(:nth-child(2), :nth-child(3), :nth-child(6)) { grid-column: 1 / -1; }
-  .campaign-head > .standard-button-wrap, .campaign-actions > .standard-button-wrap, .campaign-actions > a.standard-button { flex: 1 1 100%; }
-  .campaign-head .standard-button, .campaign-actions .standard-button { width: 100%; }
+  .campaign-actions > .standard-button-wrap, .campaign-actions > a.standard-button { flex: 1 1 100%; }
+  .campaign-actions .standard-button { width: 100%; }
   .campaign-created > .campaign-actions { flex: 1 1 100%; }
   .campaign-figures .standard-key-figure { padding-inline: var(--standard-space-8); }
   .campaign-figures .standard-key-figure__label { font-size: var(--standard-text-13); }

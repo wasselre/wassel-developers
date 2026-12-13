@@ -1,4 +1,4 @@
-import { MarketingButton } from './StandardControls';
+import { MarketingPageHead } from './MarketingPageHead';
 import { MarketingPageTitle } from './StandardControls';
 import { useRef, useState } from "react";
 import { StudioMetaCampaign } from './StudioMetaCampaign';
@@ -8,7 +8,7 @@ import { approved } from '@/lib/marketingOS/app';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { useHas } from "@/lib/access/useAccess";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useStudio, StudioEmpty, ProjectChip, Money, dateText } from "./StudioWorkspace";
 import "./campaignPage.css";
 
@@ -72,25 +72,18 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
   const created = metaCreated?.campaignId === c.id && metaCreated.created;
   return (
     <>
-      <Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
-        {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
-        {canList ? s.text("جميع الحملات", "All campaigns") : s.text("المنشورات", "Posts")}
-      </Link>
       <CampaignLive apis={campaignApi}
         head={(status) => (
           <div className="campaign-head">
-            <div className="campaign-head__title">
-              <span className="app-eyebrow"><bdi>{c.ref}</bdi></span>
-              <MarketingPageTitle>{c.name}</MarketingPageTitle>
-              {/* Before Meta the plan beside the steps already names the project (P13.S2.1). */}
-              {status ?? <ProjectChip id={c.project_id} />}
-            </div>
-            <MarketingButton tone="secondary" onClick={() => setCreating(true)}>
-              <Plus size={17} />
-              {s.text("إضافة محتوى", "Add content")}
-            </MarketingButton>
+            <Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
+              {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
+              {canList ? s.text("جميع الحملات", "All campaigns") : s.text("المنشورات", "Posts")}
+            </Link>
+            <MarketingPageHead title={c.name} kind={c.ref} tags={status ? [status] : undefined}
+              secondary={{ label: s.text("إضافة محتوى", "Add content"), onClick: () => setCreating(true) }} />
           </div>
         )}
+        project={<ProjectChip id={c.project_id} />}
         account={account}
         campaignId={c.id}
         metaCreated={created}

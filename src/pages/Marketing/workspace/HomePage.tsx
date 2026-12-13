@@ -238,7 +238,7 @@ export function HomePage() {
       <>
         {x.icon}
         <span className="mw-need__text">
-          <span className="mw-need__title">{x.title}{'\u00a0'}<bdi className="mw-need__count">{n(ar, x.count)}</bdi></span>
+          <span className="mw-need__title">{x.title}{'\u00a0'}<span className="mw-need__count"><bdi>{n(ar, x.count)}</bdi></span></span>
           {(name || x.note) && <span className="mw-need__note">{name}{name && x.note && ' · '}{x.note}</span>}
           {!x.mine && x.who && <span className="mw-need__note">{x.who}</span>}
         </span>
@@ -248,6 +248,9 @@ export function HomePage() {
     // On a phone the whole row opens it (P13.S9.4), so its words keep the room a button would take.
     return <li key={x.key}>{open && narrow ? <Link className="mw-need__row" to={x.to}>{body}</Link> : <div className="mw-need__row">{body}</div>}</li>;
   };
+  const start = steps.length > 1 && <Card id="mw-start" title={text('ابدأ من هنا', 'Start here')}><SetupSteps steps={steps} /></Card>;
+  // With projects but no post to show, the setup steps stand under the short posts card instead of leaving its side empty (P13).
+  const startBeside = !narrow && shown.length > 0 && postsToShow(posts, today).posts.length === 0;
   return (
     <div className="mw-page mw-home">
       <MarketingPageHead title={text('الرئيسية', 'Home')} />
@@ -284,7 +287,7 @@ export function HomePage() {
             )}
           </Card>
           {narrow && <WeekPosts posts={posts} today={today} />}
-          {steps.length > 1 && <Card id="mw-start" title={text('ابدأ من هنا', 'Start here')}><SetupSteps steps={steps} /></Card>}
+          {!startBeside && start}
           <Card id="mw-journeys" title={text('مشاريعك', 'Your projects')}
             help={<p>{text('من حقائق المشروع إلى عميل وحجز يمكن تتبّعهما. النتائج من حملات آخر 90 يومًا.', 'From the project’s facts to a client and a reservation you can trace. Results are from campaigns in the last 90 days.')}</p>}
             action={shown.length > PROJECTS && canOpen('/m/projects') && <ButtonLink to="/m/projects">{text('عرض الكل', 'Show all')} ({n(ar, shown.length)})</ButtonLink>}>
@@ -305,6 +308,7 @@ export function HomePage() {
         </div>
         <div className="mw-home__col">
           {!narrow && <WeekPosts posts={posts} today={today} />}
+          {startBeside && start}
           {readiness && <ReadinessSummary readiness={readiness} steps={steps.length === 1 ? steps : []} />}
         </div>
       </div>
@@ -375,7 +379,7 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   const week = postsToShow(posts, today);
   const post = week.posts.find((p) => p.key === picked) ?? openingPost(week.posts, today);
   const language = ar ? 'ar' : 'en';
-  const when = (p: HomePost) => (p.at ? formatFull(new Date(p.at), new Date(), language) : formatDate(p.day, new Date(), language));
+  const when = (p: HomePost) => (p.at ? formatFull(new Date(p.at), new Date(), language).replace(/ (?=\S+$)/, '\u00a0') : formatDate(p.day, new Date(), language));
   const where = (p: HomePost) => [p.platform && platformName(p.platform, ar), when(p)].filter(Boolean).join(' · ');
   const chip = (p: HomePost) => <StatusChip tone={KIND[p.kind][2]} className="mw-week__chip">{KIND[p.kind][ar ? 0 : 1]}</StatusChip>;
   const calendar = canOpen('/m/calendar');

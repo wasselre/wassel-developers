@@ -232,7 +232,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
               <td data-label={s.text('تكلفة Google (30 يوماً)', 'Google cost (30 days)')}><bdi>{f.money(row.google_cost)}</bdi></td>
               <td data-label={s.text('النقرات', 'Clicks')}>{f.n(row.clicks)}</td>
               <td data-label={s.text('مرات الظهور', 'Impressions')}>{f.n(row.impressions)}</td>
-              <td className="cl-actions" data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
+              <td className="cl-actions" data-label={s.text('الإجراء', 'Action')}><div className={`pa-actions${['enabling', 'enable_unclear'].includes(row.status) ? ' cl-two-lines' : ''}`}>
                 {row.status === 'PAUSED' && !status.ended && canActivate && (clientPays || (feeAccepted && billing?.wassel_payer === true)
                   ? <button className="app-btn" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
                   : <span className="app-muted">{activationReason}</span>)}

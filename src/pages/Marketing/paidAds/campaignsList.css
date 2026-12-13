@@ -17,6 +17,8 @@
 .cl .app-notice { align-items: center; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); line-height: var(--standard-line-interface); }
 .cl .app-notice svg { margin-top: 0; }
 .cl .app-notice > span { min-width: 0; overflow-wrap: anywhere; }
+/* A link inside a quiet sentence is pressed as easily as one in a notice (B3.2). */
+.cl .cl-block p.app-muted a { display: inline-block; padding-block: var(--standard-space-12); margin-block: calc(-1 * var(--standard-space-12)); }
 .cl .cl-notice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 
 /* The shared boxes own their grid; .app-kpis only names the group for the rendered check. */
@@ -59,8 +61,8 @@
 .cl .cl-note { display: block; max-width: 280px; min-width: 160px; margin-top: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-13); line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
 .cl .cl-note--danger { color: var(--standard-danger); }
 .cl .pa-actions { flex-wrap: nowrap; gap: var(--standard-space-8); }
-/* A row that already explains its state is taller, so its actions may take a second line and the table keeps its width. */
-.cl .cl-table tr:has(.cl-note) .pa-actions { flex-wrap: wrap; }
+/* A row that explains its state, or offers a long check, may give its actions a second line: the table keeps its width. */
+.cl .cl-table tr:has(.cl-note) .pa-actions, .cl .cl-table .pa-actions.cl-two-lines { flex-wrap: wrap; }
 .cl .pa-actions .app-btn { flex: none; white-space: nowrap; max-width: none; }
 .cl .pa-actions .app-muted { flex: 0 1 auto; min-width: 88px; max-width: 200px; font-size: var(--standard-text-13); line-height: 18px; }
 .cl .pa-actions:has(.standard-failure-banner) { flex-wrap: wrap; white-space: normal; }

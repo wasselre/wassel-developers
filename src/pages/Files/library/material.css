@@ -8,6 +8,10 @@
   font-family: var(--standard-font-family);
 }
 
+.app-library--material > .standard-page-top {
+  margin-bottom: var(--standard-space-12);
+}
+
 /* One grid of card columns for the whole page: a group spans as many as it has cards (MaterialGroups), so small groups
    share a row and every card has the same size. A phone has one column of groups, two cards wide. */
 .material-groups {
@@ -50,20 +54,28 @@
 /* ── the filter row and its sheet ─────────────────────────────────────────── */
 /* ListControls' inner wrappers step aside one level further than in the marketing row, so the search, the boxes, «More
    filters» and the count keep one line, and the chips take a line of their own under it. */
-.material-bar .standard-list-controls__filters-mask,
-.material-bar .standard-list-controls__filters {
+.marketing-filter-row.material-bar .standard-list-controls__filters-mask,
+.marketing-filter-row.material-bar .standard-list-controls__filters {
   display: contents;
 }
 
-.material-bar .standard-list-controls__more {
+.marketing-filter-row.material-bar .standard-list-controls__more {
   order: 2;
 }
 
-.material-bar .standard-list-controls__filters .standard-list-controls__count {
+/* The search gives way first, so the count keeps its place on the one line at 1366 with the side menu open. */
+@media (min-width: 768px) {
+  .marketing-filter-row.material-bar .standard-list-controls__search {
+    flex: 1 1 200px;
+    max-width: 320px;
+  }
+}
+
+.marketing-filter-row.material-bar .standard-list-controls__filters .standard-list-controls__count {
   order: 3;
 }
 
-.material-bar:has(.standard-list-controls__active-chip)::after {
+.marketing-filter-row.material-bar:has(.standard-list-controls__active-chip, .standard-list-controls__clear-all)::after {
   flex: 0 0 100%;
   order: 4;
   height: 0;
@@ -71,24 +83,34 @@
   content: '';
 }
 
-.material-bar .standard-list-controls__active-chip {
+.marketing-filter-row.material-bar .standard-list-controls__active-chip {
   order: 5;
   max-width: 100%;
 }
 
-.material-bar .standard-list-controls__active-chip > span {
+.marketing-filter-row.material-bar .standard-list-controls__active-chip > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.material-bar .standard-list-controls__clear-all {
+.marketing-filter-row.material-bar .standard-list-controls__clear-all,
+.marketing-filter-row.material-bar .standard-list-controls__filters > :has(> .standard-list-controls__clear-all) {
   order: 6;
 }
 
+/* «No results» comes under the chips that caused it, and its own button is then the one that clears. */
+.marketing-filter-row.material-bar .standard-list-controls__empty {
+  order: 7;
+}
+
+.marketing-filter-row.material-bar:has(.standard-list-controls__empty) .standard-list-controls__clear-all {
+  display: none;
+}
+
 /* Until the first answer there is nothing to count and nothing to call empty. */
-.material-bar[data-unanswered] .standard-list-controls__count,
-.material-bar[data-unanswered] .standard-list-controls__empty {
+.marketing-filter-row.material-bar[data-unanswered] .standard-list-controls__count,
+.marketing-filter-row.material-bar[data-unanswered] .standard-list-controls__empty {
   visibility: hidden;
 }
 
@@ -174,6 +196,14 @@
   cursor: pointer;
 }
 
+.material-row__facts {
+  display: contents;
+}
+
+.material-list__heads {
+  display: none;
+}
+
 .material-row + .material-row {
   border-top: 1px solid var(--standard-divider-10);
 }
@@ -247,15 +277,43 @@
     align-self: start;
   }
 
-  .material-row__end {
+  /* Title, tags, and one line of facts (P13.S9.4); the size is in the file's details. */
+  .material-row__facts {
     display: flex;
-    gap: var(--standard-space-8);
+    flex-wrap: wrap;
+    column-gap: var(--standard-space-12);
+  }
+
+  .material-row__size {
+    display: none;
   }
 }
 
 @media (min-width: 768px) {
+  .material-list__heads {
+    display: grid;
+    min-height: 40px;
+    align-items: center;
+    column-gap: var(--standard-space-12);
+    padding-inline: var(--standard-space-12);
+    border-bottom: 1px solid var(--standard-divider-10);
+    background: var(--standard-cream);
+    color: var(--standard-earth);
+    font-size: var(--standard-text-14);
+    font-weight: var(--standard-weight-bold);
+  }
+
+  .material-list__heads > :first-child {
+    grid-column: 1 / span 2;
+  }
+
+  .material-list__heads > :last-child {
+    text-align: end;
+  }
+
+  .material-list__heads,
   .material-row {
-    grid-template-columns: 44px minmax(0, 3fr) minmax(0, 2.2fr) minmax(0, 1.6fr) minmax(0, 1.4fr) 136px;
+    grid-template-columns: 44px minmax(0, 2.4fr) minmax(0, 3.2fr) minmax(0, 1.1fr) minmax(0, 1.2fr) 128px;
   }
 
   .material-row__end {
@@ -544,6 +602,11 @@
 
   .material-tile__tags .standard-status-chip {
     padding-inline: var(--standard-space-8);
+  }
+
+  /* The content category is the one tag too long for half a phone («تصميم / محتوى مصمّم»); the file's details say it. */
+  .material-tile__tags .material-tag--category {
+    display: none;
   }
 }
 

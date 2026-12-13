@@ -39,6 +39,8 @@ export function cardColumns(width: number, windowWidth: number): number {
 }
 
 export default function MaterialGroups({ groups, grouping, layout, types, links, thumbs, fullUrls, picturesReady, selectedId, selectedIds, onOpen, onToggle, onDrillDown }: Props) {
+  const { t } = useTranslation();
+  const ar = useAppStore((s) => s.language === 'ar');
   const box = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(4);
   useLayoutEffect(() => {
@@ -59,6 +61,15 @@ export default function MaterialGroups({ groups, grouping, layout, types, links,
         <section key={group.key} className="material-group" style={{ '--material-span': Math.min(columns, group.rows.length) } as CSSProperties}>
           {grouping !== 'none' && <GroupHead group={group} grouping={grouping} onDrillDown={onDrillDown} />}
           <div className={grid ? 'material-grid' : 'material-list'}>
+            {!grid && (
+              <div className="material-list__heads" aria-hidden="true">
+                <span>{t('files.library.col.title')}</span>
+                <span>{ar ? 'من يراه' : 'Who can see it'}</span>
+                <span>{t('files.library.col.linked')}</span>
+                <span>{t('files.library.col.owner')}</span>
+                <span>{t('files.library.col.date_size')}</span>
+              </div>
+            )}
             {group.rows.map((file) => {
               const shared = {
                 file, types, thumbUrl: thumbs[file.id] ?? null, fullUrl: fullUrls[file.id] ?? null, hideType: grouping === 'document_type',

@@ -51,7 +51,9 @@ export function TickFilter({ name, label, all, some, options, value, onChange, h
           <TextField label={ar ? `ابحث في ${label}` : `Search ${label}`} hideLabel type="search" value={query} onChange={(next) => setQuery(next)}
             placeholder={ar ? 'ابحث في القائمة' : 'Search the list'} autoComplete="off" />
         )}
-        <div className="tick-filter__list" role="group" aria-label={label}>
+        {/* Pressing a tick's words must not hand the focus to the pop-up around this list: the panel would take that as
+            leaving it, and close before the tick is made. */}
+        <div className="tick-filter__list" role="group" aria-label={label} onMouseDown={(event) => event.preventDefault()}>
           {rows.map((option) => (
             <Tick key={option.value} className="tick-filter__row" checked={value.includes(option.value)} onChange={() => toggle(option)}
               label={<span className="tick-filter__choice"><bdi>{option.label}</bdi>{option.count !== undefined && <Num className="tick-filter__count">{option.count}</Num>}</span>} />
@@ -60,7 +62,7 @@ export function TickFilter({ name, label, all, some, options, value, onChange, h
             ? (ar ? 'لا شيء للاختيار منه هنا.' : 'Nothing to choose from here.')
             : (ar ? 'لا نتائج. جرّب كلمة أخرى.' : 'No results. Try another word.')}</p>}
         </div>
-        {value.length > 0 && <Button tone="quiet" onClick={() => onChange([])}>{ar ? `إلغاء الاختيار: ${all}` : `Back to: ${all}`}</Button>}
+        {value.length > 0 && <Button tone="quiet" onClick={() => onChange([])}>{ar ? 'إلغاء كل الاختيارات' : 'Untick all'}</Button>}
       </PickerPanel>
     </div>
   );

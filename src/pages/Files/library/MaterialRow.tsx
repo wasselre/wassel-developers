@@ -57,11 +57,13 @@ export default function MaterialRow({ file, types, links, thumbUrl, fullUrl, hid
         {!hideType && <span className="material-row__fact">{documentTypeLabel(file.document_type, types, ar)}</span>}
       </span>
       <span className="material-row__tags">{materialTags(file, types, true, ar, t).map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.text}</StatusChip>)}</span>
-      <span className="material-row__fact" dir="auto" title={linked}>{linked}</span>
-      <span className="material-row__fact" dir="auto">{ownerLabel(file.owner_user_id, users, ar)}</span>
-      <span className="material-row__fact material-row__end">
-        <span>{shortDate(file.created_at, ar)}</span>
-        <span>{formatBytes(file.size_bytes, ar)}{duration && <bdi dir="ltr"> · {duration}</bdi>}</span>
+      <span className="material-row__facts">
+        <span className="material-row__fact" dir="auto" title={linked}>{linked}</span>
+        <span className="material-row__fact" dir="auto">{ownerLabel(file.owner_user_id, users, ar)}</span>
+        <span className="material-row__fact material-row__end">
+          <span>{shortDate(file.created_at, ar)}</span>
+          <span className="material-row__size">{formatBytes(file.size_bytes, ar)}{duration && <> · <bdi>{duration}</bdi></>}</span>
+        </span>
       </span>
     </button>
   );

@@ -111,7 +111,7 @@ export default function MaterialTile({ file, types, thumbUrl, fullUrl, picturesR
         <span className="material-tile__text">
           <span className="material-tile__title" dir="auto" title={file.title}>{file.title}</span>
           <span className="material-tile__tags">
-            {materialTags(file, types, hideType, isAr, t).map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.text}</StatusChip>)}
+            {materialTags(file, types, hideType, isAr, t).map((tag) => <StatusChip key={tag.key} tone={tag.tone} className={`material-tag--${tag.key}`}>{tag.text}</StatusChip>)}
           </span>
           <span className="material-tile__used">
             <Link2 aria-hidden />

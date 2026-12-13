@@ -149,7 +149,7 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
           options={[{ value: '', label: text('الكل', 'All') }, ...modelChoices.map(({ value, count }) => ({ value, label: modelLabel(value, models, ar), description: count === undefined ? undefined : t('files.library.group.count', { count }) }))]}
           onChange={(value) => set('linked_model', value)} />
         <SearchPicker label={t('files.library.filter.record')} noRecent value={filters.record_id ?? ''} valueLabel={filters.record_id ? record.chosen : undefined}
-          placeholder={filters.linked_model ? text('الكل', 'All') : text('اختر النموذج أولاً', 'Choose the linked model first')} disabled={!filters.linked_model && !filters.record_id}
+          placeholder={filters.linked_model ? text('الكل', 'All') : text('اختر النموذج أولاً', 'Choose a model first')} disabled={!filters.linked_model && !filters.record_id}
           searchPlaceholder={t('files.library.filter.record_search')} onSearch={record.search} options={record.options}
           onChange={(value) => { if (value && record.modelId) onFilters({ ...filters, model_id: record.modelId, record_id: value }); else onFilters(withoutRecord()); }} />
         {ticks('owner_user_id', countedChoices('owner_user_id'))}
@@ -162,7 +162,7 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
         {ticks('acquisition_source', fromVocab('acquisition_source'))}
         {ticks('production_state', fromVocab('production_state'))}
       </Section>
-      <Section title={text('تحتاج انتباهاً', 'Needs attention')}>
+      <Section title={text('المتابعة', 'Upkeep')}>
         {FLAGS.map((flag) => (
           <Tick key={flag} checked={Boolean(filters[flag])} onChange={(on) => set(flag, on || undefined)}
             label={<span className="tick-filter__choice">{flagName(flag)}{flag !== 'include_archived' && facets?.health && <Num className="tick-filter__count">{facets.health[flag]}</Num>}</span>} />
@@ -181,7 +181,7 @@ export function MaterialBar({ searchInput, onSearchInput, q, filters, onFilters,
           options={countedChoices('reach')} value={listOf('reach')} onChange={(next) => set('reach', next)} />
         <CompactFilter filter={{ key: 'sort', label: t('files.library.sort_by'), value: sort, onChange: (next) => onSort(next as BusinessFileSort), options: LIBRARY_SORTS.map((value) => ({ value, label: t(`files.library.sort.${value}`) })) }} />
       </div>
-      <ListControls search={searchInput} onSearchChange={onSearchInput} searchLabel={text('ابحث في مواد التسويق', 'Search the marketing material')} searchPlaceholder={text('العنوان أو الوصف أو الوسم', 'Title, description or tag')}
+      <ListControls search={searchInput} onSearchChange={onSearchInput} searchLabel={text('ابحث في مواد التسويق', 'Search the marketing material')} searchPlaceholder={text('عنوان أو وصف أو وسم', 'Title, description or tag')}
         quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} extraFilters={chips}
         outsideFiltersOn={(listOf('document_type').length > 0 ? 1 : 0) + (listOf('reach').length > 0 ? 1 : 0)} outsideFigureIsCount={false}
         moreFilters={sheet} resultCount={total} onClearFilters={onClear} />
@@ -213,7 +213,7 @@ function useRecordChoice(filters: LibraryFilters, ar: boolean) {
   const held = filters.record_id && filters.model_id ? (records[filters.model_id] ?? []).find((record) => record.id === filters.record_id) : undefined;
   return {
     modelId: model?.id ?? null,
-    options: [{ value: '', label: ar ? 'الكل' : 'All' }, ...options],
+    options: model ? [{ value: '', label: ar ? 'الكل' : 'All' }, ...options] : [],
     search: setTerm,
     /** A record the app does not hold shows the start of its id: it is what narrows the list, and it can be removed. */
     chosen: held ? recordTitle(models.find((entry) => entry.id === held.model_id), held, ar) : filters.record_id?.slice(0, 8) ?? '',

@@ -244,7 +244,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       { key: 'projects', label: t('Projects it knows', 'مشاريع يعرفها'), value: approved, hint: knowsAll ? t('All, with inventory', 'كلها مع المخزون') : undefined },
       // v3 (P13.S1.3, P13.F1): the status tags live in this box, so no row of tags sits above the figures.
       { key: 'status', label: t('Status', 'الحالة'), kind: 'text', value: running ? modeLabel : t('Emergency stop on', 'الإيقاف الطارئ مفعّل'),
-        hint: `${settings.line_ready ? t('Sales line ready', 'خط المبيعات جاهز') : t('No sales line paired', 'لا يوجد خط مبيعات مربوط')} · ${ai.activated ? t('Replies switched on', 'الردود مفعّلة') : t('Replies not switched on yet', 'الردود غير مفعّلة بعد')}` },
+        hint: `${settings.line_ready ? t('Line ready', 'خط المبيعات جاهز') : t('No line paired', 'لا يوجد خط مبيعات مربوط')} · ${ai.activated ? t('Replies on', 'الردود مفعّلة') : t('Replies off', 'الردود غير مفعّلة بعد')}` },
     ]} />
     <div className="wa-assistant__layout">
       <div className="wa-assistant__cards">

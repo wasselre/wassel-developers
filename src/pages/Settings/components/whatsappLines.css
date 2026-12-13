@@ -4,6 +4,8 @@
  * with its stages box), the next step beside them, then who is told when a line drops.
  */
 .wa-lines { container: wa-lines / inline-size; display: grid; gap: var(--standard-space-16); min-width: 0; font-family: var(--standard-font-family); color: var(--standard-shade); line-height: var(--standard-line-interface); }
+/* Four figures in a narrow column cut their names («Sales line…»): two a row, as on a phone. */
+@container wa-lines (max-width: 700px) { .wa-lines .standard-key-figures { --standard-key-figures-columns: 2; } }
 .wa-lines__cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
 @container wa-lines (min-width: 720px) {
   .wa-lines__cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }

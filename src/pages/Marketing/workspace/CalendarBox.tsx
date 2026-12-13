@@ -28,6 +28,7 @@ export interface CalendarBoxProps {
   onClose: () => void;
   text: Text;
   dayName: (day: string) => string;
+  today: string;
   phone: boolean;
   busy: boolean;
   canPlan: boolean;
@@ -53,7 +54,7 @@ export interface CalendarBoxProps {
 
 const focusFirst = (input: HTMLInputElement | HTMLTextAreaElement | null) => { input?.setAttribute('data-overlay-initial-focus', ''); };
 
-export function CalendarBox({ box, onClose, text, dayName, phone, busy, canPlan, lines, itemsOf, undated, offered, chip, workChip, planDate, onRemoveNote, onRestoreNote, note, projects, setNote, onSaveNote, onCancelNote, onAddNote }: CalendarBoxProps) {
+export function CalendarBox({ box, onClose, text, dayName, today, phone, busy, canPlan, lines, itemsOf, undated, offered, chip, workChip, planDate, onRemoveNote, onRestoreNote, note, projects, setNote, onSaveNote, onCancelNote, onAddNote }: CalendarBoxProps) {
   if (box?.kind === 'note') {
     if (!note) return null;
     const reason = !note.body.trim() ? text('اكتب الملاحظة أولاً.', 'Write the note first.')
@@ -100,6 +101,7 @@ export function CalendarBox({ box, onClose, text, dayName, phone, busy, canPlan,
   return (
     <Overlay open onClose={onClose} title={dayName(box.day)}>
       <div className="cal-box">
+        {box.day === today && <p className="cal-box-today"><strong>{Number(today.slice(8))}</strong> {text('اليوم', 'Today')}</p>}
         {lines}
         {offered && (
           <div className="cal-box-item cal-box-item--offer">

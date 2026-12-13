@@ -26,6 +26,8 @@
 .cal-tray ul { display: flex; flex: 1 1 0; gap: var(--standard-space-8); min-width: 0; margin: 0; padding: 0; list-style: none; }
 .cal-tray li:not(.cal-tray-all) { display: flex; flex: 1 1 232px; align-items: center; min-width: 0; max-width: 300px; border-radius: var(--standard-space-8); background: var(--standard-cream); }
 .cal-tray li > .cal-drag, .cal-tray li > .post-chip { flex: 1 1 0; min-width: 0; }
+/* One slim row: the name keeps one line here, whole in «Show all». */
+.cal-tray .post-chip__title { display: block; text-overflow: ellipsis; white-space: nowrap; }
 .cal-tray li .standard-icon-button { flex: 0 0 auto; width: var(--standard-tap-computer); min-width: var(--standard-tap-computer); height: var(--standard-tap-computer); min-height: var(--standard-tap-computer); }
 .cal .cal-tray--empty { min-height: 0; padding: 0; border: 0; background: none; color: var(--standard-earth); font-size: var(--standard-text-14); }
 .cal-tray--phone { width: 100%; min-height: 52px; gap: var(--standard-space-8); color: var(--standard-shade); font-family: inherit; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); text-align: start; cursor: pointer; }
@@ -49,7 +51,8 @@
 .cal-number span { box-sizing: border-box; display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--standard-radius-chip); }
 .cal-number:hover span { background: var(--standard-border-14); }
 .cal-day.past .cal-number, .cal-day.outside .cal-number { color: var(--standard-earth); font-weight: var(--standard-weight-medium); }
-.cal-day.today .cal-number span { border: 1.5px solid var(--standard-earth); background: var(--standard-sand); font-weight: var(--standard-weight-extra-bold); }
+/* Today, everywhere: cream on a dark circle, as on the marketing home. Sand stays for what a person has chosen. */
+.cal-day.today .cal-number span, .cal-list > li.today .cal-list-day strong, .cal-box-today strong { background: var(--standard-shade); color: var(--standard-cream); }
 .cal-number:focus-visible, .cal-more:focus-visible, .cal-note-line:focus-visible, .cal-list-day:focus-visible, .cal-tray--phone:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -2px; }
 
 /* The day's «+» has its place kept, so it never moves the day's content; a mouse or the keyboard shows it, touch always. */
@@ -61,10 +64,10 @@
 .cal-more, .cal-note-line { box-sizing: border-box; display: flex; align-items: center; width: 100%; min-height: var(--standard-tap-computer); padding: 0 var(--standard-space-8); border: 0; border-radius: var(--standard-space-8); background: none; color: var(--standard-earth); font-family: inherit; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; cursor: pointer; }
 .cal-more { background: rgba(107, 66, 38, 0.10); }
 .cal-more:hover { background: rgba(107, 66, 38, 0.20); }
-.cal-note-line { gap: var(--standard-space-8); border: 1px solid var(--standard-border-14); color: var(--standard-shade); font-weight: var(--standard-weight-medium); }
+.cal-note-line { padding-block: var(--standard-space-4); gap: var(--standard-space-8); border: 1px solid var(--standard-border-14); color: var(--standard-shade); font-weight: var(--standard-weight-medium); }
 .cal-note-line:hover { border-color: var(--standard-border-30); }
 .cal-note-line svg, .cal-note > svg { flex: 0 0 auto; width: 16px; height: 16px; color: var(--standard-copper); }
-.cal-note-line bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-note-line bdi { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.25; }
 
 /* A note written out, with its remove button. */
 .cal-note { box-sizing: border-box; display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; min-height: 44px; padding-inline: var(--standard-space-12) 2px; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
@@ -92,9 +95,8 @@
 .cal-list-side { display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; }
 .cal-list > li.empty .cal-list-side { flex-direction: row; gap: var(--standard-space-8); }
 .cal-list-items { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
-.cal-list-day { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 60px; min-height: 48px; padding: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); font-family: inherit; font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 1.25; cursor: pointer; }
-.cal-list-day strong { color: var(--standard-shade); font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
-.cal-list > li.today .cal-list-day { border: 1.5px solid var(--standard-earth); background: var(--standard-sand); color: var(--standard-shade); }
+.cal-list-day { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 60px; min-height: 52px; padding: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); font-family: inherit; font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 1.25; cursor: pointer; }
+.cal-list-day strong { display: grid; place-items: center; min-width: 28px; height: 26px; border-radius: var(--standard-radius-chip); color: var(--standard-shade); font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
 .cal .cal-list .cal-add.standard-icon-button { width: 60px; min-width: var(--standard-tap-phone); height: var(--standard-tap-phone); min-height: var(--standard-tap-phone); }
 
 /* The pop-up (drawn outside .cal, over the page). */
@@ -111,6 +113,8 @@
 .cal-date { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--standard-space-8); }
 .cal-date > .standard-picker { flex: 1 1 220px; min-width: 0; }
 .cal-box .cal-date-error { flex: 1 1 100%; color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.cal-box .cal-box-today { display: flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.cal-box-today strong { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--standard-radius-chip); }
 .cal-box .cal-hint { color: var(--standard-earth); font-size: var(--standard-text-14); }
 
 /* Narrow columns (a small computer window): the picture gives its room to the name. */

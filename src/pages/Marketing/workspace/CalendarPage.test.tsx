@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: null }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => page.canPlan }));
 vi.mock('../StudioWorkspace', () => ({ useStudio: () => page.studio }));
 vi.mock('./context', () => ({ useCanOpen: () => () => true, useWorkspace: () => ({ freshness: {}, api: { view: async () => [], act: page.act } }) }));
-vi.mock('@/components/ui/standard/PageTop', () => ({ PageTop: () => null }));
+vi.mock('../MarketingPageHead', () => ({ MarketingPageHead: () => null }));
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
 vi.mock('./CalendarBox', () => ({ CalendarBox: (props: unknown) => { page.box = props; return null; } }));
 vi.mock('@/components/ui/standard/DatePicker', () => ({ DatePicker: () => null }));

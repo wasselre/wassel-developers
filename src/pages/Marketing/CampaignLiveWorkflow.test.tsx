@@ -7,7 +7,7 @@ vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((select: (state
 vi.mock('@/lib/studioWriter/client', () => ({ useWriterApi: () => ({}) }));
 vi.mock('@/lib/studioDesigner/client', () => ({ useDesignerApi: () => ({}) }));
 
-import { CampaignLive, type CampaignApis } from './StudioCampaignView';
+import { adStats, CampaignLive, type CampaignApis } from './StudioCampaignView';
 
 const numbers = (linked: boolean): MetaCampaignNumbers => ({
   enabled: true, timezone: 'Asia/Riyadh', currency: 'SAR', today: '2026-11-28', from: '2026-11-01', to: '2026-11-28',
@@ -82,5 +82,19 @@ describe('A campaign page and its paused ad steps', () => {
     const t = await render(true, apis(true), true);
     expect(textOf(t.root)).not.toContain('Created in Meta · paused');
     expect(has(t, 'workflow')).toBe(true);
+  });
+});
+
+describe('The counts under the ad shown beside the results', () => {
+  const obj = { total: { reactions: 281, comments: 14, shares: 9 }, period: null } as unknown as Parameters<typeof adStats>[2];
+  const ran = (...platforms: string[]) => platforms.map((platform) => ({ platform }));
+  it('are given only when the campaign ran on one platform since it started', () => {
+    expect(adStats(ran('instagram', 'instagram'), 'all', obj)).toEqual({ likes: 281, comments: 14, shares: 9 });
+    // Meta's total covers both: it is not one Instagram post's likes.
+    expect(adStats(ran('instagram', 'facebook'), 'all', obj)).toBeUndefined();
+    // Unknown, or known only for a shorter period than the total.
+    expect(adStats([], 'all', obj)).toBeUndefined();
+    expect(adStats(ran('instagram'), '7d', obj)).toBeUndefined();
+    expect(adStats(ran('audience_network'), 'all', obj)).toBeUndefined();
   });
 });

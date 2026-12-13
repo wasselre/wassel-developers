@@ -307,6 +307,18 @@ function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refre
 }
 
 // ------------------------------------------------------------------ results
+/**
+ * The counts drawn under the ad. Meta gives one total over every platform the ad ran on, so it is one post's own count only
+ * when the campaign ran on one platform. The placements cover the chosen period and the total covers the ad's life, so
+ * only «since start» can show that. Otherwise the preview gets no counts; the totals stay in the figures beside it.
+ */
+export function adStats(placements: { platform: string }[], period: CampaignPeriod, obj: Pick<MetaObject, "total" | "period"> | null): PostPreviewProps["stats"] {
+  const platforms = new Set(placements.map((x) => x.platform));
+  if (period !== "all" || platforms.size !== 1 || !(platforms.has("instagram") || platforms.has("facebook")) || !obj) return undefined;
+  const { total, period: sum } = obj;
+  return { likes: total?.reactions ?? sum?.reactions, comments: total?.comments ?? sum?.comments, shares: total?.shares ?? sum?.shares };
+}
+
 /** The ad that spent the most among those whose approved design the app holds, as people meet it. */
 function ResultsAd({ name, approved, account, platform, stats, ar }: { name: string; approved: NonNullable<Creative["approved"]>; account?: string; platform?: "instagram" | "facebook"; stats?: PostPreviewProps["stats"]; ar: boolean }) {
   const image = approved.images[0]!;
@@ -345,9 +357,7 @@ function Results({ d, view, period, ar, f, creativeOf, account }: { d: Numbers; 
     [t("زيارات", "Visits"), f.n(app?.visited), costLine(spend, app?.visited, ar, f)],
   ];
   const ad = view.ads.flatMap((row) => { const approved = creativeOf?.(row.key)?.approved; return approved?.images.length ? [{ row, approved }] : []; })[0] ?? null;
-  // Counts under the post are since it started: Meta's total, or the period's sum while the period is «since start».
-  const since = ad?.row.obj?.total, sum = period === "all" ? ad?.row.obj?.period : null;
-  const stats = { likes: since?.reactions ?? sum?.reactions, comments: since?.comments ?? sum?.comments, shares: since?.shares ?? sum?.shares };
+  const stats = adStats(d.meta?.placements ?? [], period, ad?.row.obj ?? null);
   // A campaign that ran on Facebook alone is not drawn as Instagram.
   const platforms = new Set((d.meta?.placements ?? []).map((x) => x.platform));
   const platform = platforms.size > 0 && !platforms.has("instagram") ? "facebook" as const : "instagram" as const;

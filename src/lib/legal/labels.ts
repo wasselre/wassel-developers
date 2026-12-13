@@ -224,7 +224,7 @@ export function amountsText(a: { before_vat: string; vat_rate: string; vat: stri
   const n = (v: string) => Number(v).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return isAr
     ? `${n(a.total)} ر.س شامل الضريبة (${n(a.before_vat)} قبل الضريبة + ${n(a.vat)} ضريبة بنسبة ${Number(a.vat_rate)}٪)`
-    : `${n(a.total)} SAR incl. VAT (${n(a.before_vat)} before VAT + ${n(a.vat)} VAT at ${Number(a.vat_rate)}%)`;
+    : `SAR\u00a0${n(a.total)} incl. VAT (${n(a.before_vat)} before VAT + ${n(a.vat)} VAT at ${Number(a.vat_rate)}%)`;
 }
 
 /** The first and last characters of a fingerprint, enough to compare by eye. */

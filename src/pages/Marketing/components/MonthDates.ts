@@ -18,6 +18,7 @@
  * Both take the same `isAr` argument as every other formatter here, and both
  * return «—» for an absent value rather than a zero that reads as a measurement.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { num, toArabicDigits, monthName } from '../lib/format';
 
 /** «٢٠ يوليو ٢٠٢٦» / "Jul 20, 2026" — the year never carries a separator. */
@@ -40,5 +41,5 @@ export function sar1(v: number | null | undefined, isAr: boolean): string {
     : (isAr
       ? toArabicDigits(rounded.toFixed(1)).replace('.', '٫')
       : rounded.toFixed(1));
-  return `${body} ${isAr ? 'ر.س' : 'SAR'}`;
+  return withRiyal(body, isAr ? 'ar' : 'en');
 }

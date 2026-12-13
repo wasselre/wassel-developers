@@ -3,6 +3,13 @@
    these values: they carry the company's own identity (src/lib/companyProfile). */
 @font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+/* The app's own copy of Tajawal: it draws the official Saudi riyal symbol where a screen writes "SAR" or «ر.س» as a word
+   (owner decision, 13 December 2026; scripts/fonts/make_riyal_font.py). Documents, PDFs and messages name plain Tajawal
+   above, so they keep the letters. */
+@font-face { font-family: 'Wassel Tajawal'; src: url("/brand/fonts/WasselTajawal-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Wassel Tajawal'; src: url("/brand/fonts/WasselTajawal-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+/* Letters, not the symbol: what a person types, and a text shown as its reader outside the app will see it. */
+input, textarea, select, [contenteditable="true"], .currency-letters, .currency-letters * { font-variant-ligatures: no-common-ligatures; }
 @font-face { font-family: Amiri; src: url("/brand/fonts/Amiri-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 
 :root { --wassel-cream: #F8F5E9; --wassel-sand: #E8D9C0; --wassel-copper: #B8734F; --wassel-earth: #6B4226; --wassel-shade: #302820; }
@@ -30,7 +37,7 @@ html[lang="ar"] .data-table th { letter-spacing: normal; }
   --copper: #6B4226; --terracotta: #302820; --choc: #6B4226;
   --gold: #B8734F; --ink: #302820; --ink-2: #302820; --mute: #6B4226;
   --line: #E8D9C0; --line-soft: rgb(107 66 38 / 12%);
-  --serif: 'Tajawal', Arial, sans-serif; --sans: 'Tajawal', Arial, sans-serif;
+  --serif: 'Wassel Tajawal', Tajawal, Arial, sans-serif; --sans: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
   font-family: var(--sans); font-weight: 500;
 }
 html[lang="en"] .mos-root { --sans: Arial, Helvetica, sans-serif; --serif: Arial, Helvetica, sans-serif; }
@@ -39,6 +46,6 @@ html body .cw-root {
   --cw-ink2: #6B4226; --cw-ink3: #6B4226; --cw-line: #E8D9C0;
   --cw-copper: #6B4226; --cw-copper2: #302820; --cw-gold: #B8734F;
   --cw-choco: #6B4226; --cw-choco-ink: #F8F5E9;
-  font-family: Tajawal, Arial, sans-serif;
+  font-family: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
 }
 html[lang="en"] body .cw-root { font-family: Arial, Helvetica, sans-serif; }

@@ -32,8 +32,8 @@ describe('Plan statement detail', () => {
     expect(api.statement).toHaveBeenCalledWith('2026-10-01');
     expect(text(renderer)).toContain('Statement for October');
     expect(text(renderer)).toContain('Sunday 1 November · 2:30 am');
-    expect(text(renderer)).toContain('1,300.00 SAR');
-    expect(text(renderer)).toContain('-590.00 SAR');
+    expect(text(renderer)).toContain('SAR 1,300.00');
+    expect(text(renderer)).toContain('SAR -590.00');
     expect(text(renderer)).toContain('Main balance');
   });
 
@@ -42,7 +42,7 @@ describe('Plan statement detail', () => {
     const renderer = await renderPlan(<StatementPage api={api} />, '/settings/plan/statement/2026-10');
     await click(button(renderer, 'Refresh'));
     expect(text(renderer)).toContain('The last successfully read information remains visible.');
-    expect(text(renderer)).toContain('-590.00 SAR');
+    expect(text(renderer)).toContain('SAR -590.00');
     await click(button(renderer, 'Retry'));
     expect(text(renderer)).not.toContain('The last successfully read information remains visible.');
   });

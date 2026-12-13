@@ -1,6 +1,7 @@
 // B23, Meta option (b): the client's own Meta ad account on the spend page. Meta bills the client's card
 // directly; Wassel shows the account's money and payment state and opens Meta's own payment pop-up when the
 // client must act. Read-only: nothing here changes anything at Meta or in the wallet.
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CreditCard, ExternalLink } from 'lucide-react';
@@ -92,8 +93,8 @@ export function currencyWords(code: string, ar: boolean): string {
 function money(value: number | null, currency: string, ar: boolean): ReactNode {
   if (value === null) return <span>{ar ? 'لم تُرسله ميتا' : 'Not sent by Meta'}</span>;
   const figure = new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-  const unit = currency === 'SAR' ? (ar ? 'ر.س' : 'SAR') : currency;
-  return <span className="whitespace-nowrap"><Num>{figure}</Num> {unit}</span>;
+  if (currency === 'SAR') return <span className="whitespace-nowrap"><Num>{withRiyal(figure, ar ? 'ar' : 'en')}</Num></span>;
+  return <span className="whitespace-nowrap"><Num>{figure}</Num> {currency}</span>;
 }
 
 function when(value: string | null, ar: boolean): string {

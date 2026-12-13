@@ -10,6 +10,7 @@
  * Like content types, deactivating is hide-not-erase: is_active flips, the row
  * stays, and campaigns that already reference it keep their snapshot.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -173,7 +174,7 @@ export default function SettingsMeasures({
                       <td style={{ fontSize: 12 }}>{dirLabel(t.direction)}</td>
                       <td style={{ fontSize: 12 }}>{t.unit === 'currency' ? (isAr ? 'ر.س' : 'SAR') : t.unit === 'percent' ? (isAr ? 'نسبة' : 'Percent') : (isAr ? 'عدد' : 'Count')}</td>
                       <td style={{ fontSize: 11.5, color: 'var(--mute)' }}>
-                        {num(100, isAr)} {successMeasureSuffix(t.direction, t.unit, isAr)}
+                        {t.unit === 'currency' ? withRiyal(num(100, isAr), isAr ? 'ar' : 'en') : num(100, isAr)} {successMeasureSuffix(t.direction, t.unit, isAr)}
                       </td>
                       <td>
                         <button
@@ -251,7 +252,7 @@ export default function SettingsMeasures({
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--mute)' }}>
                 {isAr ? 'سيظهر كـ ' : 'Will read as '}
-                <b style={{ color: 'var(--ink)' }}>{num(100, isAr)} {successMeasureSuffix(dDir, dUnit, isAr)}</b>
+                <b style={{ color: 'var(--ink)' }}>{dUnit === 'currency' ? withRiyal(num(100, isAr), isAr ? 'ar' : 'en') : num(100, isAr)} {successMeasureSuffix(dDir, dUnit, isAr)}</b>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="btn btn-p" onClick={() => void save()} disabled={busy || !canManage}>

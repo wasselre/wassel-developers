@@ -412,7 +412,8 @@ async function checkUnitPage(page, origin, width, lang) {
 async function checkAskingRent(page, origin, width, lang) {
   const label = `buildings-${width}-${lang}-asking-rent`;
   const en = lang === 'en' ? '&lang=en' : '';
-  const money = (n) => `${n.includes('.') ? n.padEnd(n.indexOf('.') + 3, '0') : `${n}.00`}\u00a0${lang === 'ar' ? 'ر.س' : 'SAR'}`;
+  const full = (n) => (n.includes('.') ? n.padEnd(n.indexOf('.') + 3, '0') : `${n}.00`);
+  const money = (n) => (lang === 'ar' ? `\u2066${full(n)}\u2069\u00a0ر.س` : `SAR\u00a0${full(n)}`);
   const card = 'section[aria-labelledby="pm-unit-details"]';
   const line = () => page.locator(`${card} .pm-props__asking`);
   const editName = W('تعديل الإيجار المطلوب', 'Edit the asking rent', lang), setName = W('تحديد الإيجار المطلوب', 'Set the asking rent', lang);
@@ -604,7 +605,7 @@ async function checkHiddenAndViewOnly(page, origin, width) {
   await page.locator('#pm-building-units').waitFor({ state: 'visible' });
   await expectText(page, label, ['Amounts show to roles with both']);
   if (await page.getByRole('button', { name: 'Edit building' }).count()) throw new Error(`${label}: view-only access still offers Edit building`);
-  if (await page.locator('main').textContent().then((t) => /SAR \d|\d\sSAR/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
+  if (await page.locator('main').textContent().then((t) => /SAR\s\d/.test(t))) throw new Error(`${label}: an amount shows without the rent permission`);
   await basics(page, label, width, 1);
   await open(page, origin, width, 'unit=u2&money=rent_off&lang=en');
   await page.getByText('Rent is not switched on yet.').first().waitFor({ state: 'visible' });

@@ -1,3 +1,4 @@
+import { riyalFirst } from '@/components/ui/standard/format';
 import { useCallback, useMemo, useState } from 'react';
 import { Download, FileText, Loader2, Send } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -275,7 +276,7 @@ export default function PaymentPlansTabPane({
                   </td>
                 )}
                 <td className="text-end px-4 py-2.5 tabular-nums text-charcoal/70 whitespace-nowrap">
-                  {formatPlanPriceRange(r.minSar, r.maxSar, isAr ? 'ر.س' : 'SAR')}
+                  {riyalFirst(formatPlanPriceRange(r.minSar, r.maxSar, isAr ? 'ر.س' : 'SAR'))}
                 </td>
               </tr>
             ))}

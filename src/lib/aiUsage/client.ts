@@ -395,7 +395,7 @@ export function classText(c: AiCallClass, isAr: boolean): string {
 /** Riyals as the AI pages show them: a real amount below one halala reads as such, never as 0. */
 export function aiSar(v: unknown, isAr: boolean): string {
   const n = Number(v);
-  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01\u00a0ر.س' : 'under 0.01\u00a0SAR';
+  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01\u00a0ر.س' : 'under SAR\u00a00.01';
   return sar(v, isAr);
 }
 

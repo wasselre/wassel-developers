@@ -15,7 +15,7 @@ export const standardTokens = {
   '--standard-border-20': 'rgba(107, 66, 38, 0.20)',
   '--standard-border-30': 'rgba(107, 66, 38, 0.30)',
   '--standard-divider-10': 'rgba(107, 66, 38, 0.10)',
-  '--standard-font-family': 'Tajawal, system-ui, sans-serif',
+  '--standard-font-family': "'Wassel Tajawal', Tajawal, system-ui, sans-serif",
   '--standard-weight-medium': '500',
   '--standard-weight-bold': '700',
   '--standard-weight-extra-bold': '800',

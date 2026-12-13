@@ -1,3 +1,4 @@
+import { riyalFirst } from '@/components/ui/standard/format';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 /**
@@ -159,9 +160,9 @@ function fmtBudget(r: { min: number | null; max: number | null } | null, isAr: b
   if (!r) return null;
   const f = (n: number) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
   const sar = isAr ? 'ر.س' : 'SAR';
-  if (r.min != null && r.max != null) return `${f(r.min)} – ${f(r.max)} ${sar}`;
-  if (r.min != null) return `≥ ${f(r.min)} ${sar}`;
-  if (r.max != null) return `≤ ${f(r.max)} ${sar}`;
+  if (r.min != null && r.max != null) return riyalFirst(`${f(r.min)} – ${f(r.max)} ${sar}`);
+  if (r.min != null) return riyalFirst(`≥ ${f(r.min)} ${sar}`);
+  if (r.max != null) return riyalFirst(`≤ ${f(r.max)} ${sar}`);
   return null;
 }
 

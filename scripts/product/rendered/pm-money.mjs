@@ -125,7 +125,7 @@ async function run(browser, origin, width, height, lang) {
   check(await boxes.count() === 4, `${label}: Collections does not show four key-figure boxes, shows ${await boxes.count()}`);
   const boxLabels = (await boxes.allTextContents()).join(' | ');
   for (const words of ar ? ['متأخر (ر.س)', 'مستحق الشهر (ر.س)', 'بانتظار التحقق', 'وعود حلّ موعدها'] : ['Late (SAR)', 'Due in month (SAR)', 'Awaiting verification', 'Promises due']) check(boxLabels.includes(words), `${label}: no "${words}" box: ${boxLabels}`);
-  check(!/(ريال|ر\.س|SAR)\s*$|SAR \d/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
+  check(!/(ريال|ر\.س)\s*$|SAR/.test((await boxes.first().locator('.standard-key-figure__value').textContent()) ?? ''), `${label}: the late box repeats the unit after its value (P13.S3.3)`);
   const statuses = ar ? ['هذا الأسبوع', 'مدفوع جزئياً', 'وعد بالسداد', 'مسدد حتى اليوم', 'الكل'] : ['This week', 'Partly paid', 'Promise to pay', 'Paid to date', 'All'];
   const views = page.locator('.standard-list-controls__views').first();
   const shown = await views.locator('.standard-list-controls__view').allTextContents();

@@ -2,6 +2,7 @@
 // The capability hides this page while off; the wallet owns add-on requests and Wassel alone
 // carries out a whole-database restore after the client's written confirmation.
 
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, DatabaseBackup, LoaderCircle } from 'lucide-react';
@@ -152,7 +153,7 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
 
     <section className="mb-4 rounded-2xl border border-[#6B4226]/20 bg-white p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold text-[#302820]">{t('Point-in-time recovery', 'الاستعادة لنقطة زمنية')}</h2><p className="mt-2 text-base leading-7 text-[#6B4226]">{t('A paid add-on, charged monthly from the wallet. A Wassel operator carries out each approved change with the hosting provider.', 'خدمة مدفوعة تُخصم قيمتها شهرياً من المحفظة. ينفّذ مشغّل من واصل كل تغيير معتمد لدى مزوّد الاستضافة.')}</p></div><span className="inline-flex min-h-[28px] items-center rounded-full bg-[#E8D9C0] px-3 text-sm font-bold text-[#302820]">{ADDON_LABELS[status.addon][isAr ? 1 : 0]}</span></div>
-      <p className="mt-4 text-lg font-bold text-[#302820]">{money ? <><bdi>{money}</bdi>{t(' SAR a month, plus VAT', ' ر.س شهرياً + ضريبة القيمة المضافة')}</> : t('Price not set yet', 'لم يُحدد السعر بعد')}</p>
+      <p className="mt-4 text-lg font-bold text-[#302820]">{money ? <><bdi>{withRiyal(money, isAr ? 'ar' : 'en')}</bdi>{t(' a month, plus VAT', ' شهرياً + ضريبة القيمة المضافة')}</> : t('Price not set yet', 'لم يُحدد السعر بعد')}</p>
       <div className="mt-4">
         <Button variant="secondary" onClick={() => void requestAddon()} disabled={addonDisabled} className="min-h-[48px] w-full !border-[#6B4226]/30 !text-[#6B4226] !shadow-none hover:!bg-white focus:!ring-[#B8734F] sm:w-auto">
           {busy === 'addon' ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : saved === 'addon' ? <Check size={20} aria-hidden="true" /> : null}

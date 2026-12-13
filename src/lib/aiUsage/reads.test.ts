@@ -954,7 +954,7 @@ describe('actual AI billing pages and read ownership', () => {
     const draftAdvice = page.hosts('p')
       .filter((node) => node.props['aria-live'] === 'polite')
       .map((node) => nodeText(node).trim());
-    expect(draftAdvice).toEqual(['Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.']);
+    expect(draftAdvice).toEqual(['Enter 0 to SAR 10,000,000, to the halala, or leave it empty.']);
     expect(draftAdvice.join(' ')).not.toContain('Until Wassel raises its limit');
     expect(draftAdvice.join(' ')).not.toContain('approved maximum');
     expect(draftAdvice.join(' ')).not.toContain('already used this month');

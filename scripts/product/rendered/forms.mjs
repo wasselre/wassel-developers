@@ -331,7 +331,7 @@ async function checkClientReady(browser, width, height, lang) {
     const walker = document.createTreeWalker(document.querySelector('form'), NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue.trim();
-      if (text && !/^"?Tajawal/.test(getComputedStyle(node.parentElement).fontFamily)) off.push(text.slice(0, 40));
+      if (text && !/^"?(Wassel )?Tajawal/.test(getComputedStyle(node.parentElement).fontFamily)) off.push(text.slice(0, 40));
     }
     style.remove();
     return off;

@@ -10,6 +10,7 @@
  * ~20x larger, and an earlier version of the rollup that mixed them reported
  * roughly 130 posts for nearly every project.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { fetchProjectIntelligence, type ProjectIntelligence, type PIFactType, type PIFactValue } from '@/lib/marketing/client';
@@ -113,7 +114,7 @@ export default function ProjectPanel({ projectId, isAr }: { projectId: string; i
           <Stat label={isAr ? 'مرشّحة (غير مؤكدة)' : 'Speculative'} value={aq.speculative_posts} tone="muted" />
           <Stat label={isAr ? 'إعلانات مدفوعة' : 'Paid ads'} value={data.paid_ads.total} />
           <Stat label={isAr ? 'حقائق مرصودة' : 'Observed facts'} value={Object.values(data.facts).reduce((n, v) => n + (v?.length ?? 0), 0)} />
-          <Stat label={isAr ? 'أقل سعر معلن' : 'Lowest advertised'} value={priceLo ? `${priceLo} ${isAr ? 'ر.س' : 'SAR'}` : null} />
+          <Stat label={isAr ? 'أقل سعر معلن' : 'Lowest advertised'} value={priceLo ? withRiyal(priceLo, isAr ? 'ar' : 'en') : null} />
         </div>
         <div className="mt-3">
           <CaveatStrip>{aq.note}</CaveatStrip>

@@ -1,4 +1,5 @@
 /** Current read-only repair facts; secret approval fields are never assembled outside the original DTO. */
+import { withRiyal } from '@/components/ui/standard/format';
 import type {Row} from '@/lib/propertyManagement/api';
 import {QUOTE_ROUTE,REQUEST_STATUS,STATUS,URGENCY,word} from '@/lib/propertyManagement/labels';
 import {plainAmount as amount} from './repairs/amount';
@@ -29,7 +30,7 @@ export function PmRepairRequestFacts({row}:{row:Row}){
 /** RV-1 (P13.K1): the quote versions in the main column, under the approval they decide on: one line per version and its scope. */
 export function PmRepairQuotes({row}:{row:Row}){
  const {t,isAr}=usePmText(),quotes=(row.quotes??[]) as Row[];
- return <PmCard title={t('نسخ عروض الأسعار','Quote versions')}>{quotes.length?quotes.map(q=><section className="pm-standard__form" key={String(q.id)}><h3>{t('النسخة','Version')} <bdi>{String(q.version_no)}</bdi> · <bdi>{amount(q.amount)??'—'}</bdi> {t('ر.س','SAR')} <StatusChip tone={q.status==='approved'?'success':q.status==='submitted'?'sand':'quiet'}>{word(STATUS,String(q.status),isAr)}</StatusChip></h3><p className="pm-standard__text">{String(q.scope??'—')}</p></section>):<EmptyLine message={t('لا عروض أسعار في القراءة الحالية.','No quotes in the current read.')}/>}</PmCard>;
+ return <PmCard title={t('نسخ عروض الأسعار','Quote versions')}>{quotes.length?quotes.map(q=><section className="pm-standard__form" key={String(q.id)}><h3>{t('النسخة','Version')} <bdi>{String(q.version_no)}</bdi> · <bdi>{amount(q.amount)===undefined?'—':withRiyal(amount(q.amount)!,isAr?'ar':'en')}</bdi> <StatusChip tone={q.status==='approved'?'success':q.status==='submitted'?'sand':'quiet'}>{word(STATUS,String(q.status),isAr)}</StatusChip></h3><p className="pm-standard__text">{String(q.scope??'—')}</p></section>):<EmptyLine message={t('لا عروض أسعار في القراءة الحالية.','No quotes in the current read.')}/>}</PmCard>;
 }
 /** RV-1: who approved each version, how and when, in the side column: one compact line per version, then any evidence or reason. */
 export function PmRepairQuoteApprovals({row}:{row:Row}){

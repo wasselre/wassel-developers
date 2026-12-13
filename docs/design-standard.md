@@ -69,7 +69,7 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | Rule | |
 |---|---|
 | B6.1 | Digits are Latin (0–9) everywhere in the app. |
-| B6.2 | Money is written amount first: «36,000.00 ر.س» in Arabic, "36,000.00 SAR" in English, always two decimals for an exact amount; the amount and its unit stay on one line. In tight places "1.34 مليون"; never a bare number without the unit. |
+| B6.2 | Money shows the official Saudi riyal symbol (U+20C1) left of the number in both languages, with a space between, and always two decimals for an exact amount: the symbol, then 36,000.00. With a word or a minus the symbol stands left of the whole ("1.34 مليون", "-5,000.00"). A label, a column header and the inside of an amount box show the same symbol. The amount and its symbol stay on one line; never a bare number without the unit. In code the text is the letters "SAR 36,000.00" / «36,000.00 ر.س», and the app's font draws the symbol in their place, so what leaves the app (messages, email, Excel, PDFs, contracts, a copied price) and a screen reader have letters. |
 | B6.3 | Dates are written "الاثنين 16 نوفمبر · 4:30 م": weekday, day, month, then time after a middle dot. |
 | B6.4 | The current year is not written; another year is written after the month ("16 نوفمبر 2027"). |
 | B6.5 | Weeks start on Sunday in every calendar and week view. |
@@ -78,7 +78,7 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ow
 | B6.8 | Relative times are used for the last 2 days ("قبل ساعتين"، "أمس 9:12 م") and full dates after that. |
 | B6.9 | If Arabic-Indic digits ever appear (for example in a document a customer asks for), the decimal mark is ٫ and a percentage carries ٪. |
 
-Recorded owner decision, 13 December 2026 (Saad): the currency beside a value is «ر.س» in Arabic and "SAR" in English, and money reads «36,000.00 ر.س» / "36,000.00 SAR". He first decided the form on 7 December ("36,000.00 SAR" everywhere), and on 13 December, after seeing both Arabic forms and the rule below, answered: change to «ر.س». B6.2 changed from "Money is written "1,340,000 ريال"; in tight places "1.34 مليون"; never a bare number without the unit." to the text above; P13.S3.3 from "Units in one form: «ريال» in the label («المتأخر (ريال)»), not «ر.س» after every value."; P13.S5.4 from "Units in the column header («المبلغ (ريال)»)."; B6.2's line in section 4 from "«ريال» in a box label or a column header"; and checklist row 8 from "money without "ريال"". A value whose label or header names the unit still does not repeat it. The words stay where the currency is named and is not a unit: «ريال سعودي» as an account's currency, an amount written out in words, and the text of contracts, invoices and other legal documents.
+Recorded owner decision, 13 December 2026 (Saad): the official Saudi riyal symbol replaces "SAR" and «ر.س» on every screen. He asked: "Can you put the new real symbol instead of SAR?" Shown the picture in both languages with the Saudi Central Bank's rule (the symbol always left of the number), he chose "Arabic and English": one sign everywhere on the screens, labels too. Asked about WhatsApp, email, Excel and contracts, he chose "Yes, keep letters", so clients always see a readable price. Two decimals for exact amounts is his decision of 7 December. This replaces his choice of «ر.س» earlier on 13 December. B6.2 changed from "Money is written "1,340,000 ريال"; in tight places "1.34 مليون"; never a bare number without the unit." to the text above; P13.S3.3 from "Units in one form: «ريال» in the label («المتأخر (ريال)»), not «ر.س» after every value."; P13.S5.4 from "Units in the column header («المبلغ (ريال)»)."; B6.2's line in section 4 from "«ريال» in a box label or a column header"; and checklist row 8 from "money without "ريال"". The words stay where the currency is named and is not a unit: «ريال سعودي» as an account's currency, an amount written out in words, and the text of contracts, invoices and other legal documents. The symbol's shape is never redrawn, stretched or mirrored (the bank's guidelines, pages 16 and 17); the shared pieces are in `src/components/ui/standard/format.ts`, the font in `scripts/fonts/make_riyal_font.py`.
 
 ## 2. Words (W)
 
@@ -262,7 +262,7 @@ P13 keeps the ids of the owner-approved wording, prefixed P13 so they do not cla
 |---|---|
 | P13.S3.1 | The 3–4 figures a person acts on are boxes: a big value, a short label, an optional small hint line. A box may hold a date or a short status («22 ديسمبر») as well as a number. A fifth figure goes in a box's hint line or the side card, never a second row of one box. |
 | P13.S3.2 | Four boxes per row on a computer, two on a phone. A box is at most about 88 px tall. |
-| P13.S3.3 | Units in one form: «ر.س» in the label («المتأخر (ر.س)»), not repeated after every value. |
+| P13.S3.3 | Units in one form: the riyal symbol in the label (written «المتأخر (ر.س)» / "Late (SAR)", B6.2), not repeated after every value. |
 | P13.S3.4 | On a list page the boxes are the filters: clicking a box filters the list and shows it selected. Do not also show chips for the same counts. Other filters go in the one filter row. |
 | P13.S3.5 | Only figures the app already has. Never invent a count. |
 
@@ -282,7 +282,7 @@ P13 keeps the ids of the owner-approved wording, prefixed P13 so they do not cla
 | P13.S5.1 | Rows 56–64 px; the header one line of 40–44 px. |
 | P13.S5.2 | Status is a tag in its own column. A short reason is a second small tag or a short text in its own column, never hidden only in a tooltip. |
 | P13.S5.3 | One row per period or item. Versions of the same period are ONE row with a «النسخة n» mark; older versions open on expand. |
-| P13.S5.4 | Units in the column header («المبلغ (ر.س)»). |
+| P13.S5.4 | Units in the column header (written «المبلغ (ر.س)» / "Amount (SAR)", B6.2). |
 | P13.S5.5 | Urgent rows (late, due, emergency) first when the page is about acting on them. |
 | P13.S5.6 | Search (with its placeholder and accessible name), filters and the result count on ONE row above the list. The result count shows only while a search or filter is on, so it never repeats the «الكل» box. |
 | P13.S5.7 | Long values end in «…» with the full value on hover and when opened. Latin text inside Arabic is isolated so it reads correctly. |
@@ -326,7 +326,7 @@ Where P13 meets earlier rules, two points were settled when it was written. P7.1
 
 | Earlier rule | How it reads with P13 |
 |---|---|
-| B6.2 | «ر.س» in a box label or a column header (P13.S3.3, P13.S5.4) is the value's unit, so the value is not a bare number. |
+| B6.2 | The riyal symbol in a box label or a column header (P13.S3.3, P13.S5.4) is the value's unit, so the value is not a bare number. |
 | F2 | The breadcrumb is the top bar's path (P13.F3); a page does not draw a second one. |
 | P3.7, P7.6 | A step-by-step creation the owner approved (today: create a lease) keeps its steps (P13.K4); every other new record is one task screen. |
 | P6.1, P6.2, P6.3, checklist row 10 | They govern a page's own tabs (P6.4); the workspace section bar follows P13.F2 on a computer and P13.S9.5 on a phone, and a page's own two or three views are the compact switch of P13.S1.6. |
@@ -462,7 +462,7 @@ line below fails. Each rejection cites the rule number.
 | 5 | Colours | A colour outside B1, copper text, red or green used for anything but late/done | B1.4, B1.6, B1.8 |
 | 6 | Text sizes | Text under 13 px; quiet grey under 16 px | B2.2, B1.7 |
 | 7 | Touch | A tap target under 44 px on the phone | B3.2 |
-| 8 | Numbers | Reversed codes or numbers, Arabic-Indic digits, money without «ر.س» / "SAR" | B6.1, B6.2, B6.6 |
+| 8 | Numbers | Reversed codes or numbers, Arabic-Indic digits, money without the riyal symbol, or the symbol right of its number | B6.1, B6.2, B6.6 |
 | 9 | Dates | A date not in the form "الاثنين 16 نوفمبر · 4:30 م"; a week starting on Monday | B6.3, B6.5 |
 | 10 | Tabs | A tab or header row that scrolls sideways on a computer; more than 3 + "المزيد" on a phone | P6.1, P6.2, P6.3 |
 | 11 | Lists | A table on a phone; cards on a computer list of more than 10 rows | P10.1, P10.2 |

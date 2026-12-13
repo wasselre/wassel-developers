@@ -7,8 +7,8 @@
      is `brand-copper`, an accent that never carries body text. `font-amiri` is a
      compatibility name for the UI face: Amiri itself is `font-expressive`, for
      short expressive headlines only. */
-  --font-amiri: Tajawal, Arial, sans-serif;
-  --font-tajawal: Tajawal, Arial, sans-serif;
+  --font-amiri: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
+  --font-tajawal: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
   --font-expressive: Amiri, serif;
 
   --color-brand-cream: #f8f5e9;
@@ -93,7 +93,7 @@
 
 @layer base {
   body {
-    font-family: 'Tajawal', Arial, sans-serif;
+    font-family: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
     font-weight: 500;
     background-color: var(--cream-light);
     color: var(--charcoal);
@@ -307,7 +307,7 @@
     border-radius: 0.75rem;
     background: white;
     color: var(--charcoal);
-    font-family: 'Tajawal', Arial, sans-serif;
+    font-family: 'Wassel Tajawal', Tajawal, Arial, sans-serif;
     font-weight: 500;
     font-size: 0.9375rem;
     transition: all 0.2s ease;

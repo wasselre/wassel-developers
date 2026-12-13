@@ -48,7 +48,7 @@ export default function SuggestedMessageCard({ draft, client, isAr }: {
           <p className="fu-row fu-strong">
             <span className="fu-icon" aria-hidden="true"><MessageSquareText /></span> {isAr ? 'الرسالة المقترحة (تُرسل يدوياً)' : 'Suggested message (sent by you)'}
           </p>
-          <p className="fu-paragraph" dir="auto">{message}</p>
+          <p className="fu-paragraph currency-letters" dir="auto">{message}</p>
           <div>
             <Button tone="secondary" icon={copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} onClick={() => void copy()}>
               {copied ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ الرسالة' : 'Copy message')}

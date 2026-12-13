@@ -108,8 +108,8 @@ describe('dates on the calendar', () => {
 
 describe('facts as a developer reads them', () => {
   it('keeps units and never turns a missing value into zero', () => {
-    expect(factValue('price', { min: 850000, max: 1200000 }, false)).toBe('850,000 – 1,200,000 SAR');
-    expect(factValue('price', { min: 900000, max: 900000 }, false)).toBe('900,000 SAR');
+    expect(factValue('price', { min: 850000, max: 1200000 }, false)).toBe('SAR\u00a0850,000 – 1,200,000');
+    expect(factValue('price', { min: 900000, max: 900000 }, false)).toBe('SAR\u00a0900,000');
     expect(factValue('area', { min: 120, max: 210 }, false)).toBe('120 – 210 m²');
     expect(factValue('down_payment_percent', 10, false)).toBe('10%');
     expect(factValue('down_payment_percent', '10', true)).toBe('10%');
@@ -119,12 +119,12 @@ describe('facts as a developer reads them', () => {
   });
   it('says what changed, from before to after', () => {
     expect(changeLines([{ key: 'price', before: { min: 850000, max: 1200000 }, after: { min: 900000, max: 1200000 } }], false))
-      .toEqual(['Available unit prices: 850,000 – 1,200,000 SAR → 900,000 – 1,200,000 SAR']);
+      .toEqual(['Available unit prices: SAR\u00a0850,000 – 1,200,000 → SAR\u00a0900,000 – 1,200,000']);
     expect(changeLines(null, true)).toEqual([]);
   });
   it('writes a rule condition in words', () => {
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above 40.00\u00a0SAR over the last 7 days');
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من 40.00\u00a0ر.س خلال آخر 14 يومًا');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR\u00a040.00 over the last 7 days');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من \u206640.00\u2069\u00a0ر.س خلال آخر 14 يومًا');
     expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من 3 خلال آخر 7 أيام');
     expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر % أقل من 1% خلال آخر يومين');
   });

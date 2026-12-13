@@ -1,6 +1,7 @@
 /** Confirm links — FOCUS MODE. One decision fills the screen: the post on the
  *  left, the project it would link to (with enough detail to judge) on the right,
  *  and big Yes/No. Deciding jumps straight to the next. Keyboard: Y = yes, N = no. */
+import { riyalFirst } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchAttributionQueue, reviewAttribution, type QueueItem } from '@/lib/competitorWatch/client';
 
@@ -26,9 +27,9 @@ function fmtPrice(p: { min?: number | null; max?: number | null } | null | undef
   if (!p || (p.min == null && p.max == null)) return null;
   const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(Math.round(n)));
   const unit = isAr ? 'ر.س' : 'SAR';
-  if (p.min != null && p.max != null && p.max !== p.min) return `${compact(p.min)}–${compact(p.max)} ${unit}`;
+  if (p.min != null && p.max != null && p.max !== p.min) return riyalFirst(`${compact(p.min)}–${compact(p.max)} ${unit}`);
   const one = p.min ?? p.max;
-  return one != null ? `${compact(one)} ${unit}` : null;
+  return one != null ? riyalFirst(`${compact(one)} ${unit}`) : null;
 }
 
 export default function ConfirmSurface({ isAr }: { isAr: boolean }) {

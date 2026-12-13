@@ -1579,7 +1579,7 @@ export interface MosSuccessMeasure {
   threshold: number | null;
 }
 
-/** The "or more" / "SAR or less" / "% or more" tail after a target number. */
+/** The "or more" / "or less" / "% or more" tail after a target number. */
 export function successMeasureSuffix(
   direction: 'higher' | 'lower',
   unit: MosMeasureUnit,
@@ -1587,7 +1587,7 @@ export function successMeasureSuffix(
 ): string {
   const more = direction === 'higher';
   if (unit === 'currency') {
-    return more ? (isAr ? 'ر.س أو أكثر' : 'SAR or more') : (isAr ? 'ر.س أو أقل' : 'SAR or less');
+    return more ? (isAr ? 'أو أكثر' : 'or more') : (isAr ? 'أو أقل' : 'or less');
   }
   if (unit === 'percent') {
     return more ? (isAr ? '٪ أو أكثر' : '% or more') : (isAr ? '٪ أو أقل' : '% or less');

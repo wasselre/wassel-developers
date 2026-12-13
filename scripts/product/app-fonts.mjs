@@ -25,7 +25,7 @@ export const APP_FONTS = (() => {
   const css = readFileSync(`${root}src/brand.css`, 'utf8');
   const faces = css.match(/@font-face\s*{[^}]*}/g) ?? [];
   const synthesis = css.match(/html\s*{\s*font-synthesis:[^}]*}/)?.[0];
-  if (!faces.some((face) => /font-family:\s*Tajawal/.test(face)) || !synthesis) throw new Error('appFonts: src/brand.css no longer declares the Tajawal faces and font-synthesis the rendered checks draw in');
+  if (![/font-family:\s*Tajawal/, /font-family:\s*'Wassel Tajawal'/].every((family) => faces.some((face) => family.test(face))) || !synthesis) throw new Error('appFonts: src/brand.css no longer declares the Tajawal faces and font-synthesis the rendered checks draw in');
   const inline = faces.map((face) => face.replace(/url\("?(\/brand\/fonts\/[^")]+\.woff2)"?\)/g,
     (_, path) => `url(data:font/woff2;base64,${readFileSync(`${root}public${path}`).toString('base64')})`));
   if (inline.some((face) => face.includes('url("/') || face.includes('url(/'))) throw new Error('appFonts: a brand.css font is not a bundled .woff2 under public/brand/fonts');
@@ -59,10 +59,11 @@ export async function withAppFonts(context) {
 export async function appFontsLoaded(page, label) {
   if (!await page.evaluate((id) => Boolean(document.getElementById(id)), STYLE_ID)) throw new Error(`${label}: the app's fonts were not put in the page (withAppFonts before it opened)`);
   const missing = await page.evaluate(async (weights) => {
-    await Promise.all(weights.map((weight) => document.fonts.load(`${weight} 16px Tajawal`)));
+    await Promise.all(weights.flatMap((weight) => [document.fonts.load(`${weight} 16px 'Wassel Tajawal'`), document.fonts.load(`${weight} 16px Tajawal`)]));
     await document.fonts.ready;
-    const loaded = [...document.fonts].filter((face) => face.family.replace(/["']/g, '') === 'Tajawal' && face.status === 'loaded').map((face) => face.weight);
-    return weights.filter((weight) => !loaded.includes(weight));
+    const loaded = (family) => [...document.fonts].filter((face) => face.family.replace(/["']/g, '') === family && face.status === 'loaded').map((face) => face.weight);
+    // 'Wassel Tajawal' is the copy the screens draw in (with the riyal symbol); plain Tajawal is for documents.
+    return weights.filter((weight) => ['Wassel Tajawal', 'Tajawal'].some((family) => !loaded(family).includes(weight)));
   }, APP_FONT_WEIGHTS);
   if (missing.length) throw new Error(`${label}: the app's Tajawal ${missing.join(', ')} did not load, so the page would be checked in another font`);
 }

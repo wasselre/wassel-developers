@@ -53,7 +53,7 @@ export function WhatsAppPreview({ business, message, lines, day, readable, log, 
   }, [message, lines, log, reply, answer, view, samples]);
   const filled = message && { ...message, body: withSamples(message.body, samples) };
   return (
-    <article ref={ref} className="standard-post" data-kind="whatsapp" data-view={view} dir={ar ? 'rtl' : 'ltr'}>
+    <article ref={ref} className="standard-post currency-letters" data-kind="whatsapp" data-view={view} dir={ar ? 'rtl' : 'ltr'}>
       <div className="standard-post__drawn" style={{ width: canvas.width, height: canvas.height }}>
         {whatsappScreen({ ar, view, name: business.name, avatarUrl: business.avatarUrl, approvedName: Boolean(business.nameApproved), under: business.under, message: filled, lines, day, readable, reply, answer, emptyText: emptyText ?? (ar ? 'نص الرسالة يظهر هنا.' : 'The message text shows here.') },
           (messages) => <div ref={thread} className="chat-thread" role={log ? 'log' : 'group'} aria-label={log ?? (ar ? 'الرسائل' : 'Messages')} tabIndex={scrolls ? 0 : undefined}>{messages}</div>)}

@@ -50,7 +50,7 @@ describe('Legal words', () => {
 
   it('shows money with VAT, Riyadh days and short fingerprints', () => {
     expect(amountsText({ before_vat: '1000.00', vat_rate: '15.00', vat: '150.00', total: '1150.00' }, false))
-      .toBe('1,150.00 SAR incl. VAT (1,000.00 before VAT + 150.00 VAT at 15%)');
+      .toBe('SAR\u00a01,150.00 incl. VAT (1,000.00 before VAT + 150.00 VAT at 15%)');
     expect(riyadhDay('2026-11-10', false)).toBe('10 Nov 2026');
     expect(shortSha('a'.repeat(64))).toBe('aaaaaaaa…aaaaaa');
   });

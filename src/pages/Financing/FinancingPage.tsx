@@ -18,7 +18,7 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { RangeField } from '@/components/ui/standard/RangeField';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
-import { latinDigits } from '@/components/ui/standard/format';
+import { withRiyal, latinDigits } from '@/components/ui/standard/format';
 import './financing.css';
 
 const DEFAULT_PRICE = 750_000;
@@ -52,7 +52,7 @@ function SliderRow({ label, suffix, badge, value, min, max, inputMax, step, onVa
   };
   const shared = { label, value: draft ?? String(value), onChange: (raw: string) => setDraft(raw), onBlur: commit,
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (event.key === 'Enter') event.currentTarget.blur(); } };
-  const text = (n: number) => `${fmt(n, isAr)} ${suffix}`;
+  const text = (n: number) => money ? withRiyal(fmt(n, isAr), isAr ? 'ar' : 'en') : `${fmt(n, isAr)} ${suffix}`;
   return <div className="financing-input">
     {badge && <p className="financing-input__badge"><bdi>{badge}</bdi></p>}
     {money
@@ -69,7 +69,7 @@ function FinancingDonut({ interestShare, totalPayable, isAr }: { interestShare: 
     <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r={R} fill="none" className="financing-donut__loan" strokeWidth="12" />
       <circle cx="64" cy="64" r={R} fill="none" className="financing-donut__interest" strokeWidth="12" strokeDasharray={`${interestLen} ${C - interestLen}`} /></svg>
     <div className="financing-donut__total"><span>{isAr ? 'إجمالي المبلغ المستحق' : 'Total amount due'}</span>
-      <strong data-financing-output="total"><bdi>{fmt(totalPayable, isAr)} {isAr ? 'ر.س' : 'SAR'}</bdi></strong></div>
+      <strong data-financing-output="total"><bdi>{withRiyal(fmt(totalPayable, isAr), isAr ? 'ar' : 'en')}</bdi></strong></div>
   </div>;
 }
 
@@ -194,8 +194,8 @@ export default function FinancingPage() {
         <FinancingDonut interestShare={result.interestShare} totalPayable={result.totalPayableValue} isAr={isAr} />
         <div className="financing-legend"><span><i className="financing-legend__interest" />{t('الفائدة', 'Interest')}</span><span><i className="financing-legend__loan" />{t('قيمة التمويل', 'Financing value')}</span></div>
         <dl className="financing-facts">
-          <div><dt>{t('قسط شهري', 'Monthly instalment')}</dt><dd data-financing-output="monthly"><bdi>{fmt(result.monthlyInstalment, isAr)} {t('ر.س', 'SAR')}</bdi></dd></div>
-          <div><dt>{t('إجمالي مبلغ التمويل', 'Total financing amount')}</dt><dd data-financing-output="loan"><bdi>{fmt(result.totalLoanAmount, isAr)} {t('ر.س', 'SAR')}</bdi></dd></div>
+          <div><dt>{t('قسط شهري', 'Monthly instalment')}</dt><dd data-financing-output="monthly"><bdi>{withRiyal(fmt(result.monthlyInstalment, isAr), isAr ? 'ar' : 'en')}</bdi></dd></div>
+          <div><dt>{t('إجمالي مبلغ التمويل', 'Total financing amount')}</dt><dd data-financing-output="loan"><bdi>{withRiyal(fmt(result.totalLoanAmount, isAr), isAr ? 'ar' : 'en')}</bdi></dd></div>
           <div><dt>{t('نسبة سنوية ثابتة', 'Flat annual rate')}</dt><dd data-financing-output="rate"><bdi>{(rate * 100).toFixed(2)}%</bdi></dd></div>
         </dl>
         <Button fullWidth busy={copyState === 'copying'} onClick={copySummary} icon={copyState === 'copied' ? <Check /> : <Copy />}>

@@ -1017,7 +1017,7 @@ async function checkRentCeiling(page, origin, width, lang) {
     await main().click();
     // The asking rent 130,000 is above the last lease's 120,000: the form starts at 120,000 and says why (UI-RC-4).
     if (await rentBox().inputValue() !== '120,000') throw new Error(`${label}-create-${mode}: the rent starts at ${await rentBox().inputValue()}`);
-    await page.getByText(new RegExp(t('the asking rent 130,000\\.00\\sSAR is above it', 'الإيجار المطلوب .*130,000.* أعلى منه'))).first().waitFor({ state: 'visible', timeout: 5000 });
+    await page.getByText(new RegExp(t('the asking rent SAR\\s130,000\\.00 is above it', 'الإيجار المطلوب .*130,000.* أعلى منه'))).first().waitFor({ state: 'visible', timeout: 5000 });
     if (await note().count()) throw new Error(`${label}-create-${mode}: a line at the limit`);
     await type('130000');
     await expectNote(`create-${mode}`, '120,000', mode === 'refuse' ? refuseTail : warnTail);
@@ -1073,7 +1073,7 @@ async function checkAskingRent(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-asking-${width}-${lang}`;
   const main = () => page.locator('button[data-tone="main"]:visible');
   // The asking rent's source, with the latest lease's rent beside it (BW-1): 130,000 asked, 120,000 last; 95,000 and 90,000.
-  const hintFor = (last) => new RegExp(t(`^From the unit’s asking rent; latest lease ${last}\\.00\\sSAR; you can change it\\.$`, `^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .*${last}.*؛ يمكنك تغييره\\.$`));
+  const hintFor = (last) => new RegExp(t(`^From the unit’s asking rent; latest lease SAR\\s${last}\\.00; you can change it\\.$`, `^من الإيجار المطلوب للوحدة؛ إيجار آخر عقد .*${last}.*؛ يمكنك تغييره\\.$`));
   await open(page, origin, width, `view=create&unit=u9&lang=${lang}`);
   await ready(page);
   await page.locator('[data-picker-trigger]:visible').first().click();

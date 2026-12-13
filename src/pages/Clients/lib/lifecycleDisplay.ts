@@ -1,3 +1,4 @@
+import { riyalFirst } from '@/components/ui/standard/format';
 import type { LifecycleHealth } from './clientView';
 
 /**
@@ -123,11 +124,11 @@ export function formatBudget(range: { min: number | null; max: number | null } |
   const cur = isAr ? 'ر.س' : 'SAR';
   const { min, max } = range;
   if (min !== null && max !== null) {
-    if (min === max) return `${compactSar(min)} ${cur}`;
-    return `${compactSar(min)} – ${compactSar(max)} ${cur}`;
+    if (min === max) return riyalFirst(`${compactSar(min)} ${cur}`);
+    return riyalFirst(`${compactSar(min)} – ${compactSar(max)} ${cur}`);
   }
-  if (min !== null) return `${isAr ? 'من' : 'from'} ${compactSar(min)} ${cur}`;
-  if (max !== null) return `${isAr ? 'حتى' : 'up to'} ${compactSar(max)} ${cur}`;
+  if (min !== null) return riyalFirst(`${isAr ? 'من' : 'from'} ${compactSar(min)} ${cur}`);
+  if (max !== null) return riyalFirst(`${isAr ? 'حتى' : 'up to'} ${compactSar(max)} ${cur}`);
   return null;
 }
 

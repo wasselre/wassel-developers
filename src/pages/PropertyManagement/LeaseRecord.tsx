@@ -38,7 +38,7 @@ import { KeyFigures } from "@/components/ui/standard/KeyFigure";
 import { ShortList } from "@/components/ui/standard/ShortList";
 import { EmptyLine } from "@/components/ui/standard/EmptyLine";
 import { HelpButton } from "@/components/ui/standard/HelpButton";
-import { amountOnly } from "@/components/ui/standard/format";
+import { money, amountOnly } from "@/components/ui/standard/format";
 import { Num } from "@/components/ui/standard/Num";
 import { pmPendingDraftKeys, pmRecordReadLost } from "./designScope";
 import { usePmLoad } from "./parts";
@@ -901,10 +901,10 @@ export function LeaseRecord({
                                 {t("، وبقي ", ", kept ")}
                                 <Num>{d.kept}</Num>
                                 {t("، والمسدد ", ", paid ")}
-                                <Num>{amountOnly(d.paid)}</Num>
+                                <Num>{money(d.paid, isAr ? "ar" : "en")}</Num>
                                 {t(
-                                  " ر.س بانتظار مراجعة الاسترداد",
-                                  " SAR waiting for refund review",
+                                  " بانتظار مراجعة الاسترداد",
+                                  " waiting for refund review",
                                 )}
                               </span>
                             ) : null;

@@ -196,10 +196,10 @@ describe('Add a WhatsApp line, in both languages', () => {
   it('uses wallet prices when they exist and never supplies a fallback amount', () => {
     const initial = { ...data(), prices: { wassel: 75, official: 140 } };
     const out = html(null, initial);
-    expect(out).toContain('75.00\u00a0SAR a month');
-    expect(out).toContain('140.00\u00a0SAR a month');
+    expect(out).toContain('SAR\u00a075.00 a month');
+    expect(out).toContain('SAR\u00a0140.00 a month');
     f.language = 'ar';
-    expect(html(null, initial)).toContain('75.00\u00a0ر.س شهرياً');
+    expect(html(null, initial)).toContain('\u206675.00\u2069\u00a0ر.س شهرياً');
     expect(out).not.toContain('Price set by Wassel before the first charge');
   });
 

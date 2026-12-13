@@ -89,7 +89,7 @@ describe('Plan subscriptions', () => {
     expect(text(renderer)).toContain('Cancelling takes effect at the end of the paid period.');
     await click(button(renderer, 'Add and charge'));
     expect(api.requestSubscription).toHaveBeenNthCalledWith(1, 'storage_100', 1);
-    expect(text(renderer)).toContain('Storage pack added. Charged 66.67 SAR today.');
+    expect(text(renderer)).toContain('Storage pack added. Charged SAR 66.67 today.');
     await click(button(renderer, 'Request'));
     expect(api.requestSubscription).toHaveBeenNthCalledWith(2, 'seats', 1);
   });

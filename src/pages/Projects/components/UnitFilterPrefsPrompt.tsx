@@ -14,6 +14,7 @@
  *     the inline panel, the floating pop-up and the finder all see it;
  *   · anywhere else → a versioned save of just those fields to the client.
  */
+import { riyalFirst } from '@/components/ui/standard/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, SlidersHorizontal, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -113,7 +114,7 @@ export default function UnitFilterPrefsPrompt({ isAr, clientId, filters }: Props
   };
   const parts = Object.entries(ask).map(([slug, v]) => {
     if (slug === 'preferred_bedrooms') return `${L('الغرف', 'Bedrooms')}: ${fmtRange(v, '')}`;
-    if (slug === 'budget') return `${L('الميزانية', 'Budget')}: ${fmtRange(v, L(' ر.س', ' SAR'))}`;
+    if (slug === 'budget') return `${L('الميزانية', 'Budget')}: ${riyalFirst(fmtRange(v, L(' ر.س', ' SAR')))}`;
     if (slug === 'preferred_area') return `${L('المساحة', 'Size')}: ${fmtRange(v, L(' م²', ' m²'))}`;
     const o = unitTypeOptions.find((x) => x.value === (v as string[])[0]);
     return `${L('نوع الوحدة', 'Unit type')}: ${o ? (isAr ? o.label_ar : o.label_en) : (v as string[])[0]}`;

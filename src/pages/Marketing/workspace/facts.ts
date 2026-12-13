@@ -1,4 +1,4 @@
-import { withRiyal } from '@/components/ui/standard/format';
+import { riyalFirst, withRiyal } from '@/components/ui/standard/format';
 import { formatDate } from '@/components/ui/standard/dates';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
 import { displayNumber } from '../lib/displayNumber';
@@ -94,14 +94,14 @@ export function factValue(key: string, value: unknown, ar: boolean): string {
   if (typeof value === 'object' && !Array.isArray(value)) {
     const r = value as Record<string, unknown>;
     const lo = Number(r.min ?? r.from), hi = Number(r.max ?? r.to);
-    if (Number.isFinite(lo) && Number.isFinite(hi)) return lo === hi ? `${number(ar, lo)}${unit}` : `${number(ar, lo)} – ${number(ar, hi)}${unit}`;
+    if (Number.isFinite(lo) && Number.isFinite(hi)) return riyalFirst(lo === hi ? `${number(ar, lo)}${unit}` : `${number(ar, lo)} – ${number(ar, hi)}${unit}`);
     const named = r.name_ar ?? r.name_en ?? r.name ?? r.label;
     if (typeof named === 'string') return named;
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) return value.map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join(ar ? '، ' : ', ');
   const percent = '%';
-  if (typeof value === 'number') return PERCENT_KEYS.has(key) ? `${number(ar, value)}${percent}` : `${number(ar, value)}${unit}`;
+  if (typeof value === 'number') return PERCENT_KEYS.has(key) ? `${number(ar, value)}${percent}` : riyalFirst(`${number(ar, value)}${unit}`);
   if (PERCENT_KEYS.has(key) && /^[0-9.]+$/.test(String(value))) return `${number(ar, Number(value))}${percent}`;
   return String(value);
 }

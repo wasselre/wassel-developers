@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 /**
  * Finance amounts on screen (docs/finance.md). The database works out every stored amount
  * (app_private.fin_amount); the browser only shows them, always with two decimals, and previews a
@@ -40,12 +41,12 @@ export function lineAmount(qty: unknown, unitPrice: unknown): string | null {
   return fromHalalas(Math.round(q * p));
 }
 
-/** "1,250,000.00 SAR" / "1,250,000.00 ر.س": always two decimals, Latin digits. */
+/** "SAR 1,250,000.00" / «1,250,000.00 ر.س»: always two decimals, Latin digits. */
 export function money(v: unknown, isAr: boolean): string {
   const h = toHalalas(v);
   if (h === null) return '—';
   const text = (h / 100).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `⁦${text}⁩\u00a0${isAr ? 'ر.س' : 'SAR'}`;
+  return withRiyal(text, isAr ? 'ar' : 'en');
 }
 
 /** A rate as "15.00%". */

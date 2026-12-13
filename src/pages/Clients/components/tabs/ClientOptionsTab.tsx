@@ -1,3 +1,4 @@
+import { riyalFirst } from '@/components/ui/standard/format';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import Modal from '@/components/ui/Modal';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
@@ -894,7 +895,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     const unitTypes = Array.isArray(f.unit_types)
       ? (f.unit_types as unknown[]).filter((x): x is string => typeof x === 'string').map((t) => (isAr ? UNIT_TYPE_AR[t.trim().toLowerCase()] ?? t : t)).join('، ')
       : '';
-    const price = fmtRange(f.price_range, cur);
+    const priceText = fmtRange(f.price_range, cur), price = priceText && riyalFirst(priceText);
     const area = fmtRange(f.area_range, L('م²', 'm²'));
     const beds = fmtRange(f.bedroom_range, '');
     const baths = fmtRange(f.bathroom_range, '');
@@ -1127,7 +1128,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   const extraFilters: ActiveFilter[] = [
     ...(statusFilter !== 'all' ? [{ key: 'status', label: `${L('الحالة', 'Status')}: ${statusLabel(statusFilter)}`, onRemove: () => setStatusFilter('all') }] : []),
     ...(sourceFilter !== 'all' ? [{ key: 'source', label: sourceLabel(sourceFilter), onRemove: () => setSourceFilter('all') }] : []),
-    ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${range(refine.priceMin, refine.priceMax, L('ر.س', 'SAR'))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
+    ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${riyalFirst(range(refine.priceMin, refine.priceMax, L('ر.س', 'SAR')))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
     ...(refine.areaMin || refine.areaMax ? [{ key: 'area', label: `${L('المساحة', 'Area')} ${range(refine.areaMin, refine.areaMax, L('م²', 'm²'))}`, onRemove: () => setRefine((x) => ({ ...x, areaMin: '', areaMax: '' })) }] : []),
     ...(refine.bedsMin ? [{ key: 'beds', label: L(`الغرف ${latin(refine.bedsMin)}+`, `Bedrooms ${latin(refine.bedsMin)}+`), onRemove: () => setRefine((x) => ({ ...x, bedsMin: '' })) }] : []),
     ...(refine.district !== 'all' ? [{ key: 'district', label: refine.district, onRemove: () => setRefine((x) => ({ ...x, district: 'all' })) }] : []),

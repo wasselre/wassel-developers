@@ -7,7 +7,7 @@ interface Ask { feature: string; units: number; what: { ar: string; en: string }
 
 /** The price of one action to three decimals, so the count times it adds up to the total. */
 const perAction = (v: number, ar: boolean) => v > 0 && v < 0.0005
-  ? (ar ? 'أقل من 0.001\u00a0ر.س' : 'under 0.001\u00a0SAR')
+  ? (ar ? 'أقل من 0.001\u00a0ر.س' : 'under SAR\u00a00.001')
   : `${Number(v).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 3 })}\u00a0${ar ? 'ر.س' : 'SAR'}`;
 
 const perActionWords = (v: number, ar: boolean) => v > 0 && v < 0.0005 ? '' : ar ? 'نحو ' : 'about ';

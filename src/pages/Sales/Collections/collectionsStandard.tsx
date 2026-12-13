@@ -7,7 +7,7 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
-import { money, moneyShort, withRiyal } from '@/components/ui/standard/format';
+import { money, moneyShort, shortWithRiyal } from '@/components/ui/standard/format';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { commerceError } from '@/lib/commerce/errors';
 import './collections.css';
@@ -25,13 +25,13 @@ export function riyal(v: unknown, lang: StandardLanguage): string {
   return money(n, lang);
 }
 
-/** B6.2 in tight places: «2.23 مليون» (SPEC's own short form) / "2.23m SAR"; under a thousand the full amount. */
+/** B6.2 in tight places: «2.23 مليون ر.س» / "SAR 2.23m"; under a thousand the full amount. */
 export function riyalShort(v: unknown, lang: StandardLanguage): string {
   const n = Number(v);
   if (v === null || v === undefined || v === '' || !Number.isFinite(n)) return '—';
   if (Math.abs(n) < 1000) return riyal(n, lang);
   const short = moneyShort(n, lang);
-  return lang === 'ar' ? short : withRiyal(short, lang);
+  return shortWithRiyal(short, lang);
 }
 
 /** B6.3 for a stored calendar day (YYYY-MM-DD): «الاثنين 16 نوفمبر», the year only when it is not this year. */

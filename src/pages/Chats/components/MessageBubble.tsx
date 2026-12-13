@@ -97,7 +97,7 @@ export default function MessageBubble({
       {/* Column wrapper so any reaction badge hangs off the bubble's bottom
           edge on the same side, instead of becoming its own bubble. */}
       <div className="chats-bubble-column">
-        <div dir={dir} className={`chats-bubble chats-bubble--${isOut ? 'out' : 'in'}${failed ? ' chats-bubble--failed' : ''}`}>
+        <div dir={dir} className={`chats-bubble currency-letters chats-bubble--${isOut ? 'out' : 'in'}${failed ? ' chats-bubble--failed' : ''}`}>
           {senderLabel && <div className="chats-bubble__sender" dir="auto">{senderLabel}</div>}
 
           {message.quoted && (

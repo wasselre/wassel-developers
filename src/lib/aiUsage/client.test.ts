@@ -116,10 +116,10 @@ describe('the AI use page helpers', () => {
 
   it('never show a real amount as zero, and group thousands', () => {
     const nbsp = '\u{00a0}';
-    expect(aiSar(0.003, false)).toBe(`under 0.01${nbsp}SAR`);
+    expect(aiSar(0.003, false)).toBe(`under SAR${nbsp}0.01`);
     expect(aiSar(0.003, true)).toBe(`أقل من 0.01${nbsp}ر.س`);
-    expect(aiSar(0, false)).toBe(`0.00${nbsp}SAR`);
-    expect(aiSar(1234.5, false)).toBe(`1,234.50${nbsp}SAR`);
+    expect(aiSar(0, false)).toBe(`SAR${nbsp}0.00`);
+    expect(aiSar(1234.5, false)).toBe(`SAR${nbsp}1,234.50`);
     expect(aiSar(null, false)).toBe('—');
     expect(countText(12345, false)).toBe('12,345');
   });

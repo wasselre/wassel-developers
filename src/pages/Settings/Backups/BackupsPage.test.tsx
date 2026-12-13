@@ -115,12 +115,12 @@ describe('Settings → Backups', () => {
     capability.enabled = true;
     const priced = { ...baseStatus, monthlyPriceSar: 487.5 };
     const arabic = renderToStaticMarkup(page(fakeApi(priced), priced));
-    expect(arabic).toContain('<bdi>487.50</bdi> ر.س شهرياً + ضريبة القيمة المضافة');
-    expect(arabic).not.toContain('SAR a month');
+    expect(arabic).toContain('<bdi>\u2066487.50\u2069\u00a0ر.س</bdi> شهرياً + ضريبة القيمة المضافة');
+    expect(arabic).not.toContain('a month');
     appStore.language = 'en';
     const english = renderToStaticMarkup(page(fakeApi(priced), priced));
-    expect(english).toContain('<bdi>487.50</bdi> SAR a month, plus VAT');
-    expect(english).not.toContain('ر.س شهرياً');
+    expect(english).toContain('<bdi>SAR\u00a0487.50</bdi> a month, plus VAT');
+    expect(english).not.toContain('شهرياً');
   });
 
   it('keeps the enable button visible, disabled and explained without subscription permission', async () => {

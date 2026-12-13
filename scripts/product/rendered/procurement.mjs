@@ -463,7 +463,7 @@ async function checkOrders(page, origin, width) {
   const confirm = page.getByRole('dialog', { name: 'إصدار الأمر', exact: true });
   await confirm.waitFor({ state: 'visible' });
   if (!(await confirm.textContent()).includes('لا يمكن التراجع عن الإصدار.')) throw new Error(`${label}: the confirmation does not say it cannot be undone`);
-  if (!/1,311\.00\u00a0ر\.س/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ر.س`);
+  if (!/1,311\.00\u2069\u00a0ر\.س/.test(await confirm.textContent())) throw new Error(`${label}: the confirmation has no amount in ر.س`);
   await checkBasics(page, `${label}-confirm`, width, 1);
   await confirm.locator('button[data-tone="danger"]').click();
   await confirm.waitFor({ state: 'detached' });
@@ -573,7 +573,7 @@ async function checkOrdersOther(page, origin, width) {
   for (const words of ['Orders & deliveries', 'Purchase orders', 'Deliveries', 'An order goes out after its award, funding, legal review and its saved file.', 'Show cancelled', 'Legal asked for changes']) {
     if (!text.includes(words)) throw new Error(`${label}: English is missing «${words}»`);
   }
-  if (!/1,311\.00\u00a0SAR/.test(text)) throw new Error(`${label}: money is not "1,311.00 SAR"`);
+  if (!/SAR\u00a01,311\.00/.test(text)) throw new Error(`${label}: money is not "SAR 1,311.00"`);
   console.log(`ok ${label}: English, LTR, ${await checkBasics(page, label, width, 0)}`);
 
   // R17-B-7: the receiving inspector sees the deliveries only, with quantities and no prices.

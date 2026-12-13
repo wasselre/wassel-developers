@@ -383,13 +383,13 @@ async function checkSettings(page, origin, width) {
   // PR-UI-4: the stored limit reads «50,000», and the log «50,000.00 ر.س».
   const shown = await page.getByLabel('حد الإعفاء شامل الضريبة (ر.س)').inputValue();
   if (shown !== '50,000') throw new Error(`${label}: the limit box shows «${shown}», expected «50,000»`);
-  if (!(await page.locator('body').innerText()).includes('50,000.00\u00a0ر.س')) throw new Error(`${label}: the settings log does not write «50,000.00 ر.س»`);
+  if (!(await page.locator('body').innerText()).includes('\u206650,000.00\u2069\u00a0ر.س')) throw new Error(`${label}: the settings log does not write «50,000.00 ر.س»`);
   await page.getByLabel('حد الإعفاء شامل الضريبة (ر.س)').fill('75000');
   if ((await page.evaluate(() => window.__procPreview.calls.filter(call => call.name === 'saveSettings').length)) !== 0) throw new Error(`${label}: financial policy saved before review`);
   await page.getByRole('button', { name: 'مراجعة تغيير القواعد', exact: true }).click();
   const review = page.getByRole('dialog');
   await review.waitFor({ state: 'visible' });
-  if (!(await review.innerText()).includes('75,000.00\u00a0ر.س')) throw new Error(`${label}: the review omits the new monetary consequence`);
+  if (!(await review.innerText()).includes('\u206675,000.00\u2069\u00a0ر.س')) throw new Error(`${label}: the review omits the new monetary consequence`);
   await review.getByRole('button', { name: 'تطبيق تغيير القواعد', exact: true }).click();
   await review.waitFor({ state: 'hidden' });
   await waitCall(page, 'saveSettings', label);
@@ -397,7 +397,7 @@ async function checkSettings(page, origin, width) {
     .catch(() => { throw new Error(`${label}: the save does not show «تم الحفظ» on its button`); });
   const writes = await page.evaluate(() => window.__procPreview.calls.filter(call => call.name === 'saveSettings'));
   if (writes.length !== 1 || JSON.stringify(writes[0].payload) !== JSON.stringify({ legal_exemption_limit: '75000' })) throw new Error(`${label}: the reviewed policy did not send exactly its original numeric patch`);
-  if (!(await page.locator('.proc-std-lines').innerText()).includes('75,000.00\u00a0ر.س')) throw new Error(`${label}: the saved monetary change is absent from history`);
+  if (!(await page.locator('.proc-std-lines').innerText()).includes('\u206675,000.00\u2069\u00a0ر.س')) throw new Error(`${label}: the saved monetary change is absent from history`);
   const off = page.getByRole('button', { name: 'إيقاف المشتريات' });
   if (!(await off.isDisabled())) throw new Error(`${label}: switching off is possible without a reason`);
   if (!(await page.getByText('اكتب سبب الإيقاف للمتابعة.').isVisible())) throw new Error(`${label}: the disabled switch does not say why (W7)`);

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { Check } from 'lucide-react';
 import { amountInWords } from './money';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, normalizePhone, splitPhone } from '@/lib/phone';
-import { latinDigits, number } from './format';
+import { latinDigits, number, riyalAffix } from './format';
 import { SearchPicker, type SearchOption } from './SearchPicker';
 import { standardDirection, useStandardLanguage } from './language';
 import './tokens.css';
@@ -415,8 +415,8 @@ export function moneyDecimalMark(raw: string) {
 }
 
 const MONEY_TEXT = {
-  ar: { currency: 'ر.س', wholeOnly: 'المبلغ بالريال دون كسور' },
-  en: { currency: 'SAR', wholeOnly: 'Whole riyals only' },
+  ar: { wholeOnly: 'المبلغ بالريال دون كسور' },
+  en: { wholeOnly: 'Whole riyals only' },
 } as const;
 
 function caretAfterDigits(formatted: string, digits: number) {
@@ -461,7 +461,7 @@ export function MoneyField({ value, onChange, validate, hint, ...props }: MoneyF
       type="text"
       inputMode="numeric"
       dir="ltr"
-      suffix={text.currency}
+      {...riyalAffix(language)}
       value={formatted}
       hint={mark ? text.wholeOnly : hint}
       support={value !== null ? amountInWords(value, language) : undefined}

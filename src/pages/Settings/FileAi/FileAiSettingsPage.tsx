@@ -5,6 +5,7 @@
  * a person with files.ai_settings_view only sees it, with the reason under the controls (W7).
  * The database checks the same keys (file_ai_settings_read/save, file_ai_list_save, file_ai_retry_failed).
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -94,7 +95,7 @@ const T = {
     method: 'How files are read', methodClassic: 'Whole-file reading: a picture or PDF is read whole at once. Word and PowerPoint are read page by page.',
     methodPages: 'Page-by-page reading: the file’s own text first, then only the pages the text did not cover.',
     methodNext: 'The method changes after both are compared on real files and the owner approves.',
-    per100: (n: string) => `Estimated cost: about ${n} SAR per 100 files (from this month’s use).`,
+    per100: (n: string) => `Estimated cost: about SAR\u00a0${n} per 100 files (from this month’s use).`,
     per100None: 'The estimated cost per 100 files shows once the first files are read this month.',
     clientsWarn: 'A file linked to a client shows in that client’s file to everyone who can see the client.',
     loadFailed: 'The settings could not be loaded. Nothing changed.', noAccess: 'This page is for people with the file AI settings permission.', grantedBy: 'the technical settings admin',
@@ -400,7 +401,7 @@ function UseCard({ t, lang, page, can, reason, api, onRetried }: {
   const u = page.usage;
   const q = page.queue;
   const monthName = useMemo(() => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { month: 'long', year: 'numeric' }), [lang]);
-  const sar = (n: number) => <><Num>{n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Num> {t.sar}</>;
+  const sar = (n: number) => <Num>{withRiyal(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), isAr ? 'ar' : 'en')}</Num>;
   const retryable = page.failures.length;
   return (
     <section className="file-ai__card" id="file-ai-use" aria-labelledby="file-ai-use-title">

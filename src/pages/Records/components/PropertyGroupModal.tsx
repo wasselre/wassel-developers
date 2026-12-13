@@ -111,10 +111,10 @@ export default function PropertyGroupModal({ group, onOpenListing, onClose }: Pr
             {spread === null
               ? isAr
                 ? `${group.members.length} إعلانات لنفس العقار، جميعها بسعر ${fmtPrice(group.priceMin, isAr)} ر.س`
-                : `${group.members.length} listings for the same property, all at ${fmtPrice(group.priceMin, isAr)} SAR`
+                : `${group.members.length} listings for the same property, all at SAR\u00a0${fmtPrice(group.priceMin, isAr)}`
               : isAr
                 ? `${group.members.length} إعلانات لنفس العقار، من ${fmtPrice(group.priceMin, isAr)} إلى ${fmtPrice(group.priceMax, isAr)} ر.س`
-                : `${group.members.length} listings for the same property, ${fmtPrice(group.priceMin, isAr)} to ${fmtPrice(group.priceMax, isAr)} SAR`}
+                : `${group.members.length} listings for the same property, SAR\u00a0${fmtPrice(group.priceMin, isAr)} to ${fmtPrice(group.priceMax, isAr)}`}
             {spread !== null && (
               <span className="text-copper font-bold">
                 {isAr ? ` — فارق ${fmtPrice(spread, isAr)}` : ` — ${fmtPrice(spread, isAr)} apart`}

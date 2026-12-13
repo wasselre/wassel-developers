@@ -14,6 +14,7 @@
  * reply) so ChatList stays presentational.
  */
 
+import { riyalFirst } from '@/components/ui/standard/format';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 import { parseLocationItems, describeLocationItem } from '@/lib/geo/locationItems';
 
@@ -200,7 +201,7 @@ export function buildDetailedClientPrefChips(
 
   // ── Budget range ──
   const budget = formatRange(clientData.budget, isAr ? 'ر.س' : 'SAR');
-  if (budget) chips.push({ key: 'budget', kind: 'budget', text: budget });
+  if (budget) chips.push({ key: 'budget', kind: 'budget', text: riyalFirst(budget) });
 
   // ── Bedrooms range ──
   const bedrooms = formatRange(clientData.preferred_bedrooms, isAr ? 'غرف' : 'BR');

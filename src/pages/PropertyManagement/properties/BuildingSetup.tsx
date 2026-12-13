@@ -337,7 +337,7 @@ export function BuildingSetup(frame: FormFrameProps) {
     ...(showShares ? [t('نصيب المالك ٪', 'Owner\'s share %')] : []), ...(may.asking ? [rentHead] : [])];
   /** UI-6: a folded phone card is one line of what was typed, with «تعديل» to open it again. */
   const summary = (u: SetupUnit) => [u.inventory_unit_id ? u.inventory_label : u.label.trim(), u.inventory_unit_id ? '' : u.unit_number.trim(), u.floor.trim() && t(`الدور ${u.floor.trim()}`, `Floor ${u.floor.trim()}`),
-    showShares && `${shareOf(u) || '100'}${t('٪', '%')}`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ر.س`, `${u.asking_rent.trim()} SAR`)].filter(Boolean).join(' · ');
+    showShares && `${shareOf(u) || '100'}${t('٪', '%')}`, may.asking && u.asking_rent.trim() && t(`${u.asking_rent.trim()} ر.س`, `SAR\u00a0${u.asking_rent.trim()}`)].filter(Boolean).join(' · ');
   const addUnit = () => {
     if (frozen) return;
     const row = nextUnit(f.units);

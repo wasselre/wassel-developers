@@ -25,8 +25,8 @@ describe('Collections on the design standard', () => {
   });
 
   it('writes money with ر.س and Latin digits, and lateness in words', () => {
-    expect(riyal(1250000, 'ar')).toBe('1,250,000.00\u00a0ر.س');
-    expect(riyal('700000.5', 'en')).toBe('700,000.50\u00a0SAR');
+    expect(riyal(1250000, 'ar')).toBe('\u20661,250,000.00\u2069\u00a0ر.س');
+    expect(riyal('700000.5', 'en')).toBe('SAR\u00a0700,000.50');
     expect(riyal(null, 'ar')).toBe('—');
     expect(lateText(2, true)).toBe('متأخرة يومين');
     expect(lateText(15, true)).toBe('متأخرة 15 يوماً');

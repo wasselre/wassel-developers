@@ -20,9 +20,9 @@ describe('Wallet top-up', () => {
     const redirect = vi.fn();
     const renderer = await renderPlan(<TopUpDialog api={api} open onClose={vi.fn()} redirect={redirect} />);
     await change(input(renderer, 'Amount before VAT (SAR)'), '100.01');
-    expect(text(renderer)).toContain('100.01 SAR');
-    expect(text(renderer)).toContain('15.00 SAR');
-    expect(text(renderer)).toContain('115.01 SAR');
+    expect(text(renderer)).toContain('SAR 100.01');
+    expect(text(renderer)).toContain('SAR 15.00');
+    expect(text(renderer)).toContain('SAR 115.01');
     expect(text(renderer)).toContain('The tax invoice will be issued and shown under Statements.');
     expect(text(renderer)).not.toContain('e-mail');
     await click(button(renderer, 'Continue to payment'));
@@ -34,10 +34,10 @@ describe('Wallet top-up', () => {
     const api = makeApi({ startTopup: vi.fn().mockResolvedValue({ payment_id: 'p1', url: 'https://payments.invalid/checkout' }) });
     const renderer = await renderPlan(<TopUpDialog api={api} open onClose={vi.fn()} redirect={vi.fn()} minSar={750} maxSar={1000} />);
     expect(input(renderer, 'Amount before VAT (SAR)').props.value).toBe('1,000');
-    expect(hasButton(renderer, '500.00 SAR')).toBe(false);
-    expect(hasButton(renderer, '1,000.00 SAR')).toBe(true);
-    expect(hasButton(renderer, '5,000.00 SAR')).toBe(false);
-    expect(text(renderer)).toContain('Enter 750.00 SAR to 1,000.00 SAR');
+    expect(hasButton(renderer, 'SAR 500.00')).toBe(false);
+    expect(hasButton(renderer, 'SAR 1,000.00')).toBe(true);
+    expect(hasButton(renderer, 'SAR 5,000.00')).toBe(false);
+    expect(text(renderer)).toContain('Enter SAR 750.00 to SAR 1,000.00');
     await change(input(renderer, 'Amount before VAT (SAR)'), '749.99');
     await click(button(renderer, 'Continue to payment'));
     expect(api.startTopup).not.toHaveBeenCalled();
@@ -45,8 +45,8 @@ describe('Wallet top-up', () => {
     await click(button(renderer, 'Continue to payment'));
     expect(api.startTopup).not.toHaveBeenCalled();
     await change(input(renderer, 'Amount before VAT (SAR)'), '1000');
-    expect(text(renderer)).toContain('150.00 SAR');
-    expect(text(renderer)).toContain('1,150.00 SAR');
+    expect(text(renderer)).toContain('SAR 150.00');
+    expect(text(renderer)).toContain('SAR 1,150.00');
     await click(button(renderer, 'Continue to payment'));
     expect(api.startTopup).toHaveBeenCalledWith(1000);
   });

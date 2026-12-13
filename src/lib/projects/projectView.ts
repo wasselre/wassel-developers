@@ -14,6 +14,7 @@
 //   * Slugs are resolved defensively (live slug first, seed fallback) because
 //     the live models were Builder-rebuilt with drifted slugs.
 
+import { riyalFirst } from '@/components/ui/standard/format';
 import { resolveLocalizedName, resolveArabicName, pickLocalized, type LocalizedName } from '@/lib/geo/localizedName';
 import { resolveProjectDelivery, type ProjectDelivery } from '@/lib/projectMessage/delivery';
 import type { AppModel, AppRecord, ModelField, FieldOption } from '@/types';
@@ -340,8 +341,8 @@ export function formatPriceRange(range: NumericRange | null, isAr: boolean): str
   if (!range) return null;
   const cur = isAr ? 'ر.س' : 'SAR';
   const locale = isAr ? 'ar-SA' : 'en-US';
-  if (range.min === range.max) return `${range.min.toLocaleString(locale)} ${cur}`;
-  return `${range.min.toLocaleString(locale)} – ${range.max.toLocaleString(locale)} ${cur}`;
+  if (range.min === range.max) return riyalFirst(`${range.min.toLocaleString(locale)} ${cur}`);
+  return riyalFirst(`${range.min.toLocaleString(locale)} – ${range.max.toLocaleString(locale)} ${cur}`);
 }
 
 export function formatRange(range: NumericRange | null, unit: string): string | null {

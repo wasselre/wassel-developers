@@ -125,14 +125,14 @@ export function TestNumbers({ t, phones, onChange, disabled, disabledReason }: {
 }
 
 /** A whole number in a box; the draft keeps what was typed, and a problem shows in words after leaving the box (P7.4). */
-export function NumberField({ t, label, value, min, max, onChange, disabled, hint, suffix }: {
-  t: T; label: string; value: number; min: number; max: number; onChange: (n: number) => void; disabled: boolean; hint?: string; suffix?: string;
+export function NumberField({ t, label, value, min, max, onChange, disabled, hint, prefix, suffix }: {
+  t: T; label: string; value: number; min: number; max: number; onChange: (n: number) => void; disabled: boolean; hint?: string; prefix?: string; suffix?: string;
 }) {
   const [text, setText] = useState(String(value));
   const [left, setLeft] = useState(false);
   const shown = Number(text) === value ? text : String(value);
   const out = !/^\d+$/.test(shown) || Number(shown) < min || Number(shown) > max;
-  return <TextField label={label} value={shown} inputMode="numeric" dir="ltr" disabled={disabled} hint={hint} suffix={suffix}
+  return <TextField label={label} value={shown} inputMode="numeric" dir="ltr" disabled={disabled} hint={hint} prefix={prefix} suffix={suffix}
     error={left && out ? t(`Write a whole number from ${min} to ${max}.`, `اكتب رقماً صحيحاً من ${min} إلى ${max}.`) : undefined}
     onBlur={() => setLeft(true)}
     onChange={(v) => { const digits = v.replace(/[^\d]/g, '').slice(0, 9); setText(digits); if (digits) onChange(Number(digits)); }} />;

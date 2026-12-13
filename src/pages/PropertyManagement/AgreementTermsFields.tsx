@@ -5,7 +5,7 @@ import {FEE_BASIS,word} from '@/lib/propertyManagement/labels';
 import {pmNumberText,pmValidNumber,type AgreementTerms} from './agreementDesign';
 import {usePmText} from './standardPm';
 export function AgreementTermsFields({value,onChange}:{value:AgreementTerms;onChange:(patch:Partial<AgreementTerms>)=>void}){
- const {t,isAr}=usePmText(),moneyError=t('أدخل مبلغاً غير سالب حتى 999,999,999,999.99 ر.س، بمنزلتين عشريتين كحد أقصى.','Enter a nonnegative amount up to 999,999,999,999.99 SAR with at most two decimal places.');
+ const {t,isAr}=usePmText(),moneyError=t('أدخل مبلغاً غير سالب حتى 999,999,999,999.99 ر.س، بمنزلتين عشريتين كحد أقصى.','Enter a nonnegative amount up to SAR\u00a0999,999,999,999.99 with at most two decimal places.');
  const amount=(key:'fee_fixed'|'repair_limit'|'reserve_amount',label:string,required=false)=><DecimalMoneyField key={key} label={label} value={value[key]} onChange={next=>onChange({[key]:next})} required={required} policy={{normalize:pmNumberText,validate:raw=>pmValidNumber(raw,2,99999999999999n,!required)?undefined:moneyError}}/>;
  return <><ChoiceButtons label={t('طريقة الأتعاب','Fee basis')} value={value.fee_basis} onChange={fee_basis=>onChange({fee_basis})} options={Object.keys(FEE_BASIS).map(value=>({value,label:word(FEE_BASIS,value,isAr)}))}/>
  {value.fee_basis==='percent_of_collected'&&<TextField label={t('نسبة الأتعاب ٪','Fee percent')} inputMode="decimal" dir="ltr" value={value.fee_percent} onChange={fee_percent=>onChange({fee_percent:pmNumberText(fee_percent)})} required validate={raw=>pmValidNumber(raw,3,100000n)?undefined:t('أدخل نسبة من 0 إلى 100، بثلاث منازل عشرية كحد أقصى.','Enter 0 to 100 percent with at most three decimal places.')}/>}

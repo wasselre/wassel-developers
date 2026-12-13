@@ -61,9 +61,9 @@ describe('refusals in the person’s language', () => {
 
 describe('display', () => {
   it('shows amounts as they came, with halalas only when there are some', () => {
-    expect(sar(1250000, false)).toBe('1,250,000.00\u00a0SAR');
-    expect(sar('85714.28', false)).toBe('85,714.28\u00a0SAR');
-    expect(sar(20000, true)).toBe('20,000.00\u00a0ر.س');
+    expect(sar(1250000, false)).toBe('SAR\u00a01,250,000.00');
+    expect(sar('85714.28', false)).toBe('SAR\u00a085,714.28');
+    expect(sar(20000, true)).toBe('\u206620,000.00\u2069\u00a0ر.س');
     for (const missing of [null, undefined, '', 'x']) expect(sar(missing, false)).toBe('—');
     expect(percent(2.75, false)).toBe('2.75%');
     expect(percent(null, false)).toBe('—');

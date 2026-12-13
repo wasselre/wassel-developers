@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 /**
  * Marketing Workspace — formatting.
  *
@@ -56,7 +57,7 @@ export function whole(v: number | null | undefined): number | null {
 /** Money. SAR is written ر.س in Arabic and SAR in English. */
 export function money(v: number | null | undefined, isAr: boolean): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-  return `${num(Math.round(v), isAr)} ${isAr ? 'ر.س' : 'SAR'}`;
+  return withRiyal(num(Math.round(v), isAr), isAr ? 'ar' : 'en');
 }
 
 const AR_MONTHS = [

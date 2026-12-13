@@ -4,7 +4,7 @@ import { Phone, Copy, StickyNote, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { money } from '@/components/ui/standard/format';
+import { riyalFirst, money } from '@/components/ui/standard/format';
 import '../records.css';
 
 /** An option's chip on the standard: readable text on the quiet chip, the Builder's colour as a dot beside it. */
@@ -374,7 +374,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       if (isFormulaErrorValue(value)) return <span className="font-mono font-bold text-[13px]" style={{ color: 'var(--standard-danger)' }}>{String(value)}</span>;
       if (typeof value === 'boolean') return <span>{value ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false')}</span>;
       const locale = isAr ? 'ar-SA-u-nu-latn' : 'en-SA';
-      const formatted = formatFormulaValue(value as number | string, field, locale);
+      const formatted = riyalFirst(formatFormulaValue(value as number | string, field, locale));
       return <bdi dir="auto">{formatted}</bdi>;
     }
 
@@ -436,7 +436,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       );
 
     case 'range': {
-      const str = formatRangeValue(field, value, isAr);
+      const str = riyalFirst(formatRangeValue(field, value, isAr));
       if (!str) return <span className="text-brand-earth">—</span>;
       return <span dir="ltr">{str}</span>;
     }

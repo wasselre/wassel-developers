@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 import { daysText } from '@/lib/commerce/format';
 
 export { daysText };
@@ -24,7 +25,7 @@ export function money(value: unknown, isAr: boolean): string {
     maximumFractionDigits: 2,
   });
   const number = westernDigits(text).replace(/[\u200e\u200f\u061c]/g, '');
-  return `\u2066${number}\u2069\u00a0${isAr ? 'ر.س' : 'SAR'}`;
+  return withRiyal(number, isAr ? 'ar' : 'en');
 }
 
 export function count(value: unknown, isAr: boolean): string {

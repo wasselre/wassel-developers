@@ -16,6 +16,7 @@
  * folded into them. Until 2026-10-04 this page showed lifetime totals for every
  * period ("the numbers are wrong for the month").
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   PaidAnalytics, PaidAnalyticsWindow, PLATFORM_LABELS, fetchPaidAnalytics,
@@ -178,11 +179,11 @@ export default function AnalyticsPage() {
                   <div className="mstage">
                     <div className="l">{isAr ? 'الظهور' : 'Impressions'}</div>
                     <div className="v">{num(t.impressions, isAr)}</div>
-                    <div className="x">CPM {num(Number(m.cpm.toFixed(1)), isAr)} {isAr ? 'ر.س / ألف' : 'SAR / 1k'}</div>
+                    <div className="x">CPM {withRiyal(num(Number(m.cpm.toFixed(1)), isAr), isAr ? 'ar' : 'en')}{isAr ? ' / ألف' : ' / 1k'}</div>
                   </div>
                   <div className="mgap">
                     <span className="arr">←</span>
-                    <div className="g">CTR <b>{num(Number(m.ctr.toFixed(2)), isAr)}{isAr ? '٪' : '%'}</b><br />CPC <b>{num(Number(m.cpc.toFixed(2)), isAr)}</b> {isAr ? 'ر.س' : 'SAR'}</div>
+                    <div className="g">CTR <b>{num(Number(m.ctr.toFixed(2)), isAr)}{isAr ? '٪' : '%'}</b><br />CPC <b>{withRiyal(num(Number(m.cpc.toFixed(2)), isAr), isAr ? 'ar' : 'en')}</b></div>
                   </div>
                   <div className="mstage">
                     <div className="l">{isAr ? 'النقرات' : 'Clicks'}</div>
@@ -191,7 +192,7 @@ export default function AnalyticsPage() {
                   </div>
                   <div className="mgap">
                     <span className="arr">←</span>
-                    <div className="g">{isAr ? 'تحويل' : 'Conv.'} <b>{num(t.clicks > 0 ? Number(((hLeads / t.clicks) * 100).toFixed(1)) : 0, isAr)}{isAr ? '٪' : '%'}</b><br />CPL <b>{num(Math.round(m.cpl), isAr)}</b> {isAr ? 'ر.س' : 'SAR'}</div>
+                    <div className="g">{isAr ? 'تحويل' : 'Conv.'} <b>{num(t.clicks > 0 ? Number(((hLeads / t.clicks) * 100).toFixed(1)) : 0, isAr)}{isAr ? '٪' : '%'}</b><br />CPL <b>{withRiyal(num(Math.round(m.cpl), isAr), isAr ? 'ar' : 'en')}</b></div>
                   </div>
                   <div className="mstage">
                     <div className="l">{isAr ? 'العملاء' : 'Leads'}</div>
@@ -287,7 +288,7 @@ export default function AnalyticsPage() {
               <div className="an-note">
                 {isAr
                   ? <>{num(Math.round(undatedSpend), true)} ر.س أُنفقت على حملات قديمة بلا أرقام يومية، فلا تدخل في أي فترة ولا تظهر أعلاه.</>
-                  : <>{num(Math.round(undatedSpend), false)} SAR was spent on older campaigns with no daily figures, so it belongs to no period and is not included above.</>}
+                  : <>{withRiyal(num(Math.round(undatedSpend), false), 'en')} was spent on older campaigns with no daily figures, so it belongs to no period and is not included above.</>}
               </div>
             )}
           </>
@@ -322,7 +323,7 @@ function MediaCard({
   return (
     <div className="mcard">
       <div className="top"><span className="abbr">{abbr}</span><span className="nm">{name}</span></div>
-      <div className="v">{val > 0 ? num(shown, isAr) : '—'} <small>{unit}</small></div>
+      <div className="v">{unit === 'SAR' && <><small>{unit}</small> </>}{val > 0 ? num(shown, isAr) : '—'}{unit !== 'SAR' && <> <small>{unit}</small></>}</div>
       <div className="sub"><Delta cur={val} prev={prev} invert={invert} isAr={isAr} /><span>{isAr ? 'عن الفترة السابقة' : 'vs previous'}</span></div>
       {spark && spark.length > 1 && <div className="spark"><Sparkline values={spark} color="var(--gold)" /></div>}
     </div>

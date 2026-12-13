@@ -1,3 +1,4 @@
+import { withRiyal } from '@/components/ui/standard/format';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { Plus, Trash2, ImagePlus } from 'lucide-react';
@@ -405,7 +406,7 @@ function formatTableFormulaValue(
   if (outputType === 'currency') {
     const code = (column.formula_currency ?? 'SAR').trim() || 'SAR';
     if (code.toUpperCase() === 'SAR') {
-      return `${body} ${locale.startsWith('ar') ? 'ر.س' : 'SAR'}`;
+      return withRiyal(body, locale.startsWith('ar') ? 'ar' : 'en');
     }
     return `${body} ${code}`;
   }

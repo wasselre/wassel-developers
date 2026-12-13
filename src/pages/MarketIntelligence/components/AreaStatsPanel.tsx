@@ -11,6 +11,7 @@
  *     fall inside an area and their absence would otherwise read as a thin market
  *   • an unresolved geo rule is called out rather than quietly contributing nothing
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { AlertTriangle, MapPin, Building2, Users, TrendingUp } from 'lucide-react';
 import type { AreaStats, GeoCoverage } from '@/lib/market/client';
 import { propertyTypeLabel } from '@/lib/market/propertyType';
@@ -129,7 +130,7 @@ export default function AreaStatsPanel({ stats, coverage, loading, isAr, budget,
         <div className="card p-4">
           <div className="mb-1 text-sm font-bold text-charcoal">{isAr ? 'ميزانية العميل مقابل السوق' : 'Client budget vs this market'}</div>
           <div className="text-[13px] text-charcoal/70">
-            {isAr ? 'الميزانية' : 'Budget'}: <b>{money(bMax)} {isAr ? 'ر.س' : 'SAR'}</b> ·{' '}
+            {isAr ? 'الميزانية' : 'Budget'}: <b>{withRiyal(money(bMax), isAr ? 'ar' : 'en')}</b> ·{' '}
             {isAr ? 'النطاق السائد' : 'Prevailing range'}: {money(price.p25)}–{money(price.p75)}
           </div>
           <div className={`mt-1.5 text-[13px] font-bold ${

@@ -7,6 +7,7 @@
  *
  * The CEO's state (s34) was removed with the CEO role on 2026-10-04.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -589,7 +590,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
               {num(Math.round(spent), isAr)}
             </span>
             <span style={{ fontSize: 11.5, color: 'var(--mute)' }}>
-              {isAr ? `من ${num(Math.round(budget), true)} ر.س` : `of ${num(Math.round(budget), false)} SAR`}
+              {isAr ? `من ${num(Math.round(budget), true)} ر.س` : `of SAR\u00a0${num(Math.round(budget), false)}`}
             </span>
           </div>
           <div className="meter" style={{ marginTop: 8 }}>
@@ -600,7 +601,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
             <div className="lbl" style={{ marginTop: 6, color: 'var(--mute)' }}>
               {isAr
                 ? `إجمالي الإنفاق حتى الآن على كل الحملات: ${num(Math.round(lifetime), true)} ر.س`
-                : `All campaigns, to date: ${num(Math.round(lifetime), false)} SAR`}
+                : `All campaigns, to date: SAR\u00a0${num(Math.round(lifetime), false)}`}
             </div>
           )}
         </div>
@@ -612,10 +613,7 @@ function PaidAdsCard({ data, isAr }: { data: MosOverview; isAr: boolean }) {
           <div>
             <div className="lbl">{isAr ? 'تكلفة العميل' : 'Cost per lead'}</div>
             <div style={{ fontFamily: 'var(--serif)', fontSize: 20 }}>
-              {cpl === null ? '—' : num(Math.round(cpl), isAr)}
-              {cpl !== null && (
-                <span style={{ fontSize: 11, color: 'var(--mute)' }}> {isAr ? 'ر.س' : 'SAR'}</span>
-              )}
+              {cpl === null ? '—' : withRiyal(num(Math.round(cpl), isAr), isAr ? 'ar' : 'en')}
             </div>
           </div>
           <div>

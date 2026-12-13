@@ -16,7 +16,7 @@ import ContactAdvertiserButton from '@/components/market/ContactAdvertiserButton
 import QualityBadge from '@/components/market/QualityBadge';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
-import { number as formatNumber } from '@/components/ui/standard/format';
+import { riyalFirst, number as formatNumber } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
 import { FuChoice, FuNotice, FuNoticeInView } from '../standard';
 import '../followups.css';
@@ -171,7 +171,7 @@ export default function FinderCard({
     ? (f.unit_types as unknown[]).filter((x): x is string => typeof x === 'string').map((t) => localizeUnitType(t, isAr)).join('، ')
     : '';
   const cur = L('ر.س', 'SAR');
-  const price = fmtRange(f.price_range, cur);
+  const priceText = fmtRange(f.price_range, cur), price = priceText && riyalFirst(priceText);
   const area = fmtRange(f.area_range, L('م²', 'm²'));
   const beds = fmtRange(f.bedroom_range, '');
   const baths = fmtRange(f.bathroom_range, '');

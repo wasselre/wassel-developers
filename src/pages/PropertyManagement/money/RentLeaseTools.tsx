@@ -80,7 +80,7 @@ export function ReminderTextTask({row,account,onClose}:{row:Row;account:Row|null
  const text=reminderText({tenant:String(row.tenant??''),number:String(row.number??''),unit:String(row.unit??''),overdue:n((row.balance as Row|null)?.overdue),since:account?.late_since?pmDay(account.late_since,language):'',company:companyNameForText(profile,isAr?'ar':'en'),lang:language});
  const copy=async()=>{try{await navigator.clipboard.writeText(text);setCopied('yes');}catch{setCopied('no');}};
  return <Overlay open title={t('نص تذكير','Reminder text')} onClose={onClose} primary={{label:t('نسخ النص','Copy the text'),onClick:copy}}>
-  <div className="pm-standard__form"><p className="pm-standard__text" dir={isAr?'rtl':'ltr'}>{text}</p>
+  <div className="pm-standard__form"><p className="pm-standard__text currency-letters" dir={isAr?'rtl':'ltr'}>{text}</p>
   {copied==='yes'&&<p role="status">{t('نُسخ النص. لم يُرسل شيء.','The text is copied. Nothing was sent.')}</p>}
   {copied==='no'&&<RevealedFailureBanner placement="in-place" message={t('منع المتصفح النسخ. حدّد النص وانسخه يدوياً.','The browser blocked copying. Select the text and copy it yourself.')} attempt={1}/>}
   <p className="pm-standard__note">{t('هذا نص للنسخ فقط؛ لا يرسل النظام رسائل. أرسله من قناة الشركة المعتمدة.','This is text to copy only; the system sends no message. Send it from the company’s approved channel.')}</p></div>

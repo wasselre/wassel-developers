@@ -52,6 +52,7 @@ const FACES = ['#7f8c9b', '#a8846c', '#6f9080', '#8c7fa0'];
 /** The comments themselves: real ones, or the page's sample. */
 function Comments({ facts }: { facts: ScreenFacts }) {
   const words = WORDS[facts.ar ? 'ar' : 'en'];
+  if (!facts.comments?.length && !knownNone(facts, 'comments')) return <div className="ig-none" />;
   if (!facts.comments?.length) return <div className="ig-none"><b>{words.noComments}</b><span>{words.start}</span></div>;
   return (
     <div className="ig-comments">{facts.comments.map((comment, key) => {

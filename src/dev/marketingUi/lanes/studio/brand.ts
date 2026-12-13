@@ -1,7 +1,7 @@
 /**
- * Studio → Brand. Without `?brand=…` the sample brand is marketingPreview.tsx's, as before. `brand=` shows the page in
- * another state: full, empty (the first day), dark, light, long (long names), rules (thirty of them), or fail (every
- * save refused). `brand=…&role=viewer` reads it as someone who may not change it. Invented sample names only.
+ * Studio → Brand. Without `?brand=…` it is the full sample: a logo, four colours, rules and calls to action. `brand=` shows it in
+ * another state: empty (the first day), dark, light, long (long names), rules (thirty of them), or fail (every
+ * save refused), or base for marketingPreview.tsx's own sample. `brand=…&role=viewer` reads it as someone who may not change it. Invented sample names only.
  */
 import type { WriterApi } from '@/lib/studioWriter/client';
 import { EMPTY_BRAND, type BrandColor, type BrandSettings, type CompanyFacts } from '@/lib/studioWriter/core';
@@ -39,7 +39,7 @@ const STATES: Record<string, () => BrandSettings> = {
 };
 
 export const withBrand = (api: WriterApi): WriterApi => {
-  const state = new URLSearchParams(window.location.search).get('brand') ?? '';
+  const state = new URLSearchParams(window.location.search).get('brand') ?? 'full';
   const start = STATES[state];
   if (!start) return api;
   let brand = start();

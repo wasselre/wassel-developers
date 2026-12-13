@@ -1,6 +1,7 @@
 /**
  * The brand on a post, from what is on the page now, saved or not. Neutral words only: no project, price or promise, and
- * the company's own name, logo, first colour and first call to action.
+ * the company's own name, logo, first colour and first call to action. Drawn as Instagram (Saad, 13 Dec 2026: Instagram first), and
+ * as an ad: only a sponsored post carries a button, where the call to action shows.
  */
 import { Smartphone } from 'lucide-react';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
@@ -17,7 +18,7 @@ export function BrandSample({ look }: { look: StudioAccount }) {
       'Drawn from what is on this page now, saved or not: the name, the logo, the first colour and the first call to action the company wrote. Its words are a sample, and it is never posted.',
     ) }}>
       <DevicePreview label={s.text('كيف تظهر الهوية على منشور', 'How the brand looks on a post')}>
-        <PostPreview kind="feed" format="4:5" account={look.account} cta={look.cta} caption={s.text('هنا يظهر نص المنشور.', 'The post’s text goes here.')}
+        <PostPreview platform="instagram" kind="ad" sponsored format="4:5" account={look.account} cta={look.cta} caption={s.text('هنا يظهر نص المنشور.', 'The post’s text goes here.')}
           mediaSlot={<WordsArt format="4:5" headline={look.account.name} subline={s.text('هنا تظهر كلمات التصميم.', 'The design’s words go here.')} logoUrl={look.account.avatarUrl} color={look.color} />} />
       </DevicePreview>
     </StudioCard>

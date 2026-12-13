@@ -9,7 +9,8 @@
  * "turned" opens the page wide (1180) and then turns the tablet upright, as a person does.
  *
  *   node scripts/product/pm-tablet.mjs [--out <folder>] [--pages rent,units] [--modes open,turned,landscape,closed,phone,wide] [--langs en,ar]
- *     [--origin http://127.0.0.1:5430] [--list]
+ *     [--origin http://127.0.0.1:5430] [--list] [--now 2026-12-13T12:00:00+03:00]
+ * --now stops the clock, so two versions' pictures can be compared pixel by pixel.
  * --out also writes a full-height picture of each page and findings.json. --list reports without failing.
  * Words that end in «…» are listed as notes, never as failures: a row of a table may end so when the whole is in its title.
  */
@@ -186,6 +187,7 @@ async function main() {
     for (const spec of pages) for (const mode of modes) for (const lang of langs) {
       const { size, from, query = '' } = MODES[mode], label = `${spec.name}-${mode}-${lang}`;
       const context = await browser.newContext({ viewport: { width: (from ?? size)[0], height: (from ?? size)[1] }, reducedMotion: 'reduce' });
+      if (arg('now')) await context.clock.setFixedTime(new Date(arg('now')));
       const page = await context.newPage(), errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       let result;

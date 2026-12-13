@@ -50,4 +50,5 @@
 }
 /* The price has its own row where the columns are narrow, so its currency never drops under it alone. */
 .project-card--list .fu-facts > :first-child { grid-column: 1 / -1; }
-@media (max-width: 767px) { .project-card--open .fu-facts > :first-child { grid-column: 1 / -1; } }
+/* In an opened project too, until the facts' three columns are wide enough for it (a laptop). */
+@media (max-width: 1023px) { .project-card--open .fu-facts > :first-child { grid-column: 1 / -1; } }

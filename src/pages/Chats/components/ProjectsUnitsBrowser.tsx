@@ -480,7 +480,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={L('ابحث باسم المشروع أو المطور أو الحي…', 'Search by project, developer, district…')}
+                    placeholder={L('ابحث عن مشروع', 'Search projects')}
+            aria-label={L('ابحث باسم المشروع أو المطور أو الحي', 'Search by project, developer or district')}
             className="form-input w-full ps-8 text-sm"
           />
         </div>

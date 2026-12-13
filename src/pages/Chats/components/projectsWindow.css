@@ -29,7 +29,7 @@
   .projects-window__surface .project-card--open .fu-project__image { width: 34%; max-height: 190px; margin: var(--standard-space-12); margin-inline-end: 0; }
 }
 /* Search, filter and the switch stand in one row at one height. */
-.projects-window__surface input.form-input { height: 44px; }
+.projects-window__surface input.form-input { height: 44px; font-family: var(--standard-font-family); }
 .projects-window__surface button.projects-window__round { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; padding: 0; }
 .projects-window__switch { height: 44px; }
 .projects-window__switch button { padding-inline: var(--standard-space-16); font-size: var(--standard-text-14); }

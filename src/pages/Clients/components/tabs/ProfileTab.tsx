@@ -8,6 +8,7 @@ import DynamicCell from '@/pages/Records/components/DynamicCell';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import { fieldBySlug, type ClientView, type ClientViewCtx } from '../../lib/clientView';
 import ClientSourceFact from '../ClientSourceFact';
+import LinkedPeople from '../LinkedPeople';
 import PreferredProjects from '../PreferredProjects';
 import PreferencesTab from './PreferencesTab';
 import { TabCard, when } from './tabParts';
@@ -94,6 +95,7 @@ export default function ProfileTab({ client, model, view, ctx, isAr, canEdit, se
       </TabCard>
 
       {showPreferenceEditor && <div className="client-tab__wide"><PreferencesTab client={client} clientsModel={model} isAr={isAr} canEdit={canEdit} /></div>}
+      <LinkedPeople clientId={client.id} isAr={isAr} canEdit={canEdit} />
       <div className="client-tab__wide"><PreferredProjects client={client} isAr={isAr} canEdit={canEdit} openDetails={section === 'options'} /></div>
       {notesField && permission(notesField) !== 'hidden' && (
         <TabCard

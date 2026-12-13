@@ -5,6 +5,7 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { Button } from '@/components/ui/standard/Button';
 import { openChatPopup } from '@/lib/chatPopup';
 import { installOpenReplyPreviewSend } from '@/lib/levelZero/openReply';
+import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { installResponsePreviewRpc } from '@/lib/levelZero/responses';
 import GlobalChatComposer from '@/pages/Chats/components/GlobalChatComposer';
 import { useAppStore } from '@/stores/appStore';
@@ -55,12 +56,18 @@ if (state === 'answered') thread.push(message(24, 'out', 12, ar ? 'الدفعة 
 let gone = false;
 let until = state === 'answered' ? minutes(12 - 30) : null;
 
+// ?linked=1: the one who writes is linked to a colleague's client, so no client and no employee is on the chat itself.
+const linked = params.has('linked');
+if (linked) installSalesPreviewRpc((name) => {
+  if (name === 'app_linked_person') return [{ person_id: 'a', name: 'منى · تجريبي', relationship: 'wife', client_id: 'a', client_name: null, owner_name_ar: 'نورة السالم', owner_name_en: 'Nora Alsalem', can_open: false, has_profile: false }];
+  throw new Error(`The design preview has no ${name}.`);
+});
 installResponsePreviewRpc(async (name, args) => {
   await new Promise((resolve) => setTimeout(resolve, 60));
   if (name === 'app_open_reply_access') {
     return gone ? { access: 'none' } : {
       access: 'open_reply', reply_id: 'sample-reply', line: 'app_sales', wid: 'sample@c.us', phone: `+966${'500000'}123`, can_send: state !== 'readonly', official: state === 'official',
-      until, owner_name_ar: 'نورة السالم', owner_name_en: 'Nora Alsalem', line_name_ar: 'خط المبيعات', line_name_en: 'Sales line',
+      until, owner_name_ar: linked ? null : 'نورة السالم', owner_name_en: linked ? null : 'Nora Alsalem', line_name_ar: 'خط المبيعات', line_name_en: 'Sales line',
     };
   }
   if (name === 'app_open_reply_messages') {

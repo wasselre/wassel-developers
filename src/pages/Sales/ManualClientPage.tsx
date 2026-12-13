@@ -24,9 +24,10 @@ import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/l
 import { UnsavedLinkGuard } from '@/pages/Records/unsavedLinkGuard';
 import { salesRpc } from '@/lib/appSales/client';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
-import { blocking, fullPhone, useColleagueClient, useOwnerChoices } from '@/lib/appSales/colleagueClient';
+import { blocking, fullPhone, registered, useNumberAnswer, useOwnerChoices } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from './components/ColleagueClientNote';
 import { HeardAboutQuestion, useHeardAboutField } from './components/HeardAboutQuestion';
+import { LinkedNumberNote } from './components/LinkedPersonNote';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 
@@ -243,7 +244,8 @@ export default function ManualClientPage() {
   const [chosenOwner, setChosenOwner] = useState('');
   // The number has a client already (a colleague's, one with no owner, a retired one or this person's own): one client
   // per number, so none is created here.
-  const taken = useColleagueClient(values.phone, !saved);
+  const numberAnswer = useNumberAnswer(values.phone, !saved);
+  const taken = registered(numberAnswer);
   const atColleague = blocking(taken);
   const ownClientId = useMemo(
     () => (taken?.state === 'yours' && model ? resolveClientLink(fullPhone(values.phone) ?? '', records[model.id] ?? [], phoneFieldSlugs(model)) : null),
@@ -421,6 +423,7 @@ export default function ManualClientPage() {
                 required
               />
             </FormRow>
+            {!taken && numberAnswer?.linked && <LinkedNumberNote people={numberAnswer.linked_to ?? []} />}
             {taken && (
               <ColleagueClientNote
                 client={taken}

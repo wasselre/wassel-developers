@@ -25,6 +25,8 @@ import { TextField } from '@/components/ui/standard/Field';
 import { phone as formatPhone } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
 import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
+import { linkedClientLabel, relationshipLabel, useLinkedTo } from '@/lib/appSales/linkedPeople';
+import { LinkedPersonNote } from '@/pages/Sales/components/LinkedPersonNote';
 import { FuCard, FuChoice, FuFailure, FuNotice, fuWhen } from '../standard';
 
 interface Props {
@@ -60,7 +62,11 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const missed = d.call_missed === true;
   const known = str(d.caller_kind) as CallerKind | null;
 
-  const [kind, setKind] = useState<CallerKind | null>(clientId ? 'client' : known);
+  const [kind, setKind] = useState<CallerKind | 'linked' | null>(clientId ? 'client' : known);
+  // A person linked to a client, without a profile of their own: their call is recorded for the client the employee names.
+  const linkedTo = useLinkedTo(phone, !clientId).filter((person) => !person.has_profile);
+  const [chosenClient, setChosenClient] = useState('');
+  const linkedClient = linkedTo.length === 1 ? linkedTo[0]!.client_id : linkedTo.some((person) => person.client_id === chosenClient) ? chosenClient : '';
   const [need, setNeed] = useState<ClientNeed | null>(null);
   const [name, setName] = useState(str(d.caller_known_name) ?? '');
   const [note, setNote] = useState('');
@@ -102,6 +108,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
 
   const submit = () => {
     if (!kind) return;
+    if (kind === 'linked') return linkedClient ? void save('linked_person', { client_id: linkedClient, ...named() }) : undefined;
     if (kind !== 'client') return void save('not_client', { caller_kind: kind, ...named() });
     if (need === 'maintenance') {
       if (!projectId || unitIds.length !== 1) return;
@@ -120,10 +127,11 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const done = ['completed', 'cancelled', 'skipped'].includes(String(d.followup_status));
   const outcome = str(d.call_result) ? getOutcome(String(d.call_result)) : undefined;
   const calls = Number(d.call_count ?? 1) || 1;
-  const canSave = !!kind && (kind !== 'client' || need === 'interested' || (need === 'maintenance' && !!projectId && unitIds.length === 1));
+  const canSave = !!kind && (kind !== 'linked' || !!linkedClient) && (kind !== 'client' || need === 'interested' || (need === 'maintenance' && !!projectId && unitIds.length === 1));
 
   const lang = isAr ? 'ar' : 'en';
   const saveReason = !kind ? (isAr ? 'اختر من المتصل أولاً.' : 'Choose who called first.')
+    : kind === 'linked' && !linkedClient ? (isAr ? 'اختر العميل الذي اتصل بشأنه.' : 'Choose the client they called about.')
     : kind === 'client' && !need ? (isAr ? 'اختر ماذا يريد العميل.' : 'Choose what the client wants.')
       : kind === 'client' && need === 'maintenance' && (!projectId || unitIds.length !== 1) ? (isAr ? 'اختر المشروع ووحدة واحدة.' : 'Choose the project and one unit.')
         : undefined;
@@ -164,13 +172,24 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
             <FuNotice tone="sand">{isAr ? 'اتصل بالرقم أولاً، ثم سجّل من المتصل. إن لم يرد، اختر «لم يرد».' : 'Call the number back first, then record who called. If nobody answers, choose “No answer”.'}</FuNotice>
           )}
 
+          <LinkedPersonNote people={linkedTo} />
           {!clientId && (
             <FuChoice
               label={isAr ? 'من المتصل؟' : 'Who called?'}
-              options={CALLER_KINDS.map((k) => ({ value: k.value, label: isAr ? k.ar : k.en }))}
+              options={[...(linkedTo.length > 0 ? [{ value: 'linked', label: isAr ? 'شخص مرتبط بعميل' : 'Linked to a client' }] : []),
+                ...CALLER_KINDS.map((k) => ({ value: k.value, label: isAr ? k.ar : k.en }))]}
               value={kind ?? ''}
-              onChange={(value) => { setKind(value as CallerKind); setNoAnswer(false); }}
+              onChange={(value) => { setKind(value as CallerKind | 'linked'); setNoAnswer(false); }}
               hint={known && known !== 'client' ? (isAr ? 'هذا الرقم محفوظ من قبل بهذا التصنيف.' : 'This number was classified before.') : undefined}
+            />
+          )}
+
+          {kind === 'linked' && linkedTo.length > 1 && (
+            <FuChoice
+              label={isAr ? 'بشأن أي عميل؟' : 'About which client?'}
+              options={linkedTo.map((person) => ({ value: person.client_id, label: `${linkedClientLabel(person, isAr)} · ${relationshipLabel(person.relationship, isAr)}` }))}
+              value={chosenClient}
+              onChange={setChosenClient}
             />
           )}
 
@@ -202,7 +221,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
             />
           )}
 
-          {kind && (kind !== 'client' || !clientId) && (
+          {kind && kind !== 'linked' && (kind !== 'client' || !clientId) && (
             <TextField label={isAr ? 'الاسم (اختياري)' : 'Name (optional)'} value={name} maxLength={120} onChange={setName} />
           )}
           {kind && (

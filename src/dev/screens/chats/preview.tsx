@@ -7,6 +7,8 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { installAccessPreviewRpc } from '@/lib/access/client';
+import { installSalesPreviewRpc } from '@/lib/appSales/client';
+import type { LinkedTo } from '@/lib/appSales/linkedPeople';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
 import { setPreviewBackend } from '@/lib/whatsappCloud/client';
@@ -47,6 +49,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
  *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo
  *   ?late=1               the records and messages arrive a moment after the page, as on a slow connection
+ *   ?linked=one|two      with ?open=: the open chat is a person's linked to one client, or to two
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused and every
  * store action that would call the server is answered from fixture.ts.
@@ -81,6 +84,16 @@ window.WebSocket = class {
 
 const officialLine = params.get('lines') === 'both';
 const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine });
+// A person linked to a client: their chat has no client of its own (20261216125000_client_people.sql).
+if (params.has('linked') && openKey) {
+  const chat = Object.values(fixture.records).flat().find((r) => r.id === CHAT_IDS[openKey]);
+  if (chat) chat.data = { ...chat.data, client_link: null, name: 'منى · تجريبي' };
+  const to: LinkedTo[] = [
+    { person_id: 'a', name: 'منى · تجريبي', relationship: 'wife', client_id: 'a', client_name: 'أحمد · تجريبي', owner_name_ar: 'سارة · تجريبي', owner_name_en: 'Sara · sample', can_open: true, has_profile: false },
+    { person_id: 'b', name: 'منى · تجريبي', relationship: 'sibling', client_id: 'b', client_name: null, owner_name_ar: 'فهد · تجريبي', owner_name_en: 'Fahad · sample', can_open: false, has_profile: false },
+  ];
+  installSalesPreviewRpc((name) => { if (name === 'app_linked_person') return to.slice(0, params.get('linked') === 'two' ? 2 : 1); throw new Error(`The design preview has no ${name}.`); });
+}
 // The client's page opened over a chat reads the person's access like the app does: the client page preview's
 // sample access, as the company owner so every sample workspace (our projects for the generator) is visible, answered
 // in the page.

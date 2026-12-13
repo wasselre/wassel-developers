@@ -14,7 +14,7 @@ export const CALL_RESULT_TYPE = 'register_call_result';
 export type CallerKind = 'client' | 'supplier' | 'contractor' | 'other';
 export type NotClientKind = Exclude<CallerKind, 'client'>;
 export type ClientNeed = 'maintenance' | 'interested';
-export type CallResultAction = 'not_client' | 'maintenance' | 'interested' | 'unreached';
+export type CallResultAction = 'linked_person' | 'not_client' | 'maintenance' | 'interested' | 'unreached';
 
 export const CALLER_KINDS: { value: CallerKind; ar: string; en: string }[] = [
   { value: 'client', ar: 'عميل', en: 'Client' },
@@ -30,6 +30,8 @@ export interface CallResultPayload {
   project_id?: string;
   unit_id?: string;
   retry_at?: string;
+  /** linked_person: the client the caller is linked to. */
+  client_id?: string;
 }
 
 export interface CallResultSaved {
@@ -49,6 +51,7 @@ export function needsClassification(data: Record<string, unknown>): boolean {
 }
 
 const REASONS: [RegExp, string, string][] = [
+  [/client this person is linked to/, 'اختر العميل الذي يرتبط به المتصل. ربما أُزيل الربط قبل قليل.', 'Choose the client the caller is linked to. The link may have just been removed.'],
   [/Choose the project and the unit/, 'اختر المشروع والوحدة.', 'Choose the project and the unit.'],
   [/not in the chosen project/, 'هذه الوحدة ليست في المشروع المختار.', 'This unit is not in the chosen project.'],
   [/Choose a project from the list/, 'اختر مشروعاً من القائمة.', 'Choose a project from the list.'],

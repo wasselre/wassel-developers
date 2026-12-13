@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { normalizePhone } from '@/lib/phone';
 import { salesRpc } from './client';
+import type { LinkedTo } from './linkedPeople';
 
 /** Who a typed number's client is with (app_sales_client_with_colleague). Only a colleague's answer carries a name. */
 export interface ColleagueClient {
   state: 'incomplete' | 'limit' | 'free' | 'yours' | 'colleague' | 'no_owner' | 'retired';
   owner_name_ar?: string;
   owner_name_en?: string;
+  /** The number is free, and a person linked to a client has it; `linked_to` names only clients this person may see. */
+  linked?: boolean;
+  linked_to?: LinkedTo[];
 }
 /** The answers that stop a new client: somebody has this number and this person can't open them. */
 export type BlockingClient = ColleagueClient & { state: 'colleague' | 'no_owner' | 'retired' };
@@ -31,11 +35,11 @@ export function blocking(answer: ColleagueClient | null): BlockingClient | null 
 const PAUSE = 600;
 
 /**
- * Asks once the number is whole and the typing has paused; null until it answers, and for every answer that changes
- * nothing (free, the limit, an older server). A failed question never stops anyone adding a client: the
+ * Asks once the number is whole and the typing has paused; null until it answers or on an older server. `registered`
+ * and `blocking` read the answer; a free number may still belong to a person linked to a client (`linked`). A failed question never stops anyone adding a client: the
  * save has its own check.
  */
-export function useColleagueClient(phone: string, enabled = true): RegisteredClient | null {
+export function useNumberAnswer(phone: string, enabled = true): ColleagueClient | null {
   const [found, setFound] = useState<{ number: string; answer: ColleagueClient } | null>(null);
   const answers = useRef(new Map<string, ColleagueClient>());
   const number = enabled ? fullPhone(phone) : null;
@@ -55,7 +59,7 @@ export function useColleagueClient(phone: string, enabled = true): RegisteredCli
     }, PAUSE);
     return () => { live = false; clearTimeout(timer); };
   }, [number]);
-  return found && found.number === number ? registered(found.answer) : null;
+  return found && found.number === number ? found.answer : null;
 }
 
 export interface ColleagueVisitResult { status: 'saved'; visit_id: string; told?: 'owner' | 'cover' | 'manager' | null; again?: boolean }

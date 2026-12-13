@@ -100,7 +100,14 @@ const ownerMove = ownerMoveAnswers(params.get('people') === 'many');
 const moves: unknown[] = [];
 const refusals: Record<string, string> = { changed: 'client_changed: This client changed, look again', unavailable: 'owner_unavailable: Choose an active sales employee', failed: 'network' };
 let refuseMove = refusals[params.get('move') ?? ''];
+// «الأشخاص المرتبطون»: nobody, or with ?people=some two, one of them with a profile of their own.
+const samplePhone = (last: string) => ['966', '50', '000', last].join('');
+const linkedPeople = params.get('people') === 'some' ? [
+  { id: 'p1', name: 'منى · تجريبي', phone: samplePhone('1101'), relationship: 'wife', version: 1, has_profile: false, own_client_id: null },
+  { id: 'p2', name: 'خالد · تجريبي', phone: samplePhone('1102'), relationship: 'sibling', version: 1, has_profile: true, own_client_id: CLIENT_NO_NEXT },
+] : [];
 installSalesPreviewRpc(async (name, args) => {
+  if (name === 'app_client_people') return linkedPeople;
   if (name === 'app_sales_owner_move_people') return ownerMove.people;
   if (name === 'app_sales_owner_move_summary') return ownerMove.summary((args.p_clients as string[])[0]!, args.p_to as string | null);
   if (name === 'app_sales_owner_move') {

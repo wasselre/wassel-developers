@@ -16,9 +16,10 @@ import type { AppRecord, ModelField } from '@/types';
 import { riyadhNowWithOffset, withRiyadhOffset } from '@/lib/time/riyadhInput';
 import { normalizePhone, splitPhone } from '@/lib/phone';
 import { saveRefusalReason } from '@/lib/parties/errors';
-import { blocking, saveColleagueVisit, useColleagueClient, type BlockingClient } from '@/lib/appSales/colleagueClient';
+import { blocking, saveColleagueVisit, useNumberAnswer, type BlockingClient } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from '@/pages/Sales/components/ColleagueClientNote';
 import { HeardAboutQuestion, useHeardAboutField } from '@/pages/Sales/components/HeardAboutQuestion';
+import { LinkedNumberNote } from '@/pages/Sales/components/LinkedPersonNote';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -184,7 +185,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
 
   // A number this person can't open: with a colleague, without an owner, or retired. The server says which, and the
   // visit is logged on that client instead of making a second one.
-  const lookedUp = useColleagueClient(newPhone, pickClient && newClient && !existingForPhone && !createdClientId);
+  const lookedUp = useNumberAnswer(newPhone, pickClient && newClient && !existingForPhone && !createdClientId);
   const taken = colleague?.client ?? blocking(lookedUp);
   const takenPhone = colleague?.phone ?? newE164;
 
@@ -424,6 +425,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                       disabled={!!createdClientId}
                       required
                     />
+                    {!taken && lookedUp?.linked && <LinkedNumberNote people={lookedUp.linked_to ?? []} />}
                     {taken ? <ColleagueClientNote client={taken} /> : (
                       <p className={`text-base ${existingForPhone ? 'font-bold text-brand-shade' : 'text-brand-earth'}`}>
                         {existingForPhone ? t.existingFor(String(existingForPhone.data.client_name ?? '')) : t.createdWith}

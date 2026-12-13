@@ -12,6 +12,8 @@ import { markReplyRead, mergeMessages, openReplyAccess, openReplyMessages, sendO
 import { phone as formatPhone } from '@/components/ui/standard/format';
 import { lineDownSendError, restrictionSendError } from '@/lib/whatsappLine/labels';
 import type { ChatMessage } from '@/types';
+import { useLinkedTo } from '@/lib/appSales/linkedPeople';
+import { LinkedPersonNote } from '@/pages/Sales/components/LinkedPersonNote';
 import { loadDraftText, saveDraftText } from '../lib/drafts';
 import { clockTime, dayLabel, riyadhDay } from './chatFormat';
 import { failureWords } from './failureWords';
@@ -102,6 +104,8 @@ export default function OpenReplyWindow({ chatId, reply, onClose }: { chatId: st
   const t = TEXT[language];
   const phone = useNarrowScreen();
   const owner = (isAr ? reply.owner_name_ar : reply.owner_name_en) || null;
+  // Nobody's client: perhaps a person linked to one.
+  const linkedTo = useLinkedTo(reply.phone, !owner).filter((person) => !person.has_profile);
 
   const draftKey = `reply:${reply.reply_id}`;
   const [text, setText] = useState(() => loadDraftText(draftKey));
@@ -244,6 +248,7 @@ export default function OpenReplyWindow({ chatId, reply, onClose }: { chatId: st
             {facts?.stopped_at && <p><BellOff aria-hidden="true" /><span>{t.stopped}</span></p>}
           </div>
         )}
+        {!ended && <LinkedPersonNote people={linkedTo} />}
         {ended && (
           <p className="open-reply__over" role="alert">
             <strong>{ended === 'time' ? t.timeOver : t.over}</strong>{body ? ` ${t.kept}` : ''}

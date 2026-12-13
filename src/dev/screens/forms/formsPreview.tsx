@@ -10,11 +10,16 @@ import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import QuickFollowupModal, { installCoveragePreview, type CoverageWindow, type LoadCoverage } from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
+import CallResultPanel from '@/pages/Followups/components/CallResultPanel';
+import LinkedPeople from '@/pages/Clients/components/LinkedPeople';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
+import '@/pages/Followups/followups.css';
 import LeadIntakeModal from '@/pages/Chats/components/LeadIntakeModal';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
+import type { LinkedPerson, LinkedTo } from '@/lib/appSales/linkedPeople';
 import { buildFormsFixture, type FormsFixtureStatus } from './formsFixture';
 import '@/index.css';
 import '@/lib/i18n';
@@ -33,6 +38,9 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  *                                          fallback rule (10:00–21:00) can never give, so the check proves the
  *                                          time follows the coverage at any hour it runs
  *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
+ *   ?screen=people|call                    «الأشخاص المرتبطون» of a client, and «من المتصل؟» for a linked number
+ *   ?people=none, ?edit=no                 the section empty; for a person who may only look
+ *   ?linked=one|two|colleague              what a typed or calling number is linked to
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
  *   ?with=colleague|no_owner|retired|limit|yours what the server says about the number 050 123 4567 (free otherwise); with it
@@ -47,7 +55,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  */
 const BASE = '/design-standard-forms-preview.html';
 const params = new URLSearchParams(window.location.search);
-const screen = (['visit', 'followup', 'intake'] as const).find((value) => value === params.get('screen')) ?? 'client';
+const screen = (['visit', 'followup', 'intake', 'people', 'call'] as const).find((value) => value === params.get('screen')) ?? 'client';
 const statuses: FormsFixtureStatus[] = ['loading', 'failed', 'no-access'];
 const status: FormsFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const from = (['tools', 'followup', 'chat'] as const).find((value) => value === params.get('from')) ?? 'tools';
@@ -93,6 +101,15 @@ const employees = [
   { user_id: '00000000-0000-4000-8000-000000000902', name_ar: 'فهد · تجريبي', name_en: 'Fahad · sample' },
   { user_id: '00000000-0000-4000-8000-000000000903', name_ar: 'ريم · تجريبي', name_en: 'Reem · sample' },
 ];
+const sample = (last: string) => ['966', '50', '000', last].join('');
+let people: LinkedPerson[] = params.get('people') === 'none' ? [] : [
+  { id: '00000000-0000-4000-8000-000000000911', name: 'منى · تجريبي', phone: sample('1101'), relationship: 'wife', version: 1, has_profile: false, own_client_id: null },
+  { id: '00000000-0000-4000-8000-000000000912', name: 'خالد · تجريبي', phone: sample('1102'), relationship: 'sibling', version: 1, has_profile: true, own_client_id: '00000000-0000-4000-8000-000000000201' },
+];
+const linkedTo: LinkedTo[] = ([
+  { person_id: 'a', name: 'منى · تجريبي', relationship: 'wife', client_id: '00000000-0000-4000-8000-000000000201', client_name: 'عميل تجريبي أ', owner_name_ar: 'سارة · تجريبي', owner_name_en: 'Sara · sample', can_open: true, has_profile: false },
+  { person_id: 'b', name: 'منى · تجريبي', relationship: 'sibling', client_id: '00000000-0000-4000-8000-000000000202', client_name: null, owner_name_ar: 'سارة · تجريبي', owner_name_en: 'Sara · sample', can_open: false, has_profile: false },
+] satisfies LinkedTo[]).slice(0, params.get('linked') === 'two' ? 2 : 1);
 const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 (window as unknown as { __formsPreviewCalls: typeof calls }).__formsPreviewCalls = calls;
 installSalesPreviewRpc((name, args) => {
@@ -100,8 +117,21 @@ installSalesPreviewRpc((name, args) => {
   if (name === 'app_sales_client_with_colleague') {
     // «yours» is one of the sample clients, so the page can open it.
     const state = withWhom && String(args.p_phone).endsWith(withWhom === 'yours' ? '500000003' : '501234567') ? withWhom : 'free';
+    if (state === 'free' && params.get('linked')) return { state, linked: true, linked_to: params.get('linked') === 'colleague' ? [] : linkedTo };
     return state === 'colleague' ? { state, owner_name_ar: employees[0]!.name_ar, owner_name_en: employees[0]!.name_en } : { state };
   }
+  if (name === 'app_client_people') return people;
+  if (name === 'app_client_person_save') {
+    const data = args.p_data as Pick<LinkedPerson, 'name' | 'phone' | 'relationship'>;
+    const old = people.find((person) => person.id === args.p_id);
+    if (people.some((person) => person.id !== args.p_id && `+${person.phone}` === data.phone)) throw new Error('This number is already linked to the client');
+    if (old) people = people.map((person) => (person === old ? { ...old, ...data, phone: data.phone.slice(1), version: old.version + 1 } : person));
+    else people = [...people, { id: String(args.p_id), ...data, phone: data.phone.slice(1), version: 1, has_profile: false, own_client_id: null }];
+    return { id: args.p_id, version: 1 };
+  }
+  if (name === 'app_client_person_remove') { people = people.filter((person) => person.id !== args.p_id); return null; }
+  if (name === 'app_linked_person') return linkedTo;
+  if (name === 'app_call_result_save') return { status: 'completed', call_result: 'caller_other', client_id: null, client_created: false };
   if (name === 'app_sales_colleague_visit') {
     if (saveMode === 'refuse') throw new Error("This client's visit to this project is already recorded for that day");
     return { status: 'saved', visit_id: args.p_visit, told: withWhom === 'no_owner' ? 'manager' : 'owner' };
@@ -246,6 +276,19 @@ function IntakeHost() {
   );
 }
 
+function PeopleHost() {
+  const isAr = useStandardLanguage() === 'ar';
+  return <section className="design-screens__destination" style={{ alignItems: 'stretch' }}><LinkedPeople clientId="00000000-0000-4000-8000-000000000201" isAr={isAr} canEdit={params.get('edit') !== 'no'} /></section>;
+}
+
+function CallHost() {
+  const models = useAppStore((state) => state.models);
+  const [saved, setSaved] = React.useState('');
+  const record = React.useMemo(() => ({ id: '00000000-0000-4000-8000-000000000930', model_id: models.find((m) => m.name === 'followups')?.id ?? '', created_at: '', updated_at: '', version: 1,
+    data: { caller_phone: `+${sample('1101')}`, call_at: new Date().toISOString(), followup_status: 'open' } }) as AppRecord, [models]);
+  return <section className="design-screens__destination" style={{ alignItems: 'stretch' }}><CallResultPanel record={record} readOnly={false} onSaved={(result) => setSaved(result.status)} />{saved && <p data-saved-call={saved}>{saved}</p>}</section>;
+}
+
 function Toasts() {
   const toasts = useAppStore((state) => state.toasts);
   return (
@@ -269,7 +312,7 @@ function Preview() {
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · مستشار · لا اتصال بالشبكة' : 'Local preview · sample data · sales rep · no network'}
         </p>
         <PreviewMenuFrame className="design-screens__main">
-          {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'intake' ? <><IntakeHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
+          {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'intake' ? <><IntakeHost /><Toasts /></> : screen === 'people' ? <UndoProvider><PeopleHost /></UndoProvider> : screen === 'call' ? <CallHost /> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
             <>
               {/* The app's side menu is a router link outside the page, as Sidebar.tsx draws it. */}
               {sideMenu && (

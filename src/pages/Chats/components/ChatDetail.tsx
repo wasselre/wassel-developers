@@ -34,6 +34,8 @@ import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { useCanEditRecord } from '@/hooks/usePermission';
 import CompleteWhatsAppFollowupModal from './CompleteWhatsAppFollowupModal';
 import LeadIntakeModal from './LeadIntakeModal';
+import { useLinkedTo } from '@/lib/appSales/linkedPeople';
+import { LinkedPersonNote } from '@/pages/Sales/components/LinkedPersonNote';
 import ContactIntakeModal from './ContactIntakeModal';
 import OfficerIntakeModal from './OfficerIntakeModal';
 import LogInteractionModal from './LogInteractionModal';
@@ -269,8 +271,12 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
     ? switcher.some((d) => d.device_id === openLine.group && d.is_operations)
     : isOperationsChat(data, waDevices);
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
+  // A person linked to a client, with no profile of their own: their chat is never the client's, even where the client's
+  // second number is this one and this browser linked them for a moment.
+  const linkedTo = useLinkedTo(phone, !operationsChat).filter((person) => !person.has_profile);
+  const isLinkedPerson = linkedTo.length > 0;
   const linkedClient = useMemo<AppRecord | null>(() => {
-    if (!clientsModel || operationsChat) return null;
+    if (!clientsModel || operationsChat || isLinkedPerson) return null;
     const clientRecords = records[clientsModel.id] ?? [];
     if (storedClientLinkId) {
       const stored = clientRecords.find((r) => r.id === storedClientLinkId);
@@ -278,7 +284,7 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
     }
     if (!phone) return null;
     return matchRecordByPhone(phone, clientRecords, phoneFieldSlugs(clientsModel));
-  }, [clientsModel, records, storedClientLinkId, phone, operationsChat]);
+  }, [clientsModel, records, storedClientLinkId, phone, operationsChat, isLinkedPerson]);
   const clientLinkId = linkedClient?.id ?? null;
   const canEditClient = useCanEditRecord(clientsModel, linkedClient);
   const linkedClientData = linkedClient ? (linkedClient.data as Record<string, unknown>) : null;
@@ -761,6 +767,8 @@ export default function ChatDetail({ recordId, line = null, onePane }: {
           </div>
         )}
       </header>
+
+      {isLinkedPerson && <div className="px-4 pt-2"><LinkedPersonNote people={linkedTo} /></div>}
 
       {/* CRM actions inline, the preference chips and the main project — COMPUTER ONLY and not when the header is
           collapsed (re-clicking the chevron brings them back). */}

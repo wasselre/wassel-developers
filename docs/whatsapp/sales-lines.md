@@ -81,6 +81,17 @@ A message on an owned sales line is captured by Level Zero, like the official li
 
 The company number is `waha:<session>`, so these deadlines are reported separately from the official line's.
 
+## People linked to a client
+
+A wife, a father, a representative: the section "Linked people" (الأشخاص المرتبطون) on the client's Profile tab (migration 20261216125000; the assistant's half is 20261216130000, in the same release).
+
+- **Their chat is never the client's.** The link is only in `app_client_people`; a trigger keeps `client_link` empty on their chat and calls, whoever writes it. The assistant is off there, no reminder of the client goes there, and each person's stop is their own.
+- **No new client.** A message, an ad message or a call from a linked number makes none (`sales_intake`, `mos_capture_ad_acquisition`). A form they fill in themselves makes their own profile. With a profile of their own they are an ordinary client, and the link stays.
+- **Who answers:** on a shared line as for the client (their owner first); on a salesperson's own line the line's owner. A number linked to two clients goes by the usual routing, and the employee says which client it is about.
+- **Who sees what:** who may see the client's conversations may open the chat. Who only has to answer learns which employee the client is with, never the client's name.
+- **When the client moves** to another employee, the linked people and a waiting reply go along.
+- A chat whose id hides the number is recognised only when its record knows the number.
+
 ## Answering a reply to a colleague's client
 
 Whoever is given a reply may read that one conversation and answer it, without seeing the client otherwise (migration 20261214220000, owner's rule of 13 Dec 2026). "Open conversation" then opens a small window of its own (`OpenReplyWindow.tsx`) instead of the full conversation.

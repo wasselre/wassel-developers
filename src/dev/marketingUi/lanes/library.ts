@@ -18,7 +18,7 @@ const VOCAB = ([
 
 interface Sample {
   title: string; type: string; ratio: Ratio; kind: 'image' | 'video' | 'pdf'; project?: string; reach: FileReach;
-  waiting?: boolean; expired?: boolean; noPicture?: boolean; said?: string; notMarketing?: boolean;
+  waiting?: boolean; expired?: boolean; noPicture?: boolean; said?: string; category?: string; notMarketing?: boolean;
 }
 const SAMPLES: Sample[] = [
   { title: 'واجهة الواحة نهاراً', type: 'raw_photo', ratio: '16:9', kind: 'image', project: P1, reach: 'staff' },
@@ -32,7 +32,7 @@ const SAMPLES: Sample[] = [
   { title: 'مخطط وحدة A-12', type: 'unit_plan', ratio: '1:1', kind: 'image', project: P2, reach: 'clients' },
   { title: 'مدخل برج الريم من جهة الشارع الرئيسي بعد اكتمال الواجهة', type: 'raw_photo', ratio: '4:5', kind: 'image', project: P3, reach: 'staff' },
   { title: 'منشور الدفعة الأولى', type: 'design', ratio: '4:5', kind: 'image', project: P3, reach: 'clients', expired: true },
-  { title: 'المسبح والحديقة', type: 'raw_photo', ratio: '16:9', kind: 'image', project: P3, reach: 'staff' },
+  { title: 'المسبح والحديقة', type: 'raw_photo', ratio: '16:9', kind: 'image', project: P3, reach: 'staff', category: 'hero_image' },
   { title: 'شعار الشركة', type: 'logo', ratio: '1:1', kind: 'image', reach: 'public' },
   { title: 'غرفة المعيشة', type: 'raw_photo', ratio: '4:5', kind: 'image', project: P1, reach: 'staff' },
   { title: 'مطبخ الشقة', type: 'raw_photo', ratio: '4:5', kind: 'image', reach: 'staff' },
@@ -55,7 +55,7 @@ const rows = samples.map((s, index): Row => {
     original_name: `${s.title}.${s.kind === 'video' ? 'mp4' : s.kind === 'pdf' ? 'pdf' : 'png'}`, mime_type: s.kind === 'video' ? 'video/mp4' : s.kind === 'pdf' ? 'application/pdf' : 'image/png', size_bytes: 640_000 + (index % 19) * 310_000,
     owner_user_id: ME, uploaded_by_user_id: ME, created_at: day(-index), updated_at: day(-index), valid_from: null, valid_until: s.expired ? day(-3) : null, archived_at: null, folder_id: null,
     storage_bucket: 'files', storage_path: storagePath(id), link_count: s.project ? 1 + (index % 3) : 0, thumb_path: s.noPicture ? null : stillPath(id), duration_seconds: s.kind === 'video' ? 18 + index : null,
-    width_px: files.get(id)!.width, height_px: files.get(id)!.height, aspect_ratio: s.ratio, primary_category: s.type === 'logo' || s.type === 'other' ? null : s.type,
+    width_px: files.get(id)!.width, height_px: files.get(id)!.height, aspect_ratio: s.ratio, primary_category: s.category ? s.category : s.type === 'logo' || s.type === 'other' ? null : s.type,
     asset_nature: index % 5 === 3 ? 'rendered' : 'real', acquisition_source: index % 4 ? 'own_shoot' : 'developer', production_state: s.type.startsWith('raw') ? 'raw' : 'final',
     reach: s.reach, reach_waiting: s.waiting ?? false, ai_description: s.said ?? null, project: s.project, marketing: !s.notMarketing,
   } as unknown as Row;

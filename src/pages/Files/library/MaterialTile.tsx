@@ -34,6 +34,18 @@ interface Props {
   onToggle: (f: BusinessFileRow, additive: boolean) => void;
 }
 
+/** A type and the content categories that only say it again, where the two are stored under different names. */
+const SAME_AS_TYPE: Record<string, readonly string[]> = {
+  raw_footage: ['raw_photo', 'raw_video'],
+  other: ['general_file'],
+  floor_plan: ['unit_plan'],
+};
+
+/** Whether the category tells nothing the type does not. By the stored values: their names are each company's, per language. */
+export function categoryRepeatsType(category: string, type: string): boolean {
+  return category === type || SAME_AS_TYPE[type]?.includes(category) === true;
+}
+
 /** Who can see the file, then what needs attention, then what it is. Shared by the card and the list row. */
 export function materialTags(file: BusinessFileRow, types: FileDocumentTypeRow[], hideType: boolean, isAr: boolean, t: ReturnType<typeof useTranslation>['t']) {
   const tags: Array<{ key: string; tone: StatusTone; text: string }> = [];
@@ -42,10 +54,10 @@ export function materialTags(file: BusinessFileRow, types: FileDocumentTypeRow[]
   else if (file.confidentiality === 'restricted') tags.push({ key: 'reach', tone: 'quiet', text: t('files.library.badge.restricted') });
   if (file.valid_until && new Date(file.valid_until).getTime() < Date.now()) tags.push({ key: 'expired', tone: 'danger', text: t('files.library.badge.expired') });
   if (file.status !== 'active') tags.push({ key: 'status', tone: 'quiet', text: statusLabel(file.status, t) });
-  const type = documentTypeLabel(file.document_type, types, isAr);
-  const category = file.primary_category ? primaryCategoryLabel(file.primary_category, isAr) : '';
-  if (category && category !== type) tags.push({ key: 'category', tone: 'quiet', text: category });
-  if (!hideType) tags.push({ key: 'type', tone: 'quiet', text: type });
+  if (file.primary_category && !categoryRepeatsType(file.primary_category, file.document_type)) {
+    tags.push({ key: 'category', tone: 'quiet', text: primaryCategoryLabel(file.primary_category, isAr) });
+  }
+  if (!hideType) tags.push({ key: 'type', tone: 'quiet', text: documentTypeLabel(file.document_type, types, isAr) });
   return tags;
 }
 

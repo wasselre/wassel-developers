@@ -171,7 +171,7 @@ $$;
 -- What an outcome changed: its picture, or for an older outcome the same thing rebuilt.
 CREATE FUNCTION app_private.outcome_picture(p_f public.records) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE kept jsonb; v_at timestamptz; v_until timestamptz; cid uuid := app_private.lz_uuid(app_private.sales_id(p_f.data->'client_id')); cat jsonb; recipe jsonb; v_stage text; miles text[];
+DECLARE kept jsonb; v_at timestamptz; v_until timestamptz; cid uuid := app_private.lz_uuid(app_private.sales_id(p_f.data->'client_id')); cat jsonb; recipe jsonb; v_stage text; miles text[]; moved uuid[];
   fm uuid := p_f.model_id; am uuid := (SELECT m.id FROM public.models m WHERE m.name = 'appointments');
   h public.app_record_history; cb jsonb := '{}'; ca jsonb := '{}'; k text; v_source text := 'history'; v_step int := nullif(p_f.data->>'sequence_step', '')::int; v_run uuid := app_private.lz_uuid(p_f.data->>'sequence_run_id');
 BEGIN
@@ -181,7 +181,10 @@ BEGIN
   recipe := app_private.sales_outcome(cat, app_private.sales_id(p_f.data->'followup_type'), p_f.data->>'call_result', true);
   v_stage := coalesce(recipe->'client_update_preview'->'stage_by_lost_reason'->>(p_f.data->>'lost_reason'), recipe->'client_update_preview'->>'stage');
   SELECT e.created_at INTO v_at FROM public.app_sales_events e WHERE e.event_key = 'complete:' || p_f.id::text;
-  miles := ARRAY(SELECT jsonb_object_keys(coalesce(cat->'milestones', '{}'::jsonb))) || ARRAY['client_retired'];
+  -- The appointments this outcome changed. What followed from that change is the outcome's own doing; any other milestone of
+  -- the same moment (a booking, a reservation that closed this follow-up) is not.
+  moved := ARRAY(SELECT DISTINCT y.record_id FROM public.app_record_history y WHERE y.client_id = cid AND y.model_name = 'appointments' AND y.op = 'update' AND y.at >= v_at AND y.after->>'sales_outcome_followup_id' = p_f.id::text);
+  miles := ARRAY['client_retired'] || CASE WHEN cardinality(moved) = 0 THEN ARRAY(SELECT jsonb_object_keys(coalesce(cat->'milestones', '{}'::jsonb))) ELSE '{}'::text[] END;
   -- The client's values before: the first change of each field from the outcome's moment on, and before the client's next outcome.
   IF v_at IS NOT NULL THEN
     SELECT least(v_at + interval '1 minute', min(e.created_at)) INTO v_until FROM public.app_sales_events e WHERE e.client_id = cid AND e.created_at > v_at;
@@ -207,7 +210,8 @@ BEGIN
     'moved', coalesce((SELECT jsonb_object_agg(t.id, jsonb_build_object('before', jsonb_build_object('scheduled_datetime', t.data->'original_due_at'), 'after', app_private.outcome_keys(t.data, 'moved')))
         FROM public.records t WHERE t.model_id = fm AND app_private.sales_id(t.data->'client_id') = cid::text AND t.data->>'override_applied_from' = p_f.id::text AND app_private.outcome_open(t.data)), '{}'::jsonb),
     'created', coalesce((SELECT jsonb_agg(t.id) FROM public.records t WHERE t.model_id = fm AND app_private.sales_id(t.data->'client_id') = cid::text AND app_private.outcome_open(t.data)
-         AND (t.data->>'sales_event_key' = 'complete:' || p_f.id::text OR (t.data->>'sequence_run_id' = v_run::text AND t.created_at = v_at))), '[]'::jsonb),
+         AND (t.data->>'sales_event_key' = 'complete:' || p_f.id::text OR (t.data->>'sequence_run_id' = v_run::text AND t.created_at = v_at)
+           OR (t.created_at = v_at AND app_private.lz_uuid(app_private.sales_id(t.data->'appointment_id')) = ANY (moved)))), '[]'::jsonb),
     'runs', coalesce((SELECT jsonb_agg(jsonb_build_object('id', r.id, 'after', jsonb_build_object('status', r.status, 'step_index', r.step_index),
           'before', (to_jsonb(r) - 'definition' - 'events') || jsonb_build_object('status', 'active', 'ended_at', NULL, 'end_reason', NULL, 'next_at', NULL, 'current_task_id', NULL)
             || CASE WHEN r.id = v_run AND v_step IS NOT NULL THEN jsonb_build_object('step_index', v_step - 1) ELSE '{}'::jsonb END))
@@ -492,7 +496,7 @@ BEGIN
   FOR k IN SELECT jsonb_object_keys(coalesce(af->'sales_milestones', '{}'::jsonb)) LOOP
     IF NOT (coalesce(b->'sales_milestones', '{}'::jsonb) ? k) AND (miles->k) = (af->'sales_milestones'->k) AND app_private.sales_stage_order(k) > app_private.sales_stage_order(v_stage) THEN miles := miles - k; END IF;
   END LOOP;
-  IF app_private.sales_stage_order(v_stage) > 0 AND NOT (miles ? v_stage) AND put ? 'client_stage' THEN miles := miles || jsonb_build_object(v_stage, now()); END IF;
+  IF app_private.sales_stage_order(v_stage) > 0 AND NOT (miles ? v_stage) AND put ? 'client_stage' AND v_stage IS DISTINCT FROM b->>'client_stage' THEN miles := miles || jsonb_build_object(v_stage, now()); END IF;
   IF miles <> coalesce(c->'sales_milestones', '{}'::jsonb) THEN put := put || jsonb_build_object('sales_milestones', miles); END IF;
   IF put <> '{}'::jsonb OR cardinality(gone) > 0 THEN UPDATE public.records SET data = (data - gone) || put WHERE id = cid; END IF;
 END $$;

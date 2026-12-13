@@ -52,6 +52,10 @@ const KINDS: Record<string, Kind> = {
     todo: ['Follow the client up yourself, and ask whoever sets up the sales rules to add the steps.', 'تابع العميل بنفسك، واطلب ممن يضبط قواعد المبيعات إضافة الخطوات.'], link: 'client',
   },
   sales_board_sweep_failed: { what: ['The board\'s regular check of alarms did not finish.', 'لم يكتمل الفحص الدوري لتنبيهات اللوحة.'] },
+  outcome_picture_failed: {
+    what: ['An outcome was saved, but not what it changed.', 'حُفظت نتيجة متابعة، ولم يُحفظ ما غيّرته.'],
+    todo: ['If it has to be corrected, whoever corrects it confirms the client\'s stage.', 'إذا احتاجت تصحيحاً، يؤكد من يصححها مرحلة العميل.'], link: 'task',
+  },
   sales_push_failed: {
     what: ['A notification to a salesperson\'s phone was not sent.', 'لم يُرسل إشعار إلى جوال موظف المبيعات.'],
     todo: ['They may have missed it: check their open tasks with them.', 'ربما فاته: راجع معه مهامه المفتوحة.'],

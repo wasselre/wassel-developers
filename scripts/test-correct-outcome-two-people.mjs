@@ -99,22 +99,22 @@ await test('a preview and a correction at once: the preview changes nothing', as
 // ------------------------------------------------------------------------------------------------ time
 const CLIENTS = Number(process.env.CLIENTS ?? 0);
 if (CLIENTS) {
-  console.log(`\nWith ${CLIENTS} clients, each with six closed and two open follow-ups and an appointment:`);
+  console.log(`\nWith ${CLIENTS} clients, spread over 40 salespeople, each with six closed and two open follow-ups and an appointment:`);
   await db.exec('SET session_replication_role = replica');
-  await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_name','Synthetic','phone_number','9665'||lpad((20000000+i)::text,8,'0'),'client_owner',$2::text,'client_stage','زيارة','client_status','مهتم'),$2::uuid from generate_series(1,$3::int) i`, [M.clients, U.sara, CLIENTS]);
-  await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_id',c.id,'sales_rep',$2::text,'followup_type',jsonb_build_array('promised_answer'),'scheduled_datetime',now()+interval '1 day','followup_status',case when k>6 then 'open' else 'completed' end,'actual_datetime',now()-make_interval(days=>k),'call_result','answer_given'),$2::uuid from records c, generate_series(1,8) k where c.model_id=$3 and c.data->>'client_name'='Synthetic'`, [M.followups, U.sara, M.clients]);
+  await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_name','Synthetic','phone_number','9665'||lpad((20000000+i)::text,8,'0'),'client_owner','00000000-0000-4000-9000-'||lpad((i%40)::text,12,'0'),'client_stage','زيارة','client_status','مهتم'),$2::uuid from generate_series(1,$3::int) i`, [M.clients, U.sara, CLIENTS]);
+  await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_id',c.id,'sales_rep',c.data->>'client_owner','followup_type',jsonb_build_array('promised_answer'),'scheduled_datetime',now()+interval '1 day','followup_status',case when k>6 then 'open' else 'completed' end,'actual_datetime',now()-make_interval(days=>k),'call_result','answer_given'),$2::uuid from records c, generate_series(1,8) k where c.model_id=$3 and c.data->>'client_name'='Synthetic'`, [M.followups, U.sara, M.clients]);
   await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),(select id from models where name='appointments'),jsonb_build_object('client_id',c.id,'appointment_date',now()+interval '3 days','appointment_status','scheduled','sales_rep',$1::text),$1::uuid from records c where c.model_id=$2 and c.data->>'client_name'='Synthetic'`, [U.manager, M.clients]);
   await db.exec('SET session_replication_role = origin; ANALYZE');
   const median = (list) => [...list].sort((x, y) => x - y)[Math.floor(list.length / 2)], worst = (list) => Math.max(...list), ms = (t) => `${t.toFixed(1)} ms`;
   const timed = async (body) => { const t = performance.now(); await body(); return performance.now() - t; };
   const closeAll = async (list) => { const out = []; for (const { f } of list) out.push(await timed(() => db.query(`update records set data=data||jsonb_build_object('followup_status','completed','call_result','not_interested','lost_reason','price','outcome_notes','x','actual_datetime',now(),'completed_by_user',$2::text) where id=$1`, [f, U.sara]))); return out; };
-  const batch = async () => { const out = []; for (let i = 0; i < 60; i += 1) out.push(await wrong({ close: false })); return out; };
+  const batch = async () => { const out = []; for (let i = 0; i < 30; i += 1) out.push(await wrong({ close: false })); return out; };
   const switchTriggers = (how) => db.exec(['az_app_outcome_picture_insert', 'az_app_outcome_picture_update', 'zzzzz_app_outcome_picture_insert', 'zzzzz_app_outcome_picture_update'].map((t) => `ALTER TABLE records ${how} TRIGGER ${t};`).join(' '));
   const warm = await batch(); await closeAll(warm);
   const withPicture = [], without = [];
   for (let r = 0; r < 3; r += 1) { await switchTriggers('DISABLE'); without.push(...await closeAll(await batch())); await switchTriggers('ENABLE'); withPicture.push(...await closeAll(await batch())); }
   console.log(`  closing a follow-up: ${ms(median(without))} without the picture, ${ms(median(withPicture))} with it (slowest ${ms(worst(without))} and ${ms(worst(withPicture))})`);
-  const list = []; for (let i = 0; i < 60; i += 1) list.push(await wrong());
+  const list = []; for (let i = 0; i < 40; i += 1) list.push(await wrong());
   // The preview takes the sales lock at its start and gives it back when it is undone: its whole time is the longest anybody waits.
   const previews = []; for (const { f } of list) previews.push(await timed(() => rpc(a, 'sara', 'app_outcome_preview', f, 'no_answer', {}, {})));
   const real = []; for (const { f } of list) real.push(await timed(() => rpc(a, 'sara', 'app_outcome_correct', f, 'no_answer', {}, {}, reference(), null)));

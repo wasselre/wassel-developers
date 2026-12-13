@@ -14,7 +14,7 @@ import { TextField } from '@/components/ui/standard/Field';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { formatFull } from '@/components/ui/standard/dates';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { searchMatches } from '@/components/ui/standard/search';
 import { useAppStore } from '@/stores/appStore';
@@ -62,6 +62,10 @@ export default function SalesReports() {
   useEffect(() => { if (data) setLoadedAt(Date.now()); }, [data]);
   const names = Object.fromEntries(users.map(u => [u.id, isAr ? u.name_ar || u.name_en : u.name_en || u.name_ar]));
   const projects = Object.fromEntries(Object.values(records).flat().filter(r => r.data.project_name || r.data.project_name_ar).map(r => [r.id, String(r.data.project_name_ar || r.data.project_name)]));
+  // A reason is stored by its key (price) or its Arabic name; people read its name in their own language.
+  const reasons = useMemo(() => Object.fromEntries(models.filter(m => m.name === 'followups' || m.name === 'clients')
+    .flatMap(m => (m.schema?.sections ?? []).flatMap(s => s.fields)).filter(f => f.name === 'lost_reason' || f.name === 'client_status')
+    .flatMap(f => (f.options ?? []).map(o => [o.value, isAr ? o.label_ar : o.label_en]))), [models, isAr]);
   const t = (ar: string, en: string) => isAr ? ar : en;
   const refresh = () => { setRevision(v => v + 1); };
   return <div className="sr-std" dir={isAr ? 'rtl' : 'ltr'}>
@@ -73,11 +77,11 @@ export default function SalesReports() {
       ? <FailureBanner placement="in-place" message={t('تعذر تحميل التقرير الكامل. أعد المحاولة.', 'Could not load the complete report. Please retry.')} attempt={attempt}
           onRetry={() => { setAttempt(a => a + 1); if (ignoredFailed) reloadIgnored(); refresh(); }} />
       : loading ? <LoadingShapes variant="cards" label={t('جارٍ تحميل جميع سجلات المبيعات…', 'Loading all sales records…')} />
-        : data && <SalesReportPanel data={data} isAr={isAr} names={names} projects={projects} now={loadedAt} />}
+        : data && <SalesReportPanel data={data} isAr={isAr} names={names} projects={projects} reasons={reasons} now={loadedAt} />}
   </div>;
 }
 
-export function SalesReportPanel({ data, isAr, names = {}, projects = {}, now = Date.now() }: { data: SalesData; isAr: boolean; names?: Record<string, string>; projects?: Record<string, string>; now?: number }) {
+export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reasons = {}, now = Date.now() }: { data: SalesData; isAr: boolean; names?: Record<string, string>; projects?: Record<string, string>; reasons?: Record<string, string>; now?: number }) {
   const t = (ar: string, en: string) => isAr ? ar : en;
   const navigate = useNavigate();
   const narrow = useNarrowScreen();
@@ -99,13 +103,27 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, now = 
   const counter = (title: string, rows: AppRecord[], detail: string, value?: string) => <button type="button" className="sr-std__counter" onClick={() => open(title, rows)}>
     <span className="sr-std__counter-label">{title}</span><strong className="sr-std__counter-value"><Num>{value ?? fmt(rows.length)}</Num></strong>
     <span className="sr-std__counter-note">{detail}</span></button>;
-  const section = (title: string, children: ReactNode, description?: string) => <section className="sr-std__card">
+  const section = (title: string, children: ReactNode, description?: ReactNode) => <section className="sr-std__card">
     <h3 className="sr-std__title">{title}</h3>{description && <p className="sr-std__meta">{description}</p>}{children}</section>;
   const line = (title: string, value: ReactNode) => <div key={title} className="sr-std__line"><span>{title}</span>{value}</div>;
   const resultLabel = (v: string) => ({ completed: t('مكتمل', 'Completed'), scheduled: t('مجدول', 'Scheduled'), confirmed: t('مؤكد', 'Confirmed'), rescheduled: t('أعيدت جدولته', 'Rescheduled'), cancelled: t('ملغي', 'Cancelled'), no_show: t('لم يحضر', 'No-show'), interested: t('مهتم', 'Interested'), not_interested: t('غير مهتم', 'Not interested'), considering: t('يفكر', 'Considering'), reserved: t('حجز', 'Reserved'), __unknown: t('غير مسجل', 'Not recorded') }[v] || v);
-  const groupList = (groups: { key: string; rows: AppRecord[] }[]) => <div className="sr-std__lines">{groups.length
-    ? groups.map(g => line(resultLabel(g.key), number(g.rows, resultLabel(g.key))))
+  const groupList = (groups: { key: string; rows: AppRecord[] }[], name = resultLabel) => <div className="sr-std__lines">{groups.length
+    ? groups.map(g => line(name(g.key), number(g.rows, name(g.key))))
     : <p className="sr-std__meta">{t('لا توجد سجلات مطابقة.', 'No matching records.')}</p>}</div>;
+  const reasonLabel = (v: string) => reasons[v] || resultLabel(v);
+  const lostList = <div className="sr-std__lines">
+    {!report.lostReasons.length ? <p className="sr-std__meta">{filters.from || filters.to ? t('لا عملاء خاسرون في هذه الفترة.', 'No clients were lost in this period.') : t('لا توجد سجلات مطابقة.', 'No matching records.')}</p>
+      : !report.lostPeriod ? report.lostReasons.map(g => line(reasonLabel(g.key), number(g.rows, reasonLabel(g.key))))
+        : <table className="sr-std__compare">
+          <thead><tr><th scope="col">{t('السبب', 'Reason')}</th><th scope="col">{t('هذه الفترة', 'This period')}</th><th scope="col">{t('قبلها', 'Before')}</th></tr></thead>
+          <tbody>{report.lostReasons.map(g => <tr key={g.key}><th scope="row">{reasonLabel(g.key)}</th>
+            <td>{number(g.rows, reasonLabel(g.key))}</td><td>{number(g.previous ?? [], `${reasonLabel(g.key)} · ${t('الفترة السابقة', 'previous period')}`)}</td></tr>)}</tbody>
+        </table>}
+    {(filters.from || filters.to) && report.lostUndated.length > 0 && line(t('خاسرون بلا تاريخ، خارج الفترة', 'Lost with no date, left out'), number(report.lostUndated, t('خاسرون بلا تاريخ', 'Lost with no date')))}
+  </div>;
+  const lostNote = report.lostPeriod
+    ? <>{t('حسب يوم الخسارة. «قبلها»:', 'By the day they were lost. “Before”:')} <Num>{formatDate(report.lostPeriod.from, new Date(now), isAr ? 'ar' : 'en')}</Num> – <Num>{formatDate(report.lostPeriod.to, new Date(now), isAr ? 'ar' : 'en')}</Num></>
+    : t('حسب يوم الخسارة. اختر «من» و«إلى» للمقارنة بالفترة السابقة.', 'By the day they were lost. Choose From and To to compare with the period before.');
   const label = (r: AppRecord) => String(r.data.client_name || r.data.name || data.clients.find(c => c.id === idOf(r.data.client_id))?.data.client_name || t('سجل', 'Record'));
   const drillRows = (drill?.rows ?? []).filter(r => !search.trim() || searchMatches(search, label(r)) || r.id.includes(search.trim()));
   const pages = Math.max(1, Math.ceil(drillRows.length / PAGE));
@@ -162,8 +180,8 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, now = 
     {section(t('أداء موظفي المبيعات', 'Salesperson performance'), <RepTable narrow={narrow} isAr={isAr} reps={report.reps} repName={repName} number={number} percent={percent} fmt={fmt} />,
       t('ملكية العميل الحالية لقياس عبء العمل. النتائج تُنسب للمسؤول المسجل على الحدث نفسه، دون افتراض أن مالك العميل الحالي هو منفذ نشاط سابق. المقارنة لا تقيس جودة العملاء المعيّنين.', 'Client ownership measures current workload. Outcomes use the assignee stored on each event; current ownership does not establish who performed past work. These figures do not adjust for assigned lead quality.'))}
     <div className="sr-std__grid">
-      {section(t('أسباب الفرص الخاسرة', 'Lost opportunity reasons'), groupList(report.lostReasons), t('عميل واحد لكل سبب مسجل؛ دون تكرار أسباب المتابعات.', 'One client per stored reason; follow-up reasons are not counted again.'))}
-      {section(t('العملاء غير المؤهلين والطلب غير المجاب', 'Unqualified clients & unmet demand'), <>{groupList(report.unqualifiedReasons)}
+      {section(t('أسباب الفرص الخاسرة', 'Lost opportunity reasons'), lostList, lostNote)}
+      {section(t('العملاء غير المؤهلين والطلب غير المجاب', 'Unqualified clients & unmet demand'), <>{groupList(report.unqualifiedReasons, reasonLabel)}
         <div className="sr-std__lines">{line(t('طلب غير مجاب · بحاجة إلى خيار مناسب', 'Unmet demand · needs a suitable option'), number(report.searching, t('طلب غير مجاب', 'Unmet demand')))}</div></>)}
     </div>
     <p className="sr-std__meta">{t('سجلات بلا تاريخ حدث: زيارات', 'Records without event dates: visits')} <Num>{fmt(report.missingDates.visits)}</Num> · {t('مواعيد', 'appointments')} <Num>{fmt(report.missingDates.appointments)}</Num> · {t('إنجازات متابعة', 'follow-up completions')} <Num>{fmt(report.missingDates.completions)}</Num>. {t('تظهر في كل الفترات، وتُستبعد عند تحديد نطاق زمني. العملاء المؤرشفون مستبعدون.', 'Included in all time; excluded when a date range is selected. Retired clients are excluded.')}</p>

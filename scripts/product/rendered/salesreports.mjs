@@ -489,8 +489,17 @@ async function checkSalesResults(page, origin, width, lang) {
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.sr-std__counter')].find((c) => c.textContent.includes('زيارات مسجلة'))?.querySelector('.sr-std__counter-value')?.textContent?.trim() === '0');
   await checkBasics(page, `${label}-dated`, width, 0);
+  // Sales review, point 36: the loss reasons follow the period, with the period before beside them, and say who has no date.
+  const losses = page.locator('.sr-std__card').filter({ hasText: 'أسباب الفرص الخاسرة' }).last();
+  const lossText = (await losses.textContent()).replace(/\s+/g, ' ');
+  if (!/هذه الفترة ?قبلها/.test(lossText) || !/خاسرون بلا تاريخ/.test(lossText)) throw new Error(`${label}: the loss reasons do not follow the period: ${lossText.slice(0, 200)}`);
+  const lossSum = () => losses.locator('.sr-std__compare td:nth-child(2) .sr-std__figure').or(losses.locator('.sr-std__lines > .sr-std__line .sr-std__figure')).evaluateAll((list) => list.reduce((sum, el) => sum + Number(el.textContent), 0));
+  const today = await losses.locator('.sr-std__compare td:nth-child(2) .sr-std__figure').allTextContents();
+  if (!today.length || today.some((n) => n.trim() !== '0')) throw new Error(`${label}: losses today: ${today.join(',') || 'no columns'}, not 0`);
   await page.getByRole('button', { name: 'كل الفترات · مسح المرشحات', exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.sr-std__counter')].find((c) => c.textContent.includes('زيارات مسجلة'))?.querySelector('.sr-std__counter-value')?.textContent?.trim() === '2');
+  // Every loss again without dates, by the reason's name, never its stored key.
+  if (await lossSum() !== 20 || /price|location|no_response/.test(await losses.textContent())) throw new Error(`${label}: the loss reasons without dates: ${(await losses.textContent()).slice(0, 200)}`);
   // Drill-down: a counter opens its records in the standard pop-up, searchable and paged by 50.
   await counter('عملاء نشطون').click();
   await dialog(page).waitFor({ state: 'visible' });

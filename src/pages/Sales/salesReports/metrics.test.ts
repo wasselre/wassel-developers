@@ -39,4 +39,17 @@ describe('Sales reporting evidence', () => {
     const r = computeSalesReport(data, { ...all, source: 'WhatsApp', project: 'p' }, now); expect(r.clients).toHaveLength(1); expect(r.visits).toHaveLength(2);
     expect(computeSalesReport(data, { ...all, source: '__unknown' }, now).clients.map(r => r.id)).toEqual(['u']);
   });
+  it('counts loss reasons by the day the client was lost, beside the period before, and leaves undated losses out of a period', () => {
+    const data = empty(); const lost = (id: string, lost_at: string | null, lost_reason: string | null, more = {}) => row(id, { client_stage: 'خاسر', lost_at, lost_reason, ...more });
+    data.clients = [lost('a', '2026-10-05T09:00:00Z', 'price', { main_project_id: 'p' }), lost('b', '2026-10-06T22:30:00Z', 'price'), lost('c', '2026-10-02', 'location'), lost('d', '2026-10-06', null), lost('e', null, 'price'),
+      row('back', { client_stage: 'مهتم', lost_at: '2026-10-05', lost_reason: 'price' }), lost('retired', '2026-10-05', 'price', { is_retired: true })];
+    const pick = (f: Partial<Filters>) => computeSalesReport(data, { ...all, ...f }, now);
+    // 22:30 UTC on the 6th is the 7th in Riyadh.
+    const r = pick({ from: '2026-10-04', to: '2026-10-06' });
+    expect(Object.fromEntries(r.lostReasons.map(g => [g.key, [g.rows.map(c => c.id), g.previous?.map(c => c.id)]]))).toEqual({ price: [['a'], []], __unknown: [['d'], []], location: [[], ['c']] });
+    expect(r.lostPeriod).toEqual({ from: '2026-10-01', to: '2026-10-03' }); expect(r.lostUndated.map(c => c.id)).toEqual(['e']);
+    expect(pick({ from: '2026-10-04', to: '2026-10-07', project: 'p' }).lostReasons.map(g => [g.key, g.rows.length])).toEqual([['price', 1]]);
+    const whole = pick({}); expect(whole.lostReasons[0]).toMatchObject({ key: 'price', previous: null }); expect(whole.lostReasons[0]!.rows).toHaveLength(3);
+    expect(pick({ from: '2026-10-04' }).lostPeriod).toBeNull();
+  });
 });

@@ -19,6 +19,13 @@ export function dateInRange(value: unknown, f: Filters) {
   const day = riyadhDate(ms);
   return (!f.from || day >= f.from) && (!f.to || day <= f.to);
 }
+/** The same number of days just before the chosen range; null without both ends. */
+export function previousRange(f: Filters): { from: string; to: string } | null {
+  const from = Date.parse(`${f.from}T00:00:00Z`), to = Date.parse(`${f.to}T00:00:00Z`), day = 86_400_000;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return null;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { from: iso(from - (to - from) - day), to: iso(from - day) };
+}
 export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()) {
   const activeClients = data.clients.filter(r => !r.data.is_retired);
   const byClient = new Map(activeClients.map(r => [r.id, r]));
@@ -68,8 +75,16 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
     for (const r of rows) { const key = idOf(r.data[field]) || '__unknown'; const group = map.get(key); if (group) group.push(r); else map.set(key, [r]); }
     return [...map].map(([key, rows]) => ({ key, rows })).sort((a, b) => b.rows.length - a.rows.length);
   };
+  // A loss counts on the day the client was lost (lost_at, kept by the database from the follow-up that recorded the
+  // reason). One client counts once, under the reason they hold now; a client who came back is no longer lost.
+  const lost = clients.filter(c => c.data.client_stage === 'خاسر');
+  const before = previousRange(f);
+  const lostBefore = before ? groups(lost.filter(c => dateInRange(c.data.lost_at, { ...f, ...before })), 'lost_reason') : null;
+  const lostNow = groups(lost.filter(c => dateInRange(c.data.lost_at, f)), 'lost_reason');
+  const lostReasons = [...lostNow, ...(lostBefore ?? []).filter(b => !lostNow.some(g => g.key === b.key)).map(b => ({ key: b.key, rows: [] as AppRecord[] }))]
+    .map(g => ({ ...g, previous: lostBefore ? lostBefore.find(b => b.key === g.key)?.rows ?? [] : null }));
   const repIds = new Set([...clients.map(c => idOf(c.data.client_owner)), ...visits.map(eventRep), ...confirmed.map(eventRep), ...sold.map(eventRep), ...measured.map(eventRep)]);
   const reps = [...repIds].map(id => ({ id, clients: clients.filter(c => idOf(c.data.client_owner) === id), visits: visits.filter(r => eventRep(r) === id), confirmed: confirmed.filter(r => eventRep(r) === id), sold: sold.filter(r => eventRep(r) === id), measured: measured.filter(r => eventRep(r) === id), onTime: onTime.filter(r => eventRep(r) === id) })).sort((a, b) => b.clients.length - a.clients.length);
-  return { clients, active: clients.filter(c => !terminal.has(String(c.data.client_stage))), unassigned: clients.filter(c => !idOf(c.data.client_owner)), overdueClients, noAction, overdue, open, completed, measured, onTime, appointments: periodAppointments, visits, confirmed, expired, sold, pricedSold, soldValue: pricedSold.reduce((sum, r) => sum + Number(r.data.agreed_price), 0), drafts: reservationPeriod.filter(r => r.data.reservation_status === 'draft'), cancelled: reservationPeriod.filter(r => r.data.reservation_status === 'cancelled'), stages: groups(clients, 'client_stage'), visitResults: groups(visits, 'visit_result'), appointmentResults: groups(periodAppointments, 'appointment_status'), lostReasons: groups(clients.filter(c => c.data.client_stage === 'خاسر'), 'lost_reason'), unqualifiedReasons: groups(clients.filter(c => c.data.client_stage === 'غير مؤهل'), 'client_status'), searching: clients.filter(c => c.data.client_stage === 'طلب غير مجاب'), reps,
+  return { clients, active: clients.filter(c => !terminal.has(String(c.data.client_stage))), unassigned: clients.filter(c => !idOf(c.data.client_owner)), overdueClients, noAction, overdue, open, completed, measured, onTime, appointments: periodAppointments, visits, confirmed, expired, sold, pricedSold, soldValue: pricedSold.reduce((sum, r) => sum + Number(r.data.agreed_price), 0), drafts: reservationPeriod.filter(r => r.data.reservation_status === 'draft'), cancelled: reservationPeriod.filter(r => r.data.reservation_status === 'cancelled'), stages: groups(clients, 'client_stage'), visitResults: groups(visits, 'visit_result'), appointmentResults: groups(periodAppointments, 'appointment_status'), lostReasons, lostPeriod: before, lostUndated: lost.filter(c => !Number.isFinite(time(c.data.lost_at))), unqualifiedReasons: groups(clients.filter(c => c.data.client_stage === 'غير مؤهل'), 'client_status'), searching: clients.filter(c => c.data.client_stage === 'طلب غير مجاب'), reps,
     missingDates: { visits: events('visits').filter(r => !Number.isFinite(time(r.data.scheduled_datetime))).length, appointments: appointments.filter(r => !Number.isFinite(time(r.data.appointment_date))).length, completions: followups.filter(r => r.data.followup_status === 'completed' && !Number.isFinite(time(r.data.actual_datetime))).length } };
 }

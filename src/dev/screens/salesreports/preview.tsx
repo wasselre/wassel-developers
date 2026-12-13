@@ -82,7 +82,7 @@ const slots: Slots = {
   ads_daily: (p, o) => <AdsDaily period={p} api={dashApi} campaign={o?.campaign ?? null} />,
 };
 function SalesResults({ isAr }: { isAr: boolean }) {
-  return <SalesReportPanel data={sales.data as unknown as SalesData} isAr={isAr} names={sales.names} projects={sales.projects} />;
+  return <SalesReportPanel data={sales.data as unknown as SalesData} isAr={isAr} names={sales.names} projects={sales.projects} reasons={Object.fromEntries(Object.entries(sales.reasons).map(([key, name]) => [key, name[isAr ? 0 : 1]]))} />;
 }
 
 function Preview() {

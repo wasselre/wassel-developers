@@ -204,10 +204,11 @@ export function sampleSalesData(now = new Date()) {
   const stages = ['جديد', 'مهتم', 'موعد', 'زيارة', 'خاسر', 'غير مؤهل', 'طلب غير مجاب'];
   const clients = Array.from({ length: 140 }, (_, i) => row(`c${i}`, {
     client_name: `عميل تجريبي ${i + 1}`, client_stage: stages[i % stages.length], client_sources: [i % 2 ? 'واتساب' : 'إعلان'],
-    client_owner: i % 5 === 0 ? null : i % 2 ? 'rep-a' : 'rep-b', lost_reason: i % 7 === 4 ? 'السعر' : null, client_status: i % 7 === 5 ? 'لا يملك ميزانية' : null,
+    client_owner: i % 5 === 0 ? null : i % 2 ? 'rep-a' : 'rep-b', lost_reason: i % 7 === 4 && i % 5 ? ['price', 'location', 'price', 'no_response'][i % 4] : null, lost_at: i % 7 === 4 && i % 6 ? at(-(i % 40)) : null, client_status: i % 7 === 5 ? 'لا يملك ميزانية' : null,
   }));
   return {
     names: { 'rep-a': 'منى (تجربة)', 'rep-b': 'فيصل (تجربة)' } as Record<string, string>,
+    reasons: { 'لا يملك ميزانية': ['لا يملك ميزانية', 'No budget'], price: ['السعر', 'Price'], location: ['الموقع', 'Location'], no_response: ['توقف عن الرد', 'Stopped responding'] } as Record<string, [string, string]>,
     projects: { p1: 'مشروع تجريبي الأول', p2: 'مشروع تجريبي الثاني' } as Record<string, string>,
     data: {
       clients,

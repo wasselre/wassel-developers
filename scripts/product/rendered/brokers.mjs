@@ -610,6 +610,23 @@ async function checkMoney(page, origin, width, lang) {
   await dialog(page).waitFor({ state: 'detached' });
   const pay = card.getByRole('button', { name: t('تسجيل الصرف', 'Record the payout'), exact: true });
   for (let i = 0; i < await pay.count(); i++) if (await pay.nth(i).getAttribute('aria-disabled') !== 'true' && !await pay.nth(i).isDisabled()) throw new Error(`${label}: whoever approved a refund can record its payout`);
+  // A reversal a colleague refuses is recorded again once, from this card; then its row and its button are gone.
+  await open(page, origin, width, `${at('d8')}&records=1`);
+  await card.waitFor({ state: 'visible' });
+  await press(card, 'مراجعة العكس', 'Review the reversal');
+  await press(dialog(page), 'لا أوافق', 'Don’t agree');
+  await dialog(page).getByRole('textbox').first().fill('نموذج');
+  await press(dialog(page), 'لا أوافق', 'Don’t agree');
+  await dialog(page).waitFor({ state: 'detached' });
+  const again = card.getByRole('button', { name: t('تسجيل الدفعة من جديد', 'Record the payment again'), exact: true });
+  if (await again.count() !== 1) throw new Error(`${label}: a refused reversal has ${await again.count()} buttons to record it again`);
+  await again.click();
+  await says(dialog(page), '60,000');
+  await checkBasics(page, `${label}-record-again`, width, 1);
+  await press(dialog(page), 'تسجيل الدفعة', 'Record the payment');
+  await dialog(page).waitFor({ state: 'detached' });
+  if (await again.count()) throw new Error(`${label}: the payment can be recorded again a second time`);
+  if ((await card.textContent()).includes(t('دفعة معكوسة', 'Reversed payment'))) throw new Error(`${label}: the recorded payment is still shown as reversed`);
   console.log(`ok ${label}: cancelling asks what happens to the money; a request is reviewed whole; its approver does not pay it`);
 }
 

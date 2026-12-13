@@ -26,7 +26,7 @@ deal is **settled** only when nothing is available and nothing waits.
 | `deposit_check` | A typed deposit waits for a second person |
 | `deposit_retype` | That person did not agree; type it again |
 | `reversal_check` | An instalment payment was reversed and not recorded again; a second person agrees to it |
-| `reversal_record` | They did not agree; record the payment again in Collections |
+| `reversal_record` | They did not agree; record the payment again on this card |
 | `choose_target` | A move waits for the deal it goes to |
 | `to_approve` | A request waits for approval |
 | `to_pay` | An approved refund waits for its payout |
@@ -124,7 +124,7 @@ cancelled, that money would no longer count as paid. So on a cancelled deal each
 | `refused` | They did not agree |
 
 While one is waiting or refused the deal is not settled, stays in the list and on the board, and no refund is
-recorded as paid (`reversal_waiting`). After a refusal the payment is recorded again in Collections, at its own
+recorded as paid (`reversal_waiting`). After a refusal the payment is recorded again from the money card (`collections.record`), once, at its own
 amount: the only money a closed deal takes. It then counts as paid and is decided on. This also holds when
 everything was reversed and nothing is paid, and for a payment reversed after the cancellation. The cancel
 window and the approver see the amount, the date, who reversed it and why (`reversed_payments`).

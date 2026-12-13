@@ -128,5 +128,23 @@ export async function twoConnections({ db, test, P, act, inv, collect, asUser, s
       await placed(d.tx);
     }
   });
+  await test('a refused reversal recorded again by two people, or twice by one: counted once', async () => {
+    for (let i = 0; i < N; i++) {
+      const d = await withPayment({}, 60000);
+      await collect(P.manager, 'payment_void', d.tx, { payment_id: d.payment, reason: 'r' });
+      await inv(P.manager, 'cancel_reservation', d.u, d.tx, { reason: 'x', money: { kind: 'refund', amount: 1000, request_id: crypto.randomUUID() } });
+      await act(P.approver, 'refuse_reversal', d.tx, { payment_id: d.payment, reason: 'It did arrive' });
+      const p = (request) => ({ instalment_id: d.line, amount: 60000, paid_on: today, method: 'bank_transfer', reference: 'IN-1', request_id: request }), one_ = crypto.randomUUID();
+      const x = await both(i % 2 ? 'record again, one person twice' : 'record again, two people', [d.u], () => coll2(one, P.manager, 'payment_record', d.tx, p(one_)),
+        () => coll2(two, i % 2 ? P.manager : P.manager2, 'payment_record', d.tx, p(i % 2 ? one_ : crypto.randomUUID())));
+      // The deal is closed and nothing is refused on it any more, so the second is refused, also when one person pressed twice.
+      assert.equal(x.filter((o) => o.ok).length, 1); assert.match(x.find((o) => !o.ok).m, /reservation_closed/);
+      assert.equal((await placed(d.tx)).length, 1); assert.equal(num((await inB(d.tx)).paid), 80000);
+      // Nothing is left to record again: the card's button follows this status.
+      const back = (await asUser(P.manager, () => scalar('select public.app_deal_money($1)', [d.tx]))).reversed_payments;
+      assert.deepEqual(back.map((r) => r.status), ['replaced']);
+      await assert.rejects(collect(P.manager, 'payment_record', d.tx, p(crypto.randomUUID())), /reservation_closed|record_again/); await db.exec('RESET ROLE');
+    }
+  });
   console.log(JSON.stringify(tally, null, 1)); await one.close(); await two.close(); await hold.close();
 }

@@ -34,6 +34,7 @@ if (!import.meta.env.DEV) throw new Error('The brokers design preview is develop
  *   ?lang=en                                   English
  *   ?fail=act|code|net                         every change is refused: a worded refusal, an unknown code, or no connection
  *   ?many=1                                    450 registrations (200 a read) and 200 portal events
+ *   ?records=1                                 this person also records instalment payments
  *   ?deal=<id>                                 open a deal (deals screen): d1 financing, d2 transfer, d3 handover, d4 confirmed (cancel it: money paid),
  *                                              d6 cancel with a deposit nobody confirmed, d7 d8 d9 cancelled deals with money
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
@@ -63,6 +64,8 @@ if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value:
 else navigator.clipboard.writeText = async () => undefined;
 
 const fixture = buildBrokersFixture({ role, status, fail: params.get('fail') ?? '', many: params.get('many') === '1', requests: params.get('requests') === '1' });
+// ?records=1: this person also records instalment payments.
+if (params.get('records') === '1') Object.assign(fixture.access.workspaces[0]!.permissions, { 'collections.record': 'all' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

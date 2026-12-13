@@ -104,6 +104,7 @@ const GOOGLE_CODES: Record<string, (extra: { minimum?: string; topics?: string; 
   BUDGET_BELOW_PER_DAY_MINIMUM: ({ minimum }) => minimum
     ? [`الميزانية أقل مما تقبله Google لهذه التواريخ. أقل ميزانية كاملة تقبلها: ${minimum}.`, `The budget is below what Google takes for these dates. The smallest total budget it takes: ${minimum}.`]
     : ['الميزانية أقل مما تقبله Google لهذه التواريخ. اختر ميزانية أعلى.', 'The budget is below what Google takes for these dates. Choose a higher budget.'],
+  BUDGET_BELOW_MINIMUM: () => ['الميزانية أقل من الحد الأدنى لدى Google. ارفعها ثم أعد المحاولة.', 'The budget is below Google’s minimum. Raise it and try again.'],
   DURATION_TOO_LONG_FOR_TOTAL_BUDGET: () => ['مع الميزانية الكاملة تقبل Google حملة مدتها 90 يوماً على الأكثر. اختر مدة أقصر.', 'With a total budget, Google takes a campaign of at most 90 days. Choose a shorter schedule.'],
   CANNOT_SET_DATE_TO_PAST: () => ['تاريخ البداية في الماضي. اختر بداية من اليوم أو بعده.', 'The start date is in the past. Choose a start of today or later.'],
   START_DATE_AFTER_END_DATE: () => ['تاريخ البداية بعد تاريخ النهاية.', 'The start date is after the end date.'],
@@ -134,7 +135,7 @@ export function googleReasonText(reason: string, ar: boolean): string {
   const whole = all.filter(part => /^[A-Z][A-Z0-9_]{2,}:/.test(part) || all.length === 1);
   const own = whole.filter(part => !part.startsWith('RESOURCE_NOT_FOUND:'));
   for (const part of own.length ? own : whole.length ? whole : all) {
-    const code = /^([A-Z][A-Z0-9_]{2,}):/.exec(part)?.[1];
+    const code = /^([A-Z][A-Z0-9_]{2,})(?::|$)/.exec(part)?.[1];
     const explain = code && Object.prototype.hasOwnProperty.call(GOOGLE_CODES, code) ? GOOGLE_CODES[code] : undefined;
     if (!explain) { raw.push(part); continue; }
     const minimum = /\(minimum total: (\d+(?:\.\d+)?)(?: ([A-Z]{3}))?\)/.exec(part);
@@ -144,7 +145,10 @@ export function googleReasonText(reason: string, ar: boolean): string {
     const text = ar ? pair[0] : pair[1];
     if (!said.includes(text)) said.push(text);
   }
-  if (raw.length) said.push(`${ar ? 'سبب Google:' : 'Google’s reason:'} ${raw.join(' · ')}`);
+  // A code of capitals alone says nothing to a person: a plain sentence first, then Google's words and code for support.
+  if (raw.length && raw.every(part => /^[A-Z][A-Z0-9_]{2,}:?$/.test(part))) {
+    said.push(`${ar ? 'لم تقبل Google هذه الحملة. راجع الميزانية والتواريخ ونص الإعلان.' : 'Google didn’t accept this campaign. Check its budget, dates and ad text.'} (${raw.map(part => part.replace(/:$/, '')).join(' · ')})`);
+  } else if (raw.length) said.push(`${ar ? 'سبب Google:' : 'Google’s reason:'} ${raw.join(' · ')}`);
   return said.join(' ');
 }
 

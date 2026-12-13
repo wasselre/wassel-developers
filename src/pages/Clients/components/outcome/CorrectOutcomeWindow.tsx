@@ -14,9 +14,10 @@ import { Num } from '@/components/ui/standard/Num';
 import { Overlay, type OverlayAction } from '@/components/ui/standard/Overlay';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { canFill, correctionApi, correctionErrorText, isDealOutcome, newOutcomeReference, type CorrectionApi, type CorrectionChoices, type CorrectionReport, type CorrectionSaved, type CorrectionStart, type CorrectionValues } from '@/lib/appSales/outcomeCorrection';
+import { canFill, correctionApi, correctionErrorText, isDealOutcome, isKnownRefusal, newOutcomeReference, type CorrectionApi, type CorrectionChoices, type CorrectionReport, type CorrectionSaved, type CorrectionStart, type CorrectionValues } from '@/lib/appSales/outcomeCorrection';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
+import { lostReasonWords } from '@/lib/salesProcess/lostReasons';
 import { choiceLabel } from '@/lib/salesProcess/outcomes';
 import { statusLabel } from '@/lib/salesProcess/statusLabel';
 import { fromRiyadhInput, riyadhInputValue } from '@/lib/time/riyadhInput';
@@ -46,7 +47,7 @@ const TEXT = {
     recontact: 'Contact them on', newAppointment: 'New appointment', whichAppointment: 'Appointment', bookFirst: 'To correct it to “Appointment booked”, book the appointment first, then choose it here.', stage: 'The client goes back to',
     counting: 'The report still counts the first outcome.', kept: 'The first outcome stays in the log.', first: 'Choose the right outcome to see what will change.', calculating: 'Working out what will change…',
     stageRow: 'Stage', statusRow: 'Status', reasonRow: 'Loss reason', same: 'The stage and status don’t change.', followups: 'Follow-ups after the correction', noFollowups: 'No follow-up is open after the correction.', stopped: 'Cancelled', how: { back: 'Comes back', new: 'New', kept: 'Stays' },
-    passed: 'Its time has passed, choose a new one', newTime: 'New time', notBack: 'Stays cancelled', why: { series: 'its message series has ended', newer_task: 'there is a newer one of its kind', appointment: 'its appointment no longer stands' },
+    passed: 'Its time has passed, choose a new one', newTime: 'New time', notBack: 'Stays cancelled', why: { series: 'Its message series has ended', newer_task: 'There is a newer one of its kind', appointment: 'Its appointment no longer stands' },
     appointment: 'Appointment', appointmentBack: 'Goes back to', appointmentWhy: { booked: 'The appointment stays. If it isn’t wanted, cancel it on the appointment itself.', changed_since: 'Stays as it is: it changed after this outcome.', time_passed: 'Stays as it is: its time has passed.', choose: '', left: 'Stays as it is, as you chose.', not_now: 'Stays as it is.' },
     issue: { unit_sold: 'This appointment’s unit has been sold.', employee_busy: 'The employee has another appointment at that time.' }, bringBack: 'Bring the appointment back?', yesBack: 'Bring it back', noBack: 'Leave it as it is',
     messagesBack: (n: number) => `Waiting messages that come back: ${n}`, messagesStopped: (n: number) => `Waiting messages that stop: ${n}`, messagesLeft: (n: number) => `Messages whose time has passed, not sent: ${n}`, series: { started: 'A message series starts', back: 'A message series comes back', stopped: 'A message series stops' },
@@ -99,8 +100,11 @@ export default function CorrectOutcomeWindow({ followupId, onClose, onDone, api 
       const value = await api.open(followupId);
       setStart(value);
       if (value.request) { setResult(value.request.result); setFields(value.request.fields); setChoices(value.request.choices); }
-    } catch (reason) { fail(reason); }
-  }, [api, fail, followupId]);
+    } catch (reason) {
+      const known = reason instanceof Error && isKnownRefusal(reason.message);
+      setFailure((old) => ({ message: known ? correctionErrorText((reason as Error).message, isAr) : isAr ? 'تعذّر فتح المتابعة. لم يتغير شيء.' : 'The follow-up couldn’t be opened. Nothing has changed.', attempt: (old?.attempt ?? 0) + 1 }));
+    }
+  }, [api, followupId, isAr]);
   useEffect(() => { void load(); }, [load]);
 
   const typeConfig = start ? getFollowUpTypeConfig(start.followup.type, config) : undefined;
@@ -109,7 +113,11 @@ export default function CorrectOutcomeWindow({ followupId, onClose, onDone, api 
   const stageName = (value: string | null) => { const s = config.stages.find((x) => x.value === value); return s ? (isAr ? s.label_ar : s.label_en) : value ?? t.unknown; };
   const person = (id: string | null) => { const u = id ? users.find((x) => x.id === id) : undefined; return u ? ((isAr ? u.name_ar : u.name_en) || u.name_en || u.name_ar || t.anyone) : id ? t.anyone : t.nobody; };
   const lostReasons = useMemo(() => models.find((m) => m.name === 'followups')?.schema.sections.flatMap((s) => s.fields).find((f) => f.name === 'lost_reason')?.options ?? [], [models]);
-  const reasonName = (value: string | null) => { const o = lostReasons.find((x) => x.value === value); return o ? (isAr ? o.label_ar : o.label_en) : value ?? t.none; };
+  const reasonName = (value: string | null) => {
+    const o = lostReasons.find((x) => x.value === value);
+    // A reason the company's list no longer has still reads as words (W5).
+    return o ? (isAr ? o.label_ar : o.label_en) : value ? lostReasonWords(value, isAr ? 'ar' : 'en') : t.none;
+  };
   const projects = useAppStore((s) => s.records);
   const projectName = (id: string | null) => {
     if (!id) return '';
@@ -196,7 +204,9 @@ export default function CorrectOutcomeWindow({ followupId, onClose, onDone, api 
     }
     if (primary && saved) primary = { ...primary, result: 'saved', onResultEnd: onClose, disabledReason: undefined };
   }
-  useEffect(() => { if (saved && !primary) onClose(); }, [onClose, primary, saved]);
+  // Withdrawn: there is no main button to show «تم الحفظ» on, so the window closes, once.
+  const closed = useRef(false);
+  useEffect(() => { if (saved && !primary && !closed.current) { closed.current = true; onClose(); } }, [onClose, primary, saved]);
 
   const picker = (label: string, value: string | undefined, onChange: (iso: string) => void, max?: string) => (
     <DateTimePicker label={label} value={riyadhInputValue(value)} onChange={(local) => onChange(fromRiyadhInput(local))} from="06:00" to="23:45" step={15} max={max} disabled={readOnly && !deciding} />

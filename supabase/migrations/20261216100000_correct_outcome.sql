@@ -35,8 +35,10 @@ CREATE TABLE public.app_sales_outcome_pictures (
   client_id uuid NOT NULL REFERENCES public.records(id) ON DELETE CASCADE,
   recorded_at timestamptz NOT NULL DEFAULT now(),
   before jsonb,   -- only while the outcome runs
-  changes jsonb
+  changes jsonb,
+  corrects uuid   -- this follow-up puts right the outcome of that one: one piece of work, counted once
 );
+CREATE INDEX app_sales_outcome_pictures_corrects ON public.app_sales_outcome_pictures (followup_id) WHERE corrects IS NOT NULL;
 CREATE INDEX app_sales_outcome_pictures_client ON public.app_sales_outcome_pictures (client_id);
 
 CREATE TABLE public.app_sales_outcome_requests (
@@ -534,7 +536,8 @@ BEGIN
   UPDATE public.records SET data = data || jsonb_build_object('result_corrected_by', g, 'result_corrected_to', p_result, 'result_corrected_at', now(), 'result_corrected_by_user', p_by, 'result_correction_kind', p_kind)
    WHERE id = f.id;
 
-  -- The right outcome: a follow-up of its own, with what the old one was about.
+  -- The right outcome: a follow-up of its own, with what the old one was about. A mistake put right is no second piece of
+  -- work: it has no due time and no place in anybody's day, so the on-time share and the workload don't move.
   rep := CASE WHEN mistake THEN app_private.sales_id(f.data->'sales_rep') ELSE p_by::text END;
   SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) INTO d FROM jsonb_each(f.data) e WHERE e.value <> 'null'::jsonb
      AND e.key IN ('client_id', 'client_name', 'client_phone', 'followup_type', 'followup_number', 'whatsapp_attempt_number', 'appointment_id', 'appointment_date', 'appointment_project', 'visit', 'visited_projects', 'reservation_id',
@@ -542,7 +545,7 @@ BEGIN
        'completed_by_call_id', 'completed_by_chat_id');
   IF NOT mistake THEN d := d - 'completed_by_call_id' - 'completed_by_chat_id'; END IF;
   IF p_result = 'appointment_booked' THEN d := d - 'appointment_id'; END IF; -- the window says which appointment
-  d := d || jsonb_strip_nulls(jsonb_build_object('followup_status', 'open', 'sales_rep', rep, 'scheduled_datetime', CASE WHEN mistake THEN coalesce(f.data->'scheduled_datetime', to_jsonb(now())) ELSE to_jsonb(now()) END, 'due_explicit', true,
+  d := d || jsonb_strip_nulls(jsonb_build_object('followup_status', 'open', 'sales_rep', rep, 'scheduled_datetime', CASE WHEN NOT mistake THEN now() END, 'due_explicit', true,
     'previous_followup_id', f.id, 'corrects_followup_id', f.id, 'corrected_result_from', f.data->>'call_result', 'correction_kind', p_kind, 'correction_reference', p_reference, 'correction_request_id', p_request,
     'corrected_by_user', p_by, 'correction_approved_by', CASE WHEN p_request IS NOT NULL THEN app_private.sales_actor() END, 'outcome_recorded_at', CASE WHEN mistake THEN v_at END,
     'contact_channel', CASE WHEN NOT mistake THEN 'outside_unified_number' END, 'creation_source', CASE WHEN mistake THEN 'outcome_correction' ELSE 'callback_correction' END, 'sales_event_key', 'outcome_correction:' || f.id::text));
@@ -575,9 +578,12 @@ BEGIN
     UPDATE public.records SET data = data || extra WHERE id = g;
   END IF;
   PERFORM set_config('alk.sales_undo', '', true); PERFORM set_config('alk.sales_reassigning', '', true);
-  INSERT INTO public.app_sales_allocations(task_id, agent_id, working_day, reason)
-  SELECT g, (SELECT u.id FROM public.users u WHERE u.id = app_private.lz_uuid(rep)), coalesce(CASE WHEN mistake THEN (SELECT l.working_day FROM public.app_sales_allocations l WHERE l.task_id = f.id) END,
-    (now() AT TIME ZONE app_private.ws_tz(app_private.workspace_of_kind('sales')))::date), CASE WHEN mistake THEN 'outcome_correction' ELSE 'callback_correction' END ON CONFLICT (task_id) DO NOTHING;
+  IF mistake THEN
+    INSERT INTO public.app_sales_outcome_pictures(followup_id, client_id, corrects) VALUES (g, cid, f.id) ON CONFLICT (followup_id) DO UPDATE SET corrects = excluded.corrects;
+  ELSE
+    INSERT INTO public.app_sales_allocations(task_id, agent_id, working_day, reason)
+    VALUES (g, p_by, (now() AT TIME ZONE app_private.ws_tz(app_private.workspace_of_kind('sales')))::date, 'callback_correction') ON CONFLICT (task_id) DO NOTHING;
+  END IF;
   UPDATE public.app_sales_outcome_requests SET status = 'replaced', decided_at = now(), decided_by = app_private.sales_actor() WHERE followup_id = f.id AND status = 'pending' AND id IS DISTINCT FROM p_request;
 
   -- What the person sees, read from the result.
@@ -627,6 +633,13 @@ SELECT pg_temp.fn_patch('public.recalc_client_derived_data(uuid,text)', 1, $p$  
 $p$, $p$      AND nullif(f.data->>'lost_reason','') IS NOT NULL
       AND nullif(f.data->>'result_corrected_by','') IS NULL
 $p$);
+-- A corrected outcome is one piece of work: the home page's finished tasks and the dashboards' task counts take the first
+-- outcome only. The board, the key numbers and the service standards count by the due time, which a correction has not.
+SELECT pg_temp.fn_patch('public.app_home_period(text)', 1, $p$      FROM public.records t WHERE t.model_id = m_f
+$p$, $p$      FROM public.records t WHERE t.model_id = m_f AND t.data->>'correction_kind' IS DISTINCT FROM 'mistake'
+$p$);
+SELECT pg_temp.fn_patch('public.app_dashboard_card(jsonb,text,integer,integer)', 1, $p$     WHERE e.at IS NOT NULL AND (NOT (p_spec ? 'kinds')$p$, $p$     WHERE e.at IS NOT NULL AND NOT (e.kind IN ('task_created', 'task_done') AND e.source_id IN (SELECT o.followup_id::text FROM public.app_sales_outcome_pictures o WHERE o.corrects IS NOT NULL))
+       AND (NOT (p_spec ? 'kinds')$p$);
 
 -- ---------------------------------------------------------------- what the app calls
 -- The window's start: what was recorded, may it be corrected and how.

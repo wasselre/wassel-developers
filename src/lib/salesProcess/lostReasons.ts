@@ -58,3 +58,9 @@ export function wantsToBuyLine(reason: WantsToBuyReason, lang: 'ar' | 'en'): str
 export function wantsToBuyShort(reason: WantsToBuyReason, lang: 'ar' | 'en'): string {
   return `${lang === 'ar' ? 'يريد الشراء' : 'Wants to buy'} · ${STOPPED_BY[reason].short[lang]}`;
 }
+
+/** A loss reason's key in words, where the company's own list has no label for it. */
+export function lostReasonWords(value: string, lang: 'ar' | 'en'): string {
+  const words = STOPPED_BY[value as WantsToBuyReason]?.short[lang] ?? value.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

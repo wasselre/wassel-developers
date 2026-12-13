@@ -27,6 +27,7 @@ import {
   CLIENT_WHATSAPP,
   type ClientPageStatus,
 } from './fixture';
+import { installCorrectOutcomePreview, isCorrectCase } from './correctOutcome';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -46,6 +47,8 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
  *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
  *   ?menu=open|closed                        beside the app's side menu, open or closed
+ *   ?client=financing&tab=activity&correct=today|request|…   «تصحيح النتيجة» with sample answers (correctOutcome.ts);
+ *                                            &closed=1 leaves the window closed, as a person finds the page
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -147,8 +150,21 @@ function setRetired(recordId: string, retired: boolean) {
   });
 }
 
+// «تصحيح النتيجة»: the client's closed call, and the database's answers from the sample.
+const correctCase = params.get('correct');
+const closedCall = Object.values(fixture.records).flat().find((r) => r.data.client_id === startClient && r.data.call_result === 'not_interested');
+const corrections = isCorrectCase(correctCase) && closedCall ? installCorrectOutcomePreview(correctCase, {
+  followup: closedCall.id, client: startClient, rep: fixture.currentUserId, colleague: fixture.users.find((u) => u.id !== fixture.currentUserId)?.id ?? fixture.currentUserId,
+  project: fixture.records[fixture.models.find((m) => m.name === 'our_projects')?.id ?? '']?.[0]?.id ?? null,
+}) : [];
+if (isCorrectCase(correctCase) && closedCall && params.get('closed') !== '1' && !params.get('outcome')) {
+  params.set('outcome', closedCall.id);
+  window.history.replaceState(null, '', `${window.location.pathname}?${params}`);
+}
+
 (window as typeof window & { clientPagePreview?: unknown }).clientPagePreview = {
   asked,
+  corrections,
   client: (recordId: string) => {
     const state = useAppStore.getState();
     const clientsModel = state.models.find((m) => m.name === 'clients');

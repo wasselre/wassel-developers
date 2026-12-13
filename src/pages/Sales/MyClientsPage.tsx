@@ -63,6 +63,8 @@ import {
 } from './lib/salesClientFilters';
 import { ConditionFilter, NOT_SET, NOT_SET_FIELDS, SHEET_TEXT, SheetNote, conditionWords } from './myClientsFilterSheet';
 import ClientBoard from './components/ClientBoard';
+import CorrectOutcomeWindow from '@/pages/Clients/components/outcome/CorrectOutcomeWindow';
+import { canOfferCorrection } from '@/lib/appSales/outcomeCorrection';
 import { buildBoard, type BoardGrouping } from './lib/clientBoard';
 
 /** Read an assignee field's user id (scalar, array, or { user_id } shapes). */
@@ -199,6 +201,7 @@ const TEXT = {
     whatsapp: 'واتساب',
     record: 'تسجيل النتيجة',
     financing: 'التمويل',
+    correct: 'تصحيح النتيجة',
     columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
@@ -243,6 +246,7 @@ const TEXT = {
     whatsapp: 'WhatsApp',
     record: 'Record the result',
     financing: 'Financing',
+    correct: 'Correct outcome',
     columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
     unnamed: 'Unnamed client',
     noRep: 'No rep',
@@ -524,6 +528,8 @@ export default function MyClientsPage() {
   // The same check and destination as the Sales tools' «عميل جديد» (SalesToolsMenu).
   const canCreateClient = usePermission(clientsModel?.id ?? '', 'create');
   const accessReady = useAccessStore((s) => s.status === 'ready');
+  const followupsModelId = useMemo(() => models.find((m) => m.name === 'followups')?.id, [models]);
+  const [correcting, setCorrecting] = useState<string | null>(null);
   const ctx: ClientViewCtx = useMemo(() => ({ models, records, users, language: appLanguage }), [models, records, users, appLanguage]);
 
   const list = useListState('clients', { view: 'all', extras: EXTRA_NAMES, pageSize: 50 });
@@ -977,8 +983,18 @@ export default function MyClientsPage() {
       icon: <Calculator aria-hidden="true" />,
       onClick: () => navigate(`/financing?client=${v.id}`),
     } : null;
+    // «آخر التعاملات» shows the last outcome, so that is where a wrong one is put right.
+    const latest = view === 'recent' ? row.sc.followup.latest : null;
+    const latestRecord = latest && followupsModelId ? (records[followupsModelId] ?? []).find((r) => r.id === latest.id) : undefined;
+    const correct: DataRowAction | null = latestRecord && canOfferCorrection(latestRecord.data) ? {
+      key: 'correct',
+      label: t.correct,
+      icon: <icons.retry />,
+      opensDialog: true,
+      onClick: () => setCorrecting(latestRecord.id),
+    } : null;
     const first = channel === 'whatsapp' ? [whatsapp, record, call] : [call, record, whatsapp];
-    return [...first, financing].filter((action): action is DataRowAction => action !== null);
+    return [...first, correct, financing].filter((action): action is DataRowAction => action !== null);
   };
 
   const recent = view === 'recent';
@@ -1221,6 +1237,7 @@ export default function MyClientsPage() {
           )}
         </div>
       </ScreenState>
+      {correcting && <CorrectOutcomeWindow followupId={correcting} onClose={() => setCorrecting(null)} />}
       {narrow && addButton && (
         <>
           {/* Keeps the end of the list clear of the bottom main button (L1.2, P1.7). */}

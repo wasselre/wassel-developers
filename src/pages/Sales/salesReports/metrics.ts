@@ -62,7 +62,8 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
   // current task assignee. A valid task owned by another rep is still an action.
   const noActionIds = new Set(computeNoNextAction(clients, data.followups, data.appointments, riyadhDate(now)).map(r => r.clientId));
   const noAction = clients.filter(c => noActionIds.has(c.id));
-  const completed = followups.filter(r => r.data.followup_status === 'completed' && dateInRange(r.data.actual_datetime, f));
+  // A corrected outcome is one piece of work: the first one counts (docs/correct-outcome.md).
+  const completed = followups.filter(r => r.data.followup_status === 'completed' && r.data.correction_kind !== 'mistake' && dateInRange(r.data.actual_datetime, f));
   const measured = completed.filter(r => Number.isFinite(time(r.data.actual_datetime)) && Number.isFinite(time(r.data.scheduled_datetime)));
   const onTime = measured.filter(r => time(r.data.actual_datetime) <= time(r.data.scheduled_datetime));
   const reservationPeriod = reservations.filter(r => dateInRange(r.data.reservation_date, f));

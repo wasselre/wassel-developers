@@ -385,7 +385,7 @@ export interface ClientFollowupSummary {
   /** Has at least one not-done follow-up scheduled before today. */
   late: boolean;
   /** Most recently completed follow-up (by actual_datetime). */
-  latest: { typeKey: string | null; result: string | null; at: string | null } | null;
+  latest: { id: string; typeKey: string | null; result: string | null; at: string | null } | null;
   /** Earliest still-open follow-up (by scheduled_datetime). */
   next: { typeKey: string | null; scheduledISO: string | null; bucket: DayBucket } | null;
   /** Count of not-done follow-ups. */
@@ -426,7 +426,7 @@ export function indexClientFollowups(followups: AppRecord[], now: number): Map<s
         const prev = s.latest?.at ? new Date(s.latest.at).getTime() : -Infinity;
         const cur = at ? new Date(at).getTime() : -Infinity;
         if (!s.latest || cur > prev) {
-          s.latest = { typeKey, result: str(d.call_result), at };
+          s.latest = { id: r.id, typeKey, result: str(d.call_result), at };
         }
       }
       continue;

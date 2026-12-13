@@ -13,8 +13,9 @@ An employee closed a follow-up with the wrong outcome. They choose the right one
 | A reservation, payment, financing, title transfer or sale was added or changed after it | Always a request, also the same day |
 | The outcome is about a deal: sale completed, payment received, the switch to cash | Not corrected here; it is corrected on the deal (`outcome_about_deal`, the one list) |
 
-Anybody who may see the client and the follow-up may correct it, and so may whoever recorded it. Somebody with
-`outcomes.approve` corrects directly.
+Anybody who may see the client and the follow-up may correct it, and so may whoever recorded it. Whoever has "Approve late
+corrections" (`outcomes.approve`) corrects directly, also late and also their own outcomes, without a second person. Who
+made a correction and who approved it is kept.
 
 ## What goes back
 
@@ -46,8 +47,10 @@ step.
 - **The right outcome** is a new closed follow-up. It keeps the old one's time and employee and goes through `sales_effects`
   like any other. While things are put back, `alk.sales_undo` keeps `sales_effects` quiet.
 - **Marks.** Old follow-up: `result_corrected_by`, `_to`, `_at`, `_by_user`, `result_correction_kind` (`mistake` or
-  `callback`). New one: `corrects_followup_id`, `correction_kind`, `corrected_by_user`, `correction_approved_by`. Reports
-  still count the first outcome; a report that should not can skip `result_correction_kind = 'mistake'`.
+  `callback`). New one: `corrects_followup_id`, `correction_kind`, `corrected_by_user`, `correction_approved_by`. A
+  correction is one piece of work: reports count the first outcome, and `correction_kind = 'mistake'` is left out of
+  finished tasks (home page, dashboards, sales report). It has no due time and no place in the day's allocation, so the
+  on-time share, the key numbers and the workload don't move.
 
 The call-back tool (docs/callback-correction.md) uses the same undo. It is free for "No answer" and "No reply"; for any
 other outcome it follows the rules above.

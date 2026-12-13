@@ -596,6 +596,46 @@ await test('the preview leaves nothing behind: no row of any table is new, chang
   assert.equal(await scalar(`select count(*)::int from pg_locks where locktype='advisory'`), 0, 'no lock is kept');
   await correct('sara', b.f, 'interested'); assert.notDeepEqual(await everything(), was, 'the comparison does see a correction');
 });
+await test('one piece of work: after a correction nobody has one more finished task, and the on-time share stays', async () => {
+  at('2026-12-15T10:00');
+  const figures = async () => {
+    at('2026-12-15T10:05');
+    const from = riyadh('2026-12-15T00:00'), to = riyadh('2026-12-16T00:00'), card = (measure, breakdown) => rpc('owner', 'app_dashboard_card', { period: { from, to }, group: { kind: 'all' }, measure, breakdown }, null, null, null).then((c) => c.rows.filter((r) => measure !== 'events' || ['task_created', 'task_done'].includes(r.key)));
+    const home = await rpc('owner', 'app_home_period', 'today'), keys = await rpc('owner', 'app_key_numbers', from, to, 0);
+    const board = await rpc('manager', 'app_sales_board_performance', from, to, null), load = (await q('select agent_id, count(*)::int n from app_sales_allocations group by 1 order by 1'));
+    return JSON.parse(JSON.stringify({ home, keys, people: board.people, outcomes: board.outcomes, rules: board.report.service_rules, load, tasks: await card('tasks', 'type'), done: await card('task_results', 'person'), events: await card('events', 'kind') },
+      (key, value) => (['now', 'to', 'at', 'generated_at', 'examples', 'sample', 'samples'].includes(key) ? undefined : value)));
+  };
+  const cid = await client(STAGE.interested), f = await task(cid, 'appointment_booking_call'); await close(f, 'not_interested', LOST);
+  const was = await figures();
+  assert.ok(JSON.stringify(was.done).includes(U.sara), 'the first outcome is counted');
+  await correct('sara', f, 'invalid_number', { lost_reason: 'invalid_number' });
+  const now = await figures();
+  for (const key of Object.keys(was)) assert.deepEqual(now[key], was[key], key);
+  // The same two outcomes as two pieces of work would count twice: the comparison does see them.
+  const second = await task(cid, 'appointment_booking_call'); await close(second, 'no_answer');
+  assert.notDeepEqual((await figures()).done, was.done); assert.notDeepEqual((await figures()).home, was.home);
+});
+await test('nothing goes out: after a correction no new row in any queue to customers or phones; only held messages come back', async () => {
+  const queues = ['app_wa_agent_outbox', 'app_wa_agent_jobs', 'push_outbox', 'app_private.maqsam_incoming_deliveries', 'notifications'], count = async () => Object.fromEntries(await Promise.all(queues.map(async (t) => [t, await scalar(`select count(*)::int from ${t}`)])));
+  at('2026-12-15T10:00');
+  const cid = await client(), f = await task(cid, 'follow_up_call_after_visit');
+  const steps = [1, 2].map((d) => ({ day: d, mode: 'auto', message_ar: 'نص', message_en: 'Text' }));
+  const run = await scalar(`insert into app_sales_sequence_runs(client_id,sequence_key,definition,started_at,anchor_at,rule) values($1,'synthetic',$2,now(),now(),'test') returning id`, [cid, JSON.stringify({ label_en: 'Synthetic', steps })]);
+  await scalar('select app_private.sales_sequence_fire($1,now())', [run]); await close(f, 'not_interested', LOST);
+  const was = await count(), messages = async () => q('select id, status from app_customer_outbox where client_id=$1 order by id', [cid]), before = await messages();
+  await rpc('sara', 'app_outcome_preview', f, 'no_answer', {}, {}); assert.deepEqual([await count(), await messages()], [was, before], 'the preview');
+  await correct('sara', f, 'no_answer');
+  assert.deepEqual(await count(), was, 'the correction');
+  const after = await messages(); assert.deepEqual([after.map((m) => m.id), after.map((m) => m.status)], [before.map((m) => m.id), ['held_capability_off', 'held_capability_off']], 'the same messages, held again');
+  // Nothing that runs on the tables a correction touches calls the outside from inside the transaction.
+  const source = new Map(); for (const r of await q(`select p.proname n, pg_get_functiondef(p.oid) d from pg_proc p join pg_namespace s on s.oid=p.pronamespace where s.nspname in ('public','app_private') and p.prokind='f'`)) source.set(r.n, (source.get(r.n) ?? '') + r.d);
+  const start = (await q(`select distinct p.proname n from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid where not t.tgisinternal and t.tgenabled<>'D' and c.relname = any($1)`, [['records', 'app_sales_sequence_runs', 'app_customer_outbox', 'app_sales_allocations', 'app_sales_events', 'app_next_action_events', 'app_sales_outcome_pictures', 'app_sales_outcome_requests', 'app_record_history', 'system_alerts', 'workflow_jobs', ...queues.map((t) => t.replace('app_private.', ''))]])).map((r) => r.n);
+  const seen = new Set(), walk = (fn) => { if (seen.has(fn) || !source.has(fn)) return; seen.add(fn); for (const m of source.get(fn).matchAll(/\b([a-z_][a-z0-9_]{4,})\s*\(/g)) walk(m[1]); };
+  for (const fn of [...start, 'outcome_apply', 'app_outcome_correct', 'app_outcome_decide']) walk(fn);
+  assert.ok(seen.size > 200, `${seen.size} functions`);
+  assert.deepEqual([...seen].filter((fn) => /net\.http_|\bhttp_(get|post)\(|pg_notify|\bNOTIFY\b|dblink|realtime\.send/.test(source.get(fn))), []);
+});
 await test('the call-back tool: free for an unanswered client, also days later and after a reservation; other outcomes follow the rules', async () => {
   const tool = (who, f, result, fields = {}) => rpc(who, 'app_callback_correct', f, result, fields, reference());
   at('2026-12-15T10:00'); const cid = await client(STAGE.interested), f = await task(cid, 'appointment_booking_call'); await close(f, 'no_answer');

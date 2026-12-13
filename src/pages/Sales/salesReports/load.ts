@@ -3,7 +3,7 @@ import { REPORT_MODELS, type SalesData, type ReportModel } from './metrics';
 
 // Project only reporting fields: imported source payloads, chat history, notes
 // and unrelated record contents are not part of this read-only report.
-const fields = ['client_name','name','client_id','client_stage','client_status','client_sources','client_owner','is_retired','lost_reason','lost_at','sales_rep','sales_representative','project_id','main_project_id','scheduled_datetime','actual_datetime','followup_status','whatsapp_state','appointment_date','appointment_status','visit_result','reservation_date','reservation_status','confirmed_at','expires_at','sold_at','agreed_price'];
+const fields = ['client_name','name','client_id','client_stage','client_status','client_sources','client_owner','is_retired','lost_reason','lost_at','sales_rep','sales_representative','project_id','main_project_id','scheduled_datetime','actual_datetime','followup_status','whatsapp_state','appointment_date','appointment_status','visit_result','reservation_date','reservation_status','confirmed_at','expires_at','sold_at','agreed_price','correction_kind'];
 
 /**
  * The report's rows from the records already in memory (2026-10-20). The report

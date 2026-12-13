@@ -35,6 +35,7 @@ import { resolveClientView, isGenericMode, allFields, nonEmptyString, type Clien
 import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { useClientWhatsApp } from './lib/useClientWhatsApp';
+import { OutcomeRequestLine } from './components/outcome/OutcomeRequestLine';
 import OverviewTab, { LatestActivity } from './components/tabs/OverviewTab';
 import ProfileTab from './components/tabs/ProfileTab';
 import ActivityTab from './components/tabs/ActivityTab';
@@ -506,6 +507,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
               {view.stage && <StageBar stage={view.stage} />}
             </div>
           )}
+
+          {ready && <OutcomeRequestLine clientId={client.id} />}
 
           <ScreenState
             status={status}

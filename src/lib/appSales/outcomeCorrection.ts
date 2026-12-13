@@ -91,7 +91,7 @@ export const isDealOutcome = (value: string) => DEAL_OUTCOMES.has(value);
 
 /** What this window can fill in. A reservation is made in its own tool. */
 const FILLABLE = new Set(['actual_datetime', 'outcome_notes', 'lost_reason', 'reschedule_contact_date', 'new_appointment_datetime', 'appointment_id', 'appointment_created']);
-export const canFill = (requires: Record<string, unknown> | undefined) => Object.entries(requires ?? {}).every(([key, value]) => !value || FILLABLE.has(key));
+export const canFill = (requires: object | undefined) => Object.entries(requires ?? {}).every(([key, value]) => !value || FILLABLE.has(key));
 
 /** The database's refusals, as the employee should read them. Null: not a known one. */
 const ERRORS: Record<string, [ar: string, en: string]> = {
@@ -108,8 +108,10 @@ const ERRORS: Record<string, [ar: string, en: string]> = {
   'This client is retired; bring them back first': ['أُوقف التعامل مع هذا العميل. أعِده أولاً ثم صحّح النتيجة.', 'This client is retired. Bring them back first, then correct the outcome.'],
   'Outcomes about a deal are corrected on the deal': ['تُصحَّح هذه النتيجة من صفحة الصفقة.', 'This outcome is corrected on the deal.'],
 };
+const refusal = (message: string) => ERRORS[message.trim().replace(/\.$/, '')];
+export const isKnownRefusal = (message: string) => Boolean(refusal(message));
 export function correctionErrorText(message: string, isAr: boolean): string {
-  const known = ERRORS[message.trim().replace(/\.$/, '')];
+  const known = refusal(message);
   if (known) return known[isAr ? 0 : 1];
   return isAr ? 'لم يصلنا تأكيد. حاول مرة أخرى؛ لا تُصحَّح النتيجة مرتين.' : 'We got no confirmation. Try again; an outcome is never corrected twice.';
 }

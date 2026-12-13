@@ -6,6 +6,7 @@ import DynamicCell from './DynamicCell';
 import CallHistoryPanel from './CallHistoryPanel';
 import WhatsAppHistoryPanel from './WhatsAppHistoryPanel';
 import { isFieldVisible } from '@/lib/fieldVisibility';
+import { HEARD_ABOUT_FIELD, madeByAd } from '@/lib/clientSource';
 import { resolveSectionMirror } from '@/lib/sectionMirrorResolver';
 import { resolveSectionMirrorField } from '@/lib/sectionMirrorFieldResolver';
 import { resolveSectionMirrorFieldMulti } from '@/lib/sectionMirrorExpand';
@@ -328,6 +329,8 @@ export default function SectionBlock({
             const renderReadOnly =
               !!formReadOnly ||
               fieldPerm === 'readonly' ||
+              // An ad made this client: the ad is the source, so it is shown and not asked (lib/clientSource.ts).
+              (currentModel.name === 'clients' && field.name === HEARD_ABOUT_FIELD && madeByAd(formData)) ||
               (!!field.auto_from_units && projectHasLinkedUnits);
             return [(
               <div key={field.id} className={widthClass(field.width)}>

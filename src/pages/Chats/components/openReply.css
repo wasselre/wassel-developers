@@ -1,0 +1,17 @@
+/* The answer window: whose client it is, the conversation, the box. The conversation alone scrolls, so the box stays in view. */
+.open-reply { display: flex; flex-direction: column; gap: var(--standard-space-12); min-height: 0; }
+.open-reply__facts { display: flex; flex-direction: column; gap: var(--standard-space-4); }
+.open-reply__facts p { display: flex; align-items: flex-start; gap: var(--standard-space-8); margin: 0; font-size: var(--standard-text-14); line-height: 1.5; color: var(--standard-earth); }
+.open-reply__facts svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
+.open-reply__facts strong { font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.open-reply__content { display: flex; flex-direction: column; gap: var(--standard-space-12); }
+.open-reply__thread {
+  height: min(380px, 42dvh); overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
+  padding: var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream);
+}
+.open-reply__thread:focus-visible { outline: 2px solid var(--standard-copper); }
+.open-reply__older { display: flex; justify-content: center; }
+.open-reply__over { margin: 0; padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); font-size: var(--standard-text-16); line-height: 1.5; color: var(--standard-shade); }
+.open-reply__copy { display: flex; }
+/* On a phone the window fills the screen, so the conversation takes what the box and the buttons leave. */
+@media (max-width: 767px) { .open-reply__thread { height: max(240px, 100dvh - 450px); } }

@@ -10,6 +10,7 @@ import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import QuickFollowupModal, { installCoveragePreview, type CoverageWindow, type LoadCoverage } from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
+import LeadIntakeModal from '@/pages/Chats/components/LeadIntakeModal';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
@@ -25,7 +26,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
 /*
  * The real «عميل جديد» page (ManualClientPage), «تسجيل زيارة» pop-up (QuickVisitModal) and the client page's
  * «متابعة جديدة» pop-up (QuickFollowupModal) on sample data.
- *   ?screen=client|visit|followup          which screen (client by default)
+ *   ?screen=client|visit|followup|intake   which screen (client by default); intake is «إنشاء عميل من هذه المحادثة»
  *   ?types=many                            more than seven follow-up types, so the type is a search picker
  *   ?coverage=none                         no Sales coverage configured (the form's fallback hours apply);
  *                                          otherwise Sales covers 21:30–23:30 Riyadh every day: hours the
@@ -46,7 +47,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  */
 const BASE = '/design-standard-forms-preview.html';
 const params = new URLSearchParams(window.location.search);
-const screen = (['visit', 'followup'] as const).find((value) => value === params.get('screen')) ?? 'client';
+const screen = (['visit', 'followup', 'intake'] as const).find((value) => value === params.get('screen')) ?? 'client';
 const statuses: FormsFixtureStatus[] = ['loading', 'failed', 'no-access'];
 const status: FormsFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const from = (['tools', 'followup', 'chat'] as const).find((value) => value === params.get('from')) ?? 'tools';
@@ -232,6 +233,19 @@ function FollowupHost() {
   );
 }
 
+/** A chat's «إنشاء عميل من هذه المحادثة», opened as the chat opens it. */
+function IntakeHost() {
+  const isAr = useStandardLanguage() === 'ar';
+  const [open, setOpen] = React.useState(true);
+  return (
+    <section className="design-screens__destination" aria-labelledby="intake-host-title">
+      <h1 id="intake-host-title">{isAr ? 'محادثة' : 'Chat'}</h1>
+      <Button tone="secondary" onClick={() => setOpen(true)}>{isAr ? 'إنشاء عميل' : 'Create a client'}</Button>
+      {open && <LeadIntakeModal phone={['+966', '50', '765', '4321'].join('')} suggestedName={isAr ? 'هدى · تجريبي' : 'Huda · sample'} lastInboundAt={null} onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
 function Toasts() {
   const toasts = useAppStore((state) => state.toasts);
   return (
@@ -255,7 +269,7 @@ function Preview() {
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · مستشار · لا اتصال بالشبكة' : 'Local preview · sample data · sales rep · no network'}
         </p>
         <PreviewMenuFrame className="design-screens__main">
-          {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
+          {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'intake' ? <><IntakeHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
             <>
               {/* The app's side menu is a router link outside the page, as Sidebar.tsx draws it. */}
               {sideMenu && (

@@ -1,4 +1,5 @@
 import { appLocalStorage } from './isolation/storage';
+import { HEARD_ABOUT_FIELD, clientSource } from './clientSource';
 import type { AppModel, AppRecord, ModelField, ModelSection } from '@/types';
 import { resolveMirrorTarget, resolveMirrorValueWithTarget, resolveLookupDisplayValue, type MirrorTarget } from './mirrorResolver';
 
@@ -339,6 +340,8 @@ export function applyAdhocFilters(
         return { filter, getValue: (rec) => resolveMirrorValueWithTarget(target, rec.data, idx) };
       }
       const name = desc.field.name;
+      // Filtered as it is shown: a recorded ad wins over the answer (lib/clientSource.ts).
+      if (model.name === 'clients' && name === HEARD_ABOUT_FIELD) return { filter, getValue: (rec) => clientSource(rec.data).value };
       return { filter, getValue: (rec) => rec.data?.[name] };
     })
     .filter((r): r is Resolver => r !== null);

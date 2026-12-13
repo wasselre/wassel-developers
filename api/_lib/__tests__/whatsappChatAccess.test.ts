@@ -7,7 +7,7 @@ const fake = vi.hoisted(() => ({
   create: vi.fn(), registered: vi.fn(), pages: [] as Array<Array<{ id: string; data: Record<string, unknown> }>>,
   messages: [] as Array<Record<string, unknown>>, templates: [] as unknown[],
   queries: [] as Query[], failRecords: false, model: 'found' as 'found' | 'missing' | 'failed',
-  hold: null as Promise<void> | null,
+  hold: null as Promise<void> | null, held: null as { device_id: string; media_mime: string | null } | null,
 }));
 vi.mock('../whatsappConnection', async importOriginal => {
   const mod = await importOriginal<typeof import('../whatsappConnection')>();
@@ -37,8 +37,8 @@ beforeEach(() => {
   vi.stubEnv('SUPABASE_ANON_KEY', 'public-fixture-key');
   fake.registered.mockReset().mockResolvedValue({ expected_phone: '+966500000009' });
   fake.pages = [[{ id: 'visible', data: { wid: visible } }]];
-  fake.messages = []; fake.templates = []; fake.queries = []; fake.failRecords = false; fake.model = 'found'; fake.hold = null;
-  fake.create.mockReset().mockImplementation(() => ({ from: (table: string) => {
+  fake.messages = []; fake.templates = []; fake.queries = []; fake.failRecords = false; fake.model = 'found'; fake.hold = null; fake.held = null;
+  fake.create.mockReset().mockImplementation(() => ({ rpc: async () => ({ data: fake.held, error: null }), from: (table: string) => {
     const q: Query = { table, select: '', filters: {} };
     fake.queries.push(q);
     const query = {
@@ -157,5 +157,22 @@ describe('Media access in one round trip', () => {
     await expect(assertWhatsAppMediaAccess(request(), 'attachment')).rejects.toMatchObject({ status: 403, message: 'unapproved' });
     fake.messages.reverse();
     await expect(assertWhatsAppMediaAccess(request(), 'attachment')).resolves.toBeUndefined();
+  });
+});
+
+describe('A file in the conversation of an open reply the caller holds', () => {
+  const file = (session?: string) => assertWhatsAppMediaAccess(request(), 'attachment', session, 'sample@c.us');
+  it('opens though the caller sees no message row, only through the line it came in on', async () => {
+    fake.held = { device_id: 'app_sales', media_mime: 'image/jpeg' };
+    await expect(file('app_sales')).resolves.toBeUndefined();
+    await expect(file()).resolves.toBeUndefined();
+    await expect(file('app_other')).rejects.toMatchObject({ status: 403 });
+  });
+  it('stays shut when the database says it is not in such a conversation', async () => {
+    await expect(file('app_sales')).rejects.toMatchObject({ status: 403 });
+  });
+  it('never opens the conversation itself for the routes that act on it: status and history', async () => {
+    fake.held = { device_id: 'app_sales', media_mime: null };
+    await expect(assertWhatsAppChatAccess(request(), 'app_sales', 'sample@c.us')).rejects.toMatchObject({ status: 403 });
   });
 });

@@ -128,6 +128,11 @@ export function prepareWhatsAppMediaAccess(req: Request, fileId: string, session
         if (data?.length) return;
       }
     }
+    // A person who only holds the customer's open reply sees no message row; the database says whether the file is in it.
+    const { data: held, error: heldError } = await scoped.rpc('app_open_reply_file', { p_file: fileId });
+    if (heldError) throw new AuthError(503, 'Media access lookup failed');
+    const device = (held as { device_id?: string } | null)?.device_id;
+    if (device && (!session || session === device)) { await sessionCheck(device); return; }
     throw new AuthError(403, 'Media access is not permitted');
   };
 }

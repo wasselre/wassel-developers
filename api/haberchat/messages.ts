@@ -98,7 +98,9 @@ async function handler(req: Request): Promise<Response> {
     const source = typeof input.source === 'string' ? input.source : 'composer';
 
     if (phone && !group && !channel) {
-      const auth = await authorizeWhatsappSend({ req, user, phone, source: source as 'composer' });
+      // Somebody who only holds this customer's open reply may answer with text, now, on its line.
+      const replyLine = source === 'composer' && body && !mediaFileId && !deliverAt ? deviceId : null;
+      const auth = await authorizeWhatsappSend({ req, user, phone, source: source as 'composer', replyLine });
       if (!auth.ok) {
         await logSendAttempt({
           user, chatWid: `${phone.replace(/\D/g, '')}@c.us`, deviceId, source,

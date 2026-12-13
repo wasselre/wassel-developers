@@ -17,6 +17,9 @@
  *      one — and needs `create` on the chats model. That keeps cold outreach a
  *      privilege rather than a side effect of knowing a phone number.
  *   3. Every attempt is attributed and recorded, whatever the outcome.
+ *   4. Whoever was given a customer's reply to answer may answer it without seeing the client's
+ *      conversation anywhere else (app_open_reply_access, owner 13 Dec 2026): only where the caller
+ *      passes `replyLine`, and only on the line the customer wrote to.
  *
  * Phone numbers are masked in everything written here. An audit trail should
  * say who messaged which client, not reproduce the customer's number in a table
@@ -96,6 +99,12 @@ export async function authorizeWhatsappSend(args: {
   chatWid?: string;
   /** Where the send came from — recorded, and used to label the audit row. */
   source: 'composer' | 'new_chat' | 'workflow' | 'document' | 'media_batch' | 'bulk' | 'other';
+  /**
+   * The line this goes out on, passed only where somebody who merely holds the customer's open
+   * reply may act: a text sent now, and marking the conversation read. Everywhere else it is left
+   * out, and such a person is refused.
+   */
+  replyLine?: string | null;
 }): Promise<SendAuthResult> {
   const svc = getServiceSupabase();
   const chatWid = args.chatWid ?? (args.phone ? chatWidFromPhone(args.phone) : null);
@@ -182,6 +191,22 @@ export async function authorizeWhatsappSend(args: {
     .eq('model_id', chatsModelId)
     .eq('data->>wid', chatWid)
     .maybeSingle();
+
+  if (exists && args.replyLine) {
+    // The database says whether the reply is theirs at this moment, and on which line; what the browser sent is only compared.
+    const { data, error } = await scoped.rpc('app_open_reply_access', { p_chat: (exists as { id: string }).id });
+    if (error) return { ok: false, status: 503, error: 'Permission check failed', reason: 'lookup_failed' };
+    const reply = data as { access?: string; line?: string; can_send?: boolean } | null;
+    if (reply?.access === 'open_reply') {
+      if (reply.can_send !== true) {
+        return { ok: false, status: 403, error: 'you do not have permission to send WhatsApp messages', reason: 'not_permitted' };
+      }
+      if (reply.line !== args.replyLine) {
+        return { ok: false, status: 403, error: 'this reply is answered on the line the customer wrote to', reason: 'not_permitted' };
+      }
+      return { ok: true, chatWid, conversationId: (exists as { id: string }).id, clientId: null, isNewConversation: false };
+    }
+  }
 
   if (exists) {
     return {

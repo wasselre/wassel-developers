@@ -34,6 +34,7 @@ import { VideoCell, MultiVideoCell } from './VideoField';
 import { resolveFieldDisplay, useFieldDisplayVersion } from '@/lib/recordTranslation/resolver';
 import { isTranslatableField, kindForField } from '@/lib/valueTranslation/config';
 import { useDisplayCellPending } from '@/lib/recordHydration';
+import { HEARD_ABOUT_FIELD, clientSource, clientSourceLabel } from '@/lib/clientSource';
 import type { ModelField, AppRecord, AttachmentRef, NoteEntry, LocationLevel, TableColumn } from '@/types';
 
 interface DynamicCellProps {
@@ -75,6 +76,12 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
   // transcripts): «…» while it is read, never "no notes" (lib/recordHydration.ts).
   const displayPending = useDisplayCellPending(field.name, recordId);
   if (displayPending) return <span className="text-brand-earth" aria-busy="true">…</span>;
+
+  // Where a client came from: a recorded ad wins, and no answer says so (lib/clientSource.ts).
+  if (field.name === HEARD_ABOUT_FIELD && recordData) {
+    const source = clientSource(recordData).value;
+    return <Badge label={clientSourceLabel(source, isAr, field.options)} />;
+  }
 
   // Mirror fields resolve at render time by hopping through a sibling lookup.
   // Handle BEFORE the empty check so sibling-not-selected / deleted-record states render correctly.

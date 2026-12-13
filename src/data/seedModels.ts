@@ -414,6 +414,15 @@ const CLIENT_SOURCE_OPTIONS: FieldOption[] = [
   opt('الإفراغ', 'Title Transfer'),
 ];
 
+const HEARD_ABOUT_OPTIONS: FieldOption[] = [
+  { id: uuid(), value: 'exhibition', label_ar: 'معرض', label_en: 'Exhibition' },
+  { id: uuid(), value: 'billboard', label_ar: 'لوحة', label_en: 'Billboard' },
+  { id: uuid(), value: 'referral', label_ar: 'توصية', label_en: 'Referral' },
+  { id: uuid(), value: 'ad', label_ar: 'إعلان', label_en: 'Ad' },
+  { id: uuid(), value: 'broker', label_ar: 'وسيط', label_en: 'Broker' },
+  { id: uuid(), value: 'other', label_ar: 'غيره', label_en: 'Other' },
+];
+
 const CLIENT_STATUS_OPTIONS: FieldOption[] = [
   opt('لا يوجد رد', 'No Answer'),
   opt('الوقت غير مناسب', 'Inconvenient Time'),
@@ -586,6 +595,20 @@ const clientsModel: AppModel = {
             width: 'half',
             show_in_table: true,
             options: CLIENT_SOURCE_OPTIONS,
+          },
+          {
+            // Migration 20261215110000. How the client was added is creation_source; this is what they answered.
+            id: uuid(),
+            name: 'heard_about_us',
+            label_ar: 'كيف عرفت عنا؟',
+            label_en: 'How did you hear about us?',
+            type: 'dropdown',
+            required: false,
+            order: 7,
+            section_id: clientsBasicSectionId,
+            width: 'half',
+            show_in_table: false,
+            options: HEARD_ABOUT_OPTIONS,
           },
           {
             id: uuid(),

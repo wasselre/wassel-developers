@@ -67,7 +67,7 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
   row('all_projects', 102, { project_name: 'مشروع تجريبي ب', project_status: 'متاح' });
 
   row('clients', 201, {
-    client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', phone_number: '+966500000201', client_owner: CLIENT_PAGE_REP_ID,
+    client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', creation_source: 'manual', heard_about_us: 'billboard', phone_number: '+9665' + '00000201', client_owner: CLIENT_PAGE_REP_ID,
     client_stage: 'الاتصال لحجز موعد', client_status: 'مهتم', preferred_unit_type: ['شقة'], budget: { min: 1_000_000, max: 1_500_000 },
     main_project_id: id(101), next_action_type: 'appointment_booking_call', next_action_due_at: at(-2), next_followup_id: id(301),
     lifecycle_health: 'overdue', last_activity_at: yesterdayEvening,
@@ -78,7 +78,7 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_stage: 'جديد', client_status: 'جديد',
   });
   row('clients', 203, {
-    client_name: 'هند · عميلة تجريبية', client_id: 'TEST-203', client_owner: CLIENT_PAGE_REP_ID,
+    client_name: 'هند · عميلة تجريبية', client_id: 'TEST-203', creation_source: 'whatsapp_ad', client_owner: CLIENT_PAGE_REP_ID,
     client_stage: 'موعد زيارة', client_status: 'متابعة', preferred_unit_type: ['فيلا'], budget: { min: null, max: 3_000_000 },
     next_action_type: 'whatsapp_follow_up', next_action_due_at: at(26), next_followup_id: id(303), lifecycle_health: 'on_track',
     last_activity_at: at(-4),

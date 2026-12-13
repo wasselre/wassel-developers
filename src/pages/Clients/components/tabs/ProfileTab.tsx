@@ -5,7 +5,9 @@ import { useDisplayKeysPending } from '@/lib/recordHydration';
 import { Button } from '@/components/ui/standard/Button';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import DynamicCell from '@/pages/Records/components/DynamicCell';
+import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import { fieldBySlug, type ClientView, type ClientViewCtx } from '../../lib/clientView';
+import ClientSourceFact from '../ClientSourceFact';
 import PreferredProjects from '../PreferredProjects';
 import PreferencesTab from './PreferencesTab';
 import { TabCard, when } from './tabParts';
@@ -67,6 +69,7 @@ export default function ProfileTab({ client, model, view, ctx, isAr, canEdit, se
           {row('client_stage', undefined, view.stageLabel ?? empty)}
           {row('client_status', undefined, view.statusLabel ?? empty)}
           {(!ownerField || permission(ownerField) !== 'hidden') && <SummaryRow label={L('مستشار المبيعات', 'Assigned salesperson')}>{view.ownerName ?? empty}</SummaryRow>}
+          {row(HEARD_ABOUT_FIELD, L('مصدر العميل', 'Lead source'), <ClientSourceFact data={client.data} model={model} isAr={isAr} />)}
         </dl>
       </TabCard>
 

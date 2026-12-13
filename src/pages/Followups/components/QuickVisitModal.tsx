@@ -18,6 +18,8 @@ import { normalizePhone, splitPhone } from '@/lib/phone';
 import { saveRefusalReason } from '@/lib/parties/errors';
 import { blocking, saveColleagueVisit, useColleagueClient, type BlockingClient } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from '@/pages/Sales/components/ColleagueClientNote';
+import { HeardAboutQuestion, useHeardAboutField } from '@/pages/Sales/components/HeardAboutQuestion';
+import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -166,8 +168,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   const [newClient, setNewClient] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [heardAbout, setHeardAbout] = useState('');
   const [createdClientId, setCreatedClientId] = useState<string | null>(null);
   const clientsModel = models.find((m) => m.name === 'clients');
+  const heardAboutField = useHeardAboutField(clientsModel);
   const newE164 = walkInPhone(newPhone);
   const phoneSlugs = useMemo(() => phoneFieldSlugs(clientsModel ?? null), [clientsModel]);
   // The number already belongs to a client the rep can see: the visit goes on that client.
@@ -277,6 +281,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
             client_name: newName.trim(), phone_number: newE164, creation_source: 'walk_in_visit', client_sources: ['walk_in_visit'],
             // No first call: the visit itself creates the after-visit call.
             initial_action: 'none', main_project_id: data.project_id ?? null,
+            // What the client said; how they were added stays the visit.
+            ...(heardAboutField && heardAbout ? { [HEARD_ABOUT_FIELD]: heardAbout } : {}),
           } }, { expectedVersion: null });
           if (res.status !== 'saved') {
             // A refusal says why in the person's language; the database's own sentence is never shown raw.
@@ -422,6 +428,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                       <p className={`text-base ${existingForPhone ? 'font-bold text-brand-shade' : 'text-brand-earth'}`}>
                         {existingForPhone ? t.existingFor(String(existingForPhone.data.client_name ?? '')) : t.createdWith}
                       </p>
+                    )}
+                    {/* Asked only of a client this visit creates. */}
+                    {!taken && !existingForPhone && (
+                      <HeardAboutQuestion clientsModel={clientsModel} value={heardAbout} onChange={setHeardAbout} disabled={!!createdClientId} />
                     )}
                   </>
                 ) : (

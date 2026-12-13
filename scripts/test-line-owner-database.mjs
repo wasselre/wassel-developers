@@ -199,14 +199,14 @@ await test('the cover made the call, the reply is still open: it stays with the 
   at('2026-12-14T18:00');
 });
 
-await test('on leave, a customer without an open first call stays with the owner: nobody else may open that conversation', async () => {
+await test('on leave, a customer without an open first call goes to the cover too, who may open that one conversation (20261214220000)', async () => {
   const phone = newPhone();
   await write(phone);
   const { call } = await state(phone);
   await q(`update records set data=data||'{"followup_status":"cancelled"}' where id=$1`, [call.id]);
   await leave('nora', '2026-12-14T00:00', '2026-12-15T00:00', 'salma');
   await ticks();
-  assert.equal((await state(phone)).who.reply, 'nora');
+  assert.equal((await state(phone)).who.reply, 'salma');
   await back();
 });
 

@@ -5,6 +5,7 @@ import { resolveMirror, resolveLookupDisplayValue } from './mirrorResolver';
 import { formatRangeValue } from '@/pages/Records/components/RangeField';
 import { resolveFieldDisplay } from '@/lib/recordTranslation/resolver';
 import { ensureEntityTranslations } from '@/lib/recordTranslation/store';
+import { HEARD_ABOUT_FIELD, clientSource } from '@/lib/clientSource';
 import type { AppModel, AppRecord, ModelField, Language, NoteEntry } from '@/types';
 
 /**
@@ -95,6 +96,9 @@ export async function exportToExcel(
         if (res.status !== 'ok' || !res.targetField) return '';
         return formatCell(res.targetField, res.value, isAr, res.targetRecord?.id);
       }
+      // As the screens show it: a recorded ad wins. No answer stays an empty cell, so importing the file again never
+      // saves the words "Not recorded" as an answer.
+      if (model.name === 'clients' && field.name === HEARD_ABOUT_FIELD) return formatCell(field, clientSource(rec.data).value, isAr, rec.id);
       return formatCell(field, rec.data[field.name], isAr, rec.id);
     }),
   );

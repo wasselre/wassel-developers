@@ -775,3 +775,11 @@ Owner report. Migration `20261021120000`: the next-step line on a task («الت
 - Checked on production in rolled-back transactions: the previewed person and time equal the task created when the outcome is saved (client of Yousef Al-Mujadaa → Yousef Saleh, same time; Ahmed's client → Yousef Saleh, 10:00 moved to 16:00).
 
 Checks: `node scripts/test-next-action-database.mjs` (17, the new case included).
+
+## The minute clock (`app_ops_tick`)
+
+The database timer `app-ops-tick` calls it every minute. Its steps: `sales_sweep`, `responses`, `health`, `sequences`, `next_action`, `overdue`, `quality`, `digest`, `duty`, `collections`, `reservations`. Each runs in its own safety block; all but `health` wait while Sales is switched off.
+
+- **Never write the whole function again from an older text.** That is how `duty`, `collections` and `reservations` stopped on 11 November 2026 without an alert; 20261215200000 put them back. Add a step by patching the current text. `scripts/test-sales-clock-database.mjs` names every step and fails when one is missing.
+- The first step takes the sales lock and keeps it for the whole round, so the last three steps never wait for a person: a busy unit, task or client is skipped and taken the next minute.
+- Collection reminders whose day passed before `app_private.sales_clock_from()` make no task.

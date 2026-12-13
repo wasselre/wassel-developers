@@ -57,3 +57,50 @@ describe('authorizeWhatsappSend: starting a new conversation', () => {
     await expect(run()).resolves.toMatchObject({ ok: false, reason: 'not_permitted' });
   });
 });
+
+describe('authorizeWhatsappSend: somebody who only holds the customer\'s open reply', () => {
+  type Reply = { access: string; line?: string; can_send?: boolean };
+  let replies: Reply[] = [];
+  const send = (replyLine?: string | null) => authorizeWhatsappSend({ req: new Request('https://x', { headers: { Authorization: 'Bearer t' } }),
+    user: { userId: 'u1' }, chatWid: 'x@c.us', source: 'composer', replyLine });
+  beforeEach(() => {
+    process.env.SUPABASE_ANON_KEY = 'anon';
+    Object.assign(state, { legacyCreate: false, salesSend: 'all', chatExists: true });
+    replies = [{ access: 'open_reply', line: 'app_line', can_send: true }];
+    caller.rpc.mockClear();
+    caller.rpc.mockImplementation(async (name: string) => ({ data: (name === 'app_open_reply_access' ? (replies.length > 1 ? replies.shift() : replies[0]) : state.salesSend) as string, error: null }));
+  });
+
+  it('may answer on the line the customer wrote to; the database is asked as the person, about that conversation', async () => {
+    await expect(send('app_line')).resolves.toMatchObject({ ok: true, isNewConversation: false, conversationId: 'chat-1' });
+    expect(caller.rpc).toHaveBeenCalledWith('app_open_reply_access', { p_chat: 'chat-1' });
+  });
+
+  it('is refused on another line, whatever the browser sends', async () => {
+    await expect(send('app_other')).resolves.toMatchObject({ ok: false, status: 403, reason: 'not_permitted' });
+  });
+
+  it('is refused without the right to send', async () => {
+    replies = [{ access: 'open_reply', line: 'app_line', can_send: false }];
+    await expect(send('app_line')).resolves.toMatchObject({ ok: false, status: 403, reason: 'not_permitted' });
+  });
+
+  it('is refused once the reply is handed on, closed or 30 minutes old: the second press finds it gone', async () => {
+    replies = [{ access: 'open_reply', line: 'app_line', can_send: true }, { access: 'none' }];
+    await expect(send('app_line')).resolves.toMatchObject({ ok: true });
+    await expect(send('app_line')).resolves.toMatchObject({ ok: false, status: 403, reason: 'not_permitted' });
+  });
+
+  it('is refused where the caller does not name the reply\'s line, and the database is not even asked', async () => {
+    await expect(send()).resolves.toMatchObject({ ok: false, status: 403 });
+    expect(caller.rpc).not.toHaveBeenCalledWith('app_open_reply_access', expect.anything());
+  });
+
+  it('only two routes name it: a text sent now, and marking read; a flow, a template and a project do not', async () => {
+    const { readFileSync } = await import('node:fs');
+    const names = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').includes('replyLine');
+    expect(['haberchat/messages.ts', 'whatsapp/cloud-read.ts', 'whatsapp/cloud-send.ts', 'whatsapp/cloud-flow.ts', 'whatsapp/send-project.ts'].filter(names))
+      .toEqual(['haberchat/messages.ts', 'whatsapp/cloud-read.ts']);
+    expect(readFileSync(new URL('../haberchat/messages.ts', import.meta.url), 'utf8')).toContain("source === 'composer' && body && !mediaFileId && !deliverAt ? deviceId : null");
+  });
+});

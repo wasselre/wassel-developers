@@ -26,6 +26,8 @@ import { salesRpc } from '@/lib/appSales/client';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 import { blocking, fullPhone, useColleagueClient, useOwnerChoices } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from './components/ColleagueClientNote';
+import { HeardAboutQuestion, useHeardAboutField } from './components/HeardAboutQuestion';
+import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 
 /**
@@ -143,9 +145,11 @@ export interface ManualClientDraft {
   budget?: number | null;
   bedrooms?: string;
   note?: string;
+  /** «كيف عرفت عنا؟»; empty when it was not asked. */
+  heardAbout?: string;
 }
 
-const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '', budget: null, bedrooms: '', note: '' };
+const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '', budget: null, bedrooms: '', note: '', heardAbout: '' };
 const NOTE_LENGTH = 200;
 
 /** The digits typed after the country code, the trunk 0 included, as the old form counted them. */
@@ -201,6 +205,7 @@ export default function ManualClientPage() {
   const budgetField = preferenceField('budget');
   const bedroomsField = preferenceField('preferred_bedrooms');
   const noteField = preferenceField('preference_notes');
+  const heardAboutField = useHeardAboutField(model);
   const bedroomsMin = bedroomsField?.range_min ?? 1;
   const bedroomsMax = bedroomsField?.range_max ?? 10;
   const navigate = useNavigate();
@@ -273,6 +278,8 @@ export default function ManualClientPage() {
         ...(budgetField && typed.budget ? { budget: bookingSinglePreference('budget', typed.budget) } : {}),
         ...(bedroomsField && typed.bedrooms ? { preferred_bedrooms: bookingSinglePreference('preferred_bedrooms', typed.bedrooms) } : {}),
         ...(noteField && typed.note?.trim() ? { preference_notes: typed.note.trim() } : {}),
+        // What the client said, apart from how they were added (creation_source).
+        ...(heardAboutField && typed.heardAbout ? { [HEARD_ABOUT_FIELD]: typed.heardAbout } : {}),
         initial_action: typed.action,
         // Only a scheduled call has its own time; any other first action is due now.
         initial_action_at: typed.action === 'scheduled_call' && typed.when ? new Date(typed.when + '+03:00').toISOString() : null,
@@ -302,7 +309,7 @@ export default function ManualClientPage() {
   // A name or phone filled in from the address (?name=, ?phone=) and left as it came is not typing (DHIF optional).
   const typedSomething = (Boolean(draft.name.trim()) && draft.name !== linked.name)
     || (typedDigits(draft.phone) > 0 && draft.phone !== linked.phone)
-    || Boolean(draft.budget || draft.bedrooms || draft.note?.trim());
+    || Boolean(draft.budget || draft.bedrooms || draft.note?.trim() || draft.heardAbout);
   const dirty = typedSomething && !saved && status === 'ready';
   const [pendingExit, setPendingExit] = useState<{ run: () => void } | null>(null);
   // Set once a «إنشاء العميل والخروج» left the page, so the saved button's own move to the client does not follow.
@@ -442,6 +449,7 @@ export default function ManualClientPage() {
                 <ChoiceButtons label={t.project} options={projectChoices.map((c) => ({ ...c, disabled: Boolean(saved) }))} value={projectValue} onChange={chooseProject} />
               </div>
             )}
+            <HeardAboutQuestion clientsModel={model} value={values.heardAbout ?? ''} onChange={(value) => update('heardAbout', value)} disabled={Boolean(saved)} />
             {(budgetField || bedroomsField || noteField) && (narrow && !detailsOpen ? (
               <div>
                 <Button tone="secondary" icon={<icons.plus />} aria-expanded={false} onClick={() => setDetailsOpen(true)}>{t.addDetails}</Button>

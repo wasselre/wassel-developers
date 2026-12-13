@@ -43,8 +43,9 @@ const STUBS = `
   CREATE FUNCTION extensions.gen_salt(a text) RETURNS text LANGUAGE sql AS $$ SELECT 'x' $$;
   SET search_path = public, extensions;`;
 
-export async function allMigrationsDatabase() {
-  const db = new PGlite({ extensions: { btree_gin, btree_gist, pg_trgm, uuid_ossp } });
+/** `given`: another database with PGlite's two calls, such as a Postgres on this computer (lib/local-postgres.mjs), for checks with two connections. */
+export async function allMigrationsDatabase(given) {
+  const db = given ?? new PGlite({ extensions: { btree_gin, btree_gist, pg_trgm, uuid_ossp } });
   await db.exec(`
    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE ROLE supabase_auth_admin; CREATE ROLE supabase_storage_admin; CREATE ROLE supabase_admin; CREATE ROLE authenticator; CREATE ROLE dashboard_user;
    CREATE SCHEMA auth; CREATE SCHEMA storage; CREATE SCHEMA extensions; CREATE SCHEMA vault; CREATE SCHEMA cron; CREATE SCHEMA net; CREATE SCHEMA realtime;

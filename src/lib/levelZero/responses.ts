@@ -59,7 +59,7 @@ export function installResponsePreviewRpc(fn: NonNullable<typeof previewRpc>) {
   previewRpc = fn;
 }
 
-async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+export async function responseRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (previewRpc) return await previewRpc(name, args) as T;
   if (!supabase) throw new Error('Sales backend is not configured.');
   const { data, error } = await supabase.rpc(name, args);
@@ -68,11 +68,11 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 /** Open obligations the caller handles (or, for managers with all=true, everyone's), plus overview figures. */
-export const loadResponseBoard = (all = false) => rpc<ResponseBoard>('app_response_board', { p_all: all });
+export const loadResponseBoard = (all = false) => responseRpc<ResponseBoard>('app_response_board', { p_all: all });
 export const markNoReplyNeeded = (id: string, reason: NoReplyReason, note: string | null) =>
-  rpc<Obligation>('app_obligation_no_reply_needed', { p_id: id, p_reason: reason, p_note: note });
+  responseRpc<Obligation>('app_obligation_no_reply_needed', { p_id: id, p_reason: reason, p_note: note });
 export const promiseAnswer = (id: string, dueAtIso: string, note: string) =>
-  rpc<Obligation>('app_obligation_promise', { p_id: id, p_due_at: dueAtIso, p_note: note });
+  responseRpc<Obligation>('app_obligation_promise', { p_id: id, p_due_at: dueAtIso, p_note: note });
 
 export const NO_REPLY_REASONS: Array<[NoReplyReason, string, string]> = [
   ['thanks_or_emoji', 'Thanks or an emoji', 'شكر أو رمز تعبيري'],

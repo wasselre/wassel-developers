@@ -36,7 +36,13 @@ async function handler(req: Request): Promise<Response> {
     if (!(await holdsAny(caller, [['sales', 'conversations.view']]))) return jsonError(403, 'Conversations permission required');
     const { data: rows, error } = await caller.from('chat_messages').select('device_id, media_mime').eq('media_file_id', id).limit(1);
     if (error) return jsonError(500, `The message could not be read: ${error.message}`);
-    const message = (rows as Array<{ device_id: string; media_mime: string | null }>)[0];
+    let message: { device_id: string; media_mime: string | null } | null = (rows as Array<{ device_id: string; media_mime: string | null }>)[0] ?? null;
+    if (!message) {
+      // Somebody who only holds the customer's open reply sees no message row; the database says whether the file is in it.
+      const { data: held, error: heldError } = await caller.rpc('app_open_reply_file', { p_file: id });
+      if (heldError) return jsonError(500, `The message could not be read: ${heldError.message}`);
+      message = held as { device_id: string; media_mime: string | null } | null;
+    }
     if (!message) return jsonError(404, 'File not found');
 
     const storage = getServiceSupabase().storage.from(BUCKET);

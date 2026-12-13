@@ -76,9 +76,25 @@ A message on an owned sales line is captured by Level Zero, like the official li
 - The app lets anybody who may open the conversation answer on that line; the line itself is not asked.
 - Any outgoing message on the line (from the phone or the app) is the owner's reply.
 
+- On leave, a known customer's reply goes to the cover or the person on duty too, also without an open first call (migration 20261214220000).
+
 The company number is `waha:<session>`, so these deadlines are reported separately from the official line's.
 
+## Answering a reply to a colleague's client
+
+Whoever is given a reply may read that one conversation and answer it, without seeing the client otherwise (migration 20261214220000, owner's rule of 13 Dec 2026). "Open conversation" then opens a small window of its own (`OpenReplyWindow.tsx`) instead of the full conversation.
+
+- **Who and how long:** the person the reply is assigned to, until it is closed or handed on. After their own answer, 30 more minutes.
+- **What:** the messages on Sales lines, older ones and files included, and text on the line the customer wrote to. No files, templates, projects, scheduled messages, status, tags, flows or undo of a stop: the window names the client's salesperson for those.
+- **No read rule changes.** Many rules ask only whether a person sees the conversation's record, so the record and its messages stay unreadable. Three functions answer instead, and ask at every call whether the reply is theirs: `app_open_reply_access`, `app_open_reply_messages`, `app_open_reply_file`.
+- **On the server** `authorizeWhatsappSend` asks the first one only where a route passes `replyLine`: a text sent now (`api/haberchat/messages.ts`) and marking read (`api/whatsapp/cloud-read.ts`). Every other route refuses, because it doesn't pass it.
+- The first opening is written on the reply, with who and when.
+- It needs contact capture (`settings.capture.enabled`): without it no replies are recorded, so there is nothing to open.
+
 ## Tests
+
+- `node scripts/test-open-reply-access-database.mjs`: who may read and answer a reply, when it ends, and every other door tried and shut.
+- `node scripts/product/rendered/openreply.mjs`: the answer window at three sizes in Arabic and English.
 
 - `node scripts/test-sales-lines-database.mjs`: 5 PGlite checks.
 - `node scripts/test-line-owner-database.mjs`: whose a new client of a person's line is, on every migration. The on-shift, off-shift and leave cases by each path are in `test-whatsapp-capture-database.mjs`.

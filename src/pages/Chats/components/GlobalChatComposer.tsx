@@ -5,7 +5,7 @@ import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 // Mounted on every page (AppLayout): the composer and thread modals — and the
 // chat UI, maps and form fields they pull in — load when first opened.
 const StartChatModal = lazy(() => import('./StartChatModal'));
-const ChatThreadModal = lazy(() => import('./ChatThreadModal'));
+const ChatOrReplyWindow = lazy(() => import('./ChatOrReplyWindow'));
 import { closeChatPopup, openChatPopup, useChatPopup } from '@/lib/chatPopup';
 import { recordToPickedClient, resolveClientSlugs, type PickedClient } from './ClientPicker';
 
@@ -59,7 +59,7 @@ export default function GlobalChatComposer() {
         />
       )}
       {threadId && (
-        <ChatThreadModal recordId={threadId} onClose={closeChatPopup} />
+        <ChatOrReplyWindow recordId={threadId} onClose={closeChatPopup} />
       )}
     </Suspense>
   );

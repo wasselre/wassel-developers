@@ -27,7 +27,7 @@ async function handler(req: Request): Promise<Response> {
     const session = typeof input?.session === 'string' ? input.session : '';
     const phone = typeof input?.phone === 'string' ? input.phone : '';
     if (!session || !phone) return jsonError(400, 'session and phone are required');
-    const auth = await authorizeWhatsappSend({ req, user, phone, source: 'other' });
+    const auth = await authorizeWhatsappSend({ req, user, phone, source: 'other', replyLine: session });
     if (!auth.ok) return jsonError(auth.status, auth.error);
     const line = await cloudLineBySession(session);
     if (!line?.active) return jsonError(404, 'This is not an active official line');

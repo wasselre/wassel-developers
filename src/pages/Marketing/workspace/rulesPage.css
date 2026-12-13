@@ -1,8 +1,9 @@
 /* /m/rules and one rule: layout only, in the standard's tokens. Every class starts with `rules-`. */
-.rules-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
-.rules-page p { margin: 0; }
-.rules-page h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
-.rules-page h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+/* The page keeps the workspace's `mw-page` wrapper, with the standard's own spacing and title sizes over it. */
+.mw-page.rules-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
+.mw-page.rules-page p { margin: 0; }
+.mw-page.rules-page h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
+.mw-page.rules-page h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 
 /* One rule: back, then the page's head on the same row (P13.F4). */
 .rules-head { display: flex; min-width: 0; align-items: center; gap: var(--standard-space-12); }

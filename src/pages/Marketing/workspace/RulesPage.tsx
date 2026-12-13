@@ -118,7 +118,7 @@ export function RulesPage() {
     { key: 'last_run', label: text('آخر فحص', 'Last check'), kind: 'text', phone: 'fact', render: (r) => <span className="rules-run"><RunLine run={r.last_run} /></span> },
   ];
   return (
-    <div className="rules-page">
+    <div className="mw-page rules-page">
       <MarketingPageHead title={text('القواعد', 'Rules')}
         primary={canManage ? { label: text('قاعدة جديدة', 'New rule'), onClick: () => navigate(s.href('/m/rules/new')) } : undefined}
         help={<>
@@ -336,7 +336,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
     { key: 'cost_per_lead', label: text(METRIC_LABELS.cost_per_lead[0], METRIC_LABELS.cost_per_lead[1]), kind: 'number', phone: 'fact', value: (r) => r.metrics.cost_per_lead, render: (r) => <>{money(r.metrics, 'cost_per_lead', 'no_leads')}</> },
   ];
   return (
-    <div className="rules-page">
+    <div className="mw-page rules-page">
       <div className="rules-head">
       <Link className="app-btn rules-back" to={s.href('/m/rules')}><Back size={20} aria-hidden /> {text('القواعد', 'Rules')}</Link>
       <MarketingPageHead title={isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}

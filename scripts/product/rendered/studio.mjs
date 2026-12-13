@@ -15,7 +15,8 @@
  *     with the open view marked: underlined on a computer; on a phone the strip's own segmented style (a white
  *     track, the open segment sand with an earth ring, the others flat), 44 px tall there;
  *     a design profile's own tabs are marked the same way on a phone;
- *   - record and learning pages: the way back is 44 px on a phone (40 on a computer), 14–16 px, a 20 px icon;
+ *   - record and learning pages: the way back is 44 px on a phone (40 on a computer), 14–16 px, a 20 px icon; the
+ *     shared head's square arrow is as wide as that too, and says where it goes to a screen reader;
  *   - the status rows are standard filter chips (P8.2, P11.3) with each status's count that toggle at once, with the
  *     result count in Arabic number agreement and «مسح التصفية» while a chip is on; 44 px on a phone;
  *   - a deep link to ملفات الكتابة opens it under الكاتب, and Back from a sub-view returns to the one before (F5);
@@ -38,6 +39,7 @@ const PREVIEW = '/marketing-preview.html';
 const SOURCE = '/src/dev/marketingPreview.tsx';
 const SAND = 'rgb(232, 217, 192)';
 const EARTH = 'rgb(107, 66, 38)';
+const CREAM = 'rgb(248, 245, 233)';
 const PHONE = Number(process.env.DESIGN_PHONE_WIDTH || 390);
 const WIDTHS = [...new Set([320, 360, 390, PHONE, 1366])].sort((a, b) => a - b);
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -52,14 +54,14 @@ const SECTION = {
 };
 // Every Studio page, the strip section it sits under, and its own sub-view switch when it has one.
 const PAGES = [
-  { hash: '/m/studio', section: 'writer', views: WRITER_VIEWS, current: 0 },
-  { hash: '/m/studio/profiles', section: 'writer', views: WRITER_VIEWS, current: 1 },
+  { hash: '/m/studio', section: 'writer', views: WRITER_VIEWS, current: 0, compact: true },
+  { hash: '/m/studio/profiles', section: 'writer', views: WRITER_VIEWS, current: 1, compact: true },
   { hash: `/m/studio/cards/${uuid(80)}`, section: 'writer', back: true },
   { hash: `/m/studio/profiles/${uuid(60)}`, section: 'writer', back: true },
   { hash: '/m/studio/learn', section: 'writer', back: true },
   { hash: '/m/studio/brand', section: 'brand' },
-  { hash: '/m/studio/designer', section: 'designer', views: DESIGNER_VIEWS, current: 0 },
-  { hash: '/m/studio/designer/profiles', section: 'designer', views: DESIGNER_VIEWS, current: 1 },
+  { hash: '/m/studio/designer', section: 'designer', views: DESIGNER_VIEWS, current: 0, compact: true },
+  { hash: '/m/studio/designer/profiles', section: 'designer', views: DESIGNER_VIEWS, current: 1, compact: true },
   { hash: `/m/studio/designer/profiles/${uuid(100)}`, section: 'designer', back: true, recordTabs: true },
   { hash: '/m/studio/designer/learn', section: 'designer', back: true },
   { hash: '/m/studio/brochures', section: 'brochures' },
@@ -132,7 +134,7 @@ async function open(page, origin, width, lang, query, hash) {
     return !bar || (bar.classList.contains(phone ? 'shell-tabs--phone' : 'shell-tabs--computer') && !bar.classList.contains('shell-tabs--measuring'));
   }, width < 768);
   // The page's own heading or its way back: the page has drawn under the strip.
-  await page.locator('.standard-page-top h1, .app-section-head h1, .app-section-head h2, .app-back').first().waitFor({ state: 'visible' });
+  await page.locator('.standard-page-top h1, .app-section-head h1, .app-section-head h2, .app-back, .standard-task-page h1').first().waitFor({ state: 'visible' });
 }
 
 /**
@@ -160,7 +162,17 @@ function readNavigation(page) {
     const repeats = outside.filter((e) => [...e.children].filter((c) => c.tagName === 'A' && siblings.has(path(c))).length >= 2).map(describe);
     // A tab-like row: a nav, a tablist or a row of pills, outside a form's own boxes; nested rows count once.
     const TABLIKE = 'nav, [role="tablist"], .sec-nav, .sec-pills, .dz-nav, .standard-tabs__list, .app-tabs';
-    const rows = outside.filter((e) => e.matches(TABLIKE) && !e.closest('.app-fields, form, label')
+    // «شبكة | قائمة» beside a list's filters says how the list is drawn and leads nowhere, so it is read on its own.
+    const LAYOUT = '.standard-view-switch[role="tablist"]:not(.studio-view-switch)';
+    const words = (e) => [...e.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent.trim()).join(' | ');
+    const isLayout = (e) => e.matches(LAYOUT) && ['شبكة | قائمة', 'Grid | List'].includes(words(e));
+    const layouts = outside.filter(isLayout).map((e) => ({
+      links: e.querySelectorAll('a').length,
+      open: e.querySelectorAll('[role="tab"][aria-selected="true"]').length,
+      panel: [...e.querySelectorAll('[role="tab"]')].every((tab) => Boolean(document.getElementById(tab.getAttribute('aria-controls')))),
+      heights: [...e.querySelectorAll('[role="tab"]')].map((tab) => Math.round(tab.getBoundingClientRect().height)),
+    }));
+    const rows = outside.filter((e) => e.matches(TABLIKE) && !isLayout(e) && !e.closest('.app-fields, form, label')
       && !e.parentElement?.closest(TABLIKE)).map((e) => ({
       text: describe(e),
       links: [...e.querySelectorAll('a, button, [role="tab"]')].filter(shown).map((c) => ({
@@ -180,9 +192,10 @@ function readNavigation(page) {
     };
     const tops = stripLinks.map((a) => Math.round(a.getBoundingClientRect().top));
     const list = strip.querySelector('ul, nav');
-    const views = document.querySelector('.studio-views');
+    const compact = document.querySelector('.studio-view-switch');
+    const views = compact ?? document.querySelector('.studio-views');
     const viewLinks = views ? [...views.querySelectorAll('a')] : [];
-    const back = document.querySelector('.app-back');
+    const back = document.querySelector('.app-back, .marketing-head__row > a.standard-icon-button');
     return {
       open: open ? open.textContent.trim() : null,
       openInMore: more?.getAttribute('aria-current') === 'page',
@@ -197,13 +210,17 @@ function readNavigation(page) {
         openRadius: open ? px(getComputedStyle(open).borderTopLeftRadius) : 0,
         size: open ? { font: px(getComputedStyle(open).fontSize), weight: Number(getComputedStyle(open).fontWeight), height: open.getBoundingClientRect().height } : null,
       },
+      compactViews: Boolean(compact),
       views: viewLinks.map((a) => ({ current: a.getAttribute('aria-current') === 'page', underlined: underlined(a), background: getComputedStyle(a).backgroundColor, ring: getComputedStyle(a).boxShadow })),
       back: back && shown(back) ? {
         height: back.getBoundingClientRect().height,
         font: px(getComputedStyle(back).fontSize),
         icon: back.querySelector('svg')?.getBoundingClientRect().width ?? 0,
+        width: back.getBoundingClientRect().width,
+        name: (back.getAttribute('aria-label') ?? back.textContent).trim(),
       } : null,
       repeats,
+      layouts,
       rows,
       dir: document.documentElement.dir,
       scroll: { page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth },
@@ -238,10 +255,12 @@ async function checkPage(page, origin, width, lang, spec) {
   }
   if (spec.back) {
     const b = nav.back;
-    if (!b || b.height < (phone ? 44 : 40) || b.font < 14 || b.font > 16 || b.icon < 20) problems.push(`the way back is ${JSON.stringify(b)}, not ${phone ? 44 : 40} px tall with 14–16 px text and a 20 px icon`);
+    if (!b || b.height < (phone ? 44 : 40) || b.font < 14 || b.font > 16 || b.icon < 20 || b.width < (phone ? 44 : 40) || !b.name) problems.push(`the way back is ${JSON.stringify(b)}, not ${phone ? 44 : 40} px tall and wide with 14–16 px text, a 20 px icon and a name`);
   }
   if (nav.repeats.length) problems.push(`a second row of links to the strip's sections: ${nav.repeats.join(' | ')}`);
   if (nav.rows.length > 1) problems.push(`${nav.rows.length} tab-like rows under the strip: ${nav.rows.map((r) => r.text).join(' | ')}`);
+  const badLayout = nav.layouts.filter((l) => l.links || l.open !== 1 || !l.panel || l.heights.some((h) => h < (phone ? 44 : 40)));
+  if (nav.layouts.length > 1 || badLayout.length) problems.push(`the list's layout switch is ${JSON.stringify(nav.layouts)}, not one switch with one open choice, no links, its list on the page and ${phone ? 44 : 40} px`);
   if (nav.scroll.page > nav.scroll.viewport) problems.push(`the page scrolls sideways ${nav.scroll.page} > ${nav.scroll.viewport}`);
   if (spec.views) {
     const row = nav.rows[0];
@@ -253,7 +272,15 @@ async function checkPage(page, origin, width, lang, spec) {
     if (short.length) problems.push(`sub-views under 44 px on a phone: ${short.map((l) => `${l.label} ${Math.round(l.height)}`).join(', ')}`);
     const open = nav.views.find((v) => v.current);
     const others = nav.views.filter((v) => !v.current);
-    if (phone) {
+    // A page with the shared head has its views as the compact switch in the head's row (P13.S1.6): the open one a sand
+    // fill, the others flat, at any width. The pages not redesigned yet keep the row under the strip.
+    if (nav.compactViews !== Boolean(spec.compact)) problems.push(`the sub-views are ${nav.compactViews ? 'the compact switch' : 'the older row'}, not ${spec.compact ? 'the compact switch' : 'the older row'}`);
+    if (spec.compact) {
+      if (!open || open.background !== SAND || open.underlined || others.some((v) => v.background !== 'rgba(0, 0, 0, 0)' || v.underlined)) problems.push(`the compact switch does not mark its open view with a sand fill alone: ${JSON.stringify(nav.views)}`);
+      if (row?.links.length !== spec.views[lang].length) problems.push(`${row?.links.length ?? 0} compact views measured, not ${spec.views[lang].length}`);
+      const small = (row?.links ?? []).filter((l) => l.height < (phone ? 44 : 40));
+      if (small.length) problems.push(`compact views under ${phone ? 44 : 40} px: ${small.map((l) => `${l.label} ${Math.round(l.height)}`).join(', ')}`);
+    } else if (phone) {
       // As the strip marks its open section: sand with an earth ring; the others flat on a white track (ST-UI-9).
       if (!open || !openSegment(open) || others.some((v) => v.background !== 'rgba(0, 0, 0, 0)')) {
         problems.push(`the open phone segment is not marked as the strip marks it: ${JSON.stringify(nav.views)}`);
@@ -280,36 +307,43 @@ async function checkPage(page, origin, width, lang, spec) {
 async function checkWriterFilters(page, origin, width, lang) {
   const label = `studio-writer-filters-${width}-${lang}`;
   await open(page, origin, width, lang, '', '/m/studio');
-  const chips = page.locator('.standard-filter-chip');
+  // The four statuses are the page's key-figure boxes, pressed to filter (P13.S3.4); the name and its number are two lines.
+  const chips = page.locator('.standard-key-figure--filter');
   await chips.first().waitFor({ state: 'visible' });
   const read = () => chips.evaluateAll((elements) => elements.map((e) => ({
-    text: e.textContent.trim().replace(/\s+/g, ' '), pressed: e.getAttribute('aria-pressed'), height: e.getBoundingClientRect().height,
+    text: e.innerText.trim().replace(/\s+/g, ' '), pressed: e.getAttribute('aria-pressed'), height: e.getBoundingClientRect().height,
   })));
   const before = await read();
   const expected = lang === 'ar' ? ['تنتظر المراجعة 1', 'يُكتب الآن 0', 'موجز 1', 'معتمدة 0'] : ['Waiting for review 1', 'Being written 0', 'Brief 1', 'Approved 0'];
-  if (before.map((c) => c.text).join(' | ') !== expected.join(' | ')) throw new Error(`${label}: the status chips read «${before.map((c) => c.text).join(' | ')}»`);
+  if (before.map((c) => c.text).join(' | ') !== expected.join(' | ')) throw new Error(`${label}: the status boxes read «${before.map((c) => c.text).join(' | ')}»`);
   if (before.some((c) => c.pressed !== 'false')) throw new Error(`${label}: a status is on before anyone chose one`);
-  if (width < 768 && before.some((c) => c.height < 44)) throw new Error(`${label}: a filter chip is under 44 px: ${JSON.stringify(before)}`);
-  const count = page.locator('.studio-filters__count');
-  const clear = page.locator('.studio-filters__clear');
-  const all = (await count.textContent()).trim();
-  // Arabic number agreement: «بطاقتان», «بطاقة واحدة من 2» (ST-UI-7).
-  const counts = lang === 'ar' ? ['بطاقتان', 'بطاقة واحدة من 2'] : ['2 cards', '1 of 2 cards'];
-  if (all !== counts[0]) throw new Error(`${label}: the result count reads «${all}», not «${counts[0]}»`);
-  if (await clear.count()) throw new Error(`${label}: «مسح التصفية» shows with no chip on`);
+  if (width < 768 && before.some((c) => c.height < 44)) throw new Error(`${label}: a status box is under 44 px: ${JSON.stringify(before)}`);
+  const count = page.locator('.wr-count > span[role="status"]');
+  const clear = page.getByRole('button', { name: lang === 'ar' ? 'مسح التصفية' : 'Clear the filter', exact: true });
+  const cards = page.locator('a.wr-card');
+  // With no box on, every card shows and nothing repeats the boxes' own numbers: the count belongs to a filter (P13.S3.4).
+  if ((await cards.count()) !== 2) throw new Error(`${label}: ${await cards.count()} cards before a filter, not 2`);
+  if (await count.count()) throw new Error(`${label}: a result count shows with no box on`);
+  // Arabic number agreement: «بطاقة واحدة من 2», then «بطاقتان من 2» with both boxes on (ST-UI-7).
+  const counts = lang === 'ar' ? ['بطاقتان من 2', 'بطاقة واحدة من 2'] : ['2 of 2 cards', '1 of 2 cards'];
+  if (await clear.count()) throw new Error(`${label}: «مسح التصفية» shows with no box on`);
   await chips.first().click();
   const after = await read();
   if (after[0].pressed !== 'true') throw new Error(`${label}: «${after[0].text}» did not turn on`);
-  const tiles = await page.locator('.app-grid.cards > a').count();
+  const tiles = await cards.count();
   if (tiles !== 1) throw new Error(`${label}: «${after[0].text}» shows ${tiles} cards, not 1`);
   const filtered = (await count.textContent()).trim();
   if (filtered !== counts[1]) throw new Error(`${label}: the result count reads «${filtered}», not «${counts[1]}»`);
   const box = await clear.boundingBox();
-  if (!box || box.height < (width < 768 ? 44 : 40)) throw new Error(`${label}: «مسح التصفية» is missing or under the tap size while a chip is on`);
-  const style = await chips.first().evaluate((e) => ({ background: getComputedStyle(e).backgroundColor, color: getComputedStyle(e).color }));
-  if (style.background !== 'rgb(48, 40, 32)' || style.color !== 'rgb(248, 245, 233)') throw new Error(`${label}: an on chip is ${JSON.stringify(style)}, not shade with cream text`);
+  if (!box || box.height < (width < 768 ? 44 : 40)) throw new Error(`${label}: «مسح التصفية» is missing or under the tap size while a box is on`);
+  // The box is shade and its words are cream: the status and its number, each read on its own element.
+  const style = await chips.first().evaluate((e) => ({ background: getComputedStyle(e).backgroundColor, words: [...e.querySelectorAll('.standard-key-figure__label, .standard-key-figure__value')].map((w) => getComputedStyle(w).color) }));
+  if (style.background !== 'rgb(48, 40, 32)' || style.words.length !== 2 || style.words.some((color) => color !== 'rgb(248, 245, 233)')) throw new Error(`${label}: an on box is ${JSON.stringify(style)}, not shade with cream text`);
+  await chips.nth(2).click();
+  const all = (await count.textContent()).trim();
+  if (all !== counts[0] || (await cards.count()) !== 2) throw new Error(`${label}: with two boxes on the count reads «${all}», not «${counts[0]}», over ${await cards.count()} cards`);
   await clear.click();
-  if ((await read()).some((c) => c.pressed !== 'false') || (await page.locator('.app-grid.cards > a').count()) !== 2) throw new Error(`${label}: «مسح التصفية» did not show every card again`);
+  if ((await read()).some((c) => c.pressed !== 'false') || (await cards.count()) !== 2) throw new Error(`${label}: «مسح التصفية» did not show every card again`);
   // A status with no cards: «0 من 2», and one «مسح التصفية» on the screen, not a second in the empty state (ST-RV-2).
   await chips.nth(1).click();
   const none = (await count.textContent()).trim();
@@ -318,7 +352,7 @@ async function checkWriterFilters(page, origin, width, lang) {
   const clears = await page.getByRole('button', { name: lang === 'ar' ? 'مسح التصفية' : 'Clear the filter', exact: true }).count();
   if (clears !== 1) throw new Error(`${label}: ${clears} «مسح التصفية» buttons with no card matching`);
   await clear.click();
-  console.log(`ok ${label}: ${before.length} standard filter chips with counts, «${after[0].text}» filters to 1 card («${all}» → «${filtered}»)`);
+  console.log(`ok ${label}: ${before.length} status boxes with counts, «${after[0].text}» filters to 1 card («${filtered}», then «${all}»)`);
 }
 
 /** The profiles' chips toggle as the cards' do: «تنتظر موافقتك» starts on, a press turns it off (ST-UI-6, ST-BW-1). */
@@ -345,16 +379,16 @@ async function checkDeepLinkAndBack(page, origin, width, lang) {
   let nav = await readNavigation(page);
   if (nav.open !== SECTION.writer[lang]) throw new Error(`${label}: a deep link to the profiles opens under «${nav.open}»`);
   await open(page, origin, width, lang, '', '/m/studio');
-  await page.locator('.studio-views a', { hasText: WRITER_VIEWS[lang][1] }).click();
+  await page.locator('.studio-views a, .studio-view-switch a', { hasText: WRITER_VIEWS[lang][1] }).click();
   await page.waitForURL((url) => url.hash === '#/m/studio/profiles');
   // Press Back only once the profiles have drawn, as a person would: on a throttled CPU the address changes well
   // before the page does, and a Back pressed in between lands on a render that is still catching up.
-  await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"]')?.textContent?.trim() === name,
+  await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"], .studio-view-switch a[aria-current="page"]')?.textContent?.trim() === name,
     WRITER_VIEWS[lang][1], { timeout: 15000 });
   await page.goBack();
   await page.waitForURL((url) => url.hash === '#/m/studio');
   // Wait for the switch itself to mark «البطاقات» (the profiles page has filter chips too).
-  const returned = await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"]')?.textContent?.trim() === name,
+  const returned = await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"], .studio-view-switch a[aria-current="page"]')?.textContent?.trim() === name,
     WRITER_VIEWS[lang][0], { timeout: 15000 }).then(() => true, () => false);
   nav = await readNavigation(page);
   if (!returned || nav.rows[0]?.links.findIndex((l) => l.current) !== 0) throw new Error(`${label}: Back did not return to «${WRITER_VIEWS[lang][0]}» (${await page.evaluate(() => location.hash)}, waited: ${returned}, rows: ${JSON.stringify(nav.rows.map((r) => r.links.map((l) => `${l.label}${l.current ? '*' : ''}`)))})`);
@@ -388,7 +422,8 @@ export function readFillsAndDigits(page) {
     const name = (e) => `${e.tagName.toLowerCase()}${String(e.className || '').split(' ').filter(Boolean).map((c) => `.${c}`).join('')} «${(e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24)}»`;
     const fills = inPage.filter((e) => getComputedStyle(e).backgroundColor === earth);
     const mains = fills.filter((e) => e.matches(mainButton) && !e.matches(chosen));
-    const others = fills.filter((e) => !mains.some((m) => m === e || m.contains(e)));
+    // The shared size picker marks a chosen size with one small earth tick: that mark alone, and only on a chosen size.
+    const others = fills.filter((e) => !mains.some((m) => m === e || m.contains(e)) && !e.matches('.standard-formats__choice[aria-pressed="true"] > .standard-formats__tick'));
     const digit = /[٠-٩]/;
     const texts = [];
     for (const root of document.querySelectorAll('#root > *')) {
@@ -415,16 +450,21 @@ export function fillAndDigitProblems(read) {
 }
 
 const DESIGNER_PAGES = [
-  { hash: '/m/studio/designer', sizes: true },
+  { hash: '/m/studio/designer' },
+  { hash: '/m/studio/designer?new=design', sizes: true },
   { hash: '/m/studio/designer/profiles' },
   { hash: `/m/studio/designer/profiles/${uuid(100)}` },
   { hash: '/m/studio/designer/learn', learn: true },
 ];
-const SIZE_WORDS = { ar: ['منشور 4:5', 'عمودي 9:16', 'إعلان 16:19'], en: ['Post 4:5', 'Vertical 9:16', 'Ad 16:19'] };
+// A size's card: its name, its shape and its pixels. 16:19 is a post's size and never an ad's.
+const SIZE_WORDS = {
+  ar: ['منشور 4:5 1080 × 1350', 'عمودي 9:16 1080 × 1920', 'منشور، ليس للإعلانات 16:19 1280 × 1520'],
+  en: ['Post 4:5 1080 × 1350', 'Vertical 9:16 1080 × 1920', 'Post, not for ads 16:19 1280 × 1520'],
+};
 
 /**
- * fix-mkt-chips: the designer's pages. Only the main button («أنشئ التصميم») is earth; a chosen size is the standard
- * choice button, sand with a 2 px earth border; the size names read «منشور 4:5» in Latin digits, and nothing on the
+ * fix-mkt-chips: the designer's pages. Only the main button («أنشئ التصميم») is earth; a chosen size is the shared
+ * size picker's card, cream with a 2 px earth ring and its small earth tick; the size names read «منشور 4:5» in Latin digits, and nothing on the
  * page carries an Arabic-Indic digit. Choosing and unchoosing a size keeps it so, and the last size cannot be unchosen.
  */
 async function checkDesignerChoices(page, origin, width, lang, spec) {
@@ -440,12 +480,14 @@ async function checkDesignerChoices(page, origin, width, lang, spec) {
   if (hasGroup) {
     const readSizes = () => group.locator('button').evaluateAll((buttons) => buttons.map((b) => {
       const st = getComputedStyle(b);
-      return { text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed') === 'true', background: st.backgroundColor, border: `${st.borderTopWidth} ${st.borderTopColor}`, height: b.getBoundingClientRect().height };
+      return { text: b.innerText.replace(/[\u200e\u200f\u2066-\u2069]/g, '').trim().replace(/\s+/g, ' '), pressed: b.getAttribute('aria-pressed') === 'true', background: st.backgroundColor, border: `${st.borderTopWidth} ${st.borderTopColor}`, height: b.getBoundingClientRect().height,
+        ring: st.boxShadow, tick: [...b.querySelectorAll('.standard-formats__tick')].map((t) => `${Math.round(t.getBoundingClientRect().width)} ${getComputedStyle(t).backgroundColor}`).join(' + ') };
     }));
     const look = (sizes) => {
       if (sizes.map((x) => x.text).join('|') !== SIZE_WORDS[lang].join('|')) problems.push(`the sizes read «${sizes.map((x) => x.text).join(' | ')}»`);
       for (const x of sizes) {
-        if (x.pressed && (x.background !== SAND || x.border !== `2px ${EARTH}`)) problems.push(`chosen «${x.text}» is ${x.background} with a ${x.border} border, not sand with a 2px earth border`);
+        if (x.pressed && (x.background !== CREAM || x.border !== `1px ${EARTH}` || !/^rgb\(107, 66, 38\) 0px 0px 0px 1px inset$/.test(x.ring) || x.tick !== `20 ${EARTH}`)) problems.push(`chosen «${x.text}» is ${x.background} with a ${x.border} border, the ring «${x.ring}» and the tick «${x.tick}», not cream with a 2 px earth ring and one 20 px earth tick`);
+        if (!x.pressed && x.tick) problems.push(`unchosen «${x.text}» carries a tick`);
         if (!x.pressed && (x.background === EARTH || x.background === SAND)) problems.push(`unchosen «${x.text}» is ${x.background}`);
         if (x.height + 0.5 < (width < 768 ? 44 : 40)) problems.push(`«${x.text}» is ${Math.round(x.height)} px tall`);
       }
@@ -454,10 +496,10 @@ async function checkDesignerChoices(page, origin, width, lang, spec) {
     look(before);
     if (before.filter((x) => x.pressed).map((x) => x.text).join('|') !== SIZE_WORDS[lang].slice(0, 2).join('|')) problems.push(`the sizes chosen at first are «${before.filter((x) => x.pressed).map((x) => x.text).join(' | ')}»`);
     // Choose the third, then unchoose all but one: the last stays chosen.
-    await group.getByRole('button', { name: SIZE_WORDS[lang][2], exact: true }).click();
-    await group.getByRole('button', { name: SIZE_WORDS[lang][0], exact: true }).click();
-    await group.getByRole('button', { name: SIZE_WORDS[lang][1], exact: true }).click();
-    await group.getByRole('button', { name: SIZE_WORDS[lang][2], exact: true }).click();
+    await group.locator('button').nth(2).click();
+    await group.locator('button').nth(0).click();
+    await group.locator('button').nth(1).click();
+    await group.locator('button').nth(2).click();
     const after = await readSizes();
     look(after);
     const chosenAfter = after.filter((x) => x.pressed).map((x) => x.text);
@@ -466,7 +508,7 @@ async function checkDesignerChoices(page, origin, width, lang, spec) {
     const keptNote = lang === 'ar' ? 'اختر مقاسًا واحدًا على الأقل.' : 'Choose at least one size.';
     if (!(await page.getByText(keptNote, { exact: true }).isVisible())) problems.push(`no «${keptNote}» after unchoosing the last size`);
     problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `after choosing: ${p}`));
-    said = `; sizes «${before.map((x) => `${x.text}${x.pressed ? '*' : ''}`).join(' | ')}» sand with an earth border when chosen, the last one stays chosen`;
+    said = `; sizes «${before.map((x) => `${x.text}${x.pressed ? '*' : ''}`).join(' | ')}» cream with an earth ring and a tick when chosen, the last one stays chosen`;
   }
   if (spec.learn) {
     // MC-BW-2: below three designs the disabled reading button says why, tied to it.

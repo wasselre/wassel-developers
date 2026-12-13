@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
  * Every screen's style file stays loaded once it has been opened, so two screens that use the same class name restyle
  * each other in one visit: Brochures' rows once squeezed Brand's fields. A screen's own names carry its own prefix.
  */
-const SCREENS = { brand: 'src/pages/Marketing/studio/brand.css', brochures: 'src/pages/Marketing/studio/brochures/brochures.css', requests: 'src/pages/Marketing/studio/requests/requests.css' };
+const SCREENS = { brand: 'src/pages/Marketing/studio/brand.css', brochures: 'src/pages/Marketing/studio/brochures/brochures.css', requests: 'src/pages/Marketing/studio/requests/requests.css', profiles: 'src/pages/Marketing/studio/profiles.css', writer: 'src/pages/Marketing/studio/writer.css', request: 'src/pages/Marketing/studio/requestPage/requestPage.css', designer: 'src/pages/Marketing/studio/designer/designer.css' };
 /** The app's shared pieces, which any screen may place. */
 const SHARED = /^(standard|st|app|marketing|studio|mw)-/;
 

@@ -15,6 +15,8 @@
 --    approves a refund does not record its payout; whoever asks to keep money does not approve it,
 --    because nobody acts after that approval. The same holds for a deposit amount a person types below
 --    the reservation amount, or lowers later: without it, typing 0 would keep the client's money alone.
+--    And for an instalment payment reversed on the deal and not recorded again: reversing stays one
+--    person's work in Collections, and somebody else agrees to it here before the deal is settled.
 --    A payee who is not the client is named with the request, so the approver sees it.
 -- 5. The deal stays in the deals list and on the board until its money is settled.
 -- 6. The three old refund actions are refused, so there is one way. Refunds recorded with them are
@@ -114,6 +116,20 @@ CREATE TABLE public.app_deal_deposit_checks (
 CREATE UNIQUE INDEX app_deal_deposit_checks_waiting ON public.app_deal_deposit_checks(settlement_id) WHERE status = 'requested';
 CREATE INDEX app_deal_deposit_checks_reservation ON public.app_deal_deposit_checks(reservation_id, requested_at);
 
+-- A second person's answer about an instalment payment that was reversed on this deal and not recorded
+-- again. One row per answer, the newest counts; no row: it waits.
+CREATE TABLE public.app_deal_reversal_checks (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  payment_id uuid NOT NULL REFERENCES public.app_instalment_payments(id),
+  settlement_id uuid NOT NULL REFERENCES public.app_deal_settlements(id),
+  reservation_id uuid NOT NULL REFERENCES public.records(id),
+  agreed boolean NOT NULL,
+  reason text CHECK (char_length(reason) <= 500),
+  decided_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (agreed OR nullif(btrim(reason), '') IS NOT NULL));
+CREATE INDEX app_deal_reversal_checks_payment ON public.app_deal_reversal_checks(payment_id, id);
+
 CREATE TABLE public.app_deal_money_steps (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   settlement_id uuid NOT NULL REFERENCES public.app_deal_settlements(id),
@@ -163,7 +179,8 @@ CREATE INDEX app_deal_money_steps_receipt ON public.app_deal_money_steps(receipt
 ALTER TABLE public.app_deal_settlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_deal_money_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_deal_deposit_checks ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.app_deal_settlements, public.app_deal_money_steps, public.app_deal_deposit_checks FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.app_deal_reversal_checks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_deal_settlements, public.app_deal_money_steps, public.app_deal_deposit_checks, public.app_deal_reversal_checks FROM PUBLIC, anon, authenticated;
 
 -- A step keeps its history whatever path writes it: what it is never changes, and its status only
 -- moves forward. Removing a person's account still clears their name (ON DELETE SET NULL).
@@ -208,6 +225,15 @@ END $$;
 CREATE TRIGGER app_deal_deposit_checks_history BEFORE UPDATE OR DELETE ON public.app_deal_deposit_checks
   FOR EACH ROW EXECUTE FUNCTION app_private.deal_deposit_check_history();
 
+CREATE FUNCTION app_private.deal_reversal_check_history() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.decided_by IS NULL AND (to_jsonb(NEW) - 'decided_by') = (to_jsonb(OLD) - 'decided_by') THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'money_history: An answer is never edited or deleted' USING ERRCODE = 'WS409';
+END $$;
+CREATE TRIGGER app_deal_reversal_checks_history BEFORE UPDATE OR DELETE ON public.app_deal_reversal_checks
+  FOR EACH ROW EXECUTE FUNCTION app_private.deal_reversal_check_history();
+
 CREATE FUNCTION app_private.deal_settlement_keep() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN RAISE EXCEPTION 'money_history: A deal''s settlement is never deleted' USING ERRCODE = 'WS409'; END $$;
 CREATE TRIGGER app_deal_settlements_keep BEFORE DELETE ON public.app_deal_settlements
@@ -218,13 +244,49 @@ ALTER TABLE public.app_commerce_log DROP CONSTRAINT app_commerce_log_entity_chec
 ALTER TABLE public.app_commerce_log ADD CONSTRAINT app_commerce_log_entity_check
   CHECK (entity IN ('broker', 'registration', 'commission', 'schedule', 'instalment', 'payment', 'rules', 'settlement', 'money_step'));
 
+-- ---------------------------------------------------------------- payments reversed on a deal
+-- Each reversed payment and whether it still takes money away from the client:
+--   replaced  another payment recorded after the reversal, of at least its amount, on the same
+--             instalment or with the same payment date; one payment replaces one
+--   agreed    a second person agreed to the reversal
+--   refused   they did not: it has to be recorded again in Collections
+--   waiting   nobody answered yet
+-- A later instalment paid on time is neither, so it never hides an earlier reversal.
+CREATE FUNCTION app_private.deal_reversed_payments(p_tx uuid) RETURNS TABLE(payment_id uuid, instalment_id uuid, amount numeric, status text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v record; used uuid[] := '{}'; other uuid; answer boolean;
+BEGIN
+  FOR v IN SELECT x.* FROM public.app_instalment_schedules h JOIN public.app_instalments i ON i.schedule_id = h.id JOIN public.app_instalment_payments x ON x.instalment_id = i.id
+            WHERE h.reservation_id = p_tx AND x.voided_at IS NOT NULL ORDER BY x.amount DESC, x.voided_at, x.id LOOP
+    payment_id := v.id; instalment_id := v.instalment_id; amount := v.amount;
+    SELECT c.agreed INTO answer FROM public.app_deal_reversal_checks c WHERE c.payment_id = v.id ORDER BY c.id DESC LIMIT 1;
+    IF answer THEN status := 'agreed';
+    ELSE
+      SELECT x.id INTO other FROM public.app_instalment_schedules h JOIN public.app_instalments i ON i.schedule_id = h.id JOIN public.app_instalment_payments x ON x.instalment_id = i.id
+       WHERE h.reservation_id = p_tx AND x.voided_at IS NULL AND x.recorded_at > v.voided_at AND x.amount >= v.amount AND NOT x.id = ANY (used)
+         AND (x.instalment_id = v.instalment_id OR x.paid_on = v.paid_on)
+       ORDER BY x.amount, x.recorded_at, x.id LIMIT 1;
+      status := CASE WHEN other IS NOT NULL THEN 'replaced' WHEN answer = false THEN 'refused' ELSE 'waiting' END;
+      IF other IS NOT NULL THEN used := used || other; END IF;
+    END IF;
+    RETURN NEXT;
+  END LOOP;
+END $$;
+
+-- One word for the deal: 'waiting', 'refused', or NULL when no reversal is open.
+CREATE FUNCTION app_private.deal_reversal_open(p_tx uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE WHEN bool_or(v.status = 'waiting') THEN 'waiting' WHEN bool_or(v.status = 'refused') THEN 'refused' END FROM app_private.deal_reversed_payments(p_tx) v $$;
+
 -- ---------------------------------------------------------------- the one calculation
 CREATE TYPE app_private.deal_money_row AS (
   reservation_id uuid, client_id uuid, closed boolean, deposit numeric, deposit_known boolean, payments numeric, paid numeric,
   refunded numeric, kept numeric, moved numeric, to_approve numeric, to_pay numeric, waiting numeric, available numeric,
   needs_decision boolean,
   -- A typed deposit: 'waiting' for a second person, or 'rejected' by them and to be typed again.
-  deposit_check text, settled boolean, since timestamptz);
+  deposit_check text,
+  -- A reversed instalment payment that was not recorded again: 'waiting' for a second person, or 'refused' by them.
+  reversal_check text, settled boolean, since timestamptz);
 
 -- One deal's money (p_tx), or every cancelled or expired deal that has any. Nothing else adds it up.
 CREATE FUNCTION app_private.deal_money_rows(p_tx uuid DEFAULT NULL) RETURNS SETOF app_private.deal_money_row
@@ -236,14 +298,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       nullif(r.data->>'payment_evidence_file_id', '') IS NOT NULL OR nullif(r.data->>'payment_confirmed_at', '') IS NOT NULL OR nullif(r.data->>'confirmed_at', '') IS NOT NULL
         OR coalesce(r.data->>'reservation_status', '') IN ('confirmed', 'sold') OR coalesce(r.data->>'payment_status', '') IN ('paid', 'cheque_received') AS evidence, coalesce(app_private.commerce_num(r.data->>'reservation_amount'), 0) AS fee,
       (SELECT coalesce(sum(p.amount), 0) FROM public.app_instalment_schedules h JOIN public.app_instalments i ON i.schedule_id = h.id
-         JOIN public.app_instalment_payments p ON p.instalment_id = i.id AND p.voided_at IS NULL WHERE h.reservation_id = r.id) AS payments
+         JOIN public.app_instalment_payments p ON p.instalment_id = i.id AND p.voided_at IS NULL WHERE h.reservation_id = r.id) AS payments,
+      CASE WHEN EXISTS (SELECT 1 FROM public.app_instalment_schedules h JOIN public.app_instalments i ON i.schedule_id = h.id
+         JOIN public.app_instalment_payments p ON p.instalment_id = i.id AND p.voided_at IS NOT NULL WHERE h.reservation_id = r.id) THEN app_private.deal_reversal_open(r.id) END AS reversal_check
     FROM public.records r LEFT JOIN public.app_deal_settlements s ON s.reservation_id = r.id
     WHERE r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'reservations')
       AND CASE WHEN p_tx IS NOT NULL THEN r.id = p_tx ELSE r.data->>'reservation_status' IN ('cancelled', 'expired') END),
   m AS (SELECT t.*,
       -- A confirmed payment is the reservation amount. One never confirmed, or saved as 0, is not known.
       CASE WHEN t.settlement IS NOT NULL THEN t.settled_deposit WHEN t.evidence AND t.fee > 0 AND nullif(t.data->>'payment_confirmed_at', '') IS NOT NULL THEN t.fee END AS dep
-    FROM t WHERE p_tx IS NOT NULL OR t.evidence OR t.payments > 0 OR t.settlement IS NOT NULL),
+    FROM t WHERE p_tx IS NOT NULL OR t.evidence OR t.payments > 0 OR t.reversal_check IS NOT NULL OR t.settlement IS NOT NULL),
   x AS (SELECT m.*, s.*, c.* FROM m, LATERAL (SELECT
       coalesce(sum(k.amount) FILTER (WHERE k.kind = 'refund' AND k.status = 'paid'), 0) AS refunded,
       coalesce(sum(k.amount) FILTER (WHERE k.kind = 'deduction' AND k.status = 'approved'), 0) AS kept,
@@ -252,13 +316,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       coalesce(sum(k.amount) FILTER (WHERE k.kind = 'refund' AND k.status = 'approved'), 0) AS to_pay,
       max(greatest(k.requested_at, k.approved_at, k.paid_at, k.closed_at)) AS step_at
     FROM public.app_deal_money_steps k WHERE k.reservation_id = m.id) s, LATERAL (SELECT
-      CASE WHEN bool_or(c.status = 'requested') THEN 'waiting' WHEN m.deposit_agreed = false THEN 'rejected' END AS deposit_check, max(greatest(c.requested_at, c.closed_at)) AS check_at
+      CASE WHEN bool_or(c.status = 'requested') THEN 'waiting' WHEN m.deposit_agreed = false THEN 'rejected' END AS deposit_check, greatest(max(greatest(c.requested_at, c.closed_at)), (SELECT max(v.decided_at) FROM public.app_deal_reversal_checks v WHERE v.reservation_id = m.id)) AS check_at
     FROM public.app_deal_deposit_checks c WHERE c.reservation_id = m.id) c),
   y AS (SELECT x.*, coalesce(x.dep, 0) + x.payments AS paid, coalesce(x.dep, 0) + x.payments - x.refunded - x.kept - x.moved - x.to_approve - x.to_pay AS available,
-      x.closed AND x.settlement IS NULL AND (x.evidence OR x.payments > 0) AS needs_decision FROM x)
+      x.closed AND x.settlement IS NULL AND (x.evidence OR x.payments > 0 OR x.reversal_check IS NOT NULL) AS needs_decision FROM x)
   SELECT y.id, app_private.inventory_id(y.data->'client_id'), y.closed, coalesce(y.dep, 0), NOT y.evidence OR y.dep IS NOT NULL, y.payments, y.paid,
-    y.refunded, y.kept, y.moved, y.to_approve, y.to_pay, y.to_approve + y.to_pay, y.available, y.needs_decision, y.deposit_check,
-    y.closed AND NOT y.needs_decision AND y.deposit_check IS NULL AND y.available = 0 AND y.to_approve + y.to_pay = 0,
+    y.refunded, y.kept, y.moved, y.to_approve, y.to_pay, y.to_approve + y.to_pay, y.available, y.needs_decision, y.deposit_check, y.reversal_check,
+    y.closed AND NOT y.needs_decision AND y.deposit_check IS NULL AND y.reversal_check IS NULL AND y.available = 0 AND y.to_approve + y.to_pay = 0,
     coalesce(greatest(y.step_at, y.check_at), y.decided_at, public.try_timestamptz(y.data->>'cancelled_at'), y.updated_at)
   FROM y $$;
 
@@ -266,7 +330,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 CREATE FUNCTION app_private.deal_money_state(m app_private.deal_money_row) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN m.closed IS NOT TRUE THEN NULL WHEN m.needs_decision THEN 'decision'
-    WHEN m.deposit_check = 'waiting' THEN 'deposit_check' WHEN m.deposit_check = 'rejected' THEN 'deposit_retype' WHEN m.to_approve > 0 THEN 'to_approve' WHEN m.to_pay > 0 THEN 'to_pay'
+    WHEN m.deposit_check = 'waiting' THEN 'deposit_check' WHEN m.deposit_check = 'rejected' THEN 'deposit_retype'
+    WHEN m.reversal_check = 'waiting' THEN 'reversal_check' WHEN m.reversal_check = 'refused' THEN 'reversal_record' WHEN m.to_approve > 0 THEN 'to_approve' WHEN m.to_pay > 0 THEN 'to_pay'
     WHEN m.available <> 0 THEN 'open' WHEN m.paid > 0 THEN 'settled' END $$;
 
 -- ---------------------------------------------------------------- who, and the two-person rule
@@ -370,7 +435,7 @@ DECLARE m app_private.deal_money_row; dep numeric; source_ text; note_ text; pri
 BEGIN
   SELECT * INTO m FROM app_private.deal_money_rows(p_tx.id);
   -- Nothing paid: the deal closes as it always did.
-  IF m.deposit_known AND m.paid = 0 THEN RETURN NULL; END IF;
+  IF m.deposit_known AND m.paid = 0 AND m.reversal_check IS NULL THEN RETURN NULL; END IF;
   IF jsonb_typeof(p) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'money_decision_required: This deal has money paid. Decide first: refund it, or keep it with the reason' USING ERRCODE = 'WS422';
   END IF;
@@ -401,7 +466,7 @@ BEGIN
     UPDATE public.app_deal_settlements SET decision = p->>'kind', decision_reason = left(why, 500) WHERE id = sid;
   END IF;
   PERFORM app_private.commerce_log('settlement', sid, 'money_decided', p_tx.id, jsonb_build_object('decision', CASE WHEN made IS NOT NULL THEN p->>'kind' END, 'deposit', dep,
-    'deposit_source', source_, 'deposit_note', note_, 'payments', m.payments, 'step_id', made));
+    'deposit_source', source_, 'deposit_note', note_, 'payments', m.payments, 'reversed', m.reversal_check, 'step_id', made));
   RETURN made;
 END $$;
 
@@ -433,6 +498,13 @@ BEGIN
         'closed_at', c.closed_at, 'closed_by', app_private.person_names(c.closed_by), 'close_reason', c.close_reason,
         'blocked', CASE WHEN two AND c.status = 'requested' AND c.requested_by = me THEN 'own_request' END)) ORDER BY c.requested_at DESC, c.id)
       FROM public.app_deal_deposit_checks c WHERE c.reservation_id = tx.id), '[]'::jsonb),
+    -- Instalment payments reversed on this deal, shown while cancelling and to whoever agrees to them.
+    'reversed_payments', coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', x.id, 'amount', x.amount, 'paid_on', x.paid_on, 'method', x.method, 'reference', x.reference,
+        'receipt_file_id', x.receipt_file_id, 'instalment_id', x.instalment_id, 'recorded_by', app_private.person_names(x.recorded_by), 'reversed_at', x.voided_at, 'reversed_by', app_private.person_names(x.voided_by), 'reason', x.void_reason, 'status', v.status,
+        'answer', (SELECT jsonb_strip_nulls(jsonb_build_object('agreed', c.agreed, 'reason', c.reason, 'at', c.decided_at, 'by', app_private.person_names(c.decided_by))) FROM public.app_deal_reversal_checks c
+          WHERE c.payment_id = x.id ORDER BY c.id DESC LIMIT 1),
+        'blocked', CASE WHEN two AND v.status IN ('waiting', 'refused') THEN CASE WHEN x.voided_by = me THEN 'own_reversal' WHEN s.decided_by = me OR tx.data->>'cancelled_by' = me::text THEN 'own_decision' END END)) ORDER BY x.voided_at DESC, x.id)
+      FROM app_private.deal_reversed_payments(tx.id) v JOIN public.app_instalment_payments x ON x.id = v.payment_id), '[]'::jsonb),
     'settlement', CASE WHEN s.id IS NOT NULL THEN jsonb_build_object('decision', s.decision, 'reason', s.decision_reason, 'at', s.decided_at, 'by', app_private.person_names(s.decided_by),
       'deposit_source', s.deposit_source, 'deposit_note', s.deposit_note, 'deposit_agreed', s.deposit_agreed, 'deposit_by', app_private.person_names(s.deposit_by)) END,
     'can', jsonb_build_object('request', admin OR app_private.has('sales', 'refunds.request'), 'approve', admin OR app_private.has('sales', 'refunds.approve'), 'pay', admin OR app_private.has('sales', 'refunds.pay')),
@@ -451,11 +523,11 @@ END $$;
 CREATE FUNCTION public.app_deal_money_action(p_action text, p_tx uuid, p_payload jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); actor uuid := app_private.sales_actor(); rm uuid := (SELECT id FROM public.models WHERE name = 'reservations');
-  tx public.records; unit uuid; s public.app_deal_settlements; k public.app_deal_money_steps; c public.app_deal_deposit_checks; m app_private.deal_money_row; two boolean; why text; made uuid; dep numeric;
+  tx public.records; unit uuid; s public.app_deal_settlements; k public.app_deal_money_steps; c public.app_deal_deposit_checks; pay public.app_instalment_payments; open_ text; m app_private.deal_money_row; two boolean; why text; made uuid; dep numeric;
   on_ date; ref text; receipt uuid; event_ text;
 BEGIN
   IF actor IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF p_action IS NULL OR p_action NOT IN ('decide', 'request', 'correct_deposit', 'approve_deposit', 'reject_deposit', 'approve', 'reject', 'withdraw', 'pay', 'reverse') THEN
+  IF p_action IS NULL OR p_action NOT IN ('decide', 'request', 'correct_deposit', 'approve_deposit', 'reject_deposit', 'agree_reversal', 'refuse_reversal', 'approve', 'reject', 'withdraw', 'pay', 'reverse') THEN
     RAISE EXCEPTION 'unknown_action: Unknown action' USING ERRCODE = 'WS422';
   END IF;
   PERFORM app_private.commerce_require(CASE WHEN p_action IN ('decide', 'request', 'correct_deposit', 'withdraw') THEN 'refunds.request' WHEN p_action = 'pay' THEN 'refunds.pay' ELSE 'refunds.approve' END);
@@ -535,6 +607,25 @@ BEGIN
       jsonb_build_object('check_id', c.id, 'amount', c.amount, 'before', s.deposit, 'reason', why, 'two_people', two));
     event_ := CASE p_action WHEN 'approve_deposit' THEN 'money_deposit_approved' ELSE 'money_deposit_rejected' END;
 
+  ELSIF p_action IN ('agree_reversal', 'refuse_reversal') THEN
+    IF s.id IS NULL THEN RAISE EXCEPTION 'money_decision_required: Decide on this deal''s money first' USING ERRCODE = 'WS409'; END IF;
+    SELECT v.status INTO open_ FROM app_private.deal_reversed_payments(tx.id) v WHERE v.payment_id = app_private.lz_uuid(p->>'payment_id');
+    IF open_ IS NULL THEN RAISE EXCEPTION 'step_not_found: This step no longer exists' USING ERRCODE = 'WS404'; END IF;
+    IF open_ NOT IN ('waiting', 'refused') OR (open_ = 'refused' AND p_action = 'refuse_reversal') THEN
+      RAISE EXCEPTION 'money_state: This reversed payment no longer waits' USING ERRCODE = 'WS409';
+    END IF;
+    SELECT * INTO pay FROM public.app_instalment_payments WHERE id = app_private.lz_uuid(p->>'payment_id');
+    -- Neither the one who reversed it nor the one who decided on the deal's money.
+    IF two AND (actor IN (pay.voided_by, s.decided_by) OR actor::text = tx.data->>'cancelled_by') THEN
+      RAISE EXCEPTION 'two_people_reversal: You reversed this payment or cancelled the deal; a colleague agrees to it' USING ERRCODE = 'WS403';
+    END IF;
+    IF p_action = 'refuse_reversal' AND why IS NULL THEN RAISE EXCEPTION 'reason_required: Write the reason' USING ERRCODE = 'WS422'; END IF;
+    INSERT INTO public.app_deal_reversal_checks(payment_id, settlement_id, reservation_id, agreed, reason, decided_by) VALUES (pay.id, s.id, tx.id, p_action = 'agree_reversal', why, actor);
+    PERFORM app_private.commerce_log('settlement', s.id, CASE p_action WHEN 'agree_reversal' THEN 'reversal_agreed' ELSE 'reversal_refused' END, tx.id,
+      jsonb_build_object('payment_id', pay.id, 'amount', pay.amount, 'reason', why, 'two_people', two));
+    made := pay.id;
+    event_ := CASE p_action WHEN 'agree_reversal' THEN 'money_reversal_agreed' ELSE 'money_reversal_refused' END;
+
   ELSE
     SELECT * INTO k FROM public.app_deal_money_steps WHERE id = app_private.lz_uuid(p->>'step_id') AND reservation_id = tx.id FOR UPDATE;
     IF k.id IS NULL THEN RAISE EXCEPTION 'step_not_found: This step no longer exists' USING ERRCODE = 'WS404'; END IF;
@@ -587,6 +678,7 @@ BEGIN
       SELECT * INTO m FROM app_private.deal_money_rows(tx.id);
       -- Nothing leaves the company while what arrived is not agreed.
       IF m.deposit_check IS NOT NULL THEN RAISE EXCEPTION 'deposit_waiting: A colleague has to agree to the amount that arrived first' USING ERRCODE = 'WS409'; END IF;
+      IF m.reversal_check IS NOT NULL THEN RAISE EXCEPTION 'reversal_waiting: A payment reversed on this deal has to be agreed to or recorded again first' USING ERRCODE = 'WS409'; END IF;
       IF m.available < 0 THEN RAISE EXCEPTION 'money_over: The amount is more than what is available (%)', greatest(m.available + k.amount, 0) USING ERRCODE = 'WS422'; END IF;
       UPDATE public.app_deal_money_steps SET status = 'paid', paid_by = actor, paid_at = now(), paid_on = on_, method = p->>'method', reference = ref, receipt_file_id = receipt,
         paid_from = nullif(left(btrim(coalesce(p->>'paid_from', '')), 120), '') WHERE id = k.id;
@@ -630,7 +722,11 @@ $new$);
 SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
   $old$  IF p_action = 'payment_void' THEN
     SELECT * INTO pay FROM public.app_instalment_payments WHERE id = app_private.lz_uuid(p->>'payment_id');$old$,
-  $new$  IF p_action = 'payment_void' THEN
+  $new$  IF p_action = 'payment_record' AND st NOT IN ('confirmed', 'sold') THEN
+    PERFORM 1 FROM public.records u WHERE u.id = app_private.inventory_id(tx.data->'unit_id') FOR UPDATE;
+    PERFORM 1 FROM public.records WHERE id = tx.id FOR UPDATE;
+  END IF;
+  IF p_action = 'payment_void' THEN
     PERFORM 1 FROM public.records u WHERE u.id = app_private.inventory_id(tx.data->'unit_id') FOR UPDATE;
     SELECT * INTO tx FROM public.records WHERE id = tx.id FOR UPDATE;
     st := tx.data->>'reservation_status';
@@ -641,6 +737,18 @@ SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
       RAISE EXCEPTION 'void_settled: This money was already refunded or kept, or is waiting; reject or reverse that step first' USING ERRCODE = 'WS409';
     END IF;
     UPDATE public.app_instalment_payments SET voided_at = now(), voided_by = actor, void_reason = reason WHERE id = pay.id;$new$);
+
+-- Recording again a payment whose reversal was refused: the only money a closed deal takes, at its amount.
+SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
+  $old$  IF st NOT IN ('confirmed', 'sold') AND p_action <> 'payment_void' THEN$old$,
+  $new$  IF st NOT IN ('confirmed', 'sold') AND p_action <> 'payment_void' AND NOT (p_action = 'payment_record'
+       AND EXISTS (SELECT 1 FROM app_private.deal_reversed_payments(tx.id) v WHERE v.status = 'refused' AND v.instalment_id = app_private.lz_uuid(p->>'instalment_id'))) THEN$new$,
+  $old$    IF amt > line.outstanding THEN$old$,
+  $new$    IF st NOT IN ('confirmed', 'sold') THEN -- locked above, so the same refusal is not recorded twice
+      IF NOT EXISTS (SELECT 1 FROM app_private.deal_reversed_payments(tx.id) v WHERE v.status = 'refused' AND v.instalment_id = inst.id AND v.amount = amt) THEN
+        RAISE EXCEPTION 'record_again: Record the reversed payment again at its own amount' USING ERRCODE = 'WS422';
+      END IF;
+    ELSIF amt > line.outstanding THEN$new$);
 
 -- ---------------------------------------------------------------- the lists
 SELECT pg_temp.lk_patch('public.app_deals()',
@@ -707,7 +815,7 @@ FROM public.app_deal_settlements s JOIN public.records r ON r.id = s.reservation
 WHERE s.deposit_source = 'before_rules' AND NOT EXISTS (SELECT 1 FROM public.app_deal_money_steps k WHERE k.reservation_id = r.id);
 
 -- ---------------------------------------------------------------- grants
-REVOKE ALL ON FUNCTION app_private.deal_money_step_history(), app_private.deal_deposit_check_history(), app_private.deal_settlement_keep(), app_private.deal_deposit_needs_check(numeric, numeric, numeric),
+REVOKE ALL ON FUNCTION app_private.deal_money_step_history(), app_private.deal_deposit_check_history(), app_private.deal_reversal_check_history(), app_private.deal_reversed_payments(uuid), app_private.deal_reversal_open(uuid), app_private.deal_settlement_keep(), app_private.deal_deposit_needs_check(numeric, numeric, numeric),
   app_private.deal_deposit_ask(uuid, public.records, numeric, numeric, text, uuid), app_private.deal_money_rows(uuid), app_private.deal_money_state(app_private.deal_money_row),
   app_private.deal_money_reader(uuid), app_private.refund_two_people(), app_private.person_names(uuid), app_private.deal_money_request(uuid, uuid, jsonb, uuid),
   app_private.deal_money_decide(public.records, jsonb, uuid, text)

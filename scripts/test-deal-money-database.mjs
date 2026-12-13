@@ -127,6 +127,10 @@ const OLD = {};
   OLD.paid = await closed(await confirmed());
   OLD.left = await closed(await withPayment());
   for (const d of [OLD.paid, OLD.left]) { await inv(P.manager, 'request_refund', d.u, d.tx, { refund_amount: 20000 }); await inv(P.manager, 'approve_refund', d.u, d.tx); await inv(P.manager, 'mark_refund_paid', d.u, d.tx); }
+  OLD.reversed = await withPayment();
+  await collect(P.manager, 'payment_void', OLD.reversed.tx, { payment_id: OLD.reversed.payment, reason: 'Wrong entry' });
+  await setData(OLD.reversed.tx, { payment_evidence_file_id: null, payment_confirmed_at: null, confirmed_at: null, payment_status: 'pending' });
+  await inv(P.manager2, 'cancel_reservation', OLD.reversed.u, OLD.reversed.tx, { reason: 'Client withdrew' });
   OLD.data = await q(`select id, data from records where data ? 'refund_status' order by id`);
 }
 await load(db, '_deal_money.sql');
@@ -358,6 +362,130 @@ await test('30: money may have arrived with no receipt on the deal: cancelling a
   assert.equal(await state(none.tx), null);
 });
 
+const reverse = (user, d, payment, reason = 'Wrong entry') => collect(user, 'payment_void', d.tx, { payment_id: payment, reason });
+const reversed = async (user, tx) => (await money(user, tx)).reversed_payments;
+
+await test('31: a payment reversed before the cancellation waits for somebody who neither reversed it nor cancelled', async () => {
+  for (const who of [P.manager, P.owner]) {
+    const d = await withPayment();
+    await reverse(who, d, d.payment, 'Entered by mistake');
+    // Whoever cancels sees it first: the amount, the date, who and why.
+    const [seen] = await reversed(P.manager2, d.tx);
+    assert.deepEqual([Number(seen.amount), seen.paid_on, seen.reason, seen.status, !!seen.reversed_by.name_en], [100000, today, 'Entered by mistake', 'waiting', true]);
+    await cancel(d, decision('refund'), P.manager2);
+    assert.deepEqual(await totals(d.tx), [20000, 0, 0, 20000, 0]);
+    assert.equal(await state(d.tx), 'reversal_check');
+    await unsettled(d.tx);
+    const [s] = await steps(d.tx);
+    await act(P.approver, 'approve', d.tx, { step_id: s.id });
+    await refused(act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF }), 'WS409', /reversal_waiting/);
+    assert.deepEqual([(await reversed(who, d.tx))[0].blocked, (await reversed(P.manager2, d.tx))[0].blocked, (await reversed(P.approver, d.tx))[0].blocked], ['own_reversal', 'own_decision', undefined]);
+    for (const user of [who, P.manager2]) await refused(act(user, 'agree_reversal', d.tx, { payment_id: d.payment }), 'WS403', /two_people_reversal/);
+    for (const user of [P.asker, P.payer, P.reader, P.yusuf]) await refused(act(user, 'agree_reversal', d.tx, { payment_id: d.payment }), 'WS403', /refunds.approve/);
+    await act(P.approver, 'agree_reversal', d.tx, { payment_id: d.payment });
+    await refused(act(P.approver, 'refuse_reversal', d.tx, { payment_id: d.payment, reason: 'x' }), 'WS409', /money_state/);
+    await act(P.payer, 'pay', d.tx, { step_id: s.id, ...PROOF });
+    assert.equal(await state(d.tx), 'settled');
+  }
+});
+
+await test('31: everything reversed and nothing paid: cancelling still asks, and the deal does not close by itself', async () => {
+  const d = await withPayment(); await setData(d.tx, { payment_evidence_file_id: null, payment_confirmed_at: null, confirmed_at: null, reservation_status: 'draft', payment_status: 'pending' });
+  await reverse(P.manager, d, d.payment).catch(async (e) => { assert.match(e.message, /confirm_first/); await reset(); await setData(d.tx, { reservation_status: 'confirmed' }); await reverse(P.manager, d, d.payment); await setData(d.tx, { reservation_status: 'draft' }); });
+  await refused(cancel(d, { reason: 'Client withdrew' }), 'WS422', /money_decision_required/);
+  await cancel(d, { reason: 'Client withdrew', money: {} });
+  assert.deepEqual(await totals(d.tx), [0, 0, 0, 0, 0]);
+  assert.equal(await state(d.tx), 'reversal_check');
+  await unsettled(d.tx);
+  await act(P.approver, 'agree_reversal', d.tx, { payment_id: d.payment });
+  assert.equal(await state(d.tx), null);
+});
+
+await test('31: recorded again it needs nobody; a later instalment does not hide it, and one payment replaces one', async () => {
+  const fixed = await withPayment();
+  await reverse(P.manager, fixed, fixed.payment);
+  await pay(fixed, 100000);
+  assert.equal((await reversed(P.manager, fixed.tx))[0].status, 'replaced');
+  await cancel(fixed, decision('refund'));
+  assert.equal(await state(fixed.tx), 'to_approve');
+  // Less than before is not the same money.
+  const less = await withPayment(); await reverse(P.manager, less, less.payment); await pay(less, 99999.99);
+  assert.equal((await reversed(P.manager, less.tx))[0].status, 'waiting');
+  // Another instalment, paid on another day, is the client's next payment.
+  const next = await withPayment();
+  const second = (await asUser(P.manager, () => scalar('select public.app_deal_schedule($1)', [next.tx]))).lines[1].id;
+  const record = (line, amount, paid_on) => collect(P.manager, 'payment_record', next.tx, { instalment_id: line, amount, paid_on, method: 'bank_transfer', reference: 'IN-2', request_id: crypto.randomUUID() });
+  await reverse(P.manager, next, next.payment);
+  await record(second, 100000, await dayFrom(-1));
+  assert.equal((await reversed(P.manager, next.tx))[0].status, 'waiting');
+  // The same day, put on the right instalment: the same money. It answers for one reversal, not two.
+  const right = (await record(second, 100000, today)).payment_id;
+  assert.equal((await reversed(P.manager, next.tx))[0].status, 'replaced');
+  await reverse(P.manager, next, right);
+  assert.deepEqual((await reversed(P.manager, next.tx)).map((v) => v.status), ['waiting', 'waiting']);
+  await record(second, 100000, today);
+  assert.deepEqual((await reversed(P.manager, next.tx)).map((v) => v.status).sort(), ['replaced', 'waiting']);
+  // One recorded before the reversal is a payment of its own.
+  const twice = await withPayment(undefined, 50000); await pay(twice, 50000);
+  await reverse(P.manager, twice, twice.payment);
+  assert.equal((await reversed(P.manager, twice.tx))[0].status, 'waiting');
+});
+
+await test('31: a refused reversal: the payment is recorded again in Collections, at its amount, and then decided on', async () => {
+  const d = await withPayment();
+  await reverse(P.manager, d, d.payment);
+  await cancel(d, decision('refund'));
+  const again = (amount) => pay(d, amount);
+  await refused(again(100000), 'WS409', /reservation_closed/);
+  await refused(act(P.approver, 'refuse_reversal', d.tx, { payment_id: d.payment }), 'WS422', /reason_required/);
+  await act(P.approver, 'refuse_reversal', d.tx, { payment_id: d.payment, reason: 'The bank shows it' });
+  assert.equal(await state(d.tx), 'reversal_record');
+  await unsettled(d.tx);
+  for (const amount of [99999, 100001]) await refused(again(amount), 'WS422', /record_again/);
+  await again(100000);
+  assert.deepEqual(await totals(d.tx), [120000, 0, 0, 20000, 100000]);
+  await refused(again(100000), 'WS409', /reservation_closed/);
+  assert.equal(await state(d.tx), 'to_approve');
+  // Refused by mistake: agreed to after all.
+  const back = await withPayment(); await reverse(P.manager, back, back.payment); await cancel(back, decision('refund'));
+  await act(P.approver, 'refuse_reversal', back.tx, { payment_id: back.payment, reason: 'Not sure' });
+  await act(P.approver, 'agree_reversal', back.tx, { payment_id: back.payment });
+  assert.equal(await state(back.tx), 'to_approve');
+});
+
+await test('31: reversing after the cancellation is the same; so is a deal cancelled before this, and the switch', async () => {
+  const d = await cancel(await withPayment(), decision('refund', { amount: 20000 }));
+  await reverse(P.manager, d, d.payment);
+  assert.deepEqual([await state(d.tx), await totals(d.tx)], ['reversal_check', [20000, 0, 0, 20000, 0]]);
+  await settings(P.manager, false);
+  await act(P.manager, 'agree_reversal', d.tx, { payment_id: d.payment });
+  await settings(P.manager, true);
+  assert.equal(await state(d.tx), 'to_approve');
+  assert.equal(await state(OLD.reversed.tx), 'decision', 'nothing paid, but a payment was reversed');
+  await refused(act(P.approver, 'agree_reversal', OLD.reversed.tx, { payment_id: OLD.reversed.payment }), 'WS409', /money_decision_required/);
+  await act(P.owner2, 'decide', OLD.reversed.tx, {});
+  // Neither whoever cancelled it then, nor whoever decided now.
+  await refused(act(P.owner2, 'agree_reversal', OLD.reversed.tx, { payment_id: OLD.reversed.payment }), 'WS403', /two_people_reversal/);
+  await refused(act(P.manager2, 'agree_reversal', OLD.reversed.tx, { payment_id: OLD.reversed.payment }), 'WS403', /two_people_reversal/);
+  await act(P.approver, 'agree_reversal', OLD.reversed.tx, { payment_id: OLD.reversed.payment });
+  assert.equal(await state(OLD.reversed.tx), null);
+  for (const sql of ['delete from app_deal_reversal_checks where payment_id=$1', 'update app_deal_reversal_checks set agreed=false, reason=$$x$$ where payment_id=$1']) await refused(q(sql, [d.payment]), 'WS409', /money_history/);
+});
+
+await test('32: nobody edits a reservation\'s amount, a system owner included', async () => {
+  const d = await confirmed();
+  const model_ = await model('reservations'), now = await data(d.tx);
+  await q('grant select, insert, update, delete on records to authenticated');
+  for (const user of [P.owner, P.manager]) {
+    let changed = 0;
+    try { changed = await asUser(user, async () => (await db.query(`update records set data = data || '{"reservation_amount":1}' where id=$1`, [d.tx])).affectedRows ?? 0); }
+    catch (e) { assert.match(e.message, /inventory transaction workflow|permission|policy/i); await reset(); }
+    assert.equal(changed, 0);
+  }
+  await refused(q(`update records set data = data || '{"reservation_amount":1}' where id=$1 and model_id=$2`, [d.tx, model_]), '42501', /inventory transaction workflow/);
+  assert.equal((await data(d.tx)).reservation_amount, now.reservation_amount);
+});
+
 await test('5: the total is the same whether the deposit comes off the first instalments or not', async () => {
   const rules = await scalar('select app_private.collection_rules($1)', [SALES]);
   await asUser(P.manager, () => scalar('select public.app_collection_rules_save($1)', [JSON.stringify({ ...rules, deduct_reservation_fee: false, schedule_must_match_deal: false })]));
@@ -577,7 +705,7 @@ await test('16: what was recorded is never edited or deleted, whatever path writ
   for (const sql of ['delete from app_deal_deposit_checks where id=$1', 'update app_deal_deposit_checks set amount=20000 where id=$1', `update app_deal_deposit_checks set note='x' where id=$1`]) await refused(q(sql, [await lastCheck(typedOne.tx)]), 'WS409', /money_history/);
   await act(P.approver, 'approve_deposit', typedOne.tx, { check_id: await lastCheck(typedOne.tx) });
   await refused(q(`update app_deal_deposit_checks set status='requested' where id=$1`, [await lastCheck(typedOne.tx)]), 'WS409', /money_history/);
-  for (const t of ['app_deal_money_steps', 'app_deal_settlements', 'app_deal_deposit_checks']) await refused(asUser(P.owner, () => q(`select * from ${t}`)), '42501');
+  for (const t of ['app_deal_money_steps', 'app_deal_settlements', 'app_deal_deposit_checks', 'app_deal_reversal_checks']) await refused(asUser(P.owner, () => q(`select * from ${t}`)), '42501');
   // Removing a person's account only clears their name.
   await q('update app_deal_money_steps set requested_by=null where id=$1', [s.id]);
 });

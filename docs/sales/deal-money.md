@@ -24,6 +24,8 @@ deal is **settled** only when nothing is available and nothing waits.
 | `decision` | Cancelled with money, and nobody decided what happens to it |
 | `deposit_check` | A typed deposit waits for a second person |
 | `deposit_retype` | That person did not agree; type it again |
+| `reversal_check` | An instalment payment was reversed and not recorded again; a second person agrees to it |
+| `reversal_record` | They did not agree; record the payment again in Collections |
 | `to_approve` | A request waits for approval |
 | `to_pay` | An approved refund waits for its payout |
 | `open` | Nothing waits, but money is left |
@@ -53,6 +55,7 @@ a reservation with no receipt file still asks.
 | `request` | `refunds.request` | Kind `refund`, `deduction` (penalty, admin fee, actual cost, other) or `keep` (the rest). A reason, and not more than what is available |
 | `correct_deposit` | `refunds.request` | A typed deposit only, with a reason, never below what is used |
 | `approve_deposit`, `reject_deposit` | `refunds.approve` | A waiting typed deposit (`check_id`); rejecting needs a reason |
+| `agree_reversal`, `refuse_reversal` | `refunds.approve` | A reversed payment (`payment_id`); refusing needs a reason |
 | `approve` | `refunds.approve` | A waiting step |
 | `reject` | `refunds.approve` | A step not paid yet, with a reason; frees its amount |
 | `withdraw` | `refunds.request` | One's own request, not approved yet |
@@ -80,6 +83,28 @@ they agree, the deal is not settled, stays in the list and on the board, and no 
 (`deposit_waiting`). A first amount they do not agree to is typed again; a correction they do not agree to
 leaves the old amount. A new amount replaces one still waiting. Each typed amount is kept.
 
+## A payment reversed on the deal
+
+Reversing an instalment payment stays one person's work in Collections, with a reason. But reversed and then
+cancelled, that money would no longer count as paid. So on a cancelled deal each reversed payment is one of
+(`app_private.deal_reversed_payments`):
+
+| Status | Meaning |
+| --- | --- |
+| `replaced` | Recorded again after the reversal: at least the same amount, on the same instalment or with the same payment date. One payment replaces one |
+| `waiting` | Nobody answered yet |
+| `agreed` | Somebody who neither reversed it nor cancelled or decided on the deal agreed |
+| `refused` | They did not agree |
+
+While one is waiting or refused the deal is not settled, stays in the list and on the board, and no refund is
+recorded as paid (`reversal_waiting`). After a refusal the payment is recorded again in Collections, at its own
+amount: the only money a closed deal takes. It then counts as paid and is decided on. This also holds when
+everything was reversed and nothing is paid, and for a payment reversed after the cancellation. The cancel
+window and the approver see the amount, the date, who reversed it and why (`reversed_payments`).
+
+A reservation's own amount cannot be lowered: it is written when the request is made, and
+`app_private.inventory_guard` refuses every other change to a reservation, a system owner's included.
+
 ## Two people
 
 On at first, for everyone, system owners included (owner, 13 Dec 2026):
@@ -87,6 +112,7 @@ On at first, for everyone, system owners included (owner, 13 Dec 2026):
 - **Refund:** the same person may ask and approve; somebody else records the payout.
 - **Deduction or no refund** (and later a move): somebody other than the one who asked approves it, because
   nobody acts after that approval.
+- **Payment reversed on the deal:** somebody other than the one who reversed it, cancelled or decided agrees to it.
 - **Typed deposit that needs a check:** somebody other than the one who typed it agrees to it.
 
 `app_refund_settings_save({ two_people })` turns it off for the company. It needs `refunds.settings`, and

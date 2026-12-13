@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link2 } from 'lucide-react';
 import { Button as StandardButton } from '@/components/ui/standard/Button';
@@ -20,11 +20,12 @@ import GoogleAdsBillingLink from './GoogleAdsBillingLink';
 import LinkedInAdsBillingAdmin from './LinkedInAdsBillingAdmin';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { AccountList, AccountRow } from './AccountRows';
+import { GOOGLE_DATA_USE_ID, GoogleDataNotice, GoogleDataNoticeLine } from './GoogleDataNotice';
 import { PlatformCard, PlatformCardGrid } from './PlatformCard';
 import './connections.css';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
 import type { StatusTone } from '@/components/ui/standard/Chips';
-import { accountDisplayName, accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, needsReconnect, needsReconnectLine, orderedConnectionCards, platformLabel, reconnectReason, selfOpeningCard, splitRevoked, type ConnectionCardDefinition } from './model';
+import { accountDisplayName, accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, googleSignInOffered, needsReconnect, needsReconnectLine, orderedConnectionCards, platformLabel, reconnectReason, selfOpeningCard, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   access_denied: ['لم يكتمل الربط لأن الوصول رُفض. يمكنك المحاولة مرة أخرى.', 'The connection was not completed because access was declined. You can try again.'],
@@ -215,7 +216,8 @@ function ConnectionCard({
   };
   const name = text(card.labelAr, card.labelEn);
   const label = enabled ? statusLabel(status, ar) : text('غير متاح بعد', 'Not available yet');
-  const googleDataUseId = enabled && card.key === 'google_ads' ? 'google-ads-data-use' : undefined;
+  // The words stay above the button while any Google sign-in is offered; else the page draws them under the row.
+  const googleNotice = enabled && card.key === 'google_ads' && googleSignInOffered(rows);
   const reconnecting = enabled && status === 'connected' ? accounts.filter(needsReconnect).length : 0;
   const reason = enabled && (status === 'needs_reconnect' || reconnectAnyway) ? reconnectReason(card, rows) : null;
   const wait = text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.');
@@ -284,18 +286,9 @@ function ConnectionCard({
     status={{ label, tone: enabled ? STATUS_TONES[status] : 'sand' }}
     line={accounts.length > 0 && <bdi>{accountCount(accounts.length, ar)}</bdi>}
     note={note}
-    notice={googleDataUseId && <>
-      <p id={googleDataUseId}>{text(
-        'تستخدم وصل تسجيل الدخول بحساب Google للعثور على حسابات Google Ads التي يمكنك الوصول إليها. تحفظ وصل تفاصيل الحساب ورموز الوصول المشفّرة في مساحة شركتك. عند تفعيل أدوات الحملات، ترسل وصل تعديلات حملاتك إلى Google وتعرض بيانات الأداء في تقارير مساحة شركتك.',
-        'Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.',
-      )}</p>
-      <a href="https://wassel.re/privacy" target="_blank" rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center font-semibold text-chocolate standard-link">
-        {text('سياسة الخصوصية لبيانات Google Ads', 'Privacy policy for Google Ads data')}
-      </a>
-    </>}
+    notice={googleNotice && <GoogleDataNotice ar={ar} />}
     action={controls && (status !== 'connected' || reconnectAnyway) && <StandardButton type="button" tone={primary ? 'main' : 'secondary'} disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
-      icon={<Link2 aria-hidden="true" />} aria-describedby={googleDataUseId}
+      icon={<Link2 aria-hidden="true" />} aria-describedby={googleNotice ? GOOGLE_DATA_USE_ID : undefined}
       aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة الربط في ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط الحساب في ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </StandardButton>}
@@ -488,7 +481,7 @@ export default function ConnectionsPage() {
     {legacyError && <p className="connections-line connections-line--text connections-line--plain" role="status">{text('تعذر فحص وضع حساب الشركة الخاص؛ حالة الحسابات المسجلة ظاهرة أدناه.', 'The company-owned account fallback could not be checked; registered account status is shown below.')}</p>}
     {loading && <div className="platform-cards" role="status" aria-label={text('جارٍ تحميل الحسابات المتصلة', 'Loading connected accounts')}>
       <div className="platform-cards__grid" aria-hidden="true">
-        {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <div key={card.key} data-platform={card.key} className="connections-skeleton animate-pulse motion-reduce:animate-none" />)}
+        {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <div key={card.key} data-tall={(card.key === 'google_ads' && googleSignInOffered(rows ?? [])) || undefined} className="connections-skeleton animate-pulse motion-reduce:animate-none" />)}
       </div>
     </div>}
     {error && !loading && <section className="connections-line connections-line--danger" role="alert">
@@ -496,12 +489,14 @@ export default function ConnectionsPage() {
       <StandardButton type="button" tone="secondary" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</StandardButton>
     </section>}
     {rows && !loading && <PlatformCardGrid label={text('المنصات', 'Platforms')}>
-      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
-        onConnect={card => { if (card.key === 'meta' && metaLoginStored && cardStatus(card, rows) === 'connected' && !pickerSummary?.needsReconnect) setConnectingAgain(true); else void connect(card); }} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
-        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectAgain={card.key === 'meta' && metaLoginStored} connectedBy={connectedBy}
+      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <Fragment key={card.key}><ConnectionCard card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
+        onConnect={card => void connect(card)} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }}
-        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} />)}
+        open={openCard === card.key} onToggle={() => setOpenCard(current => current === card.key ? null : card.key)} onReveal={() => setOpenCard(current => current ?? card.key)} />
+        {card.key === 'google_ads' && socialConnectPlatformEnabled('google_ads') && !googleSignInOffered(rows) && <GoogleDataNoticeLine ar={ar} />}
+      </Fragment>)}
     </PlatformCardGrid>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}

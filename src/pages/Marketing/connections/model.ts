@@ -133,3 +133,17 @@ export function selfOpeningCard(rows: Connection[]): ConnectPlatform | null {
   return CONNECTION_CARDS.find(card => splitRevoked(cardAccounts(card, rows)).revoked.some(row =>
     row.health_detail === HEALTH_DETAIL_GOOGLE_READD || row.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED))?.key ?? null;
 }
+
+/**
+ * Whether the page offers a Google sign-in anywhere, so Google's data notice must stand in its card, above the button.
+ * False only when Google is connected, every live Google row is connected, the sign-in has a Google Ads account (else
+ * the account choice offers «إعادة ربط Google»), and no earlier account can be added back or waits for a sign-in.
+ * Reads the rows alone: without the permission or service behind a button it may say yes, which only keeps the notice
+ * in the card.
+ */
+export function googleSignInOffered(rows: Connection[]): boolean {
+  const { live, revoked } = splitRevoked(rows.filter(row => row.platform === 'google_ads'));
+  return live.some(row => connectionStatus([row]) !== 'connected')
+    || !live.some(row => row.account_kind === 'customer')
+    || revoked.some(row => row.account_kind === 'customer' && row.mode === 'client_owned');
+}

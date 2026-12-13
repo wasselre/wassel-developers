@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
-import { accountCount, accountDisplayName, accountKindLabel, cardAccounts, cardStatus, CONNECTION_CARDS, needsReconnectLine, orderedConnectionCards, platformLabel, reconnectReason, selfOpeningCard, splitRevoked } from './model';
+import { accountCount, accountDisplayName, accountKindLabel, cardAccounts, cardStatus, CONNECTION_CARDS, googleSignInOffered, needsReconnectLine, orderedConnectionCards, platformLabel, reconnectReason, selfOpeningCard, splitRevoked } from './model';
 
 function row(platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection {
   return {
@@ -106,5 +106,22 @@ describe('Connections screen model', () => {
     expect(selfOpeningCard([{ ...old, health_detail: 'Comes back at the next Google sign-in.' }])).toBe('google_ads');
     expect(selfOpeningCard([{ ...old, health_detail: 'This Google login does not open this account. Sign in with a Google login that can.' }])).toBe('google_ads');
     expect(selfOpeningCard([{ ...old, health: 'connected', health_detail: 'Comes back at the next Google sign-in.' }])).toBeNull();
+  });
+
+  it('knows when the page still offers a Google sign-in, so the data notice stays in the card', () => {
+    const login = row('google_ads', 'login'), customer = row('google_ads', 'customer');
+    const mine = { mode: 'client_owned' } as const;
+    // Connected, with an account, nothing to add back: no sign-in anywhere.
+    expect(googleSignInOffered([login, customer])).toBe(false);
+    expect(googleSignInOffered([login, customer, row('meta', 'business', 'needs_reconnect'), row('tiktok', 'profile', 'revoked')])).toBe(false);
+    expect(googleSignInOffered([login, customer, { ...row('google_ads', 'login', 'revoked'), ...mine }])).toBe(false);
+    expect(googleSignInOffered([login, customer, row('google_ads', 'customer', 'revoked')])).toBe(false);
+    // Not connected, or refused.
+    expect(googleSignInOffered([])).toBe(true);
+    expect(googleSignInOffered([row('google_ads', 'login', 'needs_reconnect'), customer])).toBe(true);
+    // Connected, but a sign-in is still offered: a row not connected, no account, an earlier account.
+    for (const health of ['needs_reconnect', 'error', 'pending'] as const) expect(googleSignInOffered([login, customer, row('google_ads', 'customer', health)])).toBe(true);
+    expect(googleSignInOffered([login])).toBe(true);
+    for (const health_detail of [null, 'Comes back at the next Google sign-in.']) expect(googleSignInOffered([login, customer, { ...row('google_ads', 'customer', 'revoked'), ...mine, health_detail }])).toBe(true);
   });
 });

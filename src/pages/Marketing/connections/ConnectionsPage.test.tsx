@@ -828,14 +828,77 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
-  it('keeps Google’s data notice and its link on a connected card, with its details closed', async () => {
-    state.language = 'en';
-    state.rows = [{ ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' }];
-    const f = await render();
-    const google = await card(f.renderer, 'google_ads', false);
-    expect(textOf(google.findByProps({ id: 'google-ads-data-use' }) as unknown as Node)).toBe('Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.');
-    expect(google.findByType('a').props.href).toBe('https://wassel.re/privacy');
-    await act(async () => { f.renderer.unmount(); });
+  describe('Google’s data notice', () => {
+    const WORDS = {
+      en: ['Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.', 'Privacy policy for Google Ads data'],
+      ar: ['تستخدم وصل تسجيل الدخول بحساب Google للعثور على حسابات Google Ads التي يمكنك الوصول إليها. تحفظ وصل تفاصيل الحساب ورموز الوصول المشفّرة في مساحة شركتك. عند تفعيل أدوات الحملات، ترسل وصل تعديلات حملاتك إلى Google وتعرض بيانات الأداء في تقارير مساحة شركتك.', 'سياسة الخصوصية لبيانات Google Ads'],
+    } as const;
+    const login = { ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' } as Connection;
+    const customer = { ...row('customer', 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'login' } as Connection;
+    const earlier = (detail: string | null) => ({ ...customer, id: 'earlier', health: 'revoked', health_detail: detail }) as Connection;
+    const refused = 'Consent was revoked or has expired. Reconnect to keep using this account.';
+    const many = Array.from({ length: 8 }, (_, index) => ({ ...customer, id: `c${index}`, external_id: `c${index}` }) as Connection);
+    const STATES: [string, Connection[], 'card' | 'line', boolean?][] = [
+      ['nothing connected', [], 'card'],
+      ['nothing connected, no permission', [], 'card', false],
+      ['another platform only', [row('t', 'tiktok', 'connected')], 'card'],
+      ['waiting', [{ ...login, health: 'pending' }], 'card'],
+      ['refused sign-in', [{ ...login, health: 'needs_reconnect', health_detail: refused }, customer], 'card'],
+      ['one account needs reconnecting', [login, customer, { ...customer, id: 'c2', health: 'needs_reconnect', health_detail: refused }], 'card'],
+      ['a sign-in with no account', [login], 'card'],
+      ['an earlier account to add back', [login, customer, earlier(null)], 'card'],
+      ['an earlier account that waits', [login, customer, earlier('Comes back at the next Google sign-in.')], 'card'],
+      ['an earlier account this sign-in cannot open', [login, customer, earlier('This Google login does not open this account. Sign in with a Google login that can.')], 'card'],
+      ['connected', [login, customer], 'line'],
+      ['connected, no permission', [login, customer], 'line', false],
+      ['more than five accounts', [login, ...many], 'line'],
+    ];
+
+    it.each(STATES)('%s: the full words and the link once, outside Details, whatever is open', async (_name, rows, place, manage = true) => {
+      state.google = true;
+      state.canManage = manage;
+      for (const language of ['en', 'ar'] as const) {
+        state.language = language;
+        state.rows = rows;
+        const f = await render();
+        for (const open of [false, true]) {
+          const google = await card(f.renderer, 'google_ads', open);
+          const notices = f.renderer.root.findAll(node => node.type === 'p' && node.props.id === 'google-ads-data-use');
+          expect(notices).toHaveLength(1);
+          expect(textOf(notices[0] as unknown as Node)).toBe(WORDS[language][0]);
+          const links = f.renderer.root.findAll(node => node.type === 'a' && node.props.href === 'https://wassel.re/privacy');
+          expect(links.map(link => textOf(link as unknown as Node))).toEqual([WORDS[language][1]]);
+          const inCard = google.find(node => node.type === 'article').findAll(node => node.props.id === 'google-ads-data-use');
+          expect(inCard.length > 0).toBe(place === 'card');
+          for (const panel of f.renderer.root.findAll(node => node.type === 'div' && node.props.className === 'platform-card__details')) {
+            expect(panel.findAll(node => node.props.id === 'google-ads-data-use')).toHaveLength(0);
+          }
+        }
+        await act(async () => { f.renderer.unmount(); });
+      }
+    });
+
+    it('stands right after Google’s card in the list of cards, named for Google Ads', async () => {
+      state.language = 'en';
+      state.rows = [login, customer];
+      const f = await render();
+      const items = f.renderer.root.findAll(node => typeof node.type === 'string' && node.props.role === 'listitem');
+      const line = items.findIndex(node => node.props.className === 'connections-google-line');
+      expect(items[line]!.props['aria-label']).toBe('Google Ads');
+      expect(items[line - 1]!.props['data-platform']).toBe('google_ads');
+      await act(async () => { f.renderer.unmount(); });
+    });
+
+    it('is what the sign-in button points to, in the card above it', async () => {
+      state.rows = [{ ...login, health: 'needs_reconnect', health_detail: refused }, customer];
+      const f = await render();
+      const google = (await card(f.renderer, 'google_ads')).find(node => node.type === 'article');
+      const reconnect = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة الربط'));
+      expect(reconnect.props['aria-describedby']).toBe('google-ads-data-use');
+      const text = textOf(google as unknown as Node);
+      expect(text.indexOf(WORDS.ar[0])).toBeLessThan(text.lastIndexOf('إعادة الربط'));
+      await act(async () => { f.renderer.unmount(); });
+    });
   });
 
   it('says a running or failed re-add on the card when its details are closed', async () => {

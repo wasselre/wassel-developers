@@ -189,7 +189,7 @@ export function ProfilePage() {
                     : current.samples_status === "failed" ? <Status tone="danger">{s.text("تعثرت العينات", "The samples failed")}</Status>
                     : current.samples.length > 0 ? <Status>{samplesText(current.samples, s.ar)}</Status> : undefined}>
                   {current.samples_error && <p className="wp-note wp-note--danger">{writerAttentionText(current.samples_error, s.ar)}</p>}
-                  {!current.samples.length && !live && <p className="wp-line">{s.text("لا عينات بعد. اختر مشروعاً واكتب ثلاث عينات قبل الاعتماد.", "No samples yet. Choose a project and write three samples before approving.")}</p>}
+                  {!current.samples.length && !live && <p className="wp-line">{profile.status === "approved" ? s.text("لا عينات بعد.", "No samples yet.") : s.text("لا عينات بعد. اختر مشروعاً واكتب ثلاث عينات قبل الاعتماد.", "No samples yet. Choose a project and write three samples before approving.")}</p>}
                   <SampleViewer key={`${current.version}:${current.samples.length}:${current.samples_status}`} samples={current.samples} pieces={current.spec.design.pieces} cta={current.spec.job.default_cta} account={account}
                     emptyText={live ? s.text("تُكتب العينات الآن", "The samples are being written") : s.text("لا عينة بعد", "No sample yet")} />
                   {canMake && (

@@ -364,7 +364,7 @@ await test('a person’s own line, its owner on shift: the client and the obliga
   const [o] = await obligationsOf('0512000005');
   assert.equal(o.assigned_user_id, U.ahmed);
   await scalar('select app_private.response_tick(now())');
-  assert.equal((await obligationsOf('0512000005'))[0].assigned_user_id, U.ahmed, 'only its owner can answer from that number');
+  assert.equal((await obligationsOf('0512000005'))[0].assigned_user_id, U.ahmed, 'the line’s owner keeps the reply');
   assert.equal(await scalar(`select app_private.wa_line_owned($1)`, ['waha:' + OWNED]), true);
   assert.equal(await scalar(`select app_private.wa_line_owned($1)`, ['waha:' + SHARED]), false);
 });
@@ -475,7 +475,7 @@ await test('nothing is left that names ManyChat', async () => {
 });
 
 // Saad's rule of 13 Dec 2026 for a new client on a person's own line: the line's owner keeps the client, makes the first
-// call and gets the reply. Off shift, the first call's deadline counts from the owner's next shift. On leave, the client
+// call and gets the reply. Off shift, the deadlines of the call and of the reply count from the owner's next shift. On leave, the client
 // is still the owner's; the cover, or without one the person on duty, gets the first call and the reply.
 await test('a person’s own line: its owner keeps the new client, on shift, off shift and on leave', async () => {
   const name = Object.fromEntries(Object.entries(U).map(([who, id]) => [id, who]));
@@ -491,16 +491,21 @@ await test('a person’s own line: its owner keeps the new client, on shift, off
   await cover('absence_save', { user_id: U.nora, starts_at: riyadh('2026-12-17T00:00'), ends_at: riyadh('2026-12-18T00:00'), cover_user_id: U.ahmed });
   await cover('absence_save', { user_id: U.nora, starts_at: riyadh('2026-12-20T00:00'), ends_at: riyadh('2026-12-21T00:00') });
   await reset();
+  // The minutes each takes are the company's own setting; the reply's is changed here, so a fixed 5 cannot pass.
+  await q(`update app_service_rules set target_minutes = 7 where workspace_id=$1 and key='official_whatsapp_reply'`, [SALES]);
+  const target = Object.fromEntries((await q('select key, target_minutes from app_service_rules where workspace_id=$1', [SALES])).map((r) => [r.key, r.target_minutes]));
+  assert.equal(target.official_whatsapp_reply, 7);
+  assert.ok(target.new_lead_first_call > 0, 'the first call has a target');
   const CASES = [
-    { line: 'ahmed', when: '2026-12-14T18:00', say: 'off shift', call: 'ahmed', due: '2026-12-15T08:05' }, // his shift starts at 08:00; 5 minutes for the call
+    { line: 'ahmed', when: '2026-12-14T18:00', say: 'off shift', call: 'ahmed', opens: '2026-12-15T08:00' }, // his next shift
     { line: 'nora', when: '2026-12-15T18:00', say: 'on shift', call: 'nora' },
-    { line: 'nora', when: '2026-12-16T10:30', say: 'off shift', call: 'nora', due: '2026-12-16T16:05' }, // hers starts at 16:00 the same day
+    { line: 'nora', when: '2026-12-16T10:30', say: 'off shift', call: 'nora', opens: '2026-12-16T16:00' }, // hers, the same day
     { line: 'nora', when: '2026-12-17T18:00', say: 'on leave, Ahmed covers', call: 'ahmed' },
     { line: 'nora', when: '2026-12-20T18:00', say: 'on leave, no cover', call: 'yusuf' },
   ];
   const wrong = [];
   let n = 20, cases = 0;
-  for (const { line, when, say, call, due } of CASES) {
+  for (const { line, when, say, call, opens } of CASES) {
     for (const way of ['the queue alone', 'the webhook, then the queue', 'the webhook, capture off', 'an ad, capture off, the queue, then the webhook']) {
       at(when);
       n += 1;
@@ -519,7 +524,9 @@ await test('a person’s own line: its owner keeps the new client, on shift, off
       is('the client', (await data(cid)).client_owner, line);
       is('the first call', task?.sales_rep, call);
       if (!way.includes('capture off')) is('the reply', reply?.assigned_user_id, call);
-      if (due && iso(task?.service_due_at) !== riyadh(due)) bad.push(`the first call is due ${iso(task?.service_due_at)}, not ${riyadh(due)}`);
+      const due = (what, value, minutes) => { const want = iso(Date.parse(riyadh(opens)) + minutes * 60_000); if (iso(value) !== want) bad.push(`${what} is due ${iso(value)}, not ${want}`); };
+      if (opens) due('the first call', task?.service_due_at, target.new_lead_first_call);
+      if (opens && !way.includes('capture off')) due('the reply', reply?.due_at, target.official_whatsapp_reply);
       if (bad.length) wrong.push(`${line}'s line, ${say} (${way}): ${bad.join(', ')}`);
     }
   }

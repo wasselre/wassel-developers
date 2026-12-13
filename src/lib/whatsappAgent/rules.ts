@@ -23,7 +23,7 @@ import {
   type AssistantSettings, type BrokerPolicy, type Language, type RefusedTopic,
 } from './settings.js';
 import { companyNameForText } from '../companyProfile/format.js';
-import { BUILT_IN_GREETINGS, EXTRA_OPT_OUT_EXACT, EXTRA_OPT_OUT_PHRASES, EXTRA_PERSON_ASK, bareWord, isExtraOptOutWord, isOnlyGreeting } from './builtInWords.js';
+import { BUILT_IN_GREETINGS, EXTRA_OPT_OUT_EXACT, EXTRA_OPT_OUT_PHRASES, EXTRA_PERSON_ASK, bareWord, isExtraOptOutWord, isOnlyGreeting, isOptBackWord, isStopConfirmation } from './builtInWords.js';
 import { whatsappAgent as agentConfig } from '../../../config/runtimeBindings.js';
 
 /** The signals code reads from the customer's words. visit and high_budget come from the turn, not from words. */
@@ -343,9 +343,9 @@ export function localDay(at: string, rules: AssistantRules | undefined): string 
   return Number.isFinite(ms) ? new Date(ms + visitTimezone(rules).offset_minutes * 60_000).toISOString().slice(0, 10) : null;
 }
 /** The assistant already wrote in this chat earlier today, in the company's time zone. */
-export function greetedToday(messages: ReadonlyArray<{ role: string; at: string }>, now: string, rules: AssistantRules | undefined): boolean {
+export function greetedToday(messages: ReadonlyArray<{ role: string; at: string; text?: string }>, now: string, rules: AssistantRules | undefined): boolean {
   const today = localDay(now, rules);
-  return today !== null && messages.some((m) => m.role === 'agent' && localDay(m.at, rules) === today);
+  return today !== null && messages.some((m) => m.role === 'agent' && !isStopConfirmation(m.text ?? '') && localDay(m.at, rules) === today);
 }
 
 // ---------------------------------------------------------------- the order before the AI
@@ -353,6 +353,8 @@ export type PreRule =
   /** `word` is the company's own word that matched; null for a built-in one. */
   | { kind: 'opt_out'; word: string | null }
   | { kind: 'media' }
+  /** The customer's way back after a stop (START, «اشتراك»), alone: the greeting reply answers it, or the AI when greetings are off. */
+  | { kind: 'opt_back'; greeting: boolean }
   | { kind: 'broker'; policy: Exclude<BrokerPolicy, 'answer'>; word: string | null }
   | { kind: 'handover'; trigger: SignalTrigger; word: string | null }
   | { kind: 'greeting' }
@@ -363,7 +365,7 @@ export type PreRule =
   | { kind: 'model' };
 
 /**
- * The first rule a message meets, in the turn's order: opt-out, unread media, brokers, hand-over
+ * The first rule a message meets, in the turn's order: opt-out, unread media, the way back after a stop, brokers, hand-over
  * signals, the bare greeting, refused topics, then the AI. `handsOver` says whether a signal hands
  * over now (the turn asks decideHandover; the settings screen asks whether the signal is ticked).
  */
@@ -378,6 +380,8 @@ export function firstPreRule(input: {
   const optOut = optOutMatch(input.rules, raw);
   if (optOut) return { kind: 'opt_out', word: optOut.word };
   if (!raw || raw === '[MEDIA_UNTRANSCRIBED]') return { kind: 'media' };
+  // Never left to the AI's reading: the history right above it says «stop».
+  if (isOptBackWord(raw)) return { kind: 'opt_back', greeting: input.rules.greeting.enabled };
   const broker = input.settings.broker_policy !== 'answer' ? brokerMatch(input.rules, raw) : null;
   if (broker && input.settings.broker_policy !== 'answer') return { kind: 'broker', policy: input.settings.broker_policy, word: broker.word };
   const timedCall = timedCallAsk(raw);

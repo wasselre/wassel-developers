@@ -10,6 +10,7 @@ export const standardTokens = {
   '--standard-success': '#2F5634',
   '--standard-success-surface': '#E2ECDF',
   '--standard-quiet': '#8A7A6C',
+  '--standard-hint': '#7C6D60',
   '--standard-border-14': 'rgba(107, 66, 38, 0.14)',
   '--standard-border-20': 'rgba(107, 66, 38, 0.20)',
   '--standard-border-30': 'rgba(107, 66, 38, 0.30)',

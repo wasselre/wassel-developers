@@ -77,7 +77,7 @@ export default function MonthNoteModal({
         onChange={(e) => setBody(e.target.value)}
         placeholder={isAr
           ? 'مثال: هذا الشهر نركّز على قرب التسليم. لا تذكروا أي سعر لم يُعتمد، واذكروا الموقع في كل منشور.'
-          : 'e.g. This month we lead on handover date. Quote no price that is not on the approved list, and name the location in every post.'}
+          : 'For example: This month we lead on handover date. Quote no price that is not on the approved list, and name the location in every post.'}
       />
     </Modal>
   );

@@ -923,8 +923,8 @@ export default function WritingFields({
             style={{ fontSize: 15.5, lineHeight: 1.9 }}
             value={str('idea')}
             placeholder={isAr
-              ? 'ابدأ بما لا يعرفه المشتري — أثبت الادعاء قبل أن تبيع.'
-              : 'Start from what the buyer does not know — prove the claim before selling.'}
+              ? 'مثال: ابدأ بما لا يعرفه المشتري — أثبت الادعاء قبل أن تبيع.'
+              : 'For example: Start from what the buyer does not know — prove the claim before selling.'}
             onChange={(e) => set('idea', e.target.value)}
           />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 26px', marginTop: 6 }}>
@@ -934,7 +934,7 @@ export default function WritingFields({
                 className="inp"
                 style={{ marginTop: 4, fontSize: 13 }}
                 value={str('hook')}
-                placeholder={isAr ? '«اثنتا عشرة دقيقة. هذا كل شيء.»' : '“Twelve minutes. That’s it.”'}
+                placeholder={isAr ? 'مثال: «اثنتا عشرة دقيقة. هذا كل شيء.»' : 'For example: “Twelve minutes. That’s it.”'}
                 onChange={(e) => set('hook', e.target.value)}
               />
             </div>
@@ -1136,7 +1136,7 @@ export default function WritingFields({
             rows={3}
             style={{ fontSize: 13 }}
             value={str('design_brief')}
-            placeholder={isAr ? 'صور داخلية، ساعة ذهبية. بدون صور مخزون.' : 'Interior shots, golden hour. No stock photos.'}
+            placeholder={isAr ? 'مثال: صور داخلية، ساعة ذهبية. بدون صور مخزون.' : 'For example: Interior shots, golden hour. No stock photos.'}
             onChange={(e) => set('design_brief', e.target.value)}
           />
         </div>

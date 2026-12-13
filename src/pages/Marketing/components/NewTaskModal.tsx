@@ -255,7 +255,7 @@ export default function NewTaskModal({
           className="inp"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={isAr ? 'مثال: عرض حملة مينا ٥٢ على الإدارة' : 'e.g. Present the Mina 52 campaign'}
+          placeholder={isAr ? 'مثال: عرض حملة مينا 52 على الإدارة' : 'For example: Present the Mina 52 campaign'}
           autoFocus
         />
       </Field>

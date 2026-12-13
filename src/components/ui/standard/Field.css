@@ -59,9 +59,10 @@
   line-height: var(--standard-line-interface);
 }
 
-/* With the label above, a hint written inside the box («اختياري», an example) can always show. */
+/* With the label above, a hint written inside the box («اختياري», an example) can always show. Hint brown, so it never
+   looks typed in (B1.9, P7.8). */
 .standard-field__input::placeholder {
-  color: var(--standard-earth);
+  color: var(--standard-hint);
   font-weight: var(--standard-weight-medium);
   opacity: 1;
 }

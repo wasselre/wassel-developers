@@ -474,7 +474,7 @@ export default function NewContentModal({
                   className="inp"
                   value={baseTitle}
                   onChange={(e) => setBaseTitle(e.target.value)}
-                  placeholder={isAr ? 'مثال: بوست أكنان 25' : 'e.g. Aknan 25 post'}
+                  placeholder={isAr ? 'مثال: بوست أكنان 25' : 'For example: Aknan 25 post'}
                   autoFocus
                 />
               </Field>

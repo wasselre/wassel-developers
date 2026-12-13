@@ -90,7 +90,7 @@ export function FreshnessNote({ contentId, freshness, onDone, projectId, title }
         <div className="mw-fresh-actions">
           <label className="mw-sr" htmlFor={id}>{title ? text(`لماذا ما زال «${title}» صحيحًا؟`, `Why “${title}” still holds`) : text('لماذا ما زال صحيحًا؟', 'Why does it still hold?')}</label>
           <input id={id} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} aria-describedby={`${id}-hint`}
-            placeholder={freshness.state === 'unchecked' ? text('ماذا طابقت؟ مثال: السعر والمساحة كما في التصميم', 'What did you check? Example: the price and area match the design') : text('لماذا ما زال صحيحًا؟ مثال: السعر غير مذكور في التصميم', 'Why does it still hold? Example: the price is not on the design')} />
+            placeholder={freshness.state === 'unchecked' ? text('ماذا طابقت؟ مثال: السعر والمساحة كما في التصميم', 'What did you check? For example: the price and area match the design') : text('لماذا ما زال صحيحًا؟ مثال: السعر غير مذكور في التصميم', 'Why does it still hold? For example: the price is not on the design')} />
           <button className="app-btn" disabled={busy || !reasonOk || !fingerprint} onClick={() => void confirm()} aria-label={title ? text(`ما زال صحيحًا: ${title}`, `Still holds: ${title}`) : undefined}>
             {freshness.state === 'unchecked' ? text('يطابق حقائق اليوم', 'Matches today’s facts') : text('ما زال صحيحًا', 'Still holds')}
           </button>

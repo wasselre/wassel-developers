@@ -537,7 +537,7 @@ function ColumnFilter({ col, label, table, onTable, statuses, ar, onClose }: Tab
       </div>
       {col === "name" ? (
         <>
-          <MarketingFieldControl label={t("ابحث في الاسم", "Search the name")} child={<input aria-label={t("ابحث في الاسم", "Search the name")} autoFocus value={table.filters.text} placeholder={t("مثل: G1 أو Ad3", "e.g. G1 or Ad3")} onChange={(e) => setFilters({ ...table.filters, text: e.target.value })} />} />
+          <MarketingFieldControl label={t("ابحث في الاسم", "Search the name")} child={<input aria-label={t("ابحث في الاسم", "Search the name")} autoFocus value={table.filters.text} placeholder={t("مثال: G1 أو Ad3", "For example: G1 or Ad3")} onChange={(e) => setFilters({ ...table.filters, text: e.target.value })} />} />
           {(statuses.length > 1 || chosen.length > 0) && (
             <MultiSelectField label={t('الحالة في Meta', 'State in Meta')} value={chosen} options={statuses.map((value) => ({ value, label: statusText(value) }))} onChange={(statuses) => setFilters({ ...table.filters, statuses })} />
           )}

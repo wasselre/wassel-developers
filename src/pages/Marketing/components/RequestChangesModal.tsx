@@ -382,8 +382,8 @@ export default function RequestChangesModal({
           onChange={(e) => setNote(e.target.value)}
           autoFocus={!isMobile} /* on the phone, autofocus would pop the keyboard over the sheet */
           placeholder={isAr
-            ? 'المشهد ٣ ما زال يشرح الموقع بدل أن يُظهره — المطلوب لقطة خريطة متحركة بلا تعليق.'
-            : 'Scene 3 still explains the location instead of showing it — make it an animated map shot with no voice-over.'}
+            ? 'مثال: المشهد 3 ما زال يشرح الموقع بدل أن يُظهره — المطلوب لقطة خريطة متحركة بلا تعليق.'
+            : 'For example: Scene 3 still explains the location instead of showing it — make it an animated map shot with no voice-over.'}
         />
       </div>
 

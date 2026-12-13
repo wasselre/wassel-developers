@@ -187,7 +187,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
       <fieldset className="marketing-form-fields marketing-batch-plan" disabled={working || !canPlan || !catalogRead.data}>
       {notice && <p role="status" className="app-notice" style={{ marginBottom: 12 }}>{notice}</p>}
       <div className="app-fields">
-        <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("محتوى الشهر العضوي", "This month's organic posts")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
+        <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("مثال: محتوى الشهر العضوي", "For example: This month's organic posts")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
         <Field label={s.text("المشروع", "Project")}>
           <select value={plan.project_id ?? ""} onChange={(e) => chooseProject(e.target.value)}>
             <option value="">{s.text("بدون مشروع", "No project")}</option>

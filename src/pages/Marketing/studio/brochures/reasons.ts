@@ -42,14 +42,6 @@ export function brochuresText(n: number, ar: boolean): string {
   return `${n} بروشورًا`;
 }
 
-/** Up to 7 choices are chips; more open a search (SPEC P4.1, P4.2). Case-insensitive, the chosen one first. */
-export function matchProjects<T extends { id: string; project_name: string }>(all: T[], query: string, chosen: string, limit = 7): T[] {
-  const q = query.trim().toLocaleLowerCase();
-  const hits = q ? all.filter((p) => p.project_name.toLocaleLowerCase().includes(q)) : all;
-  const first = hits.filter((p) => p.id === chosen);
-  return [...first, ...hits.filter((p) => p.id !== chosen)].slice(0, limit);
-}
-
 /**
  * A read the endpoint refuses because the brochure designer is not switched on («brochures_off», 409) gives `instead`
  * and calls `onOff`, so the page says it once in its sand note rather than also as a red failure (ST-BW-7). Any

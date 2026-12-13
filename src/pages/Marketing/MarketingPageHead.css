@@ -3,7 +3,7 @@
  * a box that measures itself (container-type): Chrome can leave such a box without a size, and then the whole head, its way
  * back and its buttons are not drawn. Beside the open side menu a screen of 1100 px gives the head about 760 px.
  */
-.marketing-head__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-16); }
+.marketing-head__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); }
 .marketing-head__row > .app-back { flex: 0 0 auto; margin: 0; }
 .marketing-head__row > .standard-page-top { flex: 1 1 420px; min-width: 0; margin: 0; }
 
@@ -14,7 +14,6 @@
 /* Too narrow for all of it, the buttons stand at the end of the back link's row, which has the room, and the title
    with its labels has the next row to itself. */
 @media (min-width: 768px) and (max-width: 1099.98px) {
-  .marketing-head__row { row-gap: var(--standard-space-8); }
   .marketing-head__row > .standard-page-top,
   .marketing-head__row .standard-page-top__row--one { display: contents; }
   .marketing-head__row .standard-page-top__actions { order: 1; }

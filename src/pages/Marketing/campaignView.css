@@ -180,13 +180,6 @@
   font-size: var(--standard-text-14);
   color: var(--standard-earth);
 }
-.app-camp-nothumb {
-  font-size: var(--standard-text-14);
-  line-height: 1.25;
-  text-align: center;
-  padding: 3px;
-  color: var(--standard-earth);
-}
 .app-camp-warn {
   color: var(--standard-danger);
   font-weight: 600;

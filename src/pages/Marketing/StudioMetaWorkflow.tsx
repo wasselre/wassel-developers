@@ -32,7 +32,7 @@ export interface ShownAd {contentId:string;caption:string;format?:PreviewFormat;
 function ApprovedExport({ad,kind,title,ar,account,preview,shown,onShow}:{ad:ShownAd&{fileId:string};kind:'image'|'video';title:string;ar:boolean;account?:string;preview:WorkflowApi['preview'];shown?:boolean;onShow?:(ad:ShownAd)=>void}) {
   const [media,setMedia]=useState<PreviewMedia|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const narrow=useNarrowScreen(),beside=!!onShow&&!narrow;
-  async function load(){setBusy(true);setError('');try{const next:PreviewMedia={type:kind,url:await preview!(ad.fileId),alt:ar?`التصميم المعتمد: ${title}`:`Approved export: ${title}`};setMedia(next);onShow?.({...ad,media:next});}catch{setError(ar?'تعذر عرض الملف المعتمد. أعد الفحص.':'The approved file could not be displayed. Recheck access.');}finally{setBusy(false);}}
+  async function load(){setBusy(true);setError('');try{const next:PreviewMedia={type:kind,url:await preview!(ad.fileId),alt:ar?`التصميم المعتمد: ${title}`:`Approved export: ${title}`};setMedia(next);if(beside)onShow?.({...ad,media:next});}catch{setError(ar?'تعذر عرض الملف المعتمد. أعد الفحص.':'The approved file could not be displayed. Recheck access.');}finally{setBusy(false);}}
   return <><Button tone="secondary" disabled={busy||!preview} aria-pressed={beside?!!shown:undefined} onClick={()=>void load()}>{ar?'عرض الملف المعتمد':'Review approved export'}</Button>
     {media&&!beside&&<div className="campaign-export__device"><AdDevice ar={ar} account={account} media={media} caption={ad.caption} format={ad.format}/></div>}{error&&<p className="campaign-line campaign-line--danger" role="alert">{error}</p>}</>;
 }
@@ -161,7 +161,7 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
       {review&&<div className="campaign-confirm"><p>{t('سيُرفع المحتوى المعتمد ويُنشأ في حساب الإعلانات المربوط. تُحفظ الميزانيات المخططة، وتبقى الحملات والمجموعات والإعلانات PAUSED.','Approved media will be uploaded to the connected ad account. Planned budgets are saved; campaigns, ad sets and ads stay PAUSED.')}</p>
         <div className="campaign-actions"><Button tone={main} onClick={()=>void runAll()}>{t('تأكيد الإنشاء دون تشغيل','Confirm creation without activation')}</Button><Button tone="secondary" onClick={()=>setReview(false)}>{t('إلغاء','Cancel')}</Button></div></div>}
       <ul className="campaign-rows">{view.steps.map(step=><li key={step.key} data-step={step.state}>
-        <div className="campaign-rows__words"><b>{names[step.kind]}</b><span>{step.variant==='feed'?t('فيد','Feed'):t('ستوري/ريلز','Stories/Reels')}</span>{step.providerId&&<bdi dir="ltr">{step.providerId}</bdi>}{step.checkedAt&&<span>{dateText(step.checkedAt,p.ar,true)}</span>}</div>
+        <div className="campaign-rows__words"><b>{names[step.kind]}</b><span>{step.variant==='feed'?t('فيد','Feed'):t('ستوري/ريلز','Stories/Reels')}</span>{(step.providerId||step.checkedAt)&&<span className="campaign-rows__receipt">{step.providerId&&<bdi dir="ltr">{step.providerId}</bdi>}{step.checkedAt&&<span>{dateText(step.checkedAt,p.ar,true)}</span>}</span>}</div>
         <StatusChip tone={tones[step.state]}>{states[step.state]}</StatusChip>
         {step.state!=='pending'&&<Button tone="secondary" disabled={busy} onClick={()=>void one(step)}>{step.state==='rejected'?t('إعادة المحاولة','Retry'):t('فحص نفس الطلب','Recheck same request')}</Button>}
         {step.reason&&<p className="campaign-rows__reason">{reason(step.reason)}</p>}

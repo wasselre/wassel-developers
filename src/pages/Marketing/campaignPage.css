@@ -69,8 +69,10 @@
 .campaign-rows { display: grid; margin: 0; padding: 0; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); list-style: none; }
 .campaign-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-12); min-height: 56px; padding: var(--standard-space-8) var(--standard-space-12); }
 .campaign-rows > li + li { border-block-start: 1px solid var(--standard-divider-10); }
-.campaign-rows__words { display: flex; flex: 1 1 200px; flex-wrap: wrap; align-items: baseline; gap: 0 var(--standard-space-12); min-width: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.campaign-rows__words { display: flex; flex: 1 1 120px; flex-wrap: wrap; align-items: baseline; gap: 0 var(--standard-space-12); min-width: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
 .campaign-rows__words > b { color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+/* A step Meta answered: its ID and the time of the last check, on their own line in every row. */
+.campaign-rows__receipt { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--standard-space-12); }
 .app-marketing .campaign-rows__reason { flex: 1 0 100%; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.5; }
 .app-marketing .campaign-rows > [data-step='rejected'] > .campaign-rows__reason { color: var(--standard-danger); }
 .campaign-export__device { flex: 1 0 100%; padding-block: var(--standard-space-8); }
@@ -99,4 +101,4 @@
 }
 
 /* A link in a table keeps a full tap height (B3.2). */
-.campaign-page .app-table td a[href] { display: inline-flex; align-items: center; }
+.campaign-page .app-table td:not(.app-title-cell) a[href] { display: inline-flex; align-items: center; }

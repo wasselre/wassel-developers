@@ -790,7 +790,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
           {!shown.length && <PhoneNone table={table} onTable={onTable} ar={ar} />}
           {shown.map((r) => {
             const creative = creativeOf?.(r.key) ?? null, first = creative?.images[0] ?? null, set = sets.find((s) => s.key === r.setId), isOpen = !!open[r.key];
-            const thumb = <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? 'image'} size="md" alt={creative?.title ?? r.name} fallback={<span className="app-camp-nothumb">{t('لا تصميم في التطبيق', 'No design in the app')}</span>} />;
+            const thumb = <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? 'image'} size="md" alt={creative?.title ?? r.name} />;
             return <article className="app-card marketing-campaign-card" key={r.key}>
               <div className="marketing-campaign-card__identity">
                 {creative ? <MarketingButton className="app-camp-thumb" aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)} onClick={() => setShownImage({ name: r.name, creative })}>{thumb}</MarketingButton> : null}
@@ -823,8 +823,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                 const set = sets.find((s) => s.key === r.setId);
                 const isOpen = !!open[r.key];
                 const thumb = (
-                  <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? "image"} size="md" alt={creative?.title ?? r.name}
-                    fallback={<span className="app-camp-nothumb">{t("لا تصميم في التطبيق", "No design in the app")}</span>} />
+                  <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? "image"} size="md" alt={creative?.title ?? r.name} />
                 );
                 return (
                   <Fragment key={r.key}>
@@ -842,6 +841,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                             <div className="app-simple-sub">
                               <RowStatus o={r.obj} ar={ar} />
                               {set && !filter && <span>{set.name}</span>}
+                              {!creative && <span>{t("لا تصميم في التطبيق", "No design in the app")}</span>}
                               {r.link && !r.link.active && <span className="app-camp-warn">{t("الربط متوقف", "Link off")}</span>}
                             </div>
                           </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dealFlags, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
+import { CARD_FLAGS, dealFlags, dealLines, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
 import { dealError } from './errors';
 
 const NOW = new Date('2026-10-25T09:00:00Z');
@@ -54,6 +54,51 @@ describe('what a deal waits for', () => {
     expect(dealFlags(row({ status: 'sold', expires_at: at(-30), payment_method: 'cash', transfer: handed }), NOW)).toEqual(['handover_unplanned']);
     expect(dealFlags(row({ status: 'sold', payment_method: 'cash', transfer: handed, handover: { planned_date: '2026-10-24' } }), NOW)).toEqual(['handover_overdue']);
     expect(dealFlags(row({ status: 'sold', payment_method: 'cash', transfer: handed, handover: { planned_date: '2026-11-24' } }), NOW)).toEqual([]);
+  });
+});
+
+describe('the two lines on a deal card', () => {
+  const free = { id: 'u1', number: '11', status: 'requested_reservation' };
+  const draft = { status: 'draft' as const, unit: free, sent_at: null, client_signed_at: null, receipt_at: null };
+  const bank = (status: NonNullable<DealRow['financing']>['status']) => ({ payment_method: 'financing' as const, financing: { id: 'f', status, bank_name: null, last_step_at: at(-1) } });
+  const moved = (status: NonNullable<DealRow['transfer']>['status'], date: string | null = null) => ({ payment_method: 'cash' as const, transfer: { id: 't', status, transfer_date: date, last_step_at: at(-1) } });
+  const sold = { status: 'sold' as const, ...moved('completed', '2026-10-20') };
+  const cases: Array<[string, Partial<DealRow>, string, string | null]> = [
+    ['form not sent', draft, 'Form not sent yet', 'Sending the form to the client'],
+    ['sent, not signed', { ...draft, sent_at: at(-2) }, 'Form sent to the client', 'The client’s signature'],
+    ['signed, no receipt', { ...draft, sent_at: at(-2), client_signed_at: at(-1) }, 'The client signed the form', 'The client’s payment receipt'],
+    ['receipt in', { ...draft, sent_at: at(-2), client_signed_at: at(-1), receipt_at: at(-1) }, 'Payment receipt received', 'Confirming the payment'],
+    ['receipt before the signature', { ...draft, sent_at: at(-2), receipt_at: at(-1) }, 'Payment receipt received', 'The client’s signature'],
+    ['unit taken', { ...draft, unit: { ...free, status: 'reserved' } }, 'The unit is reserved for another client', 'Cancelling the request or choosing another unit'],
+    ['confirmed', {}, 'Reservation confirmed', 'Choosing the payment method'],
+    ['hold ended', { ...bank('approval'), expires_at: at(-1) }, 'The bank approved', 'A manager to extend or cancel the hold'],
+    ['financing not started', { payment_method: 'financing' }, 'Financing not started yet', 'The financing documents'],
+    ['with the bank', bank('bank_submitted'), 'File submitted to the bank', 'The bank’s valuation'],
+    ['bank refused', bank('rejected'), 'The bank refused the financing', 'A decision after the bank’s refusal'],
+    ['low valuation', bank('valuation_below_price'), 'Valuation below the price', 'A decision after the valuation'],
+    ['cash', { payment_method: 'cash' }, 'Ready for the title transfer', 'Issuing the transfer form'],
+    ['transfer form', moved('form_issued'), 'Transfer form issued', 'Setting the transfer date'],
+    ['transfer date', moved('scheduled', '2026-11-03'), 'Transfer scheduled · 3 November', 'Completing the title transfer'],
+    ['transferred', sold, 'Title transferred', 'Setting the handover date'],
+    ['handover date', { ...sold, handover: { planned_date: '2026-11-20' } }, 'Title transferred', 'Handing over the keys · 20 November'],
+    ['keys', { ...sold, handover: { completed_at: at(0) } }, 'Keys handed over', null],
+    ['refund requested', { status: 'cancelled', refund_status: 'requested' }, 'Refund requested', 'Approving the refund'],
+    ['refund approved', { status: 'cancelled', refund_status: 'approved' }, 'Refund approved', 'Paying the client'],
+    ['refund paid', { status: 'cancelled', refund_status: 'paid' }, 'Refund paid', null],
+    ['cancelled with a receipt', { status: 'cancelled' }, 'Reservation cancelled, no refund requested', 'Checking the client’s payment'],
+    ['cancelled, nothing paid', { status: 'cancelled', receipt_at: null }, 'Reservation cancelled', null],
+    ['expired', { status: 'expired', receipt_at: null }, 'Reservation expired', null],
+  ];
+  it.each(cases)('%s', (_name, patch, status, waiting) => {
+    const lines = dealLines(row(patch), NOW);
+    expect([lines.now[1], lines.waiting?.[1] ?? null]).toEqual([status, waiting]);
+    for (const words of [lines.now, lines.waiting ?? ['لا شيء', '']]) expect(words[0]).toMatch(/[\u0600-\u06FF]/);
+  });
+  it('keeps the warnings about time as chips and drops the ones the lines say', () => {
+    const shown = (patch: Partial<DealRow>) => dealFlags(row(patch), NOW).filter((f) => CARD_FLAGS.has(f));
+    expect(shown({ ...draft, expires_at: at(1) })).toEqual(['expiring']);
+    expect(shown({ expires_at: at(-1) })).toEqual(['hold_ended']);
+    expect(shown({ status: 'cancelled', refund_status: 'requested' })).toEqual([]);
   });
 });
 

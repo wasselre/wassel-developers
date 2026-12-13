@@ -184,6 +184,81 @@ export function dealFlags(d: DealRow, now: Date = new Date()): DealFlag[] {
   return flags;
 }
 
+type Words = [string, string];
+/** The bank's latest step, as the card says it. */
+const FINANCING_NOW: Record<FinancingStatus, Words> = {
+  documents_required: ['مرحلة المستندات', 'Documents stage'],
+  bank_submitted: ['قُدّم الملف للبنك', 'File submitted to the bank'],
+  valuation: ['مرحلة التقييم', 'Valuation stage'],
+  approval: ['وافق البنك', 'The bank approved'],
+  checks: ['مرحلة الشيكات', 'Cheques stage'],
+  contract: ['مرحلة عقد التمويل', 'Financing contract stage'],
+  completed: FINANCING_LABEL.completed,
+  rejected: ['رفض البنك التمويل', 'The bank refused the financing'],
+  valuation_below_price: FINANCING_LABEL.valuation_below_price,
+};
+/** What the bank's latest step waits for next. */
+const FINANCING_NEXT: Record<FinancingStatus, Words> = {
+  documents_required: ['تقديم الملف للبنك', 'Submitting the file to the bank'],
+  bank_submitted: ['تقييم البنك', 'The bank’s valuation'],
+  valuation: ['موافقة البنك', 'The bank’s approval'],
+  approval: ['الشيكات', 'The cheques'],
+  checks: ['عقد التمويل', 'The financing contract'],
+  contract: ['إكمال التمويل', 'Completing the financing'],
+  completed: ['بدء الإفراغ', 'Starting the title transfer'],
+  rejected: ['قرار بعد رفض البنك', 'A decision after the bank’s refusal'],
+  valuation_below_price: ['قرار بعد التقييم', 'A decision after the valuation'],
+};
+const on = (date: string | null | undefined): Words => {
+  const at = date ? new Date(`${date.slice(0, 10)}T00:00:00Z`) : null;
+  if (!at || Number.isNaN(at.getTime())) return ['', ''];
+  const day = (lang: string) => new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(at);
+  return [` · ${day('ar-SA-u-nu-latn-ca-gregory')}`, ` · ${day('en-GB')}`];
+};
+
+/**
+ * The two lines on every deal card: where the deal is now and what it waits for, from the facts
+ * the list already has. `waiting` is null when nothing is left to do.
+ */
+export function dealLines(d: DealRow, now: Date = new Date()): { now: Words; waiting: Words | null } {
+  const stage = dealStage(d);
+  if (stage === 'requested') {
+    if (d.unit.status === 'reserved' || d.unit.status === 'sold') return { now: FLAG_LABEL.unit_taken, waiting: ['إلغاء الطلب أو اختيار وحدة أخرى', 'Cancelling the request or choosing another unit'] };
+    const at: Words = d.receipt_at ? ['وصل إيصال الدفع', 'Payment receipt received']
+      : d.client_signed_at ? ['وقّع العميل النموذج', 'The client signed the form']
+        : d.sent_at ? ['أُرسل النموذج للعميل', 'Form sent to the client'] : ['لم يُرسل النموذج بعد', 'Form not sent yet'];
+    // In the order the confirmation asks for them, whatever arrived first.
+    return { now: at, waiting: !d.sent_at ? ['إرسال النموذج للعميل', 'Sending the form to the client']
+      : !d.client_signed_at ? ['توقيع العميل', 'The client’s signature']
+        : !d.receipt_at ? ['إيصال الدفع من العميل', 'The client’s payment receipt'] : ['تأكيد استلام الدفعة', 'Confirming the payment'] };
+  }
+  if (stage === 'refund') return d.refund_status === 'approved'
+    ? { now: ['اعتُمد الاسترداد', 'Refund approved'], waiting: ['صرف المبلغ للعميل', 'Paying the client'] }
+    : { now: ['طُلب الاسترداد', 'Refund requested'], waiting: ['اعتماد الاسترداد', 'Approving the refund'] };
+  if (stage === 'closed') {
+    if (d.refund_status === 'paid') return { now: ['صُرف الاسترداد', 'Refund paid'], waiting: null };
+    const closed: Words = d.status === 'expired' ? ['انتهت مدة الحجز', 'Reservation expired'] : ['أُلغي الحجز', 'Reservation cancelled'];
+    return d.receipt_at ? { now: [`${closed[0]} ولم يُطلب استرداد`, `${closed[1]}, no refund requested`], waiting: ['التحقق من مبلغ العميل', 'Checking the client’s payment'] } : { now: closed, waiting: null };
+  }
+  if (stage === 'completed') return { now: ['سُلّمت المفاتيح', 'Keys handed over'], waiting: null };
+  if (stage === 'handover') {
+    const date = on(d.handover?.planned_date);
+    return { now: ['تم الإفراغ', 'Title transferred'], waiting: d.handover?.planned_date
+      ? [`تسليم المفاتيح${date[0]}`, `Handing over the keys${date[1]}`] : ['تحديد موعد التسليم', 'Setting the handover date'] };
+  }
+  const lines: { now: Words; waiting: Words } = stage === 'confirmed' ? { now: ['تأكد الحجز', 'Reservation confirmed'], waiting: ['اختيار طريقة الدفع', 'Choosing the payment method'] }
+    : stage === 'financing' ? (d.financing ? { now: FINANCING_NOW[d.financing.status] ?? ['التمويل جارٍ', 'Financing in progress'], waiting: FINANCING_NEXT[d.financing.status] ?? ['خطوة التمويل التالية', 'The next financing step'] }
+      : { now: ['لم يبدأ التمويل بعد', 'Financing not started yet'], waiting: ['مستندات التمويل', 'The financing documents'] })
+      : d.transfer?.status === 'scheduled' ? { now: [`حُدد موعد الإفراغ${on(d.transfer.transfer_date)[0]}`, `Transfer scheduled${on(d.transfer.transfer_date)[1]}`], waiting: ['إتمام الإفراغ', 'Completing the title transfer'] }
+        : d.transfer?.status === 'form_issued' ? { now: TRANSFER_LABEL.form_issued, waiting: ['تحديد موعد الإفراغ', 'Setting the transfer date'] }
+          : { now: ['جاهزة للإفراغ', 'Ready for the title transfer'], waiting: ['إصدار نموذج الإفراغ', 'Issuing the transfer form'] };
+  // No step can be recorded on an ended hold until a manager extends it.
+  if (d.status === 'confirmed' && d.expires_at && new Date(d.expires_at).getTime() <= now.getTime()) return { now: lines.now, waiting: ['تمديد الحجز أو إلغاؤه من المدير', 'A manager to extend or cancel the hold'] };
+  return lines;
+}
+/** The flags a card still shows beside its two lines: the ones about time. The rest would repeat the lines. */
+export const CARD_FLAGS: ReadonlySet<DealFlag> = new Set<DealFlag>(['expiring', 'hold_ended', 'financing_stale', 'transfer_overdue', 'handover_overdue']);
+
 /** When the deal last moved, for "days in this stage". */
 export function lastMoveAt(d: DealRow): string {
   const stage = dealStage(d);

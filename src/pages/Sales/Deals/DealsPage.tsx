@@ -15,7 +15,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { signDownloadUrl, uploadFile } from '@/lib/files/client';
 import {
-  arabicDays, DealsApiContext, dealFlags, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, money, stageCounts, STAGE_LABEL,
+  arabicDays, CARD_FLAGS, DealsApiContext, dealFlags, dealLines, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, money, stageCounts, STAGE_LABEL,
   type DealFilters, type DealRow, type DealsList, type DealStage,
 } from '@/lib/deals/deals';
 import DealPanel, { type DealFiles } from './DealPanel';
@@ -140,11 +140,14 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
 function DealCard({ d, isAr, now, showAgent, onOpen }: { d: DealRow; isAr: boolean; now: Date; showAgent: boolean; onOpen: () => void }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const stage = dealStage(d);
-  const flags = dealFlags(d, now);
+  // The two lines say where the deal is and what it waits for; the chips keep only what is about time.
+  const lines = dealLines(d, now);
+  const said = (w: [string, string] | null) => (w ? w[isAr ? 0 : 1] : t('لا شيء', 'Nothing'));
+  const flags = dealFlags(d, now).filter((f) => CARD_FLAGS.has(f));
   const days = daysSince(lastMoveAt(d), now);
   const method = d.payment_method === 'cash' ? t('نقداً', 'Cash') : d.payment_method === 'financing' ? t('تمويل', 'Financing') : null;
   return <li>
-    <button type="button" data-row-open onClick={onOpen} aria-label={`${d.client.name ?? t('عميل', 'Client')} · ${STAGE_LABEL[stage][isAr ? 0 : 1]}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
+    <button type="button" data-row-open onClick={onOpen} aria-label={[d.client.name ?? t('عميل', 'Client'), STAGE_LABEL[stage][isAr ? 0 : 1], `${t('الحالة الآن', 'Status now')}: ${said(lines.now)}`, `${t('بانتظار', 'Waiting for')}: ${said(lines.waiting)}`, ...flags.map((f) => FLAG_LABEL[f][isAr ? 0 : 1])].join(' · ')} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
       <span className="min-w-[180px] flex-1">
         <strong className="block text-sm text-[#6b4226]">{d.client.name ?? t('عميل', 'Client')}</strong>
         <small className="block text-xs text-charcoal/60">{[d.project.name, d.unit.number && t(`وحدة ${d.unit.number}`, `Unit ${d.unit.number}`)].filter(Boolean).join(' · ')}</small>
@@ -153,6 +156,10 @@ function DealCard({ d, isAr, now, showAgent, onOpen }: { d: DealRow; isAr: boole
       <span className="text-xs">
         <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
         <small className="mt-1 block text-[11px] text-charcoal/50">{days === 0 ? t('تحرّكت اليوم', 'Moved today') : t(`منذ ${arabicDays(days)}`, `${days} day${days === 1 ? '' : 's'} in stage`)}</small>
+      </span>
+      <span className="grid w-full gap-1 text-xs sm:w-auto sm:min-w-[260px] sm:flex-1" data-deal-lines>
+        <span><span className="text-charcoal/70">{t('الحالة الآن', 'Status now')}: </span><strong className="text-charcoal">{said(lines.now)}</strong></span>
+        <span><span className="text-charcoal/70">{t('بانتظار', 'Waiting for')}: </span><strong className="text-charcoal">{said(lines.waiting)}</strong></span>
       </span>
       <span className="text-xs text-charcoal/70">{money(d.agreed_price, isAr)}{method && <small className="block text-[11px] text-charcoal/50">{method}{d.financing?.bank_name ? ` · ${d.financing.bank_name}` : ''}</small>}</span>
       {flags.length > 0 && <span className="flex w-full flex-wrap gap-1">{flags.map((f) => <span key={f} className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800"><AlertTriangle size={11} />{FLAG_LABEL[f][isAr ? 0 : 1]}</span>)}</span>}

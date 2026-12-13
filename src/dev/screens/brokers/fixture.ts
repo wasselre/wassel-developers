@@ -244,6 +244,10 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
       d.transfer = { id: 't6', transfer_status: 'completed', transfer_date: day(-3), deed_number: '310112004455', last_step_at: ago(3), steps: [step('form_issued', 6), step('completed', 3)] };
       d.row.transfer = { id: 't6', status: 'completed', transfer_date: day(-3), last_step_at: ago(3) }; Object.assign(d.data, { payment_method: 'cash', reservation_status: 'sold' }); d.row.unit.status = 'sold'; return d; })(),
     deal('نورة الشهري · نموذج', '21', 'confirmed', { expires_at: ahead(2) }),
+    // One card for each kind of wait: the client, the company, and a refund.
+    deal('سارة القحطاني · نموذج', '24', 'draft', { sent_at: ago(2), client_signed_at: null, receipt_at: null }),
+    deal('فهد العتيبي · نموذج', '30', 'draft', { sent_at: ago(4), client_signed_at: ago(3), receipt_at: ago(1) }),
+    deal('هند الزهراني · نموذج', '33', 'cancelled', { cancelled_at: ago(2), refund_status: 'requested', refund_amount: 20_000, unit: { id: 'u7', number: '33', status: 'available' } }),
   ];
   const find = (id: string) => { const d = deals.find((x) => x.row.id === id); if (!d) throw new Error('deal_not_found: x'); return d; };
   const event = (d: Deal, action: string, details: Record<string, unknown>) => d.events.push({ at: now(), action, details, by_ar: reps[0]!.name_ar, by_en: reps[0]!.name_en });

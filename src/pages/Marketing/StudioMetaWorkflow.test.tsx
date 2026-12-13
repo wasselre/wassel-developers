@@ -250,6 +250,21 @@ describe('What the ad steps say about pausing', () => {
     expect(textOf(tree.root)).not.toMatch(/remain paused|Unfinished ads/);
   });
 
+  it('says to pause a running campaign before its steps are retried, and only then', async () => {
+    const paused = 'Some ad steps are not finished. Retry or recheck them here; the plan is read-only.';
+    const first = 'Some ad steps are not finished. Pause the campaign first, then retry or recheck them here; the plan is read-only.';
+    const on = await render(rejectedAd(), { linked: true, running: true });
+    expect(textOf(on.tree.root)).toContain(first);
+    expect(buttons(on.tree)).toContain('Retry');
+    act(() => on.tree.unmount());
+    const arabic = await render(rejectedAd(), { linked: true, running: true, ar: true });
+    expect(textOf(arabic.tree.root)).toContain('أوقف الحملة أولاً، ثم أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.');
+    act(() => arabic.tree.unmount());
+    const off = await render(rejectedAd(), { linked: true });
+    expect(textOf(off.tree.root)).toContain(paused);
+    expect(textOf(off.tree.root)).not.toContain('Pause the campaign first');
+  });
+
   it('keeps Meta’s reviewed words, with the budget as the page writes money, while nothing runs', async () => {
     for (const linked of [true, false]) {
       const { tree } = await render(withFile(), { linked });

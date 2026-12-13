@@ -75,6 +75,12 @@ export interface DataListProps<T extends DataRow = DataRow> {
   selectedKeys?: string[];
   onSelectionChange?: (keys: string[]) => void;
   selectionActions?: DataSelectionAction<T>[];
+  /**
+   * Why a row can't be ticked (a sold unit). Its tick box is grey and a screen reader hears the reason; a row that is
+   * already ticked can still be unticked. Only for a list whose columns show the same word, in the table and on the
+   * phone's card: nobody meets a grey box without a word beside it.
+   */
+  selectDisabledReason?: (row: T) => string | undefined;
   lateReason?: (row: T) => string | undefined;
   total?: number;
   pageSize?: number;
@@ -140,6 +146,7 @@ export function DataList<T extends DataRow>({
   selectedKeys,
   onSelectionChange,
   selectionActions = [],
+  selectDisabledReason,
   lateReason,
   total = rows.length,
   pageSize = 50,
@@ -243,6 +250,7 @@ export function DataList<T extends DataRow>({
     onSelectionChange?.(next);
   };
   const toggle = (row: T, checked: boolean) => {
+    if (checked && selectDisabledReason?.(row)) return;
     const key = rowKey(row);
     updateSelection(checked ? [...selection.filter((selected) => selected !== key), key] : selection.filter((selected) => selected !== key));
   };
@@ -344,7 +352,9 @@ export function DataList<T extends DataRow>({
     <Tick
       className="standard-data-list__tick"
       label={language === 'ar' ? `اختيار ${textOf(row, titleColumn)}` : `Select ${textOf(row, titleColumn)}`}
+      description={selectDisabledReason?.(row)}
       checked={selectionSet.has(rowKey(row))}
+      disabled={!selectionSet.has(rowKey(row)) && Boolean(selectDisabledReason?.(row))}
       onChange={(checked) => toggle(row, checked)}
     />
   );

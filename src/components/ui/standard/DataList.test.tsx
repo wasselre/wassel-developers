@@ -162,6 +162,33 @@ describe('DataList', () => {
     expect(selectable.match(/type="checkbox"/g)).toHaveLength(2);
   });
 
+  it.each([['the table', false], ['the phone card', true]])('greys the tick of a row that cannot be chosen, in %s, and still lets a ticked one go', (_, narrow) => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: narrow, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const onSelectionChange = vi.fn(), action = { key: 'choose', label: 'اختيار', onClick: () => undefined };
+    const list = (selectedKeys: string[]) => <DataList rows={rows} columns={columns} selectedKeys={selectedKeys} onSelectionChange={onSelectionChange} selectionActions={[action]} selectDisabledReason={(row) => (row.id === 'late' ? 'مباعة' : undefined)} />;
+    const box = () => renderer!.root.findAll((node) => node.props.type === 'checkbox').find((node) => node.props['aria-describedby'])!;
+    act(() => { renderer = create(list([])); });
+    expect(renderer!.root.findAll((node) => node.props.type === 'checkbox')).toHaveLength(2);
+    expect(box().props.disabled).toBe(true);
+    expect(renderer!.root.findByProps({ id: box().props['aria-describedby'] }).children).toEqual(['مباعة']);
+    // Not by any path: the change itself is refused, whatever asked for it.
+    act(() => box().props.onChange({ target: { checked: true } }));
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    act(() => renderer!.update(list(['late'])));
+    expect(box().props.disabled).toBe(false);
+    act(() => box().props.onChange({ target: { checked: false } }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    act(() => renderer!.update(list([])));
+    expect(box().props.disabled).toBe(true);
+  });
+
+  it('draws the same list when no row has a reason', () => {
+    const action = { key: 'choose', label: 'اختيار', onClick: () => undefined };
+    const html = (reason?: () => undefined) => renderToStaticMarkup(<DataList rows={rows} columns={columns} selectionActions={[action]} selectDisabledReason={reason} />);
+    expect(html(() => undefined)).toBe(html());
+    expect(html()).not.toContain('disabled');
+  });
+
   it('reads nested record data through value() for display, sorting and names (BW-8)', () => {
     type Record = DataRow & { data: { client_name: string; budget: number } };
     const nested: Record[] = [

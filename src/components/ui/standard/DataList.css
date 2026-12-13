@@ -36,6 +36,13 @@
   min-height: var(--standard-tap-phone);
 }
 
+/* A row that can't be chosen: the box itself is filled grey, so it differs from an empty one at a glance. */
+.standard-data-list__tick input:disabled + .standard-tick__box {
+  border-color: var(--standard-border-30);
+  background: var(--standard-border-14);
+  opacity: 1;
+}
+
 .standard-data-list__tick .standard-tick__copy {
   position: absolute;
   overflow: hidden;

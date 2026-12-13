@@ -1,15 +1,19 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/standard/Button";
+import { HelpButton } from "@/components/ui/standard/HelpButton";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
-import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { ErrorNotice, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { PlatformCard, PlatformCardGrid } from "../connections/PlatformCard";
 import { useOptionalWorkspace } from "../workspace/context";
 import { LinkedInComments } from "./LinkedInComments";
 import "./publishRoutes.css";
+import "./socialAccounts.css";
 
 const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
   instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
@@ -87,45 +91,45 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
     : view.team !== "ok" ? nextStep(view, s)
       : !view.activated ? s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. The support team switches it on; you can plan posts on the calendar, and nothing is sent.")
         : null;
+  const title = s.text("الحسابات المرتبطة", "Connected accounts");
   return (
     <>
       <div className="app-section-head">
-        <div>
-          <h2>{s.text("الحسابات المرتبطة", "Connected accounts")}</h2>
-          <p>{accountsIntro(s.ar)}</p>
+        <div className="social-accounts__title">
+          <h2>{title}</h2>
+          <HelpButton topic={title}><p>{accountsIntro(s.ar)}</p></HelpButton>
         </div>
-        <button className="app-btn" disabled={busy} onClick={() => void refresh(true)}>
-          <RefreshCw size={15} className={busy ? "app-spin" : ""} />
-          {s.text("تحديث الحالة", "Refresh status")}
-        </button>
+        <Button tone="secondary" busy={busy} icon={<RefreshCw />} onClick={() => { void refresh(true); }}>{s.text("تحديث الحالة", "Refresh status")}</Button>
       </div>
       <SocialNav />
       <ErrorNotice error={error} />
       {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
       {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
-      {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
-      <div className="app-grid cards" role="list" aria-label={s.text("المنصات", "Platforms")}>
+      {!view && !error && <div className="social-accounts__loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
+      <PlatformCardGrid label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {
           const channel = view?.channels.find((c) => c.platform === r.platform);
           const handle = r.handle ?? channel?.handle ?? null;
+          const held = (pageNotice || !view) && r.reason === "publishing_off";
           return (
-            <article className="app-card" key={r.platform} role="listitem" data-platform={r.platform}>
-              <div className="app-card-top">
-                <strong>{PLATFORM[r.platform].name[s.ar ? 0 : 1]}</strong>
-                <Status tone={r.route ? "success" : "attention"}>{routeBadge(r.route, s.ar)}</Status>
-              </div>
-              <p className="app-muted">{PLATFORM[r.platform].supports[s.ar ? 0 : 1]}</p>
-              {handle && <p dir="ltr" className="sec-handle">@{handle}</p>}
-              {r.route
+            <PlatformCard
+              key={r.platform}
+              platform={r.platform}
+              headingLevel={3}
+              name={PLATFORM[r.platform].name[s.ar ? 0 : 1]}
+              subtitle={PLATFORM[r.platform].supports[s.ar ? 0 : 1]}
+              status={{ label: routeBadge(r.route, s.ar), tone: r.route ? "success" : "sand" }}
+              line={handle && <bdi dir="ltr">@{handle}</bdi>}
+              note={r.route
                 ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
-                : !((pageNotice || !view) && r.reason === "publishing_off") && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
-              {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
-                ? <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
+                : !held && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
+              action={!r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
+                ? <Link className="standard-button standard-button--secondary" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
                 : <p className="social-account__line"><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></p>)}
-            </article>
+            />
           );
         })}
-      </div>
+      </PlatformCardGrid>
       {/* TikTokPostingScreen mounts in the schedule flow (StudioPublishing), where its choices travel with the post. */}
     </>
   );

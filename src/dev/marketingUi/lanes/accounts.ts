@@ -1,7 +1,18 @@
-/** Lane: accounts and post results, and the campaign page (Officer: Meta). */
+/**
+ * Lane: accounts and post results, and the campaign page (Officer: Meta).
+ *   ?accounts=kinds       one platform of each kind: Wassel's connection, the partner service, and four different reasons
+ *   ?accounts=long        the longest reasons, with long account names
+ *   ?accounts=off         automatic publishing is not switched on
+ *   ?accounts=not-set-up  the company's social link is not set up
+ *   ?accounts=unknown     the server has not said any platform's route
+ *   ?accounts=loading     the status never arrives
+ *   ?accounts=failed      neither the status nor the routes can be read
+ * Add &role=writer for someone who cannot open Connections.
+ */
+import type { ChannelsView, PublishRouteReason, PublishRouteView, SocialPlatform } from '@/lib/marketingOS/instagram';
 import type { ResultPost, SocialResultsApi } from '@/pages/Marketing/social/SocialPage';
 import { day, uuid, type Lane } from '../base';
-import { channels, samplePosts } from './planning';
+import { channels as usualChannels, publishing, samplePosts } from './planning';
 
 const numbers = [
   { views: 18420, engagement: 1264, likes: 980, comments: 74, saves: 121, reach: 14210, shares: 89, clicks: 212 },
@@ -18,5 +29,26 @@ export const socialResults: SocialResultsApi = {
   capability: async () => ({ enabled: true, facebook: true }),
   refreshMeta: async () => ({ outcome: 'ok', checked: posts.length, updated: 0, noData: 0, errors: 0, stopped: false }),
 };
-export { channels };
+
+const posting = (platform: SocialPlatform, route: 'in_house' | 'bundle', handle: string): PublishRouteView => ({ platform, route, reason: null, inHouseOn: route === 'in_house', bridgeOn: route === 'bundle', handle, accountId: uuid(60), connectionId: route === 'in_house' ? uuid(160) : null });
+const closed = (platform: SocialPlatform, reason: PublishRouteReason, handle: string | null = null): PublishRouteView => ({ platform, route: null, reason, inHouseOn: false, bridgeOn: false, handle, accountId: null });
+const off = (['instagram', 'facebook', 'tiktok', 'snapchat', 'linkedin', 'x'] as const).map((platform) => closed(platform, 'publishing_off'));
+const ready: ChannelsView = { activated: true, team: 'ok', channels: [] };
+const STATES: Record<string, { routes?: PublishRouteView[]; error?: string; load?: () => Promise<ChannelsView> }> = {
+  kinds: {
+    routes: [posting('instagram', 'in_house', 'waha.homes'), closed('facebook', 'connect_account'), posting('tiktok', 'bundle', 'waha.homes'), closed('snapchat', 'bridge_account_missing'), closed('linkedin', 'not_available'), closed('x', 'in_house_blocked')],
+  },
+  long: {
+    routes: [closed('instagram', 'several_accounts'), closed('facebook', 'reconnect_meta', 'Waha Homes Riyadh and Eastern Province'), closed('tiktok', 'several_accounts', 'waha.homes.riyadh.official'), closed('snapchat', 'bridge_account_missing'), posting('linkedin', 'bundle', 'Waha Homes for Real Estate Development'), closed('x', 'bridge_unreachable')],
+  },
+  off: { routes: off, load: async () => ({ ...ready, activated: false }) },
+  'not-set-up': { routes: off, load: async () => ({ ...ready, activated: false, team: 'not_configured' }) },
+  unknown: { load: async () => ready },
+  loading: { routes: off, load: () => new Promise(() => undefined) },
+  failed: { error: 'Publishing could not be reached.', load: async () => { throw new Error('Publishing could not be reached.'); } },
+};
+const state = STATES[new URLSearchParams(window.location.search).get('accounts') ?? ''];
+// The routes come with the workspace every page shares, so a chosen state replaces them there.
+if (state) Object.assign(publishing, { routes: state.routes, error: state.error });
+export const channels = state ? state.load ?? (async () => ready) : usualChannels;
 export const accounts: Lane = { name: 'accounts' };

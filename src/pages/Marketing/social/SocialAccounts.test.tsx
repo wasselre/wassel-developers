@@ -1,13 +1,13 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelsView, PublishRouteView } from '@/lib/marketingOS/instagram';
+import { useAppStore } from '@/stores/appStore';
 
 const studio = vi.hoisted(() => ({ value: {} as Record<string, unknown>, canConnections: true }));
 vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => studio.canConnections }));
 vi.mock('../StudioWorkspace', () => ({
   useStudio: () => studio.value,
-  Status: ({ tone, children }: { tone: string; children: unknown }) => <span data-tone={tone}>{children as string}</span>,
   ErrorNotice: () => null,
   StudioEmpty: () => null,
   dateText: () => '—',
@@ -24,12 +24,21 @@ const channels = async (): Promise<ChannelsView> => ({
   channels: [{ platform: 'instagram', state: 'connected', handle: 'brand' }, { platform: 'tiktok', state: 'not_connected', handle: null }, { platform: 'snapchat', state: 'not_connected', handle: null }],
 });
 
+const textOf = (n: unknown): string => typeof n === 'string' ? n : ((n as { children?: unknown[] }).children ?? []).map(textOf).join('');
+// The page's one notice or loading line. The standard button's own announcer is also a status, but says nothing here.
+const notices = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status' && textOf(n) !== '');
+
 async function render(ar: boolean, routes: PublishRouteView[] | undefined, load = channels) {
   studio.value = { ar, text: (a: string, e: string) => (ar ? a : e), href: (to: string) => to, instagram: { ready: true, connected: true, handle: 'brand', routes }, reload: vi.fn(async () => {}) };
+  useAppStore.setState({ language: ar ? 'ar' : 'en' });
   let tree: ReactTestRenderer;
   await act(async () => { tree = create(<MemoryRouter><SocialAccounts load={load} /></MemoryRouter>); });
   return tree!;
 }
+
+// The ⓘ's pop-up asks how wide the window is.
+beforeEach(() => { vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Social › Accounts lists every platform the app posts to (B1)', () => {
   it('shows all six, each with its route or its reason, and a way to Connections when that is the fix', async () => {
@@ -72,7 +81,7 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
     const all = JSON.stringify(tree.toJSON());
     expect(all).toContain('يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم');
     expect(all).not.toContain('النشر التلقائي غير مفعّل لهذه الشركة.');
-    expect(tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status')).toHaveLength(1);
+    expect(notices(tree)).toHaveLength(1);
   });
 
   it('holds back the publishing-off line while the status is still loading, so the cards do not flash (UI-D1)', async () => {
@@ -92,10 +101,40 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
 
   it('says once what to do when the company\'s social link is not set up', async () => {
     const tree = await render(true, undefined, async () => ({ activated: false, team: 'not_configured', channels: [] }));
-    const notes = tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status');
-    const textOf = (n: unknown): string => typeof n === 'string' ? n : (n as { children?: unknown[] }).children?.map(textOf).join('') ?? '';
+    const notes = notices(tree);
     expect(notes).toHaveLength(1);
     expect(textOf(notes[0])).toContain('النشر على حسابات التواصل لم يُجهَّز لشركتك بعد');
     expect(textOf(notes[0])).toContain('يجهّزه فريق الدعم لك');
+  });
+
+  it('keeps the status words and tones on the shared card, and offers no button where only the platform or support can act', async () => {
+    const tree = await render(false, [
+      route({ platform: 'instagram', route: 'in_house', handle: 'brand' }),
+      route({ platform: 'facebook', route: 'bundle' }),
+      route({ platform: 'tiktok', reason: 'connect_account' }),
+      route({ platform: 'snapchat', reason: 'bridge_account_missing' }),
+      route({ platform: 'linkedin', reason: 'not_available' }),
+      route({ platform: 'x', reason: 'in_house_blocked' }),
+    ]);
+    const card = (platform: string) => tree.root.find((n) => n.type === 'article' && n.props['data-platform'] === platform);
+    const chip = (platform: string) => {
+      const found = card(platform).find((n) => n.type === 'span' && String(n.props.className).includes('standard-status-chip--'));
+      return [textOf(found), /standard-status-chip--(\w+)/.exec(found.props.className as string)![1]];
+    };
+    expect(chip('instagram')).toEqual(["Wassel's connection", 'success']);
+    expect(chip('facebook')).toEqual(['Partner service', 'success']);
+    for (const platform of ['tiktok', 'snapchat', 'linkedin', 'x']) expect(chip(platform)).toEqual(['Unavailable', 'sand']);
+    const controls = (platform: string) => card(platform).findAll((n) => n.type === 'a' || n.type === 'button').map(textOf);
+    expect(controls('tiktok')).toEqual(['Open Connections']);
+    for (const platform of ['instagram', 'facebook', 'snapchat', 'linkedin', 'x']) expect(controls(platform)).toEqual([]);
+    expect(textOf(card('snapchat'))).toContain("Wassel support needs to reconnect the company's Snapchat account. Contact support.");
+  });
+
+  it('puts how posts go out behind the ⓘ beside the title', async () => {
+    const tree = await render(false, undefined);
+    expect(textOf(tree.root)).not.toContain('Each platform has one company account.');
+    const help = tree.root.findAll((n) => n.type === 'button' && n.props['aria-label'] === 'About Connected accounts');
+    expect(help).toHaveLength(1);
+    expect(help[0]!.props['aria-haspopup']).toBe('dialog');
   });
 });

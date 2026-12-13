@@ -53,6 +53,7 @@ export const SHARED_CLASSES = new Set([
 const NAMED_RGB = new Set([
   '248,245,233', '255,255,255', '48,40,32', '107,66,38', '232,217,192',
   '184,115,79', '142,47,34', '246,222,216', '47,86,52', '226,236,223', '138,122,108',
+  '124,109,96', // hint brown, B1.9 (Saad, 13 December 2026)
 ]);
 const DEFAULT_PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
 const DEFAULT_PALETTE_RE = new RegExp(`\\b(?:text|bg|border|ring|fill|stroke|from|to)-(${DEFAULT_PALETTE})-(50|100|200|300|400|500|600|700|800|900|950)\\b`, 'g');

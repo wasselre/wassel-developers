@@ -214,6 +214,11 @@
   gap: var(--standard-space-8);
 }
 
+/* A stage's reason can be a whole sentence: it takes the room of the stage, never a narrow column (RV-QC-01). */
+.standard-stage-strip__action .standard-button__reason {
+  max-width: none;
+}
+
 .standard-stage-strip__waiting {
   grid-area: waiting;
   margin: 0;

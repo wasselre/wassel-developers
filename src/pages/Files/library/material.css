@@ -1,0 +1,310 @@
+/*
+ * Marketing material (/m/library) only: the picture grid and its groups, on the standard's tokens. The other pages
+ * that share the library never carry .app-library--material.
+ */
+.app-library--material {
+  /* The marketing frame already gives the page its side padding (B3.4). */
+  padding: 0;
+  font-family: var(--standard-font-family);
+}
+
+.material-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: var(--standard-space-16);
+}
+
+@media (min-width: 768px) {
+  .material-grid {
+    grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  }
+}
+
+.material-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8) var(--standard-space-12);
+  margin-bottom: var(--standard-space-12);
+}
+
+.material-group__name {
+  min-width: 0;
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: 1.3;
+}
+
+/* The name narrows the page to its group, so it has a button's shape at rest (owner UI rule 8). */
+.material-group__name button {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-4) var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.material-group__name button:hover {
+  border-color: var(--standard-earth);
+}
+
+.material-group__name svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--standard-copper);
+}
+
+.material-group__count {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.material-tile {
+  position: relative;
+  min-width: 0;
+}
+
+.material-tile__card {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.material-tile__card:hover {
+  border-color: var(--standard-earth);
+}
+
+.material-tile__card[data-chosen] {
+  border-color: var(--standard-copper);
+  outline: 2px solid var(--standard-copper);
+  outline-offset: -1px;
+}
+
+.material-tile__card:focus-visible,
+.material-group__name button:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.material-tile__picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
+  aspect-ratio: 4 / 3;
+  border-bottom: 1px solid var(--standard-divider-10);
+  background: var(--standard-cream);
+}
+
+.material-tile__frame {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.material-tile__frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  /* The browser would pick the picture up and end the drag that selects cards. */
+  pointer-events: none;
+}
+
+.material-tile__frame--fill img {
+  object-fit: cover;
+}
+
+.material-tile__none {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-8);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  text-align: center;
+}
+
+.material-tile__none svg {
+  width: 32px;
+  height: 32px;
+  color: var(--standard-copper);
+}
+
+.material-tile__video {
+  position: absolute;
+  inset-block-end: var(--standard-space-8);
+  inset-inline-end: var(--standard-space-8);
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: var(--standard-space-4);
+  padding: 0 var(--standard-space-8);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-shade);
+  color: var(--standard-cream);
+  font-size: var(--standard-text-13);
+  font-weight: var(--standard-weight-bold);
+}
+
+.material-tile__video svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.material-tile__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+}
+
+/* Cut at the title's own end, whichever way it reads, and lined up with the rest of the card. */
+.material-tile__title {
+  overflow: hidden;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.material-tile__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4);
+}
+
+.material-tile__used {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+  margin-top: auto;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.material-tile__used svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.material-tile__select {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  width: var(--standard-tap-phone);
+  height: var(--standard-tap-phone);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.material-tile__select input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--standard-copper);
+  cursor: pointer;
+}
+
+.material-tile__select input:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+/* The page numbers at the foot, at the standard's sizes. */
+.app-library--material [data-library-pager] span {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
+.app-library--material [data-library-pager] button {
+  display: inline-flex;
+  width: var(--standard-tap-phone);
+  height: var(--standard-tap-phone);
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--standard-radius-12);
+}
+
+@media (min-width: 768px) {
+  .material-group__name button {
+    min-height: var(--standard-tap-computer);
+  }
+
+  .material-tile__select {
+    width: var(--standard-tap-computer);
+    height: var(--standard-tap-computer);
+    opacity: 0;
+  }
+
+  .material-tile:hover .material-tile__select,
+  .material-tile__select:focus-within,
+  .material-tile[data-selecting] .material-tile__select {
+    opacity: 1;
+  }
+
+  .app-library--material [data-library-pager] button {
+    width: var(--standard-tap-computer);
+    height: var(--standard-tap-computer);
+  }
+}
+
+/* Two cards to a row on a phone leave a tag little room: the card gives up its own, so the words stay whole (P11.1). */
+@media (max-width: 767.98px) {
+  .material-grid {
+    gap: var(--standard-space-12);
+  }
+
+  .material-tile__text {
+    padding: var(--standard-space-8);
+  }
+
+  .material-tile__tags .standard-status-chip {
+    padding-inline: var(--standard-space-8);
+  }
+}
+
+@media (max-width: 380px) {
+  .material-tile__tags .standard-status-chip {
+    padding-inline: var(--standard-space-4);
+  }
+}

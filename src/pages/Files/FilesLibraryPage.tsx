@@ -85,7 +85,8 @@ interface FilesLibraryPageProps {
   /** Mounted as a workspace shelf (docs/library.md): the shelf's own title, no Files tabs and
    *  no saved-views rail; `readOnly` also drops upload and the bulk actions. */
   shelf?: { titleAr: string; titleEn: string; hintAr?: string; hintEn?: string; readOnly?: boolean;
-    /** Marketing material (/m/library): only marketing files, narrowed by the workspace's project picker. */
+    /** Marketing material (/m/library): only marketing files, narrowed by the workspace's project picker, as picture
+     *  cards grouped by document type until the person chooses otherwise. */
     material?: boolean };
 }
 
@@ -267,12 +268,14 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // original, used by the detail panel and as the tile's on-error fallback.
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [fullUrls, setFullUrls] = useState<Record<string, string>>({});
+  /** The rows whose pictures have been answered, so a card says it has none only once that is known. */
+  const [picturedRows, setPicturedRows] = useState<BusinessFileRow[] | null>(null);
   useEffect(() => {
     // Images get a transformed thumbnail; videos and PDFs their stored poster
     // (files.thumb_path). One without a poster yet is absent from the map and
     // its tile keeps the kind icon.
     const imageIds = rows.filter((r) => r.kind === 'image' || r.kind === 'video' || r.kind === 'pdf').map((r) => r.id);
-    if (imageIds.length === 0) { setThumbs({}); setFullUrls({}); return; }
+    if (imageIds.length === 0) { setThumbs({}); setFullUrls({}); setPicturedRows(rows); return; }
     let cancelled = false;
     void (async () => {
       try {
@@ -282,6 +285,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         // Thumbnails are decoration. Tiles fall back to the kind icon, and
         // signThumbUrls has already surfaced the failure.
         if (!cancelled) { setThumbs({}); setFullUrls({}); }
+      } finally {
+        if (!cancelled) setPicturedRows(rows);
       }
     })();
     return () => { cancelled = true; };
@@ -586,7 +591,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   );
 
   return (
-    <div className="app-library p-6 max-w-(--breakpoint-2xl) mx-auto">
+    <div className={`app-library ${material ? 'app-library--material' : 'p-6'} max-w-(--breakpoint-2xl) mx-auto`}>
       {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
       {!frameDrawsTitle ? (
         <PageTop
@@ -727,6 +732,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                     pageSize={LIBRARY_PAGE_SIZE}
                     total={total}
                     onPage={(p) => pushState({ page: p })}
+                    material={material}
+                    picturesReady={picturedRows === rows}
                   />
                 </div>
               )}

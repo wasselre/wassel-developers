@@ -133,6 +133,16 @@ describe('Marketing material asks only for marketing files', () => {
     expect(last()).toMatchObject({ page: 2, filters: { record_id: P1 } });
   });
 
+  it('opens grouped by type, and Back undoes «No grouping»', async () => {
+    await material();
+    expect(results()).toMatchObject({ grouping: 'document_type', material: true });
+    await act(async () => { bar().onGrouping('none'); });
+    expect(results().grouping).toBe('none');
+    expect(address).toBe('/m/library?group=none');
+    await act(async () => { go(-1); });
+    expect(results().grouping).toBe('document_type');
+  });
+
   it('offers the project as no filter of its own', async () => {
     await material(`/m/library?project=${P1}&type=design`);
     expect(bar().filters).toEqual({ document_type: ['design'] });
@@ -154,5 +164,6 @@ describe('the other pages that share the library ask as before', () => {
     await open(<FilesLibraryPage />, `/files?project=${P1}`);
     expect(last().filters).toEqual({});
     expect(address).toBe(`/files?project=${P1}`);
+    expect(results()).toMatchObject({ grouping: 'none', material: false });
   });
 });

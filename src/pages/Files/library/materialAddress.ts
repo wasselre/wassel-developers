@@ -10,10 +10,13 @@
  * Pure functions: the page keeps the state, and the tests read these without drawing anything.
  */
 import { decodeLibraryUrl, encodeLibraryUrl, type LibraryUrlState } from '@/lib/files/libraryUrl';
-import type { LibraryFilters } from '@/types';
+import type { LibraryFilters, LibraryGrouping } from '@/types';
 
 /** The library view this page is; its name also picks the words of the empty state. */
 export const MATERIAL_VIEW = 'marketing';
+
+/** How the page opens. It goes unsaid in the address, so «No grouping» is written there as a choice. */
+export const MATERIAL_GROUPING: LibraryGrouping = 'document_type';
 
 export interface MaterialAddress extends LibraryUrlState {
   /** The picked project's record id, or '' for every project. */
@@ -32,7 +35,9 @@ export function readMaterialAddress(search: string, currentUserId: string | null
     delete filters.record_id;
     delete filters.model_id;
   }
-  return { ...state, filters, view: MATERIAL_VIEW, project };
+  // The library's own reading answers 'none' when nothing, or nothing it knows, is written.
+  const grouping = state.grouping === 'none' && params.get('group') !== 'none' ? MATERIAL_GROUPING : state.grouping;
+  return { ...state, filters, grouping, view: MATERIAL_VIEW, project };
 }
 
 /** The address of a state. The page's own view goes unsaid: the page is the view. */
@@ -40,6 +45,7 @@ export function writeMaterialAddress({ project, ...state }: MaterialAddress): st
   const params = new URLSearchParams(encodeLibraryUrl({ ...state, view: null }));
   // Picking another record in the filters replaces the project, so the picker never names a project the list ignores.
   if (project && !state.filters.record_id) params.set('project', project);
+  if (state.grouping === MATERIAL_GROUPING) params.delete('group'); else params.set('group', state.grouping);
   const search = params.toString();
   return search ? `?${search}` : '';
 }

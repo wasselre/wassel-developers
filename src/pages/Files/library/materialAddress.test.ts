@@ -35,6 +35,14 @@ describe('the address of Marketing material', () => {
     expect(asked(`${search}&project=${P1}`)).toEqual({ marketing: true, linked_model: 'units', record_id: P1 });
   });
 
+  it('opens grouped by document type, and keeps «No grouping» in the address', () => {
+    for (const search of ['', '?view=marketing&mkt=1', `?project=${P1}`, '?group=primary_category']) expect(read(search).grouping, search).toBe('document_type');
+    const ungrouped = writeMaterialAddress({ ...read(''), grouping: 'none' });
+    expect(ungrouped).toBe('?group=none');
+    expect(read(ungrouped).grouping).toBe('none');
+    expect(read(writeMaterialAddress({ ...read(''), grouping: 'owner' })).grouping).toBe('owner');
+  });
+
   it('leaves the bare address bare', () => {
     expect(writeMaterialAddress(read(''))).toBe('');
     expect(writeMaterialAddress(read('?view=marketing&mkt=1'))).toBe('');

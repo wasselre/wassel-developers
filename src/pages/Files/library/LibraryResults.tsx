@@ -16,7 +16,7 @@
  * so the header carries the facet total beside it whenever one exists.
  */
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListFilter, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type {
   BusinessFileFacets,
@@ -29,6 +29,7 @@ import type {
 import { documentTypeLabel, modelLabel, monthLabel, ownerLabel } from './labels';
 import LibraryFileTile from './LibraryFileTile';
 import LibraryFileRow from './LibraryFileRow';
+import MaterialTile from './MaterialTile';
 
 interface Props {
   rows: BusinessFileRow[];
@@ -58,6 +59,10 @@ interface Props {
   pageSize: number;
   total: number;
   onPage: (p: number) => void;
+  /** Marketing material (/m/library): its own picture cards and group headings. */
+  material?: boolean;
+  /** The pictures of these rows were asked for and answered. Read by the material cards only. */
+  picturesReady?: boolean;
 }
 
 interface Section { key: string; label: string; rows: BusinessFileRow[]; facetTotal: number | null }
@@ -120,7 +125,7 @@ function buildSections(
 export default function LibraryResults({
   rows, types, facets, links, linksLoading, thumbs, fullUrls, grouping, layout,
   selectedId, selectedIds, onOpen, onToggle, gridRef, onGridMouseDown, marquee,
-  onDrillDown, page, pageSize, total, onPage,
+  onDrillDown, page, pageSize, total, onPage, material = false, picturesReady = false,
 }: Props) {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -175,7 +180,25 @@ export default function LibraryResults({
       )}
       {sections.map((s) => (
         <section key={s.key}>
-          {grouping !== 'none' && (
+          {grouping !== 'none' && material && (
+            <div className="material-group__head">
+              <h2 className="material-group__name" dir="auto">
+                {/* A month and "not linked" have no filter to press. */}
+                {s.key === '__none__' || grouping === 'month' ? s.label : (
+                  <button type="button" onClick={() => onDrillDown(grouping, s.key)} title={isAr ? `عرض ${s.label} فقط` : `Show only ${s.label}`}>
+                    {s.label}
+                    <ListFilter aria-hidden />
+                  </button>
+                )}
+              </h2>
+              <span className="material-group__count">
+                {s.facetTotal !== null && s.facetTotal !== s.rows.length
+                  ? t('files.library.group.count_of_total', { shown: s.rows.length, total: s.facetTotal })
+                  : t('files.library.group.count', { count: s.rows.length })}
+              </span>
+            </div>
+          )}
+          {grouping !== 'none' && !material && (
             <div className="flex items-baseline gap-2 mb-2.5">
               <button
                 type="button"
@@ -194,7 +217,26 @@ export default function LibraryResults({
             </div>
           )}
 
-          {layout === 'grid' ? (
+          {layout === 'grid' && material ? (
+            <div className="material-grid">
+              {s.rows.map((f) => (
+                <MaterialTile
+                  key={`${s.key}:${f.id}`}
+                  file={f}
+                  types={types}
+                  thumbUrl={thumbs[f.id] ?? null}
+                  fullUrl={fullUrls?.[f.id] ?? null}
+                  picturesReady={picturesReady}
+                  hideType={grouping === 'document_type'}
+                  active={selectedId === f.id}
+                  selected={selectedIds.has(f.id)}
+                  selectionActive={selectedIds.size > 0}
+                  onOpen={onOpen}
+                  onToggle={onToggle}
+                />
+              ))}
+            </div>
+          ) : layout === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {s.rows.map((f) => (
                 <LibraryFileTile
@@ -248,7 +290,7 @@ export default function LibraryResults({
           bottom, showing the absolute range — "61–120 of 6,092" is the only
           part of this screen that tells you how deep you are. */}
       {pageCount > 1 && (
-        <div className="flex items-center justify-between gap-3 pt-2">
+        <div data-library-pager className="flex items-center justify-between gap-3 pt-2">
           <span className="text-xs text-charcoal/50 tabular-nums">
             {t('files.library.page_range', { first, last, total })}
           </span>

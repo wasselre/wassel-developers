@@ -6,6 +6,7 @@
 // Inventory, reservation documents, workspaces, Level Zero phases 0–5) with
 // the real foundation record_save body; synthetic data only. Nothing is sent.
 import { PGlite } from '@electric-sql/pglite';
+import { byType, catalogAfterLaterMigrations, laterTypes } from './lib/sales-catalog-chain.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -180,17 +181,12 @@ await q(`update app_service_rules set enabled = false where workspace_id = $1`, 
 // Capture on since Sunday; the log is then rewritten to a synthetic history:
 // on Sun 00:00, off Tue 00:00, on again Wed 00:00 (Riyadh).
 await q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', $2::text)) where id=$1`, [SALES, riyadh('2026-01-04T00:00')]);
-// config/sales-catalog.json is the catalog after every migration. This chain
-// stops before 20261011093000_manychat_signals, which appends two
-// follow-up types (production keeps them last, the generator lists them earlier).
-// Expect the config without the types it appends; a check below confirms the
-// migration appends exactly what config.ts generates.
+// config/sales-catalog.json is the catalog after every migration. This chain stops before
+// 20261011093000_manychat_signals. Nothing is left out of the comparison: the later
+// migrations' own catalog statements run on this chain's catalog, and must end at the file.
 const CONFIG = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
-const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_manychat_signals.sql')), 'utf8')
-  .match(/\$types\$(\[[\s\S]*?\])\$types\$/)[1]);
-// The assistant's sequence arrives with a later migration than this chain.
-const { assistant_follow_up: _laterSequence, ...EARLY_SEQUENCES } = CONFIG.sequences;
-const SEED = { ...CONFIG, sequences: EARLY_SEQUENCES, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
+/** This chain's catalog, as its migrations leave it: the tests put it back after an edit. */
+const SEED = (await db.query('select catalog from app_sales_policy')).rows[0].catalog;
 const project = async (name) => insert('all_projects', { project_name: name });
 const P1 = await project('Synthetic Project One');
 let unitSeq = 0;
@@ -614,12 +610,15 @@ await test('indexes for the tick and report scans exist; the catalog seed is unt
   for (const name of ['app_records_model_followup_status', 'app_records_model_appointment_status', 'app_records_model_client', 'app_records_sales_event_key',
     'app_contacts_range', 'app_response_obligations_arrival', 'app_customer_outbox_created']) assert.ok(idx.includes(name), name);
   assert.deepEqual(await scalar('select catalog from app_sales_policy'), SEED);
+  assert.deepEqual(byType(await catalogAfterLaterMigrations(db, SEED)), byType(CONFIG));
 });
 
-await test('the follow-up types appended by the ManyChat signals migration are exactly what config.ts generates', async () => {
-  assert.deepEqual(LATER_TYPES.map((t) => t.type), ['sales_request', 'maintenance_request']);
-  for (const type of LATER_TYPES) assert.deepEqual(type, CONFIG.followup_types.find((t) => t.type === type.type), type.type);
-  assert.deepEqual([...SEED.followup_types, ...LATER_TYPES].map((t) => t.type).sort(), CONFIG.followup_types.map((t) => t.type).sort(), 'no other type is missing');
+await test('the later migrations end exactly at config/sales-catalog.json, and no follow-up type is missing', async () => {
+  const added = laterTypes().map((t) => t.type);
+  assert.deepEqual(added, ['sales_request', 'maintenance_request', 'register_call_result', 'instalment_collection_follow_up']);
+  const after = await catalogAfterLaterMigrations(db, SEED);
+  assert.deepEqual([...SEED.followup_types.map((t) => t.type), ...added], after.followup_types.map((t) => t.type), 'each type comes from one migration');
+  assert.deepEqual(byType(after), byType(CONFIG));
 });
 
 console.log(`\n${passed} Level Zero phase 5 checks passed.`);

@@ -382,9 +382,9 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     allowed_outcomes: [
       { value: 'rescheduled', requires: { ...REQ_ACTUAL, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' }, appointment_status: 'rescheduled' },
       { value: 'still_interested', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 } },
-      notInterested('غير مؤهل'),
-      noAnswer('no_show_recovery_call', 1),
       recontactLater('no_show_recovery_call'),
+      noAnswer('no_show_recovery_call', 1),
+      notInterested('غير مؤهل'),
     ],
   },
   {
@@ -425,6 +425,12 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
           ],
         },
       },
+      // Another visit, booked from this call (owner, 2026-10-19; migration 20261019100000).
+      {
+        value: 'appointment_booked',
+        requires: { ...REQ_ACTUAL, appointment_created: true },
+        next_action_preview: { kind: 'book_appointment', note_en: 'Book another visit → confirmation follow-ups', note_ar: 'حجز زيارة أخرى → متابعات تأكيد' },
+      },
       {
         value: 'reservation_requested',
         requires: { ...REQ_ACTUAL, reservation_id: true },
@@ -434,7 +440,8 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       notInterested('خاسر'),
       // Call later → reschedule the after-visit call to the chosen date.
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, client_update_preview: { status: 'إعادة تواصل لاحقًا' }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'follow_up_call_after_visit', use_field: 'reschedule_contact_date' }, secondary: true },
-      { ...noAnswer('follow_up_call_after_visit', 1), secondary: true },
+      // A main result, not under «نتائج أخرى» (owner, 2026-10-20; migration 20261020100000).
+      noAnswer('follow_up_call_after_visit', 1),
       // Wrong number / unreachable → terminal (unqualified).
       { value: 'invalid_number', requires: { ...REQ_ACTUAL, lost_reason: true }, client_update_preview: { stage: 'غير مؤهل', status: 'رقم خاطئ' }, is_terminal: true, secondary: true },
     ],
@@ -688,7 +695,6 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
           next_action: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 1, unit: 'days' } },
           note_en: 'Three unanswered calls — continue on WhatsApp', note_ar: 'ثلاث مكالمات بلا رد — المتابعة عبر واتساب',
         },
-        secondary: true,
       },
       { ...recontactLater('cancelled_reservation_follow_up'), secondary: true },
     ],
@@ -961,7 +967,8 @@ const SEQUENCES: Record<string, SequenceConfig> = {
 const APPOINTMENT_REMINDERS: AppointmentReminder[] = [
   { key: 'day_before_call', type: 'appointment_confirmation_call', delay: { value: -1, unit: 'at_time' }, enabled: true, channel: 'call', mode: 'task' },
   { key: 'same_day_call', type: 'same_day_appointment_confirmation', delay: { value: 0, unit: 'at_time' }, enabled: false, channel: 'call', mode: 'task' },
-  { key: 'day_whatsapp', type: 'appointment_reminder', delay: { value: 0, unit: 'at_time' }, at_time: '09:00', enabled: true, channel: 'whatsapp', mode: 'task', template_key: 'appointment_reminder',
+  // Off until the company switches it on in Settings (owner, 2026-10-18; migration 20261018120000).
+  { key: 'day_whatsapp', type: 'appointment_reminder', delay: { value: 0, unit: 'at_time' }, at_time: '09:00', enabled: false, channel: 'whatsapp', mode: 'task', template_key: 'appointment_reminder',
     message_ar: 'السلام عليكم، نذكّرك بموعد زيارتك اليوم في {{project}} الساعة {{time}}. بانتظارك.', message_en: 'Hello, a reminder of your visit to {{project}} today at {{time}}. See you there.' },
 ];
 

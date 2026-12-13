@@ -84,6 +84,7 @@ export const PROCESSES: readonly ProcessDef[] = [
     exits: [
       { to: 'reservation', via: 'catalog', en: 'Requested a reservation', ar: 'طلب حجز' },
       { to: 'lead_to_appointment', via: 'catalog', en: 'WhatsApp follow-up or another visit', ar: 'متابعة واتساب أو زيارة أخرى' },
+      { to: 'appointment_visit', via: 'catalog', en: 'Another visit booked', ar: 'تم حجز زيارة أخرى' },
     ],
   },
   {

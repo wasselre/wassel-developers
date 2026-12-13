@@ -67,10 +67,11 @@ describe('sales process recipe', () => {
     expect(wa.system_outcomes?.[0]?.value).toBe('no_response');
     expect(wa.allowed_outcomes.some(o => o.value === 'no_response')).toBe(false);
     // Phase 4 (intentional): appointment calls and the WhatsApp reminder come
-    // from catalog.appointment.reminders (the same-day call is off by default).
+    // from catalog.appointment.reminders (the same-day call and, since
+    // 20261018120000, the WhatsApp reminder are off by default).
     expect(DEFAULT_SALES_PROCESS.milestones?.appointment_booked?.creates).toEqual([]);
     expect(DEFAULT_SALES_PROCESS.appointment?.reminders.map(r => [r.type, r.enabled])).toEqual([
-      ['appointment_confirmation_call', true], ['same_day_appointment_confirmation', false], ['appointment_reminder', true]]);
+      ['appointment_confirmation_call', true], ['same_day_appointment_confirmation', false], ['appointment_reminder', false]]);
     expect(DEFAULT_SALES_PROCESS.milestones?.transfer_completed?.supersedes).toBe('all');
     for (const t of DEFAULT_SALES_PROCESS.followup_types)
       for (const o of t.allowed_outcomes)
@@ -83,7 +84,8 @@ describe('sales process recipe', () => {
     expect(interested.next_action_preview?.delay).toEqual({ value: 2, unit: 'days' });
     expect(interested.next_action_preview?.variants?.[0]).toMatchObject({ when: { recorded_by_role: 'customer_service', recorded_by_owner: false }, create_followup_type: 'evening_intro_call' });
     const afterVisit = DEFAULT_SALES_PROCESS.followup_types.find(t => t.type === 'follow_up_call_after_visit')!.allowed_outcomes;
-    expect(afterVisit.filter(o => !o.secondary).map(o => o.value)).toEqual(['interested', 'reservation_requested', 'not_interested']);
+    // Another visit (20261019100000) and «لا يوجد رد» (20261020100000) are main results too.
+    expect(afterVisit.filter(o => !o.secondary).map(o => o.value)).toEqual(['interested', 'appointment_booked', 'reservation_requested', 'not_interested', 'no_answer']);
     expect(getOutcomeConfig('follow_up_call_after_visit', 'interested')?.choice?.options).toContain('family_discussion');
     expect(DEFAULT_SALES_PROCESS.sequences?.unknown_interest.steps.map(s => s.day)).toEqual([0, 7, 14, 21, 28]);
     expect(DEFAULT_SALES_PROCESS.sequences?.interested_silent.steps.map(s => s.day)).toEqual([0, 3, 7, 14, 21, 28]);

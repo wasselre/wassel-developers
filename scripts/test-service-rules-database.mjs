@@ -10,6 +10,7 @@
 // only. Nothing is sent: the apology is a held outbox row.
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
+import { catalogAfterLaterMigrations } from './lib/sales-catalog-chain.mjs';
 import assert from 'node:assert/strict';
 
 const db = new PGlite();
@@ -707,7 +708,9 @@ await test('cancelled-reservation follow-up outcomes: wants another unit (the re
 await test('catalog: the type, stages, milestone and task type are in the live catalog (validated, versioned); the edit is idempotent and keeps other live edits', async () => {
   const cat = await scalar('select catalog from app_sales_policy');
   const seed = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
-  assert.deepEqual(cat.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'), seed.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'),
+  // A later migration (20261020100000) edits this type: with its statement run, it is the generated one, word for word.
+  const after = await catalogAfterLaterMigrations(db, cat);
+  assert.deepEqual(after.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'), seed.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'),
     'the live type is exactly what config.ts generates');
   assert.deepEqual(cat.milestones.reservation_closed.creates, seed.milestones.reservation_closed.creates);
   assert.deepEqual(cat.milestones.reservation_closed.supersedes, seed.milestones.reservation_closed.supersedes);

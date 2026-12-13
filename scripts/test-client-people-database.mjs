@@ -430,6 +430,21 @@ await test('who may: the client\'s employee and the manager; not a colleague, no
   await reset();
 });
 
+await test('only a corrected number leaves a trace, and a number corrected there and back works', async () => {
+  const c = await newClient('nora'), a = phone(), b = phone(), id = uuid(7000 + (seq += 1));
+  const traces = async () => (await q('select phone from app_client_people where client_id=$1 and removed_at is not null order by removed_at, phone', [c.id])).map((r) => r.phone);
+  await link('nora', c.id, a, { id });
+  await link('nora', c.id, a, { id, version: 1, name: 'Synthetic name', relationship: 'friend' });
+  assert.deepEqual(await traces(), [], 'a name and a relationship only');
+  await link('nora', c.id, b, { id, version: 2 });
+  assert.deepEqual(await traces(), [a]);
+  await link('nora', c.id, a, { id, version: 3 });
+  assert.deepEqual((await traces()).sort(), [a, b].sort());
+  assert.deepEqual((await people('nora', c.id)).map((p) => [p.id, p.phone]), [[id, a]]);
+  assert.equal((await write(a)).captured, null, 'linked again');
+  assert.ok((await write(b)).captured, 'an unknown number again');
+});
+
 await test('what the section refuses, pressing twice, and a change made meanwhile', async () => {
   const c = await newClient('nora'), wife = phone(), id = uuid(7000 + (seq += 1));
   await assert.rejects(link('nora', c.id, c.number), /own number/);

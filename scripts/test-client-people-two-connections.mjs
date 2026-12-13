@@ -8,6 +8,8 @@ import { allMigrationsDatabase } from './lib/all-migrations-database.mjs';
 
 if (!process.env.CLIENT_PEOPLE_POSTGRES) { console.error('Name a throwaway Postgres: CLIENT_PEOPLE_POSTGRES'); process.exit(2); }
 const db = await emptyLocalPostgres(process.env.CLIENT_PEOPLE_POSTGRES);
+// What an earlier run left on this throwaway server.
+for (const role of ['supabase_auth_admin', 'supabase_storage_admin', 'supabase_admin', 'authenticator', 'dashboard_user']) await db.exec(`DROP ROLE IF EXISTS ${role}`);
 if (process.env.CHAIN) process.chdir(process.env.CHAIN);
 await allMigrationsDatabase(db);
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
@@ -100,6 +102,8 @@ await db.exec('SET session_replication_role = replica');
 await q(`insert into records(id,model_id,data) select md5('c'||i)::uuid, $1, jsonb_build_object('client_name','Client '||i,'phone_number','+9665'||(20000000+i),'client_owner', case when i % 40 = 0 then $2::text else $3::text end) from generate_series(1,$4::int) i`, [MODEL.clients, U.nora, U.manager, SIZE]);
 await q(`insert into records(id,model_id,data) select md5('h'||i)::uuid, $1, jsonb_build_object('wid','9665'||(20000000+i)||'@c.us','phone','+9665'||(20000000+i),'client_link',md5('c'||i)::uuid,'last_message_preview',repeat('x',120)) from generate_series(1,$2::int) i`, [MODEL.chats, SIZE]);
 await q(`insert into records(id,model_id,data) select md5('r'||i)::uuid, $1, jsonb_build_object('wid','9665'||(40000000+i)||'@c.us','phone','+9665'||(40000000+i)) from generate_series(1,500) i`, [MODEL.chats]);
+// Fifty chats hide the number and their record knows it.
+await q(`insert into records(id,model_id,data) select md5('l'||i)::uuid, $1, jsonb_build_object('wid','7'||(40000000+i)||'@lid','phone','+9665'||(40000000+i)) from generate_series(1,50) i`, [MODEL.chats]);
 await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) select 'm'||i||'-'||k, '9665'||(20000000+i)||'@c.us', md5('h'||i)::uuid, $1, 'in','text','Synthetic', now() from generate_series(1,$2::int) i, generate_series(1,3) k`, [SESSION, SIZE]);
 await db.exec('SET session_replication_role = origin; ANALYZE');
 const READS = { 'the list of chats': `select id, data from records where model_id='${MODEL.chats}'`, 'one chat\'s messages': `select * from chat_messages where chat_wid='9665' || '20000040@c.us'`, 'one client': `select id from records where id=md5('c40')::uuid` };
@@ -124,11 +128,15 @@ for (const links of [0, 500]) {
     const t = performance.now(); await q(`select count(*) filter (where app_private.linked_person_only(${expr})) from generate_series(1,2000) i`);
     table.push({ links, who: '', read: `linked_person_only, ${label}`, rows: '', 'before ms': '', 'after ms': ((performance.now() - t) / 2000).toFixed(3) });
   }
+  // Saving a link holds the sales lock the whole time.
+  const saving = []; for (let i = 0; i < 21; i += 1) { const c = await scalar("select md5('c'||$1::int)::uuid", [(i + 1) * 40]), t = performance.now(); await link(db, U.nora, c, phone(), uuid(700000 + (seq += 1))); saving.push(performance.now() - t); }
+  table.push({ links, who: 'salesperson', read: 'saving a link (middle, longest)', rows: '', 'before ms': '', 'after ms': `${saving.sort((a, b) => a - b)[10].toFixed(1)}, ${saving[20].toFixed(1)}` });
   const saveChats = async () => { const t = performance.now(); await q(`update records set data = data || '{"unread_count":1}' where id in (select md5('h'||i)::uuid from generate_series(1,300) i)`); return (performance.now() - t) / 300; };
   await saveChats(); const withIt = await saveChats(); await db.exec('ALTER TABLE records DISABLE TRIGGER aa_app_linked_person_apart'); const without = await saveChats(); await db.exec('ALTER TABLE records ENABLE TRIGGER aa_app_linked_person_apart');
   table.push({ links, who: '', read: 'saving one chat', rows: '', 'before ms': without.toFixed(3), 'after ms': withIt.toFixed(3) });
 }
 console.table(table);
+if (process.env.PLANS) for (const sql of [READS['one chat\'s messages'], READS['the list of chats']]) { await db.exec(`SELECT set_config('test.auth_uid','${U.nora}',false); SET ROLE authenticated`); console.log((await q(`explain (analyze, costs off) ${sql}`)).map((r) => r['QUERY PLAN'].slice(0, 170)).join('\n')); await db.exec('RESET ROLE'); }
 const plan = async (sql) => (await q(`explain (analyze, costs off) ${sql}`)).map((r) => '  ' + r['QUERY PLAN']).join('\n');
 console.log(await plan(`select exists (select 1 from app_client_people p where p.phone = public.ksa_phone_canon('9665' || '40000007') and p.removed_at is null)
   and not exists (select 1 from records c where c.model_id = (select m.id from models m where m.name='clients') and public.ksa_phone_canon(c.data->>'phone_number') = public.ksa_phone_canon('9665' || '40000007'))`));

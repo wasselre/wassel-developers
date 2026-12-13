@@ -80,8 +80,12 @@ DECLARE phones text[];
 BEGIN
   IF NOT app_private.sales_member() OR app_private.can('sales', 'conversations.view') = 'none'
      OR NOT EXISTS (SELECT 1 FROM public.app_client_people p WHERE p.removed_at IS NULL) THEN RETURN '{}'; END IF;
+  -- sales_client_scope and linked_person_only, asked for all at once; each number's own client by its index, never all clients.
   phones := ARRAY(SELECT DISTINCT p.phone FROM public.app_client_people p
-     WHERE p.removed_at IS NULL AND app_private.linked_person_only(p.phone) AND app_private.sales_client_scope(p.client_id, 'conversations.view'));
+     LEFT JOIN LATERAL (SELECT c.id FROM public.records c WHERE c.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'clients')
+                          AND public.ksa_phone_canon(c.data->>'phone_number') = p.phone LIMIT 1) own ON true
+     WHERE p.removed_at IS NULL AND own.id IS NULL
+       AND ((SELECT app_private.sales_scope_all('conversations.view')) OR p.client_id::text IN (SELECT app_private.sales_scope_client_ids('conversations.view'))));
   RETURN ARRAY(SELECT x || '@c.us' FROM unnest(phones) x) || ARRAY(SELECT x || '@s.whatsapp.net' FROM unnest(phones) x)
     || ARRAY(SELECT r.data->>'wid' FROM public.records r WHERE r.data->>'wid' LIKE '%@lid' AND public.ksa_phone_canon(r.data->>'phone') = ANY (phones)
          AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'chats'));

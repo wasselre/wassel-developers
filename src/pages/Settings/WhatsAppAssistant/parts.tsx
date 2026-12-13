@@ -11,10 +11,10 @@ export type T = (en: string, ar: string) => string;
 
 /** One step of the assistant, top to bottom. */
 export function StepCard({ step, id, title, hint, children }: { step?: number; id: string; title: string; hint: string; children: ReactNode }) {
-  return <section className="wa-card" aria-labelledby={`${id}-title`} id={id}>
-    <div className="wa-card__head">
-      {step !== undefined && <span className="wa-card__step" aria-hidden="true">{step}</span>}
-      <div className="wa-card__titles"><h2 id={`${id}-title`}>{title}</h2><p className="wa-card__hint">{hint}</p></div>
+  return <section className="wa-assistant-card" aria-labelledby={`${id}-title`} id={id}>
+    <div className="wa-assistant-card__head">
+      {step !== undefined && <span className="wa-assistant-card__step" aria-hidden="true">{step}</span>}
+      <div className="wa-assistant-card__titles"><h2 id={`${id}-title`}>{title}</h2><p className="wa-assistant-card__hint">{hint}</p></div>
     </div>
     {children}
   </section>;
@@ -142,8 +142,8 @@ export function NumberField({ t, label, value, min, max, onChange, disabled, hin
  * then one row per setting.
  */
 export function SettingsCard({ id, title, help, children }: { id: string; title: string; help?: ReactNode; children: ReactNode }) {
-  return <section className="wa-card wa-card--compact" aria-labelledby={`${id}-title`} id={id}>
-    <div className="wa-card__head"><h2 id={`${id}-title`}>{title}</h2>{help && <HelpButton topic={title}>{help}</HelpButton>}</div>
+  return <section className="wa-assistant-card wa-assistant-card--compact" aria-labelledby={`${id}-title`} id={id}>
+    <div className="wa-assistant-card__head"><h2 id={`${id}-title`}>{title}</h2>{help && <HelpButton topic={title}>{help}</HelpButton>}</div>
     {children}
   </section>;
 }

@@ -26,7 +26,7 @@
 .wa-assistant__cards { display: grid; gap: var(--standard-space-16); min-width: 0; }
 .wa-assistant__aside { display: grid; gap: var(--standard-space-16); align-content: start; min-width: 0; }
 
-.wa-card {
+.wa-assistant-card {
   display: grid;
   gap: var(--standard-space-16);
   min-width: 0;
@@ -35,8 +35,8 @@
   border-radius: var(--standard-radius-16);
   background: var(--standard-white);
 }
-.wa-card__head { display: flex; gap: var(--standard-space-12); align-items: flex-start; }
-.wa-card__step {
+.wa-assistant-card__head { display: flex; gap: var(--standard-space-12); align-items: flex-start; }
+.wa-assistant-card__step {
   display: inline-flex;
   flex: none;
   width: 32px;
@@ -48,8 +48,8 @@
   color: var(--standard-shade);
   font-weight: var(--standard-weight-extra-bold);
 }
-.wa-card__titles { display: grid; gap: var(--standard-space-4); min-width: 0; }
-.wa-card__hint { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.wa-assistant-card__titles { display: grid; gap: var(--standard-space-4); min-width: 0; }
+.wa-assistant-card__hint { color: var(--standard-earth); font-size: var(--standard-text-14); }
 .wa-group {
   display: grid;
   gap: var(--standard-space-12);
@@ -137,7 +137,7 @@
 
 @media (min-width: 768px) {
   .wa-assistant h1 { font-size: var(--standard-text-28); }
-  .wa-card { padding: var(--standard-space-24); }
+  .wa-assistant-card { padding: var(--standard-space-24); }
   .wa-row--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wa-save { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 }
@@ -166,8 +166,8 @@
 .wa-assistant__grow { flex: 1; }
 .wa-assistant__notes { display: grid; gap: var(--standard-space-4); }
 .wa-assistant__col { display: grid; gap: var(--standard-space-16); align-content: start; min-width: 0; }
-.wa-card--compact { gap: var(--standard-space-8); padding: var(--standard-space-16); }
-.wa-card--compact .wa-card__head { align-items: center; justify-content: space-between; }
+.wa-assistant-card--compact { gap: var(--standard-space-8); padding: var(--standard-space-16); }
+.wa-assistant-card--compact .wa-assistant-card__head { align-items: center; justify-content: space-between; }
 .wa-setting { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; justify-content: space-between; min-height: 48px; padding-block: var(--standard-space-4); border-block-start: 1px solid var(--standard-divider-10); }
 .wa-setting__text { display: grid; min-width: 0; }
 .wa-setting__label { font-weight: var(--standard-weight-bold); }
@@ -180,7 +180,7 @@
 .wa-try__dot { width: 10px; height: 10px; flex: none; border-radius: var(--standard-radius-chip); background: var(--standard-success); }
 @media (min-width: 900px) {
   .wa-assistant__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .wa-card--wide { grid-column: 1 / -1; }
+  .wa-assistant-card--wide { grid-column: 1 / -1; }
 }
 @media (min-width: 1100px) {
   .wa-assistant__layout { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -212,8 +212,8 @@
 
 /* v4 (owner review, 12 Dec 2026). Cards: the title row is divided from its settings, and every card ends on its last
    setting, so the two columns read as tidy blocks. */
-.wa-card--compact > .wa-card__head { min-height: 40px; padding-block-end: var(--standard-space-8); }
-.wa-card--compact > .wa-card__head + * { border-block-start: 0; }
+.wa-assistant-card--compact > .wa-assistant-card__head { min-height: 40px; padding-block-end: var(--standard-space-8); }
+.wa-assistant-card--compact > .wa-assistant-card__head + * { border-block-start: 0; }
 
 /* Test numbers as chips with remove, the phone box and «إضافة» on one row (no free-text box). */
 .wa-phones .wa-word__text { font-weight: var(--standard-weight-bold); }

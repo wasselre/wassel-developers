@@ -2,10 +2,6 @@
 .campaign-page { gap: var(--standard-space-16); }
 .campaign-page h3, .campaign-page h4, .campaign-page p { margin: 0; }
 
-/* The way back and the page's head on one row. */
-.campaign-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-16); }
-.campaign-head .app-back { margin: 0; }
-.campaign-head .standard-page-top { flex: 1 1 420px; min-width: 0; margin: 0; }
 .campaign-status__project { margin-inline-start: auto; }
 
 /* Cards: white, one line, no shadow (B4.1). */

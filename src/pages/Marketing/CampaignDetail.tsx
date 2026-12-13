@@ -90,14 +90,12 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
     <>
       <CampaignLive apis={campaignApi}
         head={(status) => (
-          <div className="campaign-head">
-            <Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
+          <MarketingPageHead title={c.name} kind={c.ref} tags={status ? [status] : undefined}
+            back={<Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
               {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
               {canList ? s.text("جميع الحملات", "All campaigns") : s.text("المنشورات", "Posts")}
-            </Link>
-            <MarketingPageHead title={c.name} kind={c.ref} tags={status ? [status] : undefined}
-              secondary={{ label: s.text("إضافة محتوى", "Add content"), onClick: () => setCreating(true) }} />
-          </div>
+            </Link>}
+            secondary={{ label: s.text("إضافة محتوى", "Add content"), onClick: () => setCreating(true) }} />
         )}
         project={<ProjectChip id={c.project_id} />}
         account={account}

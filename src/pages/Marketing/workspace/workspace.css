@@ -90,12 +90,12 @@
 .mw-page { display: flex; flex-direction: column; gap: 22px; }
 /*
  * P13.F1: at most 170 px above a page's content. On a computer the workspace starts 8 px under the app's top bar, its rows
- * stand 8 px apart, and a page's content 16 px under its head: 56 + 8 + 40 + 8 + 42 + 16 = 170 with the sections in the
- * side menu. With the sections on the page their own row adds 58.
+ * stand 8 px apart, and a page's content 14 px under its head, which is 44 px tall with its ⓘ: 56 + 8 + 40 + 8 + 44 + 14
+ * = 170 with the sections in the side menu. With the sections on the page their own row adds 58.
  */
 @media (min-width: 768px) {
   .mw { gap: var(--standard-space-8); margin-block-start: calc(-1 * var(--standard-space-16)); }
-  .mw-page > .standard-page-top:first-child { margin-block-end: -6px; }
+  .mw-page > .standard-page-top:first-child { margin-block-end: -8px; }
 }
 .mw-page h1 { font-size: 26px; }
 .mw-page h2 { font-size: 19px; }

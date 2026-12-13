@@ -7,6 +7,7 @@ import { Fragment, useContext, useState, type ReactNode } from 'react';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { amountOnly } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
@@ -33,8 +34,8 @@ type Sheet =
 const TONE: Record<MoneyStep['status'], 'sand' | 'success' | 'quiet'> = { requested: 'sand', approved: 'success', paid: 'success', rejected: 'quiet', reversed: 'quiet' };
 const isOpen = (s: MoneyStep) => s.status === 'requested' || (s.kind === 'refund' && s.status === 'approved');
 
-/** An amount under a label that names its unit. Becomes the shared amountOnly once the money format release is on main. */
-const bare = (v: unknown) => Number(v ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+/** An amount under a label that names its unit (B6.2). */
+const bare = (v: unknown) => amountOnly(Number(v ?? 0));
 
 interface Props { tx: string; methods: PaymentMethod[]; onChanged: () => Promise<void> | void }
 

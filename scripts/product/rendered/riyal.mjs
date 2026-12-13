@@ -19,7 +19,8 @@ import { chromium } from 'playwright-core';
 import { startMarketingPreview } from '../marketing-ui-preview.mjs';
 import { withAppFonts } from '../app-fonts.mjs';
 
-/** Every sample page that shows money, or may: by address. A page opened in a view of its own is named once per view. */
+/** Every sample page that shows money, or may: by address. A page opened in a view of its own is named once per view;
+ *  « » selector» opens what stands behind that row first. */
 const PAGES = [
   'ad-leads-preview.html', 'ai-usage-preview.html', 'brokers-campaigns-preview.html', 'brokers-collections-preview.html', 'campaign-preview.html',
   'client-profile-preview.html', 'client-surfaces-preview.html', 'dashboards-preview.html', 'design-standard-brokers-preview.html',
@@ -42,9 +43,14 @@ const PAGES = [
   'reservation-tool-preview.html', 'sales-preview.html', 'settings-preview.html', 'whatsapp-line-order-preview.html', 'whatsapp-lines-preview.html',
   'whatsapp-official-preview.html', 'marketing-ui-preview.html#/m', 'marketing-ui-preview.html#/m/spend', 'marketing-ui-preview.html#/m/rules',
   'marketing-ui-preview.html#/m/projects', 'marketing-ui-preview.html#/m/results',
+  'design-standard-brokers-preview.html?screen=commissions', 'design-standard-brokers-preview.html?screen=deals',
+  ...['d4', 'd7', 'd8', 'd10'].map((deal) => `design-standard-brokers-preview.html?screen=deals&deal=${deal}`),
+  'design-standard-inventory-nested-preview.html?case=commercial', 'design-standard-inventory-nested-preview.html?case=commercial&money=1',
+  'design-standard-inventory-nested-preview.html?case=units', 'design-standard-inventory-nested-preview.html?case=units » .standard-data-list__row-open, .standard-data-list__card-open',
+  'design-standard-followups-preview.html?screen=finder', 'design-standard-chats-preview.html?screen=picker',
 ];
 /** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
-const NARROW = ['property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview'];
+const NARROW = ['property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const only = arg('only')?.split(',');
@@ -85,12 +91,15 @@ async function main() {
   const open = async (path, lang, width, { fonts = true, permissions = [] } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', timezoneId: 'Asia/Riyadh', permissions });
     if (fonts) await withAppFonts(context);
+    // The older sample pages take the language the app remembers, not the one in the address.
+    await context.addInitScript((language) => { const read = Storage.prototype.getItem; Storage.prototype.getItem = function (key) { return String(key).endsWith(':wassell_language') ? JSON.stringify(language) : read.call(this, key); }; }, lang);
     const page = await context.newPage();
     if (!fonts) await page.route('**/WasselTajawal*', (route) => route.abort());
-    const [address, hash] = path.split('#');
+    const [where, behind] = path.split(' » '), [address, hash] = where.split('#');
     await page.goto(`${origin}/${address}${address.includes('?') ? '&' : '?'}lang=${lang}${hash ? `#${hash}` : ''}`, { timeout: 120000 });
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => undefined);
     await page.evaluate(() => document.fonts.ready);
+    if (behind) { await page.locator(behind).first().click(); await page.locator('.unit-card').first().waitFor({ timeout: 15000 }); }
     await page.waitForTimeout(500);
     return { page, context };
   };

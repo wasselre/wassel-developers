@@ -12,8 +12,11 @@
  * The top row (Saad, 13 Dec 2026): the sections, the project, refresh and settings on one line, one height, one top edge.
  * The boxes are the standard 40 px (44 on a phone); the track's own frame adds 4 px around its 40 px items.
  */
-.mw-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--standard-space-12); min-width: 0; }
-.mw .mw-tabs { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+/* The row decides by its own width, not the screen's: the side menu takes 280 px of it. Without room for both, the project
+   and the tools take a second line, and the names wrap inside their track, so no section is ever covered. */
+.mw-bar-room { container: mw-bar / inline-size; min-width: 0; }
+.mw-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); min-width: 0; }
+.mw .mw-tabs { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
 /*
  * MB-UI-1: the computer's top bar is the workspace level: a white track with icons, items 16/700 and 40 px, the open one
  * sand with a 1.5 px earth ring, as the phone's segmented tabs mark theirs. The section strip under it is a bare row
@@ -50,23 +53,25 @@
 .mw-picker__sheet li { display: flex; flex-direction: column; gap: var(--standard-space-8); }
 .mw-picker__sheet .shell-tabs__sheet-item--current { background: var(--standard-sand); box-shadow: inset 0 0 0 1.5px var(--standard-earth); color: var(--standard-shade); }
 .mw-picker__sheet .mw-picker__sub { width: auto; margin-inline-start: var(--standard-space-32); font-weight: var(--standard-weight-bold); }
-.mw-bar-actions { display: flex; flex: 0 1 auto; align-items: center; gap: var(--standard-space-8); min-width: 0; font-family: var(--standard-font-family); }
+.mw-bar-actions { display: flex; flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; align-items: center; gap: var(--standard-space-8); min-width: 0; font-family: var(--standard-font-family); }
+/* In the row the project box gives way to 112 px before anything takes a second line. */
+.mw-bar > .mw-bar-actions:has(.mw-project) { flex: 1 1 208px; max-width: 276px; }
 .mw-project { flex: 0 1 180px; width: 180px; min-width: 112px; }
 .mw-project .standard-picker-trigger__value > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mw-tool { box-sizing: border-box; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: var(--standard-tap-computer); min-width: var(--standard-tap-computer); height: var(--standard-tap-computer); min-height: var(--standard-tap-computer); padding: 0; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white); color: var(--standard-earth); }
 .mw-tool:hover { background: var(--standard-cream); }
 .mw-tool:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .mw-tool svg { width: 20px; height: 20px; }
-/* Between a phone and 1280 px the six names keep their line without their icons (P13.F2: one row). */
-@media (min-width: 768px) and (max-width: 1279px) {
+/* Too narrow for icons, names and tools together, the six names keep the line without their icons (P13.F2: one row). */
+@container mw-bar (max-width: 979px) {
   .mw .mw-tabs .app-tab svg { display: none; }
   .mw .mw-tabs .app-tab { padding: 0 var(--standard-space-8); }
 }
 @media (max-width: 767px) {
-  .mw-bar { gap: var(--standard-space-8); }
+  .mw-bar { flex-wrap: nowrap; gap: var(--standard-space-8); }
   /* The section says its name; its room goes to the project's name. */
   .mw-picker__icon { display: none; }
-  .mw-bar-actions { flex: 1 1 0; justify-content: flex-end; }
+  .mw-bar > .mw-bar-actions:has(.mw-project), .mw-bar-actions { flex: 1 1 0; max-width: none; justify-content: flex-end; }
   .mw-project { flex: 1 1 0; width: auto; min-width: 0; max-width: 200px; }
   .mw-tool { width: var(--standard-tap-phone); min-width: var(--standard-tap-phone); height: var(--standard-tap-phone); min-height: var(--standard-tap-phone); }
 }

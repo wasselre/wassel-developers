@@ -36,6 +36,8 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { checkTopRow } from '../marketing-top-row.mjs';
+import { startMarketingPreview } from '../marketing-ui-preview.mjs';
 import { fillAndDigitProblems, readFillsAndDigits } from './studio.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -711,6 +713,12 @@ async function main() {
       }
       await checkWorkspacePostResults(page, server.origin, lang);
     }
+    // The same top row inside the app's own frame, whose side menu takes 280 px of the screen.
+    const framed = await startMarketingPreview();
+    try {
+      const covered = await checkTopRow(await browser.newPage({ reducedMotion: 'reduce' }), framed.origin);
+      if (covered.length) throw new Error(`${covered.length} top-row checks failed:\n  ${covered.join('\n  ')}`);
+    } finally { framed.child.kill('SIGTERM'); }
     console.log('Marketing rendered checks passed.');
   } finally {
     if (browser) await browser.close();

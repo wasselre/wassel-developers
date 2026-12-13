@@ -1,6 +1,6 @@
 import { MarketingPageTitle } from '../StandardControls';
 import { useMarketingApi, useMarketingRead, MarketingReadFeedback } from '../MarketingFeedback';
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LayoutGrid, RefreshCw, Settings2 } from 'lucide-react';
@@ -29,6 +29,26 @@ import { linkOfPath, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKS
 import '../studio.css';
 import '../sectionPages.css';
 import './workspace.css';
+
+/**
+ * Whether the top bar has room for the project, refresh and settings beside its own title and buttons. Measured on the
+ * bar itself, since the side menu's width changes it; with less, they stay on a line of their own in the page.
+ */
+const ROOM_ON_TOP = 820;
+function useRoomOnTop(host: HTMLElement | null): boolean {
+  const [room, setRoom] = useState(false);
+  useLayoutEffect(() => {
+    const bar = host?.parentElement?.parentElement;
+    if (!bar) { setRoom(false); return undefined; }
+    const look = () => setRoom(bar.clientWidth >= ROOM_ON_TOP);
+    look();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(look);
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [host]);
+  return room;
+}
 
 const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
 
@@ -122,6 +142,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
     allowed: true,
   });
   const toolsHost = useSectionPlacement((placement) => placement.toolsHost);
+  const toolsOnTop = useRoomOnTop(toolsHost) && sectionsInMenu;
   const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
 
   // The project, refresh and settings: one 40 px row with the six sections; with the sections in the side menu they sit in
@@ -160,8 +181,8 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
 
   return (
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
-      {sectionsInMenu && toolsHost && createPortal(tools, toolsHost)}
-      {(!sectionsInMenu || !toolsHost) && <div className="mw-bar">
+      {toolsOnTop && toolsHost && createPortal(tools, toolsHost)}
+      {!toolsOnTop && <div className="mw-bar-room"><div className="mw-bar">
         {/* MW-TABS: the workspace's six sections. On a phone one section picker (the open section and ▾) that opens them
             in a sheet, so the section strip under it is the only segmented row on the screen (MB-UI-2, MB-BW-1, P6.4).
             On a computer all six in a white track, the open one sand with an earth ring; the strip under it is a bare
@@ -184,7 +205,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
           </nav>
         )}
         {tools}
-      </div>}
+      </div></div>}
       {/* This strip stays on the page when sections are listed in the side menu: it switches views inside the open tab
           (P6.4), while the six main tabs above are the workspace's sections and move to the menu. */}
       {/* The open tab's sections: the shared workspace section bar (3 + «المزيد» on a phone, P6.1); on a computer the

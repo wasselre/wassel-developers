@@ -192,9 +192,13 @@
   }
 }
 
-/* A name is never shortened here: beside the side menu and on a phone the longest one takes a second line. */
-.deal-money-card .standard-key-figure__label {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
+/* Five figures, when money was refunded and moved: one row where there is room, else two to a row with the last one across. */
+.deal-money-card--five .standard-key-figures {
+  --standard-key-figures-columns: 5;
+}
+
+@container (max-width: 620px) {
+  .deal-money-card--five .standard-key-figures > :last-child {
+    grid-column: 1 / -1;
+  }
 }

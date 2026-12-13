@@ -46,6 +46,13 @@ export function sampleMoney(deals: Array<{ id: string; unit: string; status: str
   // Cancelled before anybody decided.
   const undecided = all[at('39')];
   if (undecided) Object.assign(undecided, blank({ closed: true, targets: [other('30', 780_000)] }));
+  // Settled, with every kind of step behind it: 50,000 refunded, 40,000 moved, the rest kept.
+  const done = all[at('42')];
+  if (done) Object.assign(done, blank({ closed: true, payments: 100_000, settlement: decided('refund'), steps: [
+    { id: 's5', kind: 'refund', amount: 50_000, reason: 'العميل غيّر رأيه', status: 'paid', requested_at: ago(11), requested_by: LINA, approved_at: ago(10), approved_by: ME, paid_at: ago(9), paid_on: ago(9).slice(0, 10), paid_by: OMAR, reference: 'TRX-5512' },
+    { id: 's6', kind: 'move', amount: 40_000, reason: 'العميل اختار وحدة أخرى', status: 'approved', requested_at: ago(8), requested_by: LINA, approved_at: ago(7), approved_by: ME, target: unit('t-30', '30'), to_deposit: 20_000 },
+    { id: 's7', kind: 'deduction', deduction_type: 'no_refund', amount: 30_000, reason: 'حسب العقد', status: 'approved', requested_at: ago(6), requested_by: LINA, approved_at: ago(5), approved_by: ME },
+  ] as MoneyStep[] }));
   // The new deal a move paid for.
   const into = all[at('24')];
   if (into) into.movedIn = [{ id: 's2', amount: 40_000, from: { ...unit(at('33'), '33'), status: 'cancelled' }, to_deposit: 20_000, unplaced: 20_000, approved_at: ago(3) }];

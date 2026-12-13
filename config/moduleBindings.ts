@@ -376,6 +376,10 @@ export const modulesConfig = {
         },
         {
           "kind": "sales",
+          "prefix": "refunds."
+        },
+        {
+          "kind": "sales",
           "prefix": "reservation_requests."
         },
         {

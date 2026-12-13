@@ -270,6 +270,7 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     deal('هند الزهراني · نموذج', '33', 'cancelled', { cancelled_at: ago(2), unit: { id: 'u7', number: '33', status: 'available' } }),
     deal('ماجد السبيعي · نموذج', '36', 'cancelled', { cancelled_at: ago(1), confirmed_at: null, unit: { id: 'u8', number: '36', status: 'available' } }),
     deal('لمى العنزي · نموذج', '39', 'cancelled', { cancelled_at: ago(30), unit: { id: 'u9', number: '39', status: 'available' } }),
+    deal('رنا الغامدي · نموذج', '42', 'cancelled', { cancelled_at: ago(12), unit: { id: 'u10', number: '42', status: 'available' } }),
   ];
   const funds = sampleMoney(deals.map((d) => ({ id: d.row.id, unit: d.row.unit.number ?? '', status: d.row.status })));
   const moneyApi = moneyApiOf(funds, role === 'manager' ? { request: true, approve: true, pay: true } : { request: false, approve: false, pay: false }, (work) => write(work));

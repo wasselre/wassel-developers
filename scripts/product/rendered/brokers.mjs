@@ -615,8 +615,19 @@ async function checkMoney(page, origin, width, lang) {
   await open(page, origin, width, at('d7'));
   await card.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-card`, width, 1);
-  const short = await card.locator('.standard-key-figure__label').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
-  if (short.length) throw new Error(`${label}: shortened names over the figures: ${short.join(', ')}`);
+  // Every figure is whole: no name, amount or line under it is shortened or cut by its box.
+  const whole = async (deal) => {
+    const cut = await card.locator('.standard-key-figure, .standard-key-figure > *').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent));
+    if (cut.length) throw new Error(`${label}: cut figures on ${deal}: ${cut.join(' | ')}`);
+  };
+  await whole('d7');
+  // Refunded and moved, each by its own name, on a settled deal.
+  await open(page, origin, width, at('d10'));
+  await card.waitFor({ state: 'visible' });
+  await says(card, t('المُسترد', 'Refunded (SAR)'), '50,000', t('المنقول', 'Moved (SAR)'), '40,000', '30,000');
+  await whole('d10');
+  await open(page, origin, width, at('d7'));
+  await card.waitFor({ state: 'visible' });
   await press(card, 'مراجعة الطلب', 'Review the request');
   await says(dialog(page), '15,000');
   await checkBasics(page, `${label}-approve`, width, 1);

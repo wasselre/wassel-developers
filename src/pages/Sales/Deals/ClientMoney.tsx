@@ -171,13 +171,14 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   return (
     <Section id="deal-money" title={t('مبلغ العميل', 'Client’s money')}
       actions={<>{m.state && <StatusChip tone={m.state === 'settled' ? 'success' : 'sand'}>{w(MONEY_STATE[m.state].waiting ?? MONEY_STATE[m.state].now)}</StatusChip>}{menu.length > 0 && <ActionsMenu items={menu} />}</>}>
-      <div className="deal-money-card">
+      <div className={refunded > 0 && moved > 0 ? 'deal-money-card deal-money-card--five' : 'deal-money-card'}>
         {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
         <KeyFigures label={t('أرقام مبلغ العميل', 'The client’s money in figures')} items={[
           { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), value: bare(m.totals.paid), hint: movedIn > 0 ? t(`منقول ${bare(movedIn)}`, `${bare(movedIn)} moved in`) : undefined },
           { key: 'kept', label: t('المحتجز (ر.س)', 'Kept (SAR)'), value: bare(m.totals.kept) },
-          { key: 'out', label: t('مُسترد أو منقول\u00a0(ر.س)', 'Refunded or moved\u00a0(SAR)'), value: bare(refunded + moved), hint: refunded > 0 && moved > 0 ? t(`مُسترد ${bare(refunded)} · منقول ${bare(moved)}`, `${bare(refunded)} refunded · ${bare(moved)} moved`)
-            : refunded > 0 ? t('مُسترد', 'Refunded') : moved > 0 ? t('منقول', 'Moved') : undefined },
+          // Each by its own name, so nothing that moved reads as paid out; the second box only when both happened.
+          ...(refunded > 0 || moved === 0 ? [{ key: 'refunded', label: t('المُسترد (ر.س)', 'Refunded (SAR)'), value: bare(refunded) }] : []),
+          ...(moved > 0 ? [{ key: 'moved', label: t('المنقول (ر.س)', 'Moved (SAR)'), value: bare(moved) }] : []),
           { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`بانتظار ${bare(waiting)}`, `${bare(waiting)} waiting`) : undefined },
         ]} />
         {movedInto}

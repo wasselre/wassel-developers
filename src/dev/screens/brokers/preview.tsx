@@ -36,7 +36,7 @@ if (!import.meta.env.DEV) throw new Error('The brokers design preview is develop
  *   ?many=1                                    450 registrations (200 a read) and 200 portal events
  *   ?records=1                                 this person also records instalment payments
  *   ?deal=<id>                                 open a deal (deals screen): d1 financing, d2 transfer, d3 handover, d4 confirmed (cancel it: money paid),
- *                                              d6 cancel with a deposit nobody confirmed, d7 d8 d9 cancelled deals with money
+ *                                              d6 cancel with a deposit nobody confirmed, d7 d8 d9 cancelled deals with money, d10 settled
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const BASE = '/design-standard-brokers-preview.html';

@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261213180000 (Sales review point 29): when a broker's commission may be paid,
+// Local PGlite checks for 20261213205000 (Sales review point 29): when a broker's commission may be paid,
 // and the proof of the payment. The chain of test-broker-campaigns-database.mjs, then this migration. The numbers
 // in the labels are the test list in the plan. Synthetic data only; nothing is sent.
 // Run with: node scripts/test-commission-timing-database.mjs
@@ -190,6 +190,12 @@ await load('_meta_insights.sql');
 await load('_tracked_links.sql');
 await load('_broker_portal_access.sql');
 await load('_broker_review.sql');
+// Released just before this one (20261213200000). It also changes client_interest_detect_links, which this chain does not have.
+{
+  const links = readdirSync('supabase/migrations').map((file) => /CREATE OR REPLACE FUNCTION public\.client_interest_detect_links[\s\S]*?\n\$function\$;?/.exec(readFileSync('supabase/migrations/' + file, 'utf8'))?.[0]).filter(Boolean);
+  await db.exec(links[links.length - 1]);
+  await load('_not_interested_lost.sql');
+}
 // A commission of each kind is made before the migration, to see what release day does to it (RELEASE below).
 const beforeRelease = async (make) => { const made = await make(); await load('_commission_timing.sql'); return made; };
 

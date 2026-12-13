@@ -142,6 +142,16 @@ describe('START', () => {
     expect(await stop(chat, at(2))).toMatchObject({ stopped: true });
     expect(await block(chat)).toBe('opted_out');
   });
+  it('finds a customer the list alone has stopped: blocked in every chat until START', async () => {
+    const p = await person(2);
+    for (const chat of p.chats) await enqueue(await message(chat, 'Hello', at(0)));
+    expect(await block(p.chats[0]!)).toBeNull();
+    // On the other chat only, and no conversation is marked stopped.
+    await q(`insert into app_whatsapp_opt_outs(chat_wid,source,opted_out_at) values($1,'keyword',$2)`, [p.chats[1], at(1)]);
+    expect([await status(p.chats[0]!), await block(p.chats[0]!), await block(p.chats[1]!)]).toEqual(['active', 'opted_out', 'opted_out']);
+    await start(p.chats[0]!, at(2));
+    expect([await block(p.chats[0]!), await block(p.chats[1]!)]).toEqual([null, null]);
+  });
   it('clears every chat of the client, also one with no assistant conversation, with one row each', async () => {
     const p = await person(3);
     await enqueue(await message(p.chats[1]!, 'Hello', at(0)));
@@ -162,12 +172,12 @@ describe('START', () => {
     await start(p.chats[0]!, at(1));
     expect((await backs(p)).map((b) => b.stopped_at === null)).toEqual([false, true]);
   });
-  it('with no stop answers false and is remembered on that chat only, so an older stop arriving late is over', async () => {
+  it('with no stop answers false and is remembered on every chat, so an older stop arriving late on any is over', async () => {
     const p = await person(2);
     expect(await start(p.chats[0]!, at(5))).toEqual({ back: false, chats: [] });
-    expect(await backs(p)).toMatchObject([{ chat_wid: p.chats[0], stopped_at: null }]);
-    expect(await stop(p.chats[0]!, at(4))).toMatchObject({ committed: true, stopped: false });
-    expect([await status(p.chats[0]!), (await outs(p)).length]).toEqual(['active', 0]);
+    expect((await backs(p)).map((b) => [b.chat_wid, b.stopped_at])).toEqual(sorted(p).map((chat) => [chat, null]));
+    for (const chat of p.chats) expect(await stop(chat, at(4))).toMatchObject({ committed: true, stopped: false });
+    expect([await status(p.chats[0]!), await status(p.chats[1]!), (await outs(p)).length]).toEqual(['active', 'active', 0]);
   });
   it('on one chat, then a late older stop on another, stops nobody; a newer one does', async () => {
     const p = await person(2);
@@ -367,12 +377,12 @@ describe('the turn that answers START', () => {
     await says(chat, at(2), 'START');
     expect((await turn(chat)).planned.reply).toBe('Welcome. How can I help you?');
   });
-  it('from someone who never stopped: the greeting, one row, nothing else', async () => {
+  it('from someone who never stopped: the greeting, one row per chat, nothing else', async () => {
     const p = await person(2); const chat = p.chats[0]!;
     expect((await says(chat, at(0))).back).toEqual({ back: false, chats: [] });
     const { planned } = await turn(chat);
     expect(planned).toMatchObject({ reply: GREETING, actions: [] });
-    expect([(await backs(p)).length, await outs(p), await status(chat)]).toEqual([1, [], 'active']);
+    expect([(await backs(p)).length, await outs(p), await status(chat)]).toEqual([2, [], 'active']);
   });
   it('with greetings off the model answers, without the tool that stops; calling it anyway stops nobody', async () => {
     const p = await person(1); const chat = p.chats[0]!;

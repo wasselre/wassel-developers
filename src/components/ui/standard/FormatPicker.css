@@ -34,7 +34,7 @@
 /* Few choices on a computer (feed, story and Reels; the Designer's three): the phones are large, for a person to compare. */
 @media (min-width: 768px) {
   .standard-formats__choices[data-few] { grid-template-columns: repeat(auto-fill, minmax(144px, 176px)); }
-  [data-few] .standard-formats__choice { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--standard-space-8); text-align: center; }
+  [data-few] .standard-formats__choice { grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; gap: var(--standard-space-8); text-align: center; }
   [data-few] .standard-formats__text { justify-items: center; padding: 0; }
   [data-few] .standard-formats__phone { width: 72px; height: 130px; padding: 4px; border-radius: var(--standard-radius-12); }
   [data-few] .standard-formats__screen { gap: 5px; padding-block: 7px; border-radius: 8px; }

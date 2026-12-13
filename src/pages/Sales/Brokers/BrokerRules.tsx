@@ -60,6 +60,7 @@ export function BrokerRulesStandard() {
           <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void save(); }}>
             {notice && !failure && <p role="status" className="brokers-note brokers-note--success">{t('حُفظت القواعد.', 'Rules saved.')}</p>}
             {failure && <FailureInView failure={failure} onRetry={() => save()} onClose={() => setFailure(null)} />}
+            <div className="brokers-rules">
             <TextField label={t('مدة سريان التسجيل (أيام)', 'A registration stays valid for (days)')} inputMode="numeric" dir="ltr" value={days} disabled={!canEdit}
               required onChange={(v) => { setDays(v); setNotice(false); }} validate={() => daysValue.error} />
             <TextField label={t('العمولة الافتراضية (%)', 'Default commission (%)')} inputMode="decimal" dir="ltr" value={percent} disabled={!canEdit}
@@ -71,6 +72,7 @@ export function BrokerRulesStandard() {
             </div>}
             <Switch label={t('يمكن أن يكون للعميل أكثر من وسيط', 'A client can have more than one broker')}
               description={t('العمولة لأول تسجيل.', 'The earliest registration earns the commission.')} checked={multiple} disabled={!canEdit} onChange={(v) => { setMultiple(v); setNotice(false); }} />
+            </div>
           </StandardForm>
           {!narrow && saveButton && <MainAction>{saveButton}</MainAction>}
         </Section>

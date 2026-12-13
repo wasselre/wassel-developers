@@ -119,8 +119,10 @@ export default function CommissionsPage() {
     { key: 'amount', label: t('العمولة', 'Commission'), kind: 'text', phone: 'fact', value: (r) => moneyText(r.c.amount, lang),
       render: (r) => <span className="brokers-cell"><Num>{moneyText(r.c.amount, lang)}</Num>
         <span className="brokers-cell__sub"><Num>{`${percentText(r.c.percent)} ${t('من', 'of')} ${moneyText(r.c.deal_value, lang)}`}</Num></span></span> },
-    { key: 'stage', label: t('مرحلة الصفقة', 'Deal stage'), kind: 'text', phone: 'fact', value: (r) => stageText(r.c, isAr) || '—' },
-    { key: 'note', label: t('ما تنتظره', 'What it waits for'), kind: 'text', phone: 'fact', value: (r) => note(r.c), render: (r) => <Num>{note(r.c) || '—'}</Num> },
+    { key: 'note', label: t('ما تنتظره', 'What it waits for'), kind: 'text', phone: 'fact', value: (r) => note(r.c),
+      // The deal's stage sits under what the commission waits for: a column of its own pushed the actions off a tablet.
+      render: (r) => <span className="brokers-cell"><Num>{note(r.c) || '—'}</Num>
+        {stageText(r.c, isAr) && <span className="brokers-cell__sub">{`${t('مرحلة الصفقة', 'Deal stage')}: ${stageText(r.c, isAr)}`}</span>}</span> },
     { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => ({ label: COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1], tone: TONE[r.c.status] }),
       render: (r) => <StatusChip tone={r.c.recovery_status === 'needed' ? 'danger' : TONE[r.c.status]}>{COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1]}</StatusChip> },
   ];
@@ -131,7 +133,7 @@ export default function CommissionsPage() {
     const out: DataRowAction[] = [];
     if (c.status === 'pending' && canReview) out.push({ key: 'review', label: `${reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis')} · ${name}`, text: reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis'), icon: reviewed ? undefined : <ClipboardCheck aria-hidden="true" size={18} />, opensDialog: true, next: !reviewed, onClick: () => setSheet({ kind: 'review', c }) });
     if (c.status === 'pending' && canApprove && reviewed) out.push({ key: 'approve', label: `${t('اعتماد', 'Approve')} · ${name}`, text: acting === c.id ? t('جارٍ الاعتماد…', 'Approving…') : t('اعتماد', 'Approve'), icon: <BadgeCheck aria-hidden="true" size={18} />, next: true, onClick: () => { void approve(c); } });
-    if (c.status === 'approved' && canPay) out.push({ key: 'pay', label: `${t('تسجيل الصرف', 'Mark paid')} · ${name}`, text: t('تسجيل الصرف', 'Mark paid'), icon: <Banknote aria-hidden="true" size={18} />, opensDialog: true, next: !waitsForDeal(c),
+    if (c.status === 'approved' && canPay) out.push({ key: 'pay', label: `${t('تسجيل الصرف', 'Mark paid')} · ${name}`, text: t('تسجيل الصرف', 'Mark paid'), icon: <Banknote aria-hidden="true" size={18} />, opensDialog: true, next: true,
       disabledReason: waitsForDeal(c) ? t('بعد الإفراغ', 'After the title transfer') : undefined, onClick: () => setSheet({ kind: 'pay', c }) });
     if (c.recovery_status === 'needed' && canRecover) out.push({ key: 'recovery', label: `${t('اتخاذ القرار', 'Decide')} · ${name}`, text: t('اتخاذ القرار', 'Decide'), icon: <Scale aria-hidden="true" size={18} />, opensDialog: true, next: true, onClick: () => setSheet({ kind: 'recovery', c }) });
     if ((c.status === 'pending' || c.status === 'approved') && canCancel) out.push({ key: 'cancel', label: `${t('إلغاء', 'Cancel')} · ${name}`, text: t('إلغاء', 'Cancel'), opensDialog: true, onClick: () => setSheet({ kind: 'cancel', c }) });

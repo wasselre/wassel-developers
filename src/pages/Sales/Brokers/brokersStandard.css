@@ -543,3 +543,11 @@
 .brokers-screen--phone .brokers-tel {
   min-height: var(--standard-tap-phone);
 }
+
+/* The rules side by side on a computer, one under another on a phone (owner UI rule 10, P13.K5). */
+.brokers-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--standard-space-16) var(--standard-space-24);
+  align-items: start;
+}

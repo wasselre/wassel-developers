@@ -1,7 +1,5 @@
 /* Brochures (S1): its own layout only, in the look of the Studio's shared cards (pieces/pieces.css). Tokens only. */
 .br-page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-16); min-width: 0; color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
-.br-page > .br-head { margin: 0; }
-.br-head > .standard-page-top { flex: 1 1 auto; min-width: 0; }
 .br-page h2, .br-page h3 { margin: 0; font-family: inherit; }
 
 .br-quiet { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); line-height: var(--standard-line-interface); }
@@ -91,6 +89,10 @@
   .br-open__body:has([data-device='phone']) .st-facts { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* A landscape brochure opens on the laptop, which is half as tall as the phone: its stage takes the laptop's own height
+   instead of waiting at the phone's, so no empty band is left around it. */
+.br-open .br-device--wide { --device-tall: 0px; }
+
 /* Before the first brochure. */
 .br-steps { display: grid; margin: 0; padding: 0; list-style: none; }
 .br-steps li { display: flex; align-items: center; gap: var(--standard-space-12); min-height: 56px; padding-block: var(--standard-space-8); border-top: 1px solid var(--standard-divider-10); }
@@ -151,10 +153,19 @@
   .br-choices[data-choice='br-profile'] .br-choice__art { flex: 0 0 72px; height: 88px; }
 }
 @media (max-width: 767px) {
-  /* One row of filters that swipes sideways (P8.3), so the first brochure is on the first screen. */
-  .br-bar > .studio-filters { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* One row: the filters swipe sideways (P8.3) beside Grid | List. A card is its cover beside its words, so two brochures show. */
+  .br-bar { flex-wrap: nowrap; }
+  .br-bar > .standard-view-switch { flex: 0 0 auto; }
+  .br-bar > .studio-filters { flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .br-bar > .studio-filters::-webkit-scrollbar { display: none; }
   .br-bar > .studio-filters > * { flex: 0 0 auto; white-space: nowrap; }
+  .br-cards { gap: var(--standard-space-12); }
+  .br-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-content: start; gap: var(--standard-space-8) var(--standard-space-12); padding: var(--standard-space-12); }
+  .br-card > * { grid-column: 1 / -1; }
+  .br-card > .br-cover { grid-column: 1; grid-row: 1 / 3; height: 136px; padding: var(--standard-space-4); }
+  .br-card > .br-card__words { grid-column: 2; grid-row: 1; }
+  .br-card > .st-card__foot { grid-column: 2; grid-row: 2; align-self: end; margin: 0; }
+  .br-card__words h3 { font-size: var(--standard-text-16); }
 }
 /* Inside the phone's pop-up the brochure has no second box around it. */
 .br-open--bare { padding: 0; border: 0; }

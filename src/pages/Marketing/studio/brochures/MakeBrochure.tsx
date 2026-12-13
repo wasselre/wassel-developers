@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
 import { TextField } from '@/components/ui/standard/Field';
-import { PostPreview, type PostPreviewProps } from '@/components/ui/standard/PostPreview';
+import { PostPreview } from '@/components/ui/standard/PostPreview';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { TaskPage } from '@/components/ui/standard/TaskPage';
 import type { ProfileRow } from '@/lib/studioBrochures/client';
@@ -41,12 +41,11 @@ function PictureChoice<T extends string>({ label, name, value, options, onChange
   );
 }
 
-export function MakeBrochure({ value, onChange, profiles, list, account, reason, busy, onMake, onClose }: {
+export function MakeBrochure({ value, onChange, profiles, list, reason, busy, onMake, onClose }: {
   value: BrochureChoices;
   onChange: (patch: Partial<BrochureChoices>) => void;
   profiles: ProfileRow[];
   list: Listed[];
-  account?: PostPreviewProps['account'];
   reason?: string;
   busy: boolean;
   onMake: () => void;
@@ -99,7 +98,7 @@ export function MakeBrochure({ value, onChange, profiles, list, account, reason,
               ? s.text(`${name(example.row)}، صُنع بهذا الملف.`, `${name(example.row)}, made with this profile.`)
               : s.text('لم يُصنع بهذا الملف بروشور بهذا الشكل بعد.', 'No brochure in this shape was made with this profile yet.')}</p>
             <DevicePreview size="small" device={deviceFor(value.orientation)} label={s.text('مثال من بروشور سابق', 'An example from an earlier brochure')}>
-              <PostPreview kind="document" account={account ?? { name: s.text('بروشور', 'Brochure') }} emptyText={s.text('لا مثال بعد', 'No example yet')}
+              <PostPreview kind="document" account={{ name: example ? name(example.row) : s.text('بروشور', 'Brochure') }} emptyText={s.text('لا مثال بعد', 'No example yet')}
                 media={example?.cover ? [{ type: 'image', url: example.cover, alt: s.text(`غلاف ${name(example.row)}`, `The cover of ${name(example.row)}`) }] : []} />
             </DevicePreview>
           </StudioCard>

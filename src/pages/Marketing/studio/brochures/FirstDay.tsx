@@ -2,13 +2,13 @@
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { DevicePreview } from '@/components/ui/standard/DevicePreview';
-import { PostPreview, type PostPreviewProps } from '@/components/ui/standard/PostPreview';
+import { PostPreview } from '@/components/ui/standard/PostPreview';
 import { useStudio } from '../../StudioWorkspace';
 import { StudioCard, StudioColumns } from '../pieces';
 import { LinkButton } from './common';
 
-export function FirstDay({ hasContact, noContactText, account, onMake }: {
-  hasContact: boolean; noContactText?: string; account?: PostPreviewProps['account']; onMake: () => void;
+export function FirstDay({ hasContact, noContactText, onMake }: {
+  hasContact: boolean; noContactText?: string; onMake: () => void;
 }) {
   const s = useStudio();
   const steps = [
@@ -38,7 +38,7 @@ export function FirstDay({ hasContact, noContactText, account, onMake }: {
       side={(
         <StudioCard label={s.text('معاينة البروشور', 'The brochure preview')}>
           <DevicePreview size="small" label={s.text('مكان صفحات أول بروشور', 'Where the first brochure’s pages will show')}>
-            <PostPreview kind="document" account={account ?? { name: s.text('بروشور', 'Brochure') }} emptyText={s.text('تظهر صفحات أول بروشور هنا', 'The first brochure’s pages show here')} />
+            <PostPreview kind="document" account={{ name: s.text('أول بروشور', 'The first brochure') }} emptyText={s.text('تظهر صفحات أول بروشور هنا', 'The first brochure’s pages show here')} />
           </DevicePreview>
         </StudioCard>
       )}

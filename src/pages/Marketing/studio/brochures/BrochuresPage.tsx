@@ -9,15 +9,15 @@ import ConfirmModal from '@/components/ui/ConfirmModal';
 import { Button } from '@/components/ui/standard/Button';
 import { StandardLink } from '@/components/ui/standard/Link';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { PageTop } from '@/components/ui/standard/PageTop';
 import { LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { captureTaskPageReturn, restoreTaskPageReturn, type TaskPageReturn } from '@/components/ui/standard/TaskPage';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { NOT_IN_PLAN } from '@/lib/aiPlanText';
+import { MarketingPageHead } from '../../MarketingPageHead';
 import { ErrorNotice, useStudio } from '../../StudioWorkspace';
 import { useAct, useLoad } from '../common';
-import { useGridList, useStudioAccount } from '../pieces';
+import { useGridList } from '../pieces';
 import { BrochureBar, BrochureList, NothingWaiting, useBrochureFilter } from './BrochureList';
 import { BrochurePages, type ReadPages } from './BrochurePages';
 import { Note, useBrochureName, type Ask, type BrochureDesk } from './common';
@@ -56,8 +56,6 @@ export function BrochuresPage() {
   const waiting = useLoad(() => (canRelease ? quiet(brochureApi.waiting(), { brochures: [], covers: {} }) : Promise.resolve(null)), [canRelease]);
   const { busy, run: act } = useAct();
   const { confirmCost, costDialog } = useAiCostConfirm();
-  const company = useStudioAccount();
-  const account = company.named ? company.account : undefined;
 
   const [params, setParams] = useSearchParams();
   const [layout, setLayout] = useGridList();
@@ -236,7 +234,7 @@ export function BrochuresPage() {
   if (making && canMake && o) {
     return (
       <>
-        <MakeBrochure value={choices} onChange={patch} profiles={profiles} list={list} account={account} reason={makeReason} busy={busy} onMake={make} onClose={closeMake} />
+        <MakeBrochure value={choices} onChange={patch} profiles={profiles} list={list} reason={makeReason} busy={busy} onMake={make} onClose={closeMake} />
         {questions}
       </>
     );
@@ -244,16 +242,13 @@ export function BrochuresPage() {
   const failed = [overview, status, waiting, run].find((r) => r.error);
   return (
     <div className="br-page">
-      {/* The page head, in one place for the kit's MarketingPageHead to take over. */}
-      <div className="app-section-head br-head">
-        <PageTop title={s.text('البروشورات', 'Brochures')} phone={narrow}
-          help={{ topic: s.text('البروشورات', 'Brochures'), content: <p>{s.text('بروشورات مطبوعة لمشاريع الشركة بهويتها، من معلومات المشروع الموثّقة وصوره. لا يُرسل بروشور حتى يعتمده من يملك صلاحية «اعتماد البروشورات للإرسال».', "Printed brochures for the company's projects in its own brand, from the project's verified facts and pictures. No brochure is sent until someone who may release brochures for sending releases it.")}</p> }}
-          views={canMake && o ? (
-            <ViewSwitch id="br-view" panelId="br-view-panel" label={s.text('عروض البروشورات', 'The views of Brochures')} value={view} onChange={setView}
-              items={[{ key: 'brochures', label: s.text('البروشورات', 'Brochures') }, { key: 'library', label: s.text('مكتبة الأساليب', 'Style library') }]} />
-          ) : undefined}
-          primary={canMake && o && !firstDay ? { label: s.text('اصنع بروشورًا', 'Make a brochure'), onClick: openMake } : undefined} />
-      </div>
+      <MarketingPageHead title={s.text('البروشورات', 'Brochures')}
+        help={<p>{s.text('بروشورات مطبوعة لمشاريع الشركة بهويتها، من معلومات المشروع الموثّقة وصوره. لا يُرسل بروشور حتى يعتمده من يملك صلاحية «اعتماد البروشورات للإرسال».', "Printed brochures for the company's projects in its own brand, from the project's verified facts and pictures. No brochure is sent until someone who may release brochures for sending releases it.")}</p>}
+        views={canMake && o ? (
+          <ViewSwitch id="br-view" panelId="br-view-panel" label={s.text('عروض البروشورات', 'The views of Brochures')} value={view} onChange={setView}
+            items={[{ key: 'brochures', label: s.text('البروشورات', 'Brochures') }, { key: 'library', label: s.text('مكتبة الأساليب', 'Style library') }]} />
+        ) : undefined}
+        primary={canMake && o && !firstDay ? { label: s.text('اصنع بروشورًا', 'Make a brochure'), onClick: openMake } : undefined} />
       <ErrorNotice error={failed?.error ?? null} attempt={failed?.attempt} onRetry={failed?.retry} />
       {blockedText && <Note>{blockedText}</Note>}
       {!blockedText && noContactText && !firstDay && (
@@ -276,12 +271,12 @@ export function BrochuresPage() {
               <div className="br-desk__list">
                 <BrochureList layout={layout} shown={filter.shown} desk={desk} chosen={narrow ? undefined : open?.row.id} onChoose={(item) => { setChosenId(item.row.id); setSheet(narrow); }} />
               </div>
-              {!narrow && open && <div className="br-desk__open"><BrochurePages key={open.row.id} item={open} desk={desk} account={account} readPages={readPages} /></div>}
+              {!narrow && open && <div className="br-desk__open"><BrochurePages key={open.row.id} item={open} desk={desk} readPages={readPages} /></div>}
             </div>
           </div>
         ) : (
           <>
-            {firstDay && <FirstDay hasContact={o!.has_contact} noContactText={noContactText} account={account} onMake={openMake} />}
+            {firstDay && <FirstDay hasContact={o!.has_contact} noContactText={noContactText} onMake={openMake} />}
             {canRelease && waiting.data && (!canMake || firstDay) && <NothingWaiting />}
           </>
         )}
@@ -289,7 +284,7 @@ export function BrochuresPage() {
 
       {narrow && pressed && (
         <Overlay open title={name(pressed.row)} phonePresentation="full-screen" onClose={() => setSheet(false)} suspend={Boolean(releasing || ask)}>
-          <BrochurePages key={pressed.row.id} item={pressed} desk={desk} account={account} readPages={readPages} heading={false} />
+          <BrochurePages key={pressed.row.id} item={pressed} desk={desk} readPages={readPages} heading={false} />
         </Overlay>
       )}
       {questions}

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { DevicePreview, type Device } from '@/components/ui/standard/DevicePreview';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { PostPreview, type PostPreviewProps, type PreviewMedia } from '@/components/ui/standard/PostPreview';
+import { PostPreview, type PreviewMedia } from '@/components/ui/standard/PostPreview';
 import type { brochureApi } from '@/lib/studioBrochures/client';
 import { useStudio } from '../../StudioWorkspace';
 import { useLoad } from '../common';
@@ -18,11 +18,9 @@ export const deviceFor = (orientation: 'portrait' | 'landscape'): Device => (ori
 export type ReadPages = (item: Listed) => Promise<Awaited<ReturnType<typeof brochureApi.brochure>> | null>;
 
 /** Give it `key={item.row.id}`: a newly chosen brochure starts at its cover, on its own device. */
-export function BrochurePages({ item, desk, account, readPages, heading = true }: {
+export function BrochurePages({ item, desk, readPages, heading = true }: {
   item: Listed;
   desk: BrochureDesk;
-  /** The company's account when it has a name; the brochure speaks for itself otherwise. */
-  account?: PostPreviewProps['account'];
   readPages: ReadPages;
   /** False inside a pop-up, whose title already names the brochure. */
   heading?: boolean;
@@ -56,8 +54,8 @@ export function BrochurePages({ item, desk, account, readPages, heading = true }
       {heading && <div className="br-open__head"><h2>{title(b)}</h2><BrochureChip row={b} /></div>}
       {read.error && <FailureBanner message={read.error} attempt={read.attempt} onRetry={read.retry} onClose={() => read.setError(null)} />}
       <div className="br-open__body">
-        <DevicePreview switchable turn device={device} onDeviceChange={setDevice} label={s.text(`كيف تبدو صفحات ${name(b)}`, `How the pages of ${name(b)} look`)}>
-          <PostPreview kind="document" account={account ?? { name: name(b) }} media={media} emptyText={none} index={page} onIndexChange={setPage} />
+        <DevicePreview switchable turn className={b.orientation === 'landscape' ? 'br-device--wide' : undefined} device={device} onDeviceChange={setDevice} label={s.text(`كيف تبدو صفحات ${name(b)}`, `How the pages of ${name(b)} look`)}>
+          <PostPreview kind="document" account={{ name: name(b) }} media={media} emptyText={none} index={page} onIndexChange={setPage} />
         </DevicePreview>
         <div className="br-open__side">
           <StudioFacts items={facts} />

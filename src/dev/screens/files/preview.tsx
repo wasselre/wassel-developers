@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useAppStore } from '@/stores/appStore';
@@ -8,6 +8,8 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import FilesPick from '@/pages/Files/FilesPick';
 import FilesPage from '@/pages/Files/FilesPage';
 import FilesLibraryPage from '@/pages/Files/FilesLibraryPage';
+import SalesKit from '@/pages/Sales/SalesKit';
+import CompanyFilesPage from '@/pages/Settings/CompanyFilesPage';
 import FilePickerModal from '@/pages/Files/library/FilePickerModal';
 import PostUploadModal from '@/pages/Files/library/PostUploadModal';
 import PermissionsPanel from '@/pages/Files/components/PermissionsPanel';
@@ -26,8 +28,9 @@ if (!import.meta.env.DEV) throw new Error('The Files design preview is developme
 /*
  * The real Files pickers and dialogs on synthetic TEST data, for review without signing in.
  *   ?view=picks|page|library|picker|post-upload|permissions|move|preview|duplicate|new-folder|save-view
- *                                                           which piece opens (picks by default); page and library
- *                                                           are whole screens
+ *          |sales-kit|company-papers
+ *                                                           which piece opens (picks by default); page, library,
+ *                                                           sales-kit and company-papers are whole screens
  *   ?kind=pdf|other                                           the file the preview opens (pdf by default)
  *   ?as=viewer                                                view-only: no rename, share, permissions or delete
  *   ?fail=move|create|preview|load|grant                      the sample server refuses that action (load: the list)
@@ -64,8 +67,9 @@ window.WebSocket = class {
 // A viewer is signed in as someone else, so the sample files are not theirs to change.
 const userId = viewer ? 'user-test-viewer' : PREVIEW_USER_ID;
 useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language, users: [{ ...OTHER_USER, is_active: true }, { ...SECOND_USER, is_active: true }], models: [], records: {} } as never);
-// Signed in with no workspace roles: access-gated extras stay hidden, as for a person without them.
-useAccessStore.setState({ me: { is_owner: false, workspaces: [] }, status: 'ready' } as never);
+// Signed in with no workspace roles: access-gated extras stay hidden, as for a person without them. The company papers
+// open as for someone who may add them.
+useAccessStore.setState({ me: { is_owner: view === 'company-papers', workspaces: [] }, status: 'ready' } as never);
 // The app's own t() follows i18n, which normally reads the saved language: set it from ?lang for this page only.
 void i18n.changeLanguage(language);
 
@@ -137,12 +141,18 @@ function Preview() {
       {view === 'picks' ? <Picks />
         : view === 'page' ? <div data-preview="page"><FilesPage /></div>
         : view === 'library' ? <div data-preview="library"><FilesLibraryPage /></div>
+        : view === 'sales-kit' ? <div data-preview="sales-kit"><SalesKit /></div>
+        : view === 'company-papers' ? <div data-preview="company-papers"><CompanyFilesPage /></div>
         : <Dialog />}
     </div>
   );
 }
 
-// The app always renders inside a router (the links rail navigates to records), so the preview does too.
+// The app always renders inside a router (the links rail navigates to records), so the preview does too. The two shelves
+// land on their own address with nothing after it, as from the menu: this page's ?view= would read as a library view.
+const landing = view === 'sales-kit' ? '/sales-workspace/kit' : view === 'company-papers' ? '/settings/company-files' : null;
 createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><BrowserRouter basename="/design-standard-files-preview.html"><Preview /></BrowserRouter></React.StrictMode>,
+  <React.StrictMode>{landing
+    ? <MemoryRouter initialEntries={[landing]}><Preview /></MemoryRouter>
+    : <BrowserRouter basename="/design-standard-files-preview.html"><Preview /></BrowserRouter>}</React.StrictMode>,
 );

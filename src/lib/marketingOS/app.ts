@@ -386,7 +386,8 @@ export function publicationState(
   )
     return "published";
   if (pub.hold_reason || pub.bundle_error || ["blocked", "failed"].includes(execution?.status ?? "")) return "attention";
-  if (execution?.status === 'submitted' && pub.bundle_status === 'SCHEDULED' && pub.scheduled_at && Date.parse(pub.scheduled_at)>now) return 'scheduled';
+  // Handed over and waiting for its time: SCHEDULED at the partner service, WAITING on Wassel's own connection (runner.ts).
+  if (execution?.status === 'submitted' && ['SCHEDULED', 'WAITING'].includes(pub.bundle_status ?? '') && pub.scheduled_at && Date.parse(pub.scheduled_at)>now) return 'scheduled';
   if (execution?.status === "processing" || execution?.status === "submitted")
     return "publishing";
   if (

@@ -68,6 +68,22 @@ describe("marketing production and execution", () => {
       "publishing",
     );
   });
+  it("says scheduled, not publishing, while a handed-over post waits for its time", () => {
+    const now = Date.parse("2026-12-13T09:00:00Z");
+    const sent = { status: "submitted" } as Execution;
+    const post = (bundle_status: string | null, scheduled_at: string, rest = {}) =>
+      ({ status: "scheduled", bundle_status, scheduled_at, ...rest }) as Publication;
+    // SCHEDULED: the partner service holds it. WAITING: Wassel's own connection holds it until its time.
+    for (const held of ["SCHEDULED", "WAITING"]) {
+      expect(publicationState(post(held, "2026-12-13T10:00:00Z"), sent, now)).toBe("scheduled");
+      expect(publicationState(post(held, "2026-12-13T08:59:00Z"), sent, now)).toBe("publishing");
+      expect(publicationState(post(held, "2026-12-13T10:00:00Z", { hold_reason: "error" }), sent, now)).toBe("attention");
+    }
+    expect(publicationState(post("PROCESSING", "2026-12-13T10:00:00Z"), sent, now)).toBe("publishing");
+    expect(publicationState(post(null, "2026-12-13T10:00:00Z"), sent, now)).toBe("publishing");
+    // Between the hand-over and the server's first look the job is only queued, with no status yet: scheduled as well.
+    expect(publicationState(post(null, "2026-12-13T10:00:00Z"), { status: "queued" } as Execution, now)).toBe("scheduled");
+  });
   it("filters project, mine, overdue, role assignment and paid/organic purpose together", () => {
     const data = {
       content: [content, { ...content, id: "other", project_id: "other" }],

@@ -11,7 +11,7 @@ import { DevicePreview, type Device } from "@/components/ui/standard/DevicePrevi
 import { HelpButton } from "@/components/ui/standard/HelpButton";
 import { Overlay } from "@/components/ui/standard/Overlay";
 import { PlatformMark, isPlatformKey } from "@/components/ui/standard/PlatformMark";
-import { PostPreview, type PreviewFormat, type PreviewKind } from "@/components/ui/standard/PostPreview";
+import { PostPreview, type PostPreviewProps, type PreviewFormat, type PreviewKind } from "@/components/ui/standard/PostPreview";
 import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import Thumb, { ThumbSigner, useThumbSigner, type ThumbAsset } from "../components/Thumb";
 import { useLatchedUrl } from "../lib/assetUrls";
@@ -135,7 +135,7 @@ function Cards({ posts, total, labels, metaOn, facebookOn, facebookNote, number,
                   <div className="post-card__who">
                     <h3 className="post-card__title">
                       {post.external_url
-                        ? <a href={post.external_url} target="_blank" rel="noopener noreferrer"><bdi>{post.title}</bdi> <ExternalLink size={14} aria-hidden="true" /></a>
+                        ? <a href={post.external_url} target="_blank" rel="noopener noreferrer"><LiveTitle title={post.title} /></a>
                         : <bdi>{post.title}</bdi>}
                     </h3>
                     <p className="post-card__place">
@@ -167,6 +167,13 @@ function Cards({ posts, total, labels, metaOn, facebookOn, facebookNote, number,
       {narrow && <Overlay open={sheet} onClose={() => setSheet(false)} title={s.text("معاينة المنشور", "Post preview")} phonePresentation="sheet">{preview}</Overlay>}
     </div>
   );
+}
+
+/** A live post's name with the "opens outside" arrow, which never drops to a line of its own. */
+export function LiveTitle({ title }: { title: string }) {
+  const words = title.trim().split(" ");
+  const last = words.pop() ?? "";
+  return <bdi>{words.length > 0 && `${words.join(" ")} `}<span className="post-title__end">{last} <ExternalLink size={14} aria-hidden="true" /></span></bdi>;
 }
 
 type Metric = [key: string, icon: LucideIcon, label: string, value: number | null];
@@ -202,7 +209,13 @@ function Picture({ post, files }: { post: ResultPost; files: Asset[] }) {
   );
 }
 
-/** The chosen post as people met it: its account, its files and its approved words. */
+/** Only the numbers the app has read: a missing one is left out, never sent as a zero. */
+function postNumbers(post: ResultPost): PostPreviewProps["stats"] {
+  const known = ([["likes", post.likes], ["comments", post.comments], ["shares", post.shares], ["saves", post.saves], ["views", post.views]] as const).filter(([, value]) => value != null);
+  return known.length ? Object.fromEntries(known) : undefined;
+}
+
+/** The chosen post as people met it: its account, its files, its approved words and its real numbers. */
 function ChosenPost({ post, files }: { post: ResultPost; files: Asset[] }) {
   const s = useStudio();
   const signer = useThumbSigner();
@@ -224,7 +237,7 @@ function ChosenPost({ post, files }: { post: ResultPost; files: Asset[] }) {
   const handle = s.data?.accounts?.find((item) => item.id === accountId)?.handle || s.instagram.routes?.find((item) => item.platform === post.platform)?.handle;
   return (
     <PostPreview kind={kind} platform={isPlatformKey(post.platform) ? post.platform : undefined} format={isFormat(first?.aspect_ratio) ? first.aspect_ratio : undefined}
-      account={{ name: handle || platformName(post.platform, s.ar) }} media={media} headline={media.length ? undefined : post.title}
+      account={{ name: handle || platformName(post.platform, s.ar), handle: handle && !/\s/.test(handle) ? handle : undefined }} stats={postNumbers(post)} media={media} headline={media.length ? undefined : post.title}
       // A Story carries no caption on any platform.
       caption={kind !== "story" && typeof caption === "string" && caption ? caption : undefined}
       emptyText={files.length ? signer?.error ? s.text("تعذّر عرض الصورة", "The picture could not be shown") : s.text("جارٍ تحميل الصورة…", "Loading the picture…") : s.text("لا صورة لهذا المنشور في التطبيق", "The app has no picture for this post")} />

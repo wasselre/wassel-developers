@@ -1,17 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { metaResultsStatus, refreshMetaResults, refreshSocialResults, type MetaReadError, type MetaRefreshResult } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { routesFor } from "@/lib/marketingOS/publishRoutes";
+import { MarketingPageHead } from "../MarketingPageHead";
 import { ErrorNotice, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
-import { HelpButton } from "@/components/ui/standard/HelpButton";
 import { LoadingShapes } from "@/components/ui/standard/States";
 import { ViewSwitch, viewSwitchTabId } from "@/components/ui/standard/ViewSwitch";
 import { LinkedInComments } from "./LinkedInComments";
-import { PostResultCards, cardPosts, type ResultLabels } from "./PostResultCards";
+import { LiveTitle, PostResultCards, cardPosts, type ResultLabels } from "./PostResultCards";
 import { CONNECTIONS_HOLDER, SocialNav, platformName } from "./SocialPage";
 import "./publishRoutes.css";
 import "./postResults.css";
@@ -207,20 +207,11 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   };
   return (
     <>
-      <div className="app-section-head">
-        <div className="post-results-title">
-          <h2>{s.text("النتائج", "Results")}</h2>
-          <HelpButton topic={s.text("النتائج", "Results")}><p>{s.text("المنشورات المنشورة في آخر 30 يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p></HelpButton>
-        </div>
-        <div className="app-actions">
-          {posts && posts.length > 0 && <ViewSwitch id={VIEWS} panelId={PANEL} label={s.text("عرض النتائج", "Results view")} value={view} onChange={setView}
-            items={[{ key: "cards", label: s.text("بطاقات", "Cards") }, { key: "list", label: s.text("قائمة", "List") }]} />}
-          <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
-            <RefreshCw size={15} className={busy ? "app-spin" : ""} />
-            {s.text("تحديث الأرقام", "Update numbers")}
-          </button>
-        </div>
-      </div>
+      <MarketingPageHead title={s.text("النتائج", "Results")}
+        help={<p>{s.text("المنشورات المنشورة في آخر 30 يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p>}
+        views={posts && posts.length > 0 && <ViewSwitch id={VIEWS} panelId={PANEL} label={s.text("عرض النتائج", "Results view")} value={view} onChange={setView}
+          items={[{ key: "cards", label: s.text("بطاقات", "Cards") }, { key: "list", label: s.text("قائمة", "List") }]} />}
+        primary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy, onClick: refresh }} />
       <SocialNav />
       {publishingAccountsNeeded ? <div className="app-notice danger" role="alert">
         {canOpenConnections
@@ -252,7 +243,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                     return <Fragment key={p.publication_id}><tr>
                       <td className="app-title-cell" data-label={head[0]}>
                         {p.external_url
-                          ? <a href={p.external_url} target="_blank" rel="noopener noreferrer"><bdi>{p.title}</bdi> <ExternalLink size={14} aria-hidden="true" /></a>
+                          ? <a href={p.external_url} target="_blank" rel="noopener noreferrer"><LiveTitle title={p.title} /></a>
                           : <strong><bdi>{p.title}</bdi></strong>}
                         {commentsButton(p)}
                         {notes(p)}

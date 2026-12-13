@@ -90,7 +90,8 @@ describe.each(['cards', 'list'] as const)('Social › Meta post results, as %s',
     api.refreshMeta = vi.fn(() => new Promise<MetaRefreshResult>(resolve => { settle = resolve; }));
     const tree = await render(true, api);
     await act(async () => { button(tree, 'تحديث الأرقام').props.onClick(); await Promise.resolve(); });
-    expect(button(tree, 'تحديث الأرقام').props.disabled).toBe(true);
+    expect(button(tree, 'تحديث الأرقام').props['aria-busy']).toBe(true);
+    await act(async () => { button(tree, 'تحديث الأرقام').props.onClick({ preventDefault() {} }); await Promise.resolve(); });
     expect(text(tree)).not.toContain('جارٍ قراءة الأرقام من ميتا');
     expect(tree.root.findAllByType('button').filter(item => textContent(item).includes('تحديث'))).toHaveLength(1);
     expect([...new Set(studio.permissionKeys)].every(key => ['performance.view', 'performance.comments'].includes(key) && !key.includes('meta'))).toBe(true);

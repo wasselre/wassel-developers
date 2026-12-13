@@ -1,7 +1,4 @@
 /* Social › Post results: the cards beside the post's preview, and the compact list. Standard tokens only (B1-B4, P13). */
-.post-results-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-.app-marketing .app-section-head .app-actions:has(.standard-view-switch) { align-items: center; gap: var(--standard-space-12); }
-
 /* A failure and its retry share one line. */
 .post-results-failure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); margin-block-end: var(--standard-space-16); }
 .post-results-failure > :first-child:not(.app-btn) { flex: 1 1 260px; min-width: 0; margin: 0; }
@@ -40,6 +37,7 @@
 .app-marketing .post-card__title { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
 /* A full tap for the name (B3.2) without moving the words. */
 .post-card__title a { display: block; box-sizing: border-box; margin-block: -10px; padding-block: 10px; }
+.post-title__end { white-space: nowrap; }
 .post-card__title svg { display: inline; vertical-align: -1px; }
 .post-card__place { display: flex; align-items: center; gap: var(--standard-space-8); }
 /* Everything that does its own job sits above the card's own press. */

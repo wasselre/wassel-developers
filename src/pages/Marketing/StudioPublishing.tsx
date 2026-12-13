@@ -669,16 +669,13 @@ export function OrganicPublishing() {
   const today = riyadhDate(new Date().toISOString());
   const monthDays = days.filter((d) => d.getMonth() === month.getMonth()).map(keyDate);
   const listed = publications.slice(0, limit);
-  // Only the pictures on screen are asked for, in one batch.
-  const drawn = view === "list" ? listed
-    : phone ? monthDays.flatMap(onDay)
-      : [...days.flatMap((d) => onDay(keyDate(d)).slice(0, DAY_CHIPS)), ...(openDay ? onDay(openDay) : [])];
   const chip = (p: Publication, size: "compact" | "card") => {
     const Shape = STATE_ICON[state(p)] ?? Clock3;
     return (
       <PostChip key={p.id} size={size} title={titleOf(p)} asset={contentAsset(s.data, p.content_id)}
         platform={isPlatformKey(p.platform) ? p.platform : undefined} icon={<Shape />}
-        state={[label(state(p)), ...(size === "card" ? [placementLabel(p, catalog, s.ar), timeText(p.scheduled_at, s.ar)] : [])].filter(Boolean).join(" · ")}
+        short={label(state(p))}
+        state={[label(state(p)), placementLabel(p, catalog, s.ar), timeText(p.scheduled_at, s.ar)].filter(Boolean).join(" · ")}
         tone={state(p) === "published" || state(p) === "attention" ? state(p) as "published" | "attention" : ["scheduled", "publishing"].includes(state(p)) ? "scheduled" : "planned"}
         onClick={() => { setOpenDay(null); setSelected(p); }} />
     );
@@ -712,7 +709,8 @@ export function OrganicPublishing() {
         onSelect={(key) => setFilter(filter === key ? "all" : key)}
         items={["scheduled", "publishing", "published", "attention"].map((key) => ({ key, label: label(key), value: scoped.filter((p) => state(p) === key).length }))} />
       {!selected && <ErrorNotice error={error} />}
-      <ThumbSigner rows={drawn.map((p) => contentAsset(s.data, p.content_id))}>
+      {/* The list's pictures in one request; a month's chips gather their own. */}
+      <ThumbSigner rows={view === "list" ? listed.map((p) => contentAsset(s.data, p.content_id)) : []}>
       <section className="publish-view" id={`${viewId}-panel`} role="tabpanel" aria-labelledby={viewSwitchTabId(viewId, view)}>
         <div className="publish-bar">
           {view === "calendar" && (

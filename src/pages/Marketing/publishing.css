@@ -72,6 +72,9 @@
 .publish-month__day[data-outside] { background: var(--standard-cream); }
 .publish-month__day[data-outside] > strong { font-weight: var(--standard-weight-medium); }
 .publish-month__day[data-today] > strong { border-radius: var(--standard-radius-chip); background: var(--standard-shade); color: var(--standard-cream); font-weight: var(--standard-weight-extra-bold); }
+/* The four status words are read here exactly, so a long one takes a second line instead of «…». */
+.publish-month .post-chip__state { align-items: flex-start; }
+.publish-month .post-chip__state > span:not(.post-chip__icon, .post-chip__read) { overflow: visible; white-space: normal; }
 .publish-month__more { min-height: var(--standard-tap-computer); border: 1px solid var(--standard-border-14); border-radius: var(--standard-space-8); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); cursor: pointer; }
 .publish-month__more:hover { border-color: var(--standard-border-30); }
 .publish-month__more:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 1px; }
@@ -94,6 +97,7 @@ div.publish-days { gap: var(--standard-space-8); }
 .publish-list__outcome { display: flex; align-items: center; gap: var(--standard-space-8); white-space: nowrap; }
 .publish-list td:last-child .standard-button { min-width: max-content; }
 .publish-list td:nth-child(3) { min-width: 140px; }
+.publish-list td:nth-child(4) { min-width: 172px; }
 .publish-list .app-project { white-space: nowrap; }
 
 .publish-cards { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }

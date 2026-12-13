@@ -146,6 +146,12 @@ export async function bootAssistantLatestDatabase(root = './') {
   for (const name of readdirSync(root + MIGRATIONS).sort()) {
     if (!(EXTRA.some((s) => name.endsWith(s)) || (name >= '20261209300000' && /_wa_agent_/.test(name) && !name.endsWith('_wa_agent_settings_simple.sql')))) continue;
     await db.exec(readFileSync(root + MIGRATIONS + name, 'utf8'));
+    // This one is older than three the chain above already ran, and writes wa_agent_block afresh: their changes to
+    // that function go on again, in order, as a company got them. Without them a stopped customer is not blocked.
+    if (name.endsWith('_whatsapp_agent_block_reasons.sql')) for (const later of ['_assistant_opt_out_everywhere.sql', '_assistant_cap_handover_ack.sql', '_assistant_pause_per_line.sql']) {
+      const sql = readFileSync(root + MIGRATIONS + readdirSync(root + MIGRATIONS).find((n) => n.endsWith(later)), 'utf8');
+      for (const patch of sql.match(/SELECT pg_temp\.fn_patch\('app_private\.wa_agent_block\([\s\S]*?\$p\$\);/g)) await db.exec(patch);
+    }
   }
   return db;
 }

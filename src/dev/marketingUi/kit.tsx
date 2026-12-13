@@ -6,7 +6,10 @@ import { useStandardLanguage } from '@/components/ui/standard/language';
 import { PLATFORM_KEYS, PlatformMark } from '@/components/ui/standard/PlatformMark';
 import { PostPreview, type PreviewMedia } from '@/components/ui/standard/PostPreview';
 import { FORMAT_KEYS } from '@/lib/studioDesigner/core/formats';
+import { ViewSwitch } from '@/components/ui/standard/ViewSwitch';
 import { designerSizes, placementSizes } from '@/pages/Marketing/lib/sizeChoices';
+import { MarketingFilterRow } from '@/pages/Marketing/MarketingFilterRow';
+import { MarketingPageHead } from '@/pages/Marketing/MarketingPageHead';
 import { picture } from './base';
 import { placements } from './lanes/planning';
 import reel from './media/sample-reel.mp4';
@@ -21,6 +24,8 @@ export function KitPage() {
   const t = (a: string, e: string) => (ar ? a : e);
   const [placementsChosen, setPlacements] = useState<string[]>(['instagram_feed', 'instagram_story']);
   const [sizes, setSizes] = useState<string[]>(['4x5']);
+  const [view, setView] = useState('grid'), [query, setQuery] = useState(''), [status, setStatus] = useState('all'), [type, setType] = useState('all'), [owner, setOwner] = useState('all');
+  const nothing = () => undefined;
   const account = { name: t('واحة هومز', 'Waha Homes'), handle: 'waha.homes', place: t('الرياض، المملكة العربية السعودية', 'Riyadh, Saudi Arabia') };
   const image = (seed: number, ratio: Parameters<typeof picture>[1], words = ''): PreviewMedia => ({ type: 'image', url: picture(seed, ratio, words), alt: t('واجهة المشروع', 'The project’s front') });
   const video: PreviewMedia = { type: 'video', url: reel, alt: t('جولة في المشروع', 'A walk through the project'), poster: picture(5, '9:16') };
@@ -29,6 +34,24 @@ export function KitPage() {
   return (
     <div className="grid gap-8 py-2">
       <h1 className="font-tajawal text-[28px] font-bold">{t('القطع المشتركة', 'Shared pieces')}</h1>
+
+      <Part id="head" title={t('رأس الصفحة', 'The page head')}>
+        <div className="app-marketing"><MarketingPageHead title={t('المنشورات', 'Posts')} help={t('كل منشورات الشركة، وأين وصل كل منها.', 'Every post of the company, and where each one stands.')}
+          views={<ViewSwitch id="kit-view" panelId="kit-panel" label={t('العرض', 'View')} value={view} onChange={setView} items={[{ key: 'grid', label: t('صور', 'Pictures') }, { key: 'list', label: t('قائمة', 'List') }]} />}
+          primary={{ label: t('محتوى جديد', 'New content'), onClick: nothing }} secondary={{ label: t('تخطيط دفعة', 'Plan a batch'), onClick: nothing }}
+          menu={[{ key: 'batches', label: t('الدفعات', 'Batches'), onClick: nothing }, { key: 'export', label: t('تنزيل القائمة', 'Download the list'), onClick: nothing, disabledReason: t('لا منشورات بعد.', 'No posts yet.') }]} /></div>
+        <div id="kit-panel" role="tabpanel" aria-labelledby="kit-view-tab-grid" hidden />
+      </Part>
+
+      <Part id="filters" title={t('صف التصفية', 'The filter row')}>
+        <MarketingFilterRow label={t('تصفية المنشورات', 'Filter the posts')} resultCount={12} totalShownElsewhere
+          search={{ value: query, onChange: setQuery, label: t('ابحث في المنشورات', 'Search the posts'), placeholder: t('العنوان أو الرقم', 'Title or number') }}
+          filters={[{ key: 'status', label: t('الحالة', 'Status'), value: status, onChange: setStatus, options: [{ value: 'all', label: t('كل الحالات', 'All statuses') }, { value: 'approved', label: t('معتمد', 'Approved') }, { value: 'published', label: t('منشور', 'Published') }] }]}
+          more={[{ key: 'type', label: t('النوع', 'Type'), value: type, onChange: setType, options: [{ value: 'all', label: t('كل الأنواع', 'All types') }, { value: 'image', label: t('صورة', 'Picture') }, { value: 'video', label: t('فيديو', 'Video') }] }]} />
+        <MarketingFilterRow label={t('تصفية الحملات', 'Filter the campaigns')} resultCount={4}
+          filters={[{ key: 'period', label: t('الفترة', 'Period'), value: 'd30', onChange: nothing, options: [{ value: 'd30', label: t('آخر 30 يوماً', 'Last 30 days') }, { value: 'd7', label: t('آخر 7 أيام', 'Last 7 days') }] },
+            { key: 'owner', label: t('الحملة', 'Campaign'), value: owner, onChange: setOwner, options: [{ value: 'all', label: t('كل الحملات', 'All campaigns') }, { value: 'waha', label: t('حملة الواحة', 'Waha campaign') }] }]} />
+      </Part>
 
       <Part id="marks" title={t('علامات المنصات', 'Platform marks')}>
         <div className={`${card} grid-cols-3 md:grid-cols-9`}>

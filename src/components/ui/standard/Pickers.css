@@ -84,7 +84,9 @@
   display: flex;
   min-height: var(--standard-tap-phone);
   align-items: center;
-  padding: var(--standard-space-8) 44px var(--standard-space-8) var(--standard-space-12);
+  padding-block: var(--standard-space-8);
+  /* Logical sides: the icon stands at the end, which is the left in Arabic. */
+  padding-inline: var(--standard-space-12) 44px;
   border: 1px solid var(--standard-border-30);
   border-radius: var(--standard-radius-12);
   background: var(--standard-white);

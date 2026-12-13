@@ -1,8 +1,7 @@
 import { MarketingPageTitle } from '../StandardControls';
 import { useMarketingApi, useMarketingRead, MarketingReadFeedback } from '../MarketingFeedback';
-import { MarketingSelect } from '../StandardControls';
-import { MarketingButton } from '../StandardControls';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LayoutGrid, RefreshCw, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -15,7 +14,11 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction } from '@/lib/marketingOS/app';
 import { loadInstagram } from '@/lib/marketingOS/instagram';
 import { useSectionsInSidebar, WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
+import { useSectionPlacement } from '@/components/layout/sectionPlacement';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
+import { IconButton } from '@/components/ui/standard/Button';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { MyAccess } from '@/lib/access/types';
 import { Studio, type StudioShellApi } from '../StudioWorkspace';
@@ -118,11 +121,47 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
     active: tab?.key,
     allowed: true,
   });
+  const toolsHost = useSectionPlacement((placement) => placement.toolsHost);
   const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
+
+  // The project, refresh and settings: one 40 px row with the six sections; with the sections in the side menu they sit in
+  // the top bar's place for a workspace's tools, as Sales' do, so no row is left with three lone controls (P13.S1.3).
+  const projects = data?.projects ?? [];
+  const reread = async () => {
+    setRefreshing(true);
+    try { await reload(); } catch { /* loaded keeps a truthful read failure with its awaited retry. */ } finally { setRefreshing(false); }
+  };
+  const settingsShown = !accessReady || settingsVisible(me);
+  const tools = (
+    <div className="mw-bar-actions" dir={ar ? 'rtl' : 'ltr'}>
+      {projects.length > 0 && !rulesRoute && (
+        <div className="mw-project">
+          <SearchPicker label={text('المشروع', 'Project')} hideLabel noRecent value={project || ALL_PROJECTS} onChange={(id) => setProject(id === ALL_PROJECTS ? '' : id)}
+            searchPlaceholder={text('اسم المشروع', 'Project name')}
+            options={[{ value: ALL_PROJECTS, label: text('كل المشاريع', 'All projects') }, ...projects.map((p) => ({ value: p.id, label: p.project_name }))]} />
+        </div>
+      )}
+      {narrow
+        // On a phone the two share one ⋯, so the chosen project keeps its name.
+        ? <ActionsMenu compact label={text('أدوات التسويق', 'Marketing tools')} items={[
+          { key: 'refresh', label: text('تحديث', 'Refresh'), onClick: () => { void reread(); }, ...(refreshing ? { disabledReason: text('جارٍ التحديث.', 'Refreshing now.') } : {}) },
+          ...(settingsShown ? [{ key: 'settings', label: text('إعدادات التسويق', 'Marketing settings'), onClick: () => navigate(href('/m/settings')) }] : []),
+        ]} />
+        : <>
+          <IconButton className="mw-tool" label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')} disabled={refreshing} icon={<RefreshCw className={refreshing ? 'app-spin' : ''} />} onClick={reread} />
+          {settingsShown && (
+            <Link className="mw-tool mw-tool--link" to={href('/m/settings')} aria-label={text('إعدادات التسويق', 'Marketing settings')} title={text('إعدادات التسويق', 'Marketing settings')}>
+              <Settings2 aria-hidden />
+            </Link>
+          )}
+        </>}
+    </div>
+  );
 
   return (
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
-      <div className="mw-bar">
+      {sectionsInMenu && toolsHost && createPortal(tools, toolsHost)}
+      {(!sectionsInMenu || !toolsHost) && <div className="mw-bar">
         {/* MW-TABS: the workspace's six sections. On a phone one section picker (the open section and ▾) that opens them
             in a sheet, so the section strip under it is the only segmented row on the screen (MB-UI-2, MB-BW-1, P6.4).
             On a computer all six in a white track, the open one sand with an earth ring; the strip under it is a bare
@@ -144,27 +183,8 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
             })}
           </nav>
         )}
-        <div className="mw-bar-actions">
-          {data && data.projects.length > 0 && !rulesRoute && (
-            <div className="mw-project">
-
-              <MarketingSelect label={<><span>{text('المشروع', 'Project')}</span></>} value={project} onChange={(e) => setProject(e.target.value)}><option value="">{text('كل المشاريع', 'All projects')}</option>{data.projects.map((p) => <option value={p.id} key={p.id}>{p.project_name}</option>)}</MarketingSelect>
-            </div>
-          )}
-          <MarketingButton className="app-btn icon" disabled={refreshing} aria-label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')}
-            onClick={async () => {
-              setRefreshing(true);
-              try { await reload(); } catch { /* loaded keeps a truthful read failure with its awaited retry. */ } finally { setRefreshing(false); }
-            }}>
-            <RefreshCw size={17} className={refreshing ? 'app-spin' : ''} aria-hidden />
-          </MarketingButton>
-          {(!accessReady || settingsVisible(me)) && (
-            <Link className="app-btn icon" to={href('/m/settings')} aria-label={text('إعدادات التسويق', 'Marketing settings')} title={text('إعدادات التسويق', 'Marketing settings')}>
-              <Settings2 size={18} aria-hidden />
-            </Link>
-          )}
-        </div>
-      </div>
+        {tools}
+      </div>}
       {/* This strip stays on the page when sections are listed in the side menu: it switches views inside the open tab
           (P6.4), while the six main tabs above are the workspace's sections and move to the menu. */}
       {/* The open tab's sections: the shared workspace section bar (3 + «المزيد» on a phone, P6.1); on a computer the
@@ -197,6 +217,8 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
 }
 
 const LIBRARY = '/m/library';
+/** The picker's own value for no project filter; the address then has no ?project=. */
+const ALL_PROJECTS = 'all';
 
 /**
  * The phone's section picker (MB-UI-2, MB-BW-1): one 44 px button with the open section's icon, its name and ▾, named

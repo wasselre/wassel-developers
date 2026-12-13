@@ -67,7 +67,7 @@ export function FormatPicker(props: FormatPickerProps) {
   return (
     <div className="standard-formats" dir={standardDirection(language)}>
       {!hideLabel && <span className="standard-formats__label" id={`${id}-label`}>{label}</span>}
-      <div className="standard-formats__choices" role="group" {...(hideLabel ? { 'aria-label': label } : { 'aria-labelledby': `${id}-label` })}>
+      <div className="standard-formats__choices" data-few={options.length <= 4 || undefined} role="group" {...(hideLabel ? { 'aria-label': label } : { 'aria-labelledby': `${id}-label` })}>
         {options.map((option) => {
           const on = chosen.includes(option.value);
           const [w = 1, h = 1] = option.aspect.split(':').map(Number);
@@ -91,12 +91,14 @@ export function FormatPicker(props: FormatPickerProps) {
                   <span className="standard-formats__line standard-formats__line--short" />
                 </span>
               </span>
-              <span className="standard-formats__name">
-                {option.platform && <PlatformMark platform={option.platform} size={24} named />}
-                <span>{option.label}</span>
+              <span className="standard-formats__text">
+                <span className="standard-formats__name">
+                  {option.platform && <PlatformMark platform={option.platform} size={24} named />}
+                  <span>{option.label}</span>
+                </span>
+                <span className="standard-formats__size"><Num>{option.aspect}</Num></span>
+                {option.pixels && <span className="standard-formats__size"><Num>{option.pixels}</Num></span>}
               </span>
-              <span className="standard-formats__size"><Num>{option.aspect}</Num></span>
-              {option.pixels && <span className="standard-formats__size"><Num>{option.pixels}</Num></span>}
               {on && <span className="standard-formats__tick" aria-hidden="true"><Check /></span>}
             </button>
           );

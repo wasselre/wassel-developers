@@ -62,7 +62,7 @@ async function main() {
       page.on('console', (message) => { if (message.type() === 'error' && !/favicon|React Router Future/.test(message.text())) errors.push(message.text()); });
       const name = `${shot.name}-${lang}-${size}`;
       try {
-        await page.goto(`${server.origin}/marketing-ui-preview.html?lang=${lang}${shot.query ? `&${shot.query}` : ''}#${shot.route}`, { waitUntil: 'load' });
+        await page.goto(`${server.origin}/marketing-ui-preview.html?lang=${lang}${shot.query ? `&${shot.query}` : ''}#${shot.route}`, { waitUntil: 'load', timeout: 180_000 });
         await page.locator('body[data-ready=true]').waitFor({ timeout: 60_000 });
         await page.waitForLoadState('networkidle').catch(() => undefined);
         await page.evaluate(() => document.fonts.ready);

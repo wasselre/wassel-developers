@@ -32,7 +32,7 @@ export function placementSizes(catalog: readonly Placement[], ar: boolean, { mar
   }));
 }
 
-const NAMES: Record<FormatKey, [string, string]> = { '4x5': ['منشور', 'Post'], '9x16': ['عمودي', 'Vertical'], '16x19': ['منشور 16:19', 'Post 16:19'] };
+const NAMES: Record<FormatKey, [string, string]> = { '4x5': ['منشور', 'Post'], '9x16': ['عمودي', 'Vertical'], '16x19': ['منشور، ليس للإعلانات', 'Post, not for ads'] };
 /** The Designer's sizes. An organic design never runs as an ad, so nothing covers it (FormatSpec.organicSafe). */
 export function designerSizes(keys: readonly FormatKey[], ar: boolean, purpose: 'paid' | 'organic' = 'paid'): FormatOption[] {
   return keys.map((key) => {

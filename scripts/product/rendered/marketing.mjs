@@ -395,7 +395,7 @@ function readTop(page, words) {
       .map((e) => ({ where: e.closest('.mw-links') ? 'strip' : e.closest('.mw-bar') ? 'top' : 'page', text: e.textContent.trim().replace(/\s+/g, ' ').slice(0, 60) }));
     const mores = [...root.querySelectorAll('button, a')].filter(shown).filter((e) => e.textContent.trim() === more)
       .map((e) => (e.closest('.mw-links') ? 'strip' : e.closest('.mw-bar') ? 'top' : 'page'));
-    const picker = [...root.querySelectorAll('.mw-bar button[aria-haspopup="dialog"]')].find(shown);
+    const picker = [...root.querySelectorAll('.mw-bar button.mw-picker[aria-haspopup="dialog"]')].find(shown);
     const nav = [...root.querySelectorAll('.mw-bar nav')].find((n) => n.getAttribute('aria-label') === label && shown(n));
     const items = nav ? [...nav.querySelectorAll('a')].filter(shown).map((e) => {
       const s = getComputedStyle(e);
@@ -442,7 +442,7 @@ async function checkTopBar(page, origin, width, lang, spec) {
       if (p.cut) problems.push('the picker is cut');
     }
     if (p && !problems.length) {
-      const button = page.locator('.mw-bar button[aria-haspopup="dialog"]');
+      const button = page.locator('.mw-bar button.mw-picker[aria-haspopup="dialog"]');
       await button.click();
       const sheet = page.getByRole('dialog');
       await sheet.waitFor({ state: 'visible' });
@@ -461,7 +461,7 @@ async function checkTopBar(page, origin, width, lang, spec) {
       // Escape closes it and focus returns to the picker.
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'detached' });
-      const focused = await page.waitForFunction(() => document.activeElement?.matches('.mw-bar button[aria-haspopup="dialog"]'), undefined, { timeout: 5000 }).then(() => true, () => false);
+      const focused = await page.waitForFunction(() => document.activeElement?.matches('.mw-bar button.mw-picker[aria-haspopup="dialog"]'), undefined, { timeout: 5000 }).then(() => true, () => false);
       if (!focused) problems.push('focus did not return to the picker after Escape');
       // A pick opens that section, and the picker then names it.
       const pick = words.items.find((n) => n !== want && n !== words.items[0]);
@@ -469,7 +469,7 @@ async function checkTopBar(page, origin, width, lang, spec) {
       await sheet.waitFor({ state: 'visible' });
       await sheet.locator('a', { hasText: pick }).first().click();
       await sheet.waitFor({ state: 'detached' });
-      const named = await page.waitForFunction((name) => document.querySelector('.mw-bar button[aria-haspopup="dialog"]')?.getAttribute('aria-label') === name,
+      const named = await page.waitForFunction((name) => document.querySelector('.mw-bar button.mw-picker[aria-haspopup="dialog"]')?.getAttribute('aria-label') === name,
         words.name(pick), { timeout: 15000 }).then(() => true, () => false);
       if (!named) problems.push(`after picking «${pick}» the picker does not name it`);
     }

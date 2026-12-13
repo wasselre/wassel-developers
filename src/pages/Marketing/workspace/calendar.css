@@ -1,6 +1,7 @@
 /* /m/calendar (CalendarPage.tsx). Standard tokens only; logical sides, so Arabic and English lay out from their own.
    Nothing here depends on the workspace's old .mw-cal rules. */
-.cal { display: flex; flex-direction: column; gap: var(--standard-space-12); color: var(--standard-shade); font-family: var(--standard-font-family); }
+/* The page is the workspace's .mw-page too; two classes keep this spacing whichever stylesheet loads last. */
+.cal.mw-page { display: flex; flex-direction: column; gap: var(--standard-space-12); color: var(--standard-shade); font-family: var(--standard-font-family); }
 .cal p, .cal-box p { margin: 0; }
 .cal h2, .cal h3 { margin: 0; line-height: var(--standard-line-interface); }
 
@@ -117,9 +118,9 @@
 .cal-box-today strong { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--standard-radius-chip); }
 .cal-box .cal-hint { color: var(--standard-earth); font-size: var(--standard-text-14); }
 
-/* Narrow columns (a small computer window): the picture gives its room to the name. */
-@container (max-width: 112px) {
-  .cal-grid--month .post-chip__pic { display: none; }
+/* The narrowest columns (a chip of 114 to 132 px): the state's shape gives its room to its word. */
+@container (max-width: 132px) {
+  .cal-grid--month .post-chip__icon { display: none; }
 }
 
 @media (max-width: 767px) {

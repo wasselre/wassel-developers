@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Content, Publication, WorkspaceData } from '@/lib/marketingOS/app';
 import type { Freshness, Note } from './api';
-import { calendarEntries, dayInRange, dayItems, entryState, fitCount, rangeTitle, shownWeeks, stepAnchor, undatedWorks, weekOf } from './CalendarModel';
+import { calendarEntries, dayInRange, dayItems, entryState, fitCount, rangeTitle, shownWeeks, stepAnchor, tooNarrow, undatedWorks, weekOf } from './CalendarModel';
 
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
 
@@ -84,4 +84,11 @@ it('fits whole chips on one row, with room for Show all when some are left', () 
   expect(fitCount(1000, 240, 8, 5, 100)).toBe(3);
   expect(fitCount(200, 240, 8, 3, 100)).toBe(0);
   expect(fitCount(500, 240, 8, 0, 100)).toBe(0);
+});
+
+it('lists the days on a tablet, with the side menu open or folded, and keeps seven columns on a computer', () => {
+  // The app's side menu is 280 px open and 72 px folded, and the page keeps 32 px on each side (index.css, appFrame.ts).
+  const area = (window: number, menu: number) => window - menu - 64;
+  expect([area(820, 280), area(820, 72), area(1207, 280), area(999, 72)].every(tooNarrow)).toBe(true);
+  expect([area(1366, 280), area(1280, 280), area(1208, 280), area(1000, 72), 0].some(tooNarrow)).toBe(false);
 });

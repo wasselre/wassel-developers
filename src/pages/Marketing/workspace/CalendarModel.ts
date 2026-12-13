@@ -141,3 +141,11 @@ export function fitCount(room: number, item: number, gap: number, count: number,
   if (count * item + (count - 1) * gap <= room) return count;
   return Math.max(0, Math.min(count - 1, Math.floor((room - more) / (item + gap))));
 }
+
+/**
+ * The page area's least width for seven columns: a month chip is then 114 px, which holds its picture, the «facts
+ * changed» badge and the longest short state word. Narrower, the days are listed, as on a phone. It is the page area,
+ * not the window, so folding the side menu counts.
+ */
+export const GRID_LEAST = 864;
+export const tooNarrow = (width: number) => width > 0 && width < GRID_LEAST;

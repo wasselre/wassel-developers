@@ -15,7 +15,7 @@ import { useStudio } from '../StudioWorkspace';
 import { type Note, type PlanResult } from './api';
 import { CalendarBox, type CalendarBoxState, type NoteDraft } from './CalendarBox';
 import { CalendarDays } from './CalendarDays';
-import { calendarEntries, dayInRange, dayItems, entryState, KIND, lifecycle, rangeTitle, shownWeeks, STALE, stepAnchor, undatedWorks, type CalendarEntry, type CalendarView } from './CalendarModel';
+import { calendarEntries, dayInRange, dayItems, entryState, KIND, lifecycle, rangeTitle, shownWeeks, STALE, stepAnchor, tooNarrow, undatedWorks, type CalendarEntry, type CalendarView } from './CalendarModel';
 import { CalendarTray } from './CalendarTray';
 import { useCanOpen, useWorkspace } from './context';
 import { blocksRelease, counted, riyadhDay, riyadhInstant, WORDS } from './facts';
@@ -24,8 +24,6 @@ import './calendar.css';
 
 // A shape for every kind, so the calendar never relies on colour alone.
 const ICON: Record<PostTone, JSX.Element> = { planned: <CalendarClock />, scheduled: <Send />, published: <CheckCircle2 />, attention: <AlertTriangle /> };
-/** Narrower than this, seven columns cannot hold a name; the days are listed instead, as on a phone. */
-const GRID_LEAST = 640;
 
 /** /m/calendar: the plan. A date here sends nothing; the platform schedule is the Publishing page's. */
 export function CalendarPage() {
@@ -122,7 +120,7 @@ export function CalendarPage() {
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setTight(node.clientWidth > 0 && node.clientWidth < GRID_LEAST);
+    const measure = () => setTight(tooNarrow(node.clientWidth));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -144,7 +142,7 @@ export function CalendarPage() {
   const Back = ar ? ChevronRight : ChevronLeft, Next = ar ? ChevronLeft : ChevronRight;
   const noteLabel = text('ملاحظة', 'Note');
   return (
-    <div className="cal">
+    <div className="mw-page cal">
       <MarketingPageHead title={text('التقويم', 'Calendar')}
         help={<>
           <p>{text(

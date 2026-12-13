@@ -83,7 +83,7 @@ async function checkBasics(page, label, width) {
       const back = bg(el); const fg = parse(style.color); fg.a *= opacity;
       const ratio = (Math.max(lum(over(fg, back)), lum(back)) + 0.05) / (Math.min(lum(over(fg, back)), lum(back)) + 0.05);
       const size = parseFloat(style.fontSize); const weight = Number(style.fontWeight) || 400;
-      const required = el.closest('button:disabled, [aria-disabled="true"], .standard-tick:has(input:disabled)') ? 0 : size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      const required = el.closest('button:disabled, [aria-disabled="true"]') ? 0 : size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
       checked += 1;
       if (size < 13) failures.push({ text: text.slice(0, 40), size });
       if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });

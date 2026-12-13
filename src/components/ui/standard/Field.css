@@ -377,9 +377,26 @@
   white-space: nowrap;
 }
 
+/* A tick that cannot be changed yet, as a button that cannot be pressed (P1.8): no fill, a faint border, its words in
+   hint brown. Nothing fades, so its reason stays earth and readable (A1). One that is on keeps a filled box and earth
+   words, as a chip or a choice that is on, so it still reads as ticked. */
 .standard-tick:has(input:disabled) {
+  color: var(--standard-button-off-words, var(--standard-hint));
   cursor: not-allowed;
-  opacity: 0.65;
+}
+
+.standard-tick:has(input:checked:disabled) {
+  color: var(--standard-earth);
+}
+
+.standard-tick input:disabled + .standard-tick__box {
+  border-color: var(--standard-border-14);
+  background: transparent;
+}
+
+.standard-tick input:checked:disabled + .standard-tick__box {
+  background: var(--standard-cream);
+  color: var(--standard-earth);
 }
 
 .standard-form-row {

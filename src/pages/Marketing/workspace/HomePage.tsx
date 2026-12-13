@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, Building2, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Play, Send, UserX } from 'lucide-react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
-import { openTask, publicationState } from '@/lib/marketingOS/app';
+import { openTask, publicationState, type Account } from '@/lib/marketingOS/app';
 import type { CostReport } from '@/lib/campaignResults/client';
 import { periodEndingToday } from '@/lib/campaignResults/format';
 import { riyadhDay } from '@/lib/deals/deals';
@@ -22,7 +22,9 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useAssetUrls } from '../lib/assetUrls';
 import { displayNumber } from '../lib/displayNumber';
+import { accountName } from '../social/accountName';
 import { platformName } from '../social/SocialPage';
+import { useStudioAccount } from '../studio/pieces/studioAccount';
 import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
@@ -400,7 +402,7 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
     </>);
   }
   // The account the post goes out from; a post that names no platform yet takes the company's own Instagram name.
-  const handle = (p: HomePost) => data.accounts.find((a) => (p.accountId ? a.id === p.accountId : a.platform === (p.platform ?? 'instagram') && a.is_connected))?.handle;
+  const accountOf = (p: HomePost) => data.accounts.find((a) => (p.accountId ? a.id === p.accountId : a.platform === (p.platform ?? 'instagram') && a.is_connected));
   if (narrow) {
     // The list starts with what needs attention and what goes out next; what was already posted comes last. A day shows its own.
     const listed = day ? week.posts.filter((p) => p.day === day) : [...week.posts.filter((p) => p.kind !== 'published'), ...week.posts.filter((p) => p.kind === 'published')];
@@ -425,9 +427,11 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
   return card(
     <>
       <WeekStrip days={week.days} posts={week.posts} today={today} chosen={post.day} onChoose={(next) => setPicked(openingPost(week.posts.filter((p) => p.day === next), today)?.key ?? null)} />
-      {hasDesign(post) ? <ChosenPost key={post.key} post={post} handle={post.platform ? handle(post) : undefined} />
-        : <ExamplePost mark={text('تصميم تجريبي · لا يوجد تصميم لهذا المنشور بعد', 'Example design · this post has no design yet')} account={handle(post) || (post.platform ? platformName(post.platform, ar) : text('اسم شركتك', 'Your company'))}
-          caption={captionOf(post)} platform={post.platform} shape={previewShape(post)} />}
+      {hasDesign(post) ? <PhoneAccount key={post.key} account={post.platform ? accountOf(post) : undefined} fallback={platformName(post.platform ?? '', ar)}>{(name) => <ChosenPost post={post} account={name} />}</PhoneAccount>
+        : <PhoneAccount key={post.key} account={accountOf(post)} fallback={post.platform ? platformName(post.platform, ar) : text('اسم شركتك', 'Your company')}>{(name) => (
+          <ExamplePost mark={text('تصميم تجريبي · لا يوجد تصميم لهذا المنشور بعد', 'Example design · this post has no design yet')} account={name}
+            caption={captionOf(post)} platform={post.platform} shape={previewShape(post)} />
+        )}</PhoneAccount>}
       {sameDay.length > 1 && (
         <div className="mw-week__turn">
           <IconButton label={text('المنشور السابق في هذا اليوم', 'Previous post this day')} icon={<Back />} disabled={at === 0} onClick={() => setPicked(sameDay[at - 1]!.key)} />
@@ -448,6 +452,16 @@ function WeekPosts({ posts, today }: { posts: HomePost[]; today: string }) {
 
 const captionOf = (post: HomePost) => (typeof post.content.data.caption === 'string' ? post.content.data.caption : undefined);
 
+/** Who the phone's post is from: the account's name as it is. Where the platform gave only a number, the company's own name, read only then. */
+function PhoneAccount({ account, fallback, children }: { account?: Account; fallback: string; children: (name: string) => ReactNode }) {
+  if (account?.handle && !accountName(account.platform, account.handle)) return <CompanyAccount fallback={fallback}>{children}</CompanyAccount>;
+  return <>{children(account?.handle || fallback)}</>;
+}
+function CompanyAccount({ fallback, children }: { fallback: string; children: (name: string) => ReactNode }) {
+  const { account, named } = useStudioAccount();
+  return <>{children(named ? account.name : fallback)}</>;
+}
+
 /** The phone while there is no design: our own drawing, with the mark that says so just above the phone. */
 function ExamplePost({ mark, account, caption, platform, shape = { kind: 'feed' } }: { mark: string; account: string; caption?: string; platform?: string | null; shape?: ReturnType<typeof previewShape> }) {
   const { text } = useStudio();
@@ -458,8 +472,8 @@ function ExamplePost({ mark, account, caption, platform, shape = { kind: 'feed' 
   );
 }
 
-function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
-  const { text, ar } = useStudio();
+function ChosenPost({ post, account }: { post: HomePost; account: string }) {
+  const { text } = useStudio();
   const files = post.files.map((f) => ({ file_id: f.file_id, url: null, thumb_url: null, kind: f.kind as 'photo', mime_type: f.mime_type }));
   const urls = useAssetUrls(files);
   const still = useStill(post);
@@ -470,7 +484,7 @@ function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
   });
   return (
     <DevicePreview size="medium" label={text(`كيف سيظهر المنشور: ${post.content.title}`, `How the post will look: ${post.content.title}`)}>
-      <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: handle || platformName(platform, ar) }} media={media} caption={captionOf(post)}
+      <PostPreview {...previewShape(post)} platform={isPlatformKey(platform) ? platform : undefined} account={{ name: account }} media={media} caption={captionOf(post)}
         emptyText={urls.error ? text('تعذّر فتح الصورة', 'The picture could not be opened') : text('جارٍ فتح الصورة…', 'Opening the picture…')} />
     </DevicePreview>
   );

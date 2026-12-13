@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 // @ts-expect-error A plain script helper, shared with no build.
-import { bootAssistantDatabase, PEOPLE } from '../../../scripts/lib/assistant-database.mjs';
+import { bootAssistantDatabase, PEOPLE, uuid } from '../../../scripts/lib/assistant-database.mjs';
 import { prepareSignupDatabase, SIGNUP_WABA } from './signupTestDatabase';
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8');
@@ -79,7 +79,8 @@ const lease = (id: string) => service(() => scalar<string | null>('select public
 const ENDED = { status: 'stopped', last_error: 'client_retired', ended: true, wake_at: null, lease_until: null, lease_token: null };
 
 const FUNCTIONS = `select p.oid::regprocedure::text as name, p.prosecdef, p.provolatile, p.proconfig, p.prolang, p.proowner, p.proacl::text as acl, pg_get_function_result(p.oid) as result
-  from pg_proc p where p.oid in ('app_private.whatsapp_audience(jsonb)'::regprocedure, 'public.app_whatsapp_broadcast_claim(integer)'::regprocedure, 'public.app_whatsapp_flow_runs_due(integer)'::regprocedure) order by 1`;
+  from pg_proc p where p.oid in ('app_private.whatsapp_audience(jsonb)'::regprocedure, 'public.app_whatsapp_broadcast_claim(integer)'::regprocedure, 'public.app_whatsapp_flow_runs_due(integer)'::regprocedure,
+    'public.app_whatsapp_broadcast_cancel(uuid)'::regprocedure) order by 1`;
 let before: unknown[] = [];
 
 beforeAll(async () => {
@@ -317,6 +318,54 @@ describe('two timers at once', () => {
     } finally { await db.exec('COMMIT'); }
     expect(await locks()).toBe(0);
   });
+
+  describe('cancelling', () => {
+    const cancel = (person: string, id: string) => as(person, () => scalar<Record<string, unknown>>('select public.app_whatsapp_broadcast_cancel($1)', [id]));
+    const body = (sql: string) => { const from = sql.indexOf('$$', sql.indexOf('FUNCTION public.app_whatsapp_broadcast_cancel(')) + 2; return sql.slice(from, sql.indexOf('$$', from)); };
+
+    it('takes the same turn, and the turn ends with it', async () => {
+      await customer();
+      const id = await schedule();
+      await db.exec('BEGIN');
+      try {
+        expect(await cancel(PEOPLE.manager, id)).toMatchObject({ id, status: 'cancelled' });
+        expect(await locks()).toBe(1);
+      } finally { await db.exec('COMMIT'); }
+      expect(await locks()).toBe(0);
+    });
+
+    it('is today\'s function plus the lock, after the permission check and before anything is changed', async () => {
+      const lines = (await scalar<string>("select prosrc from pg_proc where oid = 'public.app_whatsapp_broadcast_cancel(uuid)'::regprocedure")).split('\n');
+      const lock = lines.findIndex((line) => line.includes('pg_advisory_xact_lock'));
+      // A refused call's lock would be undone with it and leave no trace here, so the order is read from the text.
+      expect(lines.slice(0, lock).filter((line) => line.includes("IF NOT app_private.has('sales', 'broadcasts.send') THEN RAISE"))).toHaveLength(1);
+      expect(lines.slice(0, lock).filter((line) => line.trim().startsWith('UPDATE'))).toEqual([]);
+      const without = lines.filter((line, at) => at !== lock && !line.trim().startsWith('--')).join('\n');
+      expect(without).toBe(body(migration('20261103210200_whatsapp_broadcasts_flows.sql')));
+    });
+
+    it('is refused without the permission, and changes nothing', async () => {
+      const c = await customer();
+      const id = await schedule();
+      await expect(cancel(PEOPLE.other, id)).rejects.toThrow(/Broadcast permission required/);
+      // Asked first: even for a broadcast that does not exist the answer is the permission.
+      await expect(cancel(PEOPLE.other, uuid(1))).rejects.toThrow(/Broadcast permission required/);
+      expect(await broadcast(id)).toEqual({ status: 'scheduled', finished: false });
+      expect(await claim()).toEqual([c.wid]);
+    });
+
+    it('still stops what waits, keeps what was sent, and refuses a second time', async () => {
+      const [first, second] = [await customer(), await customer()];
+      const id = await schedule();
+      expect(await claim(1)).toEqual([first.wid]);
+      await sent(id, first, 'wamid.CANCEL');
+      expect(await cancel(PEOPLE.manager, id)).toMatchObject({ id, status: 'cancelled', total: 2, finished_at: expect.any(String) });
+      expect((await recipient(id, first))?.status).toBe('sent');
+      expect(await recipient(id, second)).toEqual({ status: 'skipped', error: { reason: 'cancelled' } });
+      expect(await claim()).toEqual([]);
+      await expect(cancel(PEOPLE.manager, id)).rejects.toThrow(/already finished/);
+    });
+  });
 });
 
 describe('a wallet hold on the broadcast', () => {
@@ -430,7 +479,7 @@ describe('flows', () => {
 
 describe('the migration', () => {
   it('keeps each function\'s owner, rights and settings, and runs twice', async () => {
-    expect(before).toHaveLength(3);
+    expect(before).toHaveLength(4);
     expect(await q(FUNCTIONS)).toEqual(before);
     await db.exec(MIGRATION);
     expect(await q(FUNCTIONS)).toEqual(before);

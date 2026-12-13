@@ -1,5 +1,5 @@
 -- Official WhatsApp lines (13 Dec 2026): a retired client gets no broadcast and no later step of a flow.
--- Needs app_private.client_is_retired (20261213120000). Three functions, each from its newest text.
+-- Needs app_private.client_is_retired (20261213120000). Four functions, each from its newest text.
 --
 -- 1. whatsapp_audience leaves out a conversation whose linked client is retired, so the count, the price
 --    estimate and the list frozen at scheduling follow.
@@ -10,7 +10,8 @@
 --      only people still waiting were skipped;
 --    * a broadcast with nobody left to send to finishes here: until now only a send finished one, so when its
 --      last waiting people had opted out it stayed open for good;
---    * two timers never hang each other: claims take turns (the lock at the start).
+--    * two timers never hang each other: claims take turns (the lock at the start). app_whatsapp_broadcast_cancel
+--      takes the same lock, so a person cancelling and a timer claiming never hang each other either.
 -- 3. app_whatsapp_flow_runs_due ends a retired client's due run instead of handing it out. The webhook's
 --    lease (app_whatsapp_flow_run_lease) is unchanged: a retired client who writes is still answered, and a
 --    run a person starts still sends its first step.
@@ -130,6 +131,23 @@ BEGIN
       WHERE x.status IN ('scheduled', 'sending') AND x.scheduled_at <= now()
         AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_broadcast_recipients r WHERE r.broadcast_id = x.id AND r.status IN ('pending', 'sending'))
       FOR UPDATE OF x SKIP LOCKED);
+END $$;
+
+-- As 20261103210200, plus the lock.
+CREATE OR REPLACE FUNCTION public.app_whatsapp_broadcast_cancel(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE b public.app_whatsapp_broadcasts;
+BEGIN
+  IF NOT app_private.has('sales', 'broadcasts.send') THEN RAISE EXCEPTION 'Broadcast permission required' USING ERRCODE = '42501'; END IF;
+  -- The claim's own lock: a claim holds its recipients and then wants their broadcast, this holds the broadcast
+  -- and then wants its recipients. After the permission check, so nobody without the right can hold up the timer.
+  PERFORM pg_advisory_xact_lock(hashtextextended('app-whatsapp-broadcast-claim', 0));
+  UPDATE public.app_whatsapp_broadcasts SET status = 'cancelled', finished_at = now(), version = version + 1, updated_at = now()
+   WHERE id = p_id AND status IN ('draft', 'scheduled', 'sending') RETURNING * INTO b;
+  IF NOT FOUND THEN RAISE EXCEPTION 'This broadcast has already finished'; END IF;
+  UPDATE public.app_whatsapp_broadcast_recipients SET status = 'skipped', error = '{"reason":"cancelled"}'::jsonb, updated_at = now()
+   WHERE broadcast_id = p_id AND status = 'pending';
+  RETURN to_jsonb(b);
 END $$;
 
 -- As 20261103210200, but a retired client's due run ends here and is not handed out.

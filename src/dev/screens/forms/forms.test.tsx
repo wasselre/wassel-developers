@@ -53,6 +53,18 @@ describe('ManualClientPage on the design standard', () => {
     expect(html.match(/data-tone="main"/g)).toHaveLength(1);
   });
 
+  it('offers the budget, the bedrooms and a short note as optional boxes, only where the company has the fields', () => {
+    const html = render();
+    for (const text of ['الحد الأقصى للميزانية', 'عدد غرف النوم المطلوب', 'ملاحظة قصيرة']) expect(html).toContain(text);
+    expect(html.match(/data-client-request/g)).toHaveLength(1);
+    const { models } = useAppStore.getState();
+    useAppStore.setState({ models: models.map((m) => (m.name !== 'clients' ? m : { ...m, schema: { ...m.schema, sections: m.schema.sections.map((section) => ({
+      ...section, fields: section.fields.filter((f) => !['budget', 'preferred_bedrooms', 'preference_notes'].includes(f.name)) })) } })) });
+    const without = renderToStaticMarkup(<MemoryRouter initialEntries={['/model/clients/new']}><ManualClientPage /></MemoryRouter>);
+    expect(without).not.toContain('data-client-request');
+    expect(without).toContain('اسم العميل');
+  });
+
   it('keeps every English string', () => {
     const html = render({ language: 'en' });
     for (const text of ['New client', 'Client name', 'Phone number', 'Main project interest', 'Unresolved', 'Initial action', 'Initial call', 'Answer in WhatsApp', 'Scheduled call', 'Record only — no task', 'Create client', 'Choose the right starting action.']) {

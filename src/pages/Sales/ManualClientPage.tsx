@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
-import { usePermission } from '@/hooks/usePermission';
+import { useFieldPermissionResolver, usePermission } from '@/hooks/usePermission';
+import { bookingSinglePreference } from '@/lib/clientPrefs/bookingSimpleFields';
 import { saveConflictText } from '@/lib/parties/errors';
 import { normalizePhone, splitPhone } from '@/lib/phone';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { FormRow, PhoneField, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FormRow, MoneyField, PhoneField, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { latinDigits } from '@/components/ui/standard/format';
+import { icons } from '@/components/ui/standard/icons';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
@@ -22,8 +25,9 @@ import { UnsavedLinkGuard } from '@/pages/Records/unsavedLinkGuard';
 import { salesRpc } from '@/lib/appSales/client';
 
 /**
- * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start. Routing
- * assigns the task. What is typed is kept as a draft (L4.4) until the client is saved.
+ * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start — and, if
+ * the client said them, the budget, the bedrooms and a short note (on a phone under «إضافة تفاصيل»). They are saved as
+ * the client's preferences, as the follow-up page saves them. Routing assigns the task. What is typed is kept as a draft (L4.4) until the client is saved.
  */
 
 const TEXT = {
@@ -39,6 +43,12 @@ const TEXT = {
     project: 'المشروع الرئيسي',
     projectSearch: 'اسم المشروع',
     unresolved: 'غير محدد',
+    request: 'ما يبحث عنه العميل',
+    addDetails: 'إضافة تفاصيل: الميزانية والغرف',
+    budget: 'الحد الأقصى للميزانية',
+    bedrooms: 'عدد غرف النوم المطلوب',
+    bedroomsError: (min: number, max: number) => `اكتب عدداً من ${min} إلى ${max}`,
+    note: 'ملاحظة قصيرة',
     action: 'الإجراء الأول',
     actions: { call: 'اتصال أول', whatsapp: 'الرد عبر واتساب', scheduled_call: 'اتصال في موعد محدد', none: 'سجل فقط — بدون مهمة' },
     when: 'موعد الاتصال — الرياض',
@@ -76,6 +86,12 @@ const TEXT = {
     project: 'Main project interest',
     projectSearch: 'Project name',
     unresolved: 'Unresolved',
+    request: 'What the client is looking for',
+    addDetails: 'Add details: budget and bedrooms',
+    budget: 'Maximum budget',
+    bedrooms: 'Desired bedrooms',
+    bedroomsError: (min: number, max: number) => `Enter a number from ${min} to ${max}`,
+    note: 'Short note',
     action: 'Initial action',
     actions: { call: 'Initial call', whatsapp: 'Answer in WhatsApp', scheduled_call: 'Scheduled call', none: 'Record only — no task' },
     when: 'Call time — Riyadh',
@@ -115,9 +131,14 @@ export interface ManualClientDraft {
   project: string;
   action: string;
   when: string;
+  /** Optional, and missing from a draft kept before 13 Dec 2026. */
+  budget?: number | null;
+  bedrooms?: string;
+  note?: string;
 }
 
-const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '' };
+const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '', budget: null, bedrooms: '', note: '' };
+const NOTE_LENGTH = 200;
 
 /** The digits typed after the country code, the trunk 0 included, as the old form counted them. */
 function typedDigits(phone: string) {
@@ -163,6 +184,17 @@ export default function ManualClientPage() {
   const shellNavigation = useShellCarriesNavigation(pathname);
   const model = models.find((m) => m.name === 'clients');
   const canCreate = usePermission(model?.id ?? '', 'create');
+  const fieldPermission = useFieldPermissionResolver(model?.id ?? '');
+  /** A preference box shows only when the company has the field and this person may fill it. */
+  const preferenceField = (slug: string) => {
+    const field = model?.schema.sections.flatMap((section) => section.fields).find((item) => item.name === slug);
+    return field && fieldPermission(field) === 'editable' ? field : undefined;
+  };
+  const budgetField = preferenceField('budget');
+  const bedroomsField = preferenceField('preferred_bedrooms');
+  const noteField = preferenceField('preference_notes');
+  const bedroomsMin = bedroomsField?.range_min ?? 1;
+  const bedroomsMax = bedroomsField?.range_max ?? 10;
   const navigate = useNavigate();
   const backTarget = useReturnTarget('clients');
   const id = useMemo(() => crypto.randomUUID(), []);
@@ -183,6 +215,8 @@ export default function ManualClientPage() {
   const [draftWon, setDraftWon] = useState(() => Boolean(linked.name || linked.phone)
     && (draft.name !== linked.name || draft.phone !== linked.phone));
   const form = useStandardForm();
+  // L4.1: on a phone these boxes open on «إضافة تفاصيل», or at once when the draft already holds one of them.
+  const [detailsOpen, setDetailsOpen] = useState(() => Boolean(draft.budget || draft.bedrooms || draft.note));
   const [saving, setSaving] = useState(false);
   // After a save: where to go once «تم الحفظ» has shown, and the values to keep on screen meanwhile.
   const [saved, setSaved] = useState<{ to: string; values: ManualClientDraft } | null>(null);
@@ -218,6 +252,10 @@ export default function ManualClientPage() {
         creation_source: 'manual',
         ...(ownMe && canTakeIt ? { client_owner: currentUserId } : {}),
         main_project_id: typed.project || null,
+        // Only what was filled is saved, in the shape the follow-up page gives these preferences.
+        ...(budgetField && typed.budget ? { budget: bookingSinglePreference('budget', typed.budget) } : {}),
+        ...(bedroomsField && typed.bedrooms ? { preferred_bedrooms: bookingSinglePreference('preferred_bedrooms', typed.bedrooms) } : {}),
+        ...(noteField && typed.note?.trim() ? { preference_notes: typed.note.trim() } : {}),
         initial_action: typed.action,
         // Only a scheduled call has its own time; any other first action is due now.
         initial_action_at: typed.action === 'scheduled_call' && typed.when ? new Date(typed.when + '+03:00').toISOString() : null,
@@ -246,7 +284,8 @@ export default function ManualClientPage() {
   // or breadcrumb, the page's own breadcrumb) asks first, as the record form does (DF-BW-3).
   // A name or phone filled in from the address (?name=, ?phone=) and left as it came is not typing (DHIF optional).
   const typedSomething = (Boolean(draft.name.trim()) && draft.name !== linked.name)
-    || (typedDigits(draft.phone) > 0 && draft.phone !== linked.phone);
+    || (typedDigits(draft.phone) > 0 && draft.phone !== linked.phone)
+    || Boolean(draft.budget || draft.bedrooms || draft.note?.trim());
   const dirty = typedSomething && !saved && status === 'ready';
   const [pendingExit, setPendingExit] = useState<{ run: () => void } | null>(null);
   // Set once a «إنشاء العميل والخروج» left the page, so the saved button's own move to the client does not follow.
@@ -371,6 +410,33 @@ export default function ManualClientPage() {
                 <ChoiceButtons label={t.project} options={projectChoices.map((c) => ({ ...c, disabled: Boolean(saved) }))} value={projectValue} onChange={chooseProject} />
               </div>
             )}
+            {(budgetField || bedroomsField || noteField) && (narrow && !detailsOpen ? (
+              <div>
+                <Button tone="secondary" icon={<icons.plus />} aria-expanded={false} onClick={() => setDetailsOpen(true)}>{t.addDetails}</Button>
+              </div>
+            ) : (
+              <div role="group" aria-label={t.request} className="flex flex-col gap-3" data-client-request="">
+                <FormRow>
+                  {budgetField && (
+                    <MoneyField label={t.budget} value={values.budget ?? null} onChange={(value) => update('budget', value)} disabled={Boolean(saved)} optional />
+                  )}
+                  {bedroomsField && (
+                    <TextField
+                      label={t.bedrooms}
+                      value={values.bedrooms ?? ''}
+                      onChange={(value) => update('bedrooms', latinDigits(value).replace(/\D/g, '').slice(0, 2))}
+                      validate={(value) => (!value || (Number(value) >= bedroomsMin && Number(value) <= bedroomsMax) ? undefined : t.bedroomsError(bedroomsMin, bedroomsMax))}
+                      inputMode="numeric"
+                      disabled={Boolean(saved)}
+                      optional
+                    />
+                  )}
+                </FormRow>
+                {noteField && (
+                  <TextField label={t.note} value={values.note ?? ''} onChange={(value) => update('note', value)} maxLength={NOTE_LENGTH} dir="auto" disabled={Boolean(saved)} optional />
+                )}
+              </div>
+            ))}
             {/* UI-SI-13: in the standard field's font (Tajawal), not the English page's Arial, with the standard hint. */}
             <div className="standard-field flex flex-col gap-2">
               <span className="text-base font-bold text-brand-shade">{t.action}</span>

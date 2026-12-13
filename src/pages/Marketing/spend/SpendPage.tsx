@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ReceiptText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
-import { FilterChip } from '@/components/ui/standard/Chips';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
-import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
+import { MarketingPageHead } from '../MarketingPageHead';
 import { platformLabel } from '../connections/model';
 import { adFeeBase, feePctText, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
 import './spend.css';
@@ -49,11 +49,12 @@ function spendNumber(value: number | string, ar: boolean): string {
   return new Intl.NumberFormat(ar ? 'ar-SA-u-nu-latn' : 'en-SA', { maximumFractionDigits: 0 }).format(Number(value));
 }
 
-function rangeText(from: string, to: string, ar: boolean): string {
+/** Both days in full; each stays whole on its line. */
+function RangeDays({ from, to, ar }: { from: string; to: string; ar: boolean }) {
   const format = (day: string) => new Intl.DateTimeFormat(ar ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', {
     weekday: 'long', day: 'numeric', month: 'long', ...(day.slice(0, 4) === accountDay().slice(0, 4) ? {} : { year: 'numeric' }), timeZone: 'UTC',
   }).format(new Date(`${day}T12:00:00Z`));
-  return `${format(from)} – ${format(to)}`;
+  return <><bdi className="spend-day">{format(from)}</bdi> – <bdi className="spend-day">{format(to)}</bdi></>;
 }
 
 export async function readSpendStatement(from: string, to: string): Promise<SpendStatementRow[]> {
@@ -156,32 +157,25 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   ];
   const title = fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend');
   const ready = rows && !showLoading && !error ? rows : null;
+  const quickOn = QUICK_DAYS.find(days => { const quick = daysRange(days); return range.from === quick.from && range.to === quick.to; });
+  const loadedIsChosen = loaded?.from === range.from && loaded.to === range.to;
   const Back = ar ? ArrowRight : ArrowLeft;
 
   return <div className="spend-page" dir={ar ? 'rtl' : 'ltr'}>
-    <div className="spend-head">
-      <div className="spend-title">
-        <h1>{title}</h1>
-        <HelpButton topic={title}>
-          <p>{fee.show
-            ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
-            : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>
-        </HelpButton>
-      </div>
+    <div className="spend-top">
       <Link className="app-btn" to="/m/campaigns"><Back size={20} aria-hidden="true" /> {text('العودة إلى الحملات', 'Back to campaigns')}</Link>
+      <MarketingPageHead title={title} help={<p>{fee.show
+            ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
+            : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>} />
     </div>
 
     <section className="spend-card spend-range" aria-label={text('الفترة', 'Date range')}>
-      <div className="spend-range__quick" role="group" aria-label={text('فترات سريعة', 'Quick date ranges')}>
-        {QUICK_DAYS.map(days => {
-          const quick = daysRange(days);
-          const on = range.from === quick.from && range.to === quick.to;
-          return <FilterChip key={days} pressed={on} disabled={showLoading && on} onChange={() => choose(quick)}>{text(`آخر ${days} يوماً`, `Last ${days} days`)}</FilterChip>;
-        })}
-      </div>
+      <ChoiceButtons label={text('فترات سريعة', 'Quick date ranges')} value={quickOn ? String(quickOn) : ''} onChange={days => choose(daysRange(Number(days)))}
+        options={QUICK_DAYS.map(days => ({ value: String(days), label: text(`آخر ${days} يوماً`, `Last ${days} days`), disabled: showLoading && quickOn === days }))} />
       <div className="spend-range__date"><DatePicker label={text('من', 'From')} value={range.from} onChange={from => choose({ ...range, from })} allowPast past /></div>
       <div className="spend-range__date"><DatePicker label={text('إلى', 'To')} value={range.to} onChange={to => choose({ ...range, to })} allowPast past /></div>
-      {loaded && <p className="spend-range__shown" aria-live="polite">{text('الأرقام المعروضة:', 'Showing:')} <bdi>{rangeText(loaded.from, loaded.to, ar)}</bdi></p>}
+      {/* Seen only while the numbers stand for other days than the boxes say (loading, a failed load, an impossible range); always read aloud. */}
+      {loaded && <p className={loadedIsChosen ? 'standard-visually-hidden' : 'spend-range__shown'} aria-live="polite">{text('الأرقام المعروضة:', 'Showing:')} <RangeDays from={loaded.from} to={loaded.to} ar={ar} /></p>}
       {invalidRange && <p className="spend-range__wrong" role="alert">{text('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.', 'Choose a start date that does not follow the end date.')}</p>}
     </section>
 

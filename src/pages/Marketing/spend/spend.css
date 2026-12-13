@@ -1,12 +1,14 @@
 /* /m/spend and its blocks: layout only, in the standard's tokens. Every class starts with `spend-`. */
 .spend-page { display: flex; min-width: 0; flex-direction: column; gap: var(--standard-space-16); }
 .spend-page, .spend-card { color: var(--standard-shade); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
-.spend-page p, .spend-page dl, .spend-page dd, .spend-page h1, .spend-page h2, .spend-page h3 { margin: 0; }
-.spend-page h1 { font-size: var(--standard-text-28); font-weight: var(--standard-weight-bold); }
+.spend-page p, .spend-page dl, .spend-page dd, .spend-page h2, .spend-page h3 { margin: 0; }
 .spend-page h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
 .spend-page h3 { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 .spend-page .app-btn { flex: 0 0 auto; font-size: var(--standard-text-16); }
 
+/* Back, then the page's head on the same row (P13.F4); on a phone the title takes the next line. */
+.spend-top { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-12); }
+.spend-top > .standard-page-top { flex: 1 1 320px; min-width: 0; }
 .spend-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8) var(--standard-space-12); }
 .spend-title { display: flex; min-width: 0; align-items: center; gap: var(--standard-space-8); }
 
@@ -35,11 +37,13 @@
 @keyframes spend-wait { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .spend-loading > div { animation: none; } }
 
-/* One range row: quick ranges, from, to, and the range the numbers stand for. */
+/* One range row: quick ranges, from, to, and while they differ, the days the numbers stand for. */
 .spend-range { flex-flow: row wrap; align-items: flex-end; gap: var(--standard-space-12) var(--standard-space-16); }
-.spend-range__quick { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+/* The choices take only their own width, so the two dates stay beside them. */
+.spend-range > .standard-choice-buttons { flex: 0 1 auto; width: auto; }
 .spend-range__date { flex: 0 1 248px; min-width: 0; }
 .spend-range__shown { flex: 1 1 200px; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.spend-day { white-space: nowrap; }
 .spend-range__wrong { flex: 1 0 100%; color: var(--standard-danger); }
 
 /* Money is never cut: a long label or amount takes a second line, and narrow boxes use the smaller figure. */
@@ -73,8 +77,6 @@
 .spend-cards .spend-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--standard-space-12); }
 .spend-cards .spend-facts dt { flex: 1 1 0; min-width: 50%; }
 
-.spend-month { width: 208px; }
-
 @media (min-width: 768px) {
   .spend-table { display: block; }
   .spend-cards { display: none; }
@@ -87,9 +89,10 @@
   .spend-columns > .spend-side { grid-area: 1 / 2 / -1 / 3; }
 }
 @media (max-width: 767px) {
-  .spend-page h1 { font-size: var(--standard-text-24); }
+  /* A date that needs two lines never pushes the other one's label down. */
+  .spend-range { align-items: flex-start; }
+  .spend-figures--three > :first-child { grid-column: 1 / -1; }
   .spend-range__date { flex: 1 1 calc(50% - var(--standard-space-8)); }
   .spend-range__shown { flex-basis: 100%; }
-  .spend-month { width: 100%; }
   .spend-facts--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

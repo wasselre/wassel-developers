@@ -5,7 +5,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (state: { language: string }) => T) => select({ language: 'en' }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useCan: () => 'all' }));
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
-import { MonthPicker } from '@/components/ui/standard/MonthPicker';
+import { CompactFilter } from '../MarketingFilterRow';
 import GoogleTransparency from './GoogleTransparency';
 import type { Connection } from '@/lib/socialConnections';
 import { supabase } from '@/lib/supabase';
@@ -33,16 +33,17 @@ describe('Google statement', () => {
     expect(json).not.toContain('%');
   });
 
-  it('offers the same six months in one picker and reads the month that is chosen', async () => {
+  it('offers the same six months in one compact choice and reads the month that is chosen', async () => {
     if (!supabase) throw new Error('The test client must exist.');
     vi.mocked(supabase.rpc).mockResolvedValue({ data: [], error: null } as never);
     let renderer!: ReactTestRenderer;
     await act(async () => { renderer = create(<GoogleTransparency loadConnections={google} />); });
     const now = new Date();
     const month = (back: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
-    const picker = renderer.root.findByType(MonthPicker);
-    expect(picker.props).toMatchObject({ value: month(0), max: month(0), min: month(5) });
-    await act(async () => { picker.props.onChange(month(3)); });
+    const { filter } = renderer.root.findByType(CompactFilter).props;
+    expect(filter.value).toBe(month(0));
+    expect(filter.options.map((option: { value: string }) => option.value)).toEqual([0, 1, 2, 3, 4, 5].map(month));
+    await act(async () => { filter.onChange(month(3)); });
     expect(supabase.rpc).toHaveBeenLastCalledWith('app_google_ads_insights', expect.objectContaining({ p_from: `${month(3)}-01` }));
     expect(JSON.stringify(renderer.toJSON())).toContain('No Google cost is recorded for this month.');
     await act(async () => { renderer.unmount(); });

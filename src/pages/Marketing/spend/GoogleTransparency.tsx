@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
-import { MonthPicker } from '@/components/ui/standard/MonthPicker';
 import { supabase } from '@/lib/supabase';
 import { useCan } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import type { Connection } from '@/lib/socialConnections';
+import { CompactFilter } from '../MarketingFilterRow';
 import { listConnections } from '../connections/client';
 import { splitRevoked } from '../connections/model';
 import { buildGoogleTransparency, type GoogleTransparencyRow, type GoogleTransparencySourceRow } from '../../../../api/_lib/ads/googleTransparency';
@@ -75,8 +75,7 @@ export default function GoogleTransparency({ loadConnections = listConnections }
           <p>{text('تكلفة Google الفعلية لكل حساب. لا تشمل هذه الأرقام ضريبة إضافية.', 'Actual Google cost for each account. These figures include no additional tax.')}</p>
         </HelpButton>
       </div>
-      {/* The same six months as before: the picker refuses any other. */}
-      <div className="spend-month"><MonthPicker label={text('شهر الكشف', 'Statement month')} value={month} onChange={setMonth} min={months[months.length - 1]} max={months[0]} /></div>
+      <CompactFilter filter={{ key: 'month', label: text('شهر الكشف', 'Statement month'), value: month, onChange: setMonth, options: months.map(value => ({ value, label: monthLabel(value, ar) })) }} />
     </div>
     {error && <div className="spend-failed" role="alert">
       <p>{text('تعذر تحميل كشف Google. تحقق من صلاحية عرض الإنفاق ثم أعد المحاولة.', 'The Google statement could not be loaded. Check your spend-view permission and try again.')}</p>

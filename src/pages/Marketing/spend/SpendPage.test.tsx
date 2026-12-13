@@ -58,12 +58,15 @@ describe('ad spend statement', () => {
     await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
     expect(rpc).toHaveBeenCalledTimes(1);
     const chip = (days: number) => renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes(`آخر ${days} يوماً`))!;
-    expect(chip(30).props['aria-pressed']).toBe(true);
-    expect(chip(7).props['aria-pressed']).toBe(false);
+    expect(chip(30).props['aria-checked']).toBe(true);
+    expect(chip(7).props['aria-checked']).toBe(false);
     await act(async () => { chip(7).props.onClick(); });
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenLastCalledWith('app_ad_spend_statement', { p_from: daysRange(7).from, p_to: daysRange(7).to });
-    expect(chip(7).props['aria-pressed']).toBe(true);
+    expect(chip(7).props['aria-checked']).toBe(true);
+    const showing = () => renderer.root.find(node => node.type === 'p' && node.props['aria-live'] === 'polite');
+    expect(nodeText(showing().props.children)).toContain('الأرقام المعروضة:');
+    expect(showing().props.className).toBe('standard-visually-hidden');
     const json = JSON.stringify(renderer.toJSON());
     expect(json).toContain('تيك توك');
     expect(json).not.toContain('"tiktok"');
@@ -74,6 +77,8 @@ describe('ad spend statement', () => {
     await act(async () => { from!.props.onChange({ target: { value: '2099-01-01' } }); });
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(renderer.toJSON())).toContain('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.');
+    // The numbers still stand for the seven days loaded, so the page now says which; before, the boxes said it.
+    expect(showing().props.className).toBe('spend-range__shown');
     await act(async () => { renderer.unmount(); });
   });
 

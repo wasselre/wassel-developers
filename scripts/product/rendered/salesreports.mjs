@@ -496,10 +496,16 @@ async function checkSalesResults(page, origin, width, lang) {
   const lossSum = () => losses.locator('.sr-std__compare td:nth-child(2) .sr-std__figure').or(losses.locator('.sr-std__lines > .sr-std__line .sr-std__figure')).evaluateAll((list) => list.reduce((sum, el) => sum + Number(el.textContent), 0));
   const today = await losses.locator('.sr-std__compare td:nth-child(2) .sr-std__figure').allTextContents();
   if (!today.length || today.some((n) => n.trim() !== '0')) throw new Error(`${label}: losses today: ${today.join(',') || 'no columns'}, not 0`);
+  if (await losses.locator('[data-top], [data-lost-lead]').count() || !/لا عملاء خاسرون/.test(lossText)) throw new Error(`${label}: a top reason is named though nobody was lost today`);
+  if (!await losses.locator('.sr-std__change').count()) throw new Error(`${label}: the change from the period before is missing`);
   await page.getByRole('button', { name: 'كل الفترات · مسح المرشحات', exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.sr-std__counter')].find((c) => c.textContent.includes('زيارات مسجلة'))?.querySelector('.sr-std__counter-value')?.textContent?.trim() === '2');
   // Every loss again without dates, by the reason's name, never its stored key.
   if (await lossSum() !== 20 || /price|location|no_response/.test(await losses.textContent())) throw new Error(`${label}: the loss reasons without dates: ${(await losses.textContent()).slice(0, 200)}`);
+  // The card says the main thing first and marks that one row; without dates there is no change to show.
+  const lead = (await losses.locator('[data-lost-lead]').textContent()).trim();
+  const marked = await losses.locator('tr[data-top]').allTextContents();
+  if (lead !== 'السعر هو السبب الأول: 8 من 20 عميلاً' || marked.length !== 1 || !marked[0].includes('السعر') || await losses.locator('.sr-std__change').count()) throw new Error(`${label}: the top loss reason: ${lead} / ${marked.join(' | ')}`);
   // Drill-down: a counter opens its records in the standard pop-up, searchable and paged by 50.
   await counter('عملاء نشطون').click();
   await dialog(page).waitFor({ state: 'visible' });

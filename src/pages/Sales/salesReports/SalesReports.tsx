@@ -24,6 +24,7 @@ import type { AppRecord } from '@/types';
 import { useIgnoredClients } from '@/lib/sales/ignoredClients';
 import { Pick } from '@/pages/Sales/Collections/collectionsStandard';
 import { salesDataFromRecords } from './load';
+import { LostReasons } from './LostReasons';
 import { computeSalesReport, eventProject, eventRep, idOf, REPORT_MODELS, valuesOf, type Filters, type SalesData } from './metrics';
 import './salesReports.css';
 
@@ -111,16 +112,6 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reason
     ? groups.map(g => line(name(g.key), number(g.rows, name(g.key))))
     : <p className="sr-std__meta">{t('لا توجد سجلات مطابقة.', 'No matching records.')}</p>}</div>;
   const reasonLabel = (v: string) => reasons[v] || resultLabel(v);
-  const lostList = <div className="sr-std__lines">
-    {!report.lostReasons.length ? <p className="sr-std__meta">{filters.from || filters.to ? t('لا عملاء خاسرون في هذه الفترة.', 'No clients were lost in this period.') : t('لا توجد سجلات مطابقة.', 'No matching records.')}</p>
-      : !report.lostPeriod ? report.lostReasons.map(g => line(reasonLabel(g.key), number(g.rows, reasonLabel(g.key))))
-        : <table className="sr-std__compare">
-          <thead><tr><th scope="col">{t('السبب', 'Reason')}</th><th scope="col">{t('هذه الفترة', 'This period')}</th><th scope="col">{t('قبلها', 'Before')}</th></tr></thead>
-          <tbody>{report.lostReasons.map(g => <tr key={g.key}><th scope="row">{reasonLabel(g.key)}</th>
-            <td>{number(g.rows, reasonLabel(g.key))}</td><td>{number(g.previous ?? [], `${reasonLabel(g.key)} · ${t('الفترة السابقة', 'previous period')}`)}</td></tr>)}</tbody>
-        </table>}
-    {(filters.from || filters.to) && report.lostUndated.length > 0 && line(t('خاسرون بلا تاريخ، خارج الفترة', 'Lost with no date, left out'), number(report.lostUndated, t('خاسرون بلا تاريخ', 'Lost with no date')))}
-  </div>;
   const lostNote = report.lostPeriod
     ? <>{t('حسب يوم الخسارة. «قبلها»:', 'By the day they were lost. “Before”:')} <Num>{formatDate(report.lostPeriod.from, new Date(now), isAr ? 'ar' : 'en')}</Num> – <Num>{formatDate(report.lostPeriod.to, new Date(now), isAr ? 'ar' : 'en')}</Num></>
     : t('حسب يوم الخسارة. اختر «من» و«إلى» للمقارنة بالفترة السابقة.', 'By the day they were lost. Choose From and To to compare with the period before.');
@@ -180,7 +171,11 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reason
     {section(t('أداء موظفي المبيعات', 'Salesperson performance'), <RepTable narrow={narrow} isAr={isAr} reps={report.reps} repName={repName} number={number} percent={percent} fmt={fmt} />,
       t('ملكية العميل الحالية لقياس عبء العمل. النتائج تُنسب للمسؤول المسجل على الحدث نفسه، دون افتراض أن مالك العميل الحالي هو منفذ نشاط سابق. المقارنة لا تقيس جودة العملاء المعيّنين.', 'Client ownership measures current workload. Outcomes use the assignee stored on each event; current ownership does not establish who performed past work. These figures do not adjust for assigned lead quality.'))}
     <div className="sr-std__grid">
-      {section(t('أسباب الفرص الخاسرة', 'Lost opportunity reasons'), lostList, lostNote)}
+      {section(t('أسباب الفرص الخاسرة', 'Lost opportunity reasons'), <>
+        <LostReasons reasons={report.lostReasons} nameOf={reasonLabel} isAr={isAr} number={number} note={lostNote}
+          empty={filters.from || filters.to ? t('لا عملاء خاسرون في هذه الفترة.', 'No clients were lost in this period.') : t('لا توجد سجلات مطابقة.', 'No matching records.')} />
+        {(filters.from || filters.to) && report.lostUndated.length > 0 && <div className="sr-std__lines">{line(t('خاسرون بلا تاريخ، خارج الفترة', 'Lost with no date, left out'), number(report.lostUndated, t('خاسرون بلا تاريخ', 'Lost with no date')))}</div>}
+      </>)}
       {section(t('العملاء غير المؤهلين والطلب غير المجاب', 'Unqualified clients & unmet demand'), <>{groupList(report.unqualifiedReasons, reasonLabel)}
         <div className="sr-std__lines">{line(t('طلب غير مجاب · بحاجة إلى خيار مناسب', 'Unmet demand · needs a suitable option'), number(report.searching, t('طلب غير مجاب', 'Unmet demand')))}</div></>)}
     </div>

@@ -1,4 +1,4 @@
-import { useContext, type MouseEvent } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { useHref, useNavigate } from 'react-router-dom';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
@@ -18,9 +18,24 @@ interface Row {
   [key: string]: unknown;
 }
 
+/** The narrowest the table's columns fit in; a tablet beside the side menu has about 510 px. */
+const TABLE_WIDTH = 900;
+
 /** The requests as a calm list: late first, then blocked, each with its reason in words; cards on a phone. */
 export function RequestsList({ items }: { items: Content[] }) {
-  const s = useStudio(), nav = useNavigate(), narrow = useNarrowScreen();
+  const s = useStudio(), nav = useNavigate(), phone = useNarrowScreen();
+  const box = useRef<HTMLDivElement>(null), [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    const measure = () => setTight(node.clientWidth > 0 && node.clientWidth < TABLE_WIDTH);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  const narrow = phone || tight;
   const root = useHref('/').replace(/\/$/, '');
   const api = useMarketingApi(useContext(MarketingFormApiContext));
   // Only for the shape a row draws while it has no picture; without it the shape is a plain square.
@@ -82,8 +97,8 @@ export function RequestsList({ items }: { items: Content[] }) {
   };
   return (
     <RequestPictures>
-      <div className="rq-list" onClick={open}>
-        <DataList rows={rows} columns={narrow ? card : columns} getHref={(row) => `${root}${s.href(`/m/content/${row.id}`)}`} openCue totalShownElsewhere
+      <div ref={box} className="rq-list" onClick={open}>
+        <DataList cards={tight} rows={rows} columns={narrow ? card : columns} getHref={(row) => `${root}${s.href(`/m/content/${row.id}`)}`} openCue totalShownElsewhere
           lateReason={(row) => [row.late, row.blocked].filter(Boolean).join(' · ') || undefined} lateReasonLine={narrow} autoMore={false} />
       </div>
     </RequestPictures>

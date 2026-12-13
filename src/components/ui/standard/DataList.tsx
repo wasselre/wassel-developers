@@ -117,6 +117,8 @@ export interface DataListProps<T extends DataRow = DataRow> {
    * count, the title). The «المجموع» line then shows only while a search or filter narrows the rows (`filtered`).
    */
   totalShownElsewhere?: boolean;
+  /** Draws the phone's cards at any screen width, for a place too narrow for the table, such as a tablet beside the side menu. */
+  cards?: boolean;
 }
 
 function sortable(column: { kind: DataColumn['kind'] }) {
@@ -156,9 +158,10 @@ export function DataList<T extends DataRow>({
   openCue = false,
   lateReasonLine = true,
   totalShownElsewhere = false,
+  cards = false,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
-  const narrow = useNarrowScreen();
+  const phone = useNarrowScreen(), narrow = phone || cards;
   const idPrefix = useId();
   const [internalLimit, setInternalLimit] = useState(pageSize);
   const limit = Math.max(limitProp ?? internalLimit, pageSize);

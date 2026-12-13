@@ -186,7 +186,15 @@ await test('phase 5: owners stay administrators, the bare profile no longer is, 
     CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
     CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;`);
   await empty.exec(readFileSync('supabase/migrations/' + migration, 'utf8'));
+  // People, and no owner among them: refused, or nobody could administer the company.
+  await empty.query(`insert into users(id,name_ar,name_en,email,auth_uid,is_active) values($1,'x','x','member@example.test',$1,true)`, [uuid(60)]);
   await assert.rejects(empty.exec(retire), /No active system owner/);
+  await empty.exec('ROLLBACK');
+  // A new company's database has nobody in it yet: the chain builds it, and nobody is an administrator by that.
+  await empty.exec('DELETE FROM users');
+  await empty.exec(retire);
+  assert.equal((await empty.query('select count(*)::int as n from app_system_owners')).rows[0].n, 0);
+  assert.equal((await empty.query('select app_private.is_foundation_administrator() as yes')).rows[0].yes, false);
 });
 
 console.log(`${passed} workspace access checks passed`);

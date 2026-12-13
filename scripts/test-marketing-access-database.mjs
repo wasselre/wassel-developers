@@ -150,12 +150,15 @@ await test('pool steps stay unassigned until someone with the role claims them',
 });
 
 await test('publishing, reassignment and revisions need their permissions', async () => {
+  // Scheduling takes only a date still to come, so this one moves with the day the test runs.
+  const soon = new Date(Date.now() + 30 * 86_400_000).toISOString();
   await as(U.w1);
-  await assert.rejects(mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: '2026-10-22T07:00:00Z' }), /publishing.schedule/);
+  await assert.rejects(mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: soon }), /publishing.schedule/);
   await assert.rejects(mk('task_assign', { id: uuid(1), user_id: U.w2 }), /content.assign/);
   await assert.rejects(mk('content_revise', { id: first, note: 'x' }), /content.override/);
   await as(U.manager);
-  const pub = await mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: '2026-10-22T07:00:00Z' });
+  await assert.rejects(mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: '2026-10-22T07:00:00Z' }), /FUTURE_DATE_REQUIRED/);
+  const pub = await mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: soon });
   assert.ok(pub.id);
   assert.equal(await scalar(`select public.app_authorize('marketing','campaigns.push')`), true);
   await as(U.w1);
@@ -164,7 +167,8 @@ await test('publishing, reassignment and revisions need their permissions', asyn
 
 await test('legacy content pinned to an old workflow version still completes', async () => {
   await reset();
-  const ver = await scalar(`select v.id from workflow_versions v join workflows w on w.id=v.workflow_id where w.label_en like '%post%' limit 1`);
+  const ver = await scalar(`select v.id from workflow_versions v join workflows w on w.id=v.workflow_id where w.label_en = 'Post production' limit 1`);
+  assert.ok(ver, 'the old workflow is seeded');
   const legacy = uuid(800);
   await db.query(`insert into mos_content(id,title,content_type_id,workflow_version_id,purpose,data,created_by_user_id) values($1,'Legacy',$2,$3,'organic','{"brief":"b"}',$4)`, [legacy, await typeId('post'), ver, U.manager]);
   const t = await scalar(`insert into workflow_role_tasks(subject_table,subject_id,workflow_version_id,step_key,role_key,assignee_user_id) values('mos_content',$1,$2,'brief','marketing_manager',$3) returning id`, [legacy, ver, U.manager]);

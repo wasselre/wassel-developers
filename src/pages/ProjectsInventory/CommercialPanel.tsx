@@ -10,7 +10,7 @@ import { companyProfileNow } from "@/lib/companyProfile/client";
 import { fillCompanyInDocument } from "@/lib/companyProfile/format";
 import { useEffect, useRef, useState } from "react";
 import { FailureBanner, RevealedFailureBanner } from "@/components/ui/standard/FailureBanner";
-import { money } from "@/components/ui/standard/format";
+import { money, Num } from "@/components/ui/standard/format";
 import { useNavigate } from "react-router-dom";
 import type { AppRecord } from "@/types";
 import { useAppStore } from "@/stores/appStore";
@@ -421,7 +421,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
           )}
           <p className="text-xs text-charcoal/50">
             {txt("سعر القائمة", "List price")}:{" "}
-            {amountText(unit.data.total_price)} ·{" "}
+            <Num>{amountText(unit.data.total_price)}</Num> ·{" "}
             {txt("حد الخصم دون اعتماد", "Discount approval threshold")}:{" "}
             {inventory.discountLimit}%
           </p>
@@ -581,7 +581,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
           >
             <div className="flex justify-between">
               <strong>
-                {txt("عرض سعر", "Price Offer")} · {amountText(o.data.offer_amount)}
+                {txt("عرض سعر", "Price Offer")} · <Num>{amountText(o.data.offer_amount)}</Num>
               </strong>
               <span>{label(o.data.offer_status)}</span>
             </div>
@@ -647,7 +647,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
             <div className="flex justify-between">
               <strong>
                 {txt("حجز", "Reservation")} ·{" "}
-                {amountText(r.data.agreed_price)}
+                <Num>{amountText(r.data.agreed_price)}</Num>
               </strong>
               <span>{label(r.data.reservation_status)}</span>
             </div>
@@ -664,7 +664,7 @@ function CommercialForScope({ unit, isAr, editor, onRequestEditor, onCloseEditor
             </div>
             <div>
               {txt("المبلغ وحالة الدفع", "Amount & payment")}:{" "}
-              {amountText(r.data.reservation_amount)} ·{" "}
+              <Num>{amountText(r.data.reservation_amount)}</Num> ·{" "}
               {label(r.data.payment_status)}
             </div>
             {can(rm, "edit") && (

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { formatDateTime } from '@/components/ui/standard/dates';
 import { TextField, Tick } from '@/components/ui/standard/Field';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import type { PreviewFormat, PreviewMedia } from '@/components/ui/standard/PostPreview';
@@ -106,6 +107,8 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
   const runnable=!!view?.steps.some(x=>x.state==='pending'&&x.depends.every(d=>view.steps.find(s=>s.key===d)?.state==='created'));
   const pickEnd=Date.parse(settings.endsAt),ended=!Number.isFinite(pickEnd)||pickEnd<=Date.now();
   const blocked=busy?undefined:!selected.length?t('اختر محتوى معتمداً أولاً.','Choose approved content first.'):ended?t('اختر تاريخ انتهاء في المستقبل.','Choose an end date in the future.'):!settings.policyReviewed?t('ضع علامة المراجعة أعلاه أولاً.','Tick the review above first.'):undefined;
+  // Written as the date box writes it, in the same (the person's) time zone.
+  const end=view?.plan&&Number.isFinite(Date.parse(view.plan.settings.endsAt))?localDateTime(view.plan.settings.endsAt):'',planEnd=end?formatDateTime(end.slice(0,10),end.slice(11,16),new Date(),p.ar?'ar':'en'):'—';
   const main=p.waiting?'secondary' as const:'main' as const;
   const variantName=(v:Variant)=>v==='feed'?t('فيد','Feed'):t('ستوري وريلز','Stories/Reels');
   return <section className="campaign-card" aria-labelledby={headingId} data-meta-workflow={p.linked?'linked':'setup'}>
@@ -144,10 +147,10 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
         {editing&&<Button tone="secondary" disabled={busy} onClick={()=>setEditing(false)}>{t('إلغاء','Cancel')}</Button>}
       </div>
     </div>:<div className="campaign-form">
-      <p className="campaign-line">{t('الميزانية الكاملة المخططة','Planned lifetime budget')}: <bdi dir="ltr">{view.plan.settings.lifetimeBudget} {ad.currency}</bdi> · {t('تنتهي','Ends')}: <bdi dir="ltr">{new Date(view.plan.settings.endsAt).toLocaleString(p.ar?'ar-SA-u-nu-latn':'en-GB')}</bdi> · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.'):t('لا يبدأ الإنفاق.','Spending stays off.')}</p>
+      <p className="campaign-line">{t('الميزانية الكاملة المخططة','Planned lifetime budget')}: <bdi dir="ltr">{view.plan.settings.lifetimeBudget} {ad.currency}</bdi> · {t('تنتهي','Ends')}: <bdi>{planEnd}</bdi> · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.'):t('لا يبدأ الإنفاق.','Spending stays off.')}</p>
       {view.plan.content.map(c=><div key={c.id} className="campaign-planned"><h4>{c.title}</h4><p className="campaign-planned__caption" dir="auto">{c.caption}</p>
         <ul className="campaign-rows">{(view.plan?.settings.variants??(['feed','vertical'] as const)).flatMap(v=>c.media[v].map(m=><li key={`${v}:${m.fileId}`} className="campaign-export">
-          <div className="campaign-rows__words"><b>{variantName(v)}</b><span><bdi dir="ltr">{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB{m.duration?` · ${m.duration.toFixed(1)} s`:''}</bdi></span>{m.warnings.length>0&&<span>{m.warnings.join(' ')}</span>}</div>
+          <div className="campaign-rows__words"><b>{variantName(v)}</b><span><bdi dir="ltr">{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB{m.duration?` · ${m.duration.toFixed(1)} s`:''}</bdi></span>{m.warnings.length>0&&<span dir="auto">{m.warnings.join(' ')}</span>}</div>
           <ApprovedExport ad={{contentId:c.id,caption:c.caption,format:formatOf(m.width,m.height),fileId:m.fileId}} kind={m.kind} title={c.title} ar={p.ar} account={p.account} preview={p.api.preview} shown={p.shown?.fileId===m.fileId} onShow={p.onShow}/></li>))}</ul></div>)}
       {done&&<p role="status" className="campaign-line campaign-line--success">{t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها. الحملات والمجموعات والإعلانات متوقفة؛ الإنفاق غير مفعّل.','All ad sets, creatives and ads are created and verified. Campaigns, ad sets and ads remain paused; spending is disabled.')}</p>}
       {(!p.linked||runnable||busy)&&<div className="campaign-actions">

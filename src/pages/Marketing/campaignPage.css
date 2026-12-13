@@ -80,7 +80,9 @@
 .campaign-status .app-camp-bar { padding-block-start: var(--standard-space-12); border-block-start: 1px solid var(--standard-divider-10); }
 .campaign-status .app-camp-bar .standard-choice-buttons { width: auto; }
 .campaign-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-16); }
-.app-marketing .campaign-results .app-meta-table th { background: var(--standard-cream); }
+.app-marketing .campaign-page .app-meta-band th { background: var(--standard-cream); }
+/* The ad set choices have a label over them: the button beside them sits on their line. */
+.campaign-page .app-stack > .app-camp-bar { align-items: flex-end; }
 .app-marketing .campaign-results .app-meta-table :is(th, td) { padding-inline: var(--standard-space-8); white-space: nowrap; }
 
 /* The design pop-up: each version in its own device, its name under it. */
@@ -95,3 +97,6 @@
   .campaign-figures .standard-key-figure { padding-inline: var(--standard-space-8); }
   .campaign-figures .standard-key-figure__label { font-size: var(--standard-text-13); }
 }
+
+/* A link in a table keeps a full tap height (B3.2). */
+.campaign-page .app-table td a[href] { display: inline-flex; align-items: center; }

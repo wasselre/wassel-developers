@@ -1,0 +1,166 @@
+/*
+ * One request's page (/m/content/:id): its own layout, in the look of the WhatsApp settings. Standard tokens only, and
+ * only `rp-` elements; the cards and columns come from studio/pieces.
+ */
+.rp-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
+.rp-page > * { min-width: 0; }
+
+/* The way back, a square button as on the Studio's other pages. */
+.app-marketing .rp-head .rp-back { box-sizing: border-box; justify-content: center; width: var(--standard-tap-phone); height: var(--standard-tap-phone); margin: 0; padding: 0; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-white); }
+.app-marketing .rp-head .rp-back:hover { background: var(--standard-sand); }
+
+/* What the page has to say: no room taken while there is nothing. */
+.rp-says > * { margin-block-start: var(--standard-space-16); }
+.rp-says--first > * { margin-block: 0 var(--standard-space-16); }
+
+/* On a phone the project's name stands in the line under the title, and a long one takes a second line. */
+@media (max-width: 767px) { .rp-page .rp-head .standard-page-top__kind { min-width: 0; overflow-wrap: anywhere; white-space: normal; } }
+
+.rp-quiet { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); overflow-wrap: anywhere; }
+
+/* A warning or a note that applies now: one line with its links (P13.S7.3). */
+.rp-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-12); padding: var(--standard-space-4) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-sand); color: var(--standard-earth); font-size: var(--standard-text-14); }
+.rp-note > svg { flex: 0 0 auto; width: 20px; height: 20px; }
+.rp-note > p { flex: 1 1 16rem; margin: 0; padding-block: var(--standard-space-8); }
+
+/* The stages and the open stage's action, in one box. */
+.rp-stages { box-sizing: border-box; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.rp-stages__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-12) var(--standard-space-16); }
+.rp-stages__list { display: flex; flex: 1 1 auto; align-items: center; gap: var(--standard-space-8); min-width: 0; margin: 0; padding: 0; list-style: none; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.rp-stages__list li { display: flex; align-items: center; gap: var(--standard-space-8); min-height: var(--standard-tap-computer); }
+.rp-stages__list li + li::before { width: 8px; border-top: 2px solid var(--standard-border-20); content: ''; }
+.rp-stages__list li[data-state='open'] { color: var(--standard-shade); font-weight: var(--standard-weight-extra-bold); }
+.rp-stages__name { white-space: nowrap; }
+.rp-stages__mark { box-sizing: border-box; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-chip); background: var(--standard-white); color: var(--standard-earth); font-size: var(--standard-text-13); }
+.rp-stages__mark svg { width: 16px; height: 16px; }
+.rp-stages__list li[data-state='done'] .rp-stages__mark { border-color: transparent; background: var(--standard-success-surface); color: var(--standard-success); }
+.rp-stages__list li[data-state='open'] .rp-stages__mark { border: 2px solid var(--standard-copper); background: var(--standard-sand); color: var(--standard-shade); }
+.rp-stages__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--standard-space-8); min-width: 0; margin-inline-start: auto; }
+.rp-stages .rp-stages__reason { margin: var(--standard-space-8) 0 0; color: var(--standard-earth); font-size: var(--standard-text-14); text-align: end; overflow-wrap: anywhere; }
+.rp-stages__reason[data-danger] { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+.rp-stages .rp-stages__note { margin: var(--standard-space-8) 0 0; padding-block-start: var(--standard-space-8); border-top: 1px solid var(--standard-divider-10); color: var(--standard-earth); font-size: var(--standard-text-14); }
+.rp-stages__note strong { color: var(--standard-shade); }
+/* The open task, one slim row: who, when, which round, and the switch that holds it. */
+.rp-task { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-24); margin-block-start: var(--standard-space-12); padding-block-start: var(--standard-space-8); border-top: 1px solid var(--standard-divider-10); }
+.rp-task__label { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.rp-task__owner { display: flex; flex: 0 1 280px; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.rp-task__owner > :last-child { flex: 1 1 0; min-width: 0; }
+.rp-task__facts { display: flex; flex-wrap: wrap; gap: var(--standard-space-4) var(--standard-space-24); margin: 0; }
+.rp-task__facts > div { display: flex; align-items: baseline; gap: var(--standard-space-8); }
+.rp-task__facts dd { margin: 0; font-weight: var(--standard-weight-bold); white-space: nowrap; }
+.rp-task .standard-switch { flex: 0 1 auto; max-width: 300px; min-height: 0; margin-inline-start: auto; }
+
+/* With no room for five names, the marks stay and the open stage keeps its name; a screen reader still hears them all. By the
+   screen's width (640 px of room beside the side menu), because a box that measures itself can be left without a size. */
+@media (max-width: 706px), (min-width: 768px) and (max-width: 1018px) {
+  .rp-stages__list li:not([data-state='open']) .rp-stages__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rp-stages__list { justify-content: space-between; gap: var(--standard-space-4); }
+  .rp-stages__list li { min-height: 28px; }
+  .rp-stages__list li + li { flex: 1 1 auto; }
+  .rp-stages__list li + li::before { flex: 1 1 8px; width: auto; }
+  .rp-stages__act { justify-content: flex-start; margin: 0; }
+  .rp-stages .rp-stages__reason { text-align: start; }
+  .rp-task__facts { column-gap: var(--standard-space-16); }
+  .rp-task__owner { flex-basis: 100%; }
+  .rp-task .standard-switch { flex: 1 1 100%; max-width: none; margin: 0; }
+}
+/* What approval starts, whole, under the button that starts it. */
+.rp-trigger { display: flex; gap: var(--standard-space-12); margin-block-start: var(--standard-space-12); padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); font-size: var(--standard-text-14); }
+.rp-trigger svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-earth); }
+.rp-trigger p { margin: var(--standard-space-4) 0 0; }
+
+/* The pre-publication check, drawn by its own panel, in this page's look; Publishing keeps its own. */
+.rp-page .rp-check .app-card { display: grid; gap: var(--standard-space-12); padding: var(--standard-space-16); border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); box-shadow: none; }
+.rp-page .rp-check .app-section-head { flex-wrap: wrap; gap: var(--standard-space-8) var(--standard-space-12); margin: 0; }
+.rp-page .rp-check .app-panel-title { margin: 0 !important; }
+.rp-page .rp-check .app-status { box-sizing: border-box; height: 28px; padding: 3px var(--standard-space-12); border-radius: var(--standard-radius-chip); line-height: var(--standard-line-interface); }
+.rp-page .rp-check .app-status.attention { color: var(--standard-shade); }
+.rp-page .rp-check .app-stack { display: grid; gap: var(--standard-space-12); }
+.rp-page .rp-check .app-notice { margin: 0; }
+.rp-page .rp-check .app-notice:not(.danger):has(> p) { gap: var(--standard-space-8); padding: 0; border: 0; border-radius: 0; background: none; color: var(--standard-success); }
+
+/* A Reel's side buttons stand over the picture: the words keep clear of them, drawn a little smaller to fit beside, and high enough for the account's lines below. */
+.rp-page .rp-reel-words { align-items: flex-start; box-sizing: border-box; padding-inline-end: 12%; zoom: 0.94; }
+
+/* The stage's fields, side by side where they fit (owner rule 10). */
+.rp-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--standard-space-12) var(--standard-space-16); }
+.rp-fields > * { min-width: 0; }
+.rp-fields__tall { grid-row: span 2; }
+.rp-fields__full { grid-column: 1 / -1; }
+/* A greyed helper keeps its own width, its reason beside it, or under it where there is no room. */
+.rp-ask > * { display: flex; flex-flow: row wrap; align-items: center; gap: var(--standard-space-4) var(--standard-space-12); width: auto; }
+.rp-ask .standard-button { flex: 0 0 auto; width: auto; }
+.rp-caption { display: grid; align-content: start; gap: var(--standard-space-8); }
+
+/* Two small cards side by side, equally tall. */
+.rp-pair { display: flex; flex-wrap: wrap; gap: var(--standard-space-16); min-width: 0; }
+.rp-pair > * { flex: 1 1 340px; }
+.rp-pair > :first-child:not(:last-child) { flex: 1 1 288px; }
+
+/* Finished parts of the request: one box, a line each, the text one press away. */
+.rp-folds { border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.rp-fold + .rp-fold { border-top: 1px solid var(--standard-divider-10); }
+.rp-fold > summary, .rp-fold--empty { display: flex; align-items: center; gap: var(--standard-space-12); min-height: 48px; padding: var(--standard-space-4) var(--standard-space-16); }
+.rp-fold > summary { border-radius: var(--standard-radius-16); cursor: pointer; list-style: none; }
+.rp-fold > summary::-webkit-details-marker { display: none; }
+.rp-fold > summary:hover { background: var(--standard-cream); }
+.rp-fold > summary:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -2px; }
+.rp-fold > summary > svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-earth); }
+.rp-fold[open] > summary > svg { transform: rotate(180deg); }
+.rp-fold h3 { flex: 0 0 auto; margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.rp-fold__start { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--standard-earth); font-size: var(--standard-text-14); text-overflow: ellipsis; white-space: nowrap; }
+.rp-fold--empty .rp-fold__start { white-space: normal; }
+.rp-fold[open] .rp-fold__start { visibility: hidden; }
+/* With under 560 px of room (one column on a tablet, the wider column on a small laptop) a part's state, and the words of an
+   empty part, take their own line. */
+@media (max-width: 594px), (min-width: 768px) and (max-width: 906px), (min-width: 1064px) and (max-width: 1203px) {
+  .rp-fold > summary:has(> .rp-fold__state), .rp-fold--empty { flex-wrap: wrap; gap: 0 var(--standard-space-12); padding-block: var(--standard-space-8); }
+  .rp-fold > summary:has(> .rp-fold__state) > .rp-fold__start { display: none; }
+  .rp-fold > summary:has(> .rp-fold__state) > h3, .rp-fold--empty > h3 { flex: 1 1 0; min-width: 0; }
+  .rp-fold__state { flex: 1 0 100%; order: 1; }
+  .rp-fold--empty > .rp-fold__start { flex: 1 0 100%; order: 1; }
+}
+.rp-fold__body { display: grid; gap: var(--standard-space-12); padding: var(--standard-space-4) var(--standard-space-16) var(--standard-space-16); }
+
+.rp-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--standard-space-12) var(--standard-space-16); margin: 0; }
+.rp-text dt { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.rp-text dd { margin: 0; line-height: var(--standard-line-paragraph); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.rp-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: var(--standard-space-12); }
+.rp-file { display: grid; align-content: start; gap: var(--standard-space-4); min-width: 0; }
+.rp-file > :is(img, video) { display: block; width: 100%; height: 160px; border-radius: var(--standard-radius-12); background: var(--standard-cream); object-fit: contain; }
+.rp-file__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; font-size: var(--standard-text-14); }
+.rp-file__line > svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
+.rp-file__name { flex: 1 1 88px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-file__open { grid-auto-flow: column; flex: 0 0 auto; gap: var(--standard-space-4); }
+.rp-file__open svg { width: 16px; height: 16px; }
+/* With the room, a file's name and its button stand beside its picture, not under it. */
+@media (min-width: 1024px) {
+  .rp-files { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .rp-file:has(> :is(img, video)) { grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: var(--standard-space-12); }
+  .rp-file:has(> :is(img, video)) > .rp-file__line { flex-direction: column; align-items: flex-start; }
+  .rp-file:has(> :is(img, video)) .rp-file__name { flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+  .rp-file > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+
+.rp-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+.rp-upload { align-self: flex-start; box-sizing: border-box; max-width: 100%; white-space: normal; }
+
+.rp-comments { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
+.rp-comments li { min-width: 0; font-size: var(--standard-text-14); }
+.rp-comments li + li { padding-block-start: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }
+.rp-comments small { color: var(--standard-earth); font-size: var(--standard-text-13); }
+.rp-comments p { margin: var(--standard-space-4) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The files the placements ask for: each shape drawn beside its words. */
+.rp-shapes { display: grid; gap: var(--standard-space-12); margin: 0; padding: 0; list-style: none; }
+.rp-shapes li { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; font-size: var(--standard-text-14); }
+.rp-shapes__box { display: flex; flex: 0 0 48px; align-items: center; justify-content: center; height: 48px; }
+.rp-shapes__box > span { box-sizing: border-box; display: flex; align-items: center; justify-content: center; max-width: 48px; height: 44px; border: 2px solid var(--standard-border-30); border-radius: 4px; background: var(--standard-cream); color: var(--standard-success); }
+.rp-shapes__box > span[data-wide] { width: 48px; height: auto; }
+.rp-shapes__box > span[data-done] { border-color: var(--standard-success); background: var(--standard-success-surface); }
+.rp-shapes__box svg { width: 16px; height: 16px; }
+.rp-shapes__text { min-width: 0; overflow-wrap: anywhere; }
+.rp-shapes__text small { display: block; color: var(--standard-earth); font-size: var(--standard-text-13); }
+.rp-shapes__warn { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.rp-shapes__warn[data-danger] { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }

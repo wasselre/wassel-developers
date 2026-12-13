@@ -4,12 +4,14 @@
  * marked off as fitting finals are uploaded.
  */
 import { useEffect, useState } from "react";
-import { CheckCircle2, Circle } from "lucide-react";
+import { Check } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { fits, loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, requiredFiles, type Format } from "@/lib/marketingOS/formats";
 import { shapeText } from "./PlacementPicker";
 import { useStudio, Status } from "./StudioWorkspace";
+import { StudioCard } from "./studio/pieces";
+import "./studio/requestPage/requestPage.css";
 
 export interface UploadedFile { width: number; height: number; kind?: string | null }
 
@@ -43,10 +45,9 @@ export function ContentFilesPanel({ placements, finalFileIds, format = null, sli
 
   if (placements.length && catalogError) {
     return (
-      <section className="app-card">
-        <div className="app-section-head"><h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3></div>
-        <p className="app-notice danger" role="alert">{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</p>
-      </section>
+      <StudioCard title={s.text("المنصات والملفات المطلوبة", "Platforms & files required")}>
+        <p className="rp-shapes__warn" data-danger role="alert">{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</p>
+      </StudioCard>
     );
   }
   return <ContentFilesView placements={placements} catalog={catalog} uploaded={uploaded} ar={s.ar} filesError={filesError} format={format} slides={slides} />;
@@ -78,61 +79,57 @@ export function ContentFilesView({ placements, catalog, uploaded, ar, filesError
   const mediaText = (m: string[]) => m.length === 1 && m[0] === "video" ? s.text("فيديو", "video")
     : m.length === 1 && m[0] === "image" ? s.text("صورة", "image") : s.text("صورة أو فيديو", "image or video");
 
+  const sources = chosen.filter((p) => p.source_url);
+  const title = s.text("المنصات والملفات المطلوبة", "Platforms & files required");
   return (
-    <section className="app-card">
-      <div className="app-section-head">
-        <h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3>
-        <Status tone={have === needed ? "success" : "attention"}>{have} / {needed} {s.text("ملفات", "files")}</Status>
-      </div>
+    <StudioCard
+      title={title}
+      tools={<Status tone={have === needed ? "success" : "attention"}><bdi dir="ltr">{have} / {needed}</bdi></Status>}
+      help={{ topic: title, text: (
+        <>
+          <p>{format === "carousel"
+            ? s.text("ارفع شرائح الكاروسيل بالعدد المطلوب لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل.", "Upload the carousel slides, the number asked for each shape. Any size with that shape and the minimum width is accepted.")
+            : s.text("ارفع ملفاً نهائياً واحداً لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل؛ المقاس المقترح للأفضل جودة.", "Upload one final file per shape. Any size with that shape and the minimum width is accepted; the recommended size gives the best quality.")}</p>
+          {sources.length > 0 && (
+            <p>{s.text("المصادر: ", "Sources: ")}{sources.map((p, i) => (
+              <span key={p.key}>{i > 0 && " · "}<a href={p.source_url!} target="_blank" rel="noreferrer" className="standard-link">{s.ar ? p.name_ar : p.name_en}</a></span>
+            ))}</p>
+          )}
+        </>
+      ) }}
+    >
       {filesError && (
-        <p className="app-notice danger" role="alert" style={{ marginBottom: 10 }}>
+        <p className="rp-shapes__warn" data-danger role="alert">
           {s.text("تعذّرت قراءة الملفات النهائية — العدد قد يكون ناقصاً: ", "Could not read the final files — the count may be short: ")}{filesError}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-1.5 mb-3">
-        {format && (
-          <span className="rounded-full border border-chocolate text-chocolate text-xs px-2.5 py-0.5">
-            {FORMAT_LABEL[format][s.ar ? 1 : 0]}{format === "carousel" && slides ? s.text(` · ${slides} شرائح`, ` · ${slides} slides`) : ""}
-          </span>
-        )}
-        {chosen.map((p) => <span key={p.key} className="rounded-full bg-chocolate text-white text-xs px-2.5 py-0.5">{s.ar ? p.name_ar : p.name_en}</span>)}
-      </div>
-      <div className="grid gap-2">
+      <ul className="rp-shapes">
         {counted.map(({ z, n }) => {
-          const need = z.count ?? 1;
+          const need = z.count ?? 1, done = n >= need;
+          const [w = 1, h = 1] = z.aspect.split(":").map(Number);
           return (
-            <div key={z.aspect} className="flex items-start gap-2 rounded-lg border border-sand px-3 py-2">
-              {n >= need ? <CheckCircle2 size={16} className="text-emerald-600 mt-0.5 shrink-0" /> : <Circle size={16} className="text-charcoal/30 mt-0.5 shrink-0" />}
-              <div className="text-sm">
-                <b dir="ltr">{z.aspect}</b>
-                <span className="text-charcoal/55"> · {need > 1 ? `${Math.min(n, need)}/${need} ` : ""}{mediaText(z.media)} · {shapeText(z, ar)}</span>
-                <span className="block text-xs text-charcoal/60">{z.placements.map(name).join(s.ar ? "، " : ", ")}</span>
-              </div>
-            </div>
+            <li key={z.aspect}>
+              <span className="rp-shapes__box" aria-hidden="true"><span style={{ aspectRatio: `${w} / ${h}` }} data-wide={w > h || undefined} data-done={done || undefined}>{done && <Check />}</span></span>
+              <span className="rp-shapes__text">
+                <b><bdi dir="ltr">{z.aspect}</bdi></b> · {need > 1 ? <><bdi dir="ltr">{Math.min(n, need)}/{need}</bdi> </> : ""}{mediaText(z.media)} · {z.placements.map(name).join(s.ar ? "، " : ", ")}
+                <span className="standard-visually-hidden">{done ? s.text("مكتمل", "Ready") : s.text("ناقص", "Missing")}</span>
+                <small>{shapeText(z, ar)}</small>
+              </span>
+            </li>
           );
         })}
-      </div>
+      </ul>
       {wrongKind.length > 0 && (
-        <p className="app-notice danger" style={{ marginTop: 10 }}>
+        <p className="rp-shapes__warn" data-danger>
           {s.text(`ملفات من نوع لا يناسب صيغة «${FORMAT_LABEL[format!][1]}»: `, `Files of a type that does not suit the ${FORMAT_LABEL[format!][0].toLowerCase()} format: `)}
-          <span dir="ltr">{wrongKind.map((u) => `${u.width}×${u.height} ${u.kind}`).join(", ")}</span>
+          <bdi dir="ltr">{wrongKind.map((u) => `${u.width}×${u.height} ${u.kind}`).join(", ")}</bdi>
         </p>
       )}
       {extra.length > 0 && (
-        <p className="app-notice" style={{ marginTop: 10 }}>
-          {s.text("ملفات لا تناسب أي شكل مطلوب: ", "Files that fit no required shape: ")}<span dir="ltr">{extra.map((u) => `${u.width}×${u.height}`).join(", ")}</span>
+        <p className="rp-shapes__warn">
+          {s.text("ملفات لا تناسب أي شكل مطلوب: ", "Files that fit no required shape: ")}<bdi dir="ltr">{extra.map((u) => `${u.width}×${u.height}`).join(", ")}</bdi>
         </p>
       )}
-      <p className="app-sidebar-note" style={{ marginTop: 10 }}>
-        {format === "carousel"
-          ? s.text("ارفع شرائح الكاروسيل بالعدد المطلوب لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل.", "Upload the carousel slides, the number asked for each shape. Any size with that shape and the minimum width is accepted.")
-          : s.text("ارفع ملفاً نهائياً واحداً لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل؛ المقاس المقترح للأفضل جودة.", "Upload one final file per shape. Any size with that shape and the minimum width is accepted; the recommended size gives the best quality.")}{" "}
-        {chosen.filter((p) => p.source_url).length > 0 && (
-          <span>{s.text("المصادر: ", "Sources: ")}{chosen.filter((p) => p.source_url).map((p, i) => (
-            <span key={p.key}>{i > 0 && " · "}<a href={p.source_url!} target="_blank" rel="noreferrer" className="standard-link">{s.ar ? p.name_ar : p.name_en}</a></span>
-          ))}</span>
-        )}
-      </p>
-    </section>
+    </StudioCard>
   );
 }

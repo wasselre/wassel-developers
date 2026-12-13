@@ -45,7 +45,8 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?client=wants|financing                  lost clients who still want to buy (the price, a financing problem)
  *   ?access=view                             may view but not edit the client
  *   ?access=team&client=colleague            views every client, edits only their own: a colleague's client (BW-FS-2)
- *   ?access=manager                         may change a client's owner; &move=changed|failed|unavailable refuses the move once
+ *   ?access=manager                         may change a client's owner; &move=changed|failed|unavailable refuses the move once;
+ *                                            &people=many has more than seven employees
  *   ?save=fail                               every save is refused, to show the failure messages
  *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
  *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
@@ -95,7 +96,7 @@ installAccessPreviewRpc(async (name) => {
 });
 useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
 // «تغيير المسؤول»: the server's answers, and what the window sent it.
-const ownerMove = ownerMoveAnswers();
+const ownerMove = ownerMoveAnswers(params.get('people') === 'many');
 const moves: unknown[] = [];
 const refusals: Record<string, string> = { changed: 'client_changed: This client changed, look again', unavailable: 'owner_unavailable: Choose an active sales employee', failed: 'network' };
 let refuseMove = refusals[params.get('move') ?? ''];
@@ -105,6 +106,12 @@ installSalesPreviewRpc(async (name, args) => {
   if (name === 'app_sales_owner_move') {
     moves.push(structuredClone(args));
     if (refuseMove) { const message = refuseMove; refuseMove = undefined; throw new Error(message); }
+    // The page shows the new owner, as after the store reads the client again.
+    const sent = (args.p_moves as { client_id: string; to: string }[])[0]!, person = ownerMove.people.find((x) => x.user_id === sent.to);
+    useAppStore.setState((state) => ({
+      users: state.users.some((u) => u.id === sent.to) ? state.users : [...state.users, { ...state.users[0]!, id: sent.to, name_ar: person?.name_ar ?? '', name_en: person?.name_en ?? '' }],
+      records: Object.fromEntries(Object.entries(state.records).map(([model, list]) => [model, list.map((r) => (r.id === sent.client_id ? { ...r, data: { ...r.data, client_owner: sent.to } } : r))])),
+    }));
     return { clients: 1, again: false };
   }
   throw new Error(`The client page preview has no ${name}.`);

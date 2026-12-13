@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { formatFull } from '@/components/ui/standard/dates';
-import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { formatDate, toDateValue } from '@/components/ui/standard/dates';
+import { RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { arabicCount, type ArabicNoun } from '@/lib/arabicCount';
-import { loadMovePeople, loadMoveSummary, moveFailure, moveRequest, salePeople, saveMove, type MoveClient, type MoveFailure, type MovePerson, type MoveSummary } from '@/lib/appSales/ownerMove';
+import { unitTitleById } from '@/lib/projects/unitTitle';
+import { useAppStore } from '@/stores/appStore';
+import { loadMovePeople, loadMoveSummary, moveFailure, moveRequest, salePeople, saveMove, type MoveClient, type MoveDeal, type MoveFailure, type MovePerson, type MoveSummary } from '@/lib/appSales/ownerMove';
 import './ChangeOwnerWindow.css';
 
 const TASKS: ArabicNoun = { one: 'مهمة مفتوحة', two: 'مهمتان مفتوحتان', few: 'مهام مفتوحة', many: 'مهمة مفتوحة', other: 'مهمة مفتوحة', zero: 'لا مهام مفتوحة' };
@@ -17,7 +19,7 @@ const HANDOVER: ArabicNoun = { one: 'بيعة واحدة لم تُسلَّم و�
 const TEXT = {
   ar: {
     title: 'تغيير المسؤول', now: 'المسؤول الآن', nobody: 'لا أحد', employee: 'المسؤول الجديد', choose: 'اختر المسؤول الجديد أولاً.', reading: 'نحسب ما سينتقل…',
-    moves: 'ما سينتقل', tasks: 'مهام مفتوحة', appointments: 'مواعيد قادمة', messages: 'رسائل مجدولة', replies: 'ردود بانتظار', late: (n: number) => `منها ${n} متأخرة`,
+    moves: 'ما سينتقل', tasks: 'مهام مفتوحة', appointments: 'مواعيد قادمة', messages: 'رسائل مجدولة', replies: 'ردود بانتظار', late: (n: number) => `${n} متأخرة`,
     tasksOf: (n: number) => arabicCount(n, TASKS), away: (until: string) => `في إجازة حتى ${until}`,
     stays: (name: string) => `المكالمات والزيارات والمبيعات السابقة تبقى لدى ⁨${name}⁩.`,
     line: (name: string) => `هذا العميل يراسل رقم ⁨${name}⁩ الخاص أيضاً. رسائله هناك يرد عليها المسؤول الجديد.`,
@@ -120,7 +122,7 @@ export function ChangeOwnerWindow({ clientId, ownerId, ownerName, onClose, onMov
       secondary={{ label: t.cancel, onClick: onClose, disabledReason: busy ? t.saving : undefined }}>
       <div className="change-owner" aria-busy={!!to && !summary}>
         {failure && (
-          <FailureBanner message={t.failures[failure.kind]} attempt={failure.attempt} onClose={() => setFailure(null)}
+          <RevealedFailureBanner message={t.failures[failure.kind]} attempt={failure.attempt} onClose={() => setFailure(null)}
             onRetry={failure.kind === 'failed' ? move : failure.kind === 'load' ? () => { setFailure(null); setReload((n) => n + 1); } : undefined} />
         )}
         <p className="change-owner__line change-owner__line--now">{t.now}: <strong><bdi>{ownerName ?? t.nobody}</bdi></strong></p>
@@ -129,7 +131,7 @@ export function ChangeOwnerWindow({ clientId, ownerId, ownerName, onClose, onMov
             options={others.map((person) => ({
               value: person.user_id,
               label: (lang === 'ar' ? person.name_ar : person.name_en) || person.name_en,
-              group: person.away_until ? t.away(formatFull(new Date(person.away_until), new Date(), lang)) : t.tasksOf(person.open_tasks),
+              group: person.away_until ? t.away(formatDate(toDateValue(new Date(person.away_until)), new Date(), lang)) : t.tasksOf(person.open_tasks),
             }))} />
         )}
         {client && <WhatMoves client={client} from={ownerName} t={t} />}
@@ -163,6 +165,10 @@ function WhatMoves({ client, from, t }: { client: MoveClient; from: string | nul
 function Deals({ client, chosen, disabled, nameOf, t, onChoose }: {
   client: MoveClient; chosen: Record<string, string>; disabled: boolean; nameOf: (id: string | null) => string; t: Text; onChoose: (deal: string, person: string) => void;
 }) {
+  // The unit's one name on staff screens; its number alone while the units are not loaded.
+  const isAr = useStandardLanguage() === 'ar';
+  const units = useAppStore((s) => s.records[s.models.find((m) => m.name === 'units')?.id ?? '']);
+  const unitOf = (deal: MoveDeal) => (units?.some((unit) => unit.id === deal.unit_id) ? unitTitleById(units, deal.unit_id, isAr) : deal.unit_number && t.unit(deal.unit_number));
   const open = client.deals.filter((deal) => deal.kind === 'open');
   const handover = client.deals.filter((deal) => deal.kind === 'rest' && deal.status === 'sold').length;
   const cancelled = client.deals.filter((deal) => deal.kind === 'rest' && deal.status !== 'sold').length;
@@ -173,7 +179,7 @@ function Deals({ client, chosen, disabled, nameOf, t, onChoose }: {
       {open.map((deal) => (
         <div key={deal.id} className="change-owner__deal">
           <div className="change-owner__deal-head">
-            <span>{[deal.unit_number ? t.unit(deal.unit_number) : null, deal.project_name].filter(Boolean).join(' · ')}</span>
+            <span>{[unitOf(deal), deal.project_name].filter(Boolean).join(' · ')}</span>
             <StatusChip tone="sand">{deal.status === 'confirmed' ? t.confirmed : t.draft}</StatusChip>
           </div>
           <SelectField label={t.sale} value={chosen[deal.id] ?? client.to} disabled={disabled} onChange={(person) => onChoose(deal.id, person)}

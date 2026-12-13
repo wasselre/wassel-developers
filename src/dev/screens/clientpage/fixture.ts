@@ -47,7 +47,7 @@ function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
 }
 
 /** The server's answers for «تغيير المسؤول» (app_sales_owner_move_*), for the sample client with the late call. */
-export function ownerMoveAnswers(now = Date.now()) {
+export function ownerMoveAnswers(many = false, now = Date.now()) {
   const day = (n: number) => new Date(now + n * 86_400_000).toISOString();
   const rep = CLIENT_PAGE_REP_ID, nora = id(902), yusuf = id(903), away = id(904);
   const people = [
@@ -55,6 +55,7 @@ export function ownerMoveAnswers(now = Date.now()) {
     { user_id: nora, name_ar: 'نورة · موظفة تجريبية', name_en: 'Nora (sample)', open_tasks: 4, away_until: null },
     { user_id: yusuf, name_ar: 'يوسف · موظف تجريبي', name_en: 'Yusuf (sample)', open_tasks: 11, away_until: null },
     { user_id: away, name_ar: 'سلمى · موظفة تجريبية', name_en: 'Salma (sample)', open_tasks: 1, away_until: day(5) },
+    ...(many ? Array.from({ length: 9 }, (_, i) => ({ user_id: id(910 + i), name_ar: `موظف تجريبي ${i + 1}`, name_en: `Sample employee ${i + 1}`, open_tasks: i * 3, away_until: null })) : []),
   ];
   const summary = (client: string, to: string | null) => ({
     at: day(0), load: {}, people: Object.fromEntries(people.map((x) => [x.user_id, { name_ar: x.name_ar, name_en: x.name_en }])),
@@ -63,9 +64,9 @@ export function ownerMoveAnswers(now = Date.now()) {
       tasks: [{ id: id(301), due: day(-1), late: true, first_call: false }, { id: id(311), due: day(2), late: false, first_call: false }, { id: id(312), due: day(6), late: false, first_call: false }],
       appointments: [{ id: id(411), at: day(3) }], series: [id(511)], messages: [], replies: [{ id: id(611), due: day(0), moves: true }],
       deals: client !== CLIENT_LATE_CALL ? [] : [
-        { id: id(711), kind: 'open', status: 'confirmed', unit_number: 'A-105', project_name: 'مشروع تجريبي أ', employee: rep, sale_for: rep },
-        { id: id(712), kind: 'open', status: 'draft', unit_number: 'B-201', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: yusuf },
-        { id: id(713), kind: 'rest', status: 'cancelled', unit_number: 'B-108', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: rep },
+        { id: id(711), kind: 'open', status: 'confirmed', unit_id: id(721), unit_number: 'A-105', project_name: 'مشروع تجريبي أ', employee: rep, sale_for: rep },
+        { id: id(712), kind: 'open', status: 'draft', unit_id: id(722), unit_number: 'B-201', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: yusuf },
+        { id: id(713), kind: 'rest', status: 'cancelled', unit_id: id(723), unit_number: 'B-108', project_name: 'مشروع تجريبي ب', employee: rep, sale_for: rep },
       ],
       old_line: client === CLIENT_LATE_CALL ? { label_ar: 'خط تجريبي', label_en: 'Sample line' } : null,
     }],
@@ -93,6 +94,9 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
 
   row('all_projects', 101, { project_name: 'مشروع تجريبي أ', project_status: 'متاح' });
   row('all_projects', 102, { project_name: 'مشروع تجريبي ب', project_status: 'متاح' });
+
+  row('units', 721, { project_id: id(101), unit_number: 'A-105', building_number: 'A' });
+  row('units', 722, { project_id: id(102), unit_number: 'B-201', building_number: 'B' });
 
   row('clients', 201, {
     client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', creation_source: 'manual', heard_about_us: 'billboard', phone_number: '+9665' + '00000201', client_owner: CLIENT_PAGE_REP_ID,

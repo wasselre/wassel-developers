@@ -7,6 +7,7 @@ export interface MoveDeal {
   /** 'open': the manager chooses who the sale counts for. 'rest': a closed deal with something left to do. */
   kind: 'open' | 'rest';
   status: string;
+  unit_id: string | null;
   unit_number: string | null;
   project_name: string | null;
   employee: string | null;

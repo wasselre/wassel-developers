@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { moveFailure, moveRequest, salePeople, type MoveClient, type MoveDeal } from './ownerMove';
 
-const deal = (id: string, extra: Partial<MoveDeal> = {}): MoveDeal => ({ id, kind: 'open', status: 'confirmed', unit_number: '1', project_name: 'P', employee: 'old', sale_for: 'old', ...extra });
+const deal = (id: string, extra: Partial<MoveDeal> = {}): MoveDeal => ({ id, kind: 'open', status: 'confirmed', unit_id: null, unit_number: '1', project_name: 'P', employee: 'old', sale_for: 'old', ...extra });
 const client = (deals: MoveDeal[], to: string | null = 'new'): MoveClient => ({ client_id: 'c', client_name: 'C', from: 'old', to, retired: false, tasks: [], appointments: [], series: [], messages: [], replies: [], deals, old_line: null, stamp: 's' });
 
 describe('moving a client', () => {

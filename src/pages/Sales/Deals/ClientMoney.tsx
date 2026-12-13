@@ -153,8 +153,8 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const refunded = Number(m.totals.refunded), moved = Number(m.totals.moved), movedIn = Number(m.totals.moved_in), waiting = Number(m.totals.waiting);
 
   // What came from this client's other deals, and where it went here.
-  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{t('نُقل من', 'Moved from')} {unitLabel(k.from, isAr)}: {amount(k.amount)}{k.to_deposit > 0 && <> · {t('غطّى من العربون', 'covered of the deposit')} {amount(k.to_deposit)}</>}
-    {k.unplaced > 0 && <> · {t('ينتظر جدول الدفعات', 'waits for the instalment schedule')} {amount(k.unplaced)}</>}</Note>);
+  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{amount(k.amount)} {t('من', 'from')} {unitLabel(k.from, isAr)}{k.to_deposit > 0 && <> · {amount(k.to_deposit)} {t('للعربون', 'for the deposit')}</>}
+    {k.unplaced > 0 && <> · {amount(k.unplaced)} {t('ينتظر جدول الدفعات', 'waits for the instalment schedule')}</>}</Note>);
   // An open deal has nothing to settle: only what was moved into it.
   if (!closed) return <Section id="deal-money" title={t('مبلغ منقول إلى هذه الصفقة', 'Money moved into this deal')}>{movedInto}</Section>;
 
@@ -164,10 +164,10 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
       <div className="deal-money-card">
         {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
         <KeyFigures label={t('أرقام مبلغ العميل', 'The client’s money in figures')} items={[
-          { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), value: bare(m.totals.paid), hint: movedIn > 0 ? t(`منه ${text(movedIn)} منقول`, `${text(movedIn)} moved in`) : undefined },
+          { key: 'paid', label: t('المدفوع (ر.س)', 'Paid (SAR)'), value: bare(m.totals.paid), hint: movedIn > 0 ? t(`منقول ${bare(movedIn)}`, `${bare(movedIn)} moved in`) : undefined },
           { key: 'kept', label: t('المحتجز (ر.س)', 'Kept (SAR)'), value: bare(m.totals.kept) },
-          { key: 'out', label: t('المسترد والمنقول (ر.س)', 'Refunded, moved (SAR)'), value: bare(refunded + moved), hint: moved > 0 ? t(`نُقل منه ${text(moved)}`, `${text(moved)} of it moved`) : undefined },
-          { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`و${text(waiting)} بانتظار إجراء`, `${text(waiting)} more waits`) : undefined },
+          { key: 'out', label: t('المصروف (ر.س)', 'Paid out (SAR)'), value: bare(refunded + moved), hint: moved > 0 ? t(`منقول ${bare(moved)}`, `${bare(moved)} moved`) : undefined },
+          { key: 'left', label: t('المتاح (ر.س)', 'Available (SAR)'), value: bare(m.totals.available), hint: waiting > 0 ? t(`بانتظار ${bare(waiting)}`, `${bare(waiting)} waiting`) : undefined },
         ]} />
         {movedInto}
         {rows.length > 0 && <ul className="deal-money-steps">{rows}</ul>}

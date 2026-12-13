@@ -164,3 +164,30 @@
     max-width: none;
   }
 }
+
+/* The room left beside the side menu, not the window, decides (a tablet with the menu open leaves about 430 px). */
+.deal-money-window,
+.deal-money-card {
+  container-type: inline-size;
+}
+
+@container (max-width: 780px) {
+  .deal-money-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 620px) {
+  /* Two figures to a row, so an amount is never shortened. */
+  .deal-money-card .standard-key-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .deal-money-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deal-money-step__actions {
+    justify-content: flex-start;
+  }
+}

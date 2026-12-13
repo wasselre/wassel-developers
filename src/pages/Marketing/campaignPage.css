@@ -94,6 +94,8 @@
 /* The design pop-up: each version in its own device, its name under it. */
 .campaign-designs figure { flex: 0 1 300px; }
 
+/* Two figures a row on a tablet, so no amount is cut. */
+@media (max-width: 1099px) { .campaign-figures { --standard-key-figures-columns: 2; } }
 /* A tablet's column is too narrow for two boxes: the date and the choices would wrap. */
 @media (max-width: 1023px) {
   .campaign-fields { grid-template-columns: minmax(0, 1fr); }

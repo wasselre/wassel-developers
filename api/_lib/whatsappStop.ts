@@ -53,22 +53,32 @@ export interface StopMessage {
   at: string | null;
 }
 
+/** A stop or start that could not be saved: the message has to come again. */
+export class WordNotSaved extends Error {
+  constructor(readonly word: 'stop' | 'start', reason: string) { super(`${word} not saved: ${reason}`); }
+}
+/**
+ * A start not saved must not reach the assistant yet: still stopped, it would answer nothing, and the resend would
+ * be a duplicate to it. A stop not saved does: the assistant reads it itself.
+ */
+export const holdsAssistant = (err: unknown): boolean => err instanceof WordNotSaved && err.word === 'start';
+
 /** Saves a stop for every chat of this customer and confirms it when it is new. Throws when it could not be saved, so the message is sent again. */
-export async function fileStop(message: StopMessage): Promise<void> {
+async function fileStop(message: StopMessage): Promise<void> {
   const { data, error } = await getServiceSupabase().rpc('app_wa_opt_out_file', {
     p_chat_wid: message.chatWid, p_chat_record: uuidV5FromWidSync(message.chatWid), p_message_id: message.messageId,
     p_at: message.at, p_note: message.text.slice(0, 300),
   });
-  if (error) throw new Error(`Stop not saved: ${error.message}`);
+  if (error) throw new WordNotSaved('stop', error.message);
   if ((data as { confirm?: boolean } | null)?.confirm === true) await sendConfirmation(message.session, message.chatWid, message.messageId);
 }
 
 /** Brings the customer back. It takes the chat's own locks, so nothing may be held when this is called. */
-export async function fileStart(message: Pick<StopMessage, 'chatWid' | 'messageId' | 'at'>): Promise<void> {
+async function fileStart(message: Pick<StopMessage, 'chatWid' | 'messageId' | 'at'>): Promise<void> {
   const { error } = await getServiceSupabase().rpc('app_wa_opt_back_keyword', {
     p_chat_wid: message.chatWid, p_message_id: message.messageId, p_at: message.at ?? new Date().toISOString(),
   });
-  if (error) throw new Error(`Start not saved: ${error.message}`);
+  if (error) throw new WordNotSaved('start', error.message);
 }
 
 /** Saves a stop or start word; returns which one the message was. */

@@ -1,50 +1,34 @@
 /**
  * What follows a customer's message or a receipt on an official line, after it is filed:
- * opt-out words, flows, and broadcast receipts. None of it may fail the filing; each part
- * logs its own failure and the message stays in the inbox.
+ * opt-out words, flows, and broadcast receipts. None of it may fail the filing: the message
+ * stays in the inbox. A failure is logged, and a stop or start word not saved is asked for again.
  */
 
-import { EXTRA_OPT_OUT_EXACT, isExtraOptOutWord } from '../../../src/lib/whatsappAgent/builtInWords.js';
-import { normalizeText } from '../../../src/lib/whatsappFlows/text.js';
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
 import { uuidV5FromWidSync } from '../chatIngest.js';
 import { getServiceSupabase } from '../supabaseServer.js';
-import { fileStart, fileStop } from '../whatsappStop.js';
+import { fileStopWord } from '../whatsappStop.js';
 import { flowsOnInbound } from './flows.js';
 import type { CloudLineRecord } from './lines.js';
 import type { CloudInboundMessage, CloudStatus } from './webhook.js';
-
-/** Words that stop broadcasts, and words that start them again (folded as keywords are). */
-export const STOP_WORDS = ['stop', 'unsubscribe', 'ايقاف', 'الغاء الاشتراك', ...EXTRA_OPT_OUT_EXACT].map(normalizeText);
-export const START_WORDS = ['start', 'اشتراك'].map(normalizeText);
 
 export function broadcastsOn(): boolean {
   const c = whatsappCloudCapability;
   return c.broadcastsEnabled === true && c.sendingEnabled === true && c.templateSendingEnabled === true;
 }
 
-/** A customer's stop or start word; returns true when the message was one. */
+/**
+ * A customer's stop or start word, the same words as on a gateway line; true when the message was one. Read on
+ * Meta's retries too, and throws when it could not be saved, so that Meta sends it again.
+ */
 export async function optOutWord(line: CloudLineRecord, message: CloudInboundMessage, chatWid: string): Promise<boolean> {
   if (message.type !== 'text' || !message.text) return false;
-  const said = normalizeText(message.text);
-  if (START_WORDS.includes(said)) {
-    await fileStart({ chatWid, messageId: message.messageId, at: message.sentAt });
-    return true;
-  }
-  // isExtraOptOutWord also reads «وقف» with a direction mark or a rare diacritic inside it, which normalizeText turns into a space.
-  if (!STOP_WORDS.includes(said) && !isExtraOptOutWord(message.text)) return false;
-  await fileStop({ session: line.session, chatWid, messageId: message.messageId, text: message.text, at: message.sentAt });
-  return true;
+  return await fileStopWord({ session: line.session, chatWid, messageId: message.messageId, text: message.text, at: message.sentAt }) !== null;
 }
 
-/** Runs after a new customer message is filed. */
-export async function afterInbound(line: CloudLineRecord, message: CloudInboundMessage, chatWid: string): Promise<void> {
-  try {
-    if (await optOutWord(line, message, chatWid)) return;
-  } catch (err) {
-    console.error(`[whatsapp-cloud] opt-out word on ${line.session} failed:`, err instanceof Error ? err.message : String(err));
-    return;
-  }
+/** Runs after a new customer message is filed. `wasWord` is optOutWord's answer, when the caller already has it. */
+export async function afterInbound(line: CloudLineRecord, message: CloudInboundMessage, chatWid: string, wasWord?: boolean): Promise<void> {
+  if (wasWord ?? await optOutWord(line, message, chatWid)) return;
   try {
     const reply = message.reply;
     await flowsOnInbound({

@@ -14,7 +14,7 @@ vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => ({ from: () =
 vi.mock('../activityLogger.js', () => ({ logWebhookReceipt: vi.fn() }));
 vi.mock('../whatsappLine.js', () => ({ observeLine: vi.fn() }));
 vi.mock('../whatsappAgentQueue.js', () => ({ queueForAgent: f.queue }));
-vi.mock('../whatsappCloud/automation.js', () => ({ afterInbound: f.automatic, afterStatus: vi.fn() }));
+vi.mock('../whatsappCloud/automation.js', () => ({ afterInbound: f.automatic, afterStatus: vi.fn(), optOutWord: async () => false }));
 vi.mock('../whatsappCloud/usage.js', () => ({ meterCloudStatus: vi.fn() }));
 vi.mock('../whatsappCloud/lines.js', () => ({ cloudLineByNumber: async () => ({ session: 'app_official', active: true, purpose: 'sales' }) }));
 vi.mock('../isolation.js', () => ({ isolatedHandler: (handler: unknown) => handler }));

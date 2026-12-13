@@ -12,7 +12,7 @@ vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => ({ from: (tab
 } }) }));
 vi.mock('../activityLogger.js', () => ({ logWebhookReceipt: vi.fn() }));
 vi.mock('../whatsappLine.js', () => ({ observeLine: vi.fn() }));
-vi.mock('./automation.js', () => ({ afterInbound: f.automatic, afterStatus: vi.fn() }));
+vi.mock('./automation.js', () => ({ afterInbound: f.automatic, afterStatus: vi.fn(), optOutWord: async () => false }));
 vi.mock('./usage.js', () => ({ meterCloudStatus: vi.fn() }));
 vi.mock('./lines.js', () => ({ cloudLineByNumber: async () => ({ session: 'app_official', active: true, purpose: 'sales' }) }));
 vi.mock('../isolation.js', () => ({ isolatedHandler: (handler: unknown) => handler }));
@@ -50,6 +50,6 @@ describe('Meta’s documented hidden-number example end to end', () => {
     }));
     expect(f.bump).toHaveBeenCalledWith(expect.objectContaining({ chatWid: 'bsuid:US.13491208655302741918', phone: null }));
     expect(f.dlq).not.toHaveBeenCalled();
-    expect(f.automatic).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'US.13491208655302741918' }), 'bsuid:US.13491208655302741918');
+    expect(f.automatic).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'US.13491208655302741918' }), 'bsuid:US.13491208655302741918', false);
   });
 });

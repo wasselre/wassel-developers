@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useContext, type MouseEvent } from 'react';
 import { useHref, useNavigate } from 'react-router-dom';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
@@ -8,6 +8,7 @@ import { approved, openTask, overdue, stepsFor, type Content } from '@/lib/marke
 import { useMarketingApi, useMarketingRead } from '../../MarketingFeedback';
 import { MarketingFormApiContext } from '../../StudioForms';
 import { dateText, ProjectChip, useStudio } from '../../StudioWorkspace';
+import { useTight } from '../useTight';
 import { finishedFile, RequestPicture, RequestPictures } from './RequestPicture';
 
 interface Row {
@@ -24,17 +25,7 @@ const TABLE_WIDTH = 900;
 /** The requests as a calm list: late first, then blocked, each with its reason in words; cards on a phone. */
 export function RequestsList({ items }: { items: Content[] }) {
   const s = useStudio(), nav = useNavigate(), phone = useNarrowScreen();
-  const box = useRef<HTMLDivElement>(null), [tight, setTight] = useState(false);
-  useLayoutEffect(() => {
-    const node = box.current;
-    if (!node) return;
-    const measure = () => setTight(node.clientWidth > 0 && node.clientWidth < TABLE_WIDTH);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, []);
+  const { box, tight } = useTight<HTMLDivElement>(TABLE_WIDTH);
   const narrow = phone || tight;
   const root = useHref('/').replace(/\/$/, '');
   const api = useMarketingApi(useContext(MarketingFormApiContext));

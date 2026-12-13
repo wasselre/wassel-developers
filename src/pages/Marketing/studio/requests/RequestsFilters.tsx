@@ -7,15 +7,17 @@ export interface RequestFilters { purpose: string; type: string; stage: string; 
 export const NO_FILTERS: RequestFilters = { purpose: '', type: '', stage: '', owner: '', query: '' };
 
 /** The list's one filter row. «معتمد» is the last of the four figures above, not a second way to the same filter. */
-export function RequestsFilters({ value, onChange, count, countSaid }: {
+export function RequestsFilters({ value, onChange, count, countSaid, tight = false }: {
   value: RequestFilters;
   /** Takes one change at a time, so clearing several filters at once loses none. */
   onChange: (change: Partial<RequestFilters>) => void;
   count: number;
   /** A pressed figure already says how many rows there are (P13.S2.2). */
   countSaid: boolean;
+  /** No room for the boxes beside the search, such as a tablet beside the side menu. */
+  tight?: boolean;
 }) {
-  const s = useStudio(), narrow = useNarrowScreen();
+  const s = useStudio(), phone = useNarrowScreen(), narrow = phone || tight;
   const stages = [...new Map([
     ...s.data.content.flatMap((c) => stepsFor(c, s.data.versions)),
     ...s.data.versions.flatMap((v) => v.definition.metadata?.steps ?? []),
@@ -32,7 +34,7 @@ export function RequestsFilters({ value, onChange, count, countSaid }: {
   return (
     <MarketingFilterRow label={s.text('تصفية الطلبات', 'Filter requests')}
       search={{ value: value.query, onChange: (query) => onChange({ query }), label: s.text('بحث المحتوى', 'Search content'), placeholder: s.text('ابحث عن محتوى…', 'Search content…') }}
-      // A phone keeps them all behind «المزيد», so the list starts higher.
+      // A phone, or a page as narrow, keeps them all behind «المزيد», so the list starts higher.
       filters={narrow ? [] : often} more={narrow ? [...often, type] : [type]} onClear={() => onChange(NO_FILTERS)} resultCount={count} totalShownElsewhere={countSaid} />
   );
 }

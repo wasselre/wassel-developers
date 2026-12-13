@@ -660,7 +660,7 @@ async function checkWorkspaceSweep(page, origin, width, lang, hash) {
 }
 
 // The pages whose shared head (MarketingPageHead) has a way back.
-const HEAD_PAGES = ['/m/spend'];
+const HEAD_PAGES = ['/m/spend', '/m/studio/profiles/00000000-0000-4000-8000-000000000060', '/m/content/00000000-0000-4000-8000-000000001502', '/m/studio/designer/profiles/00000000-0000-4000-8000-000000000100'];
 const HEAD_OPENS = 12;
 
 /**

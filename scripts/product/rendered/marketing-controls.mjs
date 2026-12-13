@@ -142,13 +142,13 @@ async function main() {
           const latest = (await calls('writer.act:writer_switch'))[1].args[1]; assert(!Object.hasOwn(latest, 'writer_model') && latest.reader_model === 'claude-opus-5-5', 'Settings Retry did not resolve latest changed fields.'); await layout('writer-settings-retried');
           await page.reload({ waitUntil: 'networkidle' }); await readerQuality().waitFor(); assert(await readerQuality().getByRole('radio', { name: t('Highest quality', 'أعلى جودة'), exact: true }).getAttribute('aria-checked') === 'true', 'Acknowledged settings did not survive reopening.'); await layout('writer-settings-reopened');
           await fresh('/m/settings', 'tab=designer&hold=designer.act:designer_plan');
-          await page.getByRole('checkbox').first().waitFor(); assert(await page.getByRole('checkbox').first().isDisabled(), 'Unknown plan allowed switching a stopped designer on.'); await layout('designer-plan-pending');
-          await page.evaluate(() => window.marketingControlRelease('designer.act:designer_plan')); await page.waitForFunction(() => !document.querySelector('main input[type=checkbox]').disabled);
+          await page.getByRole('switch').first().waitFor(); assert(await page.getByRole('switch').first().isDisabled(), 'Unknown plan allowed switching a stopped designer on.'); await layout('designer-plan-pending');
+          await page.evaluate(() => window.marketingControlRelease('designer.act:designer_plan')); await page.waitForFunction(() => !document.querySelector('main [role=switch]').disabled);
           await layout('designer-plan-known');
           await fresh(`/m/studio/designer/profiles/${uuid(100)}`); await page.getByRole('tab', { name: t('Settings', 'الإعدادات'), exact: true }).click();
           await page.getByRole('slider').first().waitFor(); await layout('design-profile-settings');
         }
-        if (!focusedOnly) { await open('/m/studio'); await page.getByRole('button', { name: t('New card', 'بطاقة جديدة'), exact: true }).click(); await page.getByRole('dialog').waitFor(); await layout('new-card-form'); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' }); }
+        if (!focusedOnly) { await open('/m/studio'); await page.getByRole('button', { name: t('New card', 'بطاقة جديدة'), exact: true }).click(); await page.locator('[data-task-page]').waitFor(); await layout('new-card-form'); await page.getByRole('button', { name: t('Close', 'إغلاق'), exact: true }).click(); await page.locator('[data-task-page]').waitFor({ state: 'detached' }); await page.waitForFunction((label) => document.activeElement?.textContent?.trim() === label, t('New card', 'بطاقة جديدة'), { timeout: 2000 }); }
         if (full || process.argv.includes('--adverse') || process.argv.includes('--adverse-only')) {
           const fresh = async (path, query = '') => { await open(path, query); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); await page.evaluate(() => document.fonts.ready); };
           const calls = (action) => page.evaluate((name) => window.marketingControlCalls.filter((entry) => entry.action === name), action);

@@ -1,0 +1,57 @@
+/* Wassel's own map in the projects window: soft corners everywhere (Saad, 13 Dec 2026). The rounder values belong to
+   this window; the shared tokens stay as they are. */
+.places-map { display: flex; height: 100%; min-height: 0; flex-direction: column; font-family: var(--standard-font-family); color: var(--standard-shade); }
+/* clip-path and not only overflow: the map's canvas is its own layer and would show its square corners. */
+.places-map__area { position: relative; min-height: 0; flex: 1; overflow: hidden; border-radius: var(--places-radius, 20px); clip-path: inset(0 round var(--places-radius, 20px)); background: var(--standard-cream); isolation: isolate; }
+.places-map__area:fullscreen { --places-radius: 0px; }
+.places-map__canvas { position: absolute; inset: 0; }
+.places-map__canvas > div { width: 100%; height: 100%; }
+/* Esri's credit, in the same round piece as the rest. */
+.places-map .maplibregl-ctrl-attrib.maplibregl-ctrl { max-width: min(520px, 70vw); margin: 0 0 8px 8px; padding: 3px 12px; border-radius: 14px; background: var(--standard-white); box-shadow: var(--standard-shadow); color: var(--standard-earth); font: var(--standard-weight-medium) 10px/1.5 var(--standard-font-family); }
+.places-map .maplibregl-ctrl-attrib a { color: inherit; }
+.places-map__state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--standard-space-12); padding: var(--standard-space-24); background: var(--standard-cream); text-align: center; }
+.places-map__state p { margin: 0; font-size: var(--standard-text-16); }
+.places-map__state svg { width: 24px; height: 24px; color: var(--standard-copper); }
+.places-map__count { position: absolute; z-index: 10; bottom: 12px; left: 50%; display: flex; max-width: calc(100% - 140px); align-items: center; gap: var(--standard-space-4); margin: 0; padding: 4px 14px; border-radius: var(--standard-radius-chip); background: var(--standard-white); box-shadow: var(--standard-shadow); color: var(--standard-earth); font-size: var(--standard-text-13); transform: translateX(-50%); white-space: nowrap; }
+@media (max-width: 767px) { .places-map__count { bottom: 62px; left: 8px; max-width: calc(100% - 76px); transform: none; } }
+.places-map__area[data-sheet] .places-map__count { visibility: hidden; }
+.places-map__count svg { width: 14px; height: 14px; color: var(--standard-copper); }
+
+/* ---- Controls: one family of round, white, softly shadowed pieces ---- */
+.places-map__full { position: absolute; z-index: 10; top: 12px; inset-inline-end: 12px; display: flex; border-radius: var(--standard-radius-chip); background: var(--standard-white); box-shadow: var(--standard-shadow); }
+.places-map__full button, .pin-card__close button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; border-radius: var(--standard-radius-chip); }
+.places-map__zoom { position: absolute; z-index: 10; bottom: 28px; right: 12px; display: flex; flex-direction: column; border-radius: var(--standard-radius-chip); background: var(--standard-white); box-shadow: var(--standard-shadow); }
+.places-map__zoom button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; border-radius: var(--standard-radius-chip); }
+/* The credit for the district outlines, above the map service's own. */
+.places-map .places-map__credit { bottom: 34px; inset-inline: 8px auto; padding: 3px 12px; border-radius: var(--standard-radius-chip); background: var(--standard-white); box-shadow: var(--standard-shadow); color: var(--standard-earth); }
+.places-map .places-map__credit a { padding: 0; color: inherit; font-weight: var(--standard-weight-medium); }
+/* A phone's card covers the bottom of the map: what stands there goes with it and is never half shown. */
+.places-map__area[data-sheet] :is(.places-map__zoom, .places-map__credit, .maplibregl-ctrl-bottom-left) { visibility: hidden; }
+
+/* ---- Pins ---- */
+.place-pin { padding-bottom: 8px; }
+.place-pin button { position: relative; display: block; max-width: 240px; padding: 5px 14px; border: 2px solid var(--standard-white); border-radius: var(--standard-radius-chip); background: var(--standard-success); color: var(--standard-white); box-shadow: 0 2px 8px color-mix(in srgb, var(--standard-shade) 22%, transparent); cursor: pointer; font: var(--standard-weight-bold) 13px/1.5 var(--standard-font-family); transition: background-color 120ms ease-out, box-shadow 120ms ease-out; }
+.place-pin button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tip: a small turned square with a round corner, half under the pin. */
+.place-pin button::after { content: ''; position: absolute; z-index: -1; bottom: -6px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 4px; background: inherit; transform: rotate(45deg); }
+.place-pin--open button { background: var(--standard-earth); box-shadow: 0 0 0 3px color-mix(in srgb, var(--standard-copper) 55%, transparent), 0 4px 12px color-mix(in srgb, var(--standard-shade) 28%, transparent); }
+.place-pin button:focus-visible { outline: 3px solid var(--standard-earth); outline-offset: 3px; }
+.place-pin--count button { min-width: 40px; padding: 8px; background: var(--standard-copper); text-align: center; }
+.place-name { color: var(--standard-earth); pointer-events: none; font: var(--standard-weight-bold) 12px/1.3 var(--standard-font-family); opacity: 0.85; text-shadow: 0 0 3px var(--standard-cream), 0 0 3px var(--standard-cream), 0 0 6px var(--standard-cream); white-space: nowrap; }
+
+/* ---- The card: above or below its pin, beside it on a short map, at the bottom of the map on a phone ---- */
+.pin-card { position: absolute; z-index: 20; border-radius: 28px; background: var(--standard-white); filter: drop-shadow(0 8px 20px color-mix(in srgb, var(--standard-shade) 20%, transparent)); outline: none; }
+.pin-card:focus-visible { outline: 2px solid var(--standard-earth); outline-offset: 3px; }
+.pin-card__scroll { position: relative; z-index: 1; overflow-y: auto; border-radius: inherit; background: var(--standard-white); }
+.pin-card__arrow { position: absolute; width: 20px; height: 20px; border-radius: 6px; background: var(--standard-white); transform: rotate(45deg); }
+.pin-card[data-side='above'] .pin-card__arrow { bottom: -8px; margin-left: -10px; }
+.pin-card[data-side='below'] .pin-card__arrow { top: -8px; margin-left: -10px; }
+.pin-card[data-side='left'] .pin-card__arrow { right: -8px; margin-top: -10px; }
+.pin-card[data-side='right'] .pin-card__arrow { left: -8px; margin-top: -10px; }
+.pin-card__close { position: absolute; z-index: 2; top: 10px; inset-inline-end: 10px; display: flex; }
+/* The way from the pin to the card crosses no empty ground. */
+.pin-card[data-side='above']::after, .pin-card[data-side='below']::after { content: ''; position: absolute; right: 0; left: 0; height: 14px; }
+.pin-card[data-side='above']::after { top: 100%; }
+.pin-card[data-side='below']::after { bottom: 100%; }
+/* On a phone the button floats on the photo, whole and with even space around it. */
+.pin-card[data-side='sheet'] .pin-card__close { top: 24px; inset-inline-end: 24px; border-radius: var(--standard-radius-chip); background: var(--standard-white); box-shadow: 0 2px 8px color-mix(in srgb, var(--standard-shade) 22%, transparent); }

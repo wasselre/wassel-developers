@@ -12,7 +12,7 @@
  * Exits 1 on failure. FOLLOWUPS_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU.
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -57,6 +57,12 @@ function freePort() {
   });
 }
 
+const MAPS_SCRIPT = 'https://maps.googleapis.com/maps/api/js*';
+/** Esri's style with nothing to draw: the pins, the card and the names are ours. */
+const ESRI_STYLE = { version: 8, sources: {}, layers: [] };
+const esri = { refuse: false };
+const FAKE_MAPS = readFileSync(new URL('./fakeGoogleMaps.js', import.meta.url), 'utf8');
+
 async function servesPreview(url) {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
@@ -70,7 +76,7 @@ async function startServer() {
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0', VITE_GOOGLE_MAPS_API_KEY: 'rendered-check' } });
   let spawnError = null;
   child.once('error', (error) => { spawnError = error; });
   const deadline = Date.now() + 30000;
@@ -256,7 +262,7 @@ async function checkProjectOrder(page, origin, width, lang) {
     await page.locator('[data-mode="task"] h1').waitFor();
     await page.getByRole('button', { name: w.browse, exact: true }).click();
     const sheet = page.getByRole('dialog').first();
-    await sheet.getByRole('button', { name: new RegExp(w.project) }).first().click();
+    await sheet.locator('[data-project]').filter({ hasText: w.project }).getByRole('button', { name: ar ? /التفاصيل/ : /Details/ }).click();
     await sheet.locator('[data-row-key]').first().waitFor();
     return sheet;
   };
@@ -283,6 +289,113 @@ async function checkProjectOrder(page, origin, width, lang) {
   await open(page, origin, width, q(lang, 'task=recovery'));
   const plain = await openProject();
   if (!(await plain.textContent()).includes(w.add) || (await plain.textContent()).includes(w.suits)) throw new Error(`${label}: without preferences the list does not say why nothing is marked`);
+}
+
+/**
+ * The projects map (Sales review, point 14), on Google's stand-in and on Esri's: a pin's card opens above or below it and
+ * inside the map, at its full size; the pin under the mouse comes before its neighbours; the card stays open on the way to
+ * it; a click keeps it; Escape closes the card and not the window. A tap on a phone.
+ */
+async function checkProjectMap(page, origin, width, lang, service) {
+  const ar = lang === 'ar';
+  const label = `followups-project-map-${service}-${width}-${lang}`;
+  const expect = (good, what) => { if (!good) throw new Error(`${label}: ${what}`); };
+  await open(page, origin, width, q(lang, `projects=many${service === 'google' ? '' : '&map=esri'}`));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('button', { name: ar ? 'تصفح المشاريع والوحدات' : 'Browse projects & units', exact: true }).click();
+  const sheet = page.getByRole('dialog').first();
+  const listed = sheet.locator('[data-project]').filter({ hasText: 'مساكن الشرق' });
+  expect((await listed.textContent()).includes(ar ? 'وحدات تناسب العميل: 2' : 'Units that suit the client: 2'), 'the card does not count the units that suit the client');
+  await sheet.getByRole('button', { name: ar ? 'خريطة' : 'Map', exact: true }).click();
+  await page.locator('.place-pin').first().waitFor();
+  // Esri refused: the map is Google's, with the same pins.
+  await page.locator(`[data-map="${service === 'esri' ? 'esri' : 'google'}"]`).waitFor();
+  await page.locator('.place-name').first().waitFor();
+  const card = page.locator('[data-pin-card]');
+  const pinned = (name) => page.locator('.place-pin:not(.place-pin--group) button').filter({ hasText: new RegExp(`^${name} ·`) });
+  // Where a pin's own name can be pointed at, past the names over it.
+  const pin = async (name) => {
+    const at = await pinned(name).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      for (let y = box.top + 2; y < box.bottom - 1; y += 1) for (let x = box.left + 2; x < box.right - 1; x += 1) if (el.contains(document.elementFromPoint(x, y))) return { x, y };
+      return null;
+    });
+    expect(at, `the pin ${name} cannot be pointed at`);
+    return at;
+  };
+  const opened = async (name) => {
+    await page.locator(`[data-pin-card][aria-label^="${name} ·"]`).waitFor();
+    await page.waitForFunction(() => {
+      const map = document.querySelector('.places-map__area').getBoundingClientRect(), box = document.querySelector('[data-pin-card]')?.getBoundingClientRect(), body = document.querySelector('.pin-card__scroll');
+      return box && box.width > 200 && box.left >= map.left && box.right <= map.right + 1 && box.top >= map.top && box.bottom <= map.bottom + 1 && body.scrollHeight <= body.clientHeight + 1;
+    });
+  };
+  // Three places on one spot are one pin with the first one's name and «+2».
+  expect(/ \+2$/.test(await page.locator('.place-pin--group button').textContent()), 'places on one spot are not gathered');
+  const at = await pin('مساكن الشرق');
+  if (isPhone(width)) {
+    await page.mouse.click(at.x, at.y);
+    await opened('مساكن الشرق');
+    await page.waitForFunction(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      return box('.place-pin--open button').top >= box('.places-map__full').bottom - 1 && box('.place-pin--open button').bottom <= box('[data-pin-card]').top + 1;
+    });
+  } else {
+    const away = async () => { await page.mouse.move(width / 2, 5); await card.waitFor({ state: 'detached' }); };
+    const where = () => page.locator('.place-pin button').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)).join(' '));
+    const before = await where();
+    for (const name of service === 'google' ? ['دار الياسمين - المرحلة الثانية', 'حي الغرب', 'تلال الجنوب', 'قمة الشمال'] : ['تلال الجنوب', 'قمة الشمال']) {
+      const spot = await pin(name);
+      await page.mouse.move(spot.x, spot.y);
+      await opened(name);
+      await away();
+    }
+    expect(await where() === before, 'the map moves on hover');
+    if (service === 'google') {
+      // A press on the gathered pin comes nearer until each stands for itself, the hovered one before its neighbours.
+      await page.locator('.place-pin--group button').click();
+      await page.locator('.place-pin--group').waitFor({ state: 'detached' });
+      for (const name of ['واحة الربيع', 'واحة الربيع 2', 'بيوت الندى']) {
+        const spot = await pin(name);
+        await page.mouse.move(spot.x, spot.y);
+        await opened(name);
+        await away();
+      }
+      await sheet.getByRole('button', { name: ar ? 'قائمة' : 'List', exact: true }).click();
+      await sheet.getByRole('button', { name: ar ? 'خريطة' : 'Map', exact: true }).click();
+      await page.locator('.place-name').first().waitFor();
+      Object.assign(at, await pin('مساكن الشرق'));
+    }
+    await page.mouse.move(at.x, at.y);
+    await opened('مساكن الشرق');
+    const box = await card.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 80);
+    // Longer than the time a left card takes to close.
+    await page.waitForTimeout(700);
+    expect(await card.count() === 1, 'the card closes on the way to it');
+    await away();
+    await page.mouse.click(at.x, at.y);
+    await opened('مساكن الشرق');
+    await page.mouse.move(width / 2, 5);
+    await page.waitForTimeout(700);
+    expect(await card.count() === 1, 'a click does not keep the card open');
+    await page.keyboard.press('Escape');
+    await card.waitFor({ state: 'detached' });
+    expect(await sheet.count() === 1, 'Escape closes the window with the card');
+    await pinned('مساكن الشرق').focus();
+    await page.keyboard.press('Enter');
+    await opened('مساكن الشرق');
+  }
+  const send = { name: ar ? 'إرسال للعميل' : 'Send to client', exact: true };
+  expect(await card.getByRole('button', send).isEnabled(), 'a project with a message cannot be sent');
+  await card.getByRole('button', send).click();
+  const sending = page.getByRole('dialog').nth(1);
+  await sending.waitFor();
+  await page.keyboard.press('Escape');
+  await sending.waitFor({ state: 'detached' });
+  expect(await card.count() === 1, 'closing the send window closes the card');
+  await card.getByRole('button', { name: ar ? 'التفاصيل' : 'Details', exact: true }).click();
+  await sheet.locator('.project-card--open').waitFor();
 }
 
 /** A refused completion is said in a banner in view; preferences save on their own; the appointment sheet. */
@@ -531,10 +644,13 @@ async function main() {
       });
       // A slowed CPU (DESIGN_CPU_THROTTLE) needs more time per condition; every wait still waits on a condition.
       page.setDefaultTimeout(60000);
+      // The map's script is answered here by a stand-in (fakeGoogleMaps.js), so no check asks Google or Esri for anything.
+      await page.route('https://*.arcgis.com/**', (route) => (esri.refuse ? route.fulfill({ status: 403, body: '' }) : route.fulfill({ json: ESRI_STYLE })));
+      await page.route(MAPS_SCRIPT, (route) => route.fulfill({ contentType: 'text/javascript', body: FAKE_MAPS }));
       page.on('crash', () => console.log('note: the page crashed'));
       page.on('request', (request) => {
         const target = new URL(request.url());
-        if (!['http:', 'https:'].includes(target.protocol)) return;
+        if (!['http:', 'https:'].includes(target.protocol) || target.href.startsWith(MAPS_SCRIPT.slice(0, -1)) || target.hostname.endsWith('.arcgis.com')) return;
         // The matcher's shared code lives in api/_lib and Vite serves it to the browser as a module (a .ts file
         // from this dev server), not as an API call.
         if (target.origin === server.origin && /^\/api\/_lib\/[\w/.-]+\.ts$/.test(target.pathname)) return;
@@ -561,6 +677,11 @@ async function main() {
         console.log(`ok followups-kinds-${width}-${lang}: who called with a refusal, WhatsApp send phase, recovery card, read-only task`);
         await checkProjectOrder(page, server.origin, width, lang);
         console.log(`ok followups-project-order-${width}-${lang}: units that suit first, then the others, then payment plans; one tick from each part; no preferences`);
+        for (const service of ['google', 'esri', 'esri-refused']) {
+          esri.refuse = service === 'esri-refused';
+          await checkProjectMap(page, server.origin, width, lang, service);
+          console.log(`ok followups-project-map-${service}-${width}-${lang}: the card opens by its pin, whole and inside the map; overlapping names; stays while used; the map still; send window and details`);
+        }
         await checkFinder(page, server.origin, width, lang);
         console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
         for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);

@@ -16,7 +16,7 @@
 # still works for a test build with a made-up key.
 #
 # The optional public browser keys work the same way. Each has a value substitution (_GOOGLE_MAPS_API_KEY,
-# _VAPID_PUBLIC_KEY, _WA_CLOUD_APP_ID, _WA_CLOUD_CONFIG_ID) and a <name>_SECRET one naming a Secret Manager
+# _ARCGIS_API_KEY (Esri basemap for MapLibre maps, src/lib/map/esriBasemap.ts), _VAPID_PUBLIC_KEY, _WA_CLOUD_APP_ID, _WA_CLOUD_CONFIG_ID) and a <name>_SECRET one naming a Secret Manager
 # version, e.g. _GOOGLE_MAPS_API_KEY_SECRET=projects/<project>/secrets/<name>/versions/latest. Give one or
 # the other, not both; a key given neither way is built empty, as before. A named secret that can't be read
 # fails the build: Secret Manager answers "denied" for a secret that doesn't exist, so "missing" can't be
@@ -38,10 +38,12 @@ substitutions:
   _ANON_KEY_SECRET: ''
   _ENVIRONMENT: production
   _GOOGLE_MAPS_API_KEY: ''
+  _ARCGIS_API_KEY: ''
   _VAPID_PUBLIC_KEY: ''
   _WA_CLOUD_APP_ID: ''
   _WA_CLOUD_CONFIG_ID: ''
   _GOOGLE_MAPS_API_KEY_SECRET: ''
+  _ARCGIS_API_KEY_SECRET: ''
   _VAPID_PUBLIC_KEY_SECRET: ''
   _WA_CLOUD_APP_ID_SECRET: ''
   _WA_CLOUD_CONFIG_ID_SECRET: ''
@@ -85,6 +87,7 @@ steps:
         key anon _ANON_KEY "${_ANON_KEY_SECRET}" "${_ANON_KEY}"
         [ -s /keys/anon ] || { echo "The public key is required: _ANON_KEY_SECRET (or _ANON_KEY for a made-up test key)"; exit 1; }
         key maps _GOOGLE_MAPS_API_KEY "${_GOOGLE_MAPS_API_KEY_SECRET}" "${_GOOGLE_MAPS_API_KEY}"
+        key arcgis _ARCGIS_API_KEY "${_ARCGIS_API_KEY_SECRET}" "${_ARCGIS_API_KEY}"
         key vapid _VAPID_PUBLIC_KEY "${_VAPID_PUBLIC_KEY_SECRET}" "${_VAPID_PUBLIC_KEY}"
         key wa-app _WA_CLOUD_APP_ID "${_WA_CLOUD_APP_ID_SECRET}" "${_WA_CLOUD_APP_ID}"
         key wa-config _WA_CLOUD_CONFIG_ID "${_WA_CLOUD_CONFIG_ID_SECRET}" "${_WA_CLOUD_CONFIG_ID}"
@@ -110,6 +113,7 @@ steps:
       - >-
         docker build --build-arg=VITE_SUPABASE_ANON_KEY="$$(cat /keys/anon)"
         --build-arg=VITE_GOOGLE_MAPS_API_KEY="$$(cat /keys/maps)"
+        --build-arg=VITE_ARCGIS_API_KEY="$$(cat /keys/arcgis)"
         --build-arg=VITE_VAPID_PUBLIC_KEY="$$(cat /keys/vapid)"
         --build-arg=VITE_WA_CLOUD_APP_ID="$$(cat /keys/wa-app)"
         --build-arg=VITE_WA_CLOUD_CONFIG_ID="$$(cat /keys/wa-config)"

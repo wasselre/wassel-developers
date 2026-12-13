@@ -23,7 +23,6 @@ export interface BookingRecommendationInput {
 const normalize = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[\s_-]+/g, '');
 
 export function hasBookingCriteria(req: MatchRequirementsInput, location?: unknown, items?: unknown): boolean {
-  const hasValue = (v: unknown): boolean => v != null && v !== '' && (Array.isArray(v) ? v.some(hasValue) : typeof v === 'object' ? Object.values(v as object).some(hasValue) : true);
   return Object.entries(req).some(([k, v]) => k !== 'constraints' && hasValue(v)) || hasValue(location) || hasValue(items);
 }
 
@@ -31,6 +30,12 @@ export function hasBookingCriteria(req: MatchRequirementsInput, location?: unkno
 export function hasUnitCriteria(req: MatchRequirementsInput): boolean {
   return !!(req.property_type || req.property_types?.length || req.amenities?.length || req.required_amenities?.length)
     || [req.budget_min, req.budget_max, req.area_min, req.area_max, req.bedrooms, req.max_unit_age].some(v => v != null);
+}
+
+const hasValue = (v: unknown): boolean => v != null && v !== '' && (Array.isArray(v) ? v.some(hasValue) : typeof v === 'object' ? Object.values(v as object).some(hasValue) : true);
+/** Whether the client asked for a place at all: without one no project is inside or outside it. */
+export function hasPlaceCriteria(req: MatchRequirementsInput, location?: unknown, items?: unknown): boolean {
+  return [req.zone, req.city, req.cities, req.district, req.districts, req.district_ids, location, items].some(hasValue);
 }
 
 /** One project's free units that meet the request, best first: what the suggestions offer and what «suits the client» means. */

@@ -10,9 +10,9 @@ import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
 import { useModelsPending } from '@/lib/bootReadiness';
 import type { AppRecord } from '@/types';
 import { draftToMatchRequirements } from '@/lib/matching/requirements';
-import { bookingUnitFits, hasBookingCriteria, hasUnitCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
+import { bookingUnitFits, hasBookingCriteria, hasPlaceCriteria, hasUnitCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
 import { savedBookingSelection } from '@/lib/matching/bookingProjects';
-import type { ZoneOverride } from '@/lib/matching/bookingGeography';
+import { bookingLocationFit, type ZoneOverride } from '@/lib/matching/bookingGeography';
 import { supabase } from '@/lib/supabase';
 import { resolveUnitView } from '@/lib/projects/unitView';
 import { saveProjectToClient, saveUnitToClient } from '@/lib/matching/saveUnitOption';
@@ -32,7 +32,7 @@ export const BookingZoneOverridesContext = createContext<ZoneOverride[] | null |
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
 export interface BookingProjectSelection { projectId: string | null; unitIds: string[] }
 
-export default function BookingProjectPreferences({ client, draft, readOnly, dismissOverlays = false, showSuggestions = true, onSelectionChange }: {
+export default function BookingProjectPreferences({ client, draft, followupId, readOnly, dismissOverlays = false, showSuggestions = true, onSelectionChange }: {
   client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean; dismissOverlays?: boolean;
   /** The best-options box shows only while the client's preferences are open. */
   showSuggestions?: boolean;
@@ -135,6 +135,10 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     const opened = projects.find(p => p.id === id);
     return !hasUnitCriteria(requirements) ? null : opened ? bookingUnitFits(opened, views.filter(u => u.projectId === id), requirements).map(fit => fit.unit.id) : [];
   }, [projects, views, requirements]);
+  const projectPlace = useMemo(() => (id: string) => {
+    const opened = projects.find(p => p.id === id);
+    return opened && hasPlaceCriteria(requirements, location, locationItems) ? bookingLocationFit(opened, requirements, location, locationItems, { cities, districts, overrides }) : null;
+  }, [projects, requirements, location, locationItems, cities, districts, overrides]);
   const name = (p: AppRecord) => String(p.data.project_name ?? p.id);
   const pickProject = (id: string, selectedUnitIds: string[]) => { manuallySelected.current = true; setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
   const save = async () => {
@@ -229,7 +233,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     </div>
     {readOnly && unavailable && <p className="fu-hint">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
     {saveMessage && <FuNotice tone={saveFailed ? 'danger' : 'plain'} role={saveFailed ? 'alert' : 'status'}>{saveMessage}</FuNotice>}
-    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary suitableUnitIds={suitableUnitIds} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
+    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary suitableUnitIds={suitableUnitIds} projectPlace={projectPlace} sendFrom={{ clientId: client.id, taskId: followupId, readOnly }} onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
       initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}

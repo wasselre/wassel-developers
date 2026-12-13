@@ -1,4 +1,5 @@
 import React from 'react';
+import { setDistrictShapeSource } from '@/lib/geo/districtShapes';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
@@ -27,6 +28,7 @@ import {
   finderResponse,
   FOLLOWUPS_REP_ID,
   SAMPLE_SUMMARY,
+  sampleDistricts,
   sendContext,
   TASK_BOOKING,
   TASK_DONE,
@@ -50,13 +52,15 @@ if (!import.meta.env.DEV) throw new Error('The follow-ups preview is development
  *                                                   a new number, a no-show recovery call, a completed call
  *   ?screen=finder                                  the follow-up's project finder (for the booking call)
  *   ?finder=empty|needs|failed|timeout              the finder's other answers
+ *   ?projects=many                                  eight more projects with places, names overlapping on the map
  *   ?status=loading|empty|failed|no-access          the five states (S1–S4)
  *   ?access=view                                    may view the task but not edit it
  *   ?save=fail                                      every save is refused, to show the failure messages
  *   ?waiting=ok|none|readfail                       «بانتظار رد العميل» moves this task / changes nothing / moves it but
  *                                                   cannot be read back (it is refused otherwise)
  *   ?lang=en                                        English
- * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
+ * Nothing here reaches Supabase or any network: every request outside this page's own files is refused,
+ * except the streets of the projects map (Esri's public map, *.arcgis.com).
  */
 const BASE = '/design-standard-followups-preview.html';
 const params = new URLSearchParams(window.location.search);
@@ -75,6 +79,8 @@ const originalFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
   // Only this dev server's own module files load; the app's API and every other origin are refused.
+  // The projects map reads its streets from Esri's public map, and from nowhere else; no app data goes there.
+  if (url.hostname.endsWith('.arcgis.com')) return originalFetch(input, init);
   if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
   return originalFetch(input, init);
 };
@@ -84,7 +90,8 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildFollowupsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit' });
+setDistrictShapeSource(async () => sampleDistricts());
+const fixture = buildFollowupsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit', many: params.get('projects') === 'many' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];
@@ -149,8 +156,8 @@ installFollowupPreviewApis({
     refresh: async () => undefined,
   },
   send: {
-    context: async (clientId: string) => sendContext(clientId),
-    contextForTask: async () => sendContext(null),
+    context: async (clientId: string) => sendContext(clientId, Date.now(), params.get('projects') === 'many'),
+    contextForTask: async () => sendContext(null, Date.now(), params.get('projects') === 'many'),
     messages: async () => [],
     saveMessage: async () => [],
     send: async (input: unknown) => { asked.sends.push(input); return { send: { id: 'preview-send', status: 'sent' } }; },

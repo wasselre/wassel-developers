@@ -32,9 +32,11 @@ const STATUS: Record<string, [string, string, StatusTone]> = {
 /** The sends the panel lists (the newest first, as the server returns them). */
 const SENDS_SHOWN = 6;
 
-export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = false, projectId: taskProjectId = null, api = followupPreviewApis.send ?? projectSendApi }: {
+export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = false, projectId: taskProjectId = null, oneProject = false, api = followupPreviewApis.send ?? projectSendApi }: {
   /** null: a missed call from a number that is not a client yet — the task carries the phone. */
   taskId: string | null; clientId: string | null; isAr: boolean; readOnly?: boolean; projectId?: string | null; api?: ProjectSendApi;
+  /** Opened from one project's card: that project only, without the list of earlier sends. */
+  oneProject?: boolean;
 }) {
   const [ctx, setCtx] = useState<SendContext | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -54,7 +56,7 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
     try { const c = await contextOf(); setCtx(c); setLoadError(''); return c; }
     catch (e) { setLoadError(e instanceof Error ? e.message : String(e)); return null; }
   };
-  useEffect(() => { let live = true; void contextOf().then((c) => { if (live) { setCtx(c); setProjectId(suggestedProject(c, taskProjectId)); } })
+  useEffect(() => { let live = true; void contextOf().then((c) => { if (live) { setCtx(c); setProjectId(oneProject ? taskProjectId : suggestedProject(c, taskProjectId)); } })
     .catch((e: unknown) => { if (live) setLoadError(e instanceof Error ? e.message : String(e)); }); return () => { live = false; }; }, [api, clientId, taskId, taskProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const project = useMemo(() => ctx?.projects.find((p) => p.project_id === projectId) ?? null, [ctx, projectId]);
@@ -106,14 +108,14 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
     {lineChip}
 
     {!sendable.length ? <p className="fu-text">{t('No project has a message yet. They are added in Sales → Sales settings → Project messages.', 'لا توجد رسالة لأي مشروع بعد. تُضاف من المبيعات ← إعدادات المبيعات ← رسائل المشاريع.')}</p> : <>
-      <FuChoice
+      {!oneProject && <FuChoice
         label={t('Project', 'المشروع')}
         options={sendable.map((p) => ({ value: p.project_id, label: p.name ?? t('Unnamed project', 'مشروع بلا اسم') }))}
         value={projectId ?? ''}
         onChange={(value) => setProjectId(value || null)}
         disabled={!!sending}
         recentKey="followup-send-project"
-      />
+      />}
 
       {!sending && last?.message && <FuNotice tone={last.state === 'sent' ? 'success' : last.state === 'partial' ? 'sand' : 'danger'} role={last.state === 'failed' ? 'alert' : 'status'}>
         {last.state === 'sent' && <CheckCircle2 aria-hidden="true" />}{last.message}</FuNotice>}
@@ -138,7 +140,7 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
       </div>}
     </>}
 
-    {ctx.sends.length > 0 && <div className="fu-stack">
+    {!oneProject && ctx.sends.length > 0 && <div className="fu-stack">
       <h3>{t('Sent to this client', 'ما أُرسل لهذا العميل')}</h3>
       <ul className="fu-list">{ctx.sends.slice(0, SENDS_SHOWN).map((s) => { const st = STATUS[s.status] ?? STATUS.sending!; return <li key={s.id}>
         <span className="fu-meta"><Num>{fuWhen(s.created_at, isAr ? 'ar' : 'en')}</Num></span><span className="fu-strong">{s.project_name}</span>

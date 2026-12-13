@@ -1,0 +1,40 @@
+/* Projects & units as a centred window over a blurred page (Saad, 13 Dec 2026), in the standard's own colours. It stays
+   this screen's window and not a standard Overlay: the send window, the unit's details and the comparison open from
+   inside it, and only one Overlay can be open at a time. Full screen on a phone.
+   Rounder than the standard on purpose (Saad, 13 Dec 2026: "there are sharp edges everywhere"): window and card 28 px,
+   panels 20 px, photos 12 px, controls with round ends. Only here; the shared tokens stay as they are. */
+.projects-window { align-items: center; justify-content: center; }
+.projects-window__backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--standard-shade-40); cursor: pointer; backdrop-filter: blur(var(--standard-window-blur, 6px)); }
+/* Only one layer blurs: the window opened on top of this one does it then. */
+.projects-window[data-covered] .projects-window__backdrop { backdrop-filter: none; }
+.projects-window__surface { position: relative; display: flex; width: 100%; height: 100%; flex-direction: column; overflow: hidden; background: var(--standard-cream); outline: none; }
+@media (min-width: 768px) {
+  .projects-window__surface { width: min(1240px, calc(100vw - 48px)); height: calc(100dvh - 48px); border-radius: 28px; box-shadow: 0 16px 48px color-mix(in srgb, var(--standard-shade) 24%, transparent); }
+  .projects-window__surface > :first-child { padding-inline: var(--standard-space-24); }
+}
+/* Opened from a chat: the client's last message in one line, cut with «…»; the whole text is its title. */
+.projects-window__message { display: flex; flex: 0 0 auto; align-items: center; gap: var(--standard-space-8); margin: 0; padding: var(--standard-space-8) var(--standard-space-24); background: var(--standard-cream); color: var(--standard-shade); font-family: var(--standard-font-family); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
+.projects-window__message svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--standard-copper); }
+.projects-window__message-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projects-window__message-label { flex: 0 0 auto; color: var(--standard-earth); font-weight: var(--standard-weight-medium); }
+
+/* ---- Round ends for what is pressed and typed in, round corners for what holds it ---- */
+.projects-window__surface :is(.standard-button, .form-input:not(textarea), .standard-field__box, .standard-picker-trigger, .standard-picker-trigger__value, .projects-window__round) { border-radius: var(--standard-radius-chip); }
+.projects-window__surface input.form-input { padding-inline-end: var(--standard-space-16); }
+.projects-window__surface .fu-project { border-radius: 24px; }
+.projects-window__surface .fu-project__image { margin: var(--standard-space-12) var(--standard-space-12) 0; width: calc(100% - 24px); border-radius: 14px; }
+.projects-window__surface .fu-project__units { border-radius: 16px; }
+.projects-window__surface .fu-unit { border-radius: 12px; }
+@media (min-width: 768px) {
+  .projects-window__surface .project-card--open .fu-project__image { width: 34%; max-height: 190px; margin: var(--standard-space-12); margin-inline-end: 0; }
+}
+/* Search, filter and the switch stand in one row at one height. */
+.projects-window__surface input.form-input { height: 44px; }
+.projects-window__surface button.projects-window__round { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; padding: 0; }
+.projects-window__switch { height: 44px; }
+.projects-window__switch button { padding-inline: var(--standard-space-16); font-size: var(--standard-text-14); }
+/* The focus ring is for the keyboard, in the standard's colour and inside the round ends. */
+.projects-window__switch button:focus { outline: none; }
+.projects-window__switch button:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -4px; border-radius: var(--standard-radius-chip); }
+/* The app's own heading rule names another font: names read the same on the card and on the pin. */
+.projects-window__surface :is(h2, h3) { font-family: var(--standard-font-family); }

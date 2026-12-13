@@ -1,0 +1,283 @@
+/**
+ * Places on a map: named pins and a card straight above the pin under the mouse (Saad, 13 Dec 2026). The projects window
+ * uses it. The pins, the card, the district names and the controls are ours, so they look the same on any map service;
+ * mapEngine.ts is all that is asked of one.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Loader2, MapPin, MapPinned, Maximize2, Minimize2, Minus, Plus, X } from 'lucide-react';
+import { isArcgisKeyConfigured } from '@/lib/map/arcgisKey';
+import { districtNames } from '@/lib/geo/districtShapes';
+import { pickVisibleLabels, type LabelCandidate } from '@/lib/geo/labelDeclutter';
+import { IconButton } from '@/components/ui/standard/Button';
+import { useGoogleEngine } from './googleEngine';
+import MapDataAttribution from './MapDataAttribution';
+import { useEsriEngine } from './esriEngine';
+import { firstMapService, type EngineState, type UseMapEngine } from './mapEngine';
+import { groupPins } from './pinGroups';
+import { placePinCard, SHEET_BELOW, type PinCardBox } from './pinCardPlace';
+import './placesMap.css';
+
+export interface PlacePin { id: string; lat: number; lng: number; name: string }
+
+/** Past this many places, pins that lie on each other become one numbered pin. */
+const NAMED_PINS = 80;
+/** From here on even places on one spot are drawn one by one. */
+const ALONE_ZOOM = 18;
+/** Passing over many pins opens nothing; leaving a pin leaves time to reach its card. */
+const OPEN_MS = 150, CLOSE_MS = 350;
+/** The controls' row at the top of the map: an opened pin on a phone stays under it. */
+const CONTROLS = 60;
+const canHover = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches;
+
+/** One service's streets. Only the one in use is mounted, so the other's script is never asked for. */
+function Streets({ use: useEngine, isAr, onChange }: { use: UseMapEngine; isAr: boolean; onChange: (state: EngineState) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { engine, failed } = useEngine(box, isAr);
+  useEffect(() => { onChange({ engine, failed }); }, [engine, failed, onChange]);
+  return <div ref={box} />;
+}
+
+export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing = 0, renderCard }: {
+  pins: PlacePin[]; isAr: boolean;
+  /** «Show on map» from a list: open this pin. A new nonce asks again. */
+  focus?: { id: string; nonce: number } | null;
+  /** The cities whose district names the map writes. */
+  cityIds: string[];
+  /** Places without coordinates, said under the map. */
+  missing?: number;
+  renderCard: (id: string) => ReactNode;
+}) {
+  const L = (ar: string, en: string) => (isAr ? ar : en);
+  const wrap = useRef<HTMLDivElement>(null), cardRef = useRef<HTMLDivElement>(null);
+  const esriFirst = firstMapService(isArcgisKeyConfigured(), import.meta.env.DEV, window.location.search) === 'esri';
+  // Once Esri has not answered, this map stays on Google until it is opened again.
+  const [esriDown, setEsriDown] = useState(false);
+  const onEsri = esriFirst && !esriDown;
+  const [{ engine, failed }, setStreets] = useState<EngineState>({ engine: null, failed: false });
+  const onStreets = useCallback((next: EngineState) => { if (onEsri && next.failed) setEsriDown(true); else setStreets(next); }, [onEsri]);
+  const state = engine ? 'ready' : failed ? 'failed' : 'loading';
+
+  // ---- The card ----
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const [box, setBox] = useState<PinCardBox | null>(null);
+  const pinnedRef = useRef(false); pinnedRef.current = pinned;
+  const shownRef = useRef<string | null>(null); shownRef.current = selectedId;
+  const drawRef = useRef<() => void>(() => undefined);
+  const bringIntoView = useRef(false);
+  const openTimer = useRef(0), closeTimer = useRef(0);
+  const pinNodes = useRef(new Map<string, { holder: HTMLElement; button: HTMLButtonElement }>());
+  const stopTimers = useCallback(() => { window.clearTimeout(openTimer.current); window.clearTimeout(closeTimer.current); }, []);
+  const openCard = useCallback((id: string, keep: boolean) => { stopTimers(); bringIntoView.current = keep; setSelectedId(id); setPinned(keep); }, [stopTimers]);
+  const closeCard = useCallback(() => { stopTimers(); setSelectedId(null); setPinned(false); }, [stopTimers]);
+  const leaveCard = useCallback(() => {
+    stopTimers();
+    if (pinnedRef.current) return;
+    // "Left the pin" may arrive after the mouse is already on the card: what counts is where the mouse is now.
+    closeTimer.current = window.setTimeout(() => { if (!cardRef.current?.matches(':hover')) closeCard(); }, CLOSE_MS);
+  }, [stopTimers, closeCard]);
+  useEffect(() => stopTimers, [stopTimers]);
+  /** Back on the pin without opening its card again. */
+  const quiet = useRef(false);
+  const backToPin = useCallback((id: string) => { quiet.current = true; pinNodes.current.get(id)?.button.focus({ preventScroll: true }); quiet.current = false; }, []);
+  const focusCard = () => requestAnimationFrame(() => cardRef.current?.focus({ preventScroll: true }));
+
+  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}`).join('|');
+  const selected = pins.find((pin) => pin.id === selectedId) ?? null;
+  useEffect(() => { if (selectedId && !pins.some((pin) => pin.id === selectedId)) closeCard(); }, [pinsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- The pins ----
+  useEffect(() => {
+    if (!engine) return;
+    let off: Array<() => void> = [];
+    const nodes = pinNodes.current;
+    const draw = () => {
+      off.forEach((remove) => remove()); off = []; nodes.clear();
+      // Names may overlap; places so near each other that a name would hide another whole gather into one pin. An open one stands alone.
+      const many = pins.length > NAMED_PINS && engine.zoom() < 16, alone = pins.filter((pin) => pin.id === shownRef.current);
+      const rest = pins.filter((pin) => pin.id !== shownRef.current), at = (pin: PlacePin) => engine.project(pin) ?? { x: 0, y: 0 };
+      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, at, many ? 72 : 28)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
+      for (const group of groups) {
+        const pin = group.pins[0]!, holder = document.createElement('div'), button = document.createElement('button');
+        holder.className = 'place-pin'; button.type = 'button'; holder.append(button);
+        if (group.pins.length > 1) {
+          holder.classList.add(many ? 'place-pin--count' : 'place-pin--group');
+          const first = document.createElement('span'); first.dir = 'auto'; first.textContent = many ? String(group.pins.length) : `${pin.name} +${group.pins.length - 1}`; button.append(first);
+          button.setAttribute('aria-label', L(`${group.pins.length} مشاريع هنا، اضغط للتقريب`, `${group.pins.length} projects here, zoom in`));
+          button.addEventListener('click', () => engine.fit(group.pins, { top: 110, bottom: 90, left: 130, right: 130 }, ALONE_ZOOM));
+          off.push(engine.attach(holder, pin, 'bottom', 2));
+          continue;
+        }
+        const name = document.createElement('span'); name.dir = 'auto'; name.textContent = pin.name; button.append(name);
+        button.setAttribute('aria-label', pin.name);
+        button.addEventListener('mouseenter', () => {
+          if (!canHover()) return;
+          if (holder.parentElement) holder.parentElement.style.zIndex = '5';
+          if (pinnedRef.current) return;
+          stopTimers();
+          openTimer.current = window.setTimeout(() => openCard(pin.id, false), OPEN_MS);
+        });
+        button.addEventListener('mouseleave', () => { if (holder.parentElement && !holder.classList.contains('place-pin--open')) holder.parentElement.style.zIndex = '2'; leaveCard(); });
+        button.addEventListener('click', (event) => { openCard(pin.id, true); if (event.detail === 0) focusCard(); });
+        button.addEventListener('focus', () => { if (!quiet.current && button.matches(':focus-visible') && !pinnedRef.current) openCard(pin.id, false); });
+        button.addEventListener('blur', (event) => { if (!cardRef.current?.contains(event.relatedTarget as Node | null)) leaveCard(); });
+        nodes.set(pin.id, { holder, button });
+        off.push(engine.attach(holder, pin, 'bottom', 2));
+      }
+      setDrawn((n) => n + 1);
+    };
+    drawRef.current = draw;
+    draw();
+    if (pins.length) {
+      const small = (wrap.current?.clientWidth ?? 0) < SHEET_BELOW;
+      engine.fit(pins, small ? { top: 100, bottom: 90, left: 86, right: 86 } : { top: 90, bottom: 60, left: 110, right: 110 }, 15);
+    }
+    let zoom = engine.zoom();
+    const listeners = [
+      engine.on('settled', () => { if (engine.zoom() !== zoom) { zoom = engine.zoom(); draw(); } }),
+      engine.on('grabbed', () => { if (!pinnedRef.current) closeCard(); }),
+    ];
+    return () => { listeners.forEach((remove) => remove()); off.forEach((remove) => remove()); nodes.clear(); };
+    // Keyed on the pins' content, not on the array a parent makes anew on every render.
+  }, [engine, pinsKey, isAr, openCard, closeCard, leaveCard, stopTimers]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [drawn, setDrawn] = useState(0);
+
+  // The pin whose card is open comes to the front and is marked, out of any group it was in.
+  useEffect(() => {
+    if (selectedId && engine && !pinNodes.current.has(selectedId)) drawRef.current();
+    const node = selectedId ? pinNodes.current.get(selectedId) : undefined;
+    const layer = node?.holder.parentElement;
+    node?.holder.classList.add('place-pin--open');
+    if (layer) layer.style.zIndex = '6';
+    node?.button.setAttribute('aria-expanded', 'true');
+    return () => { node?.holder.classList.remove('place-pin--open'); node?.button.removeAttribute('aria-expanded'); if (layer) layer.style.zIndex = '2'; };
+  }, [selectedId, drawn, engine]);
+
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focus || !engine || asked.current === focus.nonce) return;
+    const pin = pins.find((one) => one.id === focus.id);
+    if (!pin) return;
+    asked.current = focus.nonce;
+    engine.look(pin, 14);
+    openCard(pin.id, true);
+  }, [focus, engine, pinsKey, openCard]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Where the card goes ----
+  const place = useCallback(() => {
+    const area = wrap.current, card = cardRef.current?.querySelector<HTMLElement>('[data-card-body]');
+    const point = selected && engine?.project(selected);
+    if (!engine || !area || !selected || !point) { setBox(null); return; }
+    const size = pinNodes.current.get(selected.id)?.holder;
+    const next = placePinCard({ width: area.clientWidth, height: area.clientHeight }, { x: point.x, top: point.y - (size?.offsetHeight ?? 36), bottom: point.y, halfWidth: (size?.offsetWidth ?? 60) / 2 }, card?.offsetHeight ?? 260);
+    setBox((prev) => (prev && (Object.keys(next) as Array<keyof PinCardBox>).every((key) => prev[key] === next[key]) ? prev : next));
+    // No room beside the pin on a phone: bring it between the controls and the card.
+    if (next.side === 'sheet' && card && bringIntoView.current) {
+      bringIntoView.current = false;
+      engine.bring(selected, (CONTROLS + next.top) / 2 + (size?.offsetHeight ?? 36) / 2);
+    }
+  }, [engine, selected?.id, selected?.lat, selected?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    place();
+    if (!engine || !selected) return;
+    const still = engine.on('moved', place);
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    const card = cardRef.current?.querySelector('[data-card-body]');
+    if (card) watch?.observe(card);
+    if (wrap.current) watch?.observe(wrap.current);
+    return () => { still(); watch?.disconnect(); };
+  }, [place, engine, selected, box !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Escape closes the card first, and only then the window around the map.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // A window opened on top of the card (sending) keeps its own Escape.
+      const at = document.activeElement, top = at?.closest('[role="dialog"], [role="alertdialog"]');
+      if (top && !top.contains(wrap.current)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      const inCard = cardRef.current?.contains(at);
+      closeCard();
+      if (inCard) backToPin(selectedId);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [selectedId, closeCard, backToPin]);
+
+  // ---- Our own district names (the map service's own are switched off) ----
+  const [names, setNames] = useState<LabelCandidate[]>([]);
+  const cityKey = [...new Set(cityIds)].sort().join(',');
+  useEffect(() => {
+    let cancelled = false;
+    setNames([]);
+    if (cityKey) districtNames(cityKey.split(','), isAr).then((list) => { if (!cancelled) setNames(list); }, (error: unknown) => console.error('[places-map] district names could not load:', error));
+    return () => { cancelled = true; };
+  }, [cityKey, isAr]);
+  useEffect(() => {
+    if (!engine || !names.length) return;
+    let off: Array<() => void> = [];
+    const draw = () => {
+      off.forEach((remove) => remove()); off = [];
+      // A name a pin would cover is left out, never shown in part.
+      const covered = [...pinNodes.current.values()].map(({ holder }) => holder.getBoundingClientRect()), area = wrap.current?.getBoundingClientRect();
+      const free = names.filter((one) => {
+        if (!engine.contains(one)) return false;
+        const at = engine.project(one);
+        if (!at || !area) return false;
+        const x = area.left + at.x, y = area.top + at.y, half = one.text.length * 3.6 + 8;
+        return !covered.some((box) => x + half > box.left && x - half < box.right && y + 12 > box.top && y - 12 < box.bottom);
+      });
+      const keep = pickVisibleLabels(free, { zoom: engine.zoom(), centerLat: engine.centerLat(), padPx: 14 });
+      for (const one of free) {
+        if (!keep.has(one.id)) continue;
+        const element = document.createElement('div'); element.className = 'place-name'; element.dir = 'auto'; element.textContent = one.text;
+        off.push(engine.attach(element, one, 'center', 0));
+      }
+    };
+    draw();
+    const settled = engine.on('settled', draw);
+    return () => { settled(); off.forEach((remove) => remove()); };
+  }, [engine, names, drawn]);
+
+  // ---- Full screen ----
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const sync = () => setFull(!!wrap.current && document.fullscreenElement === wrap.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const fullLabel = full ? L('إنهاء العرض الكامل', 'Exit full screen') : L('ملء الشاشة', 'Full screen');
+
+  return (
+    <div className="places-map">
+      <div ref={wrap} className="places-map__area" data-sheet={box?.side === 'sheet' ? '' : undefined}>
+        <div className="places-map__canvas" role="region" aria-label={L('خريطة المشاريع', 'Projects map')} data-map={onEsri ? 'esri' : 'google'} dir="ltr">
+          {onEsri ? <Streets key="esri" use={useEsriEngine} isAr={isAr} onChange={onStreets} /> : <Streets key="google" use={useGoogleEngine} isAr={isAr} onChange={onStreets} />}
+        </div>
+        {state !== 'ready' && <div className="places-map__state" role="status">
+          {state === 'loading' ? <><Loader2 className="animate-spin" aria-hidden="true" /><p>{L('جارٍ تحميل الخريطة…', 'Loading the map…')}</p></>
+            : <><MapPinned aria-hidden="true" /><p>{L('تعذّر تحميل الخريطة. القائمة تعمل كالمعتاد.', 'The map could not load. The list works as usual.')}</p></>}
+        </div>}
+        {state === 'ready' && <>
+          {names.length > 0 && <MapDataAttribution className="places-map__credit" />}
+          <span className="places-map__zoom">
+            <IconButton label={L('تقريب', 'Zoom in')} icon={<Plus aria-hidden="true" />} onClick={() => engine?.zoomBy(1)} />
+            <IconButton label={L('إبعاد', 'Zoom out')} icon={<Minus aria-hidden="true" />} onClick={() => engine?.zoomBy(-1)} />
+          </span>
+          <p className="places-map__count"><MapPin aria-hidden="true" />{L(`${pins.length} على الخريطة`, `${pins.length} on the map`)}{missing > 0 && <span> · {L(`${missing} بدون إحداثيات`, `${missing} without coordinates`)}</span>}</p>
+          <span className="places-map__full"><IconButton label={fullLabel} title={fullLabel} icon={full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+            onClick={() => { if (full) void document.exitFullscreen(); else void wrap.current?.requestFullscreen?.(); }} /></span>
+        </>}
+        {selected && <div ref={cardRef} tabIndex={-1} role="group" aria-label={selected.name} data-pin-card={pinned ? 'open' : 'hover'} data-side={box?.side} className="pin-card"
+          style={box ? { left: box.left, top: box.top, width: box.width } : { visibility: 'hidden', left: 0, top: 0, width: Math.min(560, (wrap.current?.clientWidth ?? 560) - 16) }}
+          onMouseEnter={stopTimers} onMouseLeave={leaveCard} onFocus={stopTimers}>
+          {box && box.side !== 'sheet' && <span className="pin-card__arrow" aria-hidden="true" style={box.side === 'left' || box.side === 'right' ? { top: box.arrow } : { left: box.arrow }} />}
+          <div className="pin-card__scroll" style={box ? { maxHeight: box.maxHeight } : undefined}><div data-card-body>{renderCard(selected.id)}</div></div>
+          <span className="pin-card__close"><IconButton label={L('إغلاق', 'Close')} icon={<X aria-hidden="true" />}
+            onClick={() => { const id = selected.id; closeCard(); backToPin(id); }} /></span>
+        </div>}
+      </div>
+    </div>
+  );
+}

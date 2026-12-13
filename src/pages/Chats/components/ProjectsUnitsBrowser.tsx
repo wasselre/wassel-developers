@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, ArrowRight, Building2, Check, ExternalLink, ListPlus, Loader2,
-  Map as MapIcon, MapPin, Rows3, Search, SlidersHorizontal, Send, X, Images,
+  Map as MapIcon, MapPin, MessageSquareText, Rows3, Search, SlidersHorizontal, Send, X, Images,
 } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { useAppStore, type ChatLineFilter } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { serviceOn } from '@/lib/services';
 import { normalizeForSearch } from '@/lib/recordSearch';
@@ -12,6 +12,14 @@ import {
   modelByName, fieldByCandidates, resolveProjectView, formatPriceRange, formatRange,
   rollupByKind, asRange, type ProjectView, type NumericRange,
 } from '@/lib/projects/projectView';
+import ProjectCard, { type ProjectCardFacts, type ProjectCardSend } from '@/components/projects/ProjectCard';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import SendProjectPanel from '@/pages/Followups/components/SendProjectPanel';
+import { followupPreviewApis } from '@/pages/Followups/lib/previewApis';
+import { projectSendApi, type SendContext } from '@/lib/projectSend/client';
+import type { LocationFit } from '@/lib/matching/bookingGeography';
+import { isOpenForSale, linkedId } from '@/lib/inventory/commercial';
+import { resolveUnitView } from '@/lib/projects/unitView';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import { saveProjectToClient } from '@/lib/matching/saveUnitOption';
@@ -24,12 +32,13 @@ import { resolveProjectLocationLink, buildLocationMessage } from '@/lib/projects
 import SendLocationButton from '@/components/chat/SendLocationButton';
 import Badge from '@/components/ui/Badge';
 import DualRangeSlider from '@/components/ui/DualRangeSlider';
-import BaseMapView, { type MapPin as MapPinData } from '@/components/map/BaseMapView';
-import { buildColoredPinIcon } from '@/lib/locationUtils';
+import PlacesMap, { type PlacePin } from '@/components/map/PlacesMap';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
 import type { UnitView } from '@/lib/projects/unitView';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import ProjectWhatsAppFlow from '@/pages/Followups/components/ProjectWhatsAppFlow';
+import './projectsWindow.css';
+import { messageInLine } from '@/pages/Chats/lib/chatLines';
 import ProjectFilePickerModal from '@/pages/Chats/components/ProjectFilePickerModal';
 import { sendProjectImageMessages } from '@/lib/projectMessageImages';
 import BulkProjectSendFlow, { type BulkRecipientInput } from '@/pages/Chats/components/BulkProjectSendFlow';
@@ -39,21 +48,16 @@ import type { AppModel, AppRecord } from '@/types';
 /**
  * PROJECTS & UNITS BROWSER — the catalogue, inside the conversation.
  *
- * A slide-over SHEET (not a page, not a centered modal) that a rep opens from
- * the WhatsApp thread to browse every `all_projects` record and drill into that
+ * A centred WINDOW over a blurred page (Saad, 13 Dec 2026; it was a side sheet)
+ * that a rep opens from the WhatsApp thread, a follow-up or a form to browse every `all_projects` record and drill into that
  * project's `units` inventory while the client is still talking. It is a plain
  * overlay sibling of the conversation, so NOTHING about the chat unmounts:
  * the thread keeps its scroll position, its Realtime subscription, and the
  * composer keeps whatever the rep had typed.
  *
- * Why a side sheet rather than a centered popup (the ClientOptionsModal shape):
- *   • On desktop it takes the inline-END edge (right in LTR, left in RTL) and
- *     leaves the conversation readable behind it — the rep is answering "do you
- *     have anything in حي النرجس under 1.2M?" and needs to re-read the question
- *     while scanning the list. A centered popup hides the thread.
- *   • On a phone (where the chats page is already single-pane) it goes
- *     full-screen with its own back/close, so it degrades to exactly the
- *     full-screen surface a small viewport needs.
+ * The window covers the thread, so when it opens from a chat the client's last
+ * message stays in one line at its top (`clientMessage`). On a phone it is full
+ * screen with its own back/close.
  *
  * NOTHING here is a new catalogue: projects resolve through the SAME pure
  * `resolveProjectView` the Projects pages use (stored rollups, never
@@ -85,6 +89,8 @@ interface Props {
    * composer on this line instead of the company's default line.
    */
   deviceId?: string | null;
+  /** Which of the chat's numbers is open, so the message shown is from this conversation. */
+  chatLine?: ChatLineFilter | null;
   /** Close the sheet (the caller owns the open/closed flag). */
   onClose: () => void;
   /**
@@ -99,6 +105,10 @@ interface Props {
   onInspectUnit?: (unit: UnitView) => void;
   /** A follow-up: the project's units that suit the client, best first; null when the client gave nothing to match on. */
   suitableUnitIds?: (projectId: string) => string[] | null;
+  /** A follow-up: where the project sits against the area the client asked for; null when they asked for none. */
+  projectPlace?: (projectId: string) => LocationFit | null;
+  /** A follow-up: «Send to client» on the card, from the salesperson's own line (the task keeps the record). */
+  sendFrom?: { clientId: string; taskId: string; readOnly: boolean };
 }
 
 export interface ProjectUnitsPick {
@@ -111,15 +121,20 @@ export interface ProjectUnitsPick {
   onPick: (result: { projectId: string; unitIds: string[] }) => void;
 }
 
+const NO_RECORDS: AppRecord[] = [];
+
 /** How many rows render before "show more" — keeps a 1,000-project list cheap on a phone. */
 const PAGE = 60;
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, onClose, pick, compactProjectSummary = false, onInspectUnit, suitableUnitIds }: Props) {
+export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, deviceId, chatLine, onClose, pick, compactProjectSummary = false, onInspectUnit, suitableUnitIds, projectPlace, sendFrom }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
   const clientId = pick ? null : clientIdProp;
   const chatWid = pick ? null : chatWidProp;
+  // The window covers the thread: the client's last message stays in sight, so the question is not lost.
+  const chatMessages = useAppStore((s) => (chatWid ? s.chatMessages[chatWid] : undefined));
+  const lastFromClient = useMemo(() => [...(chatMessages ?? [])].reverse().find((m) => m.flow === 'in' && m.kind !== 'reaction' && (!chatLine || messageInLine(m.device_id, chatLine))), [chatMessages, chatLine]);
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -285,7 +300,61 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
   const openView = useMemo(() => (openId ? views.find((v) => v.id === openId) ?? null : null), [views, openId]);
-  const openPrice = openView ? formatPriceRange(priceRangeFor(openView, projectsModel), isAr) : null;
+  // Facts the project's record does not keep (bedrooms, bathrooms) and its area, from its own units: those open for sale,
+  // or all of them when none is.
+  const unitsModel = useMemo(() => modelByName(models, 'units'), [models]);
+  const scopedUnits = useApplyViewScope(unitsModel ?? null, unitsModel ? records[unitsModel.id] ?? NO_RECORDS : NO_RECORDS);
+  const unitsByProject = useMemo(() => {
+    const map = new Map<string, AppRecord[]>();
+    for (const unit of scopedUnits) { const id = linkedId(unit.data.project_id); if (id) { const list = map.get(id); if (list) list.push(unit); else map.set(id, [unit]); } }
+    return map;
+  }, [scopedUnits]);
+  const factsOf = (v: ProjectView): ProjectCardFacts => {
+    const all = unitsByProject.get(v.id) ?? [], open = all.filter(isOpenForSale), from = open.length ? open : all;
+    const range = (field: string): NumericRange | null => {
+      const values = from.map((unit) => unit.data[field]).filter((x) => x !== null && x !== undefined && x !== '').map(Number).filter((x) => Number.isFinite(x) && x > 0);
+      return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
+    };
+    const types = v.unitTypes.length ? [] : [...new Set([...new Map(from.map((unit) => [String(unit.data.unit_type ?? ''), unit])).values()].map((unit) => resolveUnitView({ models, records }, unit, { isAr, translate: getEntityFieldText }).type).map((type) => type && (isAr ? type.label_ar : type.label_en)).filter((type): type is string => !!type))];
+    return { types, price: priceRangeFor(v, projectsModel), area: range('unit_area') ?? v.areaRange, bedrooms: range('bedrooms'), bathrooms: range('bathrooms') };
+  };
+  const matchingOf = (id: string): UnitView[] | null => {
+    const ids = suitableUnitIds?.(id);
+    if (!ids) return null;
+    const rows = new Map((unitsByProject.get(id) ?? []).map((unit) => [unit.id, unit]));
+    return ids.flatMap((unitId) => { const unit = rows.get(unitId); return unit ? [resolveUnitView({ models, records }, unit, { isAr, translate: getEntityFieldText })] : []; });
+  };
+
+  // «Send to client» in a follow-up: the salesperson's line and the projects' saved messages, read once per window.
+  const sendClient = sendFrom?.clientId ?? null;
+  const [sendCtx, setSendCtx] = useState<SendContext | 'failed' | null>(null);
+  const [sendProject, setSendProject] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!sendClient) return;
+    let live = true;
+    setSendCtx(null);
+    (followupPreviewApis.send ?? projectSendApi).context(sendClient).then((ctx) => { if (live) setSendCtx(ctx); }).catch(() => { if (live) setSendCtx('failed'); });
+    return () => { live = false; };
+  }, [sendClient]);
+  const sendOf = (v: ProjectView): ProjectCardSend => {
+    // Sending opens over the window, so a full-view map steps back first.
+    const go = (then: () => void) => ({ onSend: () => { if (document.fullscreenElement) void document.exitFullscreen(); then(); } });
+    if (!sendFrom) return clientRec ? go(() => setSendTarget({ id: v.id, name: v.name ?? '' })) : { onSend: null, reason: L('لا يوجد عميل مرتبط.', 'No client is linked.') };
+    if (sendFrom.readOnly) return { onSend: null, reason: L('هذه المهمة للعرض فقط.', 'This task is read-only.') };
+    if (!sendCtx) return { onSend: null, reason: L('جارٍ فحص رقم واتساب…', 'Checking your WhatsApp line…') };
+    if (sendCtx === 'failed') return { onSend: null, reason: L('تعذّر فحص رقم واتساب. أغلق النافذة وافتحها مرة أخرى.', 'Your WhatsApp line could not be checked. Close this window and open it again.') };
+    if (!sendCtx.line?.ready) return { onSend: null, reason: sendCtx.line ? L('رقم واتساب الخاص بك لم يُربط بعد.', 'Your WhatsApp line is not linked yet.') : L('لا يوجد خط واتساب باسمك.', 'No WhatsApp line is yours yet.') };
+    const message = sendCtx.projects.find((p) => p.project_id === v.id);
+    if (!message || !(message.body_ar || message.body_en)) return { onSend: null, reason: L('لا توجد رسالة محفوظة لهذا المشروع.', 'This project has no saved message.') };
+    return go(() => setSendProject({ id: v.id, name: v.name ?? '' }));
+  };
+  const [mapFocus, setMapFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const card = (v: ProjectView, variant: 'list' | 'map') => (
+    <ProjectCard key={v.id} v={v} isAr={isAr} variant={variant} facts={factsOf(v)} units={matchingOf(v.id)} unitTotal={unitsByProject.get(v.id)?.length ?? 0} place={projectPlace?.(v.id) ?? null}
+      onOpen={() => setOpenId(v.id)}
+      onShowOnMap={variant === 'list' && pinAt(v) ? () => { setViewMode('map'); setMapFocus((prev) => ({ id: v.id, nonce: (prev?.nonce ?? 0) + 1 })); } : undefined}
+      send={pick && !sendFrom ? undefined : sendOf(v)} />
+  );
   const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(null);
   // Bulk send: multi-select several projects and send them to this client in
   // order (text → PDF → pictures per project, one project at a time).
@@ -317,13 +386,39 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   // stacked flow owns the screen (the send flow has its own dismissal).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || sendTarget) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || sendTarget) return;
       if (openId) setOpenId(null);
       else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openId, sendTarget, onClose]);
+
+  // The window's own focus: into it on opening, round inside it with Tab, and back to the button that opened it. What
+  // opens from it (the send window, a unit's details) is drawn outside this element and keeps its own.
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    openerRef.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    surface.focus({ preventScroll: true });
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+      const stops = [...surface.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0);
+      const first = stops[0], last = stops[stops.length - 1], active = document.activeElement;
+      if (!first || !last) return;
+      if (e.shiftKey && (active === first || active === surface)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
+    surface.addEventListener('keydown', onTab);
+    return () => {
+      surface.removeEventListener('keydown', onTab);
+      const opener = openerRef.current;
+      // Only when the window is really gone, not when React runs the effect again.
+      window.setTimeout(() => { if (!surfaceRef.current && opener?.isConnected) opener.focus({ preventScroll: true }); }, 0);
+    };
+  }, []);
 
   const addToOptions = async (v: ProjectView) => {
     if (!clientId) return;
@@ -363,73 +458,191 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   const chooseInBar = narrow && !!pick?.withUnits && pickedUnitIds.length > 0;
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
   const selectCls = 'form-input text-sm py-1.5';
+  const clientMessage = lastFromClient?.body?.trim() || lastFromClient?.media_caption?.trim();
+
+  // Search, list or map, and the filters: in the title's own row on a computer, so the map keeps the height.
+  const toolbar = projectsModel && !openView && (
+    <div className="order-last w-full space-y-2 md:order-none md:w-auto md:min-w-0 md:flex-1 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-3 md:space-y-0">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={15} className="absolute top-1/2 inset-s-2.5 -translate-y-1/2 text-charcoal/40" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={L('ابحث باسم المشروع أو المطور أو الحي…', 'Search by project, developer, district…')}
+            className="form-input w-full ps-8 text-sm"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowFilters((f) => !f)}
+          aria-expanded={showFilters}
+          className={`projects-window__round shrink-0 border p-2.5 transition-colors ${
+            showFilters ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand text-charcoal/60 hover:bg-cream'
+          }`}
+          title={L('عوامل التصفية', 'Filters')}
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1">
+        {/* List / Map view toggle — the catalogue is always our projects. */}
+        <div className="projects-window__switch inline-flex overflow-hidden rounded-full border border-sand">
+          {(['list', 'map'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => { setViewMode(m); if (m === 'map') { setBulkMode(false); setBulkSel(new Set()); } }}
+              aria-pressed={viewMode === m}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors ${
+                viewMode === m ? 'bg-copper text-white' : 'bg-white text-charcoal/60 hover:bg-cream'
+              }`}
+            >
+              {m === 'list' ? <Rows3 size={13} /> : <MapIcon size={13} />}
+              {m === 'list' ? L('قائمة', 'List') : L('خريطة', 'Map')}
+            </button>
+          ))}
+        </div>
+        <span className="ms-auto text-[11px] text-charcoal/50 md:ms-2">
+          {L(`${filtered.length} مشروع`, `${filtered.length} projects`)}
+        </span>
+        {bulkRecipient && viewMode === 'list' && serviceOn('/api/whatsapp/send-media-batch') && (
+          <button
+            type="button"
+            onClick={() => { setBulkMode((m) => !m); setBulkSel(new Set()); }}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+              bulkMode ? 'bg-copper text-white' : 'bg-cream text-charcoal/70 hover:bg-sand/40'
+            }`}
+            title={L('تحديد عدة مشاريع للإرسال', 'Select several projects to send')}
+          >
+            <ListPlus size={13} className="inline -mt-0.5 me-1" />
+            {bulkMode ? L('إلغاء التحديد', 'Cancel') : L('إرسال متعدد', 'Bulk send')}
+          </button>
+        )}
+      </div>
+
+      {showFilters && (
+        <div className="grid grid-cols-2 gap-2 pt-1 md:col-span-2">
+          <select className={selectCls} value={city} onChange={(e) => { setCity(e.target.value); setDistrict(''); }}>
+            <option value="">{L('كل المدن', 'All cities')}</option>
+            {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select className={selectCls} value={district} onChange={(e) => setDistrict(e.target.value)}>
+            <option value="">{L('كل الأحياء', 'All districts')}</option>
+            {districts.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <select className={`${selectCls} col-span-2`} value={unitType} onChange={(e) => setUnitType(e.target.value)}>
+            <option value="">{L('كل أنواع الوحدات', 'All unit types')}</option>
+            {(unitTypeField?.options ?? []).map((o) => (
+              <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
+            ))}
+          </select>
+          {priceBounds && priceBounds.max > priceBounds.min ? (
+            <div className="col-span-2 px-1 pt-1">
+              <DualRangeSlider
+                className="w-full"
+                isAr={isAr}
+                label={L('السعر (ر.س)', 'Price (SAR)')}
+                min={priceBounds.min}
+                max={priceBounds.max}
+                step={5000}
+                low={priceMin ? Number(priceMin) : priceBounds.min}
+                high={priceMax ? Number(priceMax) : priceBounds.max}
+                format={(n) => Math.round(n).toLocaleString('en-US')}
+                onChange={(lo, hi) => {
+                  setPriceMin(lo <= priceBounds.min ? '' : String(Math.round(lo)));
+                  setPriceMax(hi >= priceBounds.max ? '' : String(Math.round(hi)));
+                }}
+              />
+            </div>
+          ) : null}
+          <label className="col-span-2 flex items-center gap-2 px-1 text-sm text-charcoal/70">
+            <input
+              type="checkbox"
+              checked={availableOnly}
+              onChange={(e) => setAvailableOnly(e.target.checked)}
+              className="rounded-sm border-sand text-copper focus:ring-copper/30"
+            />
+            {L('التي بها وحدات متاحة فقط', 'Only projects with available units')}
+          </label>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div
-      className="fixed inset-0 z-40 flex"
+      className="projects-window fixed inset-0 z-40 flex"
+      data-covered={sendProject || sendTarget || bulkFlow ? '' : undefined}
       dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
       aria-label={L('تصفح المشاريع والوحدات', 'Browse projects and units')}
     >
-      {/* Scrim — lighter on desktop so the conversation stays legible behind it. */}
       <button
         type="button"
         onClick={onClose}
         aria-label={L('إغلاق', 'Close')}
-        className="absolute inset-0 bg-charcoal/40 md:bg-charcoal/15"
+        className="projects-window__backdrop"
       />
 
-      {/* The sheet: full-screen on a phone, inline-end panel from md up. */}
-      <div className="relative ms-auto flex h-full w-full flex-col overflow-hidden border-s border-sand/40 bg-cream shadow-2xl md:w-[600px] md:max-w-[92vw] lg:w-[680px]">
+      {/* Full-screen on a phone, the centred window from md up. */}
+      <div ref={surfaceRef} tabIndex={-1} className="projects-window__surface">
         {/* Header */}
-        <div className="flex shrink-0 items-center gap-2.5 border-b border-sand/40 bg-white px-3 py-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5 bg-white px-3 py-2.5 md:gap-4">
           {openView ? (
             <button
               type="button"
               onClick={() => setOpenId(null)}
-              className="shrink-0 rounded-lg p-1.5 text-charcoal/60 transition-colors hover:bg-cream hover:text-copper"
+              className="shrink-0 rounded-full p-2 text-charcoal/60 transition-colors hover:bg-cream hover:text-copper"
               aria-label={L('رجوع للقائمة', 'Back to the list')}
             >
               <BackIcon size={18} />
             </button>
           ) : (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper/10">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-copper/10">
               <Building2 size={18} className="text-copper" />
             </div>
           )}
-          <div className="min-w-0 flex-1">
+          <div className={`min-w-0 flex-1${openView ? '' : ' md:flex-none'}`}>
             <h2 className="truncate text-base font-bold text-chocolate">
               {openView
                 ? (openView.name ?? L('مشروع', 'Project'))
                 : pick ? L('اختيار المشروع والوحدات', 'Choose project & units') : L('المشاريع والوحدات', 'Projects & units')}
             </h2>
-            <p className={`${openView && compactProjectSummary ? '' : 'truncate '}text-[11px] text-charcoal/60`}>
+            <p className="truncate text-[11px] text-charcoal/60">
               {openView
                 ? [openView.district, openView.city].filter(Boolean).join(isAr ? '، ' : ', ') || L('موقع غير محدد', 'No location')
                 : pick
                   ? L('اختر المشروع ثم الوحدات', 'Pick the project, then its units')
                   : L('تصفّح بدون مغادرة المحادثة', 'Browse without leaving the conversation')}
-              {openView && compactProjectSummary && openView.availableUnits != null && <> · {L(`${openView.availableUnits} وحدة متاحة`, `${openView.availableUnits} units available`)}</>}
-              {openView && compactProjectSummary && openPrice && <> · <bdi>{openPrice}</bdi></>}
             </p>
           </div>
+          {toolbar}
           {openView && compactProjectSummary && (
             // A new tab on purpose: the task behind the window stays where it is.
             <a href={`/model/all_projects/${openView.id}`} target="_blank" rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand px-3 py-1.5 text-xs font-medium text-charcoal/70 transition-colors hover:bg-cream">
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand px-4 py-2 text-xs font-medium text-charcoal/70 transition-colors hover:bg-cream projects-window__round">
               <ExternalLink size={13} aria-hidden="true" />{L('الملف الكامل', 'Full record')}
             </a>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-lg p-1.5 text-charcoal/50 transition-colors hover:bg-cream hover:text-charcoal"
+            className="shrink-0 rounded-full p-2 text-charcoal/50 transition-colors hover:bg-cream hover:text-charcoal"
             aria-label={L('إغلاق', 'Close')}
           >
             <X size={18} />
           </button>
         </div>
+        {clientMessage && (
+          <p className="projects-window__message" title={clientMessage}>
+            <MessageSquareText aria-hidden="true" />
+            <span className="projects-window__message-label">{L('آخر رسالة من العميل:', 'Last message from the client:')}</span>
+            <span className="projects-window__message-text" dir="auto">{clientMessage}</span>
+          </p>
+        )}
 
         {/* Body */}
         {!projectsModel ? (
@@ -448,129 +661,21 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               onAdd={() => void addToOptions(openView)}
               pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), onChange: setPickedUnitIds, choose: narrow ? choose : undefined } : null}
               compact={compactProjectSummary}
+              summary={compactProjectSummary ? <ProjectCard v={openView} isAr={isAr} variant="open" facts={factsOf(openView)} place={projectPlace?.(openView.id) ?? null} send={sendFrom ? sendOf(openView) : undefined} /> : null}
               onInspectUnit={onInspectUnit}
               suitableIds={suitableUnitIds ? suitableUnitIds(openView.id) : undefined}
             />
           </div>
         ) : (
           <>
-            {/* Search + view toggle + filters */}
-            <div className="shrink-0 space-y-2 border-b border-sand/40 bg-white px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search size={15} className="absolute top-1/2 inset-s-2.5 -translate-y-1/2 text-charcoal/40" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={L('ابحث باسم المشروع أو المطور أو الحي…', 'Search by project, developer, district…')}
-                    className="form-input w-full ps-8 text-sm"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowFilters((f) => !f)}
-                  aria-expanded={showFilters}
-                  className={`shrink-0 rounded-lg border p-2 transition-colors ${
-                    showFilters ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand text-charcoal/60 hover:bg-cream'
-                  }`}
-                  title={L('عوامل التصفية', 'Filters')}
-                >
-                  <SlidersHorizontal size={16} />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1">
-                {/* List / Map view toggle — the catalogue is always our projects. */}
-                <div className="inline-flex overflow-hidden rounded-full border border-sand">
-                  {(['list', 'map'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => { setViewMode(m); if (m === 'map') { setBulkMode(false); setBulkSel(new Set()); } }}
-                      aria-pressed={viewMode === m}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors ${
-                        viewMode === m ? 'bg-copper text-white' : 'bg-white text-charcoal/60 hover:bg-cream'
-                      }`}
-                    >
-                      {m === 'list' ? <Rows3 size={13} /> : <MapIcon size={13} />}
-                      {m === 'list' ? L('قائمة', 'List') : L('خريطة', 'Map')}
-                    </button>
-                  ))}
-                </div>
-                <span className="ms-auto text-[11px] text-charcoal/50">
-                  {L(`${filtered.length} مشروع`, `${filtered.length} projects`)}
-                </span>
-                {bulkRecipient && viewMode === 'list' && serviceOn('/api/whatsapp/send-media-batch') && (
-                  <button
-                    type="button"
-                    onClick={() => { setBulkMode((m) => !m); setBulkSel(new Set()); }}
-                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                      bulkMode ? 'bg-copper text-white' : 'bg-cream text-charcoal/70 hover:bg-sand/40'
-                    }`}
-                    title={L('تحديد عدة مشاريع للإرسال', 'Select several projects to send')}
-                  >
-                    <ListPlus size={13} className="inline -mt-0.5 me-1" />
-                    {bulkMode ? L('إلغاء التحديد', 'Cancel') : L('إرسال متعدد', 'Bulk send')}
-                  </button>
-                )}
-              </div>
-
-              {showFilters && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <select className={selectCls} value={city} onChange={(e) => { setCity(e.target.value); setDistrict(''); }}>
-                    <option value="">{L('كل المدن', 'All cities')}</option>
-                    {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                  <select className={selectCls} value={district} onChange={(e) => setDistrict(e.target.value)}>
-                    <option value="">{L('كل الأحياء', 'All districts')}</option>
-                    {districts.map((d) => <option key={d} value={d}>{d}</option>)}
-                  </select>
-                  <select className={`${selectCls} col-span-2`} value={unitType} onChange={(e) => setUnitType(e.target.value)}>
-                    <option value="">{L('كل أنواع الوحدات', 'All unit types')}</option>
-                    {(unitTypeField?.options ?? []).map((o) => (
-                      <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-                    ))}
-                  </select>
-                  {priceBounds && priceBounds.max > priceBounds.min ? (
-                    <div className="col-span-2 px-1 pt-1">
-                      <DualRangeSlider
-                        className="w-full"
-                        isAr={isAr}
-                        label={L('السعر (ر.س)', 'Price (SAR)')}
-                        min={priceBounds.min}
-                        max={priceBounds.max}
-                        step={5000}
-                        low={priceMin ? Number(priceMin) : priceBounds.min}
-                        high={priceMax ? Number(priceMax) : priceBounds.max}
-                        format={(n) => Math.round(n).toLocaleString('en-US')}
-                        onChange={(lo, hi) => {
-                          setPriceMin(lo <= priceBounds.min ? '' : String(Math.round(lo)));
-                          setPriceMax(hi >= priceBounds.max ? '' : String(Math.round(hi)));
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                  <label className="col-span-2 flex items-center gap-2 px-1 text-sm text-charcoal/70">
-                    <input
-                      type="checkbox"
-                      checked={availableOnly}
-                      onChange={(e) => setAvailableOnly(e.target.checked)}
-                      className="rounded-sm border-sand text-copper focus:ring-copper/30"
-                    />
-                    {L('التي بها وحدات متاحة فقط', 'Only projects with available units')}
-                  </label>
-                </div>
-              )}
-            </div>
-
             {/* Results — list or map (same filtered our-projects set). */}
             {viewMode === 'map' ? (
-              <div className="min-h-0 flex-1 p-3">
+              <div className="min-h-0 flex-1 bg-white p-3 pt-0 md:px-4 md:pb-4">
                 <ProjectsMapPanel
                   views={filtered}
                   isAr={isAr}
-                  model={projectsModel}
-                  onOpen={(id) => setOpenId(id)}
+                  focus={mapFocus}
+                  renderCard={(v) => card(v, 'map')}
                 />
               </div>
             ) : (
@@ -581,8 +686,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
                   </div>
                 ) : (
                   <>
-                    <div className="space-y-2">
-                      {filtered.slice(0, limit).map((v) => (
+                    <div className={bulkMode ? 'space-y-2' : 'grid items-stretch gap-3 md:grid-cols-2 lg:grid-cols-3'}>
+                      {filtered.slice(0, limit).map((v) => !bulkMode ? card(v, 'list') : (
                         <ProjectRow
                           key={v.id}
                           v={v}
@@ -630,8 +735,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
         )}
         {/* Pick mode: confirm the open project (+ its ticked units) back to the form. */}
         {pick && openView && !chooseInBar && (
-          <div className="flex shrink-0 items-center gap-2 border-t border-sand/40 bg-white px-3 py-2.5">
-            <span className="min-w-0 flex-1 truncate text-xs text-charcoal/60">
+          <div className="flex shrink-0 flex-col items-stretch gap-2 border-t border-sand/40 bg-white px-3 py-2.5 md:flex-row md:items-center md:px-6">
+            <span className="min-w-0 flex-1 text-xs text-charcoal/60">
               {pick.withUnits
                 ? pickedUnitIds.length > 0
                   ? L(`${pickedUnitIds.length} وحدة محددة`, `${pickedUnitIds.length} unit${pickedUnitIds.length === 1 ? '' : 's'} selected`)
@@ -641,7 +746,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
             <button
               type="button"
               onClick={choose}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-terracotta"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-copper px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta"
             >
               <Check size={15} />
               {pick.withUnits && pickedUnitIds.length > 0
@@ -665,6 +770,11 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
           onClose={() => setSendTarget(null)}
         />
       )}
+
+      {/* «Send to client» from a card in a follow-up: that project, from the salesperson's own line. */}
+      <Overlay open={!!sendProject} onClose={() => setSendProject(null)} title={sendProject?.name || L('إرسال المشروع', 'Send the project')} phonePresentation="sheet">
+        {sendProject && sendFrom && <SendProjectPanel key={sendProject.id} taskId={sendFrom.taskId} clientId={sendFrom.clientId} isAr={isAr} projectId={sendProject.id} oneProject />}
+      </Overlay>
 
       {/* Bulk send — several selected projects to this client, in order. */}
       {bulkFlow && bulkRecipient && (
@@ -736,99 +846,29 @@ function asCoord(v: unknown): number | null {
   return Number.isFinite(n) && n !== 0 ? n : null;
 }
 
-/**
- * MAP view for the browser — our projects plotted on the SAME shared BaseMapView
- * the Project Finder and Client Options maps use (clustering, the full-view
- * button, the layers overlay all come for free). Every pin is copper (this
- * catalogue is our-projects only), and clicking one shows a compact card with an
- * "open project" action that drills into the same ProjectDetail as a list row.
- */
-function ProjectsMapPanel({
-  views, isAr, model, onOpen,
-}: {
-  views: ProjectView[];
-  isAr: boolean;
-  model: AppModel | undefined;
-  onOpen: (id: string) => void;
-}) {
-  // One copper pin icon, reused across every marker.
-  const icon = useMemo(() => buildColoredPinIcon('#B8734F') as google.maps.Icon | undefined, []);
-
-  const pins = useMemo<MapPinData[]>(() => {
-    const out: MapPinData[] = [];
-    for (const v of views) {
-      const data = (v.raw.data ?? {}) as Record<string, unknown>;
-      const lat = asCoord(data.latitude);
-      const lng = asCoord(data.longitude);
-      if (lat == null || lng == null) continue;
-      out.push({ id: v.id, lat, lng, icon, title: v.name ?? '' });
-    }
-    return out;
-  }, [views, icon]);
-
-  const byId = useMemo(() => new Map(views.map((v) => [v.id, v] as const)), [views]);
-
-  return (
-    <BaseMapView
-      pins={pins}
-      isAr={isAr}
-      heightClass="min-h-0 flex-1"
-      outerClassName="flex h-full flex-col overflow-hidden rounded-xl border border-sand/40 bg-white"
-      stateBoxClassName="flex h-full flex-col items-center justify-center rounded-xl border border-sand/40 bg-white"
-      cardMaxWidthClass="max-w-[320px]"
-      mobileGreedy
-      missingCount={views.length - pins.length}
-      renderSelectedCard={(id) => {
-        const v = byId.get(id);
-        return v ? <MapPinCard v={v} isAr={isAr} model={model} onOpen={() => onOpen(id)} /> : null;
-      }}
-    />
-  );
+/** The record id of the project's city, for the district names on the map. */
+const cityIdOf = (v: ProjectView) => { const city = (v.raw.data?.location as Record<string, unknown> | undefined)?.city; return typeof city === 'string' && /^[0-9a-f-]{36}$/i.test(city) ? city : null; };
+function pinAt(v: ProjectView): { lat: number; lng: number } | null {
+  const data = (v.raw.data ?? {}) as Record<string, unknown>;
+  const lat = asCoord(data.latitude), lng = asCoord(data.longitude);
+  return lat === null || lng === null ? null : { lat, lng };
 }
 
-/** Compact card shown when a map pin is clicked — the essentials plus "open". */
-function MapPinCard({
-  v, isAr, model, onOpen,
-}: {
-  v: ProjectView;
+/** The map: every project with coordinates is a named pin, and the mouse over it opens its card straight above it. */
+function ProjectsMapPanel({ views, isAr, focus, renderCard }: {
+  views: ProjectView[];
   isAr: boolean;
-  model: AppModel | undefined;
-  onOpen: () => void;
+  focus: { id: string; nonce: number } | null;
+  renderCard: (v: ProjectView) => ReactNode;
 }) {
-  const L = (ar: string, en: string) => (isAr ? ar : en);
-  const img = useSignedImage(v.imageRef);
-  const price = formatPriceRange(priceRangeFor(v, model), isAr);
-  const place = [v.district, v.city].filter(Boolean).join(isAr ? '، ' : ', ');
-
-  return (
-    <div className="bg-white">
-      {img && <img src={img} alt="" className="h-24 w-full object-cover" loading="lazy" />}
-      <div className="space-y-1 p-3">
-        <div className="flex items-center gap-1.5 pe-6">
-          <span className="truncate text-sm font-bold text-charcoal">{v.name ?? `#${v.id.slice(0, 8)}`}</span>
-          {v.status && <Badge label={isAr ? v.status.label_ar : v.status.label_en} color={v.status.color ?? undefined} />}
-        </div>
-        <div className="flex items-center gap-1 text-[11px] text-charcoal/55">
-          <MapPin size={11} className="shrink-0" />
-          <span className="truncate">{place || L('موقع غير محدد', 'No location')}</span>
-        </div>
-        {v.developer && <div className="truncate text-[11px] text-charcoal/40">{v.developer}</div>}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 text-[11px]">
-          <span className="font-semibold text-charcoal">{price ?? L('السعر غير متوفر', 'Price N/A')}</span>
-          <span className={(v.availableUnits ?? 0) > 0 ? 'text-emerald-700' : 'text-charcoal/40'}>
-            {L(`متاح: ${v.availableUnits ?? 0}`, `Available: ${v.availableUnits ?? 0}`)}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="mt-1.5 w-full rounded-lg bg-copper px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-terracotta"
-        >
-          {L('فتح المشروع', 'Open project')}
-        </button>
-      </div>
-    </div>
-  );
+  const pins = useMemo<PlacePin[]>(() => views.flatMap((v) => {
+    const at = pinAt(v);
+    return at ? [{ id: v.id, ...at, name: v.name ?? (isAr ? 'مشروع بلا اسم' : 'Unnamed project') }] : [];
+  }), [views, isAr]);
+  const cityIds = useMemo(() => [...new Set(views.flatMap((v) => (pinAt(v) ? cityIdOf(v) ?? [] : [])))], [views]);
+  const byId = useMemo(() => new Map(views.map((v) => [v.id, v] as const)), [views]);
+  return <PlacesMap pins={pins} isAr={isAr} focus={focus} cityIds={cityIds} missing={views.length - pins.length}
+    renderCard={(id) => { const v = byId.get(id); return v ? renderCard(v) : null; }} />;
 }
 
 /** One compact project row — sized for a 600px sheet and a phone. */
@@ -899,7 +939,7 @@ function ProjectRow({
 
 /** The opened project: facts, rep actions, then the real units inventory. */
 function ProjectDetail({
-  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null, compact = false, onInspectUnit, suitableIds,
+  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null, compact = false, summary = null, onInspectUnit, suitableIds,
 }: {
   v: ProjectView;
   isAr: boolean;
@@ -913,6 +953,8 @@ function ProjectDetail({
   /** Pick mode: the unit checkboxes are the unit choice. */
   pickUnits?: { initial: string[]; onChange: (ids: string[]) => void; choose?: () => void } | null;
   compact?: boolean;
+  /** A follow-up: the project's card, above its units. */
+  summary?: ReactNode;
   onInspectUnit?: (unit: UnitView) => void;
   suitableIds?: string[] | null;
 }) {
@@ -962,6 +1004,7 @@ function ProjectDetail({
 
   return (
     <div className="space-y-3">
+      {summary}
       {!compact && <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
         {img && <img src={img} alt="" className="h-36 w-full object-cover" loading="lazy" />}
         <div className="space-y-2 p-3">

@@ -20,6 +20,7 @@ vi.mock('@/lib/access/useAccess', () => ({
 vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => state.connections }));
 vi.mock('../workspace/context', () => ({ useOptionalWorkspace: () => ({}) }));
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
 vi.mock('@/lib/marketingOS/instagram', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/marketingOS/instagram')>(),
   loadLinkedInComments: state.load,
@@ -77,9 +78,9 @@ const api: SocialResultsApi = {
   refreshMeta: async () => ({ outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false }),
 };
 
-async function renderResults(results: SocialResultsApi = api) {
+async function renderResults(results: SocialResultsApi = api, view: 'cards' | 'list' = 'list') {
   let tree: ReactTestRenderer;
-  await act(async () => { tree = create(<MemoryRouter><SocialResults api={results} /></MemoryRouter>, { createNodeMock: nodeMock }); });
+  await act(async () => { tree = create(<MemoryRouter initialEntries={[`/?view=${view}`]}><SocialResults api={results} /></MemoryRouter>, { createNodeMock: nodeMock }); });
   renderers.push(tree!);
   return tree!;
 }
@@ -93,6 +94,7 @@ function retryButtons(tree: ReactTestRenderer, label: string) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('window', globalThis);
   state.can = true;
   state.connections = true;
   state.focus.mockReset();
@@ -101,6 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const tree of renderers.splice(0)) act(() => { tree.unmount(); });
+  vi.unstubAllGlobals();
 });
 
 describe('LinkedIn comments panel', () => {
@@ -241,15 +244,17 @@ describe('LinkedIn comments panel', () => {
 });
 
 describe('Social results LinkedIn comments gate', () => {
-  it('keeps exactly the same row markup with the switch off or permission missing', async () => {
+  it.each(['cards', 'list'] as const)('keeps exactly the same %s markup with the switch off or permission missing', async view => {
     state.can = true;
     language(false, false);
-    const off = await renderResults();
-    const offRow = JSON.stringify(off.toJSON());
+    const off = await renderResults(api, view);
+    // Generated ids differ between any two renders.
+    const markup = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON()).replace(/:r[0-9a-z]+:/g, ":id:");
+    const offRow = markup(off);
     state.can = false;
     language(false, true);
-    const denied = await renderResults();
-    const deniedRow = JSON.stringify(denied.toJSON());
+    const denied = await renderResults(api, view);
+    const deniedRow = markup(denied);
     expect(deniedRow).toBe(offRow);
     for (const tree of [off, denied]) {
       expect(retryButtons(tree, 'Show comments')).toHaveLength(0);
@@ -271,6 +276,18 @@ describe('Social results LinkedIn comments gate', () => {
     expect(tree.root.findByProps({ className: 'linkedin-comments-cell' }).props.colSpan).toBe(11);
     expect(button.props['aria-expanded']).toBe(true);
     expect(JSON.stringify(tree.toJSON())).toContain('No comments on this post yet.');
+  });
+
+  it('opens the same panel from the post\'s card', async () => {
+    language(false, true);
+    const tree = await renderResults(api, 'cards');
+    const button = retryButtons(tree, 'Show comments')[0]!;
+    expect(button.props['aria-expanded']).toBe(false);
+    await act(async () => { button.props.onClick(); });
+    expect(state.load).toHaveBeenCalledWith(publicationId);
+    expect(tree.root.findByProps({ id: button.props['aria-controls'] })).toBeTruthy();
+    expect(button.props['aria-expanded']).toBe(true);
+    expect(tree.root.findAllByType('table')).toHaveLength(0);
   });
 
   it('spans the comments panel over the table without the Clicks column while Facebook post results are off', async () => {

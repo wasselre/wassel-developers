@@ -20,15 +20,48 @@ const numbers = [
   { views: 7310, engagement: 402, likes: 318, comments: 21, saves: 40, reach: 6120, shares: 23, clicks: 64 },
   { views: 42870, engagement: 3910, likes: 3120, comments: 204, saves: 388, reach: 35600, shares: 198, clicks: null },
 ];
-const posts: ResultPost[] = samplePosts.filter((p) => p.state === 'published').map((post, index) => ({
-  publication_id: uuid(post.n + 400), content_id: uuid(post.n), title: post.ar, platform: post.where.split('_')[0]!, placement: post.where, published_at: day(post.at ?? 0, post.hour), external_url: `https://example.com/p/${post.n}`,
-  ...numbers[index % numbers.length]!, measured_at: day(0, 8), source: 'meta', read_state: 'ok', read_error: null, read_at: day(0, 8), meta_in_house: post.where.startsWith('instagram') || post.where.startsWith('facebook'),
-}));
+const none = { views: null, engagement: null, likes: null, comments: null, saves: null, reach: null, shares: null, clicks: null, measured_at: null, source: null };
+const failed = (kind: 'expired' | 'permission' | 'story_viewers', code: string): Partial<ResultPost> => ({ ...none, read_state: 'error', read_error: { kind, code, message: 'sample' } });
+/**
+ * Every state of the Post results page, newest first. Each uses a post of the planning lane (its picture, words and
+ * account); `n` 399 has no content in the app, so no picture. ?results=one|nine|none|off|nofacebook|loading|failed
+ * shows one post, nine, none, Meta's numbers off, Facebook's off, the page while it loads, or a refused read.
+ */
+const shown: Array<{ n: number; at: number; title?: string; where?: string; over?: Partial<ResultPost> }> = [
+  { n: 300, at: -0.2, over: { ...none, read_state: 'no_data' } },
+  { n: 303, at: -1, over: { ...none, read_state: 'error', read_error: { kind: 'story_viewers', code: '10', message: 'sample' } } },
+  { n: 304, at: -3 },
+  { n: 302, at: -4, over: { engagement: null, saves: null } },
+  { n: 301, at: -5 },
+  { n: 306, at: -6, over: { saves: null, reach: null, views: 2140, source: 'api' } },
+  { n: 305, at: -8, over: { saves: null, reach: null, source: 'api' } },
+  { n: 308, at: -9, over: failed('permission', '200') },
+  { n: 399, at: -11, title: 'صورة من حساب الشركة', where: 'instagram_feed' },
+  { n: 307, at: -13, over: { ...none } },
+  { n: 310, at: -15, over: { engagement: null, saves: null } },
+  { n: 309, at: -18, over: failed('expired', '190') },
+  { n: 311, at: -24, over: { saves: null, reach: null, source: 'api' } },
+];
+const posts: ResultPost[] = shown.map(({ n, at, title, where, over }, index) => {
+  const post = samplePosts.find((p) => p.n === n);
+  const place = where ?? post!.where, platform = place.split('_')[0]!;
+  const meta = platform === 'instagram' || platform === 'facebook';
+  return {
+    publication_id: uuid(n + 400), content_id: uuid(n), title: title ?? post!.ar, platform, placement: place, published_at: day(at, post?.hour ?? 18), external_url: `https://example.com/p/${n}`,
+    ...numbers[index % numbers.length]!, measured_at: day(0, 8), source: 'meta', read_state: meta ? 'ok' : null, read_error: null, read_at: meta ? day(0, 8) : null, meta_in_house: meta, ...over,
+  };
+});
+const asked = new URLSearchParams(window.location.search).get('results');
+const list = asked === 'none' ? [] : asked === 'one' ? posts.slice(2, 3) : asked === 'nine' ? posts.slice(0, 9) : posts;
 export const socialResults: SocialResultsApi = {
-  load: async () => ({ posts: structuredClone(posts) }),
-  refresh: async () => ({ checked: posts.length, updated: 0 }),
-  capability: async () => ({ enabled: true, facebook: true }),
-  refreshMeta: async () => ({ outcome: 'ok', checked: posts.length, updated: 0, noData: 0, errors: 0, stopped: false }),
+  load: async () => {
+    if (asked === 'loading') return new Promise(() => undefined);
+    if (asked === 'failed') throw new Error('sample');
+    return { posts: structuredClone(list) };
+  },
+  refresh: async () => ({ checked: list.length, updated: 0 }),
+  capability: async () => ({ enabled: asked !== 'off', facebook: asked !== 'nofacebook' }),
+  refreshMeta: async () => ({ outcome: 'ok', checked: list.length, updated: 1, noData: 0, errors: 0, stopped: false }),
 };
 
 const posting = (platform: SocialPlatform, route: 'in_house' | 'bundle', handle: string): PublishRouteView => ({ platform, route, reason: null, inHouseOn: route === 'in_house', bridgeOn: route === 'bundle', handle, accountId: uuid(60), connectionId: route === 'in_house' ? uuid(160) : null });

@@ -1,0 +1,88 @@
+/* Social › Post results: the cards beside the post's preview, and the compact list. Standard tokens only (B1-B4, P13). */
+.post-results-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
+.app-marketing .app-section-head .app-actions:has(.standard-view-switch) { align-items: center; gap: var(--standard-space-12); }
+
+/* A failure and its retry share one line. */
+.post-results-failure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); margin-block-end: var(--standard-space-16); }
+.post-results-failure > :first-child:not(.app-btn) { flex: 1 1 260px; min-width: 0; margin: 0; }
+.post-results-empty .app-empty { border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+
+.post-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@media (min-width: 1024px) {
+  .post-results { grid-template-columns: 314px minmax(0, 1fr); }
+  /* A laptop needs the width: the cards give it one of their columns. */
+  .post-results[data-device='laptop'] { grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); }
+}
+/* It stays in view under the app's 56 px top bar while the cards scroll. */
+.post-results__preview { box-sizing: border-box; position: sticky; top: 72px; min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.post-results__main { display: grid; gap: var(--standard-space-16); min-width: 0; }
+/* Dense: an opened comments panel takes a whole row under its card's row, and the next card keeps its place beside it. */
+.post-results__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); grid-auto-flow: row dense; gap: var(--standard-space-16); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.post-results__comments { display: block; grid-column: 1 / -1; min-width: 0; }
+.post-results__comments .linkedin-comments { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); box-shadow: none; }
+.post-results__more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); }
+
+.post-card { box-sizing: border-box; position: relative; display: flex; flex-direction: column; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
+@media (hover: hover) { .post-card:hover { border-color: var(--standard-border-30); background: var(--standard-cream); } }
+.post-card[data-chosen], .post-card[data-chosen]:hover { border-color: var(--standard-copper); background: var(--standard-white); box-shadow: inset 0 0 0 1px var(--standard-copper); }
+.post-card__top { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--standard-space-12); align-items: start; }
+.post-card__choose { position: static; display: block; width: 100%; min-width: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-cream); color: var(--standard-earth); font: inherit; text-align: center; cursor: pointer; }
+.post-card__choose::after { content: ''; position: absolute; inset: 0; border-radius: var(--standard-radius-16); }
+.app-marketing .post-card .post-card__choose:focus-visible { outline: none; box-shadow: none; }
+.post-card__choose:focus-visible::after { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.post-card__cue { display: flex; align-items: center; justify-content: center; gap: var(--standard-space-4); min-height: 28px; border-top: 1px solid var(--standard-border-14); background: var(--standard-white); font-weight: var(--standard-weight-bold); }
+.post-card[data-chosen] .post-card__cue { background: var(--standard-sand); color: var(--standard-shade); }
+.post-card__cue svg { width: 16px; height: 16px; }
+.post-card__missing { display: grid; justify-items: center; gap: var(--standard-space-8); padding: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); }
+
+.post-card__who { display: grid; gap: var(--standard-space-4); min-width: 0; }
+.post-card__who p { margin: 0; color: var(--standard-earth); }
+.app-marketing .post-card__title { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
+/* A full tap for the name (B3.2) without moving the words. */
+.post-card__title a { display: block; box-sizing: border-box; margin-block: -10px; padding-block: 10px; }
+.post-card__title svg { display: inline; vertical-align: -1px; }
+.post-card__place { display: flex; align-items: center; gap: var(--standard-space-8); }
+/* Everything that does its own job sits above the card's own press. */
+.post-card :is(a, .linkedin-comments-button, .standard-help-button, .post-card__notes [title]) { position: relative; z-index: 1; }
+
+.post-card__metrics { display: grid; gap: var(--standard-space-12) var(--standard-space-8); margin: 0; min-width: 0; }
+.post-card__metrics > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; }
+.post-card__metrics dt { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; color: var(--standard-earth); line-height: 1.3; }
+.post-card__metrics dt svg { flex: 0 0 auto; width: 16px; height: 16px; color: var(--standard-copper); }
+.post-card__metrics dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.post-card__metrics--big { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block-start: var(--standard-space-4); }
+.post-card__metrics--big dd { font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); line-height: 1.3; }
+.post-card__metrics--small { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block-start: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }
+
+/* The foot stays on the card's last line, so cards in a row line up. */
+.post-card__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); margin-block-start: auto; padding-block-start: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }
+.post-card__foot:has(.post-card__notes:empty:only-child) { display: none; }
+.post-card__notes { display: grid; flex: 1 1 180px; gap: var(--standard-space-8); min-width: 0; overflow-wrap: anywhere; }
+.post-card__notes:empty { display: none; }
+/* A reason reads as one sentence with its link in it, never two squeezed columns. */
+:is(.post-card__notes, .post-results__list .app-title-cell) .app-notice { display: block; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); line-height: var(--standard-line-interface); }
+:is(.post-card__notes, .post-results__list .app-title-cell) .app-notice a { overflow-wrap: normal; }
+.post-results__list .app-title-cell .app-notice { margin-block-start: var(--standard-space-4); }
+.post-card__foot .linkedin-comments-button { min-height: var(--standard-tap-computer); margin: 0; border: 1px solid var(--standard-border-30); }
+
+/* The list: today's columns, closer together, with the post's name fixed while the numbers scroll. */
+.app-marketing .post-results__note { margin: 0 0 var(--standard-space-12); }
+.app-marketing .post-results__list .app-title-cell > a { margin-block: -8px; padding-block: 11px; }
+.post-results__list .app-title-cell a svg { display: inline; vertical-align: -2px; }
+@media (min-width: 701px) {
+  .post-results__list { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
+  .post-results__list .app-table th { padding: var(--standard-space-8); font-weight: var(--standard-weight-bold); }
+  .post-results__list .app-table tr > td { padding: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); }
+  .post-results__list .app-table tr > :first-child:not(.linkedin-comments-cell) { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 180px; padding-inline-start: var(--standard-space-16); }
+  .post-results__list .app-table td.app-title-cell { background: var(--standard-white); }
+  .post-results__list .app-table tbody tr { height: 56px; }
+  .post-results__list .app-table tbody tr:hover > td.app-title-cell { background: var(--standard-cream); }
+}
+/* On a phone each post is one card: its name and notes, then its facts in two columns. */
+@media (max-width: 700px) {
+  .post-results__list .pa-table tr:not(.linkedin-comments-row) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8) var(--standard-space-16); margin-bottom: var(--standard-space-12); padding: var(--standard-space-16); border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
+  .post-results__list .pa-table td { gap: var(--standard-space-8); padding: 0; }
+  .post-results__list .pa-table td.app-title-cell { grid-column: 1 / -1; min-width: 0; max-width: none; gap: var(--standard-space-4); padding-bottom: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); }
+  .post-results__list .pa-table td::before { flex-shrink: 1; min-width: 0; font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); text-align: start; white-space: normal; }
+}
+@media (max-width: 767px) { .post-card__foot .linkedin-comments-button { min-height: var(--standard-tap-phone); } }

@@ -3,7 +3,8 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { MemoryRouter } from 'react-router-dom';
 import type { MetaRefreshResult } from '@/lib/marketingOS/instagram';
 
-const studio = vi.hoisted(() => ({ value: {} as Record<string, unknown>, canOpenConnections: true, permissionKeys: [] as string[] }));
+const studio = vi.hoisted(() => ({ value: {} as Record<string, unknown>, data: undefined as unknown, canOpenConnections: true, permissionKeys: [] as string[], narrow: false }));
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => studio.narrow }));
 vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => studio.canOpenConnections }));
 vi.mock('../StudioWorkspace', async importOriginal => ({
   ...await importOriginal<typeof import('../StudioWorkspace')>(),
@@ -17,6 +18,9 @@ vi.mock('@/lib/access/useAccess', () => ({
   useHas: (_kind: string, key: string) => { studio.permissionKeys.push(key); return key === 'performance.view'; },
 }));
 
+import { HelpButton } from '@/components/ui/standard/HelpButton';
+import { useAppStore } from '@/stores/appStore';
+import { cardPosts, postFiles } from './PostResultCards';
 import { combinedRefreshNote, metaReadErrorText, resultPostCount, SocialResults, type ResultPost, type SocialResultsApi } from './SocialPage';
 
 const measuredAt = '2026-11-01T09:00:00Z';
@@ -42,10 +46,14 @@ function fixture(patch: Partial<ResultPost> = {}): SocialResultsApi {
   };
 }
 
+/** Which view the page opens on: every promise about the numbers holds in both. */
+let view: 'cards' | 'list' = 'cards';
+
 async function render(ar: boolean, api = fixture()) {
-  studio.value = { ar, text: (a: string, e: string) => ar ? a : e, href: (to: string) => to, instagram: {}, reload: vi.fn() };
+  useAppStore.setState({ language: ar ? 'ar' : 'en' });
+  studio.value = { ar, data: studio.data, text: (a: string, e: string) => ar ? a : e, href: (to: string) => to, instagram: {}, reload: vi.fn() };
   let tree: ReactTestRenderer;
-  await act(async () => { tree = create(<MemoryRouter><SocialResults api={api} /></MemoryRouter>); });
+  await act(async () => { tree = create(<MemoryRouter initialEntries={[view === 'list' ? '/m/social/results?view=list' : '/m/social/results']}><SocialResults api={api} /></MemoryRouter>); });
   return tree!;
 }
 
@@ -63,13 +71,19 @@ async function click(tree: ReactTestRenderer, label: string) {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.setSystemTime(new Date('2026-11-16T09:30:00Z'));
   studio.canOpenConnections = true;
   studio.permissionKeys = [];
+  studio.data = undefined;
+  studio.narrow = false;
 });
-afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-describe('Social › Meta post results', () => {
+describe.each(['cards', 'list'] as const)('Social › Meta post results, as %s', shown => {
+  beforeEach(() => { view = shown; });
+
   it('uses one busy action for both providers, without a separate Meta banner or permission', async () => {
     let settle!: (value: MetaRefreshResult) => void;
     const api = fixture();
@@ -249,6 +263,65 @@ describe('Social › Meta post results', () => {
     expect(tree.root.findAll(n => n.props.role === 'alert')).toHaveLength(0);
   });
 
+  it.each([true, false])('shows the no-data delay only with Meta enabled in Arabic=%s', async ar => {
+    const tree = await render(ar, fixture({
+      views: null, engagement: null, likes: null, comments: null, saves: null, reach: null, shares: null, clicks: null,
+      measured_at: null, source: null, read_state: 'no_data', read_at: measuredAt,
+    }));
+    expect(text(tree)).toContain(ar ? 'لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة' : 'No numbers yet; Meta can take up to 48 hours.');
+    expect(text(tree)).not.toContain('>0<');
+  });
+
+  it('keeps one run-level alert for a rate stop and reloads stored row state', async () => {
+    const api = fixture({ read_state: 'error', read_error: { kind: 'rate_limit', code: '80001', message: 'hidden' } });
+    api.refreshMeta = vi.fn(async () => ({ ...summary, errors: 1, stopped: true, error: { kind: 'rate_limit', code: '80001', message: 'hidden' } }));
+    const tree = await render(false, api);
+    await click(tree, 'Update numbers');
+    const alerts = tree.root.findAll(n => n.props.role === 'alert');
+    expect(alerts).toHaveLength(1);
+    expect(textContent(alerts[0]!)).toContain('Meta asked us to slow down. Try again shortly.');
+    expect(text(tree)).not.toContain('80001');
+    expect(api.load).toHaveBeenCalledTimes(2);
+  });
+
+  it('maps a load exception to plain language and retries the load', async () => {
+    const api = fixture();
+    api.load = vi.fn().mockRejectedValueOnce(new Error('raw database details')).mockResolvedValueOnce({ posts: [post()] });
+    const tree = await render(false, api);
+    expect(text(tree)).toContain('The results could not be loaded. Try again.');
+    expect(text(tree)).not.toContain('raw database details');
+    await click(tree, 'Try again');
+    expect(api.load).toHaveBeenCalledTimes(2);
+    expect(text(tree)).toContain('Synthetic post');
+    expect(tree.root.findAll(n => n.props.role === 'alert')).toHaveLength(0);
+  });
+
+  it('maps a refresh exception to plain language and retries the refresh', async () => {
+    const api = fixture();
+    api.capability = vi.fn(async () => ({ enabled: false }));
+    api.refresh = vi.fn().mockRejectedValueOnce(new Error('raw network details')).mockResolvedValueOnce({ checked: 2, updated: 1 });
+    const tree = await render(false, api);
+    await click(tree, 'Update numbers');
+    expect(text(tree)).toContain('The numbers could not be updated. Try again.');
+    expect(text(tree)).not.toContain('raw network details');
+    await click(tree, 'Try again');
+    expect(api.refresh).toHaveBeenCalledTimes(2);
+    expect(text(tree)).toContain('Updated 1 post.');
+  });
+
+  it('gives every error kind a natural English twin without provider codes', () => {
+    for (const kind of ['expired', 'permission', 'rate_limit', 'story_viewers', 'unavailable'] as const) {
+      const message = metaReadErrorText({ kind, code: '2500', message: 'synthetic' }, false);
+      expect(message.length).toBeGreaterThan(20);
+      expect(message).not.toMatch(/[؀-ۿ]/);
+      expect(message).not.toContain('2500');
+    }
+  });
+});
+
+describe('Social › Meta post results, the list\'s columns', () => {
+  beforeEach(() => { view = 'list'; });
+
   it('labels Facebook likes in the header and explains why Page-post engagement is a dash', async () => {
     const tree = await render(false, fixture({ platform: 'facebook', engagement: null }));
     expect(tree.root.find(n => n.type === 'th' && textContent(n) === 'Likes / reactions')).toBeDefined();
@@ -309,59 +382,113 @@ describe('Social › Meta post results', () => {
     expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Likes / reactions')).toHaveLength(1);
     expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Likes')).toHaveLength(1);
   });
+});
 
-  it.each([true, false])('shows the no-data delay only with Meta enabled in Arabic=%s', async ar => {
-    const tree = await render(ar, fixture({
-      views: null, engagement: null, likes: null, comments: null, saves: null, reach: null, shares: null, clicks: null,
-      measured_at: null, source: null, read_state: 'no_data', read_at: measuredAt,
-    }));
-    expect(text(tree)).toContain(ar ? 'لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة' : 'No numbers yet; Meta can take up to 48 hours.');
-    expect(text(tree)).not.toContain('>0<');
+describe('Social › Meta post results, the cards', () => {
+  beforeEach(() => { view = 'cards'; });
+  const many = (count: number, patch: (index: number) => Partial<ResultPost> = () => ({})) => Array.from({ length: count }, (_, index) => post({
+    publication_id: `post-${index}`, content_id: `content-${index}`, title: `Post ${index}`, published_at: new Date(Date.parse(publishedAt) - index * 86_400_000).toISOString(), ...patch(index),
+  }));
+  const listOf = (posts: ResultPost[]) => ({ ...fixture(), load: vi.fn(async () => ({ posts })) });
+  const cards = (tree: ReactTestRenderer) => tree.root.findAll(n => n.type === 'li' && n.props.className === 'post-card');
+  const choose = (card: ReactTestInstance) => card.find(n => n.type === 'button' && n.props.className === 'post-card__choose');
+  const metrics = (card: ReactTestInstance) => Object.fromEntries(card.findAll(n => n.type === 'div' && n.props['data-metric'] !== undefined).map(n => [textContent(n.findByType('dt')), textContent(n.findByType('dd'))]));
+
+  it.each([
+    [false, ['Views', 'Engagement', 'Likes', 'Comments', 'Saves', 'Reach', 'Shares'], 'Instagram', 'Meta'],
+    [true, ['المشاهدات', 'التفاعل', 'الإعجابات', 'التعليقات', 'الحفظ', 'الوصول', 'المشاركات'], 'إنستغرام', 'ميتا'],
+  ] as const)('shows an Instagram post whole on its card, every number with its word (Arabic=%s)', async (ar, words, platform, source) => {
+    const tree = await render(ar, fixture({ external_url: 'https://example.com/p/1', saves: null }));
+    const card = cards(tree)[0]!;
+    const values = metrics(card);
+    expect(words.map(word => values[word])).toEqual(['12,400', '830', '610', '44', '—', '10,200', '35']);
+    expect(textContent(card)).toContain(platform);
+    expect(textContent(card)).toContain(source);
+    const link = card.find(n => n.type === 'a' && n.props.href === 'https://example.com/p/1');
+    expect(textContent(link)).toContain('Synthetic post');
+    expect(link.props.target).toBe('_blank');
+    expect(tree.root.findAllByType('table')).toHaveLength(0);
   });
 
-  it('keeps one run-level alert for a rate stop and reloads stored row state', async () => {
-    const api = fixture({ read_state: 'error', read_error: { kind: 'rate_limit', code: '80001', message: 'hidden' } });
-    api.refreshMeta = vi.fn(async () => ({ ...summary, errors: 1, stopped: true, error: { kind: 'rate_limit', code: '80001', message: 'hidden' } }));
-    const tree = await render(false, api);
-    await click(tree, 'Update numbers');
-    const alerts = tree.root.findAll(n => n.props.role === 'alert');
-    expect(alerts).toHaveLength(1);
-    expect(textContent(alerts[0]!)).toContain('Meta asked us to slow down. Try again shortly.');
-    expect(text(tree)).not.toContain('80001');
-    expect(api.load).toHaveBeenCalledTimes(2);
+  it('keeps Facebook\'s own words on its card, with the explanation behind ⓘ', async () => {
+    const tree = await render(false, fixture({ platform: 'facebook', placement: 'facebook_feed', engagement: null }));
+    expect(metrics(cards(tree)[0]!)).toMatchObject({ 'Likes / reactions': '610', Engagement: '—', Clicks: '73' });
+    const help = cards(tree)[0]!.findByType(HelpButton);
+    expect(help.findByType('button').props['aria-label']).toBe('About Engagement on Facebook');
+    expect((help.props.children as { props: { children: string } }).props.children).toContain('Meta provides no single engagement number');
+    const off = fixture({ platform: 'facebook', engagement: null });
+    off.capability = vi.fn(async () => ({ enabled: true, facebook: false }));
+    const plain = cards(await render(false, off))[0]!;
+    expect(metrics(plain)).toHaveProperty('Likes');
+    expect(metrics(plain)).not.toHaveProperty('Clicks');
   });
 
-  it('maps a load exception to plain language and retries the load', async () => {
-    const api = fixture();
-    api.load = vi.fn().mockRejectedValueOnce(new Error('raw database details')).mockResolvedValueOnce({ posts: [post()] });
-    const tree = await render(false, api);
-    expect(text(tree)).toContain('The results could not be loaded. Try again.');
-    expect(text(tree)).not.toContain('raw database details');
-    await click(tree, 'Try again');
-    expect(api.load).toHaveBeenCalledTimes(2);
-    expect(text(tree)).toContain('Synthetic post');
-    expect(tree.root.findAll(n => n.props.role === 'alert')).toHaveLength(0);
-  });
-
-  it('maps a refresh exception to plain language and retries the refresh', async () => {
+  it('shows only Views, Engagement and Likes while Meta results are off', async () => {
     const api = fixture();
     api.capability = vi.fn(async () => ({ enabled: false }));
-    api.refresh = vi.fn().mockRejectedValueOnce(new Error('raw network details')).mockResolvedValueOnce({ checked: 2, updated: 1 });
-    const tree = await render(false, api);
-    await click(tree, 'Update numbers');
-    expect(text(tree)).toContain('The numbers could not be updated. Try again.');
-    expect(text(tree)).not.toContain('raw network details');
-    await click(tree, 'Try again');
-    expect(api.refresh).toHaveBeenCalledTimes(2);
-    expect(text(tree)).toContain('Updated 1 post.');
+    expect(Object.keys(metrics(cards(await render(false, api))[0]!))).toEqual(['Views', 'Engagement', 'Likes']);
   });
 
-  it('gives every error kind a natural English twin without provider codes', () => {
-    for (const kind of ['expired', 'permission', 'rate_limit', 'story_viewers', 'unavailable'] as const) {
-      const message = metaReadErrorText({ kind, code: '2500', message: 'synthetic' }, false);
-      expect(message.length).toBeGreaterThan(20);
-      expect(message).not.toMatch(/[؀-ۿ]/);
-      expect(message).not.toContain('2500');
+  it('never puts a link or a button inside another', async () => {
+    const tree = await render(false, fixture({ external_url: 'https://example.com/p/1', platform: 'facebook', read_state: 'error', read_error: { kind: 'expired', code: '190', message: 'hidden' } }));
+    for (const outer of tree.root.findAll(n => n.type === 'a' || n.type === 'button')) {
+      expect(outer.findAll(n => n !== outer && (n.type === 'a' || n.type === 'button'))).toHaveLength(0);
     }
+  });
+
+  it('opens on the newest post and shows the pressed one in the phone', async () => {
+    const tree = await render(false, listOf(many(3).reverse()));
+    const shownTitle = () => tree.root.find(n => n.type === 'figure').props['aria-label'];
+    expect(cards(tree).map(card => choose(card).props['aria-pressed'])).toEqual([true, false, false]);
+    expect(shownTitle()).toBe('Post preview: Post 0');
+    await act(async () => { choose(cards(tree)[2]!).props.onClick(); });
+    expect(shownTitle()).toBe('Post preview: Post 2');
+    expect(cards(tree).map(card => choose(card).props['aria-pressed'])).toEqual([false, false, true]);
+  });
+
+  it('opens the preview on demand on a phone, not beside the cards', async () => {
+    studio.narrow = true;
+    const tree = await render(false);
+    expect(tree.root.findAllByType('figure')).toHaveLength(0);
+    expect(choose(cards(tree)[0]!).props['aria-haspopup']).toBe('dialog');
+  });
+
+  it('shows the newest nine and every older post with a read problem, then the List for all', async () => {
+    const failed = { read_state: 'error', read_error: { kind: 'expired', code: '190', message: 'hidden' } } as const;
+    const tree = await render(false, listOf(many(13, index => index === 11 ? failed : {})));
+    expect(cards(tree)).toHaveLength(10);
+    expect(textContent(cards(tree)[9]!)).toContain('Post 11');
+    expect(text(tree)).toContain('Showing 10 of 13');
+    await click(tree, 'Show all');
+    expect(tree.root.findAll(n => n.type === 'td' && n.props.className === 'app-title-cell')).toHaveLength(13);
+    await click(tree, 'Cards');
+    expect(cards(tree)).toHaveLength(10);
+  });
+
+  it('offers no Show all for nine posts or fewer', async () => {
+    expect(text(await render(false, listOf(many(9))))).not.toContain('Show all');
+    expect(cardPosts(many(9), () => false)).toHaveLength(9);
+  });
+
+  it('says there is no picture when the workspace has none, and never draws one', async () => {
+    const tree = await render(false);
+    expect(textContent(cards(tree)[0]!)).toContain('No picture');
+    expect(text(tree)).toContain('The app has no picture for this post');
+    expect(tree.root.findAllByType('img')).toHaveLength(0);
+  });
+
+  it('takes the pictures from the post\'s own final files, in the shape and order they were approved', () => {
+    const asset = (id: string, aspect_ratio: string | null) => ({ id, title: id, kind: 'photo', file_id: `file-${id}`, mime_type: null, size_bytes: null, duration_seconds: null, aspect_ratio });
+    const link = (asset_id: string, role = 'final', superseded_at: string | null = null, content_id = 'content') => ({ asset_id, content_id, role, superseded_at });
+    const data = {
+      assets: [asset('one', '4:5'), asset('two', '4:5'), asset('tall', '9:16'), asset('old', '4:5'), asset('other', '4:5'), asset('raw', '4:5')],
+      links: [link('one'), link('two'), link('tall'), link('old', 'final', publishedAt), link('other', 'final', null, 'another'), link('raw', 'reference')],
+      content: [{ id: 'content', data: { app_approval: { files: [{ file_id: 'file-two' }, { file_id: 'file-one' }] } } }],
+    } as unknown as Parameters<typeof postFiles>[0];
+    const ids = (placement: string) => postFiles(data, post({ content_id: 'content', placement })).map(item => item.id);
+    expect(ids('instagram_feed')).toEqual(['two', 'one']);
+    expect(ids('instagram_story')).toEqual(['tall']);
+    expect(postFiles(data, post({ content_id: 'unknown' }))).toEqual([]);
+    expect(postFiles(undefined, post())).toEqual([]);
   });
 });

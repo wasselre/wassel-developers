@@ -35,4 +35,12 @@ describe('PlatformCard', () => {
     expect(html).toContain(`id="${panel}" role="listitem" aria-label="Details: Meta"><p>Accounts</p>`);
     expect(html.indexOf('</article>')).toBeLessThan(html.indexOf('<p>Accounts</p>'));
   });
+
+  it('keeps the name, the status and the line under them in one block beside the mark, so a long status can drop under the name', () => {
+    const html = draw(<PlatformCard platform="instagram" name="Instagram" subtitle="Posts and Reels" status={{ label: 'Posts through a partner service', tone: 'sand' }} />);
+    const title = /<div class="platform-card__title">(.*?)<\/div>/.exec(html)?.[1] ?? '';
+    const order = ['Instagram</h2>', 'Posts through a partner service', 'Posts and Reels'].map(part => title.indexOf(part));
+    expect(order.every(at => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
 });

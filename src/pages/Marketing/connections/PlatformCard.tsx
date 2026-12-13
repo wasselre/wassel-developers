@@ -57,9 +57,11 @@ export function PlatformCard({ platform, id, name, headingLevel = 2, subtitle, s
     <article className="platform-card" role="listitem" data-platform={platform} aria-labelledby={headingId}>
       <div className="platform-card__head">
         <PlatformMark platform={platform} />
-        <Heading id={headingId} className="platform-card__name">{name}</Heading>
-        <StatusChip tone={status.tone} className="platform-card__status">{status.label}</StatusChip>
-        {subtitle && <p className="platform-card__subtitle">{subtitle}</p>}
+        <div className="platform-card__title">
+          <Heading id={headingId} className="platform-card__name">{name}</Heading>
+          <StatusChip tone={status.tone} className="platform-card__status">{status.label}</StatusChip>
+          {subtitle && <p className="platform-card__subtitle">{subtitle}</p>}
+        </div>
       </div>
       {line && <div className="platform-card__line">{line}</div>}
       {note && <div className="platform-card__note">{note}</div>}

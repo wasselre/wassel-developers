@@ -67,6 +67,33 @@
   }
 }
 
+/* By the room the row has, which the side menu takes from: under 1000 px one line cannot hold it, so the search takes the
+   first, the three boxes share the second, and «More filters» and the count the third. The z-index keeps an open box's
+   list over the cards, since a container draws its contents as one layer in some browsers. */
+.marketing-filter-row.material-bar {
+  z-index: 2;
+  container: material-bar / inline-size;
+}
+
+@media (min-width: 768px) {
+  @container material-bar (max-width: 999.98px) {
+    .marketing-filter-row.material-bar .standard-list-controls__bar > .standard-list-controls__search {
+      flex: 1 0 100%;
+      max-width: none;
+    }
+
+    .marketing-filter-row.material-bar .marketing-filter-row__filters {
+      flex: 1 0 100%;
+      flex-wrap: nowrap;
+    }
+
+    .marketing-filter-row.material-bar .marketing-filter-row__filters > .marketing-filter {
+      flex: 1 1 0;
+      width: auto;
+    }
+  }
+}
+
 /* Chips and «Clear all» start a line of their own after «More filters»; the count closes it. */
 .marketing-filter-row.material-bar:has(.standard-list-controls__active-chip) .standard-list-controls__quick::after,
 .marketing-filter-row.material-bar:has(.standard-list-controls__clear-all):not(:has(.standard-list-controls__empty)) .standard-list-controls__quick::after {

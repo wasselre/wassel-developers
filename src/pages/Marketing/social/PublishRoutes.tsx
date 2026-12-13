@@ -3,6 +3,7 @@ import { PlatformMark } from "@/components/ui/standard/PlatformMark";
 import type { PublishRouteView } from "@/lib/marketingOS/instagram";
 import { routeBadge, routeReasonText, routeText } from "@/lib/marketingOS/publishRoutes";
 import { Status } from "../StudioWorkspace";
+import { accountName } from "./accountName";
 import { platformName } from "./SocialPage";
 import "./publishRoutes.css";
 
@@ -15,15 +16,15 @@ export function PublishRoutes({ routes, chosen, ar, action }: { routes: PublishR
   return (
     <ul className="publish-routes publish-routes--cards" aria-label={ar ? "النشر لكل منصة" : "Publishing for each platform"}>
       {routes.map((r) => {
-        const can = action?.(r);
+        const can = action?.(r), who = accountName(r.platform, r.handle);
         return (
         <li className="publish-routes__row" key={r.platform} aria-current={r.platform === chosen ? "true" : undefined}>
           <PlatformMark platform={r.platform} size={32} />
           <span className="publish-routes__name">{platformName(r.platform, ar)}</span>
           <Status tone={r.route ? "success" : "attention"}>{routeBadge(r.route, ar)}</Status>
-          {(r.handle || r.platform === chosen) && <span className="publish-routes__who">
-            {r.handle && <bdi className="publish-routes__handle" dir="ltr">@{r.handle}</bdi>}
-            {r.platform === chosen && <span className="publish-routes__chosen">{r.handle ? " · " : ""}{ar ? "المختارة" : "Chosen"}</span>}
+          {(who || r.platform === chosen) && <span className="publish-routes__who">
+            {who && <bdi className="publish-routes__handle" dir="ltr">{who}</bdi>}
+            {r.platform === chosen && <span className="publish-routes__chosen">{who ? " · " : ""}{ar ? "المختارة" : "Chosen"}</span>}
           </span>}
           <span className="publish-routes__detail">{r.route ? routeText(r.platform, r.route, ar) : routeReasonText(r.platform, r.reason, ar)}{typeof can === "string" && <> {can}</>}</span>
           {can && typeof can !== "string" && <span className="publish-routes__action">{can}</span>}

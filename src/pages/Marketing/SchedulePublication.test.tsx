@@ -169,6 +169,30 @@ describe('what the preview shows', () => {
     expect(view.caption()).toHaveLength(0);
   });
 
+  it('says the project facts were not read, never that they are ready, and locks nothing for it', async () => {
+    const view = await open('tour');
+    const row = view.root.findAll((node) => node.type === 'li' && words(node).includes('Project facts not read'))[0]!;
+    expect(words(row)).toContain('Project facts not read; they are checked again when you schedule');
+    expect(words(row)).toContain('Not read');
+    expect(words(row)).not.toContain('Ready');
+  });
+
+  it('writes a user name with its "@", a Page\'s full name without one, and never the number of an account with no name yet', async () => {
+    const shown = async (handle: string) => {
+      (studio.current as unknown as { instagram: { routes: { handle: string }[] } }).instagram.routes[1]!.handle = handle;
+      const view = await open('tour');
+      await view.press('instagram');
+      const card = view.root.findAll((node) => node.type === 'li' && node.props['aria-current'] === 'true')[0]!;
+      const found = { card: words(card), box: view.root.findAll((node) => node.type === 'input' && node.props.readOnly)[0]!.props.value as string, all: JSON.stringify(renderer!.toJSON()) };
+      await act(async () => renderer!.unmount()); renderer = undefined;
+      return found;
+    };
+    const name = await shown('Waha Homes'), user = await shown('waha.homes'), unnamed = await shown('Instagram business account 1784000000000000');
+    expect(name.box).toBe('Waha Homes'); expect(name.card).toContain('Waha Homes'); expect(name.card).not.toContain('@');
+    expect(user.box).toBe('@waha.homes'); expect(user.card).toContain('@waha.homes');
+    expect(unnamed.box).toBe('instagram'); expect(unnamed.card).toContain('Chosen'); expect(unnamed.all).not.toContain('1784000000000000');
+  });
+
   it('says a closed platform\'s reason once, with the way to fix it', async () => {
     const view = await open('tour');
     const said = JSON.stringify(renderer!.toJSON()).split("Connect the company's X account in Connections.").length - 1;

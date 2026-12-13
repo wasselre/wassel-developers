@@ -53,6 +53,7 @@ import { contentAsset, PostChip } from "./workspace/PostChip";
 import { loadTikTokCreatorInfo } from "@/lib/marketingOS/instagram";
 import { publishErrorText, routeReasonText, routesFor, tiktokChoicesText } from "@/lib/marketingOS/publishRoutes";
 import type { SocialPlatform } from "@/lib/marketingOS/instagram";
+import { accountName } from "./social/accountName";
 import { PublishRoutes } from "./social/PublishRoutes";
 import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
 import { useAssetUrls, useLatchedUrl } from "./lib/assetUrls";
@@ -142,6 +143,10 @@ function riyadhInput(value: string | null) {
 function timeText(value: string | null, ar: boolean) {
   return value ? formatTime(riyadhInput(value).slice(11), ar ? "ar" : "en").replace(/ /g, "\u00a0") : "";
 }
+/** A day and its hour: a narrow column breaks between the two, never inside "6:00 pm" and never before the dot. */
+const whenText = (value: string | null, ar: boolean) => dateText(value, ar, true).replace(/(\d{1,2}:\d{2}) /, "$1\u00a0").replace(" · ", "\u00a0· ");
+/** An account's name as it is kept; one we only know by a number is called by its platform, never by that number. */
+const shownAccount = (platform: string, raw: string | null | undefined, ar: boolean) => (raw ? (accountName(platform as SocialPlatform, raw) ? raw : platformName(platform, ar)) : null);
 /** A way out that stays a link (its own address, a new tab) and looks exactly like the shared secondary Button. */
 const LINK_BUTTON = "standard-button standard-button--secondary publish-link";
 /** Each state's shape, so colour is never alone. */
@@ -185,7 +190,7 @@ export function SchedulePublication({
   // The route's own account row; older servers without routes keep the account list.
   const account = route?.accountId ?? (publication?.platform === platform && publication.account_id ? publication.account_id : destination?.id ?? "");
   const handle = s.instagram.routes ? route?.handle : destination?.handle;
-  const destinationName = handle || s.text("لم يُربط بعد", "Not connected yet");
+  const destinationName = shownAccount(platform, handle, s.ar) ?? s.text("لم يُربط بعد", "Not connected yet");
   const [date, setDate] = useState(
     riyadhInput(
       publication?.scheduled_at ?? content?.target_publish_at ?? null,
@@ -382,7 +387,7 @@ export function SchedulePublication({
               </Field>
             )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
-              <input readOnly dir="ltr" value={(s.instagram.routes ? (route?.handle ? `@${route.handle}` : null) : destination?.handle) ?? s.text("لم يُربط بعد", "Not connected yet")} />
+              <input readOnly dir="ltr" value={(handle ? accountName(platform as SocialPlatform, handle) ?? platformName(platform, s.ar) : null) ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
               full={placed}
@@ -475,7 +480,9 @@ export function SchedulePublication({
               !stale,
               stale
                 ? s.text("تغيّرت حقائق المشروع بعد الاعتماد: أكّد في صفحة العمل أنه ما زال صحيحًا", "The project’s facts changed after approval: confirm on the work’s page that it still holds")
-                : freshness ? s.text(FRESHNESS[freshness.state].ar, FRESHNESS[freshness.state].en) : s.text("حقائق المشروع لم تُقرأ", "Project facts not read"),
+                : freshness ? s.text(FRESHNESS[freshness.state].ar, FRESHNESS[freshness.state].en) : s.text("حقائق المشروع لم تُقرأ؛ تُفحص مجدداً عند الجدولة", "Project facts not read; they are checked again when you schedule"),
+              // Not read is not ready. Nothing is held back: the server compares the facts itself when a post is scheduled.
+              !stale && !freshness,
             ],
             [
               !showsCaption || Boolean(
@@ -505,11 +512,11 @@ export function SchedulePublication({
                 "Automatic publishing service configured",
               ),
             ],
-          ].map(([ok, label], i) => (
+          ].map(([ok, label, unread], i) => (
             <li className="publish-checks__row" key={i}>
               <span>{label}</span>
-              <Status tone={ok ? "success" : "attention"}>
-                {ok
+              <Status tone={ok && !unread ? "success" : "attention"}>
+                {unread ? s.text("لم تُقرأ", "Not read") : ok
                   ? s.text("جاهز", "Ready")
                   : s.text("يحتاج إجراء", "Needs action")}
               </Status>
@@ -675,7 +682,7 @@ export function OrganicPublishing() {
   }
   const contentOf = (p: Publication) => s.data.content.find((c) => c.id === p.content_id);
   const titleOf = (p: Publication) => contentOf(p)?.title ?? s.text("محتوى غير متاح", "Unavailable content");
-  const handleOf = (p: Publication) => s.data.accounts.find((a) => a.id === p.account_id)?.handle ?? s.text("الحساب غير مربوط", "Account not connected");
+  const handleOf = (p: Publication) => shownAccount(p.platform, s.data.accounts.find((a) => a.id === p.account_id)?.handle, s.ar) ?? s.text("الحساب غير مربوط", "Account not connected");
   const statusTone = (p: Publication) => state(p) === "attention" ? "danger" : state(p) === "published" ? "success" : "purple";
   const onDay = (day: string) => publications.filter((p) => p.scheduled_at && riyadhDate(p.scheduled_at) === day);
   const today = riyadhDate(new Date().toISOString());
@@ -790,7 +797,7 @@ export function OrganicPublishing() {
                     <Status tone={statusTone(p)}>{label(state(p))}</Status>
                   </div>
                   <p><ProjectChip id={contentOf(p)?.project_id ?? null} /> · {placementLabel(p, catalog, s.ar)} · <bdi>{handleOf(p)}</bdi></p>
-                  <p>{dateText(p.scheduled_at, s.ar, true)}</p>
+                  <p>{whenText(p.scheduled_at, s.ar)}</p>
                   {reason(p) && <p>{reason(p)}</p>}
                   <div className="publish-cards__actions">{livePost(p)}{manage(p)}</div>
                 </li>
@@ -830,7 +837,7 @@ export function OrganicPublishing() {
                         {placementLabel(p, catalog, s.ar)}
                         <bdi className="app-muted">{handleOf(p)}</bdi>
                       </td>
-                      <td>{dateText(p.scheduled_at, s.ar, true)}</td>
+                      <td>{whenText(p.scheduled_at, s.ar)}</td>
                       <td>
                         <div className="publish-list__outcome">
                           <Status tone={statusTone(p)}>{label(state(p))}</Status>
@@ -963,7 +970,7 @@ export function OrganicPublishing() {
               </div>
               <div><dt>{s.text("الحساب", "Account")}</dt><dd><bdi>{handleOf(selected)}</bdi></dd></div>
               <div><dt>{s.text("المشروع", "Project")}</dt><dd><ProjectChip id={contentOf(selected)?.project_id ?? null} /></dd></div>
-              <div><dt>{s.text("وقت النشر", "Publication time")}</dt><dd>{dateText(selected.scheduled_at, s.ar, true)}</dd></div>
+              <div><dt>{s.text("وقت النشر", "Publication time")}</dt><dd>{whenText(selected.scheduled_at, s.ar)}</dd></div>
             </dl>
             {reason(selected) && (
               <div className="app-notice">

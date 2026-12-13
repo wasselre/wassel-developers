@@ -461,9 +461,10 @@ async function checkButtonStates(page, state) {
     const style = getComputedStyle(element);
     return { background: style.backgroundColor, border: style.borderTopColor, color: style.color };
   });
-  if (disabledStyle.background !== 'rgb(248, 245, 233)'
-    || disabledStyle.border !== 'rgba(107, 66, 38, 0.2)'
-    || disabledStyle.color !== 'rgb(107, 66, 38)') {
+  // P1.8 (Saad, 13 December 2026): no fill, a border at 14% and the words in hint brown #7C6D60 (B1.9).
+  if (disabledStyle.background !== 'rgba(0, 0, 0, 0)'
+    || disabledStyle.border !== 'rgba(107, 66, 38, 0.14)'
+    || disabledStyle.color !== 'rgb(124, 109, 96)') {
     throw new Error(`${state}: disabled style ${JSON.stringify(disabledStyle)}`);
   }
 }

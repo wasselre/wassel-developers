@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import type { AdAccount, DraftCampaign, DraftState } from '@/lib/adRoutes/client';
 import type { AdRoutePlatform } from '@/lib/adRoutes/errors';
-import { Status, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { Status, useStudio } from '../StudioWorkspace';
 import { formats } from '../StudioMetaNumbers';
+import { busyReason, chipTone } from './CampaignListParts';
 
 /** Shared by "Your TikTok campaigns" and "Your Snapchat campaigns" (B14): paused drafts, no turn-on. */
 const NAMES: Record<AdRoutePlatform, [string, string]> = { x:['X','X'],tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
@@ -62,6 +63,12 @@ export function NoCampaignsReason() {
   return <span className="app-muted" role="note">{s.text('لا توجد حملة في وصل بعد. أنشئ حملة أولاً من «حملة جديدة» في هذه الصفحة.', 'There is no campaign in Wassel yet. Create one first with "New campaign" on this page.')}</span>;
 }
 
+/** A platform with no campaigns yet, in one line beside its title. */
+export function noCampaignsLine(platform: AdRoutePlatform, ar: boolean): string {
+  return ar ? `لا توجد حملات ${NAMES[platform][0]} بعد. أنشئ حملة متوقفة. لا يبدأ أي إنفاق عند الإنشاء.`
+    : `No ${NAMES[platform][1]} campaigns yet. Create a paused campaign. Creation starts no spending.`;
+}
+
 export function AccountLines({ accounts, platform }: { accounts: AdAccount[]; platform: AdRoutePlatform }) {
   const s = useStudio();
   if (!accounts.length) return null;
@@ -87,15 +94,15 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
 }) {
   const s = useStudio();
   const [arName, enName] = NAMES[platform];
-  if (!campaigns.length) return <StudioEmpty icon="campaign" title={s.text(`لا توجد حملات ${arName} بعد`, `No ${enName} campaigns yet`)}
-    description={s.text('أنشئ حملة متوقفة. لا يبدأ أي إنفاق عند الإنشاء.', 'Create a paused campaign. Creation starts no spending.')} />;
+  // The block's head says it in one line (noCampaignsLine).
+  if (!campaigns.length) return null;
   const clicksLabel = platform === 'snapchat' ? s.text('السحبات', 'Swipes') : s.text('النقرات', 'Clicks');
   const headers = [
     s.text('الاسم', 'Name'), s.text('حساب الإعلانات', 'Ad account'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'),
     s.text(`إنفاق ${arName} (30 يوماً)`, `${enName} spend (30 days)`), clicksLabel, s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
   ];
-  return <div className="app-table-wrap pa-table-wrap">
-    <table className="app-table pa-table">
+  return <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+    <table className="app-table pa-table cl-table">
       <thead><tr>{headers.map(label => <th key={label}>{label}</th>)}</tr></thead>
       <tbody>{campaigns.map(row => {
         const f = formats(s.ar, row.currency);
@@ -106,16 +113,15 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
           <td className="app-title-cell" data-label={headers[0]}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}><bdi>{row.name}</bdi></Link></td>
           <td data-label={headers[1]}><bdi>{account ? accountLabel(account, accounts) : '—'}</bdi>
             {account?.test_account && <>{' '}<Status tone="neutral">{s.text('حساب تجريبي', 'Test account')}</Status></>}</td>
-          <td data-label={headers[2]}><Status tone={status.tone}>{status.label}</Status>{note && <span className="app-muted pa-status-note">{note}</span>}</td>
+          <td className="cl-status" data-label={headers[2]}><Status tone={chipTone(status.tone)}>{status.label}</Status>{note && <span className="cl-note">{note}</span>}</td>
           <td data-label={headers[3]}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
           <td data-label={headers[4]}><bdi>{row.days_read ? f.money(row.spend) : '—'}</bdi></td>
           <td data-label={headers[5]}>{row.days_read ? f.n(row.clicks) : '—'}</td>
           <td data-label={headers[6]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
-          <td data-label={headers[7]}><div className="pa-actions">
-            <CampaignControls platform={platform} row={row} account={account} available={available} disabled={Boolean(busy)} onChanged={onChanged} api={api}/>
-            {row.external_id && canSync && <button className="app-btn" disabled={Boolean(busy)} onClick={() => onSync(row.external_id!)}>
-              <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
-            </button>}
+          <td className="cl-actions" data-label={headers[7]}><div className="pa-actions">
+            <CampaignControls platform={platform} row={row} account={account} available={available} disabled={Boolean(busy)} onChanged={onChanged} api={api}
+              more={row.external_id && canSync ? [{ key: 'sync', label: s.text('تحديث الأرقام', 'Update numbers'), onClick: () => onSync(row.external_id!), disabledReason: busyReason(Boolean(busy), s.ar) }] : []}/>
+            {row.external_id && busy === `sync:${row.external_id}` && <span className="cl-busy" role="status"><RefreshCw size={14} aria-hidden="true" className="app-spin" />{s.text('جارٍ التحديث…', 'Updating…')}</span>}
           </div></td>
         </tr>;
       })}</tbody>

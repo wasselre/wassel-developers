@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHas } from '@/lib/access/useAccess';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { spendingProtectionApi, type SpendingProtectionApi, type SpendingProtectionView } from '@/lib/adRoutes/client';
+import { PlatformMark } from '@/components/ui/standard/PlatformMark';
 import { ErrorNotice, useStudio } from '../StudioWorkspace';
+import './campaignsList.css';
 
 /** Financial records remain actionable after a client unlinks or erases its social identity. */
 export function SpendingProtection({ platform, api: provided }: { platform: 'google_ads' | 'linkedin'; api?: SpendingProtectionApi }) {
@@ -25,8 +27,8 @@ export function SpendingProtection({ platform, api: provided }: { platform: 'goo
     catch { setError(true); throw new Error(s.text('تعذر تأكيد حالة الدفع. تحقق مرة أخرى.', 'Billing status could not be confirmed. Check again.')); }
     finally { setBusy(''); }
   }
-  return <section className="pa-local">
-    <h3>{s.text('حماية الإنفاق', 'Spending protection')} · {platform === 'google_ads' ? 'Google Ads' : 'LinkedIn'}</h3>
+  return <section className="pa-local cl-block">
+    <div className="cl-head"><PlatformMark platform={platform} /><h3>{s.text('حماية الإنفاق', 'Spending protection')} · {platform === 'google_ads' ? 'Google Ads' : 'LinkedIn'}</h3></div>
     <p className="app-muted">{s.text('تشمل الحسابات التي تدفع وصل تكلفتها، حتى بعد فصل الربط. طلب الإيقاف يمنع التشغيل الجديد؛ يبقى التزام الدفع حتى تؤكد المنصة إزالة وصل.', 'Includes accounts paid by Wassel, even after disconnection. Requesting a stop blocks new activation. Billing liability remains until the platform confirms Wassel has been removed.')}</p>
     <ErrorNotice error={error ? s.text('تعذر تحديث الحماية. أعد المحاولة.', 'Protection could not be updated. Retry.') : null} />
     {error && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}

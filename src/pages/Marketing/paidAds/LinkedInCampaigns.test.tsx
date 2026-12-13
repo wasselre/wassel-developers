@@ -7,6 +7,8 @@ import type { GoogleFeeNotice } from '@/lib/googleAds/client';
 import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, project: '' }));
+vi.mock('@/components/ui/standard/HelpButton', async () => (await import('./listTestKit')).helpMock);
+vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('./listTestKit')).menuMock);
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/linkedin-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({

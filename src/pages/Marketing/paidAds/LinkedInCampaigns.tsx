@@ -11,7 +11,7 @@ import {
 import { linkedinAdsErrorText } from '@/lib/linkedinAds/errors';
 import { exactFeeAmount, exactHoldAmount } from '@/lib/ads/holdAmount';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
-import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { ErrorNotice, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
 import { formats } from '../StudioMetaNumbers';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -20,6 +20,8 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import FeeNotice from './FeeNotice';
+import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { busyReason, ListNotice, PlatformHead, rowMenuName } from './CampaignListParts';
 import { CampaignStatusChip, type CampaignState } from './CampaignStatusChip';
 
 const CONNECTIONS_HASH = '#linkedin-ads-billing-admin';
@@ -155,69 +157,63 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
   const holdAmount = turnOn && data ? Number(exactHoldAmount(turnOn.lifetime_budget, feePct)) : 0;
   const insufficient = Boolean(turnOn && balance && balance.available_sar < holdAmount);
   const headerReason = !accountReady ? s.text('اختر حساب إعلانات لينكدإن جاهزاً أولاً.', 'Choose a ready LinkedIn ad account first.') : '';
-  return <section className="pa-local linkedin-campaigns" aria-labelledby="linkedin-campaigns-title">
-    <div className="app-section-head">
-      <div>
-        <h2 id="linkedin-campaigns-title">{s.text('حملاتك على لينكدإن', 'Your LinkedIn campaigns')}</h2>
-        <p>{s.text('حملات تروّج منشوراً من صفحتك، تُنشأ متوقفة ولا تعمل إلا بعد إشعار الرسوم والتحقق من مسؤول الفوترة والمحفظة.', 'Campaigns that promote a post from your Page are created paused and turn on only after fee, billing-admin and wallet checks.')}</p>
-      </div>
-      <div className="app-actions">
+  return <section className="pa-local cl-block linkedin-campaigns" aria-labelledby="linkedin-campaigns-title">
+    <PlatformHead platform="linkedin" titleId="linkedin-campaigns-title" title={s.text('حملاتك على لينكدإن', 'Your LinkedIn campaigns')}
+      line={data && (accountReady || !data.campaigns.length) ? <>
+        {accountReady && <>{s.text('حساب الإعلانات: ', 'Ad account: ')}<bdi>{account!.name}</bdi></>}{accountReady && !data.campaigns.length && ' · '}
+        {!data.campaigns.length && s.text('لا توجد حملات لينكدإن بعد. أنشئ حملة متوقفة تروّج منشوراً من صفحتك. لا يبدأ أي إنفاق عند الإنشاء.', 'No LinkedIn campaigns yet. Create a paused campaign that promotes a post from your Page. Creation starts no spending.')}</> : undefined}
+      help={s.text('حملات تروّج منشوراً من صفحتك، تُنشأ متوقفة ولا تعمل إلا بعد إشعار الرسوم والتحقق من مسؤول الفوترة والمحفظة.', 'Campaigns that promote a post from your Page are created paused and turn on only after fee, billing-admin and wallet checks.')}>
         {canPush && <div className="li-action-with-reason">
           <button className="app-btn li-tap" disabled={!accountReady} aria-describedby={headerReason ? 'linkedin-new-reason' : undefined} onClick={() => setCreating(true)}>{s.text('حملة لينكدإن جديدة', 'New LinkedIn campaign')}</button>
           {headerReason && <small id="linkedin-new-reason" className="li-reason">{headerReason}</small>}
         </div>}
-      </div>
-    </div>
+    </PlatformHead>
     <ErrorNotice error={error ? linkedinAdsErrorText(error, s.ar) : null} />
     {Boolean(error) && <button className="app-btn li-tap" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
-    {notice && <div className="app-notice" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+    {notice && <ListNotice plain role="status" tabIndex={-1} ref={noticeRef}>{notice}</ListNotice>}
     {!data && !error && <LoadingShapes variant="list" rows={2} label={s.text('جارٍ تحميل حملات لينكدإن', 'Loading LinkedIn campaigns')} />}
     {data && <>
-      {!accountReady ? <div className="app-notice">
-        <AlertCircle size={17} />
-        <span>{account && !account.ads_scopes
+      {!accountReady && <ListNotice>{account && !account.ads_scopes
           ? s.text('أعد ربط لينكدإن ووافق على صلاحيات الإعلانات. ', 'Reconnect LinkedIn and allow the advertising permissions. ')
           : account?.currency && account.currency !== 'SAR'
             ? s.text('حساب لينكدإن المختار ليس بالريال السعودي. ', 'The chosen LinkedIn account is not in Saudi riyals. ')
             : s.text('اختر حساب إعلانات لينكدإن متصلاً من الحسابات المتصلة. ', 'Choose a connected LinkedIn ad account in Connections. ')}
-          <Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
-      </div> : <p>{s.text('حساب الإعلانات: ', 'Ad account: ')}<bdi>{account!.name}</bdi></p>}
+          <Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></ListNotice>}
 
       {!data.fee_notice_enabled
-        ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
-        : !data.fee_notice.accepted && <FeeNotice route="linkedin" onAccepted={() => void load()} />}
-      {accountReady && data.fee_notice_enabled && activationReason && data.fee_notice.accepted && <div className="app-notice">
-        <AlertCircle size={17} /><span>{activationReason}{' '}<Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
-      </div>}
-      {data.outside_spend_events.length > 0 && <div className="app-notice" role="status">
-        <AlertCircle size={17} /><span>{s.text('وُجد إنفاق على حملات خارج وصل في لينكدإن؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Spend was found on LinkedIn campaigns outside Wassel; past spend cannot be undone. ')}
+        ? <ListNotice>{activationReason}</ListNotice>
+        : !data.fee_notice.accepted && <FeeNotice route="linkedin" main={false} onAccepted={() => void load()} />}
+      {accountReady && data.fee_notice_enabled && activationReason && data.fee_notice.accepted && <ListNotice>{activationReason}{' '}<Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></ListNotice>}
+      {data.outside_spend_events.length > 0 && <ListNotice role="status">{s.text('وُجد إنفاق على حملات خارج وصل في لينكدإن؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Spend was found on LinkedIn campaigns outside Wassel; past spend cannot be undone. ')}
           {data.outside_spend_events.map(event => <span key={`${event.created_at}:${event.campaign_name}`} style={{ display: 'block' }}>
             <bdi>{event.campaign_name}</bdi>{': '}{event.paused ? s.text('أُوقفت تلقائياً', 'Paused automatically') : s.text('لم يتأكد إيقافها', 'Pause was not confirmed')}
             {s.text('؛ لا يمكن تشغيل حملات جديدة حتى ', '; new campaigns cannot turn on until ')}<bdi>{formatDate(event.clears_on, new Date(), s.ar ? 'ar' : 'en')}</bdi>{s.text('.', '.')}
-          </span>)}</span>
-      </div>}
+          </span>)}</ListNotice>}
 
-      {data.campaigns.length === 0 ? <StudioEmpty icon="campaign" title={s.text('لا توجد حملات لينكدإن بعد', 'No LinkedIn campaigns yet')}
-        description={s.text('أنشئ حملة متوقفة تروّج منشوراً من صفحتك. لا يبدأ أي إنفاق عند الإنشاء.', 'Create a paused campaign that promotes a post from your Page. Creation starts no spending.')} /> : <div className="app-table-wrap pa-table-wrap">
-        <table className="app-table pa-table">
+      {data.campaigns.length > 0 && <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+        <table className="app-table pa-table cl-table">
           <thead><tr>{[
             s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'), s.text('المحجوز', 'Held'),
             s.text('المشحون حتى الآن', 'Charged so far'), s.text('تكلفة لينكدإن (30 يوماً)', 'LinkedIn cost (30 days)'),
             s.text('النقرات', 'Clicks'), s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
           ].map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{data.campaigns.map(row => {
-            const status = campaignStatus(row, s.ar);
+            const status = campaignStatus(row, s.ar), wait = busyReason(Boolean(busy), s.ar);
+            const more: ActionsMenuItem[] = [
+              ...(['PAUSED', 'ENABLED'].includes(row.status) && canPush ? [{ key: 'end', label: s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money'), onClick: () => setEnding(row), disabledReason: wait }] : []),
+              ...(row.hold?.status === 'open' ? [{ key: 'sync', label: s.text('تحديث الأرقام', 'Update numbers'), onClick: () => void run('sync', row.external_id), disabledReason: wait }] : []),
+            ];
             return <tr key={row.external_id}>
               <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
-              <td data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
-                {row.status === 'ending' && <span className="app-muted pa-status-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف لينكدإن المتأخرة.', 'Unused money returns after 24 hours, once late LinkedIn costs are settled.')}</span>}</td>
+              <td className="cl-status" data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
+                {row.status === 'ending' && <span className="cl-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف لينكدإن المتأخرة.', 'Unused money returns after 24 hours, once late LinkedIn costs are settled.')}</span>}</td>
               <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
               <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>
               <td data-label={s.text('المشحون حتى الآن', 'Charged so far')}><bdi>{f.money(row.hold?.amount_settled)}</bdi></td>
               <td data-label={s.text('تكلفة لينكدإن (30 يوماً)', 'LinkedIn cost (30 days)')}><bdi>{f.money(row.linkedin_cost)}</bdi></td>
               <td data-label={s.text('النقرات', 'Clicks')}>{f.n(row.clicks)}</td>
               <td data-label={s.text('مرات الظهور', 'Impressions')}>{f.n(row.impressions)}</td>
-              <td data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
+              <td className="cl-actions" data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
                 {row.status === 'PAUSED' && !status.ended && canActivate && (feeAccepted && payerReady
                   ? <button className="app-btn li-tap" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
                   : <span className="app-muted">{s.text('غير جاهزة للتشغيل، انظر أعلاه', 'Not ready, see above')}</span>)}
@@ -225,10 +221,9 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
                   <RefreshCw size={14} aria-hidden="true" className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في لينكدإن', 'Check at LinkedIn')}
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn li-tap" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
-                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn li-tap" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
-                {row.hold?.status === 'open' && <button className="app-btn li-tap" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
-                  <RefreshCw size={14} aria-hidden="true" className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
-                </button>}
+                {row.status === 'ending' && canPush && <button className="app-btn li-tap" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{s.text('إعادة المحاولة', 'Try again')}</button>}
+                <ActionsMenu compact ariaLabel={rowMenuName(row.name, s.ar)} items={more} />
+                {busy === `sync:${row.external_id}` && <span className="cl-busy" role="status"><RefreshCw size={14} aria-hidden="true" className="app-spin" />{s.text('جارٍ التحديث…', 'Updating…')}</span>}
               </div></td>
             </tr>;
           })}</tbody>

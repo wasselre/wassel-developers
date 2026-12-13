@@ -11,7 +11,7 @@ import {
 import { googleAdsErrorText, googleRefusedField, googleRefusedFieldNote, googleRefusedRowText, googleTotalBudgetDaysText, type GoogleRefusedField } from '@/lib/googleAds/errors';
 import { GOOGLE_TOTAL_BUDGET_DAYS, googleWholeDays, riyadhToday } from '@/lib/googleAds/schedule';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
-import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { ErrorNotice, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
 import { formats } from '../StudioMetaNumbers';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -22,6 +22,8 @@ import FeeNotice from './FeeNotice';
 import { exactHoldAmount } from '@/lib/ads/holdAmount';
 import { CampaignStatusChip, type CampaignState } from './CampaignStatusChip';
 import { GoogleCampaignEdit } from './GoogleCampaignEdit';
+import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
+import { busyReason, ListNotice, PlatformHead, rowMenuName } from './CampaignListParts';
 
 /** Kept for existing callers; the platform-neutral helper is src/lib/ads/holdAmount.ts. */
 export const exactGoogleHoldAmount = exactHoldAmount;
@@ -164,94 +166,83 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             : '';
   const holdAmount = turnOn && data ? Number(exactGoogleHoldAmount(turnOn.lifetime_budget, data.fee_notice.fee_pct)) : 0;
   const insufficient = Boolean(turnOn && balance && balance.available_sar < holdAmount);
-  return <section className="pa-local google-campaigns" aria-labelledby="google-campaigns-title">
-    <div className="app-section-head">
-      <div>
-        <h2 id="google-campaigns-title">{s.text('حملاتك على Google', 'Your Google campaigns')}</h2>
-        <p>{clientPays
+  return <section className="pa-local cl-block google-campaigns" aria-labelledby="google-campaigns-title">
+    <PlatformHead platform="google_ads" titleId="google-campaigns-title" title={s.text('حملاتك على Google', 'Your Google campaigns')}
+      line={data && (customerReady || !data.campaigns.length) ? <>
+        {customerReady && <bdi>{customer!.customer_id_dashed} · {customer!.display_name}</bdi>}{customerReady && !data.campaigns.length && ' · '}
+        {!data.campaigns.length && s.text('لا توجد حملات Google بعد. أنشئ حملة Search متوقفة. لا يبدأ أي إنفاق عند الإنشاء.', 'No Google campaigns yet. Create a paused Search campaign. Creation starts no spending.')}</> : undefined}
+      help={clientPays
           ? s.text('حملات بحث تُنشأ متوقفة. عند تشغيلها تفوترها Google على حساب Google Ads الخاص بك، ولا يُحجز أي مبلغ في محفظتك.', 'Search campaigns are created paused. When one turns on, Google bills your own Google Ads account; nothing is held in your wallet.')
-          : s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}</p>
-      </div>
-      <div className="app-actions">
+          : s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}>
         {canPush && <button className="app-btn" disabled={!customerReady} onClick={() => setCreating(true)}>{s.text('حملة Google Search جديدة', 'New Google Search campaign')}</button>}
-      </div>
-    </div>
-    {data && !customerReady && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب Google Ads متصلاً بالريال السعودي. ', 'Creating a campaign needs a connected Google Ads account in Saudi riyals. ')}<Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></p>}
+    </PlatformHead>
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} />
     {Boolean(error) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
-    {notice && <div className="app-notice" role="status">{s.text(notice[0], notice[1])}</div>}
+    {notice && <ListNotice plain role="status">{s.text(notice[0], notice[1])}</ListNotice>}
     {!data && !error && <div className="app-loading" role="status">{s.text('جارٍ تحميل حملات Google…', 'Loading Google campaigns…')}</div>}
     {data && <>
-      {!customerReady ? <div className="app-notice">
-        <AlertCircle size={17} />
-        <span>{customer?.currency && customer.currency !== 'SAR'
+      {!customerReady && <ListNotice>{s.text('إنشاء حملة يحتاج حساب Google Ads متصلاً بالريال السعودي. ', 'Creating a campaign needs a connected Google Ads account in Saudi riyals. ')}
+          {customer?.currency && customer.currency !== 'SAR'
           ? s.text('حساب Google المختار ليس بالريال السعودي. ', 'The chosen Google account is not in Saudi riyals. ')
           : s.text('اختر حساب Google Ads متصلاً من الحسابات المتصلة. ', 'Choose a connected Google Ads account in Connections. ')}
-          <Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
-      </div> : <p><bdi>{customer!.customer_id_dashed} · {customer!.display_name}</bdi></p>}
+          <Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></ListNotice>}
 
       {clientPays
-        ? customerReady && <div className="app-notice" data-testid="google-client-pays">
-          <AlertCircle size={17} />
-          <span>{s.text('تفوتر Google حساب Google Ads هذا مباشرة، ولا يُحجز أي مبلغ من محفظتك. يتحقق كل تشغيل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب.', 'Google bills this Google Ads account directly, and nothing is held from your wallet. Each turn-on first checks in Google Ads that the account has an approved billing setup.')}</span>
-        </div>
+        ? customerReady && <ListNotice data-testid="google-client-pays">{s.text('تفوتر Google حساب Google Ads هذا مباشرة، ولا يُحجز أي مبلغ من محفظتك. يتحقق كل تشغيل أولاً في Google Ads من وجود إعداد دفع معتمد في الحساب.', 'Google bills this Google Ads account directly, and nothing is held from your wallet. Each turn-on first checks in Google Ads that the account has an approved billing setup.')}</ListNotice>
         : !data.fee_notice_enabled
-          ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
-          : !data.fee_notice.accepted && <FeeNotice route="google_ads" onAccepted={() => void load()} />}
-      {billing && !clientPays && <div className="app-notice">
-        <AlertCircle size={17} />
-        <span>{billing.billing_status === 'stop_requested'
+          ? <ListNotice>{activationReason}</ListNotice>
+          : !data.fee_notice.accepted && <FeeNotice route="google_ads" main={false} onAccepted={() => void load()} />}
+      {billing && !clientPays && <ListNotice>{billing.billing_status === 'stop_requested'
           ? s.text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')
           : billing.wassel_payer
             ? s.text('وصل هي الجهة الدافعة؛ يمكن تشغيل الحملات', 'Wassel is the payer; campaigns can be turned on')
             : billing.link_status !== 'active' ? s.text('الخطوة التالية: اربط الحساب بوصل من إعداد الدفع.', 'Next step: link the account to Wassel from billing setup.')
               : s.text('الخطوة التالية: أكمل إعداد الدفع ثم تحقق منه قبل تشغيل أي حملة.', 'Next step: complete billing setup and check it before turning on any campaign.')}
-          {billing.wassel_payer !== true && <>{' '}<Link to={s.href('/m/connections')}>{s.text('إعداد الدفع', 'Billing setup')}</Link></>}</span>
-      </div>}
-      {(data.outside_spend_events ?? []).length > 0 && <div className="app-notice" role="status">
-        <AlertCircle size={17} /><span>{s.text('وُجدت حملات خارج وصل أو إنفاق سابق عليها؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Outside campaigns or past spend were found; past spend cannot be undone. ')}
+          {billing.wassel_payer !== true && <>{' '}<Link to={s.href('/m/connections')}>{s.text('إعداد الدفع', 'Billing setup')}</Link></>}</ListNotice>}
+      {(data.outside_spend_events ?? []).length > 0 && <ListNotice role="status">{s.text('وُجدت حملات خارج وصل أو إنفاق سابق عليها؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Outside campaigns or past spend were found; past spend cannot be undone. ')}
           {(data.outside_spend_events ?? []).map(event => <span key={`${event.created_at}:${event.campaign_name}`} style={{ display: 'block' }}>
             <bdi>{event.campaign_name}</bdi>{': '}{event.paused ? s.text('أُوقفت تلقائياً', 'Paused automatically') : s.text('لم يتأكد إيقافها', 'Pause was not confirmed')}
             {event.cost_micros === '0' ? s.text('؛ سُجّلت في ', '; recorded on ') : s.text('؛ يزول المنع في ', '; the block clears on ')}
             <bdi>{formatDate(event.clears_on, new Date(), s.ar ? 'ar' : 'en')}</bdi>
             {event.cost_micros !== '0' && s.text(' عندما يخرج الإنفاق من نافذة 30 يوماً.', ' when that spend leaves the 30-day window.')}
-          </span>)}</span>
-      </div>}
+          </span>)}</ListNotice>}
 
-      {data.campaigns.length === 0 ? <StudioEmpty icon="campaign" title={s.text('لا توجد حملات Google بعد', 'No Google campaigns yet')}
-        description={s.text('أنشئ حملة Search متوقفة. لا يبدأ أي إنفاق عند الإنشاء.', 'Create a paused Search campaign. Creation starts no spending.')} /> : <div className="app-table-wrap pa-table-wrap">
-        <table className="app-table pa-table">
+      {data.campaigns.length > 0 && <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+        <table className="app-table pa-table cl-table">
           <thead><tr>{[
             s.text('الاسم', 'Name'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'), s.text('المحجوز', 'Held'),
             s.text('المشحون حتى الآن', 'Charged so far'), s.text('تكلفة Google (30 يوماً)', 'Google cost (30 days)'),
             s.text('النقرات', 'Clicks'), s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
           ].map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{data.campaigns.map(row => {
-            const status = campaignStatus(row, s.ar);
+            const status = campaignStatus(row, s.ar), wait = busyReason(Boolean(busy), s.ar);
+            const more: ActionsMenuItem[] = [
+              ...(['PAUSED', 'ENABLED'].includes(row.status) && !status.ended && (canPush || canBudget) ? [{ key: 'edit', label: s.text('تعديل', 'Edit'), onClick: () => setEditing(row), disabledReason: wait }] : []),
+              ...(['PAUSED', 'ENABLED'].includes(row.status) && canPush ? [{ key: 'end', label: row.hold === null ? s.text('إنهاء الحملة', 'End campaign') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money'), onClick: () => setEnding(row), disabledReason: wait }] : []),
+              ...(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status)) ? [{ key: 'sync', label: s.text('تحديث الأرقام', 'Update numbers'), onClick: () => void run('sync', row.external_id), disabledReason: wait }] : []),
+            ];
             return <tr key={row.external_id ?? `ref:${row.campaign_id}`}>
               <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
-              <td data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
-                {row.status === 'refused' && <span className="app-muted pa-status-note" data-testid="google-refused-reason">{googleRefusedRowText(row.google_reason, s.ar)}</span>}
-                {row.status === 'ending' && <span className="app-muted pa-status-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'Unused money returns after 24 hours, once late Google costs are settled.')}</span>}</td>
+              <td className="cl-status" data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
+                {row.status === 'refused' && <span className="cl-note" data-testid="google-refused-reason">{googleRefusedRowText(row.google_reason, s.ar)}</span>}
+                {row.status === 'ending' && <span className="cl-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'Unused money returns after 24 hours, once late Google costs are settled.')}</span>}</td>
               <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
               <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>
               <td data-label={s.text('المشحون حتى الآن', 'Charged so far')}><bdi>{f.money(row.hold?.amount_settled)}</bdi></td>
               <td data-label={s.text('تكلفة Google (30 يوماً)', 'Google cost (30 days)')}><bdi>{f.money(row.google_cost)}</bdi></td>
               <td data-label={s.text('النقرات', 'Clicks')}>{f.n(row.clicks)}</td>
               <td data-label={s.text('مرات الظهور', 'Impressions')}>{f.n(row.impressions)}</td>
-              <td data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
+              <td className="cl-actions" data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
                 {row.status === 'PAUSED' && !status.ended && canActivate && (clientPays || (feeAccepted && billing?.wassel_payer === true)
                   ? <button className="app-btn" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
                   : <span className="app-muted">{activationReason}</span>)}
                 {['enabling', 'enable_unclear'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('recheck', row.external_id)}>
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
-                {['PAUSED', 'ENABLED'].includes(row.status) && !status.ended && (canPush || canBudget) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEditing(row)}>{s.text('تعديل', 'Edit')}</button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
-                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : row.hold === null ? s.text('إنهاء الحملة', 'End campaign') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
-                {(row.hold?.status === 'open' || (row.hold === null && ['ENABLED', 'PAUSED', 'ending', 'ENDED'].includes(row.status))) && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
-                  <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
-                </button>}
+                {row.status === 'ending' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{s.text('إعادة المحاولة', 'Try again')}</button>}
+                <ActionsMenu compact ariaLabel={rowMenuName(row.name, s.ar)} items={more} />
+                {busy === `sync:${row.external_id}` && <span className="cl-busy" role="status"><RefreshCw size={14} aria-hidden="true" className="app-spin" />{s.text('جارٍ التحديث…', 'Updating…')}</span>}
               </div></td>
             </tr>;
           })}</tbody>

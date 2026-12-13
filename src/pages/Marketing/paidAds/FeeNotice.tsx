@@ -7,10 +7,12 @@ import { googleAdsErrorText } from '@/lib/googleAds/errors';
 import { ErrorNotice, useStudio } from '../StudioWorkspace';
 import { formats } from '../StudioMetaNumbers';
 
-export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
+export default function FeeNotice({ route, onAccepted, api = googleAdsApi, main = true }: {
   route: AdFeeRoute;
   onAccepted?: (notice: GoogleFeeNotice) => void;
   api?: Pick<GoogleAdsApi, 'feeNotice' | 'acceptFeeNotice'>;
+  /** Off where the page has its own main button (P1.2): the Campaigns list. */
+  main?: boolean;
 }) {
   const s = useStudio();
   const enabled = serviceOn('/api/ads-fee-notice');
@@ -63,7 +65,7 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
   const name = notice.accepted_by_name ?? s.text('عضو الفريق', 'A team member');
   let termsLabel = '';
   try { const url = new URL(notice.terms_url); termsLabel = `${url.host}${url.pathname}`; } catch { termsLabel = ''; }
-  return <section className="pa-local google-fee-notice" aria-labelledby={`fee-notice-${route}`}>
+  return <section className="pa-local cl-part google-fee-notice" aria-labelledby={`fee-notice-${route}`}>
     <h3 id={`fee-notice-${route}`}>{s.text('رسوم وصل على الإعلانات التي تدفعها وصل', "Wassel's fee for ads Wassel pays for")}</h3>
     <ul className="google-fee-terms">
       <li>{noFee
@@ -88,7 +90,7 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
     {notice.accepted
       ? <p className="app-notice" role="status">{s.text(`وافق عليه ${name} بتاريخ ${date}`, `Accepted by ${name} on ${date}`)}</p>
       : <>
-        <button className="app-btn primary" disabled={busy || !canAccept} onClick={() => void accept()}>{busy ? s.text('جارٍ الحفظ…', 'Saving…') : s.text('أوافق على رسوم وصل', "Accept Wassel's fee")}</button>
+        <button className={main ? 'app-btn primary' : 'app-btn'} disabled={busy || !canAccept} onClick={() => void accept()}>{busy ? s.text('جارٍ الحفظ…', 'Saving…') : s.text('أوافق على رسوم وصل', "Accept Wassel's fee")}</button>
         {!canAccept && <p className="app-muted">{s.text('الموافقة تحتاج صلاحية قبول إشعار الرسوم في دورك.', 'Accepting needs the fee-notice acceptance permission in your role.')}</p>}
       </>}
   </section>;

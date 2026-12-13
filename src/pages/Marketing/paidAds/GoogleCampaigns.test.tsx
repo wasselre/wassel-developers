@@ -8,6 +8,8 @@ import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
 import { formatDate } from '@/components/ui/standard/dates';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
+vi.mock('@/components/ui/standard/HelpButton', async () => (await import('./listTestKit')).helpMock);
+vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('./listTestKit')).menuMock);
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/google-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({

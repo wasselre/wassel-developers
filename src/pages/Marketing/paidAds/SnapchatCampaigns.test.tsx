@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SnapchatAdsApi, SnapchatAdsView, SnapchatCreativeChoices } from '@/lib/adRoutes/client';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, campaigns: true }));
+vi.mock('@/components/ui/standard/HelpButton', async () => (await import('./listTestKit')).helpMock);
+vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('./listTestKit')).menuMock);
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/snapchat-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({

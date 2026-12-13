@@ -21,7 +21,7 @@ export function PlatformBilling({platform,accounts,api,onChanged}:{platform:AdRo
   async function act(){if(!pending)return;try{setData(await api.billingAction(pending.action,{account_id:pending.id,...(pending.action==='verify'?{payer,reference:reference.trim()}: {})}));setPending(null);setError(null);onChanged();}
     catch(cause){setError(cause);await load();throw new Error(adRouteErrorText(cause,s.ar,platform));}}
   const labels={verify:s.text('تسجيل التحقق من الدفع','Record billing verification'),stop:s.text('إيقاف الدفع والتشغيل','Stop billing and delivery'),removed:s.text('تأكيد إزالة جهة الدفع','Confirm billing removal')};
-  return <section className="pa-local">
+  return <section className="pa-local cl-part">
     <h3>{s.text('الدفع وحماية الإنفاق','Billing and spending protection')}</h3>
     <p className="app-muted">{s.text('يسجل مسؤول الفوترة ترتيب الدفع الذي أكّدته المنصة. ربط الحساب وحده لا يثبت من يدفع.','The billing operator records the payment arrangement confirmed by the platform. Connecting an account does not establish who pays.')}</p>
     <p className="app-muted">{s.text('الدفع من محفظة وصل لهذه المنصة ينتظر موافقة المنصة. يمكنك الآن التحقق من دفع الشركة مباشرة.','Wallet-funded billing for this platform awaits platform approval. You can verify company-paid billing now.')}</p>

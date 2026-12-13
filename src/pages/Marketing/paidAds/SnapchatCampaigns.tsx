@@ -2,7 +2,6 @@ import { PlatformBilling } from './PlatformBilling';
 import FeeNotice from './FeeNotice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
@@ -16,7 +15,8 @@ import { Field, Modal } from '../StudioForms';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { AccountLines, accountLabel, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
+import { ListNotice, PlatformHead } from './CampaignListParts';
+import { AccountLines, accountLabel, noCampaignsLine, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
 import { httpsOk, riyadhWallTime } from './TikTokCampaigns';
 
 /** WEB_VIEW calls to action from Snap's creative-type mapping (read 2026-11-17); the server accepts these only. */
@@ -65,21 +65,16 @@ export default function SnapchatCampaigns({ api = snapchatAdsApi }: { api?: Snap
   const availableCampaigns = useMemo(() => s.data.campaigns.filter(campaign => !s.project || campaign.project_id === s.project), [s.data.campaigns, s.project]);
   if (!enabled) return null;
   const ready = (data?.accounts ?? []).filter(usable);
-  return <section className="pa-local" aria-labelledby="snapchat-campaigns-title">
-    <div className="app-section-head">
-      <div>
-        <h2 id="snapchat-campaigns-title">{s.text('حملاتك على سناب شات', 'Your Snapchat campaigns')}</h2>
-        <p>{s.text('تُنشأ الحملة ومجموعة الإعلانات والإعلان متوقفة على حساب إعلانات سناب شات الخاص بك. لا يبدأ أي إنفاق.', 'The campaign, ad squad and ad are created paused on your own Snapchat ad account. No spending starts.')}</p>
-      </div>
-      <div className="app-actions">
+  return <section className="pa-local cl-block" aria-labelledby="snapchat-campaigns-title">
+    <PlatformHead platform="snapchat" titleId="snapchat-campaigns-title" title={s.text('حملاتك على سناب شات', 'Your Snapchat campaigns')} line={data && !data.campaigns.length ? noCampaignsLine('snapchat', s.ar) : undefined}
+      help={s.text('تُنشأ الحملة ومجموعة الإعلانات والإعلان متوقفة على حساب إعلانات سناب شات الخاص بك. لا يبدأ أي إنفاق.', 'The campaign, ad squad and ad are created paused on your own Snapchat ad account. No spending starts.')}>
         {canConnect && data?.login_connected && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setAdding(true)}>{s.text('إضافة حساب إعلانات', 'Add an ad account')}</button>}
         {canPush && data?.campaigns_enabled && ready.length > 0 && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setCreating(true)}>{s.text('حملة سناب شات جديدة', 'New Snapchat campaign')}</button>}
-      </div>
-    </div>
-    {!data?.turn_on.available && <div className="app-notice" id="snapchat-turn-on-reason"><AlertCircle size={17} /><span>{turnOnReason('snapchat', s.ar)}</span></div>}
+    </PlatformHead>
+    {!data?.turn_on.available && <ListNotice id="snapchat-turn-on-reason">{turnOnReason('snapchat', s.ar)}</ListNotice>}
     <ErrorNotice error={error ? adRouteErrorText(error, s.ar, 'snapchat') : null} />
     {Boolean(error) && !(error instanceof AdRouteRequestError && error.status === 403) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
-    {notice && <div className="app-notice" role="status">{notice}</div>}
+    {notice && <ListNotice plain role="status">{notice}</ListNotice>}
     {!data && !error && <div className="app-loading" role="status">{s.text('جارٍ تحميل حملات سناب شات…', 'Loading Snapchat campaigns…')}</div>}
     {data && <>
       {!data.login_connected && <p className="app-muted">{s.text('اربط سناب شات أولاً من ', 'Connect Snapchat first in ')}<Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link>{s.text('، ثم أضف حساب الإعلانات هنا.', ', then add the ad account here.')}</p>}
@@ -89,7 +84,7 @@ export default function SnapchatCampaigns({ api = snapchatAdsApi }: { api?: Snap
         : s.text('لم يُضف حساب إعلانات سناب شات بعد. يضيفه من يملك صلاحية إدارة الحسابات المتصلة.', 'No Snapchat ad account has been added yet. Someone who manages connected accounts can add one.')}</p>}
       {data.accounts.length > 0 && ready.length === 0 && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب إعلانات متصلاً بالريال السعودي، أو حساباً تجريبياً لا يعرض إعلانات.', 'Creating a campaign needs a connected ad account in Saudi riyals, or a test account that never serves ads.')}</p>}
       <PlatformBilling platform="snapchat" accounts={data.accounts} api={api} onChanged={()=>void load()}/>
-      {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="snapchat"/>}
+      {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="snapchat" main={false}/>}
       <PausedCampaignsTable available={data.turn_on.available} onChanged={()=>void load()} api={api} platform="snapchat" campaigns={data.campaigns} accounts={data.accounts} busy={busy}
         canSync={data.campaigns_enabled} onSync={id => void sync(id)} />
     </>}

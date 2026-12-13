@@ -2,7 +2,6 @@ import { PlatformBilling } from './PlatformBilling';
 import FeeNotice from './FeeNotice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
@@ -13,7 +12,8 @@ import { Field, Modal } from '../StudioForms';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { AccountLines, accountLabel, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
+import { ListNotice, PlatformHead } from './CampaignListParts';
+import { AccountLines, accountLabel, noCampaignsLine, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
 
 /** TikTok's Location IDs appendix (read 2026-11-17); the server accepts these ids only. */
 const LOCATIONS: { value: string; ar: string; en: string }[] = [
@@ -108,27 +108,22 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
   if (!enabled) return null;
   const sarAccounts = (data?.advertisers ?? []).filter(account => account.connected && account.currency === 'SAR');
   const reason = turnOnReason('tiktok', s.ar);
-  return <section className="pa-local" aria-labelledby="tiktok-campaigns-title">
-    <div className="app-section-head">
-      <div>
-        <h2 id="tiktok-campaigns-title">{s.text('حملاتك على تيك توك', 'Your TikTok campaigns')}</h2>
-        <p>{s.text('تُنشأ الحملة والمجموعة والإعلان متوقفة على حساب إعلانات تيك توك الخاص بك. لا يبدأ أي إنفاق.', 'The campaign, ad group and ad are created paused on your own TikTok ad account. No spending starts.')}</p>
-      </div>
-      <div className="app-actions">
+  return <section className="pa-local cl-block" aria-labelledby="tiktok-campaigns-title">
+    <PlatformHead platform="tiktok" titleId="tiktok-campaigns-title" title={s.text('حملاتك على تيك توك', 'Your TikTok campaigns')} line={data && !data.campaigns.length ? noCampaignsLine('tiktok', s.ar) : undefined}
+      help={s.text('تُنشأ الحملة والمجموعة والإعلان متوقفة على حساب إعلانات تيك توك الخاص بك. لا يبدأ أي إنفاق.', 'The campaign, ad group and ad are created paused on your own TikTok ad account. No spending starts.')}>
         {canConnect && data?.advertiser_auth_enabled && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void connect()}>
           {busy === 'connect' ? s.text('جارٍ فتح تيك توك…', 'Opening TikTok…') : s.text('ربط حساب إعلانات تيك توك', 'Connect a TikTok ad account')}</button>}
         {canPush && data?.campaigns_enabled && sarAccounts.length > 0 && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setCreating(true)}>
           {s.text('حملة تيك توك جديدة', 'New TikTok campaign')}</button>}
-      </div>
-    </div>
-    {!data?.turn_on.available && <div className="app-notice" id="tiktok-turn-on-reason"><AlertCircle size={17} /><span>{reason}</span></div>}
-    {returned.connected && <div className="app-notice" role="status">{returned.count === 1
+    </PlatformHead>
+    {!data?.turn_on.available && <ListNotice id="tiktok-turn-on-reason">{reason}</ListNotice>}
+    {returned.connected && <ListNotice plain role="status">{returned.count === 1
       ? s.text('رُبط حساب إعلانات تيك توك واحد.', 'One TikTok ad account was connected.')
-      : s.text(`رُبطت حسابات إعلانات تيك توك: ${returned.count}.`, `TikTok ad accounts connected: ${returned.count}.`)}</div>}
-    {returned.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{tiktokCallbackErrorText(returned.error, s.ar)}</span></div>}
+      : s.text(`رُبطت حسابات إعلانات تيك توك: ${returned.count}.`, `TikTok ad accounts connected: ${returned.count}.`)}</ListNotice>}
+    {returned.error && <ListNotice danger role="alert">{tiktokCallbackErrorText(returned.error, s.ar)}</ListNotice>}
     <ErrorNotice error={error ? adRouteErrorText(error, s.ar, 'tiktok') : null} />
     {Boolean(error) && !(error instanceof AdRouteRequestError && error.status === 403) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
-    {notice && <div className="app-notice" role="status">{notice}</div>}
+    {notice && <ListNotice plain role="status">{notice}</ListNotice>}
     {!data && !error && <div className="app-loading" role="status">{s.text('جارٍ تحميل حملات تيك توك…', 'Loading TikTok campaigns…')}</div>}
     {data && <>
       <AccountLines accounts={data.advertisers} platform="tiktok" />
@@ -139,7 +134,7 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
       {data.advertisers.length > 0 && sarAccounts.length === 0 && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب إعلانات تيك توك متصلاً بالريال السعودي.', 'Creating a campaign needs a connected TikTok ad account in Saudi riyals.')}</p>}
       {!data.campaigns_enabled && <p className="app-muted">{s.text('إنشاء حملات تيك توك غير مفعّل لهذه الشركة بعد.', 'Creating TikTok campaigns is not switched on for this company yet.')}</p>}
       <PlatformBilling platform="tiktok" accounts={data.advertisers} api={api} onChanged={()=>void load()}/>
-      {data.advertisers.some(account=>account.payer==='wassel')&&<FeeNotice route="tiktok"/>}
+      {data.advertisers.some(account=>account.payer==='wassel')&&<FeeNotice route="tiktok" main={false}/>}
       <PausedCampaignsTable available={data.turn_on.available} onChanged={()=>void load()} api={api} platform="tiktok" campaigns={data.campaigns} accounts={data.advertisers} busy={busy}
         canSync={data.campaigns_enabled} onSync={id => void sync(id)} />
     </>}

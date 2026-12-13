@@ -1,0 +1,108 @@
+/* The Campaigns list (/m/campaigns). Every rule sits under .cl, the page's own box: the .pa-* and .app-* classes are
+   shared with Results, Settings and the campaign page, which stay as they are. */
+.cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
+.cl > *, .cl-block > * { min-width: 0; }
+.cl .app-section-head, .cl .pa-bar, .cl .pa-local { margin: 0; }
+.cl .app-section-head h2 { font-size: var(--standard-text-24); font-weight: var(--standard-weight-bold); }
+.cl .app-section-head .app-actions { justify-content: flex-end; align-items: center; }
+.cl .app-btn { border-color: var(--standard-border-30); border-radius: var(--standard-radius-12); font-weight: var(--standard-weight-bold); }
+
+.cl-title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
+.cl-title h2, .cl-title h3 { margin: 0; overflow-wrap: anywhere; }
+.cl-line { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
+
+/* Notices: one compact line each. */
+.cl-notices { display: grid; gap: var(--standard-space-8); }
+.cl-notices:empty { display: none; }
+.cl .app-notice { align-items: center; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); line-height: var(--standard-line-interface); }
+.cl .app-notice svg { margin-top: 0; }
+.cl .app-notice > span { min-width: 0; overflow-wrap: anywhere; }
+.cl .cl-notice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+
+/* The shared boxes own their grid; .app-kpis only names the group for the rendered check. */
+.cl .cl-figures { gap: var(--standard-space-12); margin: 0; }
+
+/* One platform: a card with its mark, title, buttons, notices and rows. */
+.cl-block { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+.cl-block p { margin: 0; }
+.cl-block h3 { margin: 0; font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); }
+.cl-head { display: flex; align-items: center; gap: var(--standard-space-12); min-width: 0; }
+.cl-head__words { flex: 1 1 0; min-width: 0; }
+.cl-head h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.cl-head__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; }
+.cl-head__actions:empty { display: none; }
+.cl-head__actions .li-action-with-reason { justify-items: end; }
+.cl-block .cl-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-8); padding-top: var(--standard-space-12); border-top: 1px solid var(--standard-border-14); }
+.cl-block .cl-part > .app-btn { justify-self: start; }
+.cl-block .google-fee-terms { gap: var(--standard-space-8) var(--standard-space-32); margin: 0; padding-inline-start: var(--standard-space-24); font-size: var(--standard-text-14); list-style: disc; }
+.cl-block .app-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-24); margin: 0; padding: 0; list-style: none; font-size: var(--standard-text-14); }
+
+/* Rows: 56 to 64 px, status in its own column (P13.S5). */
+.cl .cl-table-wrap { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
+.cl-block .cl-table-wrap { border-radius: var(--standard-radius-12); }
+.cl .cl-table.pa-table th { height: 40px; padding: var(--standard-space-4) var(--standard-space-8); line-height: 18px; white-space: normal; }
+.cl .cl-table.pa-table td { height: 56px; padding: var(--standard-space-4) var(--standard-space-8); }
+.cl .cl-table.pa-table :is(th, td):first-child { padding-inline-start: var(--standard-space-16); }
+.cl .cl-table.pa-table :is(th, td):last-child { padding-inline-end: var(--standard-space-16); }
+.cl .cl-table.pa-table td.app-title-cell { min-width: 140px; }
+.cl .cl-table .app-title-cell a { display: inline-flex; align-items: center; margin: 0; color: var(--standard-earth); font-size: var(--standard-text-16); border-radius: var(--standard-space-8); }
+.cl .cl-table .app-title-cell a:is(:hover, :focus-visible) { background: var(--standard-divider-10); }
+.cl .cl-table .app-title-cell strong { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.cl .cl-table .app-title-cell .app-muted { display: block; font-size: var(--standard-text-13); line-height: 18px; }
+.cl .cl-table .app-title-cell a + .app-muted { margin-top: calc(-1 * var(--standard-space-8)); }
+.cl .cl-note { display: block; max-width: 280px; min-width: 160px; margin-top: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-13); line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
+.cl .cl-note--danger { color: var(--standard-danger); }
+.cl .pa-actions { flex-wrap: nowrap; gap: var(--standard-space-8); }
+.cl .pa-actions .app-btn { flex: none; white-space: nowrap; max-width: none; }
+.cl .pa-actions .app-muted { flex: 0 1 auto; min-width: 88px; max-width: 200px; font-size: var(--standard-text-13); line-height: 18px; }
+.cl .pa-actions:has(.standard-failure-banner) { flex-wrap: wrap; white-space: normal; }
+.cl-busy { display: inline-flex; align-items: center; gap: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-13); }
+
+/* Not at Meta yet: plain cards, the whole card opens its campaign. */
+.cl .cl-local { display: grid; gap: var(--standard-space-12); }
+.cl-local h3 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.cl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--standard-space-16); }
+.cl-cards .cl-card { box-sizing: border-box; display: grid; align-content: start; gap: var(--standard-space-8); min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); color: var(--standard-shade); }
+.cl-cards .cl-card:hover { border-color: var(--standard-earth); }
+.cl-cards .cl-card:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.cl-card__top { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); }
+.cl-card strong { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+
+@media (min-width: 900px) {
+  .cl-block .google-fee-terms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .cl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phone: each row is one compact card: name and status, then its numbers, then its actions (P13.S9.4). */
+@media (max-width: 767px) {
+  .cl .app-section-head { flex-wrap: wrap; gap: var(--standard-space-8); }
+  .cl .app-section-head > div:first-child, .cl .app-section-head .app-actions { flex: 1 1 100%; }
+  .cl .app-section-head .app-actions > * { flex: 1 1 auto; }
+  .cl .app-section-head .app-actions .standard-actions-menu__trigger { width: 100%; }
+  .cl .cl-cards { grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); }
+  .cl-head { flex-wrap: wrap; }
+  .cl-head__actions { flex: 1 1 100%; justify-content: flex-start; }
+  .cl-head__actions > * { flex: 1 1 auto; }
+  .cl .app-btn { min-height: var(--standard-tap-phone); }
+  .cl .cl-table-wrap { overflow: visible; border: 0; background: none; }
+  .cl .cl-table.pa-table, .cl .cl-table.pa-table tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); white-space: normal; }
+  .cl .cl-table.pa-table thead { display: none; }
+  .cl .cl-table.pa-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); margin: 0; padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+  .cl .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { box-sizing: border-box; display: block; flex: 0 0 calc((100% - var(--standard-space-8)) / 2); align-self: flex-start; width: auto; max-width: none; min-width: 0; height: auto; padding: 0; text-align: start; overflow-wrap: anywhere; }
+  .cl .cl-table.pa-table td::before { display: block; font-size: var(--standard-text-13); font-weight: var(--standard-weight-medium); line-height: 18px; }
+  .cl .cl-table.pa-table tbody tr td.app-title-cell.app-title-cell:first-child { flex: 1 1 0; min-width: 50%; }
+  .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status { flex: 0 0 auto; max-width: 100%; }
+  .cl .cl-table.pa-table tbody tr td.cl-status.cl-status.cl-status:has(.cl-note) { flex-basis: 100%; }
+  .cl .cl-table.pa-table :is(td.app-title-cell, td.cl-status, td.cl-actions)::before { display: none; }
+  .cl .cl-table.pa-table tbody tr td.cl-actions.cl-actions:last-child { flex: 1 1 100%; }
+  .cl .cl-table.pa-table tbody tr td.cl-actions:has(> .pa-actions:empty) { display: none; }
+  .cl .cl-note { max-width: none; }
+  .cl .pa-actions { flex-wrap: wrap; }
+  .cl .pa-actions .app-muted { flex: 1 1 0; max-width: none; }
+  /* Inside a platform's card the rows are separated by a line, not boxed again. */
+  .cl .cl-block .cl-table.pa-table tbody { gap: 0; }
+  .cl .cl-block .cl-table.pa-table tbody tr td:is(td, :first-child, :last-child) { flex-basis: calc((100% - 2 * var(--standard-space-8)) / 3); }
+  .cl .cl-block .cl-table.pa-table tr { padding: var(--standard-space-12) 0; border: 0; border-top: 1px solid var(--standard-border-14); border-radius: 0; }
+  .cl .cl-block .cl-table.pa-table tbody tr:hover { background: none; }
+}

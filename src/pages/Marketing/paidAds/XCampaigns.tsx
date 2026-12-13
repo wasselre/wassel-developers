@@ -10,9 +10,10 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
 import { latinDigits } from '@/components/ui/standard/format';
 import { ErrorNotice,useStudio } from '../StudioWorkspace';
-import { AccountLines,accountLabel,NoCampaignsReason,PausedCampaignsTable,turnOnReason } from './PausedCampaigns';
+import { AccountLines,accountLabel,noCampaignsLine,NoCampaignsReason,PausedCampaignsTable,turnOnReason } from './PausedCampaigns';
 import { PlatformBilling } from './PlatformBilling';
 import FeeNotice from './FeeNotice';
+import { ListNotice,PlatformHead } from './CampaignListParts';
 
 export default function XCampaigns({api=xAdsApi}:{api?:XAdsApi}){
   const s=useStudio(),enabled=serviceOn('/api/x-ads');
@@ -34,25 +35,25 @@ export default function XCampaigns({api=xAdsApi}:{api?:XAdsApi}){
   const fail=(cause:unknown)=>adRouteErrorText(cause,s.ar,'x');
   async function connect(){setBusy('connect');setError(null);setCallbackFailed(false);try{const result=await api.connectStart();window.location.assign(result.url);}catch(cause){setError(cause);setBusy('');}}
   async function sync(id:string){setBusy(`sync:${id}`);try{await api.sync(id);await load();}catch(cause){setError(cause);}finally{setBusy('');}}
-  return <section className="pa-local" aria-labelledby="x-campaigns-title">
-    <div className="app-section-head"><div><h2 id="x-campaigns-title">{s.text('حملاتك على X','Your X campaigns')}</h2><p>{s.text('اختر منشوراً موجوداً وأنشئ حملة متوقفة. لا يبدأ الإنفاق حتى تشغيلها.','Choose an existing post and create a paused campaign. Spending starts only after activation.')}</p></div>
-      <div className="app-actions">{canConnect&&data?.auth_enabled&&<button className="app-btn" disabled={!!busy} onClick={()=>void connect()}>{s.text('ربط إعلانات X','Connect X Ads')}</button>}
+  return <section className="pa-local cl-block" aria-labelledby="x-campaigns-title">
+    <PlatformHead platform="x" titleId="x-campaigns-title" title={s.text('حملاتك على X','Your X campaigns')} line={data&&!data.campaigns.length?noCampaignsLine('x',s.ar):undefined}
+      help={s.text('اختر منشوراً موجوداً وأنشئ حملة متوقفة. لا يبدأ الإنفاق حتى تشغيلها.','Choose an existing post and create a paused campaign. Spending starts only after activation.')}>
+        {canConnect&&data?.auth_enabled&&<button className="app-btn" disabled={!!busy} onClick={()=>void connect()}>{s.text('ربط إعلانات X','Connect X Ads')}</button>}
         {canConnect&&data?.campaigns_enabled&&<button className="app-btn" disabled={!!busy} onClick={()=>setModal('add')}>{s.text('إضافة حساب إعلانات','Add ad account')}</button>}
         {canPush&&data?.campaigns_enabled&&accounts.length>0&&<button className="app-btn" disabled={!!busy||!campaigns.length} onClick={()=>setModal('create')}>{s.text('حملة X جديدة','New X campaign')}</button>}
-      </div>
-    </div>
-    {notice&&<p className="app-notice" role="status">{notice}</p>}
+    </PlatformHead>
+    {notice&&<ListNotice plain role="status">{notice}</ListNotice>}
     <ErrorNotice error={callbackFailed?s.text('تعذر ربط إعلانات X. أعد محاولة الربط.','X Ads could not connect. Try connecting again.'):error?fail(error):null}/>
     {!data&&!error&&<p role="status">{s.text('جارٍ قراءة الحملات…','Loading campaigns…')}</p>}
     {Boolean(error)&&<button className="app-btn" onClick={()=>void load()}>{s.text('إعادة المحاولة','Retry')}</button>}
     {data&&<>
-      {!data.turn_on.available&&<p className="app-notice" id="x-turn-on-reason">{turnOnReason('x',s.ar)}</p>}
+      {!data.turn_on.available&&<ListNotice id="x-turn-on-reason">{turnOnReason('x',s.ar)}</ListNotice>}
       <AccountLines platform="x" accounts={data.accounts}/>
       {canPush&&!s.data.campaigns.length&&<NoCampaignsReason/>}
       {canPush&&s.data.campaigns.length>0&&!campaigns.length&&<p className="app-muted">{s.text('لكل حملة وصل حملة X بالفعل. أنشئ حملة وصل جديدة لإضافة حملة X أخرى.','Each Wassel campaign already has an X campaign. Create a new Wassel campaign to add another X campaign.')}</p>}
       {!data.accounts.length&&<p className="app-muted">{s.text('اربط إعلانات X ثم أضف حساباً بالريال السعودي. ربط النشر منفصل عن ربط الإعلانات.','Connect X Ads, then add an account in Saudi riyals. Publishing and ads use separate connections.')}</p>}
       <PlatformBilling platform="x" accounts={data.accounts} api={api} onChanged={()=>void load()}/>
-      {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="x"/>}
+      {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="x" main={false}/>}
       <PausedCampaignsTable platform="x" campaigns={data.campaigns} accounts={data.accounts} busy={busy} canSync={data.campaigns_enabled} onSync={id=>void sync(id)} available={data.turn_on.available} api={api} onChanged={()=>void load()}/>
     </>}
     {modal==='add'&&<XAccountForm api={api} onClose={()=>setModal(null)} onAdded={async()=>{setModal(null);await load();}}/>}

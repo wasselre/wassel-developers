@@ -2,8 +2,8 @@ import type { TikTokAdsApi, SnapchatAdsApi, XAdsApi } from "@/lib/adRoutes/clien
 import { SpendingProtection } from "./SpendingProtection";
 import XCampaigns from "./XCampaigns";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { useAppStore } from "@/stores/appStore";
 import { useCanAccessPage } from "@/hooks/usePermission";
@@ -14,7 +14,7 @@ import { costPerLead, belongsTo, isRunning, paidAdsApi, type ChangeOutcome, type
 import { coverageNotice, metaNumbers, metaTotalText } from "@/lib/paidAds/coverage";
 import type { MetaConnectionStatus } from "@/lib/metaConnection/types";
 import type { ManagedAction } from "@/lib/metaConnection/management";
-import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
+import { ErrorNotice, PlusButton, Status, useStudio } from "../StudioWorkspace";
 import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
@@ -27,6 +27,11 @@ import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
 import { MarketingSelect } from "../StandardControls";
 import { Tabs } from "@/components/ui/standard/Tabs";
+import { ActionsMenu, type ActionsMenuItem } from "@/components/ui/standard/ActionsMenu";
+import { EmptyLine } from "@/components/ui/standard/EmptyLine";
+import { HelpButton } from "@/components/ui/standard/HelpButton";
+import { KeyFigures } from "@/components/ui/standard/KeyFigure";
+import { ListNotice, chipTone, rowMenuName } from "./CampaignListParts";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
@@ -61,6 +66,7 @@ export function paidAdsReason(reason: string | null | undefined, connectOn: bool
  */
 export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAdsApi; routeApis?: { tiktok?: TikTokAdsApi; snapchat?: SnapchatAdsApi; x?: XAdsApi } }) {
   const s = useStudio();
+  const navigate = useNavigate();
   const addToast = useAppStore((x) => x.addToast);
   const canManage = useHas("marketing", "campaigns.manage");
   const canPush = useHas("marketing", "campaigns.push");
@@ -145,14 +151,14 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
   const reason = paidAdsReason(connection?.reason, serviceOn("/api/connect/start") && socialConnectPlatformEnabled("meta"));
 
   return (
-    <>
+    <div className="cl">
       <div className="app-section-head">
-        <div>
+        <div className="cl-title">
           <h2>{s.text("الإعلانات المدفوعة", "Paid ads")}</h2>
-          <p>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</p>
+          <HelpButton topic={s.text("الإعلانات المدفوعة", "Paid ads")}>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</HelpButton>
         </div>
         <div className="app-actions">
-          {canSpend && <Link className="app-btn" to="/m/spend">{s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees")}</Link>}
+          {canSpend && <ActionsMenu items={[{ key: "spend", label: s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees"), onClick: () => navigate("/m/spend") }]} />}
           <button className="app-btn" disabled={refreshing} onClick={() => void refreshNumbers()}>
             <RefreshCw size={15} className={refreshing ? "app-spin" : ""} />
             {s.text("تحديث الأرقام", "Update numbers")}
@@ -161,36 +167,30 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
         </div>
       </div>
       <ErrorNotice error={error} />
-      {note && <div className="app-notice" role="status">{note}</div>}
+      <div className="cl-notices">
+      {note && <ListNotice plain role="status">{note}</ListNotice>}
       {reason && (
-        <div className="app-notice">
-          <AlertCircle size={17} />
-          <span>{s.text(...reason.text)} {reason.href === null ? null : reason.href === "/m/connections" && !canOpenConnections
+        <ListNotice>{s.text(...reason.text)} {reason.href === null ? null : reason.href === "/m/connections" && !canOpenConnections
             ? <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>
-            : <Link to={s.href(reason.href)}>{reason.href === "/m/connections" ? s.text("الحسابات المتصلة", "Connected accounts") : s.text("إعدادات الربط", "Connection settings")}</Link>}</span>
-        </div>
+            : <Link to={s.href(reason.href)}>{reason.href === "/m/connections" ? s.text("الحسابات المتصلة", "Connected accounts") : s.text("إعدادات الربط", "Connection settings")}</Link>}
+        </ListNotice>
       )}
       {connection && !spending && (canActivate || canBudget) && (
-        <div className="app-notice">
-          <Settings2 size={17} />
-          <span>{management
+        <ListNotice>{management
             ? s.text("تشغيل الإعلانات وتغيير الميزانيات غير مفعّلين لهذه الشركة. الإيقاف وتغيير الاسم يعملان.", "Turning ads on and changing budgets are not switched on for this company. Pausing and renaming work.")
-            : s.text("تغيير الإعلانات في ميتا غير مفعّل لهذه الشركة بعد. يبقى العرض متاحاً، وتُنشأ الحملات متوقفة.", "Changing ads at Meta is not switched on for this company yet. You can still see everything, and campaigns are created paused.")}</span>
-        </div>
+            : s.text("تغيير الإعلانات في ميتا غير مفعّل لهذه الشركة بعد. يبقى العرض متاحاً، وتُنشأ الحملات متوقفة.", "Changing ads at Meta is not switched on for this company yet. You can still see everything, and campaigns are created paused.")}</ListNotice>
       )}
       {coverageNote && tab !== "results" && (
-        <div className="app-notice" role="status">
-          <AlertCircle size={17} />
-          <span>{coverageNote}</span>
-        </div>
+        <ListNotice role="status">{coverageNote}</ListNotice>
       )}
+      </div>
       {ads?.results && (
-        <div className="app-kpis">
-          <div className="app-kpi"><label>{s.text("الإنفاق", "Spend")}</label><strong>{metaTotalText(f.money(spend), numbers, s.ar)}</strong></div>
-          <div className="app-kpi"><label>{s.text("المحادثات", "Conversations")}</label><strong>{metaTotalText(f.n(sum("conversations")), numbers, s.ar)}</strong></div>
-          <div className="app-kpi"><label>{s.text("العملاء", "Leads")}</label><strong>{f.n(leads)}</strong></div>
-          <div className="app-kpi"><label>{s.text("تكلفة العميل", "Cost per lead")}</label><strong>{f.money(numbers === "known" && leads ? spend / leads : null)}</strong></div>
-        </div>
+        <KeyFigures className="app-kpis cl-figures" label={s.text("أرقام الإعلانات المدفوعة", "Paid ads figures")} items={[
+          { key: "spend", label: s.text("الإنفاق", "Spend"), value: metaTotalText(f.money(spend), numbers, s.ar), kind: "text" },
+          { key: "conversations", label: s.text("المحادثات", "Conversations"), value: metaTotalText(f.n(sum("conversations")), numbers, s.ar), kind: "text" },
+          { key: "leads", label: s.text("العملاء", "Leads"), value: f.n(leads), kind: "text" },
+          { key: "cost", label: s.text("تكلفة العميل", "Cost per lead"), value: numbers === "known" && leads ? f.money(spend / leads) : undefined, kind: "text" },
+        ]} />
       )}
       <div className="pa-bar">
         <Tabs label={s.text("أقسام الإعلانات المدفوعة", "Paid ads sections")} selectedKey={tab} onChange={(key) => setTab(key as Tab)}
@@ -212,22 +212,21 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
           <ObjectTable rows={on[tab]} level={tab} ads={ads} f={f} canPush={canPush && management} canActivate={canActivate && spending} canBudget={canBudget && spending}
             onAct={(object, action) => setPending({ object, action })} onRecheck={recheck} />
         ) : !notOnMeta.length || tab !== "campaigns" ? (
-          <StudioEmpty icon="campaign" title={s.text("لا شيء هنا بعد", "Nothing here yet")}
-            description={ads.enabled
+          <EmptyLine message={`${s.text("لا شيء هنا بعد", "Nothing here yet")}. ${ads.enabled
               ? s.text("تظهر هنا الحملات والإعلانات بعد أول استيراد من ميتا.", "Campaigns and ads appear here after the first import from Meta.")
-              : s.text("استيراد أرقام ميتا غير مفعّل لهذه الشركة بعد.", "Importing from Meta is not switched on for this company yet.")} />
+              : s.text("استيراد أرقام ميتا غير مفعّل لهذه الشركة بعد.", "Importing from Meta is not switched on for this company yet.")}`} />
         ) : null
       )}
       {ads && tab === "leads" && <LeadsByAd ads={ads} rows={on.ads} f={f} />}
       {tab === "campaigns" && notOnMeta.length > 0 && (
-        <section className="pa-local">
-          <h3>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h3>
-          <p className="app-muted">{s.text("افتح الحملة لإنشائها متوقفة، ثم جهّز مجموعاتها وإعلاناتها. لا يبدأ أي إنفاق.", "Open a campaign to create it paused, then prepare its ad sets and ads. No spending starts.")}</p>
-          <div className="app-grid cards">
+        <section className="pa-local cl-local">
+          <div className="cl-title"><h3>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h3>
+            <HelpButton topic={s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}>{s.text("افتح الحملة لإنشائها متوقفة، ثم جهّز مجموعاتها وإعلاناتها. لا يبدأ أي إنفاق.", "Open a campaign to create it paused, then prepare its ad sets and ads. No spending starts.")}</HelpButton></div>
+          <div className="cl-cards">
             {notOnMeta.map((c) => (
-              <Link key={c.id} className="app-card clickable" to={s.href(`/m/campaigns/${c.id}`)}>
-                <div className="app-card-top"><span className="app-ref">{c.ref}</span><Status tone="neutral">{s.text("في التطبيق فقط", "In the app only")}</Status></div>
-                <strong className="app-card-title">{c.name}</strong>
+              <Link key={c.id} className="cl-card" to={s.href(`/m/campaigns/${c.id}`)}>
+                <span className="cl-card__top"><bdi>{c.ref}</bdi><Status tone="neutral">{s.text("في التطبيق فقط", "In the app only")}</Status></span>
+                <strong>{c.name}</strong>
                 <span className="app-muted">{c.project_id ? s.projectName(c.project_id) : s.text("بلا مشروع", "No project")}</span>
               </Link>
             ))}
@@ -241,7 +240,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
       {canLinkedinView && <><LinkedInCampaigns onNewLocalCampaign={canManage ? () => setCreating(true) : undefined} /><SpendingProtection platform="linkedin" /></>}
       {creating && <NewCampaign onClose={() => setCreating(false)} />}
       {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
-    </>
+    </div>
   );
 }
 
@@ -258,11 +257,16 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
     : level === "adsets" ? ads.campaigns.find((x) => x.meta_id === o.campaign_meta_id)?.name : null);
   const budget = (o: PaidObject) => (o.daily_budget != null ? `${f.money(o.daily_budget)} ${s.text("/ يوم", "/ day")}`
     : o.lifetime_budget != null ? `${f.money(o.lifetime_budget)} ${s.text("إجمالي", "total")}` : "—");
+  // The less used actions, in one menu per row; a missing permission leaves one out, as before.
+  const moreActions = (o: PaidObject): ActionsMenuItem[] => [
+    ...(canPush ? [{ key: "rename", label: s.text("تعديل الاسم", "Rename"), onClick: () => onAct(o, "rename") }] : []),
+    ...(o.lifetime_budget != null && canBudget ? [{ key: "budget", label: s.text("الميزانية الكاملة", "Lifetime budget"), onClick: () => onAct(o, "budget") }] : []),
+  ];
   const head = [s.text("الاسم", "Name"), s.text("الحالة", "Status"), s.text("الميزانية", "Budget"),
     ...(ads.results ? [s.text("الإنفاق", "Spend"), s.text("المحادثات", "Conversations"), s.text("العملاء", "Leads")] : []), s.text("الإجراء", "Action")];
   return (
-    <div className="app-table-wrap pa-table-wrap">
-      <table className="app-table pa-table">
+    <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+      <table className="app-table pa-table cl-table">
         <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>
           {rows.map((o) => (
@@ -270,14 +274,14 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
               <td className="app-title-cell" data-label={head[0]}>
                 {o.app_campaign_id ? <Link to={s.href(`/m/campaigns/${o.app_campaign_id}`)}>{o.name ?? o.meta_id}</Link> : <strong>{o.name ?? o.meta_id}</strong>}
                 {parent(o) && <span className="app-muted">{parent(o)}</span>}
-                {(o.issues ?? []).slice(0, 1).map((i, k) => <span key={k} className="pa-issue">{i.summary ?? i.message}</span>)}
               </td>
-              <td data-label={head[1]}><Status tone={deliveryTone(o.effective_status)}>{deliveryLabel(o.effective_status, s.ar)}</Status></td>
+              <td className="cl-status" data-label={head[1]}><Status tone={chipTone(deliveryTone(o.effective_status))}>{deliveryLabel(o.effective_status, s.ar)}</Status>
+                {(o.issues ?? []).slice(0, 1).map((i, k) => <span key={k} className="cl-note cl-note--danger">{i.summary ?? i.message}</span>)}</td>
               <td data-label={head[2]}>{budget(o)}</td>
               {ads.results && <td data-label={head[3]}>{f.money(unknown ? null : o.spend)}</td>}
               {ads.results && <td data-label={head[4]}>{f.n(unknown ? null : o.conversations)}</td>}
               {ads.results && <td data-label={head[5]}>{f.n(o.leads)}</td>}
-              <td data-label={head[head.length - 1]}>
+              <td className="cl-actions" data-label={head[head.length - 1]}>
                 {o.open_change ? (
                   <div className="pa-actions">
                     <Status tone="attention">{s.text("بانتظار التأكيد", "Waiting for confirmation")}</Status>
@@ -287,8 +291,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
                   <div className="pa-actions">
                     {isRunning(o) && canPush && <button className="app-btn" onClick={() => onAct(o, "pause")}>{s.text("إيقاف", "Pause")}</button>}
                     {!isRunning(o) && canActivate && <button className="app-btn" onClick={() => onAct(o, "resume")}>{s.text("تشغيل", "Turn on")}</button>}
-                    {canPush && <button className="app-btn" onClick={() => onAct(o, "rename")}>{s.text("تعديل الاسم", "Rename")}</button>}
-                    {o.lifetime_budget != null && canBudget && <button className="app-btn" onClick={() => onAct(o, "budget")}>{s.text("الميزانية الكاملة", "Lifetime budget")}</button>}
+                    <ActionsMenu compact ariaLabel={rowMenuName(o.name ?? o.meta_id, s.ar)} items={moreActions(o)} />
                   </div>
                 )}
               </td>
@@ -302,14 +305,14 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
 
 function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt }) {
   const s = useStudio();
-  if (!ads.results) return <div className="app-notice">{s.text("عرض النتائج يتطلب صلاحية النتائج في دورك.", "Seeing results needs the results permission in your role.")}</div>;
+  if (!ads.results) return <ListNotice>{s.text("عرض النتائج يتطلب صلاحية النتائج في دورك.", "Seeing results needs the results permission in your role.")}</ListNotice>;
   const numbers = metaNumbers(ads);
   const sorted = [...rows].filter((a) => (a.leads ?? 0) > 0 || (a.spend ?? 0) > 0).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0));
-  if (!sorted.length) return <StudioEmpty icon="campaign" title={s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")} description={s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")} />;
+  if (!sorted.length) return <EmptyLine message={`${s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")}. ${s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")}`} />;
   const head = [s.text("الإعلان", "Ad"), s.text("العملاء", "Leads"), s.text("جدد", "New"), s.text("المحادثات", "Conversations"), s.text("الإنفاق", "Spend"), s.text("تكلفة العميل", "Cost per lead")];
   return (
-    <div className="app-table-wrap pa-table-wrap">
-      <table className="app-table pa-table">
+    <div className="app-table-wrap pa-table-wrap cl-table-wrap">
+      <table className="app-table pa-table cl-table">
         <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>
           {sorted.map((a) => (

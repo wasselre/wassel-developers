@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdRouteRequestError, type TikTokAdsApi, type TikTokAdsView, type TikTokCreativeChoices } from '@/lib/adRoutes/client';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, campaigns: true }));
+vi.mock('@/components/ui/standard/HelpButton', async () => (await import('./listTestKit')).helpMock);
+vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('./listTestKit')).menuMock);
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/tiktok-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({
@@ -91,7 +93,7 @@ describe('Your TikTok campaigns', () => {
     const turnOn = button(renderer, 'تشغيل');
     expect(turnOn.props.disabled).toBe(true);
     expect(turnOn.props['aria-describedby']).toBe('tiktok-turn-on-reason');
-    expect(renderer.root.findAll(node => node.props.id === 'tiktok-turn-on-reason')).toHaveLength(1);
+    expect(renderer.root.findAll(node => typeof node.type === 'string' && node.props.id === 'tiktok-turn-on-reason')).toHaveLength(1);
   });
 
   it('reads in English', async () => {

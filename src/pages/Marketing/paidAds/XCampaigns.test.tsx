@@ -4,6 +4,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { XAdsApi } from '@/lib/adRoutes/client';
 const flags = vi.hoisted(() => ({ enabled: true, ar: false }));
+vi.mock('@/components/ui/standard/HelpButton', async () => (await import('./listTestKit')).helpMock);
+vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('./listTestKit')).menuMock);
 vi.mock('@/lib/services', () => ({ serviceOn: () => flags.enabled }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => false }));
 vi.mock('../StudioWorkspace', () => ({ useStudio: () => ({ ar: flags.ar, text: (ar: string, en: string) => flags.ar ? ar : en, data: { campaigns: [] } }), ErrorNotice: ({ error }: { error: string | null }) => error ? <p role="alert">{error}</p> : null, StudioEmpty: ({title}:{title:string})=><p>{title}</p>, Status: ({ children }: { children: ReactNode }) => <span>{children}</span> }));

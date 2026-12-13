@@ -9,7 +9,7 @@
  *
  * Add a page to TABLET_PAGES when it is redesigned. `ready` is a row or a button that shows its data has arrived, so an
  * empty page can't pass; `press` is a button whose message (`said`) appears above the rest, after which the page is read
- * again: Chrome 159 can leave a box that follows its own width blank when something appears before it; `open` is pressed first and leads from `route` to the page; `query` picks a sample state. A wide table of figures may scroll
+ * again: Chrome 159 can leave a box that follows its own width blank when something appears before it; `open` is pressed first and leads from `route` to the page; `query` picks a sample state; `box` is the part read when a page has no .mw-page of its own. A wide table of figures may scroll
  * only when the page names its box in `wide`, with the reason; it must hold no button and be reachable with the keyboard.
  */
 import { pathToFileURL } from 'node:url';
@@ -19,21 +19,21 @@ import { startMarketingPreview } from './marketing-ui-preview.mjs';
 const CAMPAIGN = '/m/campaigns/00000000-0000-4000-8000-000000002000';
 const SIZES = [[820, 1180], [1200, 900]];
 
-/** @type {Array<{ name: string, route: string, query?: string, open?: string, ready: string, press?: string, said?: string, wide?: Array<{ box: string, why: string }> }>} */
+/** @type {Array<{ name: string, route: string, query?: string, box?: string, open?: string, ready: string, press?: string, said?: string, wide?: Array<{ box: string, why: string }> }>} */
 export const TABLET_PAGES = [
   { name: 'rules', route: '/m/rules', ready: '.rules-list tbody button', press: '.rules-list tbody button', said: '.mw-page .app-notice[role="alert"]' },
   { name: 'rule', route: '/m/rules', open: '.rules-list tbody a.rules-name', ready: '.rules-results tbody tr' },
-  { name: 'post-results', route: '/m/social/results', ready: '.post-card' },
-  { name: 'campaign-plan', route: CAMPAIGN, query: '&campaign=created', ready: '.campaign-form .campaign-actions button' },
-  { name: 'campaign-results', route: CAMPAIGN, query: '&campaign=linked', ready: '.campaign-fold--figures tbody tr' },
+  { name: 'post-results', route: '/m/social/results', box: '.app-marketing', ready: '.post-card' },
+  { name: 'campaign-plan', route: CAMPAIGN, query: '&campaign=created', box: '.app-marketing', ready: '.campaign-form .campaign-actions button' },
+  { name: 'campaign-results', route: CAMPAIGN, query: '&campaign=linked', box: '.app-marketing', ready: '.campaign-fold--figures tbody tr' },
   { name: 'campaigns', route: '/m/campaigns', ready: '.mw-page .pa-actions' },
   { name: 'publishing', route: '/m/publishing', ready: '.publish-agenda button' },
   { name: 'spend', route: '/m/spend', ready: '.spend-statement', press: '.spend-filter > summary', said: '.spend-filter__chosen' },
 ];
 
-const read = (wide) => {
-  const page = document.querySelector('.mw-page');
-  if (!page) return ['no .mw-page on the screen'];
+const read = ([box, wide]) => {
+  const page = document.querySelector(box);
+  if (!page) return [`no ${box} on the screen`];
   const problems = [];
   const CONTROLS = 'button, a[href], [role="button"], select, input';
   // Out of it: what is hidden, the drawn phones (cropped on purpose) and the tab strips (they measure themselves).
@@ -87,7 +87,7 @@ export async function checkTablet(page, origin) {
       const readNow = async () => {
         await page.evaluate(() => document.fonts.ready);
         await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300))); }));
-        return page.evaluate(read, (spec.wide ?? []).map(({ box }) => box));
+        return page.evaluate(read, [spec.box ?? '.mw-page', (spec.wide ?? []).map(({ box }) => box)]);
       };
       problems = await readNow();
       if (spec.press) {

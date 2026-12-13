@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, Building2, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Play, Send, UserX } from 'lucide-react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState, type Account } from '@/lib/marketingOS/app';
+import type { SocialPlatform } from '@/lib/marketingOS/instagram';
 import type { CostReport } from '@/lib/campaignResults/client';
 import { periodEndingToday } from '@/lib/campaignResults/format';
 import { riyadhDay } from '@/lib/deals/deals';
@@ -454,7 +455,7 @@ const captionOf = (post: HomePost) => (typeof post.content.data.caption === 'str
 
 /** Who the phone's post is from: the account's name as it is. Where the platform gave only a number, the company's own name, read only then. */
 function PhoneAccount({ account, fallback, children }: { account?: Account; fallback: string; children: (name: string) => ReactNode }) {
-  if (account?.handle && !accountName(account.platform, account.handle)) return <CompanyAccount fallback={fallback}>{children}</CompanyAccount>;
+  if (account?.handle && !accountName(account.platform as SocialPlatform, account.handle)) return <CompanyAccount fallback={fallback}>{children}</CompanyAccount>;
   return <>{children(account?.handle || fallback)}</>;
 }
 function CompanyAccount({ fallback, children }: { fallback: string; children: (name: string) => ReactNode }) {

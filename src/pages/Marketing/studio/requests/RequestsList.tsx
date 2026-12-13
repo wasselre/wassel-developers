@@ -58,7 +58,7 @@ export function RequestsList({ items, filtered }: { items: Content[]; filtered: 
     { key: 'owner', label: s.text('المسؤول', 'Owner'), kind: 'text', phone: 'fact' },
     {
       key: 'due', label: s.text('الموعد', 'Due'), kind: 'text', phone: 'fact',
-      render: ({ due, late }) => <span className="rq-due"><span>{due}</span>{late && !narrow && <span className="rq-late">{late}</span>}</span>,
+      render: ({ due, late }) => <><span className="rq-due">{due}</span>{late && !narrow && <span className="rq-late">{late}</span>}</>,
     },
   ];
   if (!narrow && rows.some((row) => row.blocked)) columns.splice(4, 0, {

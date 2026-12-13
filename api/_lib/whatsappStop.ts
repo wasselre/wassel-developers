@@ -109,8 +109,8 @@ async function withinLimit<T>(work: Promise<T>): Promise<T> {
 async function send(session: string, chatWid: string, reference: string): Promise<{ wid: string; body: string }> {
   const line = await cloudLineForSend(session);
   if (!line) return { wid: (await sendAnswerOnLine({ deviceId: session, phone: chatWid, body: STOP_CONFIRMATION_TEXT, reference })).wid, body: STOP_CONFIRMATION_TEXT };
-  const c = whatsappCloudCapability;
-  if (!(c.broadcastsEnabled === true && c.sendingEnabled === true && c.templateSendingEnabled === true)) throw new Error('broadcasts are off on official lines');
+  // Sending alone decides, also for a company without broadcasts: this is one plain reply to the customer's own message.
+  if (whatsappCloudCapability.sendingEnabled !== true) throw new Error('sending is off on official lines');
   const phone = chatWid.startsWith('bsuid:') ? chatWid.slice('bsuid:'.length) : `+${chatWid.split('@')[0] ?? ''}`;
   return { wid: (await sendOnCloudLine(line, { phone, body: STOP_CONFIRMATION_TEXT, reference })).wid, body: STOP_CONFIRMATION_TEXT };
 }

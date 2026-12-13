@@ -90,7 +90,7 @@ function textOf(node: ReactTestInstance): string {
 }
 
 function retryButtons(tree: ReactTestRenderer, label: string) {
-  return tree.root.findAll(node => node.type === 'button' && node.children.includes(label));
+  return tree.root.findAll(node => node.type === 'button' && textOf(node).trim() === label);
 }
 
 beforeEach(() => {

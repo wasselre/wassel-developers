@@ -8,6 +8,7 @@ import { useCanAccessPage } from "@/hooks/usePermission";
 import { routesFor } from "@/lib/marketingOS/publishRoutes";
 import { MarketingPageHead } from "../MarketingPageHead";
 import { ErrorNotice, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { Button } from "@/components/ui/standard/Button";
 import { LoadingShapes } from "@/components/ui/standard/States";
 import { ViewSwitch, viewSwitchTabId } from "@/components/ui/standard/ViewSwitch";
 import { LinkedInComments } from "./LinkedInComments";
@@ -177,9 +178,9 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const cards = useMemo(() => cardPosts(posts ?? [], p => p.read_state === "error" && metaEnabled && (p.platform !== "facebook" || facebookResults)), [posts, metaEnabled, facebookResults]);
   const showAll = () => { setView("list"); requestAnimationFrame(() => document.getElementById(viewSwitchTabId(VIEWS, "list"))?.focus()); };
   const commentsButton = (p: ResultPost) => showsComments(p) && (
-    <button type="button" className="app-btn linkedin-comments-button" aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId(p)} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
-      <MessageSquare size={16} aria-hidden="true" /> {s.text("عرض التعليقات", "Show comments")}
-    </button>
+    <Button tone="secondary" className="linkedin-comments-button" icon={<MessageSquare aria-hidden="true" />} aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId(p)} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
+      {s.text("عرض التعليقات", "Show comments")}
+    </Button>
   );
   const commentsPanel = (p: ResultPost) => showsComments(p) && commentsOpen === p.publication_id && <LinkedInComments publicationId={p.publication_id} panelId={panelId(p)} />;
   /** When a post's numbers were read, or why there are none: the same words in both views. */
@@ -219,9 +220,9 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
           : <><span>{s.text("اربط حسابات النشر أولاً من الحسابات المتصلة.", "Connect your publishing accounts first in Connected accounts.")} </span><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></>}
       </div> : error && <div className="post-results-failure">
         <ErrorNotice error={error} />
-        {retryAction && <button className="app-btn" disabled={busy} onClick={() => void (retryAction === "load" ? load() : refresh())}>
+        {retryAction && <Button tone="secondary" disabled={busy} onClick={() => void (retryAction === "load" ? load() : refresh())}>
           {s.text("إعادة المحاولة", "Try again")}
-        </button>}
+        </Button>}
       </div>}
       {note && <div className="app-notice" role="status"><span>{isolatedNumbers(note)}</span></div>}
       {posts?.length ? (
@@ -231,7 +232,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
               number={n} notes={notes} commentsButton={commentsButton} commentsPanel={commentsPanel} onShowAll={showAll} />
           ) : <>
             {hasFacebook && <p className="app-muted post-results__note">{facebookNote}</p>}
-            <div className="app-table-wrap pa-table-wrap post-results__list">
+            <div className="post-results__room"><div className="app-table-wrap pa-table-wrap post-results__list">
               <table className="app-table pa-table social-results-table">
                 <thead><tr>
                   {head.map(h => <th key={h}>{h}</th>)}
@@ -260,7 +261,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                   })}
                 </tbody>
               </table>
-            </div>
+            </div></div>
           </>}
         </div>
       ) : posts ? (

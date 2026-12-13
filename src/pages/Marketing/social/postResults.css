@@ -4,7 +4,7 @@
 .post-results-head ~ .app-notice { margin-block: 0 var(--standard-space-16); }
 /* A failure and its retry share one line. */
 .post-results-failure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); margin-block-end: var(--standard-space-16); }
-.post-results-failure > :first-child:not(.app-btn) { flex: 1 1 260px; min-width: 0; margin: 0; }
+.post-results-failure > :first-child:not(.standard-button-wrap) { flex: 1 1 260px; min-width: 0; margin: 0; }
 .post-results-empty .app-empty { border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
 
 .post-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
@@ -19,6 +19,8 @@
 /* Dense: an opened comments panel takes a whole row under its card's row, and the next card keeps its place beside it. */
 .post-results__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); grid-auto-flow: row dense; gap: var(--standard-space-16); min-width: 0; margin: 0; padding: 0; list-style: none; }
 .post-results__comments { display: block; grid-column: 1 / -1; min-width: 0; }
+/* The workspace clears every paragraph's margin, so the privacy note gets back the step before what follows it. */
+.app-marketing .linkedin-comments__privacy { margin-block-end: var(--standard-space-16); }
 .post-results__comments .linkedin-comments { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); box-shadow: none; }
 .post-results__more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--standard-space-12); color: var(--standard-earth); font-size: var(--standard-text-14); }
 
@@ -64,13 +66,20 @@
 :is(.post-card__notes, .post-results__list .app-title-cell) .app-notice { display: block; margin: 0; padding: var(--standard-space-8) var(--standard-space-12); line-height: var(--standard-line-interface); }
 :is(.post-card__notes, .post-results__list .app-title-cell) .app-notice a { overflow-wrap: normal; }
 .post-results__list .app-title-cell .app-notice { margin-block-start: var(--standard-space-4); }
-.post-card__foot .linkedin-comments-button { min-height: var(--standard-tap-computer); margin: 0; border: 1px solid var(--standard-border-30); }
+/* The table draws a name's link as a block; inside a reason the link stays in its sentence, its tap area outside the line. */
+.post-results__list .app-title-cell .app-notice a { display: inline-block; margin-block: -12px; }
+.post-results__list .app-title-cell .standard-button-wrap { display: flex; width: fit-content; margin-block-end: var(--standard-space-8); }
+/* One look for this button on every width. */
+.standard-button.linkedin-comments-button { border-color: var(--standard-border-30); }
+.linkedin-comments a.standard-button { text-decoration: none; }
 
-/* The list: today's columns, closer together, with the post's name fixed while the numbers scroll. */
+/* The list: today's columns, closer together, with the post's name fixed while the numbers scroll. Where its own room
+   cannot hold the table (a phone, or a tablet beside the side menu) every post is a card with all of its figures. */
+.post-results__room { container: post-list / inline-size; min-width: 0; }
 .app-marketing .post-results__note { margin: 0 0 var(--standard-space-12); }
 .app-marketing .post-results__list .app-title-cell > a { margin-block: -8px; padding-block: 11px; }
 .post-results__list .app-title-cell a svg { display: inline; vertical-align: -2px; }
-@media (min-width: 701px) {
+@container post-list (min-width: 1000px) {
   .post-results__list { border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
   .post-results__list .app-table th { padding: var(--standard-space-8); font-weight: var(--standard-weight-bold); }
   .post-results__list .app-table tr > td { padding: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); }
@@ -79,13 +88,28 @@
   .post-results__list .app-table tbody tr { height: 56px; }
   .post-results__list .app-table tbody tr:hover > td.app-title-cell { background: var(--standard-cream); }
 }
-/* On a phone each post is one card: its name and notes, then its facts in two columns. */
-@media (max-width: 700px) {
-  .post-results__list .pa-table tr:not(.linkedin-comments-row) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8) var(--standard-space-16); margin-bottom: var(--standard-space-12); padding: var(--standard-space-16); border-color: var(--standard-border-20); border-radius: var(--standard-radius-16); }
-  .post-results__list .pa-table td { gap: var(--standard-space-8); padding: 0; }
-  .post-results__list .pa-table td.app-title-cell { grid-column: 1 / -1; min-width: 0; max-width: none; gap: var(--standard-space-4); padding-bottom: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); }
+/* A post's card: its name and notes, then its facts in two columns. */
+@container post-list (max-width: 999px) {
+  .post-results__list { overflow: visible; border: 0; background: none; }
+  .post-results__list .pa-table { display: block; width: 100%; white-space: normal; }
+  .post-results__list .pa-table thead { display: none; }
+  .post-results__list .pa-table tbody { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row dense; gap: var(--standard-space-16); width: 100%; }
+  .post-results__list .pa-table tr:not(.linkedin-comments-row) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: var(--standard-space-8) var(--standard-space-16); box-sizing: border-box; width: 100%; margin: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+  .post-results__list .pa-table td:not(.linkedin-comments-cell) { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); width: 100%; padding: 0; border: 0; text-align: end; }
+  .post-results__list .pa-table td:not(.linkedin-comments-cell)::before { content: attr(data-label); display: block; flex-shrink: 1; min-width: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); text-align: start; white-space: normal; }
+  .post-results__list .pa-table tr > td.app-title-cell:first-child { display: grid; grid-column: 1 / -1; gap: var(--standard-space-4); min-width: 0; max-width: none; padding-bottom: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); text-align: start; }
+  .post-results__list .pa-table tr > td.app-title-cell:first-child::before { display: none; }
+  .post-results__list .app-title-cell .standard-button-wrap { margin-block-end: var(--standard-space-4); }
   /* Platform and date take a line each: a full date does not fit beside its word in half a phone. */
   .post-results__list .pa-table td:is(:nth-child(2), :nth-child(3)) { grid-column: 1 / -1; }
-  .post-results__list .pa-table td::before { flex-shrink: 1; min-width: 0; font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); text-align: start; white-space: normal; }
+  .post-results__list .pa-table tr.linkedin-comments-row { display: block; grid-column: 1 / -1; width: 100%; margin: 0; padding: 0; border: 0; background: none; }
+  .post-results__list .pa-table td.linkedin-comments-cell { display: block; box-sizing: border-box; width: 100%; padding: 0; border: 0; text-align: start; white-space: normal; }
+  .post-results__list .pa-table td.linkedin-comments-cell::before { display: none; }
 }
-@media (max-width: 767px) { .post-card__foot .linkedin-comments-button { min-height: var(--standard-tap-phone); } }
+@container post-list (min-width: 640px) and (max-width: 999px) {
+  .post-results__list .pa-table tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  /* The last card, or «عرض الكل», ends clear of the fixed bottom bar. */
+  .post-results, .post-results__list { margin-block-end: var(--standard-space-16); }
+}

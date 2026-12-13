@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
+import { Button } from "@/components/ui/standard/Button";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { loadLinkedInComments, type LinkedInComment, type LinkedInCommentsView } from "@/lib/marketingOS/instagram";
 import { ErrorNotice, dateText, useStudio } from "../StudioWorkspace";
@@ -90,8 +91,8 @@ export function LinkedInComments({
       <div className="app-card-top linkedin-comments__top">
         <h3 id={headingId} className="linkedin-comments__title" ref={headingRef} tabIndex={-1}>{s.text("تعليقات لينكدإن", "LinkedIn comments")}</h3>
         {view?.external_url && (
-          <a className="app-btn linkedin-comments__post-link" href={view.external_url} target="_blank" rel="noopener noreferrer">
-            {s.text("فتح المنشور على لينكدإن", "Open the post on LinkedIn")} <ExternalLink size={14} aria-hidden="true" />
+          <a className="standard-button standard-button--secondary linkedin-comments__post-link" href={view.external_url} target="_blank" rel="noopener noreferrer">
+            <span className="standard-button__content">{s.text("فتح المنشور على لينكدإن", "Open the post on LinkedIn")} <ExternalLink size={14} aria-hidden="true" /></span>
           </a>
         )}
       </div>
@@ -101,9 +102,9 @@ export function LinkedInComments({
         <div className="linkedin-comments__failure">
           <ErrorNotice error={localizedError} />
           {failure === "reconnect" && (canOpenConnections
-            ? <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
+            ? <Link className="standard-button standard-button--secondary" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
             : <p className="linkedin-comments__detail">{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</p>)}
-          {canRetry && <button type="button" className="app-btn" onClick={() => { retryingRef.current = true; setAttempt(value => value + 1); }}>{s.text("أعد المحاولة", "Try again")}</button>}
+          {canRetry && <Button tone="secondary" onClick={() => { retryingRef.current = true; setAttempt(value => value + 1); }}>{s.text("أعد المحاولة", "Try again")}</Button>}
         </div>
       )}
       {!loading && !failure && view && !view.comments.length && (

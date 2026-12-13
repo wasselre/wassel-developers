@@ -578,6 +578,8 @@ async function checkWideMap(page, origin, width, lang, service) {
   const first = await pins();
   const far = Math.max(...first.map((pin) => pin.x)) - Math.min(...first.map((pin) => pin.x));
   if (first.length < 5 || far < width / 4) throw new Error(`${label}: the first view shows ${first.length} pins, ${far} px apart: ${first.map((pin) => pin.text).join(' | ')}`);
+  const cut = await page.evaluate(() => { const map = document.querySelector('.places-map__area').getBoundingClientRect(); return [...document.querySelectorAll('.place-pin button')].filter((el) => { const box = el.getBoundingClientRect(); return box.left < map.left || box.right > map.right; }).map((el) => el.textContent); });
+  if (cut.length) throw new Error(`${label}: names run out of the map: ${cut.join(' | ')}`);
   for (let press = 1; await page.locator('.place-pin--group').count(); press += 1) {
     if (press > 8) throw new Error(`${label}: pressing a gathered pin never parts its places`);
     const before = JSON.stringify(await pins());

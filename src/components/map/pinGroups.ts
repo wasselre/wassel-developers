@@ -7,10 +7,10 @@ export const within = (cell: number): PinHides => (across, down) => across < cel
 /** A name's height on the map, and about how wide it is drawn (placesMap.css: 13 px letters, its padding, 240 px at most). */
 const NAME_HIGH = 30;
 export const nameWidth = (name: string) => Math.min(240, name.length * 7 + 32);
-/** Named pins gather when one name would cover half of the other or more; names that only touch stay apart. */
+/** Named pins gather when one name would cover a quarter of the other or more; names that only touch stay apart. */
 export const nameHidden: PinHides = (across, down, first, pin) => {
   const a = nameWidth((first as { name?: string }).name ?? ''), b = nameWidth((pin as { name?: string }).name ?? '');
-  return down < NAME_HIGH && (a + b) / 2 - across > Math.min(a, b) / 2;
+  return down < NAME_HIGH && (a + b) / 2 - across > Math.min(a, b) / 4;
 };
 
 export interface PinGroup<T> { key: string; x: number; y: number; pins: T[] }

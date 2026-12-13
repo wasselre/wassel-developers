@@ -173,6 +173,11 @@
 }
 
 /* ── the list view ────────────────────────────────────────────────────────── */
+/* Lines or columns by the list's own width: at 820 px the side menu leaves it 476. */
+.material-groups--list {
+  container: material-list / inline-size;
+}
+
 .material-list {
   overflow: hidden;
   border: 1px solid var(--standard-border-20);
@@ -268,7 +273,7 @@
   gap: var(--standard-space-4);
 }
 
-@media (max-width: 767.98px) {
+@container material-list (max-width: 719.98px) {
   .material-row > :not(.material-row__thumb, .material-row__main) {
     grid-column: 2;
   }
@@ -277,20 +282,22 @@
     align-self: start;
   }
 
-  /* Title, tags, and one line of facts (P13.S9.4); the size is in the file's details. */
+  /* Title, tags, and one line of facts (P13.S9.4); the owner and the size are in the file's details. */
   .material-row__facts {
     display: flex;
     flex-wrap: wrap;
     column-gap: var(--standard-space-12);
   }
 
+  .material-row__owner,
   .material-row__size {
     display: none;
   }
 }
 
-@media (min-width: 768px) {
-  .material-list__heads {
+@container material-list (min-width: 720px) {
+  /* Said once, above the first group: every group has the same columns. */
+  .material-group:first-child .material-list__heads {
     display: grid;
     min-height: 40px;
     align-items: center;

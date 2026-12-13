@@ -65,7 +65,7 @@ export default function MaterialGroups({ groups, grouping, layout, types, links,
               <div className="material-list__heads" aria-hidden="true">
                 <span>{t('files.library.col.title')}</span>
                 <span>{ar ? 'من يراه' : 'Who can see it'}</span>
-                <span>{t('files.library.col.linked')}</span>
+                <span>{ar ? 'مرتبط بـ' : 'Linked to'}</span>
                 <span>{t('files.library.col.owner')}</span>
                 <span>{t('files.library.col.date_size')}</span>
               </div>

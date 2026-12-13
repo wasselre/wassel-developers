@@ -98,3 +98,5 @@
   .br-colour { grid-template-columns: auto minmax(0, 1fr) auto; }
   .br-colour__code { grid-row: 2; grid-column: 2; }
 }
+/* Four colours on a phone: two and two, never one alone on a row. */
+@media (max-width: 767px) { .br-swatches:has(> li:nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

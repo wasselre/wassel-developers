@@ -154,15 +154,15 @@ async function main() {
           const retry = () => page.getByRole('button', { name: t('Try again', 'إعادة المحاولة'), exact: true }).first();
           const brandName = () => page.getByRole('textbox', { name: t('Name in English', 'الاسم بالإنجليزية'), exact: true });
           const brandSave = () => page.getByRole('button', { name: t('Save the brand', 'حفظ الهوية'), exact: true });
-          await fresh('/m/studio/brand', 'fail=writer.saveBrand'); await brandName().waitFor(); assert(await brandSave().isDisabled(), 'Unchanged brand enabled Save.');
+          await fresh('/m/studio/brand', 'fail=writer.saveBrand'); await page.getByRole('button', { name: t('Edit: The company', 'تعديل: الشركة'), exact: true }).click(); await brandName().waitFor(); assert(await brandSave().isDisabled(), 'Unchanged brand enabled Save.');
           await brandName().fill('TEST refused brand'); await brandSave().click(); await page.getByRole('alert').waitFor(); await layout('brand-refused');
           await brandName().fill('TEST latest brand'); await retry().click();
           await page.waitForFunction(() => JSON.parse(localStorage.getItem('marketing-controls-studio'))?.brand?.name_en === 'TEST latest brand');
           assert((await calls('writer.saveBrand')).length === 2 && (await calls('writer.saveBrand'))[1].args[0].name_en === 'TEST latest brand', 'Brand retry did not use latest fields.');
           await page.getByRole('button', { name: t('Saved', 'تم الحفظ'), exact: true }).waitFor(); await layout('brand-acknowledged');
           await page.waitForTimeout(2200); assert(await brandSave().isDisabled(), 'Acknowledged brand remained dirty.');
-          await brandName().fill('TEST unfinished brand'); await open('/m/studio'); await open('/m/studio/brand'); await brandName().waitFor(); assert(await brandName().inputValue() === 'TEST unfinished brand', 'Reopening lost brand draft.');
-          await page.getByRole('button', { name: t('Discard changes', 'تجاهل التغييرات'), exact: true }).click(); assert(await brandName().inputValue() === 'TEST latest brand', 'Discard lost acknowledged brand.'); await layout('brand-draft-discarded');
+          await page.getByRole('button', { name: t('Edit: The company', 'تعديل: الشركة'), exact: true }).click(); await brandName().fill('TEST unfinished brand'); await open('/m/studio'); await open('/m/studio/brand'); await brandName().waitFor(); assert(await brandName().inputValue() === 'TEST unfinished brand', 'Reopening lost brand draft.');
+          await page.getByRole('button', { name: t('Discard changes', 'تجاهل التغييرات'), exact: true }).click(); await page.getByRole('button', { name: t('Edit: The company', 'تعديل: الشركة'), exact: true }).click(); assert(await brandName().inputValue() === 'TEST latest brand', 'Discard lost acknowledged brand.'); await layout('brand-draft-discarded');
           await fresh('/m/studio', 'fail=writer.cards'); await page.getByRole('alert').waitFor(); await layout('writer-read-refused'); await retry().click(); await page.getByRole('alert').waitFor({ state: 'hidden' }); assert((await calls('writer.cards')).length === 2, 'Read Retry did not await a fresh read.'); await layout('writer-read-recovered');
           await fresh(`/m/studio/profiles/${uuid(60)}`, 'after=writer.act:profile_save&fail=writer.profile&fail-count=2');
           const profileName = () => page.getByRole('textbox', { name: t('Name in English', 'الاسم بالإنجليزية'), exact: true }); await profileName().waitFor(); await profileName().fill('TEST saved profile version');
@@ -183,11 +183,11 @@ async function main() {
         if (full || process.argv.includes('--corrections-only')) {
           const fresh = async (path, query = '') => { await open(path, query); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); };
           await fresh('/m/studio/brand');
-          const rule = page.getByRole('textbox', { name: t('Rule in Arabic', 'القاعدة بالعربية'), exact: true }).first(); await rule.waitFor();
+          const rule = page.getByRole('textbox', { name: t('Rule in Arabic', 'القاعدة بالعربية'), exact: true }).first(); await page.getByRole('button', { name: t('Edit: Voice: house rules', 'تعديل: النبرة: قواعد الشركة'), exact: true }).click(); await rule.waitFor();
           await rule.fill('قاعدة عربية طويلة للاختبار'); await rule.focus(); await page.waitForTimeout(180);
-          const labels = await page.locator('.sec-pair .standard-field__label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
-          assert(labels.every((label) => label.height <= label.line + 1), `Brand paired label still wraps over its value: ${JSON.stringify(labels)}`); await layout('brand-readable-paired-labels');
-          await fresh('/m/studio/brand'); await rule.waitFor();
+          const labels = await page.locator('.br-words .standard-field__label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
+          assert(labels.length >= 2 && labels.every((label) => label.height <= label.line + 1), `Brand paired label still wraps over its value: ${JSON.stringify(labels)}`); await layout('brand-readable-paired-labels');
+          await fresh('/m/studio/brand'); await page.getByRole('button', { name: t('Edit: Type', 'تعديل: الخطوط'), exact: true }).click(); await page.getByRole('button', { name: t('Edit: Voice: house rules', 'تعديل: النبرة: قواعد الشركة'), exact: true }).click(); await page.getByRole('button', { name: t('Edit: Calls to action', 'تعديل: الدعوات إلى الإجراء'), exact: true }).click(); await rule.waitFor();
           await page.getByRole('textbox', { name: t('Heading font', 'خط العناوين'), exact: true }).focus();
           for (let step = 0; step < 16; step++) { await page.keyboard.press('Tab'); if (await rule.evaluate((node) => document.activeElement === node)) break; }
           assert(await rule.evaluate((node) => document.activeElement === node), 'Normal keyboard navigation never reached the rule.');
@@ -198,12 +198,13 @@ async function main() {
           };
           await focusVisible(); await rule.fill('TEST dirty keyboard rule'); await focusVisible();
           const cta = page.getByRole('textbox', { name: t('In Arabic', 'بالعربية'), exact: true }).first();
+          let checkedFields = 0;
           for (let step = 0; step < 60; step++) {
             await page.keyboard.press('Tab');
-            if (await page.evaluate(() => document.activeElement?.matches('.sec-pair input.standard-field__input'))) await focusVisible();
+            if (await page.evaluate(() => document.activeElement?.matches('.br-words input.standard-field__input'))) { await focusVisible(); checkedFields++; }
             if (await cta.evaluate((node) => document.activeElement === node)) break;
           }
-          assert(await cta.evaluate((node) => document.activeElement === node), 'Keyboard did not reach the later CTA field.'); await layout('brand-keyboard-visible-fields');
+          assert(await cta.evaluate((node) => document.activeElement === node), 'Keyboard did not reach the later CTA field.'); assert(checkedFields >= 1, 'The keyboard walk checked no Brand field behind the save bar.'); await layout('brand-keyboard-visible-fields');
           await fresh('/m/rules/new'); const ruleSave = page.getByRole('button', { name: t('Save the rule', 'احفظ القاعدة'), exact: true }); await ruleSave.waitFor();
           assert(await ruleSave.isDisabled(), 'Empty rule enabled Save.');
           await page.getByRole('textbox', { name: t('Name', 'الاسم'), exact: true }).fill('TEST unsaved phone rule');

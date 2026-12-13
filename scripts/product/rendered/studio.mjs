@@ -132,7 +132,7 @@ async function open(page, origin, width, lang, query, hash) {
     return !bar || (bar.classList.contains(phone ? 'shell-tabs--phone' : 'shell-tabs--computer') && !bar.classList.contains('shell-tabs--measuring'));
   }, width < 768);
   // The page's own heading or its way back: the page has drawn under the strip.
-  await page.locator('.app-section-head h1, .app-section-head h2, .app-back').first().waitFor({ state: 'visible' });
+  await page.locator('.standard-page-top h1, .app-section-head h1, .app-section-head h2, .app-back').first().waitFor({ state: 'visible' });
 }
 
 /**

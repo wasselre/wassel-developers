@@ -717,20 +717,20 @@ SELECT pg_temp.lk_patch_until('app_private.inventory_action(text,uuid,uuid,jsonb
 $new$);
 
 -- ---------------------------------------------------------------- reversing an instalment payment
--- On a closed deal it must not take back money already refunded or kept. The deal's locks come
--- first, before the instalment's, and the status is read again under them.
+-- On a closed deal it must not take back money already refunded or kept.
+-- Every change here first locks the unit, then the reservation, and only then reads the status:
+-- the order the money steps keep too. So a payment never waits for a step that waits for it, and
+-- none is recorded on a deal that is being cancelled at that moment.
 SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
-  $old$  IF p_action = 'payment_void' THEN
-    SELECT * INTO pay FROM public.app_instalment_payments WHERE id = app_private.lz_uuid(p->>'payment_id');$old$,
-  $new$  IF p_action = 'payment_record' AND st NOT IN ('confirmed', 'sold') THEN
+  $old$  st := tx.data->>'reservation_status';
+  IF st = 'draft' THEN$old$,
+  $new$  IF p_action <> 'schedule_preview' THEN
     PERFORM 1 FROM public.records u WHERE u.id = app_private.inventory_id(tx.data->'unit_id') FOR UPDATE;
-    PERFORM 1 FROM public.records WHERE id = tx.id FOR UPDATE;
+    SELECT * INTO tx FROM public.records WHERE id = p_reservation AND model_id = rm FOR UPDATE;
+    IF tx.id IS NULL THEN RAISE EXCEPTION 'deal_not_found: This deal is not available' USING ERRCODE = 'WS404'; END IF;
   END IF;
-  IF p_action = 'payment_void' THEN
-    PERFORM 1 FROM public.records u WHERE u.id = app_private.inventory_id(tx.data->'unit_id') FOR UPDATE;
-    SELECT * INTO tx FROM public.records WHERE id = tx.id FOR UPDATE;
-    st := tx.data->>'reservation_status';
-    SELECT * INTO pay FROM public.app_instalment_payments WHERE id = app_private.lz_uuid(p->>'payment_id');$new$,
+  st := tx.data->>'reservation_status';
+  IF st = 'draft' THEN$new$,
   $old$    UPDATE public.app_instalment_payments SET voided_at = now(), voided_by = actor, void_reason = reason WHERE id = pay.id;$old$,
   $new$    IF st IN ('cancelled', 'expired') AND EXISTS (SELECT 1 FROM public.app_deal_settlements x WHERE x.reservation_id = tx.id)
        AND (SELECT m.available FROM app_private.deal_money_rows(tx.id) m) < pay.amount THEN

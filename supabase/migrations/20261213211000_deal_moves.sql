@@ -355,14 +355,6 @@ SELECT pg_temp.lk_patch(p.oid::regprocedure::text, $old$nullif(tx.data->>'paymen
 
 -- ---------------------------------------------------------------- Collections
 SELECT pg_temp.lk_patch('public.app_collection_action(text,uuid,jsonb)',
-  $old$  ELSIF p_action = 'schedule_save' THEN
-$old$,
-  $new$  ELSIF p_action = 'schedule_save' THEN
-    -- The unit, then the reservation, before the schedule: the order a move keeps too.
-    PERFORM 1 FROM public.records u WHERE u.id = app_private.inventory_id(tx.data->'unit_id') FOR UPDATE;
-    SELECT * INTO tx FROM public.records WHERE id = tx.id FOR UPDATE;
-    IF coalesce(tx.data->>'reservation_status', '') NOT IN ('confirmed', 'sold') THEN RAISE EXCEPTION 'reservation_closed: This reservation is cancelled or expired' USING ERRCODE = 'WS409'; END IF;
-$new$,
   $old$      'deal_value', deal, 'fee_deducted', fee, 'version', s.version));
 $old$,
   $new$      'deal_value', deal, 'fee_deducted', fee, 'version', s.version));

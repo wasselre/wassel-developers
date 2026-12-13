@@ -168,3 +168,10 @@ and no refund comes back to the list as `decision`. The actions `request_refund`
 ## Checks
 
 `node scripts/test-deal-money-database.mjs` (also run with the unit tests by `scripts/deal-money-database.test.mjs`).
+
+## Two people at the same moment
+
+Every action on a deal's money, and every change in Collections (`app_collection_action`: a payment, a reversal, a waiver,
+a schedule), locks the unit, then the reservation, and reads the deal's status only after that. A move locks both units,
+then both reservations, each pair in id order. So two actions never wait for each other, and a payment is never recorded on
+a deal that is being cancelled at that moment: it lands before the cancellation and is counted in it, or it is refused.

@@ -280,3 +280,6 @@
 }
 /* The default welcome's hint: a few words and its ⓘ on one line (owner, 12 Dec 2026). */
 .wa-hint-help { display: inline-flex; flex-wrap: wrap; gap: var(--standard-space-4); align-items: center; }
+
+/* A tablet or a small laptop: four figures beside the side menu cut their names, so two a row, as on a phone. */
+@media (min-width: 768px) and (max-width: 1199px) { .wa-assistant .standard-key-figures { --standard-key-figures-columns: 2; } }

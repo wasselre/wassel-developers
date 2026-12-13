@@ -273,7 +273,7 @@ async function checkScreen(page, origin, width, lang) {
 async function checkTry(page, origin, width) {
   const label = `assistant-try-${width}`;
   await open(page, origin, width);
-  const cases = [['stop', 'opt_out'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
+  const cases = [['stop', 'opt_out'], ['وقف؟', 'opt_out'], ['عندي وقف', 'model'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
     ['السلام عليكم', 'greeting'], ['كم السعر؟', 'model'], ['هل البنك بيوافق على تمويلي؟', 'handover'], ['تفسير العقد قانونيا', 'refused']];
   for (const [text, rule] of cases) { const got = await tryText(page, text); if (got !== rule) throw new Error(`${label}: «${text}» fired ${got}, expected ${rule}`); }
   const chip = await page.locator('.wa-try__result .standard-status-chip').textContent();
@@ -291,6 +291,12 @@ async function checkTry(page, origin, width) {
   await box.fill('قف');
   await add.click();
   if (!await rules.getByText(/قصيرة: الكلمة المضافة تحتاج ثلاثة أحرف/).count()) throw new Error(`${label}: a two-letter opt-out word is accepted`);
+  // «وقف» alone is built in (Saad, 13 Dec): listed with the locked whole-message words, and adding it leaves one locked chip.
+  const whole = rules.locator('.wa-words').filter({ hasText: 'إيقاف إذا كانت الرسالة كلها' });
+  const builtIn = whole.locator('.wa-word').filter({ hasText: /^وقف/ });
+  await whole.getByRole('textbox', { name: 'أضف كلمة' }).fill('وقف');
+  await whole.getByRole('button', { name: 'إضافة' }).click();
+  if (await builtIn.count() !== 1 || await builtIn.getByRole('button').count() || !(await builtIn.textContent()).includes('مدمجة')) throw new Error(`${label}: «وقف» is not shown once as a built-in word`);
   // A word added on screen applies to the try at once, before any save, as a whole word only.
   await box.fill('وقف');
   await add.click();

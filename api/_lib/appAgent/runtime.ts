@@ -41,6 +41,7 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
 }, generate?: Generate, memoryGenerate?: TextGenerate, later?: (work: MemoryWork) => void): Promise<{
     committed: boolean;
     reason?: string;
+    stopped?: boolean;
 }> {
     // Every model call of this reply is metered against its job, so ai_usage gives the reply's exact cost (12 Dec).
     const entity = { kind: 'wa_agent_job', id: job.id };
@@ -56,7 +57,10 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     if (cut || gap)
         logMemory('history_cut', { job: job.id, cut, older_hidden: gap });
     const plan = await planAgentTurn(context, generate);
-    const result = await rpc<{ committed: boolean; reason?: string }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
+    const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
+    // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
+    // confirmed to the customer, `if (result?.stopped) await confirmStop(session, chatWid, messageId)`. `stopped` is
+    // false when the customer had already come back after that message. It must never fail the saved turn.
     if (result?.committed && context.messages.length > MEMORY_WINDOW) {
         const work: MemoryWork = budgetMs => updateChatMemory(svc, job, context, memoryGenerate, entity, budgetMs);
         if (later)

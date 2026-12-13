@@ -23,7 +23,7 @@ import {
   type AssistantSettings, type BrokerPolicy, type Language, type RefusedTopic,
 } from './settings.js';
 import { companyNameForText } from '../companyProfile/format.js';
-import { BUILT_IN_GREETINGS, EXTRA_OPT_OUT_PHRASES, EXTRA_PERSON_ASK, isOnlyGreeting } from './builtInWords.js';
+import { BUILT_IN_GREETINGS, EXTRA_OPT_OUT_EXACT, EXTRA_OPT_OUT_PHRASES, EXTRA_PERSON_ASK, bareWord, isExtraOptOutWord, isOnlyGreeting } from './builtInWords.js';
 import { whatsappAgent as agentConfig } from '../../../config/runtimeBindings.js';
 
 /** The signals code reads from the customer's words. visit and high_budget come from the turn, not from words. */
@@ -72,6 +72,8 @@ export const BUILT_IN_EXAMPLES: Record<SignalTrigger | 'broker', { ar: string[];
 export const DEFAULT_OPT_OUT_PHRASES = ['لا تتواصل', 'لا ترسل', 'لا تراسل', 'وقف الرسائل', 'ايقاف الرسائل', 'إيقاف الرسائل', 'الغاء الاشتراك', 'إلغاء الاشتراك', 'unsubscribe', 'stop messaging'] as const;
 /** Words that stop messages when the message is only that word (a full stop or "!" may follow). */
 export const DEFAULT_OPT_OUT_EXACT = ['stop', 'إيقاف', 'ايقاف'] as const;
+/** Every built-in whole-message word, for the settings screen: the required ones, then the ones only code keeps. */
+export const BUILT_IN_OPT_OUT_EXACT: readonly string[] = [...DEFAULT_OPT_OUT_EXACT, ...EXTRA_OPT_OUT_EXACT];
 /** What counts as a bare greeting: the whole message, without trailing punctuation. */
 export const DEFAULT_GREETING_WORDS = ['السلام عليكم', 'السلام عليكم ورحمة الله', 'السلام عليكم ورحمة الله وبركاته', 'هلا', 'مرحبا', 'أهلا', 'hello', 'hi', 'hey'] as const;
 
@@ -244,9 +246,24 @@ export function optOutMatch(rules: AssistantRules, raw: string): { word: string 
   if ((containsAny(folded, DEFAULT_OPT_OUT_PHRASES) || containsAny(folded, EXTRA_OPT_OUT_PHRASES)) && optOutShaped(folded)) return { word: null };
   const own = addedMatch(folded, rules.opt_out_phrases.filter((w) => !(DEFAULT_OPT_OUT_PHRASES as readonly string[]).includes(w)));
   if (own) return { word: own };
+  if (isExtraOptOutWord(raw)) return { word: null };
   const whole = folded.replace(/[!.]$/, '').trim();
   const exact = withRequired(rules.opt_out_exact, DEFAULT_OPT_OUT_EXACT).find((w) => foldForTopics(w) === whole);
   return exact ? { word: (DEFAULT_OPT_OUT_EXACT as readonly string[]).includes(exact) ? null : exact } : null;
+}
+
+const BUILT_IN_WHOLE_STOPS = new Set([...BUILT_IN_OPT_OUT_EXACT, ...DEFAULT_OPT_OUT_PHRASES, ...EXTRA_OPT_OUT_PHRASES].map(bareWord));
+/**
+ * The whole message is a stop: a built-in word or phrase (null word), or one of the company's own. Surer than
+ * optOutMatch, which also finds a phrase inside a short message: it files the stop of a message the assistant never
+ * reads (a colleague has the chat, or it is off), so «وقف» and «لا ترسل» count only when nothing else is said.
+ */
+export function wholeMessageStop(rules: AssistantRules, raw: string): { word: string | null } | null {
+  const whole = bareWord(raw);
+  if (!whole) return null;
+  if (BUILT_IN_WHOLE_STOPS.has(whole)) return { word: null };
+  const own = [...rules.opt_out_exact, ...rules.opt_out_phrases].find((w) => bareWord(w) === whole);
+  return own === undefined ? null : { word: own };
 }
 export const isOptOutBy = (rules: AssistantRules, raw: string): boolean => optOutMatch(rules, raw) !== null;
 
@@ -424,4 +441,4 @@ export function followupWordingProblem(line: string): 'empty' | 'too_long' | 'li
 }
 
 /** How many phrases the built-in lists hold, for the settings screen. */
-export const BUILT_IN_COUNTS = { greetings: BUILT_IN_GREETINGS.length, opt_out: DEFAULT_OPT_OUT_PHRASES.length + DEFAULT_OPT_OUT_EXACT.length + EXTRA_OPT_OUT_PHRASES.length };
+export const BUILT_IN_COUNTS = { greetings: BUILT_IN_GREETINGS.length, opt_out: DEFAULT_OPT_OUT_PHRASES.length + BUILT_IN_OPT_OUT_EXACT.length + EXTRA_OPT_OUT_PHRASES.length };

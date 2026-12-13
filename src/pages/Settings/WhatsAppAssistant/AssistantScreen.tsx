@@ -25,7 +25,7 @@ import {
   assistantNameOk, openingLineProblem, type HandoverTrigger, type RefusedTopic,
 } from '@/lib/whatsappAgent/settings';
 import {
-  BUILT_IN_COUNTS, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, SIGNAL_TRIGGERS, VISIT_TIMEZONES, WAIT_SECONDS, defaultFixedLine, followupWordingProblem,
+  BUILT_IN_COUNTS, BUILT_IN_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, SIGNAL_TRIGGERS, VISIT_TIMEZONES, WAIT_SECONDS, defaultFixedLine, followupWordingProblem,
   rulesProblem, type AssistantRules, type FixedLineKey, type FollowupWording, type VisitTimezone,
 } from '@/lib/whatsappAgent/rules';
 import { More, NumberField, SettingRow, SettingsCard, TestNumbers, WordList, type T } from './parts';
@@ -336,7 +336,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <More label={t('Words and fixed lines (optional)', 'الكلمات والجمل الثابتة (اختياري)')} openLabel={t('Close', 'إغلاق')}>
               {noRules && <p className="wa-reason">{noRules}</p>}
               <WordList t={t} anywhere heading={t('Extra stop words', 'كلمات إيقاف إضافية')} label={t('Add a word', 'أضف كلمة')} words={r.opt_out_phrases} locked={DEFAULT_OPT_OUT_PHRASES} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_phrases: w })} />
-              <WordList t={t} heading={t('Stop when the whole message is', 'إيقاف إذا كانت الرسالة كلها')} label={t('Add a word', 'أضف كلمة')} words={r.opt_out_exact} locked={DEFAULT_OPT_OUT_EXACT} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_exact: w })} />
+              <WordList t={t} heading={t('Stop when the whole message is', 'إيقاف إذا كانت الرسالة كلها')} label={t('Add a word', 'أضف كلمة')} words={r.opt_out_exact} locked={BUILT_IN_OPT_OUT_EXACT} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_exact: w })} />
               <WordList t={t} heading={t('Extra greetings', 'تحيات إضافية')} label={t('Add a greeting', 'أضف تحية')} words={r.greeting.words} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ greeting: { ...r.greeting, words: w } })} />
               <div className="wa-row wa-row--two">
                 <TextField label={t('Greeting reply in Arabic', 'رد التحية بالعربية')} value={r.greeting.reply_ar} textarea rows={2} maxLength={300} dir="rtl" disabled={!canRules} onChange={(v) => setRules({ greeting: { ...r.greeting, reply_ar: v } })} />

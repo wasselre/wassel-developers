@@ -39,6 +39,17 @@ export const CHECK_HINTS = {
   'no-underlines': 'Links and link-like buttons use the standard-link look: colour and weight, a hover background, no underline (owner UI rule 7).',
 };
 
+/**
+ * A page's style file stays loaded once the page has been opened, so a class that two page files define restyles the
+ * other page in the same visit: on 13 Dec 2026 Brochures' rows squeezed Brand's fields, though each page passed alone.
+ * These are the shared parts that several files style on purpose. Any other page gives its classes its own prefix.
+ */
+export const SHARED_CLASSES = new Set([
+  'app-card', 'app-check', 'app-chip', 'app-empty', 'app-eyebrow', 'app-grid', 'app-marketing', 'app-modal-footer', 'app-muted', 'app-notice',
+  'app-sales', 'app-sales-workspace', 'linkedin-comments', 'marketing-batch-plan', 'marketing-modal-actions', 'mos-root', 'mw-page', 'pa-table', 'pm-standard',
+  'pm-standard__head', 'settings-std', 'shell-frame', 'sidebar',
+]);
+
 const NAMED_RGB = new Set([
   '248,245,233', '255,255,255', '48,40,32', '107,66,38', '232,217,192',
   '184,115,79', '142,47,34', '246,222,216', '47,86,52', '226,236,223', '138,122,108',
@@ -698,6 +709,51 @@ export function countFindings(source, fileName = 'source.tsx') {
   return Object.fromEntries(CHECK_IDS.map((id) => [id, findings[id].length]));
 }
 
+/** Splits a selector list at its own commas, never at those inside :is(), :has() or an attribute. */
+function selectorParts(list) {
+  const parts = [''];
+  let depth = 0;
+  for (const letter of list) {
+    if (letter === '(' || letter === '[') depth += 1;
+    else if (letter === ')' || letter === ']') depth -= 1;
+    if (letter === ',' && depth === 0) parts.push('');
+    else parts[parts.length - 1] += letter;
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/**
+ * The classes a style file defines: those its selectors begin with. A first part that names a second class, as
+ * `.shared.own-page` or `.shared:has(.own-part)` does, reaches only that page, so it defines none.
+ */
+export function definedClasses(source) {
+  const names = new Set();
+  for (const [, selectors] of stripComments(source).matchAll(/([^{};]+)\{/g)) {
+    if (selectors.trim().startsWith('@')) continue;
+    for (const part of selectorParts(selectors)) {
+      let depth = 0, end = 0;
+      for (; end < part.length && (depth > 0 || !/[\s>+~]/.test(part[end])); end += 1) {
+        if ('(['.includes(part[end])) depth += 1;
+        else if (')]'.includes(part[end])) depth -= 1;
+      }
+      const classes = [...part.slice(0, end).matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((match) => match[1]);
+      if (part.startsWith('.') && classes.length === 1) names.add(classes[0]);
+    }
+  }
+  return names;
+}
+
+/** Classes defined by more than one page file: { name: [files] }. The kit's own files and the development previews are left out. */
+export function sharedClassNames(sources) {
+  const owners = new Map();
+  for (const [file, source] of Object.entries(sources)) {
+    const name = file.replaceAll('\\', '/');
+    if (!name.endsWith('.css') || name.startsWith(STANDARD_PREFIX) || name.startsWith('src/dev/')) continue;
+    for (const className of definedClasses(source)) owners.set(className, [...(owners.get(className) ?? []), name]);
+  }
+  return Object.fromEntries([...owners].filter(([name, files]) => files.length > 1 && !SHARED_CLASSES.has(name)).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 export function sourceFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -795,6 +851,8 @@ function main() {
   const comparison = compareBaseline(current, baseline);
   const update = process.argv.includes('--update-baseline');
   const problems = comparison.problems;
+  const clashes = sharedClassNames(Object.fromEntries(sourceFiles('src').filter((file) => file.endsWith('.css')).map((file) => [file, readFileSync(file, 'utf8')])));
+  for (const [name, files] of Object.entries(clashes)) problems.push(`class-names .${name}: defined in ${files.join(' and ')}. Give each page's classes their own prefix`);
   if (update && !problems.length && (comparison.decreases.length || comparison.changes.length)) {
     writeFileSync(BASELINE_FILE, `${JSON.stringify(loweredBaseline(current, baseline), null, 2)}\n`);
   }
@@ -813,7 +871,7 @@ function main() {
     console.log(`  ${allowed.file}:${allowed.line}:${allowed.column} ${allowed.check}: ${allowed.reason}`);
   }
   if (problems.length) {
-    console.error(`Design findings may only decrease:\n  ${problems.join('\n  ')}`);
+    console.error(`Design findings may only decrease, and no two pages may define one class:\n  ${problems.join('\n  ')}`);
     process.exitCode = 1;
   } else if (comparison.decreases.length || comparison.changes.length) {
     console.log(`${update ? 'Baseline lowered' : 'Lower the baseline'}:\n  ${comparison.decreases.join('\n  ')}`);

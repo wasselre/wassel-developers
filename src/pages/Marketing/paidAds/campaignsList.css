@@ -19,7 +19,6 @@
 .cl .app-notice > span { min-width: 0; overflow-wrap: anywhere; }
 .cl .cl-notice:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 
-
 /* The shared boxes own their grid; .app-kpis only names the group for the rendered check. */
 .cl .cl-figures { gap: var(--standard-space-12); margin: 0; }
 
@@ -60,6 +59,8 @@
 .cl .cl-note { display: block; max-width: 280px; min-width: 160px; margin-top: var(--standard-space-4); color: var(--standard-earth); font-size: var(--standard-text-13); line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
 .cl .cl-note--danger { color: var(--standard-danger); }
 .cl .pa-actions { flex-wrap: nowrap; gap: var(--standard-space-8); }
+/* A row that already explains its state is taller, so its actions may take a second line and the table keeps its width. */
+.cl .cl-table tr:has(.cl-note) .pa-actions { flex-wrap: wrap; }
 .cl .pa-actions .app-btn { flex: none; white-space: nowrap; max-width: none; }
 .cl .pa-actions .app-muted { flex: 0 1 auto; min-width: 88px; max-width: 200px; font-size: var(--standard-text-13); line-height: 18px; }
 .cl .pa-actions:has(.standard-failure-banner) { flex-wrap: wrap; white-space: normal; }
@@ -80,6 +81,13 @@
 }
 @media (max-width: 1100px) {
   .cl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Between a phone and a computer the side menu leaves about half the screen: the figures two by two, so an amount is never
+   cut, and the name stays in view while a wide table moves inside its own box (P10.3). */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .cl .cl-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cl .cl-table.pa-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; max-width: 180px; border-inline-end: 1px solid var(--standard-border-14); }
+  .cl .cl-table.pa-table td:first-child { background: var(--standard-white); }
 }
 /* Phone: each row is one compact card: name and status, then its numbers, then its actions (P13.S9.4). */
 @media (max-width: 767px) {

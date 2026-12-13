@@ -49,7 +49,7 @@ export function ContentTasks() {
     restoreTaskPageReturn(back.current);
     back.current = null;
   }, [task]);
-  const { box, tight } = useTight<HTMLDivElement>(720);
+  const { box, tight } = useTight<HTMLDivElement>(900);
   if (task) return <NewContent onClose={() => setCreating(false)} />;
 
   const view = shown.view === 'batches' && !canPlan ? 'all' : shown.view, mine = view === 'mine', { figure } = shown;
@@ -67,7 +67,7 @@ export function ContentTasks() {
   const narrowed = Boolean(f.query.trim() || f.purpose || f.type || f.stage || f.owner);
   const standalone = s.data.standalone.filter((t) => t.status === 'open' && (!mine || t.assignee_user_id === s.userId) && (!s.project || t.project_id === s.project));
   return (
-    <div ref={box} className="rq-page">
+    <div ref={box} className="rq-page" data-tight={tight || undefined}>
       <RequestsHead view={view} onView={(next) => setShown(openView(shown, next))} canPlan={canPlan} onNew={create} onPlan={() => setPlanning(true)} />
       <div className="rq-panel" id={REQUESTS_PANEL} role="tabpanel" aria-labelledby={viewSwitchTabId(REQUESTS_VIEW, view)}>
         {view === 'batches' ? <BatchList /> : (
@@ -78,7 +78,7 @@ export function ContentTasks() {
                   selected={key === 'mine' ? mine : figure === key} onSelect={() => setShown(pressFigure(shown, key))} />
               ))}
             </div>
-            <RequestsFilters tight={tight} value={f} onChange={(change) => setF((old) => ({ ...old, ...change }))} count={items.length} countSaid={!(mine && figure)} />
+            <RequestsFilters value={f} onChange={(change) => setF((old) => ({ ...old, ...change }))} count={items.length} countSaid={!(mine && figure)} />
             {waiting.length > 0 && (
               <div className="rq-note">
                 <AlertCircle aria-hidden="true" />

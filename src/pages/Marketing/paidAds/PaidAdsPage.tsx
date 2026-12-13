@@ -109,10 +109,14 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
   }, [api]);
 
   const projectCampaigns = useMemo(() => new Set(s.data.campaigns.filter((c) => !s.project || c.project_id === s.project).map((c) => c.id)), [s.data.campaigns, s.project]);
-  const inScope = useCallback((o: PaidObject) => belongsTo(o, campaign) && (!s.project || (o.app_campaign_id ? projectCampaigns.has(o.app_campaign_id) : false)), [campaign, s.project, projectCampaigns]);
+  const inProject = useCallback((o: PaidObject) => !s.project || (o.app_campaign_id ? projectCampaigns.has(o.app_campaign_id) : false), [s.project, projectCampaigns]);
+  const inScope = useCallback((o: PaidObject) => belongsTo(o, campaign) && inProject(o), [campaign, inProject]);
   const on = useMemo(() => ({
     campaigns: (ads?.campaigns ?? []).filter(inScope), adsets: (ads?.adsets ?? []).filter(inScope), ads: (ads?.ads ?? []).filter(inScope),
   }), [ads, inScope]);
+  // Lines the Campaign filter could bring back. Without any, the page's own line says why the list is empty; with some,
+  // the filter row says that nothing matches. Never both.
+  const listed = !ads || tab === "results" || (tab === "leads" && !ads.results) ? 0 : tab === "leads" ? broughtLeads(ads.ads.filter(inProject)).length : ads[tab].filter(inProject).length;
   const notOnMeta = s.data.campaigns.filter((c) => (!s.project || c.project_id === s.project) && !(ads?.campaigns ?? []).some((x) => x.app_campaign_id === c.id));
   const f = formats(s.ar, ads?.currency ?? null);
   const sum = (key: "spend" | "conversations" | "leads") => on.campaigns.reduce((t, c) => t + (c[key] ?? 0), 0);
@@ -193,11 +197,11 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
       <div className="pa-bar">
         <Tabs label={s.text("أقسام الإعلانات المدفوعة", "Paid ads sections")} selectedKey={tab} onChange={(key) => setTab(key as Tab)}
           items={tabs.map(([key, label, count]) => ({ key, label, ...(count === null ? {} : { count }), content: null }))} />
-        {/* Cost per reservation counts its own lines, so the row gives no count there, nor before the ads are read. */}
+        {/* No count on Cost per reservation, which counts its own lines, nor where there is nothing to filter. */}
         <div className="cl-filters">
           <MarketingFilterRow label={s.text("تصفية الإعلانات المدفوعة", "Filter the paid ads")} filters={filters} totalShownElsewhere
             onClear={() => { setDays(USUAL_PERIOD); setCampaign(""); }}
-            resultCount={!ads || tab === "results" ? undefined : tab === "leads" ? broughtLeads(on.ads).length : on[tab].length} />
+            resultCount={!listed || tab === "results" ? undefined : tab === "leads" ? broughtLeads(on.ads).length : on[tab].length} />
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}
@@ -206,13 +210,13 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
         on[tab].length ? (
           <ObjectTable rows={on[tab]} level={tab} ads={ads} f={f} canPush={canPush && management} canActivate={canActivate && spending} canBudget={canBudget && spending}
             onAct={(object, action) => setPending({ object, action })} onRecheck={recheck} />
-        ) : !notOnMeta.length || tab !== "campaigns" ? (
+        ) : !listed && (!notOnMeta.length || tab !== "campaigns") ? (
           <EmptyLine message={`${s.text("لا شيء هنا بعد", "Nothing here yet")}. ${ads.enabled
               ? s.text("تظهر هنا الحملات والإعلانات بعد أول استيراد من ميتا.", "Campaigns and ads appear here after the first import from Meta.")
               : s.text("استيراد أرقام ميتا غير مفعّل لهذه الشركة بعد.", "Importing from Meta is not switched on for this company yet.")}`} />
         ) : null
       )}
-      {ads && tab === "leads" && <LeadsByAd ads={ads} rows={on.ads} f={f} />}
+      {ads && tab === "leads" && (!listed || broughtLeads(on.ads).length > 0) && <LeadsByAd ads={ads} rows={on.ads} f={f} />}
       {tab === "campaigns" && notOnMeta.length > 0 && (
         <section className="pa-local cl-local">
           <div className="cl-title"><h2>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h2>

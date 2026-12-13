@@ -1,3 +1,5 @@
+import { money } from '@/components/ui/standard/format';
+
 /**
  * The database refuses with a stable code before a colon ("payment_over: …",
  * WS4xx, migrations 20261102200000-200200). This puts the refusal in the
@@ -104,7 +106,7 @@ const WORDS: Record<string, [string, string]> = {
   money_decision: ['اختر ما يحدث للمبلغ.', 'Choose what happens to the money.'],
   money_decided: ['سبق أن تقرر مصير مبلغ هذه الصفقة؛ حدّث الصفحة.', 'This deal’s money was already decided on; reload it.'],
   money_nothing: ['لا يوجد مبلغ متبقٍ لتقرير مصيره.', 'There is nothing left to decide on.'],
-  money_amount: ['اكتب المبلغ بالريال، بخانتين عشريتين كحد أقصى.', 'Write the amount in SAR, with at most two decimals.'],
+  money_amount: ['اكتب المبلغ، بخانتين عشريتين كحد أقصى.', 'Write the amount, with at most two decimals.'],
   money_state: ['تغيّرت حالة هذه الخطوة؛ حدّث الصفحة.', 'This step’s status has changed; reload it.'],
   money_history: ['الخطوات المسجلة لا تُعدَّل ولا تُحذف؛ اعكسها مع السبب.', 'Recorded steps are not edited or deleted; reverse them with a reason.'],
   move_not_ready: ['نقل المبلغ إلى وحدة أخرى غير متاح بعد.', 'Moving money to another unit is not available yet.'],
@@ -145,11 +147,13 @@ const WORDS: Record<string, [string, string]> = {
 };
 
 /** Refusals that carry numbers from SQL: the database's figures, in the person's words. */
+/** An amount the database wrote inside its refusal, in the app's shared format. */
+const sum = (figure: string | undefined, isAr: boolean) => money(Number((figure ?? '').replace(/,/g, '')), isAr ? 'ar' : 'en');
 const FIGURES: Record<string, (n: string[], isAr: boolean) => string> = {
   schedule_total: (n, isAr) => (isAr ? `مجموع الدفعات ${n[0]} والصفقة تحتاج ${n[1]}.` : `The instalments add up to ${n[0]}, and the deal needs ${n[1]}.`),
   payment_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتبقي على هذه الدفعة (${n[0]}).` : `The payment is more than what is left on this instalment (${n[0]}).`),
-  move_over: (n, isAr) => (isAr ? `المبلغ أكبر مما تحتاجه تلك الصفقة (${n[0]}).` : `The amount is more than what that deal still needs (${n[0]}).`),
-  money_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتاح (${n[0]}).` : `The amount is more than what is available (${n[0]}).`),
+  move_over: (n, isAr) => (isAr ? `المبلغ أكبر مما تحتاجه تلك الصفقة (${sum(n[0], isAr)}).` : `The amount is more than what that deal still needs (${sum(n[0], isAr)}).`),
+  money_over: (n, isAr) => (isAr ? `المبلغ أكبر من المتاح (${sum(n[0], isAr)}).` : `The amount is more than what is available (${sum(n[0], isAr)}).`),
 };
 
 export function commerceError(e: unknown, isAr: boolean): string {

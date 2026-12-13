@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_FLAGS, dealFlags, dealLines, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
 import { dealError } from './errors';
+import { commerceError } from '@/lib/commerce/errors';
+import { money } from '@/components/ui/standard/format';
 
 const NOW = new Date('2026-10-25T09:00:00Z');
 const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000).toISOString();
@@ -149,5 +151,14 @@ describe('refusals in the person\'s language', () => {
     expect(dealError(new Error('evidence_required: Write the deed or sale contract number, or attach the transfer document'), true)).toContain('رقم الصك');
     expect(dealError(new Error('The reservation hold has ended; a sales manager extends it first'), true)).toContain('انتهت مدة الحجز');
     expect(dealError(new Error('Something new: unexpected'), true)).toBe('Something new: unexpected');
+  });
+});
+
+describe('refusals about a deal’s money', () => {
+  it('write the amount in the app’s shared format, with no amount lost', () => {
+    for (const code of ['money_over', 'move_over']) for (const isAr of [true, false]) {
+      expect(commerceError(new Error(`${code}: The amount is more than what is available (20000.50)`), isAr)).toContain(money(20000.5, isAr ? 'ar' : 'en'));
+    }
+    expect(commerceError(new Error('money_over: The amount is more than what is available (0)'), false)).toContain(money(0, 'en'));
   });
 });

@@ -20,6 +20,15 @@
 }
 .settings-std__side a:hover, .settings-std__side a[aria-current="true"] { background: var(--standard-sand); color: var(--standard-shade); }
 .settings-std__side a:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+/* A tablet or a small laptop: beside the app's side menu this list left its page as little as 206 px. It goes above the page,
+   in one row. */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .settings-std__layout { grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); }
+  .settings-std__side { position: static; }
+  .settings-std__side ol { flex-flow: row wrap; }
+  /* Four figures in a row cut their names there. */
+  .settings-std .standard-key-figures { --standard-key-figures-columns: 2; }
+}
 .settings-std__body { display: flex; flex-direction: column; gap: var(--standard-space-16); min-width: 0; }
 
 /* Home: one card per group, one row per item. */

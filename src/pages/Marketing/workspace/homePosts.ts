@@ -73,17 +73,24 @@ export const undated = (data: WorkspaceData, inScope: (projectId: string | null)
 
 const waiting = (post: HomePost) => post.kind === 'planned' || post.kind === 'scheduled';
 
-/** This week's posts; with none, the next ones planned, so the card is never empty while something is coming. */
-export function postsToShow(posts: HomePost[], today: string): { posts: HomePost[]; thisWeek: boolean } {
+/** A week's seven days, Sunday first. */
+export function daysOf(day: string): string[] {
+  const start = new Date(`${weekOf(day).from}T00:00:00Z`).getTime();
+  return Array.from({ length: 7 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
+}
+/** This week's posts; with none, the week of the next one planned, so the card is never empty while something is coming. */
+export function postsToShow(posts: HomePost[], today: string): { posts: HomePost[]; days: string[]; thisWeek: boolean } {
+  const weekFrom = (day: string) => { const { from, to } = weekOf(day); return { posts: posts.filter((p) => p.day >= from && p.day <= to), days: daysOf(day) }; };
+  const week = weekFrom(today);
+  if (week.posts.length) return { ...week, thisWeek: true };
+  const next = posts.find((p) => p.day > today && waiting(p));
+  return next ? { ...weekFrom(next.day), thisWeek: false } : { ...week, thisWeek: false };
+}
+/** This week's posts counted as the strip shows them: how many in all, still to go out, and held back. */
+export function weekCounts(posts: HomePost[], today: string) {
   const { from, to } = weekOf(today);
   const week = posts.filter((p) => p.day >= from && p.day <= to);
-  return week.length ? { posts: week, thisWeek: true } : { posts: posts.filter((p) => p.day > to && waiting(p)).slice(0, 5), thisWeek: false };
-}
-/** Still to go out this week, split as the Calendar splits it. */
-export function goingOut(posts: HomePost[], today: string) {
-  const left = posts.filter((p) => waiting(p) && p.day >= today && p.day <= weekOf(today).to);
-  const planned = left.filter((p) => p.kind === 'planned').length;
-  return { total: left.length, planned, scheduled: left.length - planned };
+  return { total: week.length, goingOut: week.filter((p) => waiting(p) && p.day >= today).length, attention: week.filter((p) => p.kind === 'attention').length };
 }
 /** The next post to go out, else the last one. */
 export const nextPost = (posts: HomePost[], today: string): HomePost | undefined => posts.find((p) => p.day >= today && waiting(p)) ?? posts[posts.length - 1];

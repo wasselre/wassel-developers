@@ -7,7 +7,7 @@
  * The picture or video is one element between two drawings (deviceScreens/): the kind, the platform and the device only
  * move it, so going from a feed post to a Reel, or from a phone to a laptop, never rebuilds it.
  */
-import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { isValidElement, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ShownDevice } from './DevicePreview';
 import { lookFor } from './deviceScreens/looks';
@@ -43,6 +43,8 @@ export interface PostPreviewProps {
   /**
    * The page's own media element instead of `media`, such as a video whose loading the page follows. It is drawn exactly
    * as given: never copied, wrapped anew or moved, whatever the kind, the platform or the device.
+   * A `<video>` is read as a video, with room kept for its controls; anything else is a picture. A wrapper around a
+   * video must give the `<video>` itself.
    */
   mediaSlot?: ReactNode;
   headline?: string;
@@ -106,13 +108,14 @@ export function PostPreview({
   const full = layout === 'story' || layout === 'reel';
   const shape = format ?? (full ? '9:16' : layout === 'page' ? '16:9' : '4:5');
   const shown = media[at];
+  const slotIsVideo = isValidElement(mediaSlot) && mediaSlot.type === 'video';
   const empty = !mediaSlot && !shown;
   // Open comments cover a phone's picture, and its arrows with it.
   const turning = !mediaSlot && media.length > 1 && !(commentsOpen && view === 'phone');
   const ref = useScale(canvas.width);
   const facts: ScreenFacts = {
     ar: language === 'ar', view, layout, app: platform ? platformName(platform, 'en') : '', name: account.name, handle: account.handle?.replace(/^@/, ''), avatarUrl: account.avatarUrl, place: account.place,
-    sponsored, headline, caption, cta, ratio: RATIO[shape], empty, emptyText: emptyText ?? text.empty, video: Boolean(mediaSlot) || shown?.type === 'video',
+    sponsored, headline, caption, cta, ratio: RATIO[shape], empty, emptyText: emptyText ?? text.empty, video: slotIsVideo || shown?.type === 'video',
     still: mediaSlot ? undefined : shown?.type === 'video' ? shown.poster : shown?.url, pages: media.filter((item) => item.type === 'image').map((item) => item.url), at, count: mediaSlot ? 1 : media.length, stats, comments, commentsOpen,
     published: publishedAt === undefined ? undefined : formatDate(toDateValue(new Date(publishedAt)), new Date(), language),
   };

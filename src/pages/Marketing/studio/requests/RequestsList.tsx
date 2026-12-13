@@ -20,7 +20,7 @@ interface Row {
 }
 
 /** The narrowest the table's columns fit in; a tablet beside the side menu has about 510 px. */
-const TABLE_WIDTH = 900;
+const TABLE_WIDTH = 932;
 
 /** The requests as a calm list: late first, then blocked, each with its reason in words; cards on a phone. */
 export function RequestsList({ items }: { items: Content[] }) {
@@ -69,7 +69,7 @@ export function RequestsList({ items }: { items: Content[] }) {
     { key: 'project', label: s.text('المشروع', 'Project'), kind: 'text', render: ({ c }) => <ProjectChip id={c.project_id} /> },
     { key: 'purpose', label: s.text('الغرض', 'Purpose'), kind: 'text' },
     chip,
-    { key: 'owner', label: s.text('المسؤول', 'Owner'), kind: 'text' },
+    { key: 'owner', label: s.text('المسؤول', 'Owner'), kind: 'text', render: ({ owner }) => <span className="rq-owner" title={owner}>{owner}</span> },
     {
       key: 'due', label: s.text('الموعد', 'Due'), kind: 'text',
       render: ({ due, late }) => <><span className="rq-due">{due}</span>{late && <span className="rq-late">{late}</span>}</>,

@@ -11,16 +11,19 @@ import { day, json, ME, OTHER, P1, P2, P3, uuid, type Lane } from '../../base';
 
 const sizes = new URLSearchParams(window.location.search).get('sizes');
 const WORKFLOW = uuid(1500);
+/** A person whose name carries a role, as companies write them: the owner's column has to hold it. */
+const REVIEWER = uuid(1590);
 
 interface Wanted { n: number; title: string; project: string; step: string; owner: string | null; due: number; where: string[]; format: Content['format']; purpose?: Content['purpose']; campaign?: string; blocked?: string; row?: string }
 const wanted: Wanted[] = [
   { n: 1501, title: 'فيديو تسليم المرحلة الأولى', project: P1, step: 'design', owner: ME, due: -3, where: ['instagram_reels', 'tiktok_feed'], format: 'video' },
-  { n: 1502, title: 'إعلان زيارة الوحدة النموذجية', project: P2, step: 'writing_review', owner: OTHER, due: -1, where: ['instagram_feed', 'instagram_story'], format: 'image', purpose: 'paid', campaign: uuid(31) },
+  { n: 1502, title: 'إعلان زيارة الوحدة النموذجية', project: P2, step: 'writing_review', owner: REVIEWER, due: -1, where: ['instagram_feed', 'instagram_story'], format: 'image', purpose: 'paid', campaign: uuid(31) },
   { n: 1503, title: 'كاروسيل خطوات التملك من الحجز حتى استلام المفتاح', project: P3, step: 'design', owner: ME, due: 4, where: ['instagram_feed'], format: 'carousel', blocked: 'بانتظار صور الواجهة من المصوّر', row: uuid(1590) },
   { n: 1504, title: 'منشور موقف السيارات', project: P1, step: 'brief', owner: null, due: 6, where: ['x_post'], format: 'image', purpose: 'both', campaign: uuid(30) },
 ];
 
 const enrich = (data: WorkspaceData) => {
+  data.people.push({ id: REVIEWER, name_ar: 'المراجعة · كاتب محتوى التسويق', name_en: 'Review · marketing Content Writer', email: 'review@example.test' });
   data.projects.push({ id: uuid(9), project_name: 'مشروع الندى' });
   data.types.push({ id: uuid(1510), key: 'carousel', label_ar: 'كاروسيل', label_en: 'Carousel', workflow_id: null }, { id: uuid(1511), key: 'video', label_ar: 'فيديو', label_en: 'Video', workflow_id: null });
   // A paid request may use only its campaign's placements.

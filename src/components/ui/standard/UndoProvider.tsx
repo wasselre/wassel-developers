@@ -34,6 +34,13 @@ function restoreFocus(element: UndoItem['returnFocus']) {
     target.focus();
     return;
   }
+  // What was removed is gone, and a window is open: focus stays in the window, not on the page behind it.
+  const windows = document.querySelectorAll?.<HTMLElement>('.standard-overlay:not([data-suspended]) > [role="dialog"]');
+  const open = windows?.[windows.length - 1];
+  if (open) {
+    open.focus({ preventScroll: true });
+    return;
+  }
   const main = document.querySelector?.('main');
   if (main instanceof HTMLElement) {
     main.tabIndex = -1;

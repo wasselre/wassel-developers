@@ -16,7 +16,8 @@
 
 .standard-undo-bar {
   position: fixed;
-  z-index: 60;
+  /* Above an open window (Overlay.css, 1000): something removed inside it is undone from there. */
+  z-index: 1100;
   inset-inline: var(--standard-space-16);
   /* StandardFrame sets --standard-frame-bottom so the bar sits above the phone menu and bottom main button. */
   bottom: calc(var(--standard-frame-bottom, 0px) + var(--standard-phone-action-extra, 0px) + var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
@@ -28,6 +29,12 @@
   box-shadow: var(--standard-shadow);
   color: var(--standard-cream);
   font-family: var(--standard-font-family);
+}
+
+/* Over a window the bar stands at the top of the screen: at the bottom it would cover the window's own buttons. */
+body:has(> .standard-overlay:not([data-suspended])) .standard-undo-bar {
+  top: calc(var(--standard-space-16) + env(safe-area-inset-top, 0px));
+  bottom: auto;
 }
 
 .standard-undo-bar__body {

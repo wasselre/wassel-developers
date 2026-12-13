@@ -29,6 +29,8 @@
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
+ *   - a page with a way back draws its whole head every time: each is opened fresh twelve times at 820 and 1366 px, and the
+ *     way back, the title and a button are there with a height, inside the screen.
  * Requests to any other origin are refused, so nothing leaves the machine. Exits 1 on failure.
  * `--results-only` runs only the Results page's checks.
  */
@@ -657,6 +659,40 @@ async function checkWorkspaceSweep(page, origin, width, lang, hash) {
   console.log(`ok ${label}: earth only on the main button, Latin digits`);
 }
 
+// The pages whose shared head (MarketingPageHead) has a way back.
+const HEAD_PAGES = ['/m/spend'];
+const HEAD_OPENS = 12;
+
+/**
+ * A head that measured itself was sometimes left without a size, so a page opened with no way back, title or buttons
+ * (MarketingPageHead.css). It failed on some opens only: each page is opened fresh twelve times at each width.
+ */
+async function checkHeadDrawn(page, origin, width, hash) {
+  const label = `marketing-head-drawn${hash.replace(/\//g, '-')}-${width}`;
+  const missing = [];
+  await page.setViewportSize({ width, height: 900 });
+  for (let n = 1; n <= HEAD_OPENS; n += 1) {
+    const lang = n % 2 ? 'ar' : 'en';
+    await page.goto('about:blank');
+    await page.goto(`${origin}/marketing-ui-preview.html?lang=${lang}#${hash}`, { waitUntil: 'networkidle' });
+    await page.locator('.marketing-head').first().waitFor({ state: 'attached' });
+    await page.evaluate(() => document.fonts.ready);
+    const gone = await page.evaluate(() => {
+      const head = document.querySelector('.marketing-head');
+      const drawn = (e) => {
+        if (!e) return false;
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && b.left >= -0.5 && b.right <= innerWidth + 0.5 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+      };
+      return [['the way back', head.querySelector('.marketing-head__row > a')], ['the title', head.querySelector('h1')], ['a button', head.querySelector('button')]]
+        .filter(([, e]) => !drawn(e)).map(([name]) => name);
+    });
+    if (gone.length) missing.push(`open ${n} (${lang}): ${gone.join(', ')}`);
+  }
+  if (missing.length) throw new Error(`${label}: the head is not drawn in ${missing.length} of ${HEAD_OPENS} opens: ${missing.join('; ')}`);
+  console.log(`ok ${label}: the way back, the title and a button are drawn in ${HEAD_OPENS} of ${HEAD_OPENS} fresh opens`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -722,9 +758,17 @@ async function main() {
     try {
       const covered = await checkTopRow(await browser.newPage({ reducedMotion: 'reduce' }), framed.origin);
       const cut = await checkTablet(await browser.newPage({ reducedMotion: 'reduce' }), framed.origin);
+      const undrawn = [];
+      const heads = await browser.newPage({ reducedMotion: 'reduce' });
+      for (const hash of HEAD_PAGES) {
+        for (const width of [820, 1366]) {
+          try { await checkHeadDrawn(heads, framed.origin, width, hash); } catch (error) { undrawn.push(error.message); }
+        }
+      }
+      if (undrawn.length) console.error(`${undrawn.length} page-head checks failed:\n  ${undrawn.join('\n  ')}`);
       if (covered.length) console.error(`${covered.length} top-row checks failed:\n  ${covered.join('\n  ')}`);
       if (cut.length) console.error(`${cut.length} tablet checks failed:\n  ${cut.join('\n  ')}`);
-      if (covered.length || cut.length) throw new Error([...covered, ...cut].join('\n  '));
+      if (covered.length || cut.length || undrawn.length) throw new Error([...covered, ...cut, ...undrawn].join('\n  '));
     } finally { framed.child.kill('SIGTERM'); }
     console.log('Marketing rendered checks passed.');
   } finally {

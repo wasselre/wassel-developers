@@ -1,24 +1,28 @@
-/* A page with a way back (P13.S1): the back link, the title and the buttons on one row. */
-.marketing-head { container: marketing-head / inline-size; }
+/*
+ * A page with a way back (P13.S1): the back link, the title and the buttons on one row. It goes by the screen's width, not by
+ * a box that measures itself (container-type): Chrome can leave such a box without a size, and then the whole head, its way
+ * back and its buttons are not drawn. Beside the open side menu a screen of 1100 px gives the head about 760 px.
+ */
 .marketing-head__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-16); }
 .marketing-head__row > .app-back { flex: 0 0 auto; margin: 0; }
 .marketing-head__row > .standard-page-top { flex: 1 1 420px; min-width: 0; margin: 0; }
 
 @media (min-width: 768px) {
   .mw-page > .marketing-head:first-child { margin-block-end: -8px; }
-  /* Too narrow for all of it, the buttons stand at the end of the back link's row, which has the room, and the title
-     with its labels has the next row to itself. */
-  @container marketing-head (max-width: 760px) {
-    .marketing-head__row { row-gap: var(--standard-space-8); }
-    .marketing-head__row > .standard-page-top,
-    .marketing-head__row .standard-page-top__row--one { display: contents; }
-    .marketing-head__row .standard-page-top__actions { order: 1; }
-    .marketing-head__row .standard-page-top__views { order: 3; }
-    .marketing-head__row .standard-page-top__row--one .standard-page-top__heading { order: 2; flex: 1 1 100%; }
-  }
-  /* With room for one row, a long name takes a second line of its own instead of sending the buttons under it. */
-  @container marketing-head (min-width: 760.02px) {
-    .marketing-head__row .standard-page-top__row--one:not(:has(.standard-page-top__views)) { flex-wrap: nowrap; }
-    .marketing-head__row .standard-page-top__row--one:not(:has(.standard-page-top__views)) .standard-page-top__actions { flex: 0 0 auto; }
-  }
+}
+
+/* Too narrow for all of it, the buttons stand at the end of the back link's row, which has the room, and the title
+   with its labels has the next row to itself. */
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  .marketing-head__row { row-gap: var(--standard-space-8); }
+  .marketing-head__row > .standard-page-top,
+  .marketing-head__row .standard-page-top__row--one { display: contents; }
+  .marketing-head__row .standard-page-top__actions { order: 1; }
+  .marketing-head__row .standard-page-top__views { order: 3; }
+  .marketing-head__row .standard-page-top__row--one .standard-page-top__heading { order: 2; flex: 1 1 100%; }
+}
+/* With room for one row, a long name takes a second line of its own instead of sending the buttons under it. */
+@media (min-width: 1100px) {
+  .marketing-head__row .standard-page-top__row--one:not(:has(.standard-page-top__views)) { flex-wrap: nowrap; }
+  .marketing-head__row .standard-page-top__row--one:not(:has(.standard-page-top__views)) .standard-page-top__actions { flex: 0 0 auto; }
 }

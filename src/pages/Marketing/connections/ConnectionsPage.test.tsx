@@ -29,6 +29,7 @@ vi.mock('./MetaAdAccountPicker', async () => {
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' || key === 'google_ads' || key === 'x' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: state.language, users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage, { GOOGLE_READD_SESSION_KEY } from './ConnectionsPage';
 import { PlatformCard } from './PlatformCard';

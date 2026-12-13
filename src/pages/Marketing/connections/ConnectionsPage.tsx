@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Link2, RefreshCw } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { useSearchParams } from 'react-router-dom';
+import { Link2 } from 'lucide-react';
 import { Button as StandardButton } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -19,6 +18,7 @@ import { HEALTH_DETAIL_GOOGLE_READD, HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED, heal
 import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
 import GoogleAdsBillingLink from './GoogleAdsBillingLink';
 import LinkedInAdsBillingAdmin from './LinkedInAdsBillingAdmin';
+import { MarketingPageHead } from '../MarketingPageHead';
 import { AccountList, AccountRow } from './AccountRows';
 import { PlatformCard, PlatformCardGrid } from './PlatformCard';
 import './connections.css';
@@ -462,17 +462,11 @@ export default function ConnectionsPage() {
   const readdResultKind = readdResult?.health === 'connected' ? 'connected'
     : readdResult?.health === 'revoked' && readdResult.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED ? 'not_listed' : null;
 
-  return <div className="connections-page mx-auto max-w-7xl p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-chocolate"><Link to="/m/campaigns" className="standard-link">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('الحسابات المتصلة', 'Connections')}</span></nav>
-        <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-charcoal">{text('حسابات التواصل والإعلانات', 'Social and advertising accounts')}</h1>
-        <p className="mt-2 max-w-3xl text-base leading-7 text-chocolate">{text('اربط حسابات شركتك وتحقق من حالتها. لا يظهر رمز الوصول هنا، ولا يبدأ الربط نشراً أو إنفاقاً.', 'Connect your company accounts and review their status. Access tokens never appear here, and connecting does not publish or spend.')}</p>
-      </div>
-      <Button type="button" variant="secondary" className="min-h-11" disabled={loading || Boolean(busy)} onClick={() => void load()}>
-        <RefreshCw size={18} aria-hidden="true" />{text('تحديث الحالة', 'Refresh status')}
-      </Button>
-    </div>
+  return <div className="connections-page" dir={ar ? 'rtl' : 'ltr'}>
+    <MarketingPageHead title={text('حسابات التواصل والإعلانات', 'Social and advertising accounts')}
+      help={<p>{text('اربط حسابات شركتك وتحقق من حالتها. لا يظهر رمز الوصول هنا، ولا يبدأ الربط نشراً أو إنفاقاً.', 'Connect your company accounts and review their status. Access tokens never appear here, and connecting does not publish or spend.')}</p>}
+      secondary={{ label: text('تحديث الحالة', 'Refresh status'), busy: loading, onClick: () => void load(),
+        disabledReason: busy ? text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.') : undefined }} />
     {readdMark && readdResultKind === 'connected' && <p className="connections-line connections-line--text connections-line--success" role="status">
       {text('عاد الحساب ', '')}<GoogleAdsCustomerName name={readdMark.displayName} />{text('.', ' is back.')}
     </p>}

@@ -43,8 +43,8 @@
 .mw-week__facts strong { font-size: var(--standard-text-16); overflow-wrap: anywhere; }
 .mw-week__facts span { font-size: var(--standard-text-14); color: var(--standard-earth); }
 .mw-week__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); min-width: 0; }
-/* The mark beside an example is a chip, so it is read before the picture. */
-.mw-week__example .standard-device__caption { padding: var(--standard-space-4) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); text-align: center; }
+/* The mark beside an example is a chip, so it is read before the picture; the phone keeps the place it has under a plain word. */
+.mw-week__example .standard-device__caption { margin-block: calc(-1 * var(--standard-space-4)); padding: var(--standard-space-4) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); text-align: center; }
 /* The example's drawing: calm mixes of the app's own colours. */
 .mw-example { display: block; width: 100%; height: 100%; }
 .mw-example__sky { fill: var(--standard-success-surface); }
@@ -54,7 +54,7 @@
 .mw-example__ground { fill: color-mix(in srgb, var(--standard-earth) 32%, var(--standard-sand)); }
 .mw-example__window { fill: color-mix(in srgb, var(--standard-success) 45%, var(--standard-white)); }
 .mw-example__window[data-lit] { fill: color-mix(in srgb, var(--standard-success) 22%, var(--standard-white)); }
-.mw-example__words { fill: var(--standard-shade); font-family: var(--standard-font-family); font-size: 76px; font-weight: var(--standard-weight-extra-bold); }
+.mw-example__words { fill: var(--standard-shade); font-family: var(--standard-font-family); font-size: 84px; font-weight: var(--standard-weight-extra-bold); }
 .mw-week__turn { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .mw-week__turn .standard-icon-button { border-color: var(--standard-border-30); background: var(--standard-white); }
 .mw-week__turn .standard-icon-button:disabled { border-color: var(--standard-border-14); background: var(--standard-cream); color: var(--standard-border-30); }

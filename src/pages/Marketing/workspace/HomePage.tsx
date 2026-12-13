@@ -451,7 +451,7 @@ function ExamplePost({ mark, account, caption, platform, shape = { kind: 'feed' 
   const { text } = useStudio();
   return (
     <DevicePreview size="medium" className="mw-week__example" label={mark} caption={mark}>
-      <PostPreview {...shape} platform={platform && isPlatformKey(platform) ? platform : 'instagram'} account={{ name: account }} caption={caption} mediaSlot={<ExampleDesign words={text('تصميم تجريبي', 'Example design')} />} />
+      <PostPreview {...shape} platform={platform && isPlatformKey(platform) ? platform : 'instagram'} account={{ name: account }} caption={caption} mediaSlot={<ExampleDesign words={text('تصميم تجريبي', 'Example design')} tall={shape.kind !== 'feed'} />} />
     </DevicePreview>
   );
 }

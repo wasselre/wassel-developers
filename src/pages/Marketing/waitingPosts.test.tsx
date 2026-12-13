@@ -70,7 +70,8 @@ describe('a post waiting for its time on Wassel’s own connection', () => {
       const title = (name: string) => view!.root.findAll((node) => node.type === 'button' && textOf(node).includes(name))[0]!;
       await act(async () => title('Post own').props.onClick());
       const dialog = view!.root.findAll((node) => node.type === 'section' && node.props['data-dialog'] === 'Publication details')[0]!;
-      const found = dialog.findAll((node) => node.type === 'button' || node.type === 'a').map((node) => `${textOf(node)}${node.props.disabled ? ' (off)' : ''}`);
+      // The preview's Phone and Laptop switch only changes the drawing; the post's own buttons and links are what count.
+      const found = dialog.findAll((node) => (node.type === 'button' && node.props.role !== 'tab') || node.type === 'a').map((node) => `${textOf(node)}${node.props.disabled ? ' (off)' : ''}`);
       await act(async () => view?.unmount());
       return found;
     };

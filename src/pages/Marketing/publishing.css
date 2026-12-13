@@ -158,9 +158,8 @@
   .publish-schedule__form .app-fields { grid-template-columns: minmax(0, 1fr); }
 
   /* The schedule pop-up: Cancel and the main button on one row, in their order, so the post and the first choice have the room. */
-  .marketing-modal-actions:has(> .schedule-action) { flex-flow: row nowrap; align-items: flex-start; gap: var(--standard-space-8) var(--standard-space-12); }
   .marketing-modal-actions:has(> .schedule-action) > .standard-button-wrap { flex: 0 0 auto; width: auto; }
-  .marketing-modal-actions > .schedule-action { flex: 1 1 0; }
+  .marketing-modal-actions > .schedule-action > .standard-button-wrap { flex: 1 1 0; width: auto; }
   .marketing-modal-actions:has(> .schedule-action) .standard-button { min-height: 48px; padding-inline: var(--standard-space-12); }
   /* A touch leaves its hover behind, which would grey Cancel: only a button that cannot be pressed looks greyed. */
   .marketing-modal-actions:has(> .schedule-action) .standard-button--secondary:not(:disabled) { background: var(--standard-white); }

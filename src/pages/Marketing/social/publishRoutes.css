@@ -19,12 +19,11 @@
 .publish-routes__action { align-self: end; }
 .publish-routes__row > .standard-status-chip { justify-self: end; }
 /* The schedule pop-up's main button with its reason under it while it cannot be pressed (P1.5, W7). */
-.schedule-action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
-.schedule-action__reason { margin: 0; max-width: 560px; color: #6B4226; font-size: 14px; line-height: 1.5; text-align: end; }
-@media (max-width: 767px) {
-  .schedule-action { flex: 0 0 auto; align-items: stretch; }
-  .schedule-action__reason { max-width: none; text-align: start; }
-}
+/* Cancel and the main button stay side by side, and the reason takes the whole line under both, however long it is. */
+.marketing-modal-actions:has(> .schedule-action) { flex-flow: row wrap; align-items: flex-start; gap: var(--standard-space-8) var(--standard-space-12); }
+.marketing-modal-actions > .schedule-action { display: contents; }
+.schedule-action__reason { flex: 1 0 100%; margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); text-align: end; }
+@media (max-width: 767px) { .schedule-action__reason { text-align: start; } }
 /* The schedule pop-up's footer: Cancel keeps its own height beside the button with its reason (UI-3). */
 .app-modal-footer:has(.schedule-action) { align-items: flex-start; }
 /* Social › Accounts: a platform's route or reason, earth 14 px with its icon inline (B1.7, UI-1). */

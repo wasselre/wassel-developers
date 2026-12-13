@@ -89,7 +89,7 @@ const enrich = (data: WorkspaceData) => {
     const publication: Publication = {
       id: uuid(post.n + 400), content_id: id, platform: place.platform, account_id: routes.find((r) => r.platform === place.platform)?.accountId ?? null,
       status: post.state === 'published' ? 'published' : 'scheduled', scheduled_at: at, published_at: post.state === 'published' ? at : null,
-      external_url: post.state === 'published' ? `https://example.com/p/${post.n}` : null, hold_reason: post.state === 'attention' ? 'account_not_connected' : null, hold_detail: null, bundle_status: null, bundle_error: null, placement: post.where, post_settings: null,
+      external_url: post.state === 'published' ? `https://example.com/p/${post.n}` : null, hold_reason: post.state === 'attention' ? 'account_not_connected' : null, hold_detail: null, bundle_status: post.state === 'scheduled' ? 'WAITING' : null, bundle_error: null, placement: post.where, post_settings: null,
     };
     data.publications.push(publication);
     data.execution.push({

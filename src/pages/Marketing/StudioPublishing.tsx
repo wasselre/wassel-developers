@@ -138,9 +138,9 @@ function riyadhInput(value: string | null) {
   const part = (key: string) => parts.find((x) => x.type === key)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
-/** The hour of a planned time in Riyadh, as dates are written (B6.3): "6:00 pm". */
+/** The hour of a planned time in Riyadh, as dates are written (B6.3): "6:00 pm", never broken over two lines. */
 function timeText(value: string | null, ar: boolean) {
-  return value ? formatTime(riyadhInput(value).slice(11), ar ? "ar" : "en") : "";
+  return value ? formatTime(riyadhInput(value).slice(11), ar ? "ar" : "en").replace(/ /g, "\u00a0") : "";
 }
 /** A way out that stays a link (its own address, a new tab) and looks exactly like the shared secondary Button. */
 const LINK_BUTTON = "standard-button standard-button--secondary publish-link";
@@ -687,7 +687,7 @@ export function OrganicPublishing() {
       <PostChip key={p.id} size={size} title={titleOf(p)} asset={contentAsset(s.data, p.content_id)}
         platform={isPlatformKey(p.platform) ? p.platform : undefined} icon={<Shape />}
         short={label(state(p))}
-        state={[label(state(p)), placementLabel(p, catalog, s.ar), timeText(p.scheduled_at, s.ar)].filter(Boolean).join(" · ")}
+        state={[label(state(p)), placementLabel(p, catalog, s.ar), timeText(p.scheduled_at, s.ar)].filter(Boolean).join("\u00a0· ")}
         tone={state(p) === "published" || state(p) === "attention" ? state(p) as "published" | "attention" : ["scheduled", "publishing"].includes(state(p)) ? "scheduled" : "planned"}
         onClick={() => { setOpenDay(null); setSelected(p); }} />
     );

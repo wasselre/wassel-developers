@@ -2,6 +2,7 @@
  * Formatting + bucketing helpers for Market Intelligence. Pure, no deps.
  * budgetBucket MIRRORS the SQL public.wassell_budget_bucket — keep in sync.
  */
+import { withRiyal } from '@/components/ui/standard/format';
 
 export type BudgetBucket = 'all' | '<1M' | '1-2M' | '2-3M' | '3-5M' | '5M+';
 export type BedroomsBucket = 'all' | '1-2' | '3' | '4' | '5+';
@@ -37,13 +38,11 @@ export function bedroomsBucketLabel(b: string, isAr: boolean): string {
   return isAr ? `${b} غرف` : `${b} beds`;
 }
 
-const AR_CUR = 'ر.س';
-
 /** Format a SAR amount with Western digits + thousands separators. */
 export function formatSAR(n: number | null | undefined, isAr: boolean): string {
   if (n == null || !Number.isFinite(n)) return isAr ? '—' : '—';
   const v = Math.round(n).toLocaleString('en-US');
-  return isAr ? `${v} ${AR_CUR}` : `SAR\u00a0${v}`;
+  return withRiyal(v, isAr ? 'ar' : 'en');
 }
 
 /** Compact SAR (e.g. 2.6M ر.س) for tight cells. */
@@ -53,14 +52,14 @@ export function formatSARCompact(n: number | null | undefined, isAr: boolean): s
   if (n >= 1_000_000) s = `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   else if (n >= 1_000) s = `${Math.round(n / 1_000)}K`;
   else s = `${Math.round(n)}`;
-  return isAr ? `${s} ${AR_CUR}` : `SAR\u00a0${s}`;
+  return withRiyal(s, isAr ? 'ar' : 'en');
 }
 
 /** Format price-per-m² (always with /m² unit). */
 export function formatPpm2(n: number | null | undefined, isAr: boolean): string {
   if (n == null || !Number.isFinite(n)) return '—';
   const v = Math.round(n).toLocaleString('en-US');
-  return isAr ? `${v} ${AR_CUR}/م²` : `SAR\u00a0${v}/m²`;
+  return `${withRiyal(v, isAr ? 'ar' : 'en')}/${isAr ? 'م²' : 'm²'}`;
 }
 
 /** A signed percentage vs a reference, e.g. "+8%" / "−12%". */

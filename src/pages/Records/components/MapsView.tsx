@@ -154,7 +154,7 @@ export function formatFieldValue(field: ModelField, raw: unknown, ctx: FormatCtx
     case 'formula': {
       if (isFormulaErrorValue(raw)) return String(raw);
       const locale = isAr ? 'ar-SA' : 'en-SA';
-      return formatFormulaValue(raw as number | string, field, locale);
+      return riyalFirst(formatFormulaValue(raw as number | string, field, locale));
     }
 
     case 'date': {

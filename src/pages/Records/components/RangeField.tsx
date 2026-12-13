@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { TextField } from '@/components/ui/standard/Field';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
-import { latinDigits } from '@/components/ui/standard/format';
+import { latinDigits, riyalAffix, riyalFirst } from '@/components/ui/standard/format';
 import type { ModelField } from '@/types';
 import '../records.css';
 
@@ -74,6 +74,8 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
   const minDisplay = minDraft !== null ? minDraft : formatNumberWithCommas(current.min, isAr);
   const maxDisplay = maxDraft !== null ? maxDraft : formatNumberWithCommas(current.max, isAr);
 
+  const affix = unit === 'SAR' || unit === 'ر.س' ? riyalAffix(isAr ? 'ar' : 'en') : { suffix: unit || undefined };
+
   const label = isAr ? field.label_ar : field.label_en;
   // UI-REC-1: short words inside the boxes; the field's own title is above them, and the group carries it for
   // screen readers.
@@ -92,8 +94,8 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
       const choices: SearchOption[] = [
         { value: NONE, label: isAr ? 'بلا حد' : 'No limit' },
         // Keep a legacy stored value that isn't on the current ladder selectable.
-        ...(curStr !== '' && !known ? [{ value: curStr, label: `${formatNumberWithCommas(cur, isAr)}${unit ? ` ${unit}` : ''}` }] : []),
-        ...options.map((o) => ({ value: o.value, label: `${(isAr ? o.label_ar : o.label_en) || o.value}${unit ? ` ${unit}` : ''}` })),
+        ...(curStr !== '' && !known ? [{ value: curStr, label: riyalFirst(`${formatNumberWithCommas(cur, isAr)}${unit ? ` ${unit}` : ''}`) }] : []),
+        ...options.map((o) => ({ value: o.value, label: riyalFirst(`${(isAr ? o.label_ar : o.label_en) || o.value}${unit ? ` ${unit}` : ''}`) })),
       ];
       return (
         <SearchPicker
@@ -124,7 +126,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
         value={minDisplay}
         inputMode="decimal"
         dir="ltr"
-        suffix={unit || undefined}
+        {...affix}
         onChange={(next) => {
           setMinDraft(next);
           update({ min: parseFormattedNumber(next) });
@@ -137,7 +139,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
         value={maxDisplay}
         inputMode="decimal"
         dir="ltr"
-        suffix={unit || undefined}
+        {...affix}
         onChange={(next) => {
           setMaxDraft(next);
           update({ max: parseFormattedNumber(next) });

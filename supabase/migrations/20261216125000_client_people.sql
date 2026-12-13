@@ -11,7 +11,8 @@
 --     message and a call. One place, so the webhook, the capture queue and the ad lead all get it through line_intake.
 --     mos_capture_ad_acquisition, which the webhook calls before them, makes clients too and asks the same question.
 --   * A linked person with a profile of their own is an ordinary client: their calls and messages open their own.
---   * The one client a number is linked to decides who answers (their owner first, as for the client). Linked to two
+--   * The one client a number is linked to decides who answers on a shared line and who calls back (their owner first, as
+--     for the client). On a salesperson's own line the line's owner answers a relative, as any new writer. Linked to two
 --     clients: the system doesn't choose, and the usual routing applies.
 --   * A client who moves to another employee takes their linked people along, and a relative's waiting reply with them.
 --   * Whoever may not see the client is never told their name: only which employee the client is with.
@@ -37,6 +38,8 @@ CREATE TABLE public.app_client_people (
 );
 CREATE UNIQUE INDEX app_client_people_once ON public.app_client_people (client_id, phone) WHERE removed_at IS NULL;
 CREATE INDEX app_client_people_phone ON public.app_client_people (phone) WHERE removed_at IS NULL;
+-- The few chats whose id hides the number, by the number their record knows: found without reading every chat.
+CREATE INDEX app_records_hidden_chat_phone ON public.records (public.ksa_phone_canon(data->>'phone')) WHERE data->>'wid' LIKE '%@lid';
 ALTER TABLE public.app_client_people ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_client_people FROM PUBLIC, anon, authenticated;
 
@@ -73,13 +76,15 @@ $$;
 -- has to answer one now reads it through the open reply (20261214220000). Asked once per read, not once per chat.
 CREATE FUNCTION app_private.linked_chats_visible() RETURNS text[]
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE phones text[];
 BEGIN
   IF NOT app_private.sales_member() OR app_private.can('sales', 'conversations.view') = 'none'
      OR NOT EXISTS (SELECT 1 FROM public.app_client_people p WHERE p.removed_at IS NULL) THEN RETURN '{}'; END IF;
-  RETURN ARRAY(
-    SELECT DISTINCT p.phone || '@c.us' FROM public.app_client_people p
-     WHERE p.removed_at IS NULL AND app_private.linked_person_only(p.phone)
-       AND app_private.sales_client_scope(p.client_id, 'conversations.view'));
+  phones := ARRAY(SELECT DISTINCT p.phone FROM public.app_client_people p
+     WHERE p.removed_at IS NULL AND app_private.linked_person_only(p.phone) AND app_private.sales_client_scope(p.client_id, 'conversations.view'));
+  RETURN ARRAY(SELECT x || '@c.us' FROM unnest(phones) x) || ARRAY(SELECT x || '@s.whatsapp.net' FROM unnest(phones) x)
+    || ARRAY(SELECT r.data->>'wid' FROM public.records r WHERE r.data->>'wid' LIKE '%@lid' AND public.ksa_phone_canon(r.data->>'phone') = ANY (phones)
+         AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'chats'));
 END $$;
 
 REVOKE ALL ON FUNCTION app_private.linked_person_only(text), app_private.chat_number(text), app_private.linked_client_of(text),
@@ -249,6 +254,11 @@ BEGIN
     IF (SELECT count(*) FROM public.app_client_people p WHERE p.client_id = p_client AND p.removed_at IS NULL) >= 20 THEN RAISE EXCEPTION 'A client has at most 20 linked people'; END IF;
     INSERT INTO public.app_client_people(id, client_id, name, phone, relationship, created_by, updated_by) VALUES (p_id, p_client, who, num, rel, me, me);
   ELSE
+    -- A corrected number: the old one stays as a removed row, so it is known whose chat that was.
+    IF old.phone <> num THEN
+      INSERT INTO public.app_client_people(client_id, name, phone, relationship, created_at, created_by, updated_by, removed_at, removed_by)
+      VALUES (p_client, old.name, old.phone, old.relationship, old.created_at, old.created_by, me, now(), me);
+    END IF;
     UPDATE public.app_client_people SET name = who, phone = num, relationship = rel, version = version + 1, updated_at = now(), updated_by = me WHERE id = p_id;
   END IF;
   -- The chat may already be linked to the client, through the second number or by hand: it leaves, and the assistant stops there.

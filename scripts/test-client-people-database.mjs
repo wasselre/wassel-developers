@@ -323,6 +323,29 @@ await test('a chat whose id hides the number is recognised when its record knows
   assert.equal((await rec(chat)).data.client_link, null);
   assert.equal(await scalar('select app_private.wa_agent_block($1,$2)', [SHARED, wid]), 'linked_person');
   assert.equal(await scalar('select status from app_wa_agent_conversations where chat_wid=$1', [wid]), 'paused');
+  // It left the client, not the client's employee.
+  await q(`insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,body,date) values($1,$2,$3,$4,'in','text','Synthetic',now())`, [`lid-${seq += 1}`, wid, chat, SHARED]);
+  const sees = (who) => as(U[who], async () => [(await q('select id from records where id=$1', [chat])).length, (await q('select id from chat_messages where chat_wid=$1', [wid])).length]);
+  for (const who of ['nora', 'manager']) assert.deepEqual(await sees(who), [1, 1], who);
+  for (const who of ['yusuf', 'viewer', 'outsider']) assert.deepEqual(await sees(who), [0, 0], who);
+});
+
+for (const how of ['removed', 'number corrected']) await test(`after the person is ${how}, their old chat is still not the client's: the reminder goes to the client's chat, and a stop there is their own`, async () => {
+  const c = await newClient('nora'), wife = phone(), right = phone(), id = uuid(7000 + (seq += 1));
+  const add = (number, ago) => q(`insert into app_wa_agent_conversations(session,chat_wid,client_id,last_inbound,status,updated_at) values($1,$2,$3,now(),'active',now()-$4::interval)`, [SHARED, `${number}@c.us`, c.id, ago]);
+  await add(c.number, '2 hours'); await add(wife, '1 minute');
+  const person = await link('nora', c.id, wife, { id });
+  if (how === 'removed') await unlink('nora', id, person.version);
+  else {
+    await link('nora', c.id, right, { id, version: person.version });
+    assert.deepEqual((await people('nora', c.id)).map((p) => [p.id, p.phone]), [[id, right]], 'one person, with the new number');
+    const [trace] = await q('select name, removed_by from app_client_people where client_id=$1 and phone=$2 and removed_at is not null', [c.id, wife]);
+    assert.deepEqual([trace.name, name(trace.removed_by)], ['Synthetic wife', 'nora'], 'the old number leaves a trace');
+  }
+  await q("update app_wa_agent_conversations set updated_at = now() + interval '1 minute' where chat_wid=$1", [`${wife}@c.us`]);
+  assert.equal(await scalar('select (app_private.wa_agent_followup_chat($1,null)).chat_wid', [c.id]), `${c.number}@c.us`);
+  await service(() => q('select public.app_wa_opt_out_file($1,null,$2,now(),$3)', [`${wife}@c.us`, `synthetic-${seq += 1}`, 'Synthetic']));
+  assert.deepEqual((await q('select chat_wid from app_whatsapp_opt_outs where chat_wid = any($1)', [[`${wife}@c.us`, `${c.number}@c.us`]])).map((r) => r.chat_wid), [`${wife}@c.us`]);
 });
 
 await test('on a salesperson\'s own line the line\'s owner answers', async () => {

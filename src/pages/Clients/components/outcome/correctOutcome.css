@@ -22,6 +22,13 @@
 .correct-outcome__list li:first-child { border-top: 0; }
 .correct-outcome__foot { padding-top: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }
 
+/* On a phone the window fills the screen and does not scroll by itself: its page does, so the end is always reachable.
+   The 6 px keep a focused box's frame whole, as in the shared window. */
+.correct-outcome__page { display: flex; flex-direction: column; gap: var(--standard-space-16); }
+@media (max-width: 767.98px) {
+  .correct-outcome__page { min-height: 0; flex: 1; margin-inline: -6px; padding: 0 6px var(--standard-space-16); overflow-y: auto; overscroll-behavior: contain; }
+}
+
 /* The window is 1080 px at most and 772 px on a tablet: two columns in both. */
 @media (min-width: 768px) {
   .correct-outcome { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }

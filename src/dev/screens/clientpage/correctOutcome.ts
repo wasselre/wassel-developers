@@ -1,11 +1,11 @@
 /**
  * Sample answers for «تصحيح النتيجة» on the client page's preview: ?client=financing&correct=<case>. They stand in for the
  * database; scripts/test-correct-outcome-database.mjs proves the real ones.
- *   today | request | review | mine | time | appointment | old | deal | later | failed   (each opens the window)
+ *   today | request | review | mine | time | appointment | old | deal | later | failed | refused   (each opens the window)
  */
 import { correctionApi, type CorrectionApi, type CorrectionReport, type CorrectionSaved, type CorrectionStart, type CorrectionTask } from '@/lib/appSales/outcomeCorrection';
 
-export const CORRECT_CASES = ['today', 'request', 'review', 'mine', 'time', 'appointment', 'old', 'deal', 'later', 'failed'] as const;
+export const CORRECT_CASES = ['today', 'request', 'review', 'mine', 'time', 'appointment', 'old', 'deal', 'later', 'failed', 'refused'] as const;
 export type CorrectCase = (typeof CORRECT_CASES)[number];
 export const isCorrectCase = (value: string | null): value is CorrectCase => (CORRECT_CASES as readonly string[]).includes(value ?? '');
 
@@ -51,6 +51,7 @@ export function installCorrectOutcomePreview(which: CorrectCase, ids: { followup
     correct: async (...args): Promise<CorrectionSaved> => {
       asked.push({ name: 'correct', args });
       if (which === 'failed' && asked.filter((x) => x.name === 'correct').length === 1) throw new Error('Failed to fetch');
+      if (which === 'refused') throw new Error('This follow-up was already corrected; choose the newer one');
       if (gate.mode === 'request') { pending = { ...request, result: args[1], mine: true }; return { status: 'requested', replayed: false, request_id: request.id }; }
       return { status: 'corrected', replayed: false, correction_id: 'correction-1' };
     },

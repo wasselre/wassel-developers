@@ -27,9 +27,9 @@ import './correctOutcome.css';
 
 const TEXT = {
   ar: {
-    arrow: '←', title: 'تصحيح النتيجة', loading: 'جارٍ فتح المتابعة…', recorded: 'النتيجة المسجّلة', right: 'النتيجة الصحيحة', chooseRight: 'اختر النتيجة الصحيحة', changes: 'ما الذي سيتغير', reason: 'سبب الخسارة', notes: 'ملاحظات',
+    arrow: '←', useTime: 'اختيار هذا الوقت', title: 'تصحيح النتيجة', loading: 'جارٍ فتح المتابعة…', recorded: 'النتيجة المسجّلة', right: 'النتيجة الصحيحة', chooseRight: 'اختر النتيجة الصحيحة', changes: 'ما الذي سيتغير', reason: 'سبب الخسارة', notes: 'ملاحظات',
     recontact: 'موعد التواصل', newAppointment: 'الموعد الجديد', whichAppointment: 'الموعد', bookFirst: 'لتصحيحها إلى «تم حجز موعد»، احجز الموعد أولاً ثم اختره هنا.', stage: 'يعود العميل إلى مرحلة',
-    counting: 'التقرير يبقى يحسب النتيجة الأولى.', kept: 'تبقى النتيجة الأولى في السجل.', first: 'اختر النتيجة الصحيحة لترى ما سيتغير.', calculating: 'نجهّز ما سيتغير…',
+    counting: 'التقرير يبقى يحسب النتيجة الأولى.', kept: 'تبقى النتيجة الأولى في السجل.', first: 'اختر النتيجة الصحيحة لترى ما سيتغير.', fill: 'أكمل الحقول المطلوبة لترى ما سيتغير.', calculating: 'نجهّز ما سيتغير…',
     stageRow: 'المرحلة', statusRow: 'الحالة', reasonRow: 'سبب الخسارة', same: 'لا تتغير المرحلة ولا الحالة.', followups: 'المتابعات بعد التصحيح', noFollowups: 'لا توجد متابعة مفتوحة بعد التصحيح.', stopped: 'تُلغى', how: { back: 'تعود', new: 'جديدة', kept: 'كما هي' },
     passed: 'مضى وقتها، اختر وقتاً جديداً', newTime: 'الوقت الجديد', notBack: 'لا تعود', why: { series: 'توقفت سلسلة رسائلها', newer_task: 'توجد متابعة أحدث من نوعها', appointment: 'موعدها لم يعد قائماً' },
     appointment: 'الموعد', appointmentBack: 'يعود إلى', appointmentWhy: { booked: 'يبقى الموعد. إذا لم يعد مطلوباً فألغِه من الموعد نفسه.', changed_since: 'يبقى كما هو: تغيّر بعد هذه النتيجة.', time_passed: 'يبقى كما هو: مضى وقته.', choose: '', left: 'يبقى كما هو، حسب اختيارك.', not_now: 'يبقى كما هو.' },
@@ -43,9 +43,9 @@ const TEXT = {
     complete: 'أكمل الحقول المطلوبة', needTime: 'اختر وقتاً جديداً للمتابعة التي ستعود', needAppointment: 'اختر هل يعود الموعد', unknown: 'غير معروف', none: 'بلا', nobody: 'بانتظار من يستلمها', anyone: 'موظف',
   },
   en: {
-    arrow: '→', title: 'Correct outcome', loading: 'Opening the follow-up…', recorded: 'Recorded outcome', right: 'Right outcome', chooseRight: 'Choose the right outcome', changes: 'What will change', reason: 'Loss reason', notes: 'Notes',
+    arrow: '→', useTime: 'Use this time', title: 'Correct outcome', loading: 'Opening the follow-up…', recorded: 'Recorded outcome', right: 'Right outcome', chooseRight: 'Choose the right outcome', changes: 'What will change', reason: 'Loss reason', notes: 'Notes',
     recontact: 'Contact them on', newAppointment: 'New appointment', whichAppointment: 'Appointment', bookFirst: 'To correct it to “Appointment booked”, book the appointment first, then choose it here.', stage: 'The client goes back to',
-    counting: 'The report still counts the first outcome.', kept: 'The first outcome stays in the log.', first: 'Choose the right outcome to see what will change.', calculating: 'Working out what will change…',
+    counting: 'The report still counts the first outcome.', kept: 'The first outcome stays in the log.', first: 'Choose the right outcome to see what will change.', fill: 'Fill in the required boxes to see what will change.', calculating: 'Working out what will change…',
     stageRow: 'Stage', statusRow: 'Status', reasonRow: 'Loss reason', same: 'The stage and status don’t change.', followups: 'Follow-ups after the correction', noFollowups: 'No follow-up is open after the correction.', stopped: 'Cancelled', how: { back: 'Comes back', new: 'New', kept: 'Stays' },
     passed: 'Its time has passed, choose a new one', newTime: 'New time', notBack: 'Stays cancelled', why: { series: 'Its message series has ended', newer_task: 'There is a newer one of its kind', appointment: 'Its appointment no longer stands' },
     appointment: 'Appointment', appointmentBack: 'Goes back to', appointmentWhy: { booked: 'The appointment stays. If it isn’t wanted, cancel it on the appointment itself.', changed_since: 'Stays as it is: it changed after this outcome.', time_passed: 'Stays as it is: its time has passed.', choose: '', left: 'Stays as it is, as you chose.', not_now: 'Stays as it is.' },
@@ -209,11 +209,12 @@ export default function CorrectOutcomeWindow({ followupId, onClose, onDone, api 
   useEffect(() => { if (saved && !primary && !closed.current) { closed.current = true; onClose(); } }, [onClose, primary, saved]);
 
   const picker = (label: string, value: string | undefined, onChange: (iso: string) => void, max?: string) => (
-    <DateTimePicker label={label} value={riyadhInputValue(value)} onChange={(local) => onChange(fromRiyadhInput(local))} from="06:00" to="23:45" step={15} max={max} disabled={readOnly && !deciding} />
+    <DateTimePicker label={label} value={riyadhInputValue(value)} onChange={(local) => onChange(fromRiyadhInput(local))} from="06:00" to="23:45" step={15} max={max} confirmLabel={t.useTime} disabled={readOnly && !deciding} />
   );
 
   return (
     <Overlay open onClose={onClose} title={t.title} size="wide" primary={primary} secondary={secondary} closeBlocked={Boolean(busy)}>
+      <div className="correct-outcome__page">
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} onRetry={start ? undefined : load} />}
       {!start ? (!failure && <LoadingShapes variant="form" label={t.loading} />) : (
         <div className="correct-outcome" data-correct-outcome={start.gate.mode}>
@@ -253,11 +254,12 @@ export default function CorrectOutcomeWindow({ followupId, onClose, onDone, api 
           {!blocked && (!pending || deciding) && <section className="correct-outcome__changes" aria-labelledby="correct-outcome-changes" aria-busy={calculating}>
             <h3 id="correct-outcome-changes">{t.changes}</h3>
             {report ? <Changes report={report} choices={choices} onChoices={setChoices} text={t} names={{ typeName, stageName, reasonName, person, projectName, status: (v) => (v ? statusLabel(v, language) : t.none) }} when={(iso) => fuWhen(iso, language)}
-              picker={picker} /> : <p className="correct-outcome__meta" role="status">{calculating ? t.calculating : t.first}</p>}
+              picker={picker} /> : <p className="correct-outcome__meta" role="status">{calculating ? t.calculating : outcome ? t.fill : t.first}</p>}
             <p className="correct-outcome__foot">{t.kept} {t.counting}</p>
           </section>}
         </div>
       )}
+      </div>
     </Overlay>
   );
 }

@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canOfferCorrection, correctionErrorText, isDealOutcome, type CorrectionApi, type CorrectionReport, type CorrectionStart } from '@/lib/appSales/outcomeCorrection';
+import { CLIENT_STATUS_VALUES } from '@/lib/salesProcess/arabicEnums.generated';
+import { statusLabel } from '@/lib/salesProcess/statusLabel';
 import { describeFollowup } from '../../lib/followupTimeline';
 
 const state = { language: 'en', models: [], records: {}, users: [{ id: 'u1', name_en: 'Sara', name_ar: 'سارة' }, { id: 'u2', name_en: 'Omar', name_ar: 'عمر' }], refreshRecordById: vi.fn(async () => undefined) };
@@ -105,6 +107,9 @@ describe('what the app knows without asking', () => {
     for (const refusal of ['This request was already decided', 'Choose a time before the appointment', 'Outcomes about a deal are corrected on the deal', 'This client is retired; bring them back first', 'A correction of this follow-up is already waiting for the manager']) {
       expect(sql).toContain(refusal); expect(correctionErrorText(refusal, false)).not.toBe(unknown); expect(correctionErrorText(refusal, true)).toMatch(/[؀-ۿ]/);
     }
+  });
+  it('every status the catalog can set has English words', () => {
+    expect(CLIENT_STATUS_VALUES.filter((status) => /[\u0600-\u06FF]/.test(statusLabel(status, 'en')))).toEqual([]);
   });
   it('the timeline says what replaced an outcome and what a correction replaced', () => {
     const base = { followup_status: 'completed', followup_type: ['appointment_booking_call'], default_next_action: { kind: 'none' } };

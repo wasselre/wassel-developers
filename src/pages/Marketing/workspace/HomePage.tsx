@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Send, UserX } from 'lucide-react';
+import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, FileWarning, Hourglass, ImageIcon, Megaphone, Play, Send, UserX } from 'lucide-react';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState } from '@/lib/marketingOS/app';
 import type { CostReport } from '@/lib/campaignResults/client';
@@ -19,7 +19,7 @@ import { isPlatformKey } from '@/components/ui/standard/PlatformMark';
 import { PostPreview } from '@/components/ui/standard/PostPreview';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { MarketingPageTitle } from '../StandardControls';
+import { MarketingPageHead } from '../MarketingPageHead';
 import { useAssetUrls } from '../lib/assetUrls';
 import { displayNumber } from '../lib/displayNumber';
 import { platformName } from '../social/SocialPage';
@@ -251,7 +251,7 @@ export function HomePage() {
   };
   return (
     <div className="mw-page mw-home">
-      <MarketingPageTitle>{text('الرئيسية', 'Home')}</MarketingPageTitle>
+      <MarketingPageHead title={text('الرئيسية', 'Home')} />
       <KeyFigures label={text('أرقام التسويق', 'Marketing figures')} items={figures} />
       <div className="mw-home__cols">
         <div className="mw-home__col">
@@ -317,9 +317,15 @@ const DAYS: [string, string][] = [['أحد', 'Sun'], ['اثنين', 'Mon'], ['ث
 /** Posts a phone lists before «عرض المزيد». */
 const PHONE_POSTS = 4;
 
+/** A post's still picture. A video without one signs to the video itself, which is no picture. */
+function useStill(post: HomePost): string | null {
+  const file = post.files[0], signed = useSignedThumb(file?.file_id);
+  return signed && !(file?.kind === 'video' && signed.thumb === signed.full) ? signed.thumb : null;
+}
 function PostPicture({ post }: { post: HomePost }) {
-  const picture = useSignedThumb(post.files[0]?.file_id);
-  return <span className="mw-week__picture">{picture ? <img src={picture.thumb} alt="" decoding="async" /> : <ImageIcon aria-hidden />}</span>;
+  const still = useStill(post);
+  const Icon = post.files[0]?.kind === 'video' ? Play : ImageIcon;
+  return <span className="mw-week__picture">{still ? <img src={still} alt="" decoding="async" /> : <Icon aria-hidden />}</span>;
 }
 
 /** The week in one row of seven equal days, Sunday first: each day once, with its date, a picture of what goes out and how many. */
@@ -420,11 +426,11 @@ function ChosenPost({ post, handle }: { post: HomePost; handle?: string }) {
   const { text, ar } = useStudio();
   const files = post.files.map((f) => ({ file_id: f.file_id, url: null, thumb_url: null, kind: f.kind as 'photo', mime_type: f.mime_type }));
   const urls = useAssetUrls(files);
-  const still = useSignedThumb(post.files[0]?.file_id);
+  const still = useStill(post);
   const platform = post.platform ?? '';
   const media = files.flatMap((f) => {
     const url = urls.urlFor(f), video = (f.kind as string) === 'video';
-    return url ? [{ type: video ? 'video' as const : 'image' as const, url, alt: post.content.title, ...(video && still ? { poster: still.thumb } : {}) }] : [];
+    return url ? [{ type: video ? 'video' as const : 'image' as const, url, alt: post.content.title, ...(video && still ? { poster: still } : {}) }] : [];
   });
   const caption = typeof post.content.data.caption === 'string' ? post.content.data.caption : undefined;
   return (

@@ -205,6 +205,10 @@
 .app-section-head > div:first-child {
   min-width: 0;
 }
+/* Beside a long line of words the page's main button keeps its own words whole; the words wrap instead. */
+.app-section-head > .standard-button-wrap > .standard-button {
+  min-width: max-content;
+}
 .app-section-head .app-actions {
   display: flex;
   flex-wrap: wrap;

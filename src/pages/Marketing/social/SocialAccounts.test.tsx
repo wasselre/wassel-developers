@@ -36,7 +36,7 @@ async function render(ar: boolean, routes: PublishRouteView[] | undefined, load 
   return tree!;
 }
 
-// The ⓘ's pop-up asks how wide the window is.
+// The page head and its ⓘ ask how wide the window is.
 beforeEach(() => { vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -133,7 +133,7 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
   it('puts how posts go out behind the ⓘ beside the title', async () => {
     const tree = await render(false, undefined);
     expect(textOf(tree.root)).not.toContain('Each platform has one company account.');
-    const help = tree.root.findAll((n) => n.type === 'button' && n.props['aria-label'] === 'About Connected accounts');
+    const help = tree.root.findAll((n) => n.type === 'button' && n.props['aria-label'] === 'About Connected accounts page');
     expect(help).toHaveLength(1);
     expect(help[0]!.props['aria-haspopup']).toBe('dialog');
   });

@@ -1,4 +1,6 @@
-/* Social › Accounts: the title with its ⓘ, and one quiet line while the accounts are read. The cards are PlatformCard's. */
-.social-accounts__title { display: flex; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-.social-accounts__loading { margin: var(--standard-space-12) 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
+/* Social › Accounts: 16 px under the title row, and 16 px on both sides of the one line that may stand before the cards
+   (the page's notice, the loading line or the failure banner). */
+.social-accounts__head,
 .social-accounts__error:not(:empty) { margin-bottom: var(--standard-space-16); }
+.app-notice.social-accounts__notice { margin: var(--standard-space-16) 0; }
+.social-accounts__loading { margin: var(--standard-space-16) 0; color: var(--standard-earth); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }

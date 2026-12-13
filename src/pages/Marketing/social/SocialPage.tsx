@@ -1,14 +1,13 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/standard/Button";
-import { HelpButton } from "@/components/ui/standard/HelpButton";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { MarketingPageHead } from "../MarketingPageHead";
 import { PlatformCard, PlatformCardGrid } from "../connections/PlatformCard";
 import { useOptionalWorkspace } from "../workspace/context";
 import { LinkedInComments } from "./LinkedInComments";
@@ -91,20 +90,19 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
     : view.team !== "ok" ? nextStep(view, s)
       : !view.activated ? s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. The support team switches it on; you can plan posts on the calendar, and nothing is sent.")
         : null;
-  const title = s.text("الحسابات المرتبطة", "Connected accounts");
   return (
     <>
-      <div className="app-section-head">
-        <div className="social-accounts__title">
-          <h2>{title}</h2>
-          <HelpButton topic={title}><p>{accountsIntro(s.ar)}</p></HelpButton>
-        </div>
-        <Button tone="secondary" busy={busy} icon={<RefreshCw />} onClick={() => { void refresh(true); }}>{s.text("تحديث الحالة", "Refresh status")}</Button>
+      <div className="social-accounts__head">
+        <MarketingPageHead
+          title={s.text("الحسابات المرتبطة", "Connected accounts")}
+          help={<p>{accountsIntro(s.ar)}</p>}
+          secondary={{ label: s.text("تحديث الحالة", "Refresh status"), busy, onClick: () => { void refresh(true); } }}
+        />
       </div>
       <SocialNav />
       <div className="social-accounts__error"><ErrorNotice error={error} /></div>
       {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
-      {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
+      {pageNotice && <div className="app-notice social-accounts__notice" role="status">{pageNotice}</div>}
       {!view && !error && <div className="social-accounts__loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
       <PlatformCardGrid label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {

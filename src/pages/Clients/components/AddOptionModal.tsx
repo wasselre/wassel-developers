@@ -1,3 +1,4 @@
+import { riyalFirst } from '@/components/ui/standard/format';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { useMemo, useState } from 'react';
 import { Plus, Search, X, Loader2, Building2, MapPin, Check } from 'lucide-react';
@@ -82,7 +83,7 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
   const optionsPending = useModelsPending(OPTIONS_MODELS);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
 
-  const cur = L('ر.س', 'SAR');
+  const shown = (value: unknown) => { const price = fmtPrice(value, L('ر.س', 'SAR')); return price && riyalFirst(price); };
 
   const modelFor = (t: ClientOptionSourceType): AppModel | undefined =>
     modelByName(models, t === 'market_listing' ? 'market_listings' : t === 'unit' ? 'units' : 'all_projects');
@@ -128,14 +129,14 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
         const loc = locOf(d);
         location = [geoName(store, 'districts', firstId(loc.district)), geoName(store, 'cities', firstId(loc.city))]
           .filter(Boolean).join('، ');
-        price = fmtPrice(rollupByKind(ap, d, 'price_range') ?? d.price_range, cur);
+        price = shown(rollupByKind(ap, d, 'price_range') ?? d.price_range);
       } else if (tab === 'unit') {
         const code = asString(d.unit_code) ?? asString(d.unit_number) ?? '';
         const parent = projName(firstId(d.project_id));
         name = [parent, code].filter(Boolean).join(' — ') || L('وحدة بدون رقم', 'Unnamed unit');
         searchable = `${code} ${parent}`;
         location = asString(d.unit_model) ?? '';
-        price = fmtPrice(d.total_price, cur);
+        price = shown(d.total_price);
       } else {
         // Market listings always lead with their Aqar ad id ("@123456 — title")
         // so the id is visible in the picker AND lands in the saved option's
@@ -147,7 +148,7 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
         const loc = locOf(d);
         location = [geoName(store, 'districts', firstId(loc.district)), geoName(store, 'cities', firstId(loc.city))]
           .filter(Boolean).join('، ');
-        price = fmtPrice(d.price, cur);
+        price = shown(d.price);
       }
 
       if (!name) continue;

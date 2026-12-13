@@ -76,7 +76,7 @@ export function amountOnly(value: number) {
 /** A rounded amount, such as an average or a price per m²: the same order, without decimals that would claim to be exact. */
 export function moneyRounded(value: number, language: StandardLanguage = 'ar') {
   assertAmount(value);
-  return withRiyal(number(value), language);
+  return withRiyal(number(value, 0), language);
 }
 
 const SHORT_UNITS = [

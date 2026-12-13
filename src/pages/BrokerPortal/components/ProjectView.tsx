@@ -1,3 +1,4 @@
+import { Num } from '@/components/ui/standard/format';
 import { Button } from '@/components/ui/standard/Button';
 import { Tabs } from '@/components/ui/standard/Tabs';
 /**
@@ -5,7 +6,7 @@ import { Tabs } from '@/components/ui/standard/Tabs';
  * (overview · units · floor plans · photos · videos · marketing library · documents).
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, ArrowRight, Building2, CalendarClock, CheckCircle2, Clock, FileText, Film, Images,
   LayoutGrid, Library, MapPin, Maximize2, Send, ShieldCheck, Sparkles, Wallet, UserPlus,
@@ -13,7 +14,7 @@ import {
 import SendToClientModal from './SendToClientModal';
 import RegisterClientModal from './RegisterClientModal';
 import type { PortalFile, PortalProjectDetail, PortalUnit } from '../lib/api';
-import { bi, fmtDate, fmtMoney, fmtMoneyShort, fmtNum, fmtPct, fmtRange, makeT, type TKey } from '../lib/i18n';
+import { bi, fmtDate, fmtMoneyRounded, fmtMoneyShort, fmtNum, fmtPct, fmtRange, makeT, type TKey } from '../lib/i18n';
 import { DocumentsSection, Lightbox, MediaGrid, VideosSection, fileToLightbox } from './Media';
 import UnitsSection, { ScheduleList } from './UnitsSection';
 
@@ -114,7 +115,7 @@ export default function ProjectView({
       {/* KPI strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi icon={CheckCircle2} label={t('available')} value={fmtNum(p.available_units)} />
-        <Kpi icon={Wallet} label={t('priceRange')} value={priceRange ?? (p.available_units > 0 ? t('pricesOnRequest') : '—')} />
+        <Kpi icon={Wallet} label={t('priceRange')} value={priceRange ? <Num>{priceRange}</Num> : (p.available_units > 0 ? t('pricesOnRequest') : '—')} />
         <Kpi icon={Maximize2} label={t('areaRange')} value={areaRange ?? '—'} />
         <Kpi icon={CalendarClock} label={t('handover')} value={fmtDate(p.handover_date, isAr) ?? bi(p.construction_status, isAr) ?? '—'} />
       </section>
@@ -171,7 +172,7 @@ export default function ProjectView({
   );
 }
 
-function Kpi({ icon: Icon, label, value }: { icon: typeof Images; label: string; value: string }) {
+function Kpi({ icon: Icon, label, value }: { icon: typeof Images; label: string; value: ReactNode }) {
   return (
     <div className="rounded-2xl bg-white border border-sand/50 p-4">
       <div className="flex items-center gap-1.5 text-xs text-charcoal/55"><Icon size={14} className="text-copper" /> {label}</div>
@@ -289,7 +290,7 @@ function Overview({ detail, isAr }: { detail: PortalProjectDetail; isAr: boolean
         )}
         {p.avg_price_per_m2 != null && (
           <Card title={t('pricePerM2')} icon={Wallet}>
-            <div className="text-xl font-bold text-copper">{fmtMoney(p.avg_price_per_m2, isAr)}</div>
+            <div className="text-xl font-bold text-copper"><Num>{fmtMoneyRounded(p.avg_price_per_m2, isAr)}</Num></div>
           </Card>
         )}
       </div>
@@ -349,7 +350,7 @@ function PlansSection({
               <div className="font-bold text-chocolate text-sm">{c.title}</div>
               <div className="text-xs text-charcoal/60 flex flex-wrap gap-x-3">
                 {c.area && <span>{c.area}</span>}
-                {c.price && <span>{t('from')} {c.price}</span>}
+                {c.price && <span>{t('from')} <Num>{c.price}</Num></span>}
               </div>
               {c.us.length > 0 && (
                 <button

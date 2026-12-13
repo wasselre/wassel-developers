@@ -125,7 +125,7 @@ export default function FinderRefinementBar({
       {showRefine && (
         <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-sand/40 bg-cream/30 p-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-[11px] font-bold text-charcoal/60">{L('أعلى سعر (ر.س)', 'Max price (SAR)')}</label>
+            <label className="riyal-label mb-1 block text-[11px] font-bold text-charcoal/60">{L('أعلى سعر (ر.س)', 'Max price (SAR)')}</label>
             <input type="number" min={0} value={refine.priceMax}
               onChange={(e) => onRefine({ ...refine, priceMax: numOrEmpty(e.target.value) })}
               placeholder={L('أي', 'Any')} className="form-input w-full py-1! text-xs" />

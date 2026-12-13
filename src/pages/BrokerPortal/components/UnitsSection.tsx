@@ -1,3 +1,4 @@
+import { Num } from '@/components/ui/standard/format';
 import BrokerActionButton from './BrokerActionButton';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { Button } from '@/components/ui/standard/Button';
@@ -13,7 +14,7 @@ import { TextField } from '@/components/ui/standard/Field';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BedDouble, Bath, Check, Copy, Maximize2, MessageCircle, Ruler, X } from 'lucide-react';
 import { type PortalFile, type PortalUnit, type UnitStatus } from '../lib/api';
-import { bi, fmtMoney, fmtNum, fmtPct, makeT } from '../lib/i18n';
+import { bi, fmtMoney, fmtMoneyRounded, fmtNum, fmtPct, makeT, messageMoney } from '../lib/i18n';
 import { Lightbox } from './Media';
 
 type StatusFilter = UnitStatus | 'all';
@@ -221,7 +222,7 @@ export default function UnitsSection({
                     {u.bedrooms != null && <span className="inline-flex items-center gap-1"><BedDouble size={13} className="text-copper" />{u.bedrooms}</span>}
                     {u.bathrooms != null && <span className="inline-flex items-center gap-1"><Bath size={13} className="text-copper" />{u.bathrooms}</span>}
                   </div>
-                  <div className="mt-2 text-base font-bold text-copper">{u.status === 'sold' ? '—' : fmtMoney(u.price, isAr)}</div>
+                  <div className="mt-2 text-base font-bold text-copper">{u.status === 'sold' ? '—' : <Num>{fmtMoney(u.price, isAr)}</Num>}</div>
                 </div>
               </button>
             );
@@ -283,7 +284,7 @@ function UnitSheet({
     `${projectName} — ${unitTitle(unit, isAr)}`,
     unit.area != null ? `${t('area')}: ${fmtNum(unit.area, 1)} ${t('m2')}` : null,
     unit.bedrooms != null ? `${t('bedrooms')}: ${unit.bedrooms}` : null,
-    unit.price != null ? `${t('price')}: ${fmtMoney(unit.price, isAr)}` : null,
+    unit.price != null ? `${t('price')}: ${messageMoney(unit.price, isAr)}` : null,
     url,
   ].filter(Boolean).join('\n');
 
@@ -348,9 +349,9 @@ function UnitSheet({
             <div className="space-y-4">
               <div className="rounded-2xl bg-white border border-sand/40 p-4">
                 <div className="text-xs text-charcoal/50">{t('price')}</div>
-                <div className="text-2xl font-bold text-copper">{unit.status === 'sold' ? '—' : fmtMoney(unit.price, isAr)}</div>
+                <div className="text-2xl font-bold text-copper">{unit.status === 'sold' ? '—' : <Num>{fmtMoney(unit.price, isAr)}</Num>}</div>
                 {unit.price != null && unit.area ? (
-                  <div className="text-xs text-charcoal/50 mt-1">{fmtMoney(unit.price / unit.area, isAr)} / {t('m2')}</div>
+                  <div className="text-xs text-charcoal/50 mt-1"><Num>{fmtMoneyRounded(unit.price / unit.area, isAr)}</Num> / {t('m2')}</div>
                 ) : null}
               </div>
               <dl className="grid grid-cols-2 gap-2">
@@ -426,7 +427,7 @@ function PlanChip({ label, pct, price, isAr, strong }: { label: string; pct: num
   return (
     <span className={`px-2 py-1 rounded-lg border ${strong ? 'bg-copper/10 border-copper/30 text-copper' : 'bg-cream-50 border-sand/50 text-charcoal'}`}>
       {label}: <b>{fmtPct(pct, isAr)}</b>
-      {price != null && pct > 0 ? <span className="opacity-70"> · {fmtMoney((price * pct) / 100, isAr)}</span> : null}
+      {price != null && pct > 0 ? <span className="opacity-70"> · <Num>{fmtMoneyRounded((price * pct) / 100, isAr)}</Num></span> : null}
     </span>
   );
 }

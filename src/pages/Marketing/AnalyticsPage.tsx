@@ -287,7 +287,7 @@ export default function AnalyticsPage() {
               /* Beside the period, never inside it: this money has no days. */
               <div className="an-note">
                 {isAr
-                  ? <>{num(Math.round(undatedSpend), true)} ر.س أُنفقت على حملات قديمة بلا أرقام يومية، فلا تدخل في أي فترة ولا تظهر أعلاه.</>
+                  ? <>{withRiyal(num(Math.round(undatedSpend), true), 'ar')} أُنفقت على حملات قديمة بلا أرقام يومية، فلا تدخل في أي فترة ولا تظهر أعلاه.</>
                   : <>{withRiyal(num(Math.round(undatedSpend), false), 'en')} was spent on older campaigns with no daily figures, so it belongs to no period and is not included above.</>}
               </div>
             )}
@@ -323,7 +323,7 @@ function MediaCard({
   return (
     <div className="mcard">
       <div className="top"><span className="abbr">{abbr}</span><span className="nm">{name}</span></div>
-      <div className="v">{unit === 'SAR' && <><small>{unit}</small> </>}{val > 0 ? num(shown, isAr) : '—'}{unit !== 'SAR' && <> <small>{unit}</small></>}</div>
+      <div className="v">{unit === 'SAR' && <><small className="riyal-unit">{unit}</small> </>}{val > 0 ? num(shown, isAr) : '—'}{unit !== 'SAR' && <> <small className={unit === 'ر.س' ? 'riyal-unit' : undefined}>{unit}</small></>}</div>
       <div className="sub"><Delta cur={val} prev={prev} invert={invert} isAr={isAr} /><span>{isAr ? 'عن الفترة السابقة' : 'vs previous'}</span></div>
       {spark && spark.length > 1 && <div className="spark"><Sparkline values={spark} color="var(--gold)" /></div>}
     </div>

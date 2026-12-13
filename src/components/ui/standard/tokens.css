@@ -23,6 +23,8 @@ h3,
   font-feature-settings: 'ss02';
 }
 
+/* An app piece that shows the symbol is in the app's font, also where the page's English text is still in the old one. */
+.riyal-label,
 .riyal-unit,
 .riyal-amount {
   font-family: var(--standard-font-family);

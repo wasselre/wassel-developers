@@ -96,7 +96,7 @@ function TrackedForScope({ token, section, isAr }: { token: string; section?: st
           : <div className="h-24 w-full bg-chocolate" />}
         <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 to-transparent px-4 pb-3 pt-10 text-white">
           <h1 className="text-2xl font-bold">{p.name}</h1>
-          <p className="text-sm text-white/85">
+          <p className="riyal-amount text-sm text-white/85">
             {[place, p.readiness ? tr(p.readiness === 'ready' ? 'ready' : 'offPlan', isAr) : null,
               p.price_from ? `${tr('from', isAr)} ${money(p.price_from, isAr)}` : null].filter(Boolean).join(' · ')}
           </p>

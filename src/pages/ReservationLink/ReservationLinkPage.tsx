@@ -1,3 +1,4 @@
+import { money as exactMoney, Num } from '@/components/ui/standard/format';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { LoadingShapes } from '@/components/ui/standard/States';
@@ -26,7 +27,7 @@ type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired' | 'unit_taken
 /** Another reservation won the unit (docs/sales/lead-to-keys.md): the customer is told, kindly, what happens next. */
 const UNIT_TAKEN = 'هذه الوحدة لم تعد متاحة: حُجزت لعميل آخر. سيتواصل معك موظف المبيعات ليعرض عليك وحدة أخرى، أو لترتيب استرداد ما دفعته.';
 const FONTS = documentFontFaces();
-const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const money = (v: unknown) => <Num>{Number.isFinite(Number(v)) ? exactMoney(Number(v), 'ar') : '—'}</Num>;
 
 export default function ReservationLinkPage({ api = reservationLinkApi }: { api?: ReservationLinkApi }) {
   const { token = '' } = useParams();
@@ -257,7 +258,7 @@ function Receipt({ token, view, reload }: { token: string; view: CustomerView; r
   return <section className="customer-panel space-y-4">
     <div role="status" className="flex items-center gap-2"><CheckCircle2 size={18} aria-hidden />تم توقيع النموذج</div>
     <h2>إيصال دفع رسوم الحجز</h2>
-    <p>حوّل رسوم الحجز <b>{money(s.reservation_amount)} ر.س</b> إلى حساب الشركة، ثم ارفع صورة الإيصال أو ملف PDF.</p>
+    <p>حوّل رسوم الحجز <b>{money(s.reservation_amount)}</b> إلى حساب الشركة، ثم ارفع صورة الإيصال أو ملف PDF.</p>
     <dl className="rounded-xl bg-cream-light p-3 grid gap-3">
       <div className="flex justify-between gap-3"><dt>البنك</dt><dd>{String(s.bank_name ?? '')}</dd></div>
       <div className="flex justify-between gap-3"><dt>اسم الحساب</dt><dd>{String(s.bank_account_name ?? '')}</dd></div>
@@ -313,7 +314,7 @@ function ThankYou({ token, view, reload }: { token: string; view: CustomerView; 
         {s.project_name ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">المشروع</dt><dd className="font-semibold">{String(s.project_name)}</dd></div> : null}
         {s.unit_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">الوحدة</dt><dd className="font-semibold">{String(s.unit_number)}</dd></div> : null}
         {s.reservation_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رقم الحجز</dt><dd className="font-semibold" dir="ltr">{String(s.reservation_number)}</dd></div> : null}
-        <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رسوم الحجز</dt><dd className="font-semibold">{money(s.reservation_amount)} ر.س</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رسوم الحجز</dt><dd className="font-semibold">{money(s.reservation_amount)}</dd></div>
       </dl>
     </section>
     <section className="rounded-2xl border border-sand/60 bg-white p-5 space-y-3" aria-label="حالة الحجز">

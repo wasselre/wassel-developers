@@ -34,7 +34,7 @@ export default function PaymentForm({ isAr, reservation, instalment, outstanding
   };
   return <form className="grid grid-cols-2 gap-2 rounded-lg bg-cream/40 p-2 text-xs" aria-label={t('تسجيل دفعة', 'Record a payment')} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     {error && <p role="alert" className="col-span-2 text-red-700">{error}</p>}
-    <label className="grid gap-1">{t('المبلغ (ر.س)', 'Amount (SAR)')}<input className="form-input w-full text-xs" inputMode="decimal" dir="ltr" value={amount} required onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></label>
+    <label className="riyal-label grid gap-1">{t('المبلغ (ر.س)', 'Amount (SAR)')}<input className="form-input w-full text-xs" inputMode="decimal" dir="ltr" value={amount} required onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></label>
     <label className="grid gap-1">{t('تاريخ الدفع', 'Payment date')}<input type="date" className="form-input w-full text-xs" value={paidOn} required onChange={(e) => setPaidOn(e.target.value)} /></label>
     <label className="grid gap-1">{t('طريقة الدفع', 'Method')}
       <select className="form-input w-full text-xs" value={method} onChange={(e) => setMethod(e.target.value)}>

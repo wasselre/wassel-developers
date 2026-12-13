@@ -244,7 +244,7 @@ export default function PaymentPlansTabPane({
               {hasAed && (
                 <th className="text-end px-4 py-2.5 text-xs font-bold">{isAr ? 'السعر (د.إ)' : 'Price (AED)'}</th>
               )}
-              <th className="text-end px-4 py-2.5 text-xs font-bold">{isAr ? 'السعر (ر.س)' : 'Price (SAR)'}</th>
+              <th className="riyal-label text-end px-4 py-2.5 text-xs font-bold">{isAr ? 'السعر (ر.س)' : 'Price (SAR)'}</th>
             </tr>
           </thead>
           <tbody>

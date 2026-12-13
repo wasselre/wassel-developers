@@ -14,7 +14,7 @@
  * Sample pages only, on a fake project; no request leaves the page.
  *   node scripts/product/rendered/riyal.mjs [--origin http://127.0.0.1:5173] [--only finance,property]
  */
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -36,7 +36,7 @@ const PAGES = [
   'design-standard-people-plan-preview.html?view=plan&tab=settings', 'design-standard-people-plan-preview.html?view=ai',
   'design-standard-pm-lease-preview.html', 'design-standard-preview.html', 'design-standard-procurement-preview.html',
   'design-standard-procurement-preview.html?screen=orders', 'design-standard-property-preview.html', 'design-standard-property-preview.html?first=buildings',
-  'design-standard-public-pages-preview.html', 'design-standard-records-preview.html', 'design-standard-salesreports-preview.html',
+  'design-standard-records-preview.html', 'design-standard-salesreports-preview.html',
   'design-standard-salesreports-preview.html?screen=reports', 'design-standard-screens-preview.html', 'design-standard-settings-preview.html',
   'design-standard-shared-preview.html', 'design-standard-task-preview.html', 'file-ai-settings-preview.html', 'finance-preview.html', 'hr-preview.html',
   'legal-preview.html', 'marketing-preview.html', 'marketing-workspace-preview.html', 'plan-usage-preview.html', 'pm-dashboard-preview.html',
@@ -49,10 +49,13 @@ const PAGES = [
   ...['d4', 'd7', 'd8', 'd10'].map((deal) => `design-standard-brokers-preview.html?screen=deals&deal=${deal}`),
   'design-standard-inventory-nested-preview.html?case=commercial', 'design-standard-inventory-nested-preview.html?case=commercial&money=1',
   'design-standard-inventory-nested-preview.html?case=units', 'design-standard-inventory-nested-preview.html?case=units » .standard-data-list__row-open:visible, .standard-data-list__card-open:visible',
+  // What a customer or an outside broker opens from a link.
+  'fixture/reservation/demo?step=sign', 'fixture/reservation/demo?step=receipt', 'fixture/reservation/demo?step=confirmed',
+  'fixture/brokers/demo?', 'fixture/brokers/demo?p=00000000-0000-4000-8000-000000000001', 'fixture/tracked/demo?', 'fixture/tracked/demo/units?',
   'design-standard-followups-preview.html?screen=finder', 'design-standard-chats-preview.html?screen=picker',
 ];
 /** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
-const NARROW = ['property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];
+const NARROW = ['fixture/', 'property-management-preview.html?section=today', 'property-management-preview.html?section=rent&rent=1', 'property-management-preview.html?section=finance', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const only = arg('only')?.split(',');
@@ -89,14 +92,15 @@ const SAYS = { letters: 'still in letters', font: 'not in the app’s font', old
 
 async function main() {
   // Each server has a cache folder of its own, so neither spoils the other's pages, nor another check's.
-  const cache = (name) => mkdtempSync(join(tmpdir(), `wassel-riyal-${name}-`));
+  const caches = [], cache = (name) => { const folder = mkdtempSync(join(tmpdir(), `wassel-riyal-${name}-`)); caches.push(folder); return folder; };
   const given = arg('origin'), { origin, child } = given ? { origin: given } : await startMarketingPreview(undefined, { cacheDir: cache('one') });
   // A few sample pages refuse any database, so they stay blank on the first server; those open on this one.
   const { origin: bareOrigin, child: bareChild } = given ? { origin: given } : await startMarketingPreview(undefined, { database: false, cacheDir: cache('two') });
+  const { origin: linkOrigin, child: linkChild } = given ? { origin: given } : await startMarketingPreview(undefined, { cacheDir: cache('links'), config: 'src/dev/screens/public-pages/vite.config.mjs' });
   const executablePath = [process.env.DESIGN_BROWSER_EXE, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
   const browser = await chromium.launch({ executablePath });
   const faults = []; let amounts = 0, pages = 0;
-  const open = async (path, lang, width, { fonts = true, permissions = [], on = origin } = {}) => {
+  const open = async (path, lang, width, { fonts = true, permissions = [], on = path.startsWith('fixture/') ? linkOrigin : origin } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', timezoneId: 'Asia/Riyadh', permissions });
     if (fonts) await withAppFonts(context);
     // The older sample pages take the language the app remembers, not the one in the address.
@@ -106,10 +110,10 @@ async function main() {
     const [where, behind] = path.split(' » '), [address, hash] = where.split('#');
     await page.goto(`${on}/${address}${address.includes('?') ? '&' : '?'}lang=${lang}${hash ? `#${hash}` : ''}`, { timeout: 120000 });
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => undefined);
-    const drew = await page.waitForFunction(() => document.body.innerText.trim().length >= 20, null, { timeout: on === bareOrigin ? 60000 : 15000 }).then(() => true, () => false);
+    const drew = await page.waitForFunction(() => document.body.innerText.trim().length >= 20, null, { timeout: on === origin ? 15000 : 60000 }).then(() => true, () => false);
     if (!drew) {
       await context.close();
-      if (on === bareOrigin) throw new Error('the page is blank');
+      if (on !== origin || given) throw new Error('the page is blank');
       return open(path, lang, width, { fonts, permissions, on: bareOrigin });
     }
     // As in the app: its own stylesheet, and the language on the page itself. In English, text that names no font of its own is in Arial.
@@ -153,6 +157,10 @@ async function main() {
     await browser.close();
     child?.kill('SIGTERM');
     bareChild?.kill('SIGTERM');
+    linkChild?.kill('SIGTERM');
+    // Only the folders this run made; a file still held by a closing server is left to the system.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    for (const folder of caches) try { rmSync(folder, { recursive: true, force: true }); } catch { /* left to the system */ }
   }
   if (!only && amounts < 300) faults.push(`only ${amounts} amounts and units were found, so the pages did not draw as expected`);
   if (faults.length) throw new Error(`${faults.length} place(s) break B6.2:\n  ${faults.sort().join('\n  ')}`);

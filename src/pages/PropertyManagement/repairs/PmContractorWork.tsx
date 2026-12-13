@@ -66,7 +66,7 @@ function ContractorWork({ partyId }: { partyId: string }) {
         ]} />
         {bills ? <>
           <h3>{t('فواتيره', 'Their bills')}</h3>
-          <p className="pm-standard__note">{t('غير مدفوع من المرحّل (ر.س)', 'Unpaid on posted bills (SAR)')}: <bdi>{plainAmount(bills.unpaid) ?? '—'}</bdi></p>
+          <p className="pm-standard__note riyal-label">{t('غير مدفوع من المرحّل (ر.س)', 'Unpaid on posted bills (SAR)')}: <bdi>{plainAmount(bills.unpaid) ?? '—'}</bdi></p>
           <DataList<R> rows={rows(bills.rows)} getHref={canFinance ? (bill) => returnHref(pmLinks.bill(bill.id)) : undefined} empty={{ text: t('لا فواتير لهذا المقاول.', 'No bills for this contractor.') }} columns={[
             { key: 'description', label: t('الفاتورة', 'Bill'), kind: 'text', primary: true, phone: 'title' },
             { key: 'bill_date', label: t('التاريخ', 'Date'), kind: 'date', phone: 'fact', render: (b) => pmDay(b.bill_date, language) },

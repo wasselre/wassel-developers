@@ -380,7 +380,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
               <MarketingSelect label={text(`المقارنة ${n(true, i + 1)}`, `Comparison ${i + 1}`)} value={c.op} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}><option value=">">{text('أكثر من', 'above')}</option><option value=">=">{text('لا يقل عن', 'at least')}</option><option value="<">{text('أقل من', 'below')}</option><option value="<=">{text('لا يزيد على', 'at most')}</option></MarketingSelect>
               <div className="rules-condition__value">
               <MarketingFieldControl label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} child={<input type="number" min={0} value={c.value} aria-label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />} />
-              <span className="rules-quiet">{['spend', 'cost_per_conversation', 'cost_per_lead'].includes(c.metric) ? text('ر.س', 'SAR') : c.metric === 'ctr' ? '%' : ''}</span>
+              <span className={`rules-quiet${c.metric === 'ctr' ? '' : ' riyal-unit'}`}>{['spend', 'cost_per_conversation', 'cost_per_lead'].includes(c.metric) ? text('ر.س', 'SAR') : c.metric === 'ctr' ? '%' : ''}</span>
               {def.conditions.length > 1 && <button type="button" className="rules-remove" onClick={() => setDef({ ...def, conditions: def.conditions.filter((_, j) => j !== i) })} aria-label={text(`احذف الشرط ${n(true, i + 1)}`, `Remove condition ${i + 1}`)}><Trash2 size={20} aria-hidden /></button>}
               </div>
             </div>

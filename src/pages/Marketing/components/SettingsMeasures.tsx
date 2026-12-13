@@ -172,7 +172,7 @@ export default function SettingsMeasures({
                         </div>
                       </td>
                       <td style={{ fontSize: 12 }}>{dirLabel(t.direction)}</td>
-                      <td style={{ fontSize: 12 }}>{t.unit === 'currency' ? (isAr ? 'ر.س' : 'SAR') : t.unit === 'percent' ? (isAr ? 'نسبة' : 'Percent') : (isAr ? 'عدد' : 'Count')}</td>
+                      <td style={{ fontSize: 12 }}>{t.unit === 'currency' ? <span className="riyal-unit">{isAr ? 'ر.س' : 'SAR'}</span> : t.unit === 'percent' ? (isAr ? 'نسبة' : 'Percent') : (isAr ? 'عدد' : 'Count')}</td>
                       <td style={{ fontSize: 11.5, color: 'var(--mute)' }}>
                         {t.unit === 'currency' ? withRiyal(num(100, isAr), isAr ? 'ar' : 'en') : num(100, isAr)} {successMeasureSuffix(t.direction, t.unit, isAr)}
                       </td>
@@ -242,7 +242,7 @@ export default function SettingsMeasures({
                       {isAr ? 'عدد' : 'Count'}
                     </button>
                     <button type="button" className={dUnit === 'currency' ? 'on' : ''} onClick={() => setDUnit('currency')}>
-                      {isAr ? 'ر.س' : 'SAR'}
+                      <span className="riyal-unit">{isAr ? 'ر.س' : 'SAR'}</span>
                     </button>
                     <button type="button" className={dUnit === 'percent' ? 'on' : ''} onClick={() => setDUnit('percent')}>
                       {isAr ? 'نسبة' : 'Percent'}

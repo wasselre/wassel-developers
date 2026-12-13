@@ -9,6 +9,7 @@
  * brokers); percentages always carry their sign.
  */
 
+import { money, moneyRounded, shortWithRiyal } from '@/components/ui/standard/format';
 import type { Bi, Range } from './api';
 
 const DICT = {
@@ -208,8 +209,20 @@ export function fmtNum(v: number | null | undefined, decimals = 0): string {
   return decimals ? nf1.format(v) : nf.format(v);
 }
 
+/** An exact price on the page, with the riyal symbol (B6.2). */
 export function fmtMoney(v: number | null | undefined, isAr: boolean): string {
   if (v == null || !Number.isFinite(v)) return '—';
+  return money(v, isAr ? 'ar' : 'en');
+}
+
+/** A price per m², an average or a plan's estimated part: no decimals. */
+export function fmtMoneyRounded(v: number | null | undefined, isAr: boolean): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return moneyRounded(v, isAr ? 'ar' : 'en');
+}
+
+/** A price inside a message the broker sends: it leaves the app, so it stays in letters. */
+export function messageMoney(v: number, isAr: boolean): string {
   return `${nf.format(Math.round(v))} ${isAr ? 'ر.س' : 'SAR'}`;
 }
 
@@ -218,13 +231,13 @@ export function fmtMoneyShort(v: number | null | undefined, isAr: boolean): stri
   if (v == null || !Number.isFinite(v)) return '—';
   if (v >= 1_000_000) {
     const m = (v / 1_000_000).toFixed(v >= 10_000_000 ? 1 : 2).replace(/\.?0+$/, '');
-    return isAr ? `${m} مليون ر.س` : `SAR ${m}M`;
+    return shortWithRiyal(isAr ? `${m} مليون` : `${m}M`, isAr ? 'ar' : 'en');
   }
   if (v >= 1_000) {
     const k = Math.round(v / 1_000);
-    return isAr ? `${k} ألف ر.س` : `SAR ${k}K`;
+    return shortWithRiyal(isAr ? `${k} ألف` : `${k}K`, isAr ? 'ar' : 'en');
   }
-  return fmtMoney(v, isAr);
+  return fmtMoneyRounded(v, isAr);
 }
 
 export function fmtPct(v: number | null | undefined, isAr: boolean): string {

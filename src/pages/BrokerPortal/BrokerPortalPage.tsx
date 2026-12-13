@@ -1,3 +1,4 @@
+import { Num } from '@/components/ui/standard/format';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { useBrokerPortalApi } from './lib/apiContext';
@@ -333,7 +334,7 @@ function ProjectCard({ p, isAr, onOpen, onSend }: { p: PortalProjectCard; isAr: 
         <div className="mt-auto pt-3 flex items-end justify-between gap-2 border-t border-sand/30">
           <div>
             <div className="text-[11px] text-charcoal/50">{from != null ? t('from') : ''}</div>
-            <div className="text-lg font-bold text-copper">{from != null ? fmtMoneyShort(from, isAr) : (hasUnits ? '—' : t('comingSoon'))}</div>
+            <div className="text-lg font-bold text-copper">{from != null ? <Num>{fmtMoneyShort(from, isAr)}</Num> : (hasUnits ? '—' : t('comingSoon'))}</div>
           </div>
           {area && <div className="text-xs text-charcoal/60">{area}</div>}
         </div>

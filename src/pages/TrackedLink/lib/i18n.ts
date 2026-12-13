@@ -4,6 +4,7 @@
  * customers, so its strings live in one dictionary rather than the app bundle.
  * Numbers use Latin digits in both languages (no «٫» / dot ambiguity).
  */
+import { money as exactMoney, moneyRounded } from '@/components/ui/standard/format';
 
 const DICT = {
   photos: { ar: 'الصور', en: 'Photos' },
@@ -15,7 +16,6 @@ const DICT = {
   offPlan: { ar: 'على الخارطة', en: 'Off-plan' },
   handover: { ar: 'التسليم', en: 'Handover' },
   from: { ar: 'تبدأ من', en: 'From' },
-  sar: { ar: 'ريال', en: 'SAR' },
   sqm: { ar: 'م²', en: 'm²' },
   bedrooms: { ar: 'غرف', en: 'bedrooms' },
   bedroomsLabel: { ar: 'غرف النوم', en: 'Bedrooms' },
@@ -64,8 +64,11 @@ export const tr = (k: Key, isAr: boolean): string => DICT[k][isAr ? 'ar' : 'en']
 
 export function money(v: number | null | undefined, isAr: boolean): string {
   if (v === null || v === undefined) return '';
-  return `${Math.round(v).toLocaleString('en-US')} ${tr('sar', isAr)}`;
+  return Number.isFinite(v) ? exactMoney(v, isAr ? 'ar' : 'en') : '';
 }
+
+/** A round step in a list of choices, such as a budget. */
+export const roundMoney = (v: number, isAr: boolean) => moneyRounded(v, isAr ? 'ar' : 'en');
 
 export function sqm(v: number | null | undefined, isAr: boolean): string {
   if (v === null || v === undefined) return '';

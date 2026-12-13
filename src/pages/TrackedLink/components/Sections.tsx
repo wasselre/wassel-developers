@@ -1,3 +1,4 @@
+import { Num } from '@/components/ui/standard/format';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { Button } from '@/components/ui/standard/Button';
@@ -6,10 +7,10 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { CustomerSelect, useCustomerFence } from '../../public/CustomerStandard';
 import { useTrackedLinkApi, type PageTracker as Tracker } from '../lib/apiContext';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, MapPin, Play } from 'lucide-react';
 import type { LinkBrochure, LinkPhoto, LinkVideo, UnitDetail, UnitSummary } from '../lib/api';
-import { money, sqm, tr } from '../lib/i18n';
+import { money, roundMoney, sqm, tr } from '../lib/i18n';
 
 const PdfViewer = lazy(() => import('@/components/ui/PdfViewer'));
 
@@ -126,7 +127,7 @@ export function BrochureSection({ brochure, tracker, isAr }: { brochure: LinkBro
 
 // ── Units ─────────────────────────────────────────────────────────────────────
 
-function Fact({ label, value }: { label: string; value: string | null }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   if (!value) return null;
   return (
     <div className="flex items-center justify-between border-b border-sand/40 py-2 text-sm last:border-0">
@@ -146,7 +147,7 @@ export function UnitDetailView({ unit, isAr }: { unit: UnitDetail; isAr: boolean
         </div>
       )}
       <div className="rounded-xl bg-white px-4">
-        <Fact label={tr('price', isAr)} value={money(unit.price, isAr) || null} />
+        <Fact label={tr('price', isAr)} value={unit.price === null ? null : <Num>{money(unit.price, isAr)}</Num>} />
         <Fact label={tr('type', isAr)} value={unit.type} />
         <Fact label={tr('bedroomsLabel', isAr)} value={unit.bedrooms !== null ? String(unit.bedrooms) : null} />
         <Fact label={tr('bathroomsLabel', isAr)} value={unit.bathrooms !== null ? String(unit.bathrooms) : null} />
@@ -254,7 +255,7 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
               aria-label={tr('budgetUpTo', isAr)}
               className={`rounded-lg border bg-white px-2 py-1.5 text-sm ${maxPrice !== null ? 'border-copper text-copper' : 'border-sand/70 text-charcoal'}`}>
               <option value="">{tr('anyBudget', isAr)}</option>
-              {budgetSteps.map((p) => <option key={p} value={p}>{tr('upTo', isAr)} {money(p, isAr)}</option>)}
+              {budgetSteps.map((p) => <option key={p} value={p}>{tr('upTo', isAr)} {roundMoney(p, isAr)}</option>)}
             </CustomerSelect>
           )}
           {floors.length > 1 && (
@@ -285,7 +286,7 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
               <span className="block truncate font-medium text-charcoal">{unitTitle(u, isAr)}</span>
               {u.floor && <span className="block text-xs text-charcoal/60">{tr('floor', isAr)}: {u.floor}</span>}
             </span>
-            <span className="shrink-0 font-semibold text-copper">{money(u.price, isAr)}</span>
+            <span className="shrink-0 font-semibold text-copper"><Num>{money(u.price, isAr)}</Num></span>
           </button>
           {openId === u.id && (
             <div className="border-t border-sand/40 bg-cream/40 p-4">

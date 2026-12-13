@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ToastContainer from '@/components/ui/Toast';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import i18n from '@/lib/i18n';
 import type { AppRecord, Profile, User } from '@/types';
 import '@/index.css';
@@ -79,4 +80,4 @@ function Preview() {
     <Route path="*" element={<Navigate to={`/model/clients/${id(201)}`} replace />} />
   </Routes><ToastContainer /></HashRouter>;
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><UndoProvider><Preview /></UndoProvider></React.StrictMode>);

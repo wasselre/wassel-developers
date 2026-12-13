@@ -191,5 +191,9 @@ export async function loadBeforeMoney(db) {
     ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'user_upload', ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS width_px integer,
     ADD COLUMN IF NOT EXISTS height_px integer, ADD COLUMN IF NOT EXISTS duration_seconds numeric, ADD COLUMN IF NOT EXISTS checksum_sha256 text, ADD COLUMN IF NOT EXISTS content_etag text;
     CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text, city_name_ar text, city_name_en text);`);
-  for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql', '_commission_timing.sql']) await load(db, s);
+  for (const s of ['_tracked_links.sql', '_broker_portal_access.sql', '_broker_review.sql']) await load(db, s);
+  // «Not interested» (20261213200000) also changes client_interest_detect_links, which the chain above does not have.
+  const links = readdirSync('supabase/migrations').map((file) => /CREATE OR REPLACE FUNCTION public\.client_interest_detect_links[\s\S]*?\n\$function\$;?/.exec(readFileSync('supabase/migrations/' + file, 'utf8'))?.[0]).filter(Boolean);
+  await db.exec(links[links.length - 1]);
+  for (const s of ['_not_interested_lost.sql', '_commission_timing.sql']) await load(db, s);
 }

@@ -5,19 +5,12 @@
 // design. Synthetic data only; nothing is sent.
 // Run with: node scripts/test-deal-money-database.mjs
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { bootLeadToKeys, FEATURE, load, loadBeforeMoney, U, uuid } from './lib/lead-to-keys-database.mjs';
 
 const db = await bootLeadToKeys();
 for (const file of FEATURE) await load(db, file);
 await loadBeforeMoney(db);
-const LOST = readdirSync('supabase/migrations').some((file) => file.endsWith('_not_interested_lost.sql'));
-if (LOST) {
-  // It also changes this function, which the chain above does not have.
-  const links = readdirSync('supabase/migrations').map((file) => /CREATE OR REPLACE FUNCTION public\.client_interest_detect_links[\s\S]*?\n\$function\$;?/.exec(readFileSync('supabase/migrations/' + file, 'utf8'))?.[0]).filter(Boolean);
-  await db.exec(links[links.length - 1]);
-  await load(db, '_not_interested_lost.sql');
-}
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -1010,4 +1003,4 @@ await test('the log keeps who did each step, when, with the amount and the reaso
   assert.deepEqual((await log(settlement)).map((l) => [l.action, l.details.decision, Number(l.details.deposit)]), [['money_decided', 'refund', 20000]]);
 });
 
-console.log(`\n${passed} deal money checks passed${LOST ? ', with «not interested» loaded before it' : ''}`);
+console.log(`\n${passed} deal money checks passed, with «not interested» loaded before it`);

@@ -68,8 +68,11 @@ export const WORDS = {
   },
 } as const;
 
-/** When the post says it was posted: its date once it is out, «الآن» while it is only a preview. */
-export const when = (facts: ScreenFacts) => facts.published ?? WORDS[facts.ar ? 'ar' : 'en'].now;
+/**
+ * When the post says it was posted: its date once it is out, «الآن» while it is only a preview. A sponsored post says
+ * nothing: the apps write only «مُموّل» there, and an ad's real start may not be known.
+ */
+export const when = (facts: ScreenFacts) => (facts.sponsored ? null : facts.published ?? WORDS[facts.ar ? 'ar' : 'en'].now);
 /** Whether the app may say there is none of it yet. For a post that is out, only a real 0 says so; unknown says nothing. */
 export const knownNone = (facts: ScreenFacts, key: keyof PostNumbers) => (facts.published ? facts.stats?.[key] === 0 : !facts.stats?.[key]);
 

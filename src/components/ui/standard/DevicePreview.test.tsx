@@ -136,6 +136,15 @@ describe('the app drawn around a post', () => {
     expect(text(root)).toContain('Be the first to like this');
   });
 
+  it('writes no time on a sponsored post, and nothing about likes it does not know', async () => {
+    const ad = (publishedAt?: string) => <PostPreview kind="ad" platform="instagram" sponsored account={account} media={[picture(1)]} publishedAt={publishedAt} />;
+    const root = await draw(ad());
+    expect(text(root)).not.toContain('Just now');
+    await act(async () => { view!.update(ad('2026-12-01T09:00:00Z')); });
+    for (const word of ['Just now', 'December', 'Be the first']) expect(text(root)).not.toContain(word);
+    expect(text(root)).toContain('Sponsored');
+  });
+
   it('never draws one platform as another', async () => {
     const root = await draw(<PostPreview kind="reel" platform="tiktok" account={account} media={[picture(1)]} />);
     expect(text(root)).toContain('TikTok');

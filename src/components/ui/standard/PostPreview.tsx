@@ -53,7 +53,8 @@ export interface PostPreviewProps {
   stats?: PostNumbers;
   /**
    * The post is already out, since this moment. Its date takes the place of «الآن», and the lines for no likes or comments
-   * are written only when the number is really 0; an unknown number writes nothing.
+   * are written only when the number is really 0; an unknown number writes nothing. A sponsored post
+   * shows no date at all, as in the apps: for it this only says that it is out.
    */
   publishedAt?: string | Date;
   /** Which picture or page shows; follow `onIndexChange` with it. Leave out to let the preview keep its own place. */
@@ -128,7 +129,7 @@ export function PostPreview({
   const what = layout === 'document' ? text.document : layout === 'page' ? text.web : layout === 'story' ? text.story : layout === 'reel' ? text.reel : text.post;
   const told = [
     `${language === 'ar' ? [what, platform && platformName(platform, 'ar')].filter(Boolean).join(' ') : [platform && platformName(platform, 'en'), what].filter(Boolean).join(' ')} ${text[view]}, ${text.by} ${account.name}`,
-    sponsored && text.sponsored, facts.published, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
+    sponsored && text.sponsored, !sponsored && facts.published, account.place, headline, caption, cta && `${text.button}: ${cta}`, empty && facts.emptyText,
     stats?.likes && `${stats.likes} ${text.likes}`, stats?.comments && `${stats.comments} ${text.comments}`,
   ].filter((part): part is string => Boolean(part)).map((part) => part.trim().replace(/[.。]$/, '')).join('. ');
   const Back = language === 'ar' ? ChevronRight : ChevronLeft;

@@ -165,6 +165,7 @@
         { "kind": "sales", "prefix": "followups." },
         { "kind": "sales", "prefix": "lines." },
         { "kind": "sales", "prefix": "messages." },
+        { "kind": "sales", "prefix": "outcomes." },
         { "kind": "sales", "prefix": "quality." },
         { "kind": "sales", "prefix": "readiness." },
         { "kind": "sales", "prefix": "responses." },

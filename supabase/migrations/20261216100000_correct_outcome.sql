@@ -637,6 +637,13 @@ SELECT pg_temp.fn_patch('public.recalc_client_derived_data(uuid,text)', 1, $p$  
 $p$, $p$      AND nullif(f.data->>'lost_reason','') IS NOT NULL
       AND nullif(f.data->>'result_corrected_by','') IS NULL
 $p$);
+-- That function runs at every save of a client's follow-up and read every follow-up, call and chat of the company each time.
+-- A correction and its preview save several in one go: with 12,000 clients the preview held the sales lock for 5 seconds,
+-- and with these two indexes for less than a tenth of one.
+CREATE INDEX IF NOT EXISTS app_records_followup_client ON public.records (model_id, public._followup_client_id_of(data), created_at DESC)
+  WHERE public._followup_client_id_of(data) IS NOT NULL;
+CREATE INDEX IF NOT EXISTS app_records_linked_client ON public.records (model_id, public._link_client_id_of(data))
+  WHERE public._link_client_id_of(data) IS NOT NULL;
 -- A corrected outcome is one piece of work: the home page's finished tasks and the dashboards' task counts take the first
 -- outcome only. The board, the key numbers and the service standards count by the due time, which a correction has not.
 SELECT pg_temp.fn_patch('public.app_home_period(text)', 1, $p$      FROM public.records t WHERE t.model_id = m_f

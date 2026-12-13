@@ -99,11 +99,12 @@ await test('a preview and a correction at once: the preview changes nothing', as
 // ------------------------------------------------------------------------------------------------ time
 const CLIENTS = Number(process.env.CLIENTS ?? 0);
 if (CLIENTS) {
-  console.log(`\nWith ${CLIENTS} clients, spread over 40 salespeople, each with six closed and two open follow-ups and an appointment:`);
+  console.log(`\nWith ${CLIENTS} clients, spread over 40 salespeople, each with six closed and two open follow-ups, four calls and an appointment:`);
   await db.exec('SET session_replication_role = replica');
   await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_name','Synthetic','phone_number','9665'||lpad((20000000+i)::text,8,'0'),'client_owner','00000000-0000-4000-9000-'||lpad((i%40)::text,12,'0'),'client_stage','زيارة','client_status','مهتم'),$2::uuid from generate_series(1,$3::int) i`, [M.clients, U.sara, CLIENTS]);
   await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),$1,jsonb_build_object('client_id',c.id,'sales_rep',c.data->>'client_owner','followup_type',jsonb_build_array('promised_answer'),'scheduled_datetime',now()+interval '1 day','followup_status',case when k>6 then 'open' else 'completed' end,'actual_datetime',now()-make_interval(days=>k),'call_result','answer_given'),$2::uuid from records c, generate_series(1,8) k where c.model_id=$3 and c.data->>'client_name'='Synthetic'`, [M.followups, U.sara, M.clients]);
   await db.query(`insert into records(id,model_id,data,created_by_user_id) select gen_random_uuid(),(select id from models where name='appointments'),jsonb_build_object('client_id',c.id,'appointment_date',now()+interval '3 days','appointment_status','scheduled','sales_rep',$1::text),$1::uuid from records c where c.model_id=$2 and c.data->>'client_name'='Synthetic'`, [U.manager, M.clients]);
+  await db.query(`insert into records(id,model_id,data) select gen_random_uuid(),(select id from models where name='phone_calls'),jsonb_build_object('client_link',jsonb_build_array(c.id),'call_time',now()-make_interval(days=>k)) from records c, generate_series(1,4) k where c.model_id=$1 and c.data->>'client_name'='Synthetic'`, [M.clients]);
   await db.exec('SET session_replication_role = origin; ANALYZE');
   const median = (list) => [...list].sort((x, y) => x - y)[Math.floor(list.length / 2)], worst = (list) => Math.max(...list), ms = (t) => `${t.toFixed(1)} ms`;
   const timed = async (body) => { const t = performance.now(); await body(); return performance.now() - t; };
@@ -120,7 +121,7 @@ if (CLIENTS) {
   const real = []; for (const { f } of list) real.push(await timed(() => rpc(a, 'sara', 'app_outcome_correct', f, 'no_answer', {}, {}, reference(), null)));
   console.log(`  the preview: ${ms(median(previews))}, slowest ${ms(worst(previews))}; the correction: ${ms(median(real))}, slowest ${ms(worst(real))}`);
   console.log(`  a picture's size: ${Math.round(await one(db, 'select avg(pg_column_size(changes)) from app_sales_outcome_pictures'))} bytes`);
-  assert.ok(median(previews) < 1000, 'the preview holds the sales lock too long');
+  assert.ok(median(previews) < 500, 'the preview holds the sales lock too long');
 }
 for (const c of [a, b, hold, db]) await c.close();
 console.log('\nDone.');

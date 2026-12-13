@@ -9,6 +9,7 @@ import { BrokersApiContext } from '@/lib/commerce/brokers';
 import { ReviewApiContext } from '@/lib/commerce/brokerPortal';
 import { CollectionsApiContext } from '@/lib/commerce/collections';
 import { DealsApiContext } from '@/lib/deals/deals';
+import { DealMoneyApiContext } from '@/lib/deals/money';
 import { ReservationRequestsApiContext } from '@/lib/reservations/requests';
 import { ReservationGateActionsContext } from '@/pages/ProjectsInventory/ReservationGates';
 import BrokersPage from '@/pages/Sales/Brokers/BrokersPage';
@@ -33,7 +34,8 @@ if (!import.meta.env.DEV) throw new Error('The brokers design preview is develop
  *   ?lang=en                                   English
  *   ?fail=act|code|net                         every change is refused: a worded refusal, an unknown code, or no connection
  *   ?many=1                                    450 registrations (200 a read) and 200 portal events
- *   ?deal=<id>                                 open a deal (deals screen): d1 financing, d2 transfer, d3 handover, d4 confirmed
+ *   ?deal=<id>                                 open a deal (deals screen): d1 financing, d2 transfer, d3 handover, d4 confirmed (cancel it: money paid),
+ *                                              d6 cancel with a deposit nobody confirmed, d7 d8 d9 cancelled deals with money
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const BASE = '/design-standard-brokers-preview.html';
@@ -91,6 +93,7 @@ function Preview() {
     <BrokersApiContext.Provider value={fixture.brokersApi}>
       <ReviewApiContext.Provider value={fixture.reviewApi}>
         <DealsApiContext.Provider value={fixture.dealsApi}>
+          <DealMoneyApiContext.Provider value={fixture.moneyApi}>
           <ReservationRequestsApiContext.Provider value={fixture.requestsApi}>
             <ReservationGateActionsContext.Provider value={fixture.gates}>
               <CollectionsApiContext.Provider value={fixture.collectionsApi}>
@@ -109,6 +112,7 @@ function Preview() {
               </CollectionsApiContext.Provider>
             </ReservationGateActionsContext.Provider>
           </ReservationRequestsApiContext.Provider>
+          </DealMoneyApiContext.Provider>
         </DealsApiContext.Provider>
       </ReviewApiContext.Provider>
     </BrokersApiContext.Provider>

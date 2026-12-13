@@ -1,0 +1,163 @@
+/* A deal's money: the decision window and the card on the deal (docs/sales/deal-money.md). Only the standard's tokens. */
+.deal-money-window,
+.deal-money-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  min-width: 0;
+}
+
+.deal-money-window p,
+.deal-money-window h3,
+.deal-money-window dl,
+.deal-money-window dd {
+  margin: 0;
+}
+
+/* What was paid on one side, the decision on the other. */
+.deal-money-columns {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--standard-space-24);
+}
+
+.deal-money-paid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-cream);
+}
+
+.deal-money-paid .deal-money-paid__title {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.deal-money-paid__total {
+  font-size: var(--standard-text-24);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.deal-money-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.deal-money-lines > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  font-size: var(--standard-text-16);
+}
+
+.deal-money-lines dt {
+  color: var(--standard-earth);
+}
+
+.deal-money-lines dd {
+  font-weight: var(--standard-weight-bold);
+}
+
+.deal-money-lines .deal-money-lines__total {
+  padding-block-start: var(--standard-space-8);
+  border-block-start: 1px solid var(--standard-border-14);
+}
+
+.deal-money-lines .deal-money-lines__total dt,
+.deal-money-lines .deal-money-lines__total dd {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.deal-money-reversed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+  overflow-wrap: anywhere;
+}
+
+.deal-money-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-16);
+}
+
+@media (min-width: 768px) {
+  .deal-money-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* One row per thing that waits or happened: what, its amount, its status, who, and its next action. */
+.deal-money-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deal-money-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--standard-space-8) var(--standard-space-16);
+  min-width: 0;
+  padding-block: var(--standard-space-12);
+  border-block-start: 1px solid var(--standard-border-14);
+}
+
+.deal-money-step__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.deal-money-step__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.deal-money-step__meta {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  overflow-wrap: anywhere;
+}
+
+.deal-money-step__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--standard-space-8);
+  max-width: 320px;
+}
+
+@media (max-width: 767px) {
+  .deal-money-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deal-money-step__actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

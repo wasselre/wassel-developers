@@ -27,6 +27,10 @@ import {
 import { dealError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 import BuyerNationalAddress from './BuyerNationalAddress';
+import ClientMoney from './ClientMoney';
+import { MoneyDecision } from './MoneyDecision';
+import { DealMoneyApiContext, type DealMoney } from '@/lib/deals/money';
+import { commerceError } from '@/lib/commerce/errors';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -35,11 +39,10 @@ import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { backIcon, icons } from '@/components/ui/standard/icons';
 import { standardDirection } from '@/components/ui/standard/language';
 import { ScreenState } from '@/components/ui/standard/States';
-import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
 import {
-  Choice, ChosenFile, Code, Facts, FailureInView, Note, Num, ReasonSheet, Section, dayLabel, latin, momentLabel, moneyText, nextFailure, readDecimal, refusalText,
+  Choice, ChosenFile, Code, Facts, FailureInView, Note, Num, Section, dayLabel, latin, momentLabel, moneyText, nextFailure, readDecimal, refusalText,
   riyadhDayFrom, riyadhToday, useFocusTitle, useWords, type Failure,
 } from '@/pages/Sales/Brokers/brokersStandard';
 import '@/pages/Sales/Brokers/brokersStandard.css';
@@ -52,7 +55,7 @@ const DANGER_FLAGS = new Set<DealFlag>(['unit_taken', 'hold_ended']);
 /** Where each thing a deal waits for is done on the record (U1): a flag chip takes the person there. */
 const FLAG_SECTION: Record<DealFlag, string> = {
   unit_taken: 'deal-reservation', expiring: 'deal-reservation', hold_ended: 'deal-reservation', not_sent: 'deal-reservation', awaiting_confirmation: 'deal-reservation',
-  refund_pending: 'deal-reservation', choose_method: 'deal-method', financing_stale: 'deal-financing', financing_decision: 'deal-financing',
+  refund_pending: 'deal-money', choose_method: 'deal-method', financing_stale: 'deal-financing', financing_decision: 'deal-financing',
   transfer_overdue: 'deal-transfer', handover_unplanned: 'deal-handover', handover_overdue: 'deal-handover',
 };
 
@@ -76,6 +79,8 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   row: DealRow; isAr: boolean; files: DealFiles; onClose: () => void; onChanged: () => void;
 }) {
   const api = useContext(DealsApiContext);
+  const moneyApi = useContext(DealMoneyApiContext);
+  const [money, setMoney] = useState<DealMoney | null>(null);
   const injected = useContext(ReservationGateActionsContext);
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
@@ -94,10 +99,10 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const [cancelling, setCancelling] = useState(false);
 
   const reload = async () => {
-    try { setState(await api.state(row.id)); setLoadFailure(null); }
+    try { const [next, funds] = await Promise.all([api.state(row.id), moneyApi.load(row.id)]); setState(next); setMoney(funds); setLoadFailure(null); }
     catch (e) { const message = refusalText(e, isAr, 'load', words); setLoadFailure((c) => nextFailure(c, message)); throw new Error(message); }
   };
-  useEffect(() => { setState(null); setLoadFailure(null); setFailure(null); setDone(null); void reload().catch(() => undefined); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setState(null); setMoney(null); setLoadFailure(null); setFailure(null); setDone(null); void reload().catch(() => undefined); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useFocusTitle(Boolean(state), '[data-deal-title]');
   // K1: Escape still goes back to the deals, unless a sheet or a picker is open or the person is typing.
   useEffect(() => {
@@ -126,10 +131,11 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
     status: String(r.reservation_status ?? row.status) as DealRow['status'],
     expires_at: (r.expires_at as string) ?? row.expires_at,
     payment_method: (r.payment_method as DealRow['payment_method']) ?? null,
+    money_state: money?.state ?? null,
     handover: { planned_date: r.handover_planned_date as string | undefined, completed_at: r.handover_completed_at as string | undefined, report_file_id: r.handover_report_file_id as string | undefined },
     financing: state.financing ? { id: state.financing.id, status: state.financing.financing_status as FinancingStatus, bank_name: (state.financing.bank_name as string) ?? null, last_step_at: (state.financing.last_step_at as string) ?? null } : null,
     transfer: state.transfer ? { id: state.transfer.id, status: state.transfer.transfer_status as never, transfer_date: (state.transfer.transfer_date as string) ?? null, last_step_at: (state.transfer.last_step_at as string) ?? null } : null,
-  } : row), [state, row]); // eslint-disable-line react-hooks/exhaustive-deps
+  } : row), [state, money, row]); // eslint-disable-line react-hooks/exhaustive-deps
   const stage = dealStage(live);
   // Staff notes apart from what the system and the client recorded, newest first.
   const notes = useMemo(() => [...(state?.events ?? [])].filter((e) => e.action === 'deal_note').reverse(), [state]);
@@ -162,7 +168,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   // U1 / BW-1: the next step right after the header: what to do, why, and a way to it.
   const next: { title: string; section: string } | null = !state || stage === 'completed' || stage === 'closed' ? null
     : unitTaken ? { title: t('ألغِ هذا الطلب أو احجز للعميل وحدة أخرى', 'Cancel this request or reserve another unit for the client'), section: 'deal-reservation' }
-      : stage === 'refund' ? { title: t('تابع استرداد المبلغ', 'Follow up the refund'), section: 'deal-reservation' }
+      : stage === 'refund' ? { title: t('أكمل تسوية مبلغ العميل', 'Finish settling the client’s money'), section: 'deal-money' }
         : holdEnded ? { title: state.can_extend ? t('مدّد الحجز', 'Extend the hold') : t('اطلب تمديد الحجز من مدير المبيعات', 'Ask a sales manager to extend the hold'), section: 'deal-reservation' }
           : stage === 'requested' ? { title: t('أكمل خطوات الحجز وأكّده', 'Finish the reservation steps and confirm it'), section: 'deal-reservation' }
             : stage === 'confirmed' ? { title: t('اختر طريقة الدفع', 'Choose the payment method'), section: 'deal-method' }
@@ -213,13 +219,15 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         failed={{ message: loadFailure?.message ?? '', attempt: loadFailure?.attempt ?? 1, onRetry: () => reload() }}
       >
         {state && <>
+          {money && (money.state || (money.visible && (money.settlement || money.moved_in.length > 0))) && <ClientMoney tx={row.id} money={money} methods={money.visible ? money.payment_methods : []}
+            onChanged={async () => { await reload().catch(() => undefined); onChanged(); }} />}
           <Section id="deal-reservation" title={t('الحجز', 'Reservation')}>
             {unitTaken && <p role="alert" className="brokers-note brokers-note--danger">
-              {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب، واطلب الاسترداد إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
-                'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason, request the refund if the client paid, or reserve another unit for them.')}</p>}
+              {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب وقرار المبلغ إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
+                'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason and the decision on what the client paid, or reserve another unit for them.')}</p>}
             <div className="brokers-legacy" data-legacy="reservation-gates">
               <ReservationGateActionsContext.Provider value={gateActions}>
-                <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={holdsConfirm} busy={busy} run={runInventory} />
+                <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={holdsConfirm} busy={busy} run={runInventory} inDeal />
               </ReservationGateActionsContext.Provider>
             </div>
             {live.status === 'confirmed' && <Hold until={live.expires_at} ended={holdEnded} canExtend={state.can_extend} busy={busy}
@@ -300,15 +308,17 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         </>}
       </ScreenState>
 
-      <ReasonSheet open={cancelling} title={t('إلغاء الحجز', 'Cancel the reservation')} label={t('سبب الإلغاء', 'Reason')} action={t('تأكيد الإلغاء', 'Confirm cancellation')}
-        consequence={t('إلغاء هذا الحجز؟ تعود الوحدة متاحة للبيع، ويبقى طريق استرداد المبلغ إن كان هناك إيصال.', 'Cancel this reservation? The unit goes back on sale; a refund stays available if there is a receipt.')}
-        onSubmit={async (reason) => {
+      {cancelling && <MoneyDecision mode="cancel" money={money?.visible ? money : null} title={t('إلغاء الحجز', 'Cancel the reservation')}
+        context={[row.client.name, row.unit.number && t(`وحدة ${row.unit.number}`, `Unit ${row.unit.number}`)].filter(Boolean).join(' · ')}
+        onOpenReceipt={(id) => { void moneyApi.openFile(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', commerceError)))); }}
+        onSubmit={async (payload) => {
           setBusy(true); setDone(null);
-          try { await runInventory('cancel_reservation', row.id, { reason, notes: reason }); setFailure(null); setDone({ text: t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), at: 'deal-reservation' }); }
-          catch (e) { throw new UserFacingError(refusalText(e, isAr, 'save', words)); }
-          finally { setBusy(false); }
+          try {
+            await runInventory('cancel_reservation', row.id, payload); setFailure(null); setCancelling(false);
+            setDone({ text: t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), at: 'deal-reservation' });
+          } finally { setBusy(false); }
         }}
-        onClose={() => setCancelling(false)} />
+        onClose={() => setCancelling(false)} />}
     </div>
   );
 }

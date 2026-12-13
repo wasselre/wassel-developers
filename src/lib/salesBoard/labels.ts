@@ -24,7 +24,7 @@ export const RULES: Record<string, RuleWords> = {
   transfer_overdue: { title: ['Title transfer date passed', 'موعد الإفراغ مضى'], why: ['The scheduled transfer date passed and it is not done.', 'مضى موعد الإفراغ ولم يتم.'] },
   handover_overdue: { title: ['Handover date passed', 'موعد التسليم مضى'], why: ['The planned handover date passed and the keys are not handed over.', 'مضى موعد التسليم ولم تُسلَّم المفاتيح.'] },
   handover_unplanned: { title: ['No handover date', 'لا موعد للتسليم'], why: ['The sale is done and no handover date is set.', 'تم البيع ولم يُحدَّد موعد التسليم.'] },
-  refund_pending: { title: ['Refund not paid', 'استرداد لم يُصرف'], why: ['A refund was requested and is not paid yet.', 'طُلب استرداد ولم يُصرف بعد.'] },
+  refund_pending: { title: ['Client’s money not settled', 'مبلغ العميل لم يُسوَّ'], why: ['A cancelled deal still has money to refund, move or decide on.', 'طُلب استرداد ولم يُصرف بعد.'] },
   deal_stalled: { title: ['Deal not moving', 'صفقة لا تتحرك'], why: ['No step has been recorded on this deal for too long.', 'لم تُسجَّل خطوة على هذه الصفقة منذ مدة طويلة.'] },
   contact_unlinked: { title: ['Contact with no client', 'تواصل بلا عميل'], why: ['Someone wrote or called and the app could not tell which client it is.', 'تواصل شخص ولم يحدد النظام أي عميل هو.'] },
 };

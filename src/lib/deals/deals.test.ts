@@ -26,8 +26,9 @@ describe('deal stage', () => {
   });
   it('closes expired and cancelled deals, keeping owed refunds apart', () => {
     expect(dealStage(row({ status: 'expired' }))).toBe('closed');
-    expect(dealStage(row({ status: 'cancelled', refund_status: 'requested' }))).toBe('refund');
-    expect(dealStage(row({ status: 'cancelled', refund_status: 'paid' }))).toBe('closed');
+    expect(dealStage(row({ status: 'cancelled', money_state: 'to_approve' }))).toBe('refund');
+    expect(dealStage(row({ status: 'cancelled', money_state: 'decision' }))).toBe('refund');
+    expect(dealStage(row({ status: 'cancelled', money_state: 'settled' }))).toBe('closed');
   });
 });
 
@@ -82,10 +83,11 @@ describe('the two lines on a deal card', () => {
     ['transferred', sold, 'Title transferred', 'Setting the handover date'],
     ['handover date', { ...sold, handover: { planned_date: '2026-11-20' } }, 'Title transferred', 'Handing over the keys · 20 November'],
     ['keys', { ...sold, handover: { completed_at: at(0) } }, 'Keys handed over', null],
-    ['refund requested', { status: 'cancelled', refund_status: 'requested' }, 'Refund requested', 'Approving the refund'],
-    ['refund approved', { status: 'cancelled', refund_status: 'approved' }, 'Refund approved', 'Paying the client'],
-    ['refund paid', { status: 'cancelled', refund_status: 'paid' }, 'Refund paid', null],
-    ['cancelled with a receipt', { status: 'cancelled' }, 'Reservation cancelled, no refund requested', 'Checking the client’s payment'],
+    ['a request waits', { status: 'cancelled', money_state: 'to_approve' }, 'A request was made', 'Approving the request'],
+    ['no decision yet', { status: 'cancelled', money_state: 'decision' }, 'Cancelled, with money in it', 'A decision: refund, move or no refund'],
+    ['refund approved', { status: 'cancelled', money_state: 'to_pay' }, 'The refund was approved', 'Paying the client'],
+    ['settled', { status: 'cancelled', money_state: 'settled' }, 'The money is settled', null],
+    ['cancelled with nothing paid', { status: 'cancelled', money_state: null }, 'Reservation cancelled', null],
     ['cancelled, nothing paid', { status: 'cancelled', receipt_at: null }, 'Reservation cancelled', null],
     ['expired', { status: 'expired', receipt_at: null }, 'Reservation expired', null],
   ];
@@ -98,7 +100,7 @@ describe('the two lines on a deal card', () => {
     const shown = (patch: Partial<DealRow>) => dealFlags(row(patch), NOW).filter((f) => CARD_FLAGS.has(f));
     expect(shown({ ...draft, expires_at: at(1) })).toEqual(['expiring']);
     expect(shown({ expires_at: at(-1) })).toEqual(['hold_ended']);
-    expect(shown({ status: 'cancelled', refund_status: 'requested' })).toEqual([]);
+    expect(shown({ status: 'cancelled', money_state: 'to_approve' })).toEqual([]);
   });
 });
 

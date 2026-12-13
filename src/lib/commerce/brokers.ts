@@ -127,7 +127,7 @@ export interface Commission {
   /** The file that shows the payment, when there is no reference (or beside it). */
   payment_receipt_file_id?: string | null;
   /** The deal's own facts, for its stage as the Deals page says it. */
-  deal?: Pick<DealRow, 'status' | 'payment_method' | 'refund_status' | 'handover' | 'financing' | 'transfer'> | null;
+  deal?: Pick<DealRow, 'status' | 'payment_method' | 'money_state' | 'handover' | 'financing' | 'transfer'> | null;
 }
 export interface CommissionList {
   totals: Record<CommissionStatus, { count: number; amount: number | string }>;

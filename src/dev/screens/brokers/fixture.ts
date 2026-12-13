@@ -7,6 +7,7 @@ import type { GrantScope, MyAccess } from '@/lib/access/types';
 import type { Broker, BrokerRules, BrokersApi, Commission, CommissionList, CommissionStatus, Registration } from '@/lib/commerce/brokers';
 import type { BrokerFileRow, Mandate, PortalBrokerDetail, PortalEvent, PortalLink, RegistrationRequest, ReviewApi } from '@/lib/commerce/brokerPortal';
 import type { CollectionsApi, DealSchedule } from '@/lib/commerce/collections';
+import { decideSample, moneyApiOf, sampleMoney } from './moneyFixture';
 import { riyadhDay, type DealAction, type DealEvent, type DealRow, type DealsApi, type DealState, type DealStep } from '@/lib/deals/deals';
 import type { ReservationRequestsApi, ReservationRequestRow } from '@/lib/reservations/requests';
 import type { ReservationGateActions } from '@/pages/ProjectsInventory/ReservationGates';
@@ -56,9 +57,9 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     reg('r5', brokers[1]!, clients[3]!, 0, 'ended', -100, -10, { end_reason: 'انسحب الوسيط' }),
   ];
   if (many && !empty) for (let i = 6; i <= 450; i += 1) registrations.push(reg(`r${i}`, brokers[i % 2]!, clients[i % 4]!, i % 2, 'active', -(i % 60), 30 + (i % 60)));
-  const SOLD: Commission['deal'] = { status: 'sold', payment_method: 'cash', refund_status: null, handover: {}, financing: null, transfer: { id: 't', status: 'completed', transfer_date: day(-2), last_step_at: ago(2) } };
-  const AT_BANK: Commission['deal'] = { status: 'confirmed', payment_method: 'financing', refund_status: null, handover: {}, transfer: null, financing: { id: 'f', status: 'bank_submitted', bank_name: 'بنك نموذج', last_step_at: ago(3) } };
-  const CANCELLED: Commission['deal'] = { status: 'cancelled', payment_method: 'cash', refund_status: null, handover: {}, financing: null, transfer: null };
+  const SOLD: Commission['deal'] = { status: 'sold', payment_method: 'cash', money_state: null, handover: {}, financing: null, transfer: { id: 't', status: 'completed', transfer_date: day(-2), last_step_at: ago(2) } };
+  const AT_BANK: Commission['deal'] = { status: 'confirmed', payment_method: 'financing', money_state: null, handover: {}, transfer: null, financing: { id: 'f', status: 'bank_submitted', bank_name: 'بنك نموذج', last_step_at: ago(3) } };
+  const CANCELLED: Commission['deal'] = { status: 'cancelled', payment_method: 'cash', money_state: null, handover: {}, financing: null, transfer: null };
   const commission = (id: string, b: Broker, c: (typeof clients)[number], p: number, st: CommissionStatus, percent: number, extra: Partial<Commission> = {}): Commission => ({
     id, status: st, created_at: ago(10), reservation_id: `tx-${id}`, deal_value: 1_250_000, percent, amount: Math.round(1_250_000 * percent) / 100, approved_at: null, paid_at: null, paid_on: null,
     payment_reference: null, cancelled_at: null, cancel_reason: null, reservation_status: 'confirmed', reservation_number: `2026-11-S${id}`, broker: brief(b), client: c, project: projects[p]!,
@@ -266,8 +267,12 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     // One card for each kind of wait: the client, the company, and a refund.
     deal('سارة القحطاني · نموذج', '24', 'draft', { sent_at: ago(2), client_signed_at: null, receipt_at: null }),
     deal('فهد العتيبي · نموذج', '30', 'draft', { sent_at: ago(4), client_signed_at: ago(3), receipt_at: ago(1) }),
-    deal('هند الزهراني · نموذج', '33', 'cancelled', { cancelled_at: ago(2), refund_status: 'requested', refund_amount: 20_000, unit: { id: 'u7', number: '33', status: 'available' } }),
+    deal('هند الزهراني · نموذج', '33', 'cancelled', { cancelled_at: ago(2), unit: { id: 'u7', number: '33', status: 'available' } }),
+    deal('ماجد السبيعي · نموذج', '36', 'cancelled', { cancelled_at: ago(1), confirmed_at: null, unit: { id: 'u8', number: '36', status: 'available' } }),
+    deal('لمى العنزي · نموذج', '39', 'cancelled', { cancelled_at: ago(30), unit: { id: 'u9', number: '39', status: 'available' } }),
   ];
+  const funds = sampleMoney(deals.map((d) => ({ id: d.row.id, unit: d.row.unit.number ?? '', status: d.row.status })));
+  const moneyApi = moneyApiOf(funds, role === 'manager' ? { request: true, approve: true, pay: true } : { request: false, approve: false, pay: false }, (work) => write(work));
   const find = (id: string) => { const d = deals.find((x) => x.row.id === id); if (!d) throw new Error('deal_not_found: x'); return d; };
   const event = (d: Deal, action: string, details: Record<string, unknown>) => d.events.push({ at: now(), action, details, by_ar: reps[0]!.name_ar, by_en: reps[0]!.name_en });
   const sync = (d: Deal) => {
@@ -277,7 +282,7 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     d.row.transfer = d.transfer ? { id: d.transfer.id, status: d.transfer.transfer_status as never, transfer_date: (d.transfer.transfer_date as string) ?? null, last_step_at: d.transfer.last_step_at as string } : null;
   };
   const dealsApi: DealsApi = {
-    list: () => read(() => ({ can_manage: role === 'manager', can_extend: role === 'manager', deals: deals.map((d) => d.row) })),
+    list: async () => { const states = await Promise.all(deals.map((d) => moneyApi.load(d.row.id))); return read(() => ({ can_manage: role === 'manager', can_extend: role === 'manager', deals: deals.map((d, i) => ({ ...d.row, money_state: states[i]!.state })) })); },
     state: (id) => read(() => { const d = find(id); return { reservation: { ...d.data, id }, financing: d.financing, transfer: d.transfer, unit_status: d.row.unit.status, can_write: true, can_extend: role === 'manager', events: d.events } as DealState; }),
     action: (action: DealAction, id, p = {}) => write(() => {
       const d = find(id);
@@ -319,6 +324,7 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
       const d = find(id);
       if (action === 'cancel_reservation') {
         if (!String(payload.reason ?? '').trim()) throw new Error('reason_required: Write why the reservation is cancelled');
+        decideSample(funds[id]!, payload.money as Record<string, unknown> | undefined);
         Object.assign(d.data, { reservation_status: 'cancelled', cancelled_at: now(), cancel_reason: payload.reason });
       }
       event(d, action, payload);
@@ -349,7 +355,7 @@ export function buildBrokersFixture({ role, status, fail, many, requests: sample
     { id: 's', kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions: GRANTS[role] },
     { id: 'i', kind: 'inventory', name_en: 'Inventory', name_ar: 'المخزون', member: true, can_configure: false, permissions: role === 'manager' ? { 'projects.edit': 'all' } : {} },
   ] } as unknown as MyAccess;
-  return { brokersApi, reviewApi, dealsApi, gates, requestsApi, collectionsApi, access };
+  return { brokersApi, reviewApi, dealsApi, moneyApi, gates, requestsApi, collectionsApi, access };
 }
 
 /** Three sample reservation requests: one from the website, one from the WhatsApp assistant, one whose unit went. */

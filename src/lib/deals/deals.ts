@@ -6,6 +6,7 @@
  */
 import { createContext } from 'react';
 import { supabase } from '@/lib/supabase';
+import { MONEY_STATE, type MoneyState } from './money';
 
 export type ReservationStatus = 'draft' | 'confirmed' | 'sold' | 'expired' | 'cancelled';
 export type FinancingStatus = 'documents_required' | 'bank_submitted' | 'valuation' | 'approval' | 'checks' | 'contract' | 'completed' | 'rejected' | 'valuation_below_price';
@@ -30,6 +31,8 @@ export interface DealRow {
   reservation_amount: number | string | null;
   refund_status: 'requested' | 'approved' | 'paid' | null;
   refund_amount: number | string | null;
+  /** Where a cancelled deal's money is (docs/sales/deal-money.md); null: nothing was paid, or the deal is open. */
+  money_state?: MoneyState | null;
   hold_extended_at: string | null;
   handover: { planned_date?: string; completed_at?: string; report_file_id?: string };
   client: { id: string | null; name: string | null; phone: string | null };
@@ -84,9 +87,9 @@ export const DealsApiContext = createContext<DealsApi>(supabaseDealsApi);
 
 // ---------------------------------------------------------------- stages
 export type DealStage = 'requested' | 'confirmed' | 'financing' | 'transfer' | 'handover' | 'completed' | 'refund' | 'closed';
-/** The open journey in order, then the closed groups. */
+/** The open journey in order, then the cancelled deals whose money is not settled (still open work), then the closed ones. */
 export const DEAL_STAGES: DealStage[] = ['requested', 'confirmed', 'financing', 'transfer', 'handover', 'completed', 'refund', 'closed'];
-export const OPEN_STAGES: DealStage[] = ['requested', 'confirmed', 'financing', 'transfer', 'handover'];
+export const OPEN_STAGES: DealStage[] = ['requested', 'confirmed', 'financing', 'transfer', 'handover', 'refund'];
 export const STAGE_LABEL: Record<DealStage, [string, string]> = {
   requested: ['طلب حجز', 'Requested'],
   confirmed: ['حجز مؤكد', 'Confirmed'],
@@ -94,14 +97,14 @@ export const STAGE_LABEL: Record<DealStage, [string, string]> = {
   transfer: ['الإفراغ', 'Title transfer'],
   handover: ['التسليم', 'Handover'],
   completed: ['مكتمل', 'Completed'],
-  refund: ['استرداد', 'Refund'],
+  refund: ['تسوية المبلغ', 'Settling the amount'],
   closed: ['منتهي أو ملغي', 'Expired or cancelled'],
 };
 
-type StageFacts = Pick<DealRow, 'status' | 'payment_method' | 'refund_status' | 'handover' | 'financing' | 'transfer'>;
+type StageFacts = Pick<DealRow, 'status' | 'payment_method' | 'money_state' | 'handover' | 'financing' | 'transfer'>;
 /** Where a deal is, from its recorded facts only (the order the database enforces). */
 export function dealStage(d: StageFacts): DealStage {
-  if (d.status === 'cancelled' || d.status === 'expired') return d.refund_status === 'requested' || d.refund_status === 'approved' ? 'refund' : 'closed';
+  if (d.status === 'cancelled' || d.status === 'expired') return d.money_state && d.money_state !== 'settled' ? 'refund' : 'closed';
   if (d.status === 'draft') return 'requested';
   if (d.handover?.completed_at) return 'completed';
   if (d.transfer?.status === 'completed') return 'handover';
@@ -145,7 +148,7 @@ export const FLAG_LABEL: Record<DealFlag, [string, string]> = {
   transfer_overdue: ['موعد الإفراغ مضى', 'Transfer date has passed'],
   handover_unplanned: ['حدد موعد التسليم', 'Set the handover date'],
   handover_overdue: ['موعد التسليم مضى', 'Handover date has passed'],
-  refund_pending: ['استرداد لم يُصرف', 'Refund not paid yet'],
+  refund_pending: ['مبلغ العميل لم يُسوَّ', 'The client’s money is not settled'],
 };
 const DAY = 86_400_000;
 /** Riyadh calendar day of a moment, as YYYY-MM-DD. */
@@ -232,13 +235,11 @@ export function dealLines(d: DealRow, now: Date = new Date()): { now: Words; wai
       : !d.client_signed_at ? ['توقيع العميل', 'The client’s signature']
         : !d.receipt_at ? ['إيصال الدفع من العميل', 'The client’s payment receipt'] : ['تأكيد استلام الدفعة', 'Confirming the payment'] };
   }
-  if (stage === 'refund') return d.refund_status === 'approved'
-    ? { now: ['اعتُمد الاسترداد', 'Refund approved'], waiting: ['صرف المبلغ للعميل', 'Paying the client'] }
-    : { now: ['طُلب الاسترداد', 'Refund requested'], waiting: ['اعتماد الاسترداد', 'Approving the refund'] };
+  if (stage === 'refund' && d.money_state) return MONEY_STATE[d.money_state];
   if (stage === 'closed') {
-    if (d.refund_status === 'paid') return { now: ['صُرف الاسترداد', 'Refund paid'], waiting: null };
+    if (d.money_state === 'settled') return MONEY_STATE.settled;
     const closed: Words = d.status === 'expired' ? ['انتهت مدة الحجز', 'Reservation expired'] : ['أُلغي الحجز', 'Reservation cancelled'];
-    return d.receipt_at ? { now: [`${closed[0]} ولم يُطلب استرداد`, `${closed[1]}, no refund requested`], waiting: ['التحقق من مبلغ العميل', 'Checking the client’s payment'] } : { now: closed, waiting: null };
+    return { now: closed, waiting: null };
   }
   if (stage === 'completed') return { now: ['سُلّمت المفاتيح', 'Keys handed over'], waiting: null };
   if (stage === 'handover') {
@@ -357,6 +358,21 @@ export const EVENT_LABEL: Record<string, [string, string]> = {
   request_refund: ['طلب استرداد', 'Refund requested'],
   approve_refund: ['اعتماد الاسترداد', 'Refund approved'],
   mark_refund_paid: ['صرف الاسترداد', 'Refund paid'],
+  money_decided: ['قرار مبلغ العميل', 'Decided on the client’s money'],
+  money_requested: ['طلب على مبلغ العميل', 'Request on the client’s money'],
+  money_approved: ['اعتماد طلب على المبلغ', 'Request on the money approved'],
+  money_rejected: ['رفض طلب على المبلغ', 'Request on the money rejected'],
+  money_paid: ['صُرف استرداد للعميل', 'Refund paid to the client'],
+  money_reversed: ['عُكست خطوة على المبلغ', 'A step on the money reversed'],
+  money_target_chosen: ['اختيار صفقة النقل', 'Deal chosen for the move'],
+  money_moved_in: ['وصل مبلغ من صفقة أخرى', 'Money came from another deal'],
+  money_move_reversed: ['عُكس نقل مبلغ إلى هذه الصفقة', 'A move to this deal reversed'],
+  money_deposit_asked: ['كُتب المبلغ الذي وصل، وينتظر زميلاً', 'The amount that arrived was typed and waits for a colleague'],
+  money_deposit_corrected: ['صُحّح المبلغ الذي وصل', 'The amount that arrived was corrected'],
+  money_deposit_approved: ['وافق زميل على المبلغ الذي وصل', 'A colleague agreed to the amount that arrived'],
+  money_deposit_rejected: ['لم يوافق زميل على المبلغ الذي وصل', 'A colleague did not agree to the amount that arrived'],
+  money_reversal_agreed: ['وافق زميل على عكس دفعة', 'A colleague agreed to a reversed payment'],
+  money_reversal_refused: ['لم يوافق زميل على عكس دفعة', 'A colleague did not agree to a reversed payment'],
   deal_set_method: ['طريقة الدفع', 'Payment method'],
   deal_financing_step: ['خطوة تمويل', 'Financing step'],
   deal_transfer_step: ['خطوة الإفراغ', 'Transfer step'],

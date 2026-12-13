@@ -400,6 +400,8 @@ SELECT pg_temp.lk_patch('public.app_deal_money(uuid)',
     'moved_in', coalesce((SELECT jsonb_agg(jsonb_build_object('id', k.id, 'amount', k.amount, 'from', app_private.deal_label(k.reservation_id), 'to_deposit', k.to_deposit, 'approved_at', k.approved_at,
         'unplaced', k.amount - k.to_deposit - (SELECT coalesce(sum(x.amount), 0) FROM public.app_instalment_payments x WHERE x.move_step_id = k.id AND x.voided_at IS NULL)) ORDER BY k.approved_at, k.id)
       FROM public.app_deal_money_steps k WHERE k.target_reservation_id = tx.id AND k.kind = 'move' AND k.status = 'approved'), '[]'::jsonb),
+    -- How a refund may be paid, for a payer who does not open Collections.
+    'payment_methods', app_private.collection_rules(app_private.workspace_of_kind('sales'))->'payment_methods',
     -- The deals a move can go to.
     'targets', CASE WHEN admin OR app_private.has('sales', 'refunds.request') THEN coalesce((SELECT jsonb_agg(app_private.deal_label(o.id) || jsonb_build_object('need', app_private.deal_move_need(o),
         'same_project', app_private.deal_project(o.data) IS NOT DISTINCT FROM app_private.deal_project(tx.data)) ORDER BY o.created_at DESC, o.id)

@@ -7,7 +7,7 @@ import { InventorySelect, InventoryButton, InventoryForm } from './InventoryCont
  * who made the request confirms the payment; confirming applies the company
  * signature from Sales settings and stores the final signed PDF. Every gate is
  * enforced in the database (app_inventory_action, app_reservation_staff).
- * Cancelled or expired reservations with payment evidence keep the refund path.
+ * A cancelled or expired reservation points to its deal, where the client's money is settled.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Banknote, CheckCircle2, CircleDashed, Copy, Download, FileCheck2, Link2Off, MessageCircle, MessageSquare, Paperclip, Send, ShieldCheck } from 'lucide-react';
@@ -23,12 +23,10 @@ import { refreshInventory } from '@/lib/inventory/client';
 import { buildSignedReservationPdf, type ReservationSignatures } from '@/lib/reservations/pdf';
 import { companyProfileNow } from '@/lib/companyProfile/client';
 import { copyMessage, linkMessage, reservationLinkUrl, reservationStaff, sendReservationSms, SmsDisabledError, whatsappShareUrl, type StaffSigningState } from '@/lib/reservations/signing';
-import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
 import { TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
-import { money } from '@/components/ui/standard/format';
 import { dealError } from '@/lib/deals/errors';
 
 export interface ReservationFile { id: string; name: string; mime?: string }
@@ -69,15 +67,14 @@ const CHANNEL: Record<string, [string, string]> = {
 type GateProps = {
   reservation: AppRecord; isAr: boolean; canAct: boolean; canConfirm: boolean; busy: boolean;
   run: (action: string, reservationId: string, payload?: Record<string, unknown>) => Promise<void>;
+  /** Shown on the deal's own page, which has the money card. */
+  inDeal?: boolean;
 };
 export default function ReservationGates(props: GateProps) {
   const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
   return <ScopedReservationGates key={`${actor}:${props.reservation.id}`} {...props} />;
 }
-function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConfirm: canConfirmProp, busy: busyProp, run }: {
-  reservation: AppRecord; isAr: boolean; canAct: boolean; canConfirm: boolean; busy: boolean;
-  run: (action: string, reservationId: string, payload?: Record<string, unknown>) => Promise<void>;
-}) {
+function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConfirm: canConfirmProp, busy: busyProp, run, inDeal = false }: GateProps) {
   const injected = useContext(ReservationGateActionsContext);
   const act = injected?.run ?? run;
   const staff = injected?.staff ?? reservationStaff;
@@ -95,7 +92,6 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
   const [files, setFiles] = useState<ReservationFile[]>([]);
   const [pick, setPick] = useState<{ signed_document: string; payment_evidence: string }>({ signed_document: '', payment_evidence: '' });
   const [method, setMethod] = useState(String(d.payment_method ?? ''));
-  const [refund, setRefund] = useState(String(d.reservation_amount ?? ''));
   const [working, setWorking] = useState(false), [expanded, setExpanded] = useState(false), [receipt, setReceipt] = useState<string | null>(null), [workingCommand, setWorkingCommand] = useState<string | null>(null);
   const confirmed = useRef(false), signedCopy = useRef<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string; command?: string } | null>(null);
@@ -148,7 +144,7 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
     try {
       const text = await command.work();
       if (!current()) return false;
-      if (['mark:sent', 'payment:method', 'confirm', 'company:sign', 'copy:create', 'copy:mark', 'refund:request', 'refund:approve', 'refund:paid'].includes(key) || key.startsWith('attach:')) setReceipt(key);
+      if (['mark:sent', 'payment:method', 'confirm', 'company:sign', 'copy:create', 'copy:mark'].includes(key) || key.startsWith('attach:')) setReceipt(key);
       setNote(text ? { ok: true, text } : null);
       // Acknowledged writes are never retried because this subsequent read failed.
       await reload().catch(() => undefined);
@@ -360,23 +356,13 @@ function ScopedReservationGates({ reservation, isAr, canAct: canActProp, canConf
     );
   }
 
-  if ((status === 'cancelled' || status === 'expired') && d.payment_evidence_file_id) {
-    const rs = String(d.refund_status ?? '');
+  if ((status === 'cancelled' || status === 'expired') && !inDeal) {
+    // Refunds, deductions and moves are on the deal's own money card (docs/sales/deal-money.md).
     return panel(
-      <div className="rounded-lg border border-sand/70 bg-cream/40 p-2.5 space-y-2" data-testid="reservation-refund">
-        <p className="flex items-center gap-1 font-semibold text-chocolate"><Banknote size={14} />{t('استرداد المبلغ', 'Refund')}</p>
-        {!rs && canAct && (
-          <div className="flex flex-wrap items-center gap-1">
-            <DecimalMoneyField label={t('مبلغ الاسترداد', 'Refund amount')} disabled={disabled} value={refund} onChange={setRefund} validate={(value) => Number(value) > 0 ? undefined : t('أدخل مبلغاً أكبر من 0.', 'Enter an amount greater than 0.')} />
-            <InventoryButton type="button" disabled={disabled} disabledReason={Number(refund) > 0 && Number.isFinite(Number(refund)) && Math.abs(Number(refund) * 100 - Math.round(Number(refund) * 100)) < .000001 ? undefined : t('أدخل مبلغاً أكبر من 0، بمنزلتين عشريتين كحد أقصى.', 'Enter an amount greater than 0 with at most two decimal places.')} result={receipt === 'refund:request' ? 'saved' : undefined} busy={working && workingCommand === 'refund:request'} onClick={command('refund:request', canAct && Number(refund) > 0 && Number.isFinite(Number(refund)) && Math.abs(Number(refund) * 100 - Math.round(Number(refund) * 100)) < .000001, () => act('request_refund', reservation.id, { refund_amount: Number(refund) }))}
-              className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('طلب استرداد', 'Request refund')}</InventoryButton>
-          </div>
-        )}
-        {rs && <p>{t('الحالة: ', 'Status: ')}<strong>{({ requested: t('مطلوب', 'requested'), approved: t('معتمد', 'approved'), paid: t('مدفوع', 'paid') } as Record<string, string>)[rs] ?? rs}</strong> · {d.refund_amount == null ? '—' : money(Number(d.refund_amount), isAr ? 'ar' : 'en')}</p>}
-        {rs === 'requested' && canConfirmProp && <InventoryButton type="button" disabled={busy} result={receipt === 'refund:approve' ? 'saved' : undefined} busy={working && workingCommand === 'refund:approve'} onClick={command('refund:approve', canConfirmProp && !readDenied, () => act('approve_refund', reservation.id))} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('اعتماد الاسترداد', 'Approve refund')}</InventoryButton>}
-        {rs === 'approved' && canConfirmProp && <InventoryButton type="button" disabled={busy} result={receipt === 'refund:paid' ? 'saved' : undefined} busy={working && workingCommand === 'refund:paid'} onClick={command('refund:paid', canConfirmProp && !readDenied, () => act('mark_refund_paid', reservation.id))} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('تسجيل الدفع', 'Mark as paid')}</InventoryButton>}
-        {notice}
-        {(rs === 'requested' || rs === 'approved') && !canConfirmProp && <p className="text-[11px] text-charcoal/60">{t('الاعتماد والدفع لمن لديه صلاحية «تأكيد الحجوزات».', 'Approval and payment need “Confirm reservations”.')}</p>}
+      <div className="rounded-lg border border-sand/70 bg-cream/40 p-2.5 space-y-2" data-testid="reservation-money">
+        <p className="flex items-center gap-1 font-semibold text-chocolate"><Banknote size={14} />{t('مبلغ العميل', 'Client’s money')}</p>
+        <p>{t('الاسترداد أو النقل أو عدم الاسترداد في صفحة الصفقة.', 'Refunds, moves and deductions are on the deal’s page.')}</p>
+        <a className={small} href={`/sales-workspace/overview?view=deals&deal=${reservation.id}`}>{t('فتح الصفقة', 'Open the deal')}</a>
       </div>
     );
   }

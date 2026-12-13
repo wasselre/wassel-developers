@@ -330,10 +330,10 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       const label = r.outcome === 'matched' && r.notified ? [text('نُبّه', 'Told'), 'warning'] as const : [text(o[0], o[1]), o[2]] as const;
       return <Status tone={label[1]}>{label[0]}</Status>;
     } },
-    { key: 'reason', label: text('السبب', 'Why'), kind: 'text', phone: 'fact', render: (r) => <>{r.reason ? text(REASON[r.reason]?.[0] ?? r.reason, REASON[r.reason]?.[1] ?? r.reason) : '—'}</> },
-    { key: 'spend', label: text('الإنفاق', 'Spend'), kind: 'number', phone: 'number', value: (r) => r.metrics.spend, render: (r) => <span className="rules-figure">{r.metrics.spend == null ? '—' : metricValue('spend', Number(r.metrics.spend), ar)}</span> },
-    { key: 'cost_per_conversation', label: text('تكلفة المحادثة', 'Cost per conversation'), kind: 'number', phone: 'fact', value: (r) => r.metrics.cost_per_conversation, render: (r) => <>{money(r.metrics, 'cost_per_conversation', 'no_conversations')}</> },
-    { key: 'cost_per_lead', label: text(METRIC_LABELS.cost_per_lead[0], METRIC_LABELS.cost_per_lead[1]), kind: 'number', phone: 'fact', value: (r) => r.metrics.cost_per_lead, render: (r) => <>{money(r.metrics, 'cost_per_lead', 'no_leads')}</> },
+    { key: 'reason', label: text('السبب', 'Why'), kind: 'text', phone: 'fact', render: (r) => <><span className="rules-cell-label">{text('السبب', 'Why')}</span>{r.reason ? text(REASON[r.reason]?.[0] ?? r.reason, REASON[r.reason]?.[1] ?? r.reason) : '—'}</> },
+    { key: 'spend', label: text('الإنفاق', 'Spend'), kind: 'number', phone: 'number', value: (r) => r.metrics.spend, render: (r) => <><span className="rules-cell-label">{text('الإنفاق', 'Spend')}</span><span className="rules-figure">{r.metrics.spend == null ? '—' : metricValue('spend', Number(r.metrics.spend), ar)}</span></> },
+    { key: 'cost_per_conversation', label: text('تكلفة المحادثة', 'Cost per conversation'), kind: 'number', phone: 'fact', value: (r) => r.metrics.cost_per_conversation, render: (r) => <><span className="rules-cell-label">{text('تكلفة المحادثة', 'Cost per conversation')}</span>{money(r.metrics, 'cost_per_conversation', 'no_conversations')}</> },
+    { key: 'cost_per_lead', label: text(METRIC_LABELS.cost_per_lead[0], METRIC_LABELS.cost_per_lead[1]), kind: 'number', phone: 'fact', value: (r) => r.metrics.cost_per_lead, render: (r) => <><span className="rules-cell-label">{text(METRIC_LABELS.cost_per_lead[0], METRIC_LABELS.cost_per_lead[1])}</span>{money(r.metrics, 'cost_per_lead', 'no_leads')}</> },
   ];
   return (
     <div className="mw-page rules-page">

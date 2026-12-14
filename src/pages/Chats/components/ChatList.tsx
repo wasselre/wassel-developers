@@ -148,6 +148,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   // the open conversation replies from the same number.
   const selectedLine = useChatLineFilter((s) => s.line);
   const setSelectedLine = useChatLineFilter((s) => s.setLine);
+  // UI-CH-1: while the search is in use (focused or holding text) it takes the title's room in the header row.
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searching = searchFocused || search.length > 0;
   const [tab, setTabState] = useState<ChatTab>(lastTab);
   const [clientFilter, setClientFilterState] = useState<ClientFilter>(lastClientFilter);
   const setTab = (next: ChatTab) => { lastTab = next; setTabState(next); };
@@ -500,15 +503,20 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
       {showStartModal && <StartChatModal onClose={() => setShowStartModal(false)} />}
       <section className="chats-list" aria-labelledby="chats-list-title" dir={standardDirection(language)}>
         {/* Header — compact on mobile (safe-top clears the notch when installed to the Home Screen). */}
-        <div className="chats-list__head safe-top">
-          <h1 id="chats-list-title" className="chats-list__title">
+        <div className={`chats-list__head safe-top${searching ? ' chats-list__head--searching' : ''}`}>
+          {/* While searching, the title stays for screen readers and gives its room to the search. */}
+          <h1 id="chats-list-title" className={`chats-list__title${searching ? ' standard-visually-hidden' : ''}`}>
             {t.title}
             {/* UI-CH-1: on a computer «الكل» already says how many (P13.S2.2), so the search keeps that room. */}
             {phone && lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
           </h1>
           {/* P13.S1/S2: the search sits in the list's one header row, so the kinds of chat are the only row above the
               chats; its label stays for screen readers and as the placeholder. */}
-          <SearchBox className="chats-list__search--head" label={t.search} placeholder={t.searchShort} value={search} onChange={setSearch} />
+          <div className="chats-list__search-room" onFocus={() => setSearchFocused(true)} onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSearchFocused(false);
+          }}>
+            <SearchBox label={t.search} placeholder={t.searchShort} value={search} onChange={setSearch} />
+          </div>
           <IconButton label={t.newChat} icon={<Plus />} onClick={() => setShowStartModal(true)} />
           <IconButton
             label={refreshing ? t.refreshing : t.refresh}

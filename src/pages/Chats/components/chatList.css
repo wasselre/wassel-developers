@@ -5,7 +5,8 @@
 .chats-list__found:not(.standard-visually-hidden) { margin: 0; padding: 0 var(--standard-space-16) var(--standard-space-8); }
 
 /* UI-CH-1: the shared SearchBox (its look is ListControls.css's) takes the header row's free width. */
-.chats-list__head .standard-list-controls__search { flex: 1 1 0; min-width: 120px; }
+.chats-list__search-room { flex: 1 1 0; min-width: 120px; }
+.chats-list__search-room .standard-list-controls__search { width: 100%; }
 
 /* UI-CH-4 (P8.3): the lines are one row that swipes sideways when they do not fit, never a second row of chips. */
 .chats-list__lines { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

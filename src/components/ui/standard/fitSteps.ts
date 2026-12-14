@@ -51,6 +51,33 @@ export function useFitSteps<T extends HTMLElement>(
   return Math.min(step, steps);
 }
 
+/**
+ * Whether the text `pick` finds in a row is cut (it ends in «…») as the row stands now: measured after every render,
+ * when the row's width changes and when the fonts arrive. For a tooltip that gives the whole text only while it is
+ * cut (the chats header's long name, 14 Dec 2026); a screen reader already reads the whole text.
+ */
+export function useTextCut<T extends HTMLElement>(row: RefObject<T>, pick: (row: T) => Element | null): boolean {
+  const [cut, setCut] = useState(false);
+  const find = useRef(pick);
+  find.current = pick;
+  // Every render: the words, or the room the row's other parts leave, may have changed. An unchanged answer is no update.
+  useLayoutEffect(() => {
+    const element = row.current;
+    setCut(Boolean(element) && textIsCut(find.current(element!)));
+  });
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    let live = true;
+    const again = () => { if (live && row.current) setCut(textIsCut(find.current(row.current))); };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(again) : null;
+    observer?.observe(element);
+    if (typeof document !== 'undefined') void document.fonts?.ready.then(again);
+    return () => { live = false; observer?.disconnect(); };
+  }, [row]);
+  return cut;
+}
+
 /** True when an element's own text runs past its box (cut, with or without an ellipsis). */
 export function textIsCut(element: Element | null | undefined): boolean {
   return Boolean(element && element.scrollWidth > element.clientWidth + 1);

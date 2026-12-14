@@ -1172,12 +1172,38 @@ async function checkBothPanes(page, origin, lang) {
   const narrowed = await tools();
   if (narrowed.some((button) => button.alone && (!button.words || !button.tip || !button.icon))) throw new Error(`${label}: 920 px: a button shown as its icon alone lost its name, tooltip or icon: ${JSON.stringify(narrowed)}`);
   const done = lang === 'en' ? 'Done' : 'إنهاء المحادثة';
+  // M1 (TEST quick check, 14 Dec 2026): a button whose words were shortened («إنهاء») keeps its full words as its name,
+  // so a screen reader hears «إنهاء المحادثة», not the short form with the full words only in its description.
+  if (await page.locator('.chats-head__tools').getByRole('button', { name: done, exact: true }).count() !== 1) throw new Error(`${label}: 920 px: no header button is named «${done}» (header: ${shown(narrowed)})`);
   await page.setViewportSize({ width: 1366, height: 900 });
   await until(page, (words) => [...document.querySelectorAll('.chats-head__tools button')].some((button) => button.textContent.trim() === words && !button.classList.contains('standard-button--compact')), done, `${label}: a wide page again: «${done}» did not get its words back`);
   await settle(page, `${label}-wide`);
   const wide = await seen();
   if (wide.cut.length) throw new Error(`${label}: a wide page again: cut: ${wide.cut.join(' | ')}`);
   console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either (header at 920: ${shown(narrowed)}); a wide page has «${done}» back`);
+}
+
+/**
+ * A name too long for its header ends in «…» and gives the whole name in its tooltip (14 Dec 2026). The long sample's
+ * name is cut at 920 px of page and whole at 1366, where the tooltip only says what the name does.
+ */
+async function checkLongName(page, origin, lang) {
+  const label = `chats-long-name-${lang}`;
+  for (const [room, cutHere] of [[920, true], [1366, false]]) {
+    await open(page, origin, 1280, `?frame=sales&open=long&lines=both${lang === 'en' ? '&lang=en' : ''}`, 900);
+    await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+    const now = await page.evaluate(() => Math.round(document.querySelector('.chats-split').getBoundingClientRect().width));
+    await page.setViewportSize({ width: 1280 - now + room, height: 900 });
+    await until(page, (want) => Math.round(document.querySelector('.chats-split').getBoundingClientRect().width) === want, room, `${label}: ${room} px of page`);
+    await settle(page, `${label}-${room}`);
+    const name = page.locator('.chats-head__name-button, .chats-head__name:not(:has(.chats-head__name-button))').first();
+    await name.hover();
+    const seen = await name.evaluate((element) => ({ cut: element.scrollWidth > element.clientWidth + 1, full: element.textContent.trim(), tip: element.getAttribute('title') ?? '' }));
+    if (seen.cut !== cutHere) throw new Error(`${label}: ${room} px: the long sample's name should ${cutHere ? 'be cut' : 'be whole'} here (${JSON.stringify(seen)})`);
+    if (seen.cut && !seen.tip.includes(seen.full)) throw new Error(`${label}: ${room} px: the name ends in «…» but its tooltip does not give it whole («${seen.tip}»)`);
+    if (!seen.cut && seen.tip.includes(seen.full)) throw new Error(`${label}: ${room} px: the whole name is shown, yet its tooltip repeats it («${seen.tip}»)`);
+  }
+  console.log(`ok ${label}: the long name ends in «…» at 920 px of page with the whole name in its tooltip; at 1366 it is whole and the tooltip does not repeat it`);
 }
 
 async function main() {
@@ -1227,6 +1253,7 @@ async function main() {
     }
     for (const menu of ['open', 'closed']) for (const lang of ['ar', 'en']) await checkTablet(page, server.origin, menu, lang);
     for (const lang of ['ar', 'en']) await checkBothPanes(page, server.origin, lang);
+    for (const lang of ['ar', 'en']) await checkLongName(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkPageFits(page, server.origin, size, lang);

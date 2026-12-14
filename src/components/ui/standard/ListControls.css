@@ -252,6 +252,12 @@
     flex: 1 1 240px;
   }
 
+  /* RV-QC19-1: when even the views' last fold wraps beside it, the search gives the row its extra width and keeps its
+     least (ListControls' fold sets this as its last step). A stacked search, under the rule below, keeps the page's. */
+  .standard-list-controls__bar--narrow-search > .standard-list-controls__search {
+    flex-basis: 220px;
+  }
+
   .standard-list-controls__bar > .standard-list-controls__count-line {
     flex: 1 1 auto;
     min-height: var(--standard-tap-computer);

@@ -610,11 +610,12 @@ function filterRowOneLine(page) {
  * brings views back (UI-LVF-1, RV-LVF-1), and once the filters are cleared the row is measured again (BW-2).
  */
 async function checkComputerViews(browser, lang) {
-  // 1250: both languages fold here with room to step down (RV-LVF-2: the fold is required, not only allowed). At a
-  // width on the edge (1100 in English), a longer chosen view («Ended» for «All») leaves even one view wrapping, so
-  // the row keeps the most views that take its fewest lines.
+  // 1250: both languages fold here with room to step down (RV-LVF-2: the fold is required, not only allowed). In the
+  // app's own fonts (as the app draws, RV-QC19-1, 14 Dec 2026), Arabic's chosen «منتهية» beside «الكل» and «المزيد»
+  // has no room beside a full-width search: the search narrows to its least width before the row wraps. Measured in
+  // a machine's system font, this check had missed that the row came back on two lines (the collections list at 858 px).
   const words = LIST_WORDS[lang], label = `list views fold 1250x900 ${lang}`;
-  const opened = await openPage(browser, 1250, 900, `?view=list${langQuery(lang)}`);
+  const opened = await openPage(browser, 1250, 900, `?view=list${langQuery(lang)}`, previewPath, { appFonts: true });
   const { page } = opened;
   const rowViews = () => page.locator('.standard-list-controls__filters .standard-list-controls__view:not(.standard-list-controls__view--more)').allTextContents();
   const more = page.locator('.standard-list-controls__filters .standard-list-controls__view--more');

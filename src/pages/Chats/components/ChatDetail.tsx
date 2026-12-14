@@ -57,7 +57,7 @@ import { resolveConversationIdentity, conversationIdentityMessage } from '../lib
 import { chatLineKindOf, chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines, chatLines, lineGroupOf } from '../lib/chatLines';
 import { deviceIdString } from '@/lib/haberchat/normalize';
 import { Button, IconButton } from '@/components/ui/standard/Button';
-import { textIsCut, useFitSteps } from '@/components/ui/standard/fitSteps';
+import { textIsCut, useFitSteps, useTextCut } from '@/components/ui/standard/fitSteps';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
@@ -702,10 +702,11 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   // past that, a long name ends in «…». The words come back when the pane widens (the shared useFitSteps, 14 Dec 2026).
   const headRef = useRef<HTMLElement>(null);
   const doneSteps = !narrow && canClose ? 2 : 0;
-  const headStep = useFitSteps(headRef, doneSteps,
-    (head) => textIsCut(head.querySelector('.chats-head__name-button') ?? head.querySelector('.chats-head__name')),
+  const headStep = useFitSteps(headRef, doneSteps, (head) => textIsCut(headName(head)),
     [language, name, closed, status, chatLineKind ?? '', collapsedHeader].join('|'));
   const doneFit: DoneFit = headStep >= 2 ? 'icon' : headStep === 1 ? 'short' : 'full';
+  // A name that still ends in «…» gives itself whole in its tooltip (14 Dec 2026); a whole name's tooltip does not repeat it.
+  const nameCut = useTextCut(headRef, headName);
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
   const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
@@ -728,9 +729,9 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         )}
         <div className="chats-head__main">
           <div className="chats-head__title-row">
-            <Title ref={titleRef} tabIndex={-1} className="chats-head__name" dir="auto">
+            <Title ref={titleRef} tabIndex={-1} className="chats-head__name" dir="auto" title={!openClientProfile && nameCut ? name : undefined}>
               {openClientProfile ? (
-                <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={t.viewClient}>{name}</button>
+                <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={nameCut ? `${name} — ${t.viewClient}` : t.viewClient}>{name}</button>
               ) : name}
             </Title>
             {/* The line's kind beside the name; a phone puts it on the next line with the status, so the name keeps its room. */}
@@ -1333,6 +1334,11 @@ function CrmActions({
 /** How much of «إنهاء المحادثة» the header has room for beside the name: its words, «إنهاء», or its icon alone. */
 type DoneFit = 'full' | 'short' | 'icon';
 
+/** The header's name: its button when it opens the client, or the title itself. */
+function headName(head: HTMLElement): Element | null {
+  return head.querySelector('.chats-head__name-button') ?? head.querySelector('.chats-head__name');
+}
+
 function DoneButton({
   chatWid,
   closed,
@@ -1346,10 +1352,15 @@ function DoneButton({
   onChange: (status: ChatStatus) => Promise<void>;
   fit?: DoneFit;
 }) {
+  // The full words stay the button's name for a screen reader when it shows «إنهاء» (M1, TEST quick check 14 Dec 2026)
+  // or its icon alone; «إنهاء» begins the name, so a person who says what they see still reaches it.
+  const words = closed ? (isAr ? 'إعادة فتح' : 'Reopen') : isAr ? 'إنهاء المحادثة' : 'Done';
+  const shown = fit === 'short' && !closed && isAr ? 'إنهاء' : words;
   return (
     <Button
       tone="secondary"
       compact={fit === 'icon'}
+      aria-label={shown === words ? undefined : words}
       icon={closed ? <RotateCcw /> : <CheckCheck />}
       disabled={!chatWid}
       onClick={async () => {
@@ -1366,7 +1377,7 @@ function DoneButton({
           : (isAr ? 'إنهاء المحادثة — تظهر ضمن «مغلقة»' : 'End this conversation — moves to “Closed”')
       }
     >
-      {closed ? (isAr ? 'إعادة فتح' : 'Reopen') : isAr ? (fit === 'full' ? 'إنهاء المحادثة' : 'إنهاء') : 'Done'}
+      {shown}
     </Button>
   );
 }

@@ -223,6 +223,7 @@ describe('ListControls', () => {
   });
   const rowLabels = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-list-controls__view')).map((node) => node.findAllByType('span')[0]!.props.children);
   const fiveViews = ['a', 'b', 'c', 'd', 'e'].map((key, index) => ({ key, label: `view-${key}`, count: index }));
+  const barClass = () => String(renderer!.root.findAll((node) => node.type === 'div' && String(node.props.className).includes('standard-list-controls__bar'))[0]!.props.className);
 
   it('puts the filters under the search, at any window width, only when the page asks (stacked)', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
@@ -252,9 +253,29 @@ describe('ListControls', () => {
     layout.wraps = 3;
     act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="a" />));
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
-    // When even the home and chosen views wrap, no fold is left: the row keeps the most views at its fewest lines.
+    // When even the home and chosen views wrap, the search narrows to its least width (RV-QC19-1) and the fold holds.
     layout.wraps = 4;
     act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="d" />));
+    expect(rowLabels()).toEqual(['view-a', 'view-d', 'المزيد']);
+    expect(barClass()).toContain('standard-list-controls__bar--narrow-search');
+    // Back to the home view: measured again with the full search.
+    layout.wraps = 3;
+    act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="a" />));
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'المزيد']);
+    expect(barClass()).not.toContain('standard-list-controls__bar--narrow-search');
+    // When even the narrow search leaves them wrapping, no fold is left: the row keeps the most views at its fewest
+    // lines, with the full search (one measure more than before RV-QC19-1, for the narrow search's step).
+    layout.wraps = 5;
+    act(() => renderer!.update(<ListControls {...props} fitViews views={fiveViews} activeView="d" />));
+    expect(rowLabels()).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
+    expect(barClass()).not.toContain('standard-list-controls__bar--narrow-search');
+  });
+
+  it('never narrows the search of a list whose filters stand under it (stacked)', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    const layout = { wraps: 4 };
+    act(() => { renderer = create(<ListControls {...props} stacked fitViews views={fiveViews} activeView="d" />, { createNodeMock: foldingRow(layout) }); });
+    expect(barClass()).not.toContain('standard-list-controls__bar--narrow-search');
     expect(rowLabels()).toEqual(['view-a', 'view-b', 'view-c', 'view-d', 'view-e']);
   });
 

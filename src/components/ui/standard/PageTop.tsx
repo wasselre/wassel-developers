@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw } from 'lucide-react';
 import { ActionsMenu, type ActionsMenuItem } from './ActionsMenu';
 import { Button, IconButton } from './Button';
+import { useFitSteps } from './fitSteps';
 import { StatusChip, type StatusTone } from './Chips';
 import { navigateOnClick } from './frameLinks';
 import { HelpButton } from './HelpButton';
@@ -282,44 +283,18 @@ function PageRow({ title, count, subtitle, action, phone = false, help, kind, ta
   const fitMenu = Boolean(actions) && !keptAction && menu.length > 0;
   const fitViews = viewsGiveWay && Boolean(actions) && !keptAction && Boolean(views);
   const fitSteps = Number(fitMenu) + Number(fitViews);
-  const [fitStep, setFitStep] = useState(0);
-  const compactMenu = fitMenu && fitStep > 0;
-  const viewsUnder = fitViews && fitStep === fitSteps;
-  const lastFitStep = fitSteps + Number(fitViews);
-  const [fitPass, setFitPass] = useState(0);
-  // Words that change (a language switch, a new label or tag) are measured again in full.
+  // Words that change (a language switch, a new label or tag) are measured again in full (the shared useFitSteps).
   const fitText = [language, typeof title === 'string' ? title : '', count ?? '', kind ?? '', note ?? '', primary?.label ?? '',
     secondaryButton?.label ?? '', ...tags.map((tag) => tag.label)].join('|');
-  const measuredText = useRef(fitText);
-  useLayoutEffect(() => {
-    if (measuredText.current !== fitText) {
-      measuredText.current = fitText;
-      if (fitStep > 0) { setFitStep(0); return; }
-    }
-    const row = rowRef.current;
-    if (fitStep >= lastFitStep || !row) return;
+  const lastFitStep = fitSteps + Number(fitViews);
+  // The row does not fit while its buttons stand under the title instead of beside it.
+  const fitStep = useFitSteps(rowRef, lastFitStep, (row) => {
     const heading = row.querySelector('.standard-page-top__heading');
     const end = row.querySelector('.standard-page-top__actions');
-    if (!heading || !end) return;
-    if (end.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 1) setFitStep(fitStep + 1);
-  }, [lastFitStep, fitStep, fitPass, fitText]);
-  useEffect(() => {
-    const row = rowRef.current;
-    if (fitSteps === 0 || !row) return;
-    let width = row.getBoundingClientRect().width;
-    let live = true;
-    const again = () => { if (live) { setFitStep(0); setFitPass((pass) => pass + 1); } };
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-      const next = row.getBoundingClientRect().width;
-      if (Math.abs(next - width) < 1) return;
-      const wider = next > width;
-      width = next;
-      if (wider) again(); else setFitPass((pass) => pass + 1);
-    }) : null;
-    observer?.observe(row);
-    if (typeof document !== 'undefined') void document.fonts?.ready.then(again);
-    return () => { live = false; observer?.disconnect(); };
-  }, [fitSteps]);
+    return Boolean(heading && end && end.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 1);
+  }, fitText);
+  const compactMenu = fitMenu && fitStep > 0;
+  const viewsUnder = fitViews && fitStep === fitSteps;
   const phoneBar = Boolean(phone && (main || phoneMenu.length > 0));
   // P13.S9.2: one fixed bottom bar. A page that also draws its own (PageActionsPhone, a second main button) is told.
   useEffect(() => {

@@ -282,12 +282,16 @@ function rowLines(row: HTMLElement): number {
 }
 
 /**
- * The computer's views fold. `shown`: how many views the row holds. `settled`: no step is left; measuring waits for the
- * next refit. `best`, during a pass that has not reached one line: the most views seen at the fewest lines, which the
- * row keeps when no step makes it one line. A refit starts from every view; a pass that starts from the current fold
- * (filtering made the row wrap) never shows more views than it had (UI-LVF-1).
+ * The computer's views fold. `shown`: how many views the row holds. `narrow`: the search beside the row has given up
+ * its extra width (RV-QC19-1, 14 Dec 2026: the collections list at 858 px in Arabic had no room for the chosen view
+ * beside «الكل» and «المزيد», and every view came back on two lines); it is the last step, after the views' last
+ * fold. `settled`: no step is left; measuring waits for the next refit. `best`, during a pass that has not reached
+ * one line: the most views seen at the fewest lines, which the row keeps when no step makes it one line. A refit
+ * starts from every view and the full search; a pass that starts from the current fold (filtering made the row wrap)
+ * never shows more views than it had (UI-LVF-1).
  */
-type ViewFit = { shown: number; settled: boolean; best: { shown: number; lines: number } | null };
+type ViewFit = { shown: number; narrow: boolean; settled: boolean; best: { shown: number; narrow: boolean; lines: number } | null };
+const FULL_FIT: ViewFit = { shown: Number.POSITIVE_INFINITY, narrow: false, settled: false, best: null };
 
 export function ListControls({
   views = NO_VIEWS,
@@ -322,7 +326,7 @@ export function ListControls({
   const [viewsOpen, setViewsOpen] = useState(false);
   const phone = usePhoneWidth();
   // On a computer every view shows until the row would wrap (see computerViewStep and ViewFit).
-  const [viewFit, setViewFit] = useState<ViewFit>({ shown: Number.POSITIVE_INFINITY, settled: false, best: null });
+  const [viewFit, setViewFit] = useState<ViewFit>(FULL_FIT);
   const opened = useOpenedView(views, activeView);
   const home = defaultView ?? opened ?? views[0]?.key;
   // A computer folds only on a page that asks (fitViews); otherwise every view stays in its row.
@@ -356,10 +360,10 @@ export function ListControls({
   // Each render steps one view down while the row still takes more than one line.
   const viewFitKey = [
     views.map((view) => `${view.key}:${view.label}`).join(','), activeView,
-    quickFilters.map((filter) => `${filter.key}:${filter.label}`).join(','), moreFilters ? moreLabel : '', language,
+    quickFilters.map((filter) => `${filter.key}:${filter.label}`).join(','), moreFilters ? moreLabel : '', language, stacked,
   ].join('|');
   const viewCounts = views.map((view) => view.count ?? '').join(',');
-  const refitViews = () => setViewFit({ shown: Number.POSITIVE_INFINITY, settled: false, best: null });
+  const refitViews = () => setViewFit(FULL_FIT);
   // The first render already measures from every view: the refits start with the next change.
   const fitMounted = useRef(false);
   useLayoutEffect(() => {
@@ -376,26 +380,30 @@ export function ListControls({
     const step = (next: ViewFit) => setViewFit((current) => (current === viewFit ? next : current));
     const lines = rowLines(row);
     if (lines <= 1) {
-      if (viewFit.best) step({ shown: viewFit.shown, settled: false, best: null });
+      if (viewFit.best) step({ ...viewFit, best: null });
       return;
     }
     const shown = Math.min(viewFit.shown, views.length);
-    const best = !viewFit.best || lines < viewFit.best.lines ? { shown, lines } : viewFit.best;
+    const best = !viewFit.best || lines < viewFit.best.lines ? { shown, narrow: viewFit.narrow, lines } : viewFit.best;
     const next = computerViewStep(views.length, shown, computerViewKeep(views, activeView, home).length);
-    if (next !== null) step({ shown: next, settled: false, best });
-    else step({ shown: best.shown >= views.length ? Number.POSITIVE_INFINITY : best.shown, settled: true, best: null });
+    if (next !== null) step({ shown: next, narrow: viewFit.narrow, settled: false, best });
+    // The views' last fold still wraps: the search beside the row narrows to its least width (not under a stacked
+    // search, which has the page's width to itself).
+    else if (!viewFit.narrow && !stacked) step({ shown, narrow: true, settled: false, best });
+    else step({ shown: best.shown >= views.length ? Number.POSITIVE_INFINITY : best.shown, narrow: best.narrow, settled: true, best: null });
   });
+  // The room is the whole bar's: the row's own share of it changes when the search narrows, which is not a new room.
   useEffect(() => {
-    const mask = rowRef.current?.parentElement;
-    if (!fit || !mask) return;
-    let width = mask.getBoundingClientRect().width;
+    const bar = rowRef.current?.parentElement?.parentElement;
+    if (!fit || !bar) return;
+    let width = bar.getBoundingClientRect().width;
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      const next = mask.getBoundingClientRect().width;
+      const next = bar.getBoundingClientRect().width;
       if (Math.abs(next - width) < 1) return;
       width = next;
       refitViews();
     });
-    observer?.observe(mask);
+    observer?.observe(bar);
     let live = true;
     if (typeof document !== 'undefined') void document.fonts?.ready.then(() => { if (live) refitViews(); });
     return () => {
@@ -443,7 +451,7 @@ export function ListControls({
   return (
     <div className={`standard-list-controls${stacked ? ' standard-list-controls--stacked' : ''}`} dir={direction}>
       {/* P13.S5.6: on a computer the search, the filter row and the count are one row (__bar); on a phone they stack. */}
-      <div className="standard-list-controls__bar">
+      <div className={`standard-list-controls__bar${fit && viewFit.narrow ? ' standard-list-controls__bar--narrow-search' : ''}`}>
         <div className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}`}>
           <Search aria-hidden="true" />
           <TextField

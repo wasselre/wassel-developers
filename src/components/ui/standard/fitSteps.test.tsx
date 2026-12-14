@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { textIsCut, useFitSteps } from './fitSteps';
+import { textIsCut, useFitSteps, useTextCut } from './fitSteps';
 
 /** The room each step needs: the full row, one button as its icon, then two. */
 const NEED = [300, 220, 150];
@@ -83,5 +83,30 @@ describe('textIsCut', () => {
     expect(textIsCut({ scrollWidth: 188, clientWidth: 137 } as Element)).toBe(true);
     expect(textIsCut({ scrollWidth: 188, clientWidth: 187.5 } as Element)).toBe(false);
     expect(textIsCut(null)).toBe(false);
+  });
+});
+
+describe('useTextCut', () => {
+  /** A name whose text needs `text` px in a box of `room` px. */
+  const name = { text: 400, room: 300, get scrollWidth() { return name.text; }, get clientWidth() { return name.room; } };
+  const head = { querySelector: () => name, getBoundingClientRect: () => ({ width: name.room }) };
+  let cut: boolean | null = null;
+  function Head({ words }: { words: string }) {
+    const ref = useRef<HTMLDivElement>(null);
+    cut = useTextCut(ref, (element) => (element as unknown as typeof head).querySelector());
+    return <div ref={ref}>{words}</div>;
+  }
+
+  it('says whether the text is cut now: after a render, when the row resizes and never from an old measure', () => {
+    act(() => { renderer = create(<Head words="سارة" />, { createNodeMock: () => head }); });
+    expect(cut).toBe(true);
+    // The row widens: the observer measures again.
+    name.room = 500;
+    act(() => { for (const callback of resized) callback(); });
+    expect(cut).toBe(false);
+    // Longer words: the render itself measures again.
+    name.text = 600;
+    act(() => renderer!.update(<Head words="سارة عبدالرحمن القحطاني" />));
+    expect(cut).toBe(true);
   });
 });

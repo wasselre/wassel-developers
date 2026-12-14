@@ -201,6 +201,21 @@ async function checkInbox(page, origin, width, lang) {
   if (await page.locator('.chats-split').getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
   if (await rowsCount(page) !== 5) throw new Error(`${label}: expected 5 chats, found ${await rowsCount(page)}`);
   const basics = await checkBasics(page, label, width, 0);
+  // P13.S1/S2 (Sales design move 3): the search sits on the title's row, so only the kinds of chat stand between it
+  // and the chats.
+  const head = await page.evaluate((name) => {
+    const box = (el) => el.getBoundingClientRect();
+    const list = box(document.querySelector('.chats-list'));
+    const title = box(document.querySelector('.chats-list__title'));
+    const search = document.querySelector(`input[type=search][aria-label="${name}"], input[type=search]`);
+    const s = box(search);
+    const row = box(document.querySelector('[data-chat-row]'));
+    return { sameRow: s.top < title.bottom && s.bottom > title.top, first: Math.round(row.top - list.top) };
+  }, ar ? 'بحث في المحادثات' : 'Search chats');
+  if (!head.sameRow) throw new Error(`${label}: the search is not on the title's row`);
+  // A phone's kinds keep their 44 px touch height, so it allows 110 (it was 175 with the search on its own row).
+  const most = phone ? 110 : 100;
+  if (head.first > most) throw new Error(`${label}: the first chat starts ${head.first} px under the list's top (at most ${most})`);
   if (!ar) {
     for (const text of ['Chats', 'Search chats', 'All', 'Clients', 'Other']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);

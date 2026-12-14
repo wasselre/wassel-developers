@@ -255,7 +255,8 @@ function fullDate(value: string, language: 'ar' | 'en'): string | undefined {
   try { return `${formatDate(v, new Date(), language)} · ${hijriLine(v, language)}`; } catch { return undefined; }
 }
 
-export function PartyFields({ values, onChange, read, organisation, today }: { values: PartyValues; onChange: (v: PartyValues) => void; read: EjarPartyRead; organisation?: boolean; today: string }) {
+/** whoCan: the Ejar-ready task's words naming who can add a missing date of birth (BW-1 (B)), in place of the general line. */
+export function PartyFields({ values, onChange, read, organisation, today, whoCan }: { values: PartyValues; onChange: (v: PartyValues) => void; read: EjarPartyRead; organisation?: boolean; today: string; whoCan?: string }) {
   const { t, isAr, language } = usePmText();
   const problems = (v: Record<string, string>) => partyProblems(v as unknown as PartyValues, today, isAr);
   const asRecord = values as unknown as Record<string, string>;
@@ -267,7 +268,7 @@ export function PartyFields({ values, onChange, read, organisation, today }: { v
       {!read.can.identity
         ? <p>{read.has_birth_date
           ? t('تاريخ الميلاد مسجّل. لا يظهر إلا لمن يملك صلاحية بيانات الهوية.', 'A date of birth is recorded. Only people with the identity permission see it.')
-          : t('لا يوجد تاريخ ميلاد مسجّل. يضيفه من يملك صلاحية بيانات الهوية.', 'No date of birth is recorded. Someone with the identity permission adds it.')}</p>
+          : whoCan ?? t('لا يوجد تاريخ ميلاد مسجّل. يضيفه من يملك صلاحية بيانات الهوية.', 'No date of birth is recorded. Someone with the identity permission adds it.')}</p>
         : <>
           {read.verified_on_ejar && <p className="pm-standard__note">{t('تحقق إيجار من هوية هذا الشخص، فلا يتغير تاريخ ميلاده هنا.', 'Ejar has verified this person, so their date of birth cannot change here.')}</p>}
           <div className="pm-standard__form">

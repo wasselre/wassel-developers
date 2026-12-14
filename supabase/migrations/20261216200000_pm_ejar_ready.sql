@@ -54,15 +54,17 @@ BEGIN
            ORDER BY l.created_at DESC LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)) s);
 END $$;
 
--- The workspace's active staff who hold a key (any scope), for naming who can complete a part; the caller left out.
-CREATE OR REPLACE FUNCTION app_private.pm_key_holders(p_key text) RETURNS jsonb
+-- The workspace's active staff who hold every one of these keys (any scope), for naming who can complete a part; the
+-- caller left out. Identity parts (an IBAN, an identity on file, a date of birth) need pm.parties.manage as well.
+CREATE OR REPLACE FUNCTION app_private.pm_key_holders(p_keys text[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
   RETURN coalesce((SELECT jsonb_agg(app_private.pm_user_name(x.id) ORDER BY x.name, x.id) FROM (
     SELECT u.id, coalesce(nullif(u.name_ar, ''), u.name_en) AS name FROM public.users u
      WHERE u.is_active AND u.id IS DISTINCT FROM app_private.pm_actor()
        AND EXISTS (SELECT 1 FROM public.app_workspace_members m WHERE m.workspace_id = app_private.pm_ws() AND m.user_id = u.id AND m.status = 'active')
-       AND app_private.pm_is_staff(u.id) AND app_private.user_scope(app_private.pm_ws(), u.id, p_key) <> 'none'
+       AND app_private.pm_is_staff(u.id)
+       AND NOT EXISTS (SELECT 1 FROM unnest(p_keys) k WHERE app_private.user_scope(app_private.pm_ws(), u.id, k) = 'none')
      ORDER BY 2, 1 LIMIT 5) x), '[]'::jsonb);
 END $$;
 
@@ -96,8 +98,9 @@ BEGIN
       'office', app_private.pm_holds('pm.ejar.office'), 'record', app_private.pm_holds('pm.ejar.record')),
     -- Who can complete a part this person cannot (coordinator decision BW-1 (B), 14 Dec): the workspace's active staff
     -- holding that part's key, the caller left out, at most five each.
-    'holders', jsonb_build_object('properties', app_private.pm_key_holders('pm.properties.manage'),
-      'parties', app_private.pm_key_holders('pm.parties.manage'), 'identity', app_private.pm_key_holders('pm.parties.identity')));
+    'holders', jsonb_build_object('properties', app_private.pm_key_holders(ARRAY['pm.properties.manage']),
+      'parties', app_private.pm_key_holders(ARRAY['pm.parties.manage']),
+      'identity', app_private.pm_key_holders(ARRAY['pm.parties.manage', 'pm.parties.identity'])));
 END $$;
 
 -- The details a lease still needs for Ejar, saved together.
@@ -218,7 +221,7 @@ DROP TRIGGER IF EXISTS app_pm_ejar_events_number_log ON public.app_pm_ejar_event
 CREATE TRIGGER app_pm_ejar_events_number_log AFTER INSERT ON public.app_pm_ejar_events
   FOR EACH ROW EXECUTE FUNCTION app_private.pm_ejar_event_number_log();
 
-REVOKE ALL ON FUNCTION app_private.pm_ejar_readiness_require(), app_private.pm_ejar_event_number_log(), app_private.pm_key_holders(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_ejar_readiness_require(), app_private.pm_ejar_event_number_log(), app_private.pm_key_holders(text[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_ejar_readiness(uuid), public.app_pm_ejar_readiness_list(integer), public.app_pm_ejar_ready(uuid),
   public.app_pm_ejar_ready_save(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_readiness(uuid), public.app_pm_ejar_readiness_list(integer), public.app_pm_ejar_ready(uuid),

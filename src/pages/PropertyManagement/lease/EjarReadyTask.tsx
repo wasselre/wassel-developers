@@ -210,7 +210,7 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
                   maxLength={40} disabled={busy} onChange={(v) => setIds({ ...ids, [g.person.id]: { ...idv, id_number: v } })}
                   validate={() => (idv.id_type || idv.id_number.trim() ? idProblems(idv, isAr).id_number : undefined)} error={fieldError(`party.${g.person.id}.id_number`)} />
               </>}
-              {partyRead && can.parties && g.dates && <PartyFields values={people[g.person.id]!} read={partyRead} today={today}
+              {partyRead && can.parties && g.dates && <PartyFields values={people[g.person.id]!} read={partyRead} today={today} whoCan={whoCanWords(holders?.identity, isAr)}
                 organisation={g.person.kind === 'organisation'} onChange={(v) => setPeople({ ...people, [g.person.id]: v })} />}
             </PmCard>;
           })}

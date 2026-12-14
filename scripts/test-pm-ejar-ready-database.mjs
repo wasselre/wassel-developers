@@ -299,7 +299,8 @@ await check('BW-1 (B): who can complete a part is named, the caller left out', a
   const names = (k) => r.holders[k].map((h) => h.name);
   assert.equal(r.can.properties, false); assert.equal(r.can.identity, false);
   assert.ok(names('properties').includes('boss'), JSON.stringify(r.holders));
-  assert.ok(names('identity').includes('boss') && names('identity').includes('acct'), JSON.stringify(r.holders));
+  // The accountant holds the identity key but not pm.parties.manage, so cannot add an IBAN or a date of birth: not named.
+  assert.ok(names('identity').includes('boss') && !names('identity').includes('acct'), JSON.stringify(r.holders));
   assert.ok(!names('parties').includes('mgr1'));
   for (const list of Object.values(r.holders)) for (const h of list) assert.deepEqual(Object.keys(h).sort(), ['id', 'name', 'name_en']);
 });

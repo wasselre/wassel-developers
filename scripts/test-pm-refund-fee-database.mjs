@@ -210,7 +210,7 @@ await check('«refunded» needs the day paid, the transfer reference, a credit n
   const id = S.full.id;
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: '' })), 'refund_paid_on');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: day(3) })), 'refund_paid_on');
-  // RV-T20-1 (20261208930000): never before the day the money came in (day -1).
+  // RV-T20-1 (20261216190000): never before the day the money came in (day -1).
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { paid_on: day(-2) })), 'refund_paid_on');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { reference: '' })), 'refund_reference');
   assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(id, { credit_note: '' })), 'credit_note_required');

@@ -77,7 +77,7 @@ export function RefundReviews({ rows, canDecide, leaseHref, onDecided }: {
   ];
   return <>
     {/* What this list is and that nothing is refunded automatically stays visible (P13.S7.4); who decides, said once (W7). */}
-    <p className="pm-standard__note">{t('مستحقات مدفوعة على عقود أُلغيت. لا يُرد شيء تلقائياً؛ يقرّر المكتب ردّها للمستأجر أو بقاءها للمالك.', 'Paid dues on cancelled leases. Nothing is refunded automatically; the office decides whether to refund the tenant or keep it for the owner.')}</p>
+    <p className="pm-standard__note">{t('مستحقات مدفوعة على عقود أُلغيت، أو عن فترة بعد إنهاء عقد مبكراً. لا يُرد شيء تلقائياً؛ يقرّر المكتب ردّها للمستأجر أو بقاءها للمالك.', 'Paid dues on cancelled leases, or paid for after a lease ended early. Nothing is refunded automatically; the office decides whether to refund the tenant or keep it for the owner.')}</p>
     {!canDecide && <p className="pm-standard__note">{t(...REFUND_WHO)}</p>}
     {/* A row opens its decision for someone who may decide; otherwise the rows are plain facts. */}
     <div ref={list} tabIndex={-1} className="pm-standard__form" aria-label={t('بانتظار مراجعة الاسترداد', 'Waiting for refund review')} role="group">

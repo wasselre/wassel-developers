@@ -21,6 +21,14 @@ function askingIsCurrent(unit: Unit): boolean {
 }
 
 type Rule = Record<string, unknown>;
+/** The unit as the create form judges a lease starting on startsOn (RV-T17-3): the rent rule compares with the latest lease
+ * that starts before it, as approval does (pm_rent_ceiling with the version's start). When the unit's latest lease starts on
+ * or after that day, the read's ceiling is not this lease's, so the form shows no rule line and approval decides. */
+export function unitForStart(unit: Unit, startsOn: string): Unit {
+  const last = String(unit?.last_starts_on ?? '').slice(0, 10);
+  return unit && last && startsOn && last >= startsOn.slice(0, 10) ? { ...unit, rent_ceiling: null } : unit;
+}
+
 /** The unit's rent rule (migration 20261208620000) when it applies and has a ceiling; null otherwise. */
 function ruleOf(unit: Unit): Rule | null {
   const rule = (unit?.rent_ceiling ?? null) as Rule | null;

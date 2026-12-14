@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {perPayment} from './CreateLeaseTask';
-import {leasingRecord,leasingRecordValue,leasingFinished} from '../LeasingPage';
+import {leasingRecord,leasingRecordValue,leasingFinished,leasingOpenFrom,leasingCloseTo} from '../LeasingPage';
 
 describe('one-task lease creation', () => {
  it('shows one payment for the yearly rent and cycle, in halalas rounded down', () => {
@@ -31,5 +31,17 @@ describe('Leasing as one list', () => {
   expect(leasingFinished('applications',{status:'approved',lease_id:'l'})).toBe(true);
   expect(leasingFinished('applications',{status:'approved'})).toBe(false);
   expect(leasingFinished('leases',{status:'active'})).toBe(false);
+ });
+});
+
+describe('a lease opened from another lease closes back to it (UI-PL-1, owner rule 14)',()=>{
+ it('keeps the way back and returns one lease at a time, then to the list',()=>{
+  const fromB=leasingOpenFrom('','leases:A');
+  expect(fromB).toBe('leases:A');
+  const fromC=leasingOpenFrom(fromB,'leases:B');
+  expect(fromC).toBe('leases:A,leases:B');
+  expect(leasingCloseTo(fromC)).toEqual({record:'leases:B',from:'leases:A'});
+  expect(leasingCloseTo('leases:A')).toEqual({record:'leases:A',from:''});
+  expect(leasingCloseTo('')).toEqual({record:'',from:''});
  });
 });

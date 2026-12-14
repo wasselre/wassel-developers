@@ -80,6 +80,10 @@ const KINDS: Record<string, Kind> = {
     what: ['A commission step could not be recorded.', 'تعذّر تسجيل خطوة في العمولة.'],
     todo: ['Open the reservation and check its commission.', 'افتح الحجز وراجع عمولته.'], link: 'reservation',
   },
+  client_return_failed: {
+    what: ['A retired client could not be brought back on their day.', 'تعذّرت إعادة عميل متقاعد في تاريخ رجوعه.'],
+    todo: ['Open the client and bring them back by hand.', 'افتح العميل وأعد تنشيطه يدوياً.'], link: 'client',
+  },
   reservation_expiry_failed: {
     what: ['A reservation that ran out could not be released.', 'تعذّر إلغاء حجز انتهت مدته.'],
     todo: ['The unit may still show as reserved: open it and release it by hand.', 'قد تظهر الوحدة محجوزة: افتحها وألغِ الحجز يدوياً.'], link: 'unit',

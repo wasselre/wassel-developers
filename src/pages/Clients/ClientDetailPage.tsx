@@ -26,6 +26,8 @@ import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from './lib/retire'
 import type { AppRecord, SaveResult } from '@/types';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
+import { useBackWithState } from '@/components/ui/standard/useBackWithState';
+import { useShellPage } from '@/components/layout/shellTrail';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
@@ -231,6 +233,12 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     [clientsModel, records, recordId],
   );
 
+  // RV-D87-3 (owner rule 14, F5): the page opens at its top, and its back goes back in history when the person came from
+  // inside the app, so the list they left comes back with its search, filters, place and focus; from a shared link it
+  // goes to backTarget. The app's top bar (a phone's back) does the same through the page's registration.
+  const { back } = useBackWithState({ fallbackHref: backTarget, navigate, ready: !embedded && Boolean(client) });
+  useShellPage(embedded || !recordId ? null : { path: location.pathname, back: { href: backTarget, go: back } });
+
   const canView = useCanViewRecord(clientsModel ?? undefined, client ?? undefined);
   const canEdit = useCanEditRecord(clientsModel ?? undefined, client ?? undefined);
   // The financing calculator reads salary and debt data: only for profiles granted its page (as the old quick actions).
@@ -325,7 +333,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   const goBack = () => {
     if (embedded) onClose?.();
-    else navigate(backTarget);
+    else back();
   };
   const status: ScreenStatus = !clientsModel ? (initialized ? 'failed' : 'loading')
     : !client || !view ? (initialized ? 'empty' : 'loading')

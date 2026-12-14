@@ -348,6 +348,65 @@ async function checkListFits(page, origin, role, lang) {
   console.log(`ok ${label}: statuses labelled «${word.trim()}», the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), every row with its main button and menu (${fit.actions}) inside it, two opened menus complete (${opened.join(' and ')} actions, as with room), tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
 }
 
+/**
+ * RV-D87-3 (owner rule 14, F5): from the list, a client opens at its top; the client page's back is a real back. The
+ * list comes back with its search, filters and place, the focus on the client just opened, and no new history entry.
+ * On a computer the client page draws its own «رجوع»; on a phone the app's top bar carries the page's back, which goes
+ * back in history as the page's does (useShellPage), so here the phone goes back through history. The table's own
+ * scroll on a computer is the shared DataList's (RV-D87-1); the page's scroll is checked on the phone's cards.
+ */
+async function checkBack(page, origin, width, lang) {
+  const label = `clientboard-back-${width}-${lang}`;
+  const phone = isPhone(width);
+  await open(page, origin, width, phone ? 844 : 900, `?role=manager&layout=list&client-page=real${lang === 'en' ? '&lang=en' : ''}`);
+  const openSelector = phone ? '.standard-data-list__card-open' : '.standard-data-list__row-open';
+  await page.locator(openSelector).first().waitFor({ state: 'visible' });
+  // A search and a quick chip, both kept in the list's address.
+  await page.locator('.sales-clients input[type="search"]').fill('عميل');
+  await page.locator('.sales-clients .standard-filter-chip').nth(1).click();
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => ({ search: window.location.search, entry: window.history.state?.idx }));
+  if (!/clients-q=/.test(before.search)) throw new Error(`${label}: the search is not in the list's address (${before.search})`);
+  let scrolled = 0;
+  if (phone) {
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.waitForTimeout(300);
+    scrolled = await page.evaluate(() => Math.round(window.scrollY));
+    if (scrolled < 500) throw new Error(`${label}: the list is too short to scroll (${scrolled})`);
+  }
+  // The first client whose open button is on screen, below the header.
+  const opened = await page.locator(openSelector).evaluateAll((buttons) => {
+    const shown = buttons.find((button) => { const box = button.getBoundingClientRect(); return box.top > 120 && box.bottom < window.innerHeight - 120; });
+    shown?.setAttribute('data-back-target', '1');
+    return shown?.getAttribute('aria-label') ?? '';
+  });
+  if (!opened) throw new Error(`${label}: no client open on screen`);
+  await page.locator('[data-back-target="1"]').click();
+  await page.locator('h1').first().waitFor({ state: 'visible' });
+  await page.waitForTimeout(600);
+  const atClient = await page.evaluate(() => Math.round(window.scrollY));
+  if (atClient !== 0) throw new Error(`${label}: the client opens ${atClient} px down, not at its top (owner rule 14)`);
+  if (phone) await page.goBack();
+  else await page.getByRole('button', { name: lang === 'en' ? 'Back' : 'رجوع', exact: true }).first().click();
+  await page.locator(openSelector).first().waitFor({ state: 'visible' });
+  await page.waitForTimeout(800);
+  const after = await page.evaluate(() => ({
+    search: window.location.search,
+    entry: window.history.state?.idx,
+    y: Math.round(window.scrollY),
+    query: document.querySelector('.sales-clients input[type="search"]')?.value ?? '',
+    focused: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? '',
+  }));
+  const problems = [];
+  if (typeof before.entry !== 'number' || after.entry !== before.entry) problems.push(`back did not return to the list's own history entry (${before.entry} before opening, ${after.entry} after back)`);
+  if (after.search !== before.search) problems.push(`the list's address changed («${before.search}» → «${after.search}»)`);
+  if (after.query !== 'عميل') problems.push(`the search box reads «${after.query}»`);
+  if (phone && Math.abs(after.y - scrolled) > 4) problems.push(`the list is at ${after.y} px, not ${scrolled}`);
+  if (after.focused !== opened) problems.push(`focus is on «${after.focused}», not «${opened}»`);
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  console.log(`ok ${label}: the client opened at its top; back kept the search, the chip${phone ? `, ${scrolled} px` : ''} and the focus on «${opened}», on the list's own history entry`);
+}
+
 /** UI-CL-2: above the tight width (the app at 1440 beside the side menu, and 1366 without it) a manager's filters stay one
  *  row with nothing alone on a second (owner rules 12 and 16, P13.S5.6). */
 async function checkFilterRow(page, origin, lang) {
@@ -560,6 +619,7 @@ async function main() {
       await checkColumns(page, server.origin, lang);
       for (const role of ['agent', 'manager']) await checkListFits(page, server.origin, role, lang);
       await checkFilterRow(page, server.origin, lang);
+      for (const width of [PHONE_WIDTH, 1366]) await checkBack(page, server.origin, width, lang);
       await checkStageNames(page, server.origin, lang);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

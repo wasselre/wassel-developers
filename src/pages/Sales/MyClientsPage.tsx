@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -39,6 +39,7 @@ import { standardDirection, useStandardLanguage, type StandardLanguage } from '@
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useListState } from '@/components/ui/standard/useListState';
+import { openKeepingPlace, useBackWithState, useKeptState } from '@/components/ui/standard/useBackWithState';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { followupChannel, indexClientFollowups } from './lib/myWork';
 import { buildRelatedCountsIndex, enrichClients, type SalesClient } from './lib/salesClients';
@@ -1223,6 +1224,25 @@ export default function MyClientsPage() {
         : baseCount === 0 ? 'empty'
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
+  // RV-D87-3 (owner rule 14, F5): a client opens as a new history entry with the list's scroll kept on this one; its
+  // search and filters are already in the address (useListState). Coming back restores the scroll once the list is
+  // shown and puts the focus on the client just opened.
+  useBackWithState({ fallbackHref: '/sales-workspace/clients', navigate, ready: status === 'ready' });
+  const [openedId, setOpenedId] = useKeptState<string | null>('sales-clients-opened', null);
+  const [returningTo] = useState(openedId);
+  const refocused = useRef(false);
+  useEffect(() => {
+    if (refocused.current || status !== 'ready' || !returningTo) return;
+    refocused.current = true;
+    const id = CSS.escape(returningTo);
+    const target = document.querySelector<HTMLElement>(`[data-standard-row="${id}"] .standard-data-list__row-open, `
+      + `[data-standard-row="${id}"] .standard-data-list__card-open, [data-client="${id}"] .client-board__open`);
+    target?.focus({ preventScroll: true });
+  }, [status, returningTo]);
+  const openClient = (id: string) => {
+    setOpenedId(id);
+    openKeepingPlace(`/model/clients/${id}`, navigate);
+  };
   // P13.S1.2, L1.2: the one main button in the header row on a computer; PageTop moves it to the phone's bottom bar.
   const primary = canCreateClient && status === 'ready' ? { label: t.addClient, onClick: openNewClient } : undefined;
   // BW-5: looking at everyone's (or one rep's) clients, the views and their empty lines say so.
@@ -1306,7 +1326,7 @@ export default function MyClientsPage() {
                 showOwner={showOwner}
                 showStage={grouping !== 'stage'}
                 returnTo={returnTo}
-                onOpen={(id) => navigate(`/model/clients/${id}`)}
+                onOpen={openClient}
                 onWhatsApp={openWhatsApp}
               />
             ) : !list.filtered && <EmptyState message={viewEmpty} />
@@ -1315,7 +1335,7 @@ export default function MyClientsPage() {
               rows={rows}
               cards={slim}
               columns={tableColumns}
-              onOpen={(row) => navigate(`/model/clients/${row.id}`)}
+              onOpen={(row) => openClient(row.id)}
               // A card names the next step in its fact, so its late line says only how late (P13.S2.1).
               lateReason={recent ? undefined : (row) => (cards ? row.lateBy || undefined : row.late)}
               // P13.S5.2: on a computer how late is its own column; a card keeps the reason on its second line.

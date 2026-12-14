@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { backIcon } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -25,6 +26,7 @@ if (!import.meta.env.DEV) throw new Error('Clients board preview is development-
  *   ?group=action|stage|project|rep|source|budget|age   the board's grouping (rep: managers only)
  *   ?status=loading|empty|failed|no-access   the page's other states (S1–S4)
  *   ?lang=en                                 English
+ *   ?client-page=real                        a client opens the real client page (ClientDetailPage), for back (F5)
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const BASE = '/design-standard-clientboard-preview.html';
@@ -38,6 +40,8 @@ const layout = params.get('layout') === 'list' ? 'list' : 'board';
 const appFrame = params.get('frame') === 'app';
 const groups = ['action', 'stage', 'project', 'rep', 'source', 'budget', 'age'];
 const group = groups.find((value) => value === params.get('group')) ?? 'action';
+const realClientPage = params.get('client-page') === 'real';
+const ClientDetailPage = React.lazy(() => import('@/pages/Clients/ClientDetailPage'));
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -135,7 +139,9 @@ function Preview() {
           <Routes>
             <Route path="/" element={<MyClientsPage />} />
             <Route path="/model/clients/new" element={<Destination kind="new" />} />
-            <Route path="/model/clients/:id" element={<Destination kind="client" />} />
+            {realClientPage
+              ? <Route path="/model/clients/:recordId" element={<React.Suspense fallback={null}><ClientDetailPage /></React.Suspense>} />
+              : <Route path="/model/clients/:id" element={<Destination kind="client" />} />}
             <Route path="/model/followups/:id" element={<Destination kind="followup" />} />
             <Route path="/financing" element={<Destination kind="financing" />} />
             <Route path="*" element={<MyClientsPage />} />
@@ -146,4 +152,4 @@ function Preview() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><UndoProvider><Preview /></UndoProvider></React.StrictMode>);

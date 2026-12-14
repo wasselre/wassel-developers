@@ -1276,11 +1276,12 @@ export default function MyClientsPage() {
     ? [{ key: 'week', label: viewLabel('week'), onRemove: () => chooseView('all') }, ...extraFilters]
     : extraFilters;
   // P13.S5.6 (Sales design move 3): how the board groups is chosen in «المزيد من التصفية», so the board's filters
-  // stay the list's one row; a grouping other than the first shows as a removable chip, as the sheet's filters do.
+  // stay the list's one row. A grouping other than the first shows as a pressed chip in that row that removes it; it
+  // filters nothing, so it brings no count (UI-BD-2) and needs no «مسح الكل», which still resets it with the rest.
   const groupingName = (key: BoardGrouping) => groupings.find((g) => g.key === key)?.[isAr ? 'ar' : 'en'] ?? '';
-  const boardFilters: ActiveFilter[] = layout === 'board' && grouping !== 'action'
-    ? [{ key: 'grouping', label: `${t.groupBy}: ${groupingName(grouping)}`, onRemove: () => setGrouping('action') }, ...listFilters]
-    : listFilters;
+  const groupingChip = layout === 'board' && grouping !== 'action' ? (
+    <FilterChip pressed onChange={() => setGrouping('action')}>{`${t.groupBy}: ${groupingName(grouping)}`}</FilterChip>
+  ) : undefined;
   const clearAll = () => { list.clear(); if (layout === 'board') setGrouping('action'); };
 
   return (
@@ -1310,8 +1311,9 @@ export default function MyClientsPage() {
             quickFilters={quickFilters}
             activeFilters={activeChips}
             onActiveFiltersChange={onChipsChange}
-            extraFilters={boardFilters}
+            extraFilters={listFilters}
             moreFilters={moreFilters}
+            afterSearch={groupingChip}
             resultCount={visible.length}
             onClearFilters={clearAll}
             stacked={slim}

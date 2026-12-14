@@ -197,6 +197,9 @@ async function checkBoardLook(page, label, lang, owner) {
       const name = card.querySelector('.client-board__open')?.textContent;
       if (owner === 'all' && !text.includes(words.owner)) problems.push(`${name}: no owner on a team board`);
       if (owner === 'none' && text.includes(words.owner)) problems.push(`${name}: the owner repeats what the screen says`);
+      // UI-BD-1: the owner's name is one line beside the actions, its whole name on hover.
+      const who = card.querySelector('.client-board__owner');
+      if (who && (who.getBoundingClientRect().height > 24 || who.title !== who.querySelector('bdi')?.textContent)) problems.push(`${name}: the owner is ${Math.round(who.getBoundingClientRect().height)} px tall or has no full name on hover`);
       if (!card.querySelector('.client-board__open > bdi')) problems.push(`${name}: the name is not isolated in <bdi>`);
       const hasNext = text.includes(words.next) || text.includes(words.nothing);
       const quietColumn = card.closest('[data-column="upcoming"], [data-column="__closed__"], [data-column="searching"]');
@@ -455,6 +458,8 @@ async function checkFilterRow(page, origin, lang) {
       await page.locator('.client-board__column[data-column]').first().waitFor({ state: 'visible' });
       const chip = page.getByRole('button', { name: new RegExp(lang === 'en' ? `Group by: ${name}` : `تجميع حسب: ${name}`) });
       await chip.waitFor({ state: 'visible' });
+      // UI-BD-2: a grouping filters nothing, so it brings no result count.
+      if (await page.locator('.sales-clients .standard-list-controls__count:not(.standard-list-controls__count--quiet)').count()) throw new Error(`${label}: a grouping alone shows the result count`);
       if (await page.locator('[data-column="late"]').count()) throw new Error(`${label}: grouping by stage still shows the late column`);
       await chip.click();
       await page.locator('[data-column="late"]').first().waitFor({ state: 'visible' });

@@ -115,10 +115,11 @@ function validDate(iso: string | null | undefined): Date | null {
 }
 
 /** The time after the middle dot of B6.3 ("4:30 م"). */
-/** «15 ديسمبر» / "15 December", in Riyadh's calendar day, with Latin digits (B6.1). */
-function dayMonth(at: Date, language: StandardLanguage): string {
+/** «15 ديسمبر» / "15 December", in Riyadh's calendar day, with Latin digits (B6.1); another year after the month (B6.4). */
+function dayMonth(at: Date, now: number, language: StandardLanguage): string {
+  const year = (date: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: RIYADH_TIME_ZONE, year: 'numeric' }).format(date);
   return new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', {
-    timeZone: RIYADH_TIME_ZONE, day: 'numeric', month: 'long',
+    timeZone: RIYADH_TIME_ZONE, day: 'numeric', month: 'long', ...(year(at) !== year(new Date(now)) ? { year: 'numeric' as const } : {}),
   }).format(at);
 }
 
@@ -202,8 +203,8 @@ function cardActions(sc: SalesClient, env: CardEnv): CardAction[] {
     icon: <Calculator aria-hidden="true" />,
     onClick: () => env.navigate(`/financing?client=${v.id}`),
   } : null;
-  const first = channel === 'whatsapp' ? [whatsapp, record, call] : [call, record, whatsapp];
-  return [...first, financing].filter((action): action is CardAction => action !== null);
+  // UI-BD-3: icons keep one order on every card, so a hand learns where each is; the next one is outlined.
+  return [call, whatsapp, record, financing].filter((action): action is CardAction => action !== null);
 }
 
 /**
@@ -347,7 +348,7 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
     when = <Num>{`${t.today} · ${timeOf(nextAt, now, language)}`}</Num>;
   } else if (next && nextAt) {
     // The card's first line says the day and month only; the weekday and time are in the record (P13.S9.4).
-    when = <Num>{dayMonth(nextAt, language)}</Num>;
+    when = <Num>{dayMonth(nextAt, now, language)}</Num>;
   }
 
   // The project and the stage, unless the column already names it; the status is in the record (P13.S9.4), so the
@@ -378,7 +379,7 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
 
       {(project || stage) && (
         <p className="client-board__fact">
-          {project}{project && stage ? ' · ' : ''}
+          {project && <bdi>{project}</bdi>}{project && stage ? ' · ' : ''}
           {stage && <span className="client-board__stage">{stage}</span>}
         </p>
       )}
@@ -410,7 +411,8 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
       )}
       {/* Who owns it (L3.4), where the screen does not already say so, in the room beside the quick actions. The label
           is said, not shown: on a team board the name alone reads as the owner. */}
-      {showOwner && <span className="client-board__owner"><span className="standard-visually-hidden">{t.owner}: </span><bdi>{owner}</bdi></span>}
+      {/* UI-BD-1: one line; a long name ends in «…» with the whole of it on hover (P13.S5.7). */}
+      {showOwner && <span className="client-board__owner" title={owner}><span className="standard-visually-hidden">{t.owner}: </span><bdi>{owner}</bdi></span>}
       </div>
     </article>
   );

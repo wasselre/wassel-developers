@@ -25,6 +25,7 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { listTime } from './chatFormat';
 import { arabicCount, MESSAGES } from '@/lib/arabicCount';
 import './chats.css';
+import './chatList.css';
 
 /**
  * Left-pane conversation list. Embedded inside ChatsSplitPage.
@@ -66,6 +67,7 @@ const TEXT = {
     lines: 'رقم الواتساب',
     allLines: 'كل الأرقام',
     search: 'بحث في المحادثات',
+    searchShort: 'بحث',
     tabs: 'نوع المحادثات',
     all: 'الكل',
     clients: 'العملاء',
@@ -98,6 +100,7 @@ const TEXT = {
     lines: 'WhatsApp number',
     allLines: 'All numbers',
     search: 'Search chats',
+    searchShort: 'Search',
     tabs: 'Kind of chat',
     all: 'All',
     clients: 'Clients',
@@ -500,6 +503,11 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
             {t.title}
             {lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
           </h1>
+          {/* P13.S1/S2: the search sits in the list's one header row, so the kinds of chat are the only row above the
+              chats; its label stays for screen readers and as the placeholder. */}
+          <div className="chats-list__search chats-list__search--head">
+            <TextField label={t.search} hideLabel placeholder={t.searchShort} type="search" value={search} onChange={setSearch} autoComplete="off" />
+          </div>
           <IconButton label={t.newChat} icon={<Plus />} onClick={() => setShowStartModal(true)} />
           <IconButton
             label={refreshing ? t.refreshing : t.refresh}
@@ -525,13 +533,14 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
           </div>
         )}
 
-        <div className="chats-list__search">
-          <TextField label={t.search} type="search" value={search} onChange={setSearch} autoComplete="off" />
-          {/* UI-C2: while searching, how many chats match in this tab (the whole inbox is loaded, so it is exact). */}
-          {search.trim() && <p className="chats-list__found" role="status"><Num>{t.found(visibleRows.length)}</Num></p>}
-        </div>
+        {/* UI-C2: while searching, how many chats match in this tab (the whole inbox is loaded, so it is exact). The
+            line is always there for screen readers and shows only while a search is typed. */}
+        <p className={`chats-list__found${search.trim() ? '' : ' standard-visually-hidden'}`} role="status">
+          {search.trim() ? <Num>{t.found(visibleRows.length)}</Num> : null}
+        </p>
 
-        <div className="chats-list__tabs">
+        {/* The kinds of chat and their chats are one box: the list's content (P13, E1), as a record's tabs are. */}
+        <div className="chats-list__tabs" data-space-content>
           <Tabs
             label={t.tabs}
             selectedKey={tab}

@@ -16,9 +16,19 @@ describe('CardBoard (moved from Property management, 14 Dec 2026)', () => {
       </CardBoard>,
     );
     expect(html.startsWith('<div class="standard-card-board sales-client"><div class="standard-card-board__grid"><section')).toBe(true);
-    expect(html).toMatch(/<section class="standard-board-card" data-board-size="small" aria-labelledby="([^"]+)"><div class="standard-board-card__head"><h2 id="\1">العميل<\/h2><button type="button">تعديل<\/button><\/div><p>نص<\/p><\/section>/);
+    expect(html).toMatch(/<section class="standard-board-card" data-board-size="small" aria-labelledby="([^"]+)"><div class="standard-board-card__head"><div class="standard-board-card__title"><h2 id="\1">العميل<\/h2><\/div><button type="button">تعديل<\/button><\/div><p>نص<\/p><\/section>/);
     expect(html).toContain('data-board-size="wide" data-board-tall=""');
-    expect(html).toMatch(/<section class="standard-board-card" aria-labelledby="[^"]+"><div class="standard-board-card__head"><h2 id="[^"]+">الملاحظات<\/h2><\/div>/);
+    expect(html).toMatch(/<section class="standard-board-card" aria-labelledby="[^"]+"><div class="standard-board-card__head"><div class="standard-board-card__title"><h2 id="[^"]+">الملاحظات<\/h2><\/div><\/div>/);
+  });
+
+  it('draws an h3 under a section heading of the page, and the ⓘ right after the heading, before the buttons (B2.4, P13.S7.1)', () => {
+    const html = renderToStaticMarkup(
+      <BoardCard title="الدفعات" level={3} help={<button type="button" aria-label="عن الدفعات">ⓘ</button>} actions={<button type="button">إضافة</button>}>
+        <p>سطر</p>
+      </BoardCard>,
+    );
+    expect(html).toMatch(/<div class="standard-board-card__title"><h3 id="[^"]+">الدفعات<\/h3><button type="button" aria-label="عن الدفعات">ⓘ<\/button><\/div><button type="button">إضافة<\/button><\/div>/);
+    expect(html).not.toContain('<h2');
   });
 
   it('keeps Property management\'s board widths and packing rules, under the standard\'s names', () => {

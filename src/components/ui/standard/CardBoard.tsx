@@ -12,6 +12,10 @@ import './CardBoard.css';
  * squeezes a side card: twelve columns from 900 px of board (a small card is then at least 288 px), six from 700 px
  * where only medium cards share a row, and one below, where the cards are a plain list in page order with 16 px between
  * them. Reading and tab order are always the page's order; nothing is reordered.
+ *
+ * Put a full-width card before cards of uneven height, not after them (the next step first, as a record page does): a
+ * full-width card that follows a shorter and a taller card makes the cards before it stack, so no empty area is left
+ * beside the shorter one (RV-QC-BOARD-1).
  */
 export function CardBoard({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
@@ -31,9 +35,16 @@ export type BoardCardSize = 'small' | 'medium' | 'wide' | 'full';
 const packer = boardPacker(STANDARD_BOARD);
 
 export interface BoardCardProps {
-  /** The card's heading (an h2: the page's title is the h1). */
+  /** The card's heading. */
   title: string;
-  /** The card's own buttons, beside its heading. */
+  /**
+   * The heading's level (B2.4): 2 when the board's cards are the page's sections under its h1, as on a record page;
+   * 3 when the board sits under a section heading of the page's own.
+   */
+  level?: 2 | 3;
+  /** The card's explanation behind an ⓘ (`HelpButton`), right after its heading (P13.S7.1). */
+  help?: ReactNode;
+  /** The card's own buttons, at the end of its heading's row. */
   actions?: ReactNode;
   size?: BoardCardSize;
   /** Spans two rows on a wide board that is not packed, so small side cards stack beside it. */
@@ -43,13 +54,17 @@ export interface BoardCardProps {
 }
 
 /** One card of a board: a white box with its heading and buttons in one row, then its content. */
-export function BoardCard({ title, actions, size, tall, className = '', children }: BoardCardProps) {
+export function BoardCard({ title, level = 2, help, actions, size, tall, className = '', children }: BoardCardProps) {
+  const Heading = level === 3 ? 'h3' : 'h2';
   const id = useId();
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => packer.join(ref.current), []);
   return (
     <section ref={ref} className={`standard-board-card ${className}`.trim()} data-board-size={size} data-board-tall={tall ? '' : undefined} aria-labelledby={id}>
-      <div className="standard-board-card__head"><h2 id={id}>{title}</h2>{actions}</div>
+      <div className="standard-board-card__head">
+        <div className="standard-board-card__title"><Heading id={id}>{title}</Heading>{help}</div>
+        {actions}
+      </div>
       {children}
     </section>
   );

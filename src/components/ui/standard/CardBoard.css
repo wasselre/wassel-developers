@@ -42,4 +42,5 @@
   line-height: var(--standard-line-paragraph);
 }
 .standard-board-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); justify-content: space-between; min-width: 0; }
-.standard-board-card__head > h2 { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-20); font-weight: 600; }
+.standard-board-card__title { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.standard-board-card__title > :is(h2, h3) { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }

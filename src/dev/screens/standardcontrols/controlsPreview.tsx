@@ -408,14 +408,14 @@ function BoardView() {
           <p style={{ margin: 0 }}>{t('اتصل بها اليوم لتأكيد موعد الزيارة.', 'Call her today to confirm the visit.')}</p>
         </BoardCard>
         <BoardCard title={t('العميل', 'Client')} size="small">
-          <dl className="preview-controls__facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+          <dl className="preview-controls__facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><bdi>{value}</bdi></dd></div>)}</dl>
         </BoardCard>
         <BoardCard title={t('المتابعات', 'Follow-ups')} size="wide"
           actions={<span className="preview-controls__actions"><Button tone="secondary" onClick={() => setExtra((count) => count + 4)}>{t('إضافة سطر', 'Add a line')}</Button>
             {extra > 0 && <Button tone="secondary" onClick={() => setExtra(0)}>{t('إخفاء الإضافات', 'Hide the added')}</Button>}</span>}>
           <ul className="preview-controls__rows">{lines(5 + extra, t('متابعة', 'Follow-up'))}</ul>
         </BoardCard>
-        <BoardCard title={t('الوثائق', 'Papers')} size="small">
+        <BoardCard title={t('الوثائق', 'Documents')} size="small">
           <p style={{ margin: 0 }}>{t('لا وثائق بعد.', 'No papers yet.')}</p>
         </BoardCard>
         <BoardCard title={t('الدفعات', 'Payments')} size="medium">

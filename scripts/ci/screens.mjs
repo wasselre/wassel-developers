@@ -35,6 +35,7 @@ import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freeMb, stopMarked, whereTheDiskWent } from './disk-use.mjs';
+import { recordUnreliable, unreliableLine } from './unreliable.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const folder = join(root, 'scripts', 'product', 'rendered');
@@ -349,6 +350,10 @@ function runOne(name) {
 
 async function main(args) {
   const jobs = jobsFrom(args);
+  // One more run of a check that failed (owner, 14 Dec 2026: "One automatic retry of a failed job only"; GitHub's
+  // parts pass --retry). Twice failed is a failure; passed the second time is a pass written to the unreliable-checks
+  // log (scripts/ci/unreliable.mjs), which the weekly summary counts. Nothing in the check changes between the runs.
+  const retry = args.includes('--retry');
   const shard = shardFrom(args);
   const files = readdirSync(folder).filter((name) => name.endsWith('.mjs'));
   if (!files.length) throw new Error('No checks found in scripts/product/rendered.');
@@ -373,12 +378,18 @@ async function main(args) {
     await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async (_, slot) => {
       await new Promise((resolve) => setTimeout(resolve, slot * STAGGER_MS));
       for (let name = queue.shift(); name; name = queue.shift()) {
-        const result = await runOne(name);
+        let result = await runOne(name);
+        if (!result.ok && retry) {
+          console.log(`FAIL ${name} (${result.seconds.toFixed(0)} s; ${result.disk}), so it runs once more (--retry)\n----- ${name}, first run -----\n${result.output.trim()}\n----- end ${name}, first run -----`);
+          const again = await runOne(name);
+          result = { ...again, seconds: result.seconds + again.seconds, first: result };
+        }
         results.push(result);
         const minutes = ((Date.now() - started) / 60_000).toFixed(1);
         const found = result.diskFound.length ? `\n${result.diskFound.join('\n')}` : '';
         if (result.ok) {
-          console.log(`ok   ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min; ${result.disk})${found}`);
+          const retried = result.first ? '; passed on its retry: unreliable' : '';
+          console.log(`ok   ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min; ${result.disk}${retried})${found}`);
         } else {
           console.log(`FAIL ${name} (${result.seconds.toFixed(0)} s, ${results.length}/${names.length} done at ${minutes} min; ${result.disk})${found}\n----- ${name} -----\n${result.output.trim()}\n----- end ${name} -----`);
         }
@@ -391,6 +402,9 @@ async function main(args) {
   if (ran.length !== names.length || ran.some((name, i) => name !== [...names].sort()[i])) {
     throw new Error('Not every screen check job ran exactly once.');
   }
+  const unreliable = results.filter((r) => r.ok && r.first).map((r) => unreliableLine('screens', r.name, r.first.output));
+  recordUnreliable(unreliable);
+  if (unreliable.length) console.log(`Unreliable (failed, then passed on the one retry): ${unreliable.length}\n${unreliable.join('\n')}`);
   console.log(`Seconds per check: ${JSON.stringify(Object.fromEntries(results.map((r) => [r.name, Math.round(r.seconds)]).sort((a, b) => b[1] - a[1])))}`);
   const failed = results.filter((r) => !r.ok).map((r) => r.name);
   const total = ((Date.now() - started) / 60_000).toFixed(1);

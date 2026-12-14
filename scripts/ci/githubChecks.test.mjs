@@ -486,7 +486,7 @@ describe('GitHub\'s parts of the screen checks', () => {
   it('the workflow runs each part through screens.mjs --only, and the tools push branches the workflow runs on', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
     expect(ci).toMatch(/branches: \[main, 'check\/\*\*'\]/);
-    expect(ci).toContain(`bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'`);
+    expect(ci).toContain(`bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry --only "$JOBS"'`);
     expect(CHECK_BRANCH.test('check/codex-0123456789ab-a1b2c3')).toBe(true);
     for (const name of ['ship/claude-0123456789ab-a1', 'fullcheck/claude-0123456789ab-a1', 'check/feature-0123456789ab-a1', 'main']) expect(CHECK_BRANCH.test(name)).toBe(false);
   });

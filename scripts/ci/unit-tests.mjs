@@ -20,13 +20,18 @@
  *
  * The diff is read as scripts/ci/github-screens.mjs reads it for the screen checks (changedFiles: a check/ branch
  * against where it meets main, a pull request against its base, a push against the commit before it), from the CI_*
- * environment that job gets. Nothing is retried or skipped inside a file, and no test's own limits change.
+ * environment that job gets. Nothing is skipped inside a file, and no test's own limits change.
+ *
+ *   --retry   files that failed run once more (owner, 14 Dec 2026: "One automatic retry of a failed job only"); a file
+ *             that then passes passes, and goes to the unreliable-checks log (scripts/ci/unreliable.mjs), which the
+ *             weekly summary counts. A run with unhandled errors, or a file that fails again, fails.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { recordUnreliable, unreliableLine } from './unreliable.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -200,8 +205,22 @@ async function changedForEvent() {
   return changedFiles({ event: process.env.CI_EVENT, ref: process.env.CI_REF, before: process.env.CI_BEFORE, after: process.env.CI_AFTER, forced: process.env.CI_FORCED, since: process.env.CI_SINCE, git });
 }
 
+/** The first error of a failed test file, in one line, for the unreliable-checks log. */
+function firstError(module) {
+  try {
+    for (const test of module.children.allTests('failed')) {
+      const message = test.result()?.errors?.[0]?.message;
+      if (message) return `${test.fullName}: ${message.split('\n')[0]}`;
+    }
+    const message = module.errors?.()?.[0]?.message;
+    if (message) return message.split('\n')[0];
+  } catch { /* the log is a report only */ }
+  return 'failed';
+}
+
 async function main(args) {
-  let { mode, shard, workers } = parseArgs(args);
+  const retry = args.includes('--retry');
+  let { mode, shard, workers } = parseArgs(args.filter((arg) => arg !== '--retry'));
   let changed = null;
   let why = '';
   if (mode === 'related') {
@@ -241,8 +260,26 @@ async function main(args) {
     }
     // The reporters and the coverage provider start as in `vitest run` (Vitest's own way to run a chosen list).
     await vitest.standalone();
+    const exitBefore = process.exitCode;
     const { testModules, unhandledErrors } = await vitest.runTestSpecifications(mine, false);
-    const failed = testModules.filter((module) => module.state() === 'failed').map((module) => relative(root, module.moduleId));
+    let failed = testModules.filter((module) => module.state() === 'failed').map((module) => relative(root, module.moduleId));
+    if (retry && failed.length && !unhandledErrors.length && testModules.length === mine.length) {
+      const first = new Map(testModules.filter((module) => module.state() === 'failed').map((module) => [relative(root, module.moduleId), firstError(module)]));
+      const again = mine.filter((spec) => first.has(relative(root, spec.moduleId)));
+      console.log(`Unit tests${part}: ${again.length} file${again.length === 1 ? '' : 's'} failed, so ${again.length === 1 ? 'it runs' : 'they run'} once more (--retry): ${[...first.keys()].join(', ')}`);
+      const second = await vitest.runTestSpecifications(again, false);
+      if (second.unhandledErrors.length || second.testModules.length !== again.length) {
+        console.error(`FAIL unit tests${part}: the retry of the failed files did not finish cleanly${second.unhandledErrors.length ? ` (${second.unhandledErrors.length} unhandled errors)` : ''}.`);
+        return 1;
+      }
+      const still = second.testModules.filter((module) => module.state() === 'failed').map((module) => relative(root, module.moduleId));
+      const unreliable = [...first].filter(([file]) => !still.includes(file)).map(([file, error]) => unreliableLine('units', file, error));
+      recordUnreliable(unreliable);
+      if (unreliable.length) console.log(`Unreliable (failed, then passed on the one retry): ${unreliable.length}\n${unreliable.join('\n')}`);
+      failed = still;
+      // Vitest marked the first run's failures in the exit code; those files have now passed.
+      if (!failed.length) process.exitCode = exitBefore;
+    }
     if (failed.length || unhandledErrors.length || testModules.length !== mine.length) {
       console.error(`FAIL unit tests${part}: ${failed.length} of ${mine.length} files failed${unhandledErrors.length ? `, ${unhandledErrors.length} unhandled errors` : ''}${testModules.length !== mine.length ? `, ${mine.length - testModules.length} files did not run` : ''}${failed.length ? `: ${failed.join(', ')}` : ''}`);
       return 1;

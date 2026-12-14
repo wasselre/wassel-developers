@@ -163,14 +163,25 @@ jobs:
       # Worker tests import the worker's own packages (sharp, for one).
       - run: npm ci
         working-directory: worker
-      - run: node scripts/ci/unit-tests.mjs --mode ${{ needs.choose.outputs.units }} --shard ${{ matrix.part }}
+      - run: node scripts/ci/unit-tests.mjs --mode ${{ needs.choose.outputs.units }} --shard ${{ matrix.part }} --retry
         env:
+          UNRELIABLE_LOG: unreliable.txt
           CI_EVENT: ${{ github.event_name }}
           CI_REF: ${{ github.ref_name }}
           CI_BEFORE: ${{ github.event.before }}
           CI_AFTER: ${{ github.sha }}
           CI_FORCED: ${{ github.event.forced }}
           CI_SINCE: ${{ needs.choose.outputs.since }}
+      # One retry of a failed check (owner, 14 Dec 2026): a check that failed and then passed is written here, kept for
+      # the weekly summary (scripts/ci/weekly-usage.mjs, .github/workflows/weekly-usage.yml) and warned about on the run.
+      - name: The unreliable checks of this part, if any
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unreliable-units-${{ strategy.job-index }}
+          path: unreliable.txt
+          retention-days: 30
+          if-no-files-found: ignore
 
   # The rendered checks run in their own jobs (issue #23): about 2.5 hours one after another, and while one of them
   # fails, every step after it in the same job was skipped, so the unit tests, typecheck, build and database tests
@@ -326,12 +337,22 @@ jobs:
         run: >-
           docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
           -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
-          -e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }}
+          -e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }} -e UNRELIABLE_LOG=/w/unreliable.txt
           "$PLAYWRIGHT_IMAGE"
-          bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'
+          bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry --only "$JOBS"'
       - name: What came from the pages built once
         if: always()
         run: node scripts/ci/preview-builds.mjs --report previews | tee -a "$GITHUB_STEP_SUMMARY"
+      # One retry of a failed check (owner, 14 Dec 2026): a check that failed and then passed is written here, kept for
+      # the weekly summary (scripts/ci/weekly-usage.mjs, .github/workflows/weekly-usage.yml) and warned about on the run.
+      - name: The unreliable checks of this part, if any
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unreliable-screens-${{ strategy.job-index }}
+          path: unreliable.txt
+          retention-days: 30
+          if-no-files-found: ignore
       - name: The runner's disk during the checks
         if: always()
         run: node scripts/ci/disk-use.mjs --report "$RUNNER_TEMP/disk"

@@ -1,0 +1,27 @@
+# GitHub Actions over the last week in one page (owner, 14 Dec 2026: "a weekly usage summary (minutes, run times,
+# unreliable checks)"): scripts/ci/weekly-usage.mjs, written to this run's summary. Read-only: it reads runs, jobs and
+# the unreliable-checks artifacts with the workflow's own token, and changes nothing.
+name: Weekly usage
+
+on:
+  schedule:
+    # Sundays 05:00 UTC (08:00 Riyadh).
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - name: The week in one page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/weekly-usage.mjs --days 7

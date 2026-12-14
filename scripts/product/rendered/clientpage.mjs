@@ -263,7 +263,8 @@ async function checkReady(page, origin, width, height, lang) {
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== true) throw new Error(`${label}: retire did not change the client`);
   if (await page.locator('.standard-undo-bar').count()) throw new Error(`${label}: retire offers an undo it cannot keep`);
-  if (!await page.locator('.client-page__chips').getByText(t.retired, { exact: true }).isVisible()) throw new Error(`${label}: the retired chip is missing`);
+  // On a computer the client's status tags sit in the header row (Sales design move 2, P13.S1.1); on a phone under it.
+  if (!await page.locator('.client-record__head, .client-page__chips').getByText(t.retired, { exact: true }).first().isVisible()) throw new Error(`${label}: the retired chip is missing`);
   // R1: the result is said in the pinned message where the person works, on screen.
   const done = page.locator('.client-page__notice--pinned');
   if (!(await done.textContent()).includes(t.retiredToast) || !(await done.evaluate((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight; }))) throw new Error(`${label}: the retire result is not in the pinned message`);
@@ -424,8 +425,8 @@ async function checkVisitTool(page, origin, width, height, lang) {
   await open(page, origin, width, height, `?client=whatsapp${q}`);
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
   // One back on a phone: the app's top bar carries it (the shell's record-page bar), so the page has none of its own;
-  // a computer keeps the page's back beside the shell's breadcrumb.
-  const ownBack = await page.locator('.client-page__top-row').getByRole('button', { name: t.back, exact: true }).count();
+  // a computer keeps the page's back beside the shell's breadcrumb, at the start of the header row.
+  const ownBack = await page.locator('.client-page__top-row, .client-record__head').getByRole('button', { name: t.back, exact: true }).count();
   if (isPhone(width) ? ownBack !== 0 : ownBack !== 1) throw new Error(`${label}: the page's own back is ${ownBack ? 'shown' : 'missing'} on a ${isPhone(width) ? 'phone' : 'computer'}`);
   const due = await toolNames();
   if (due[0] !== t.visit) throw new Error(`${label}: «${t.visit}» is not first for a client whose visit is booked (${due.join(', ')})`);

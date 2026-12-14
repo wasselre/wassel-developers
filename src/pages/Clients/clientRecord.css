@@ -1,0 +1,35 @@
+/*
+ * The client page on the shared record layout (Sales design move 2, P13.K1): one header row on a computer, the stage in
+ * its own card at the top of MAIN, and the contact buttons in a card at the top of SIDE.
+ */
+.client-record__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--standard-space-12);
+  min-width: 0;
+}
+
+.client-record__head > .standard-page-top {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.client-record__stage,
+.client-record__contact {
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.client-record__side {
+  display: grid;
+  gap: var(--standard-space-16);
+  align-content: start;
+  min-width: 0;
+}
+
+/* A phone or a page squeezed beside a pop-up or the side menu has no side column: MAIN takes the record's width. */
+.client-record--single .standard-record__columns {
+  grid-template-columns: minmax(0, 1fr);
+}

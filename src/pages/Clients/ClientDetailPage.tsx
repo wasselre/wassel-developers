@@ -1,5 +1,6 @@
 import '@/pages/Sales/sales.css';
 import './ClientDetailPage.css';
+import './clientRecord.css';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, Calculator, Compass, MapPin, UserRoundCog } from 'lucide-react';
@@ -16,7 +17,8 @@ import { backIcon, icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { PageTop } from '@/components/ui/standard/PageTop';
+import { PageTop, type PageTag } from '@/components/ui/standard/PageTop';
+import { RecordLayout } from '@/components/ui/standard/RecordLayout';
 import { RecordContactBar, type RecordContactBarProps } from '@/components/ui/standard/RecordContactBar';
 import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { StageBar } from '@/components/ui/standard/StageBar';
@@ -72,6 +74,7 @@ const TEXT = {
     tools: 'الأدوات',
     toolsTitle: 'أدوات العميل',
     contact: 'التواصل مع العميل',
+    stage: 'مرحلة العميل',
     nextFollowup: 'المتابعة التالية',
     noFollowup: 'لا توجد متابعة مفتوحة.',
     financing: 'حاسبة التمويل',
@@ -117,6 +120,7 @@ const TEXT = {
     tools: 'Tools',
     toolsTitle: 'Client tools',
     contact: 'Contact the client',
+    stage: "The client's stage",
     nextFollowup: 'Next follow-up',
     noFollowup: 'No open follow-up.',
     financing: 'Financing',
@@ -488,6 +492,10 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   ] : [];
 
   const showSide = !narrow && !slim;
+  const tags: PageTag[] = view ? [
+    ...(view.isRetired ? [{ key: 'retired', label: t.retired, tone: 'quiet' as const }] : []),
+    ...(view.statusLabel ? [{ key: 'status', label: view.statusLabel, tone: 'sand' as const }] : []),
+  ] : [];
   const bottomBar = contactBarAtBottom;
   // BW-FS-2/3: as its siblings, it needs edit on this client (visits follow clients.edit); a retired client is brought
   // back first, so the visit's follow-up never lands on a client hidden from every list.
@@ -498,57 +506,63 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   return (
     <div ref={pageRef} className={`client-page${slim ? ' client-page--slim' : ''}${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
-      <div className="client-page__top-row">
-        {/* On a phone the app's top bar carries back, named for where it goes (the shell's record-page bar, F3), so the
-            page drops its own; an embedded page (opened over a chat) keeps it, as it closes the overlay. */}
-        {(!narrow || embedded) && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
-        {ready && <Button tone="secondary" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>{t.tools}</Button>}
+      {/* On a phone the app's top bar carries back, named for where it goes (the shell's record-page bar, F3), so the
+          page drops its own; an embedded page (opened over a chat) keeps it, as it closes the overlay. On a phone the
+          tools stay in this small row: the page's bottom bar is the contact bar (L2.4). */}
+      {narrow && (
+        <div className="client-page__top-row">
+          {embedded && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
+          {ready && <Button tone="secondary" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>{t.tools}</Button>}
+        </div>
+      )}
+
+      {/* P13.S1, L2.1: one header row on a computer: back, who the client is (name and one line of context), the client's
+          status as tags and «الأدوات» as the row's one secondary button. */}
+      <div className="client-record__head">
+        {!narrow && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
+        {ready && !narrow
+          ? <PageTop title={name} subtitle={subtitle} tags={tags}
+            secondaryButton={{ label: t.tools, onClick: () => setToolsOpen(true) }} />
+          : <PageTop title={ready ? name : t.profile} subtitle={ready ? subtitle : undefined} phone={narrow} />}
       </div>
+      {ready && narrow && tags.length > 0 && (
+        <div className="client-page__chips">{tags.map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.label}</StatusChip>)}</div>
+      )}
 
-      <div className={showSide && ready ? 'client-page__layout' : 'client-page__single'}>
-        <div className="client-page__main">
-          {/* L2.1: who the client is — name, one line of context, stage. */}
-          <PageTop title={ready ? name : t.profile} subtitle={ready ? subtitle : undefined} phone={narrow} />
-          {ready && (
-            <div className="client-page__identity">
-              {(view.isRetired || view.statusLabel) && (
-                <div className="client-page__chips">
-                  {view.isRetired && <StatusChip tone="quiet">{t.retired}</StatusChip>}
-                  {view.statusLabel && <StatusChip tone="sand">{view.statusLabel}</StatusChip>}
-                </div>
-              )}
-              {view.stage && <StageBar stage={view.stage} />}
-            </div>
-          )}
-
-          {ready && <OutcomeRequestLine clientId={client.id} />}
-
-          <ScreenState
-            status={status}
-            loading={{ variant: 'record-body', label: t.loading }}
-            empty={{ message: t.notFound, action: { label: embedded ? t.back : t.backToClients, icon: <Back />, onClick: goBack } }}
-            failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
-            noAccess={{ message: t.noAccess }}
-          >
-            {ready && (
+      <ScreenState
+        status={status}
+        loading={{ variant: 'record-body', label: t.loading }}
+        empty={{ message: t.notFound, action: { label: embedded ? t.back : t.backToClients, icon: <Back />, onClick: goBack } }}
+        failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
+        noAccess={{ message: t.noAccess }}
+      >
+        {ready && (
+          /* P13.K1 (Sales design move 2): the shared record layout. What applies now above; MAIN about two thirds (the
+             stage, then the tabs); SIDE about one third (the contact buttons and the latest activity). On a phone or a
+             narrow page SIDE is empty: the contact bar sits at the bottom (L2.4) and the overview shows the latest. */
+          <RecordLayout
+            className={`client-record${showSide ? '' : ' client-record--single'}`}
+            above={<OutcomeRequestLine clientId={client.id} />}
+            main={(
               <>
+                {view.stage && <section className="client-record__stage" aria-label={t.stage}><StageBar stage={view.stage} /></section>}
                 {((narrow && embedded) || slim) && <>{notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}<RecordContactBar {...contact} placement="column" /></>}
-                <div ref={tabsRef} className="client-page__tabs">
+                {/* The tabs and their panels are MAIN's content (P13.S1): the tab list is their head, not a row of its own. */}
+                <div ref={tabsRef} className="client-page__tabs" data-space-content>
                   <Tabs label={t.tabs} items={tabs} selectedKey={activeTab} onChange={(key) => { setActiveTab(key as ClientTabKey); setSection(undefined); }} />
                 </div>
               </>
             )}
-          </ScreenState>
-        </div>
-
-        {showSide && ready && (
-          <aside className="client-page__side" aria-label={t.contact}>
-            {notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}
-            <RecordContactBar {...contact} placement="column" />
-            <LatestActivity view={view} ctx={ctx} onWhatsApp={whatsApp} />
-          </aside>
+            side={showSide ? (
+              <aside className="client-page__side client-record__side" aria-label={t.contact}>
+                {notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}
+                <section className="client-record__contact"><RecordContactBar {...contact} placement="column" /></section>
+                <LatestActivity view={view} ctx={ctx} onWhatsApp={whatsApp} />
+              </aside>
+            ) : null}
+          />
         )}
-      </div>
+      </ScreenState>
 
       {bottomBar && ready && (
         <>

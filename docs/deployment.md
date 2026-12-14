@@ -143,8 +143,8 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   checks take 6 machines, fewer minutes and more machines left free for a release (`NIGHTLY_SHARD_SECONDS`; a run
   started by hand can ask for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the
   measured times in `SLOW`; legal.mjs as four parts, each width and language (`LEGAL_WIDTHS`, `LEGAL_LANGS`; the cases that set their own
-  language run in the Arabic part), about 6 minutes each; marketing-controls.mjs as its four layouts, about 3
-  minutes each; property.mjs as twelve
+  language run in the Arabic part), about 6 minutes each; marketing-controls.mjs as its four layouts, about 1.5
+  to 2 minutes each; property.mjs as twelve
   parts, each width, language and group of pages (`PROPERTY_GROUPS`: work, money, leasing), about 5 to 8 minutes each).
   When the screen map reaches only some of property.mjs's page groups, only those groups' parts run
   (`scripts/product/screen-groups.mjs`; anything its preview shares, and any other reason to run it, runs all twelve). Each part runs its checks one after another

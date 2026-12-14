@@ -51,9 +51,9 @@ export const SLOW = {
   // legal.mjs's four parts, measured on GitHub (run 49262128832, 14 Dec 2026; 820 s a width before).
   'legal.mjs (phone_ar)': 338, 'legal.mjs (phone_en)': 337,
   'legal.mjs (computer_ar)': 345, 'legal.mjs (computer_en)': 326, 'shell.mjs': 336,
-  // marketing-controls.mjs: 710 s whole on GitHub, so about 3 minutes a layout (est.).
-  'marketing-controls.mjs (phone_ar)': 190 /* est. */, 'marketing-controls.mjs (phone_en)': 190 /* est. */,
-  'marketing-controls.mjs (computer_ar)': 190 /* est. */, 'marketing-controls.mjs (computer_en)': 190 /* est. */,
+  // marketing-controls.mjs's four layouts, measured on GitHub (run 49266419178, 14 Dec 2026; 710 s whole before).
+  'marketing-controls.mjs (phone_ar)': 85, 'marketing-controls.mjs (phone_en)': 84,
+  'marketing-controls.mjs (computer_ar)': 107, 'marketing-controls.mjs (computer_en)': 107,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
   // property.mjs's twelve parts, measured on GitHub (run 49248300159, 14 Dec 2026).
   'property.mjs (phone_ar_work)': 294, 'property.mjs (phone_ar_money)': 409, 'property.mjs (phone_ar_leasing)': 464,

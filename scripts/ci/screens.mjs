@@ -63,6 +63,11 @@ export const SLOW = {
   'property-buildings.mjs': 50, 'clientboard.mjs': 48, 'documents.mjs': 46, 'inventory.mjs': 45,
   'file-ai-settings.mjs': 43, 'pm-money.mjs': 40, 'studio.mjs': 32, 'managerboard.mjs': 32, 'mywork.mjs': 30,
   'whatsapp-official-s2.mjs': 29, 'inventory-fullscreen.mjs': 25, 'linkedin-comments.mjs': 12,
+  // Measured on GitHub in the nightly run 49090782331 (13 Dec 2026), where they had stood at the 120 s guess: 743 s
+  // together, not 1440. space.mjs from run 48081181863.
+  'pm-places.mjs': 115, 'pm-owner-money.mjs': 111, 'property-repairs.mjs': 110, 'national-address.mjs': 99,
+  'space.mjs': 99, 'standard-controls.mjs': 84, 'pm-board.mjs': 49, 'standard-task.mjs': 40, 'home-landing.mjs': 40,
+  'pm-dashboard.mjs': 31, 'whatsapp-lines.mjs': 30, 'pm-nested-picker.mjs': 22, 'standard-chips.mjs': 12,
 };
 
 /**

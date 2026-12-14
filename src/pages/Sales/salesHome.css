@@ -1,5 +1,5 @@
 /* My Work on the design standard (P13.F1): the header row sits the page's own 16 px above the search, so everything
    above the content stays within 170 px. */
-.my-work > .standard-page-top {
+.sales-home > .standard-page-top {
   margin-bottom: 0;
 }

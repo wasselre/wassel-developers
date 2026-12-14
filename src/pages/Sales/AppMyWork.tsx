@@ -217,7 +217,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
   const today = new Date(now);
 
   return (
-    <div className="my-work" dir={standardDirection(language)}>
+    <div className="my-work sales-home" dir={standardDirection(language)}>
       {/* P13.F1: one header row: the title, today's date, the duty roster's line as the quiet note (which duties I hold
           right now; it says what the lists below hold) and «عميل جديد». */}
       <PageTop

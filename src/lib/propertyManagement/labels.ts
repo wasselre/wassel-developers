@@ -169,7 +169,7 @@ export const HISTORY_ACTIONS: Words = {
   renewal_created: ['جُدِّد العقد', 'Lease renewed'], renewal_of: ['تجديد لعقد سابق', 'Renewal of an earlier lease'],
   moved_in_by_renewal: ['بدأ التجديد والمستأجر ساكن', 'Renewal started with the tenant still in'],
   move_out_task: ['سُلّمت الوحدة', 'Unit handed back'], move_in_task: ['استُلمت الوحدة', 'Unit taken over'], move_in_task_part: ['حُفظ جزء من الاستلام', 'Part of the move-in saved'], continued_by_renewal: ['استمر المستأجر بعقد جديد', 'Tenant continued under a new lease'], lease_cancelled_dues: ['أُلغيت الاستحقاقات غير المدفوعة', 'Unpaid dues cancelled'],
-  due_cancelled: ['أُلغي استحقاق غير مدفوع', 'Unpaid due cancelled'], due_reduced_to_paid: ['خُفّض الاستحقاق إلى المدفوع منه', 'Due reduced to what was paid'],
+  due_cancelled: ['أُلغي استحقاق غير مدفوع', 'Unpaid due cancelled'], due_reduced_to_paid: ['خُفّض الاستحقاق إلى المدفوع منه', 'Due reduced to what was paid'], due_reduced_to_end: ['خُفّض الاستحقاق إلى أيام ما قبل إنهاء العقد', 'Due cut to the days before the lease ended'], lease_ended_dues: ['عُدّلت الاستحقاقات بعد إنهاء العقد مبكراً', 'Dues adjusted after the lease ended early'],
   due_refund_review: ['استحقاق مدفوع بانتظار مراجعة الاسترداد', 'Paid due waiting for refund review'], due_refund_decided: ['قُرّر استرداد المدفوع', 'Refund decided'], due_fee_returned: ['أُعيدت أتعاب الإدارة للمالك', 'Management fee returned to the owner'], move_out_task_part: ['حُفظ جزء من التسليم', 'Part of the move-out saved'],
   ejar_details_saved: ['حُفظت بيانات إيجار', 'Ejar details saved'], ejar_office_saved: ['حُفظت بيانات المكتب في إيجار', 'Office Ejar details saved'],
   iban_added: ['أُضيف رقم آيبان', 'IBAN added'], iban_archived: ['أُرشف رقم آيبان', 'IBAN archived'],

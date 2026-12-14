@@ -68,6 +68,11 @@ function setUp({ role = 'agent', search = '', language = 'ar', group = 'action' 
     clearTimeout: vi.fn(),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    // The list keeps its scroll on its history entry (useBackWithState, RV-D87-3).
+    scrollY: 0,
+    scrollTo: vi.fn(),
+    requestAnimationFrame: vi.fn(() => 1),
+    cancelAnimationFrame: vi.fn(),
   });
 }
 

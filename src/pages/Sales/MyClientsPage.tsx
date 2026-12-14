@@ -25,6 +25,7 @@ import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { PersonPicker } from '@/components/ui/standard/PersonPicker';
+import { statusLabel as clientStatusName } from '@/lib/salesProcess/statusLabel';
 import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
@@ -818,7 +819,7 @@ export default function MyClientsPage() {
 
     const fields: Record<FieldKey, FilterOption[]> = {
       stage: toOpts('client_stage'),
-      status: toOpts('client_status'),
+      status: toOpts('client_status').map((o) => ({ ...o, label: clientStatusName(o.label, language) })),
       // The group first, then only the reasons some client has (or that are chosen); a company's own reason under its name.
       lostReason: lostReasons,
       nextAction: nextActions,

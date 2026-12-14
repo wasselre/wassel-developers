@@ -3,6 +3,7 @@ import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { RefreshCw, SkipForward, Check, AlertTriangle, ArrowRight, ArrowLeft } from 'lucide-react';
+import { atTheTop } from '@/lib/atTheTop';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { normalizeForSearch } from '@/lib/recordSearch';
@@ -254,7 +255,7 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   const language = isAr ? 'ar' : 'en';
 
   const selectStep = (
-    <div className="chats-form" dir={standardDirection(language)}>
+    <div key="select" ref={atTheTop} className="chats-form" dir={standardDirection(language)}>
       <p className="chats-form__note">{isAr ? 'اختر مشروعًا أو أكثر من «مشاريعنا»' : 'Pick one or more projects from Our Projects'}</p>
       <TextField
         label={isAr ? 'بحث في المشاريع' : 'Search projects'}
@@ -299,7 +300,7 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   );
 
   const reviewStep = (
-    <div className="chats-form" dir={standardDirection(language)}>
+    <div key="review" ref={atTheTop} className="chats-form" dir={standardDirection(language)}>
       <div className="chats-form__bar">
         <Button tone="quiet" icon={<BackIcon />} onClick={() => setStep('select')}>{isAr ? 'تعديل الاختيار' : 'Change selection'}</Button>
         {savedCount > 0 && <StatusChip tone="success"><Num>{isAr ? `${savedCount} محفوظ` : `${savedCount} saved`}</Num></StatusChip>}

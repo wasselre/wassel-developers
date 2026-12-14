@@ -127,6 +127,12 @@ describe('filters and counts', () => {
     expect(filterDeals(rows, { ...DEFAULT_FILTERS, stage: 'all', search: '0500000009' }, NOW).map((d) => d.id)).toEqual(['d']);
     expect(filterDeals(rows, { ...DEFAULT_FILTERS, needsAction: true }, NOW).map((d) => d.id)).toEqual(['a']);
   });
+  it('finds a deal by every code of its unit that the page gives, in the list and in the counts', () => {
+    const codes = () => 'JAW2-A05', f = { ...DEFAULT_FILTERS, search: 'jaw2-a05' };
+    expect(filterDeals(rows, f, NOW)).toEqual([]);
+    expect(filterDeals(rows, f, NOW, codes).map((d) => d.id).sort()).toEqual(['a', 'b']);
+    expect(stageCounts(rows, NOW, f, codes).open).toBe(2);
+  });
   it('counts each stage once', () => {
     const c = stageCounts(rows, NOW);
     expect([c.requested, c.transfer, c.closed, c.completed, c.open, c.needs_action]).toEqual([1, 1, 1, 1, 2, 1]);

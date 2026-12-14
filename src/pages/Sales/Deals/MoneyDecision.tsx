@@ -12,6 +12,7 @@ import { icons } from '@/components/ui/standard/icons';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { DEDUCTION_LABEL, openReversals, typedNeedsColleague, unitLabel, type DealMoneyFull, type DeductionType, type MoneyTarget, type PersonNames } from '@/lib/deals/money';
 import { dealMoneyError } from '@/lib/deals/errors';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import { Choice, dayLabel, FailureInView, moneyText, nextFailure, Note, Num, refusalText, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import './DealMoney.css';
 
@@ -26,12 +27,13 @@ export function TargetFields({ targets, target, onTarget, transfer, onTransfer, 
   targets: MoneyTarget[]; target: string; onTarget: (id: string) => void; transfer: string; onTransfer: (v: string) => void; later: boolean; busy: boolean;
 }) {
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   const chosen = targets.find((x) => x.id === target);
   return <>
     {targets.length === 0 ? <Note tone="warn">{later ? t('لا حجز آخر مفتوح لهذا العميل الآن؛ يُختار لاحقاً من بطاقة المبلغ.', 'This client has no other open reservation now; choose it later on the money card.')
       : t('لا حجز آخر مفتوح لهذا العميل. أنشئ له حجزاً أولاً.', 'This client has no other open reservation. Create one first.')}</Note>
       : <Choice label={t('إلى أي حجز؟', 'To which reservation?')} value={target} onChange={onTarget} disabled={busy}
-        options={[...targets.map((x) => ({ value: x.id, label: unitLabel(x, isAr) })), ...(later ? [{ value: LATER, label: t('يُختار لاحقاً', 'Choose later') }] : [])]} />}
+        options={[...targets.map((x) => ({ value: x.id, label: unitLabel(x, isAr, unitName) })), ...(later ? [{ value: LATER, label: t('يُختار لاحقاً', 'Choose later') }] : [])]} />}
     {chosen && <Note>{t('يحتاج هذا الحجز حتى الآن', 'This reservation still needs')} <Num>{moneyText(chosen.need, lang)}</Num></Note>}
     {chosen && !chosen.same_project && <TextField label={t('مرجع التحويل بين حسابي المشروعين', 'Reference of the transfer between the two projects’ accounts')} value={transfer} maxLength={120} onChange={onTransfer} dir="auto" required disabled={busy}
       validate={(v) => (v.trim() ? undefined : t('الوحدتان في مشروعين مختلفين؛ اكتب مرجع التحويل.', 'The two units are in different projects; write the transfer’s reference.'))} />}

@@ -166,10 +166,12 @@ export function wasselizeStyle(style: StyleSpecification): StyleSpecification {
  * `maxzoom` = the server's last level of detail (16): MapLibre over-zooms from
  * there instead of requesting tiles that don't exist.
  */
-async function resolveEsriVectorSources(style: StyleSpecification): Promise<StyleSpecification> {
+export async function resolveEsriVectorSources(style: StyleSpecification): Promise<StyleSpecification> {
   const sources = { ...style.sources };
   await Promise.all(Object.entries(sources).map(async ([id, src]) => {
-    if (src.type !== 'vector' || !src.url || src.tiles) return;
+    if (src.type !== 'vector' || !src.url) return;
+    // Its tiles are listed already: the address left beside them would make MapLibre read it once more, without our key.
+    if (src.tiles) { const listed = { ...src }; delete listed.url; sources[id] = listed; return; }
     const u = new URL(src.url);
     const meta = new URL(u.href);
     meta.searchParams.set('f', 'json');

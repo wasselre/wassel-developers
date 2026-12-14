@@ -18,6 +18,7 @@ import {
   BLOCKED_REASON, DealMoneyApiContext, MONEY_STATE, stepStatus, stepTitle, undecidedLine, UNCONFIRMED, unitLabel, type DealMoney, type DealMoneyFull, type DepositCheck, type MoneyAction, type MoneyStep,
   type PersonNames, type ReversedPayment, type Unconfirmed,
 } from '@/lib/deals/money';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import { Code, dayLabel, Facts, FailureInView, moneyText, nextFailure, Note, Num, ReasonSheet, refusalText, Section, useWords, type Failure } from '@/pages/Sales/Brokers/brokersStandard';
 import { MoneyDecision, personName } from './MoneyDecision';
 import { CorrectSheet, Landing, PayoutSheet, ReviewSheet, TargetSheet, type PaymentMethod } from './MoneySheets';
@@ -52,6 +53,7 @@ export default function ClientMoney({ money, ...props }: Props & { money: DealMo
 
 function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   const api = useContext(DealMoneyApiContext);
   const collections = useContext(CollectionsApiContext);
   const records = useHas('sales', 'collections.record');
@@ -141,7 +143,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
     ];
     return row(s.id, <>{w(stepTitle(s))} {amount(s.amount)} <StatusChip tone={TONE[s.status]}>{noTarget ? t('تُختار الصفقة', 'Choose the deal') : w(stepStatus(s))}</StatusChip></>,
       <>
-        {s.target && <span className="deal-money-step__meta">{t('إلى', 'To')} <bdi>{unitLabel(s.target, isAr)}</bdi>{s.transfer_reference && <> · {t('مرجع التحويل', 'transfer')} <Code>{s.transfer_reference}</Code></>}</span>}
+        {s.target && <span className="deal-money-step__meta">{t('إلى', 'To')} <bdi>{unitLabel(s.target, isAr, unitName)}</bdi>{s.transfer_reference && <> · {t('مرجع التحويل', 'transfer')} <Code>{s.transfer_reference}</Code></>}</span>}
         {s.payee && <span className="deal-money-step__meta">{t('يستلمه', 'Goes to')} <bdi><strong>{s.payee}</strong></bdi></span>}
         {s.payee_reason && <span className="deal-money-step__meta"><bdi>{s.payee_reason}</bdi></span>}
         {(s.reason || s.evidence) && <span className="deal-money-step__meta">{apart(s.reason, s.evidence)}</span>}
@@ -167,7 +169,7 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
   const refunded = Number(m.totals.refunded), moved = Number(m.totals.moved), movedIn = Number(m.totals.moved_in), waiting = Number(m.totals.waiting);
 
   // What came from this client's other deals, and where it went here.
-  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{amount(k.amount)} {t('من', 'from')} <bdi>{unitLabel(k.from, isAr)}</bdi>{k.to_deposit > 0 && <> · {amount(k.to_deposit)} {t('للعربون', 'for the deposit')}</>}
+  const movedInto = m.moved_in.map((k) => <Note key={k.id}>{amount(k.amount)} {t('من', 'from')} <bdi>{unitLabel(k.from, isAr, unitName)}</bdi>{k.to_deposit > 0 && <> · {amount(k.to_deposit)} {t('للعربون', 'for the deposit')}</>}
     {k.unplaced > 0 && <> · {amount(k.unplaced)} {t('ينتظر جدول الدفعات', 'waits for the instalment schedule')}</>}</Note>);
   // An open deal has nothing to settle: only what was moved into it.
   if (!closed) return <Section id="deal-money" title={t('مبلغ منقول إلى هذه الصفقة', 'Money moved into this deal')}>{movedInto}</Section>;
@@ -255,13 +257,14 @@ function Full({ tx, m, methods, onChanged }: Props & { m: DealMoneyFull }) {
 /** What an approver sees before saying yes: the amount, who asked and why, who receives it, or where a move lands. */
 function ApproveStep({ step, doubt, twoPeople, onSubmit, onRefuse, onClose }: { step: MoneyStep; doubt: Unconfirmed | null; twoPeople: boolean; onSubmit: () => Promise<void>; onRefuse: () => void; onClose: () => void }) {
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   return (
     <ReviewSheet title={stepTitle(step)[isAr ? 0 : 1]} action={t('اعتماد', 'Approve')} refuse={t('رفض', 'Reject')} onSubmit={onSubmit} onRefuse={onRefuse} onClose={onClose}>
       <Facts items={[
         { label: t('المبلغ', 'Amount'), value: <Num>{moneyText(step.amount, lang)}</Num> },
         { label: t('طلبه', 'Asked by'), value: personName(step.requested_by, isAr) },
         { label: t('التاريخ', 'Date'), value: <Num>{dayLabel(step.requested_at, lang)}</Num> },
-        step.target ? { label: t('ينتقل إلى', 'Moves to'), value: unitLabel(step.target, isAr), wide: true } : null,
+        step.target ? { label: t('ينتقل إلى', 'Moves to'), value: unitLabel(step.target, isAr, unitName), wide: true } : null,
         step.transfer_reference ? { label: t('مرجع التحويل بين المشروعين', 'Transfer between the projects'), value: <Code>{step.transfer_reference}</Code>, wide: true } : null,
         step.kind === 'refund' ? { label: t('يستلمه', 'Goes to'), value: step.payee ? <><bdi>{step.payee}</bdi><br /><bdi>{step.payee_reason}</bdi></> : t('العميل', 'The client'), wide: true } : null,
         step.reason ? { label: t('السبب', 'Reason'), value: step.reason, wide: true } : null,

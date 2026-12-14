@@ -3,6 +3,7 @@ import { resolveLocalizedName, pickLocalized } from '@/lib/geo/localizedName';
 import { parseLocationItems, describeLocationItem } from '@/lib/geo/locationItems';
 import { clientActiveOptionRefs, type OptionSourceKind } from '@/lib/matching/clientOptionIndex';
 import { taskLateAfter } from '@/lib/sales/lateAfter';
+import { statusLabel } from '@/lib/salesProcess/statusLabel';
 
 /**
  * Pure, reusable "Client 360" view resolver.
@@ -613,6 +614,7 @@ export function resolveClientView(client: AppRecord, ctx: ClientViewCtx): Client
   const districtNames = resolveLocationLevel(ctx, locationField, data, 'district');
   const lang = ctx.language;
   const rawName = nonEmptyString(data.client_name);
+  const statusWords = optionLabel(model, 'client_status', data.client_status, lang);
 
   return {
     id: client.id,
@@ -625,7 +627,8 @@ export function resolveClientView(client: AppRecord, ctx: ClientViewCtx): Client
     stage: nonEmptyString(data.client_stage),
     status: nonEmptyString(data.client_status),
     stageLabel: optionLabel(model, 'client_stage', data.client_stage, lang),
-    statusLabel: optionLabel(model, 'client_status', data.client_status, lang),
+    // The process writes its own statuses in Arabic; one the field does not list is read in the person's language too.
+    statusLabel: statusWords && statusLabel(statusWords, lang),
     nextActionTypeLabel: optionLabel(model, 'next_action_type', data.next_action_type, lang),
     lostReasonLabel: optionLabel(model, 'lost_reason', data.lost_reason, lang),
     lifecycleHealth: asLifecycle(data.lifecycle_health),

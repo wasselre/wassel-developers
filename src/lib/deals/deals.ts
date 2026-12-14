@@ -299,7 +299,10 @@ export interface DealFilters { search: string; stage: DealStage | 'open' | 'all'
 export const DEFAULT_FILTERS: DealFilters = { search: '', stage: 'open', project: '', agent: '', method: '', needsAction: false };
 
 /** The deals a filter shows, newest move first; "open" = the journey before completion. */
-export function filterDeals(rows: DealRow[], f: DealFilters, now: Date = new Date()): DealRow[] {
+type UnitText = (unit: DealRow['unit']) => string | null | undefined;
+const numberOnly: UnitText = (unit) => unit.number;
+/** `unitText`: what the search finds a deal's unit by (its number, and on the page every code of it). */
+export function filterDeals(rows: DealRow[], f: DealFilters, now: Date = new Date(), unitText: UnitText = numberOnly): DealRow[] {
   const needle = f.search.trim().toLowerCase().replace(/\s+/g, ' ');
   const digits = needle.replace(/\D/g, '');
   return rows.filter((d) => {
@@ -310,7 +313,7 @@ export function filterDeals(rows: DealRow[], f: DealFilters, now: Date = new Dat
     if (f.method && d.payment_method !== f.method) return false;
     if (f.needsAction && dealFlags(d, now).length === 0) return false;
     if (needle) {
-      const text = [d.client.name, d.project.name, d.unit.number, d.number].filter(Boolean).join(' ').toLowerCase();
+      const text = [d.client.name, d.project.name, unitText(d.unit), d.number].filter(Boolean).join(' ').toLowerCase();
       const phone = (d.client.phone ?? '').replace(/\D/g, '');
       if (!text.includes(needle) && !(digits.length >= 4 && (phone.includes(digits) || phone.includes(digits.replace(/^0/, '966'))))) return false;
     }
@@ -323,11 +326,11 @@ export function filterDeals(rows: DealRow[], f: DealFilters, now: Date = new Dat
  * filters, each count is exactly what its chip shows when picked (the board's counts match their
  * rows, Nuzul audit R01); without them, it counts every deal.
  */
-export function stageCounts(rows: DealRow[], now: Date = new Date(), f?: DealFilters): Record<DealStage | 'open' | 'needs_action', number> {
+export function stageCounts(rows: DealRow[], now: Date = new Date(), f?: DealFilters, unitText: UnitText = numberOnly): Record<DealStage | 'open' | 'needs_action', number> {
   const counts = Object.fromEntries([...DEAL_STAGES, 'open', 'needs_action'].map((k) => [k, 0])) as Record<DealStage | 'open' | 'needs_action', number>;
   if (f) {
-    for (const s of [...DEAL_STAGES, 'open'] as const) counts[s] = filterDeals(rows, { ...f, stage: s }, now).length;
-    counts.needs_action = filterDeals(rows, { ...f, needsAction: true }, now).length;
+    for (const s of [...DEAL_STAGES, 'open'] as const) counts[s] = filterDeals(rows, { ...f, stage: s }, now, unitText).length;
+    counts.needs_action = filterDeals(rows, { ...f, needsAction: true }, now, unitText).length;
     return counts;
   }
   for (const d of rows) {

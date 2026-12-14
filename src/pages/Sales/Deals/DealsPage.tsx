@@ -24,6 +24,7 @@ import {
   arabicDays, CARD_FLAGS, DealsApiContext, dealFlags, dealLines, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, stageCounts, STAGE_LABEL,
   type DealFilters, type DealFlag, type DealRow, type DealStage,
 } from '@/lib/deals/deals';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import DealPanel, { type DealFiles } from './DealPanel';
 import ReservationRequests from './ReservationRequests';
 import '@/pages/Sales/Brokers/brokersStandard.css';
@@ -56,8 +57,9 @@ export default function DealsPage({ files = defaultFiles, refresh = 0 }: { files
 
   const rows = list?.deals ?? [];
   const now = new Date();
-  const counts = useMemo(() => stageCounts(rows, new Date(), filters), [rows, filters]);
-  const shown = useMemo(() => filterDeals(rows, filters), [rows, filters]);
+  const { search: unitText } = useUnitRefTitle(isAr);
+  const counts = useMemo(() => stageCounts(rows, new Date(), filters, unitText), [rows, filters, unitText]);
+  const shown = useMemo(() => filterDeals(rows, filters, new Date(), unitText), [rows, filters, unitText]);
   const projects = useMemo(() => uniq(rows.map((d) => [d.project.id, d.project.name] as const)), [rows]);
   const agents = useMemo(() => uniq(rows.map((d) => [d.sales_rep.id, isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar] as const)), [rows, isAr]);
   const open = rows.find((d) => d.id === openId) ?? null;
@@ -141,6 +143,7 @@ export default function DealsPage({ files = defaultFiles, refresh = 0 }: { files
 
 function DealCard({ d, now, showAgent, onOpen }: { d: DealRow; now: Date; showAgent: boolean; onOpen: () => void }) {
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   const stage = dealStage(d);
   // The two lines say where the deal is and what it waits for; the chips keep only what is about time.
   const lines = dealLines(d, now);
@@ -156,7 +159,7 @@ function DealCard({ d, now, showAgent, onOpen }: { d: DealRow; now: Date; showAg
       aria-label={[name, STAGE_LABEL[stage][isAr ? 0 : 1], `${t('الحالة الآن', 'Status now')}: ${said(lines.now)}`, `${t('بانتظار', 'Waiting for')}: ${said(lines.waiting)}`, ...flags.map(flagWords)].join(' · ')}>
       <span className="deals-card__who">
         <strong className="deals-card__name">{name}</strong>
-        <span className="deals-card__meta">{[d.project.name, d.unit.number && t(`وحدة\u00a0${d.unit.number}`, `Unit\u00a0${d.unit.number}`), showAgent && agent].filter(Boolean).join(' · ')}</span>
+        <span className="deals-card__meta">{[d.project.name, unitName(d.unit)?.replace(/(Unit|وحدة|Building|مبنى) /g, '$1\u00a0'), showAgent && agent].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="deals-card__stage">
         <StatusChip tone={stage === 'completed' ? 'success' : stage === 'closed' ? 'quiet' : 'sand'}>{STAGE_LABEL[stage][isAr ? 0 : 1]}</StatusChip>

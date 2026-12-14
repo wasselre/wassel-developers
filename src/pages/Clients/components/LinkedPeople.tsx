@@ -11,7 +11,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { fullPhone } from '@/lib/appSales/colleagueClient';
-import { RELATIONSHIPS, personRefusal, relationshipLabel, removePerson, savePerson, useClientPeople, type LinkedPerson } from '@/lib/appSales/linkedPeople';
+import { RELATIONSHIPS, personRefusal, personTaken, relationshipLabel, removePerson, savePerson, useClientPeople, type LinkedPerson } from '@/lib/appSales/linkedPeople';
 import { ResultNote, TabCard, requestFailureText, useResultLine } from './tabs/tabParts';
 
 const TEXT = {
@@ -32,6 +32,9 @@ const TEXT = {
     removed: (name: string) => `Removed ${name} from the linked people`, failed: 'The linked people could not be loaded.', retry: 'Try again', close: 'Close',
   },
 } as const;
+
+/** A choice stands alone, so it starts with a capital; the same word inside a sentence does not. */
+const capital = (label: string) => label.charAt(0).toUpperCase() + label.slice(1);
 
 type Editing = { id: string; version: number | null; name: string; phone: string; relationship: string };
 
@@ -104,7 +107,7 @@ function PersonForm({ clientId, person, isAr, words, onClose, onSaved }: {
   const [relationship, setRelationship] = useState(person.relationship);
   const [relationError, setRelationError] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number; taken: boolean } | null>(null);
   const save = async (): Promise<boolean> => {
     if (saving) return false;
     setRelationError(relationship ? undefined : t.relationError);
@@ -112,18 +115,18 @@ function PersonForm({ clientId, person, isAr, words, onClose, onSaved }: {
     if (!form.check() || !relationship || !number) return false;
     setSaving(true);
     try { await savePerson(clientId, person.id, { name: name.trim(), phone: number, relationship }, person.version); onSaved(); return true; }
-    catch (error) { const message = words(error); setFailure((now) => ({ message, attempt: (now?.attempt ?? 0) + 1 })); return false; }
+    catch (error) { const message = words(error); setFailure((now) => ({ message, attempt: (now?.attempt ?? 0) + 1, taken: personTaken(error) })); return false; }
     finally { setSaving(false); }
   };
   return (
     <Overlay open onClose={onClose} title={person.version === null ? t.addTitle : t.editTitle} closeBlocked={saving}
       primary={{ label: t.save, busy: saving, onClick: async () => { await save(); } }} secondary={{ label: t.cancel, onClick: () => { if (!saving) onClose(); } }}>
       <StandardForm form={form} className="flex flex-col gap-4" onSubmit={() => { void save(); }}>
-        {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
+        {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={failure.taken ? undefined : async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
         <TextField label={t.name} value={name} onChange={setName} maxLength={120} dir="auto" validate={(value) => (value.trim() ? undefined : t.nameError)} required />
         <PhoneField label={t.phone} value={phone} onChange={setPhone} validate={(value) => (fullPhone(value) ? undefined : t.phoneError)} required />
         <div className="flex flex-col gap-1">
-          <SearchPicker label={t.relation} options={RELATIONSHIPS.map((value) => ({ value, label: relationshipLabel(value, isAr) }))} value={relationship}
+          <SearchPicker label={t.relation} options={RELATIONSHIPS.map((value) => ({ value, label: capital(relationshipLabel(value, isAr)) }))} value={relationship}
             onChange={(value) => { setRelationship(value); setRelationError(undefined); }} noRecent placeholder={t.choose} searchPlaceholder={t.search} required />
           {relationError && <p className="standard-field__error" role="alert">{relationError}</p>}
         </div>

@@ -73,6 +73,8 @@ import { MoveOutTask } from "./lease/MoveOutTask";
 import { moveOutOpen, moveOutWaitsFor } from "./lease/moveOut";
 import { MoveInTask } from "./lease/MoveInTask";
 import { RenewLeaseTask } from "./lease/RenewLeaseTask";
+import { EjarReadyTask } from "./lease/EjarReadyTask";
+import { LeaseEjarReadiness } from "./lease/LeaseEjarReadiness";
 import { renewMenuReason } from "./lease/renew";
 import { moveInOpen, moveInWaitsFor } from "./lease/moveIn";
 import { cancelledDuesDetail, paidOnSchedule } from "./money/refundReviews";
@@ -129,6 +131,8 @@ export function LeaseRecord({
     [moveIn, setMoveIn] = useState(false),
     // «تجديد العقد» in one task: it replaces the page too.
     [renew, setRenew] = useState(false),
+    // «تجهيز العقد لإيجار» in one task: it replaces the page too.
+    [ejarReady, setEjarReady] = useState(false),
     // «إدخال رقم إيجار» was opened from inside «استلام الوحدة»: once the number is saved, the task opens again where it was.
     ejarForMoveIn = useRef(false),
     [versionId, setVersionId] = useState<string | null>(null),
@@ -160,6 +164,9 @@ export function LeaseRecord({
     canInspect = useHas("property", "pm.inspections.manage"),
     canStart = canEndLease;
   const canRenew = useHas("property", "pm.leases.renew");
+  const canEjarReadiness = useHas("property", "pm.ejar.readiness"),
+    canEjarSend = useHas("property", "pm.ejar.send"),
+    canEjarReady = canEjarReadiness || canEjarSend;
   // Read here, so the key-figure boxes and the header's «تسجيل دفعة» use the schedule's own figures and task.
   const schedule = useLeaseSchedule(row ?? { id }, canSchedule);
   const retry = async () => {
@@ -174,6 +181,7 @@ export function LeaseRecord({
       setMoveOut(false);
       setMoveIn(false);
       setRenew(false);
+      setEjarReady(false);
       setRetired(true);
       onUnavailable();
     },
@@ -223,6 +231,16 @@ export function LeaseRecord({
         onClose={() => setMoveOut(false)}
         onDone={() => {
           setMoveOut(false);
+          changedAway();
+        }}
+      />
+    );
+  if (ejarReady)
+    return (
+      <EjarReadyTask
+        leaseId={id}
+        onClose={() => {
+          setEjarReady(false);
           changedAway();
         }}
       />
@@ -641,6 +659,18 @@ export function LeaseRecord({
                   )}
                 />
               )}
+              {!ejar &&
+                canEjarReady &&
+                ["draft", "approved"].includes(String(row.status)) && (
+                  <LeaseEjarReadiness
+                    leaseId={id}
+                    version={row.version}
+                    onOpen={() => {
+                      position.current = captureTaskPageReturn();
+                      setEjarReady(true);
+                    }}
+                  />
+                )}
               <p className="pm-standard__note pm-lease__line">
                 {t(
                   "غير مؤكد من إيجار؛ لا يوجد ربط بعد.",

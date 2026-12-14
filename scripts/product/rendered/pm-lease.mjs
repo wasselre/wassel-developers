@@ -1226,6 +1226,46 @@ async function checkStates(page, origin, width, lang) {
   console.log(`ok PM-LEASE-STATES ${base}`);
 }
 
+/**
+ * «تجهيز العقد لإيجار» (Ejar-ready, 14 Dec): the lease's «إيجار» card says what is missing and opens one task; a wrong
+ * IBAN is refused before anything is sent; one save sends the building, the owner's IBAN and the tenant's birth date
+ * together; the task then shows only what is left; without the key the card shows nothing of it.
+ */
+async function checkEjarReady(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-ejar-ready-${width}-${lang}`, title = t('Make the lease Ejar-ready', 'تجهيز العقد لإيجار');
+  const main = () => page.locator('button[data-tone="main"]:visible');
+  await open(page, origin, width, `view=lease&id=lp&lang=${lang}&deny=pm.ejar.readiness&ejar=ready`);
+  await ready(page);
+  if (await page.getByRole('button', { name: title, exact: true }).count()) throw new Error(`${label}: the task is offered without pm.ejar.readiness`);
+  await open(page, origin, width, `view=lease&id=lp&lang=${lang}&ejar=ready`);
+  await ready(page);
+  await page.getByText(new RegExp(t('It lacks 4 for Ejar', 'ينقصه 4 لإيجار'))).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: title, exact: true }).filter({ visible: true }).click();
+  await page.getByRole('heading', { name: new RegExp('^' + title) }).first().waitFor({ timeout: 5000 });
+  await ready(page);
+  await page.getByText(t('Completed elsewhere', 'يُستكمل في مكان آخر'), { exact: true }).waitFor();
+  await checkBasics(page, `${label}-form`, width, 1);
+  const box = (name) => page.getByRole('textbox', { name: new RegExp('^' + name) }).filter({ visible: true }).first();
+  await box(t('Property number', 'رقم العقار')).fill('1234');
+  await box(t('IBAN', 'رقم الآيبان')).fill('SA12');
+  await box(t('Account holder', 'اسم صاحب الحساب')).fill('SYNTHETIC Owner');
+  await box(t('Date of birth', 'تاريخ الميلاد')).fill('1990-01-01');
+  await main().click();
+  await page.getByRole('alert').filter({ hasText: t('Correct the following', 'صحّح ما يلي') }).waitFor({ timeout: 5000 });
+  if ((await calls(page, 'ejarReadySave')).length) throw new Error(`${label}: a wrong IBAN was sent`);
+  await box(t('IBAN', 'رقم الآيبان')).fill('SA0380000000608010167519');
+  await main().click();
+  await page.getByText(new RegExp(t('lacks 2 Ejar details', 'ينقص العقد 2'))).waitFor({ timeout: 5000 });
+  const sent = (await calls(page, 'ejarReadySave')).map((c) => c.args[0]);
+  if (sent.length !== 1 || sent[0].lease_id !== 'lp' || !sent[0].request_key || sent[0].building?.ejar_property_number !== '1234'
+    || sent[0].ibans?.[0]?.iban_number !== 'SA0380000000608010167519' || sent[0].parties?.[0]?.birth_date !== '1990-01-01')
+    throw new Error(`${label}: wrong save sent ${JSON.stringify(sent)}`);
+  // What is left: the unit's type here, the office in Settings.
+  await box(t('IBAN', 'رقم الآيبان')).waitFor({ state: 'detached', timeout: 5000 }).catch(() => { throw new Error(`${label}: the IBAN is still asked for after the save`); });
+  await ready(page);
+  await checkBasics(page, `${label}-saved`, width, 1);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -1254,6 +1294,7 @@ async function main() {
     for (const width of [PHONE, 1366]) {
       for (const lang of ['ar', 'en']) {
         if (process.argv.includes('--renew-only')) { await checkRenew(page, server.origin, width, lang); continue; }
+        if (process.argv.includes('--ejar-ready-only')) { await checkEjarReady(page, server.origin, width, lang); continue; }
         await checkActiveLease(page, server.origin, width, lang);
         await checkDraftLease(page, server.origin, width, lang);
         await checkPerson(page, server.origin, width, lang);
@@ -1267,6 +1308,7 @@ async function main() {
         await checkRentCeiling(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
         await checkRenew(page, server.origin, width, lang);
+        await checkEjarReady(page, server.origin, width, lang);
       }
     }
     // The preview's deliberate failures are SYNTHETIC; anything else is a defect.

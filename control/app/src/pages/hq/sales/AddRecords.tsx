@@ -14,6 +14,7 @@ import {
 import { useCan } from '../access';
 import { refusalMessage } from '../ui';
 import { Choices, linkClass, useSalesWords } from './salesUi';
+import { placeName, useGeo } from './CompanyExtras';
 import type { SalesWords } from './salesText';
 
 export const clean = (value: string) => value.trim() || null;
@@ -123,6 +124,7 @@ export function AddCompany({ source, open, onClose, onAdded, existing }: {
   const canRefer = manageBrokers && seeBrokers;
   const [name, setName] = useState('');
   const [city, setCity] = useState('');
+  const [cityId, setCityId] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [leadSource, setLeadSource] = useState<LeadSource | ''>('');
@@ -135,11 +137,15 @@ export function AddCompany({ source, open, onClose, onAdded, existing }: {
 
   useEffect(() => {
     if (!open) return;
-    setName(''); setCity(''); setPhone(''); setWebsite(''); setLeadSource(''); setBrokerId(''); setTried(false); setDoneNote(null); failure.clear();
+    setName(''); setCity(''); setCityId(''); setPhone(''); setWebsite(''); setLeadSource(''); setBrokerId(''); setTried(false); setDoneNote(null); failure.clear();
     if (canRefer) loadBrokers(source).then((data) => setBrokers(data.items.filter((broker) => broker.active)), () => setBrokers([]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // The city from the geography when HQ has it (the region fills in by itself), else typed as before.
+  const { language } = useSalesWords();
+  const geoCities = useGeo(source, 'cities', null, false);
+  const picked = geoCities.items.find((item) => item.id === cityId);
   const nameProblem = name.trim().length < 2 ? w.writeName : undefined;
   // F4: companies already in the list whose name holds what is typed, so the same company is not added twice.
   const names = useMemo(() => existing.map((row) => ({ id: row.id, name: row.name, key: normalizeArabicSearch(row.name) })), [existing]);
@@ -153,7 +159,7 @@ export function AddCompany({ source, open, onClose, onAdded, existing }: {
     failure.clear();
     try {
       const saved = await saveProspect(source, null, {
-        name: name.trim(), city: clean(city), phone: clean(phone), website: clean(website),
+        name: name.trim(), ...(picked ? { city: picked.ar, cityId: picked.id } : { city: clean(city) }), phone: clean(phone), website: clean(website),
         source: brokerId ? 'referral' : (leadSource || null),
       });
       const broker = brokers.find((entry) => entry.id === brokerId);
@@ -199,7 +205,11 @@ export function AddCompany({ source, open, onClose, onAdded, existing }: {
             </ul>
           )}
         </div>
-        <TextField label={w.city} value={city} onChange={setCity} optional />
+        {geoCities.items.length > 0 ? (
+          <SelectField label={w.city} value={cityId} onChange={setCityId}
+            options={[{ value: '', label: w.notSet }, ...geoCities.items.map((item) => ({
+              value: item.id, label: placeName(item.ar, item.en, language), group: placeName(item.regionAr, item.regionEn, language) || undefined }))]} />
+        ) : <TextField label={w.city} value={city} onChange={setCity} optional />}
         <TextField label={w.phone} value={phone} onChange={setPhone} optional dir="ltr" inputMode="tel" error={tried ? phoneWrong : undefined} />
         <TextField label={w.website} value={website} onChange={setWebsite} optional dir="ltr" inputMode="url" />
         {!brokerId && (

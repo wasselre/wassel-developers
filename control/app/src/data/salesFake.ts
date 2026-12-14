@@ -84,6 +84,54 @@ const PEOPLE: [string, string][] = [
   ['ريم الافتراضية', 'مديرة المشاريع'],
 ];
 
+// A small part of the reference geography (data/geography, the same ids), so the location picker, the list's place
+// filters and the map work in sample mode: Saudi Arabia, three regions, their main cities and a few districts each.
+const SA = 'd15a0003-0000-4000-8000-000000000001';
+const REGIONS: [string, string, string][] = [
+  ['9c0c7a82-738d-6456-2101-b7226cc84e20', 'منطقة الرياض', 'Riyadh'],
+  ['a8f6d15d-e5a5-3c10-b7ae-1af268f90a5e', 'منطقة مكة المكرمة', 'Makkah'],
+  ['f1ce9938-931a-f6c8-fd04-008109503e1f', 'المنطقة الشرقية', 'Eastern Province'],
+];
+/** [id, region, Arabic, English, centre]. */
+const CITIES: [string, string, string, string, number, number][] = [
+  ['44254a38-ce40-938f-17b7-55814a44e45c', REGIONS[0]![0], 'الرياض', 'Riyadh', 24.7525, 46.6656],
+  ['f298d2d4-12e1-2a5d-dd0f-38ff2d9588aa', REGIONS[1]![0], 'جدة', 'Jeddah', 21.5713, 39.1473],
+  ['91083293-8407-9b10-5aaa-6183ab79aa8b', REGIONS[2]![0], 'الدمام', 'Dammam', 26.4103, 50.0880],
+];
+/** [id, city index, Arabic, English, lat, lng]. */
+const DISTRICTS: [string, number, string, string, number, number][] = [
+  ['7d7e900c-91ef-d05b-b365-4fdff4466806', 0, 'حي الملقا', 'Al Malqa Dist.', 24.798971, 46.597549],
+  ['5d788587-4219-7ad2-a6b6-e0bbfebde16d', 0, 'حي النرجس', 'Al Narjis Dist.', 24.886842, 46.645244],
+  ['787da596-c873-5124-0fef-b08e4857d90f', 0, 'حي الياسمين', 'Al Yasmeen Dist.', 24.82287, 46.643784],
+  ['930a35df-cad7-d1f0-fdad-7df124aff0cc', 0, 'حي العليا', 'Al Olaya Dist.', 24.693102, 46.684468],
+  ['a61d434a-4d4c-2c1b-6def-fcecc45a233c', 0, 'حي حطين', 'Hiteen Dist.', 24.762135, 46.600674],
+  ['933ffe22-1a62-71b0-abd4-4903ac5713f9', 0, 'حي الصحافة', 'Al Sahafah Dist.', 24.799951, 46.639006],
+  ['f91827f0-78f0-9c94-3800-131cb1953a9a', 1, 'حي الشاطئ', 'Ash Shati Dist.', 21.599602, 39.113555],
+  ['21a36308-2308-4e52-ed01-1045c7888513', 1, 'حي الزهراء', 'Az Zahra Dist.', 21.591794, 39.133728],
+  ['d9a54e13-3cfe-c75d-1d37-e864d3b82b8b', 1, 'حي الحمراء', 'Al Hamra Dist.', 21.527384, 39.164121],
+  ['5c932b31-ed00-d109-7a55-929b315118fd', 1, 'حي الروضة', 'Ar Rawdah Dist.', 21.564022, 39.156418],
+  ['a4f36fa5-7446-caf4-697d-b239af57b0dd', 2, 'حي الشاطئ الغربي', 'Ash Shati Al Gharbi Dist.', 26.475805, 50.121223],
+  ['c917f426-9ed3-eed1-7c7b-dd1848b61b03', 2, 'حي الفيصلية', 'Al Faisaliyah Dist.', 26.392941, 50.063123],
+  ['9edf9331-da96-fab5-58f9-6849eab851d1', 2, 'حي الريان', 'Ar Rayyan Dist.', 26.405004, 50.092856],
+  ['898cd395-236f-f0f3-5528-4ee49412eda6', 2, 'حي الجلوية', 'Al Jalawiyah Dist.', 26.435673, 50.074453],
+];
+
+async function seedGeography(db: Db) {
+  await db.query(`INSERT INTO public.hq_geo_countries(id, iso_code, name_ar, name_en) VALUES ($1, 'SA', 'السعودية', 'Saudi Arabia')
+    ON CONFLICT DO NOTHING`, [SA]);
+  for (const [id, ar, en] of REGIONS) {
+    await db.query(`INSERT INTO public.hq_geo_regions(id, country_id, name_ar, name_en) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [id, SA, ar, en]);
+  }
+  for (const [id, region, ar, en, lat, lng] of CITIES) {
+    await db.query(`INSERT INTO public.hq_geo_cities(id, region_id, name_ar, name_en, center_lat, center_lng) VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT DO NOTHING`, [id, region, ar, en, lat, lng]);
+  }
+  for (const [id, city, ar, en, lat, lng] of DISTRICTS) {
+    await db.query(`INSERT INTO public.hq_geo_districts(id, city_id, name_ar, name_en, center_lat, center_lng) VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT DO NOTHING`, [id, CITIES[city]![0], ar, en, lat, lng]);
+  }
+}
+
 /** A second salesperson of the sample, with a name, so the owner filter has more than one person. */
 export const SALES_COLLEAGUE = '00000000-0000-4000-8000-000000000997';
 
@@ -95,6 +143,8 @@ export async function seedSales(db: Db, owner: string) {
   await db.query(`INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES ($1, 'sales@example.test', 'خالد الدوسري')
     ON CONFLICT DO NOTHING`, [colleague]);
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.sales.manage') ON CONFLICT DO NOTHING`, [colleague]);
+  await seedGeography(db);
+  const cityIndex: Record<string, number> = { 'الرياض': 0, 'جدة': 1, 'الدمام': 2 };
   const ids: string[] = [];
   for (const [index, [name, city, checked, stage, who, source, nextStep, nextOn, lastContact]] of COMPANIES.entries()) {
     const ownerId = who === 'me' ? owner : who === 'colleague' ? colleague : null;
@@ -111,6 +161,22 @@ export async function seedSales(db: Db, owner: string) {
         Math.max(lastContact ?? 0, 1), days],
     )).rows[0]!;
     ids.push(row.id);
+
+    // Where they are and what they are worth, for most companies past the first contact: the city from the picker,
+    // a district for some, the office's exact point for some; the others keep only the imported city text, so the map
+    // shows exact, approximate and missing places.
+    if (stage !== 'lead' || index % 4 === 0) {
+      const place = CITIES[cityIndex[city] ?? 0]!;
+      const districts = DISTRICTS.filter(([, c]) => CITIES[c]![0] === place[0]);
+      const district = index % 3 === 2 ? null : districts[index % districts.length]!;
+      const exact = district && index % 2 === 0;
+      await db.query(`UPDATE public.hq_sales_prospects SET country_id = $2, region_id = $3, city_id = $4, district_id = $5,
+          office_lat = $6, office_lng = $7, projects_value_sar = $8, deal_value_sar = $9 WHERE id = $1`,
+        [row.id, SA, place[1], place[0], district?.[0] ?? null,
+          exact ? Math.round((district[4] + 0.0031 * ((index % 5) - 2)) * 1e6) / 1e6 : null,
+          exact ? Math.round((district[5] + 0.0027 * ((index % 7) - 3)) * 1e6) / 1e6 : null,
+          stage === 'lead' ? null : (index % 6 + 1) * 85_000_000, stage === 'lead' ? null : 18_000 + (index % 5) * 6_000]);
+    }
 
     // The stage history walks the pipeline up to the company's stage (or to where it was lost).
     const reached = stage === 'lost' ? ['lead', 'contacted', 'lost'] : PIPELINE.slice(0, PIPELINE.indexOf(stage) + 1);

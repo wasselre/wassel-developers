@@ -11,10 +11,11 @@ import { toDateValue } from '@/components/ui/standard/dates';
 import type { HqSource } from '../../../data/hq';
 import { refusalMessage } from '../ui';
 import {
-  ACTIVITY_KINDS, LOST_REASONS, addActivity, loadBrokers, saveContact, saveProspect, saveReferral,
+  ACTIVITY_KINDS, LOST_REASONS, addActivityWithVoice, loadBrokers, transcribeVoice, saveContact, saveProspect, saveReferral,
   type ActivityKind, type CommissionKind, type LostReason, type SalesBroker, type SalesContact,
   type SalesProspect, type SalesReferral,
 } from '../../../data/sales';
+import { VoiceRecorder, type Recording } from '../VoiceRecorder';
 import { BrokerPicker, clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
 import { Choices, Terms, useSalesWords } from './salesUi';
 
@@ -41,6 +42,7 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   const [who, setWho] = useState('');
   const [otherName, setOtherName] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [voice, setVoice] = useState<Recording | null>(null);
   const [nextStep, setNextStep] = useState('');
   const [nextOn, setNextOn] = useState('');
   const [tried, setTried] = useState(false);
@@ -49,13 +51,14 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
 
   useEffect(() => {
     if (!open) return;
-    setKind('call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setTried(false); failure.clear();
+    setKind('call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setVoice(null); setTried(false); failure.clear();
     setWho(contacts.find((contact) => contact.main)?.name ?? contacts[0]?.name ?? '');
     setNextStep(prospect.nextStep ?? ''); setNextOn(prospect.nextStepOn ?? '');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const outcomeProblem = outcome.trim() ? undefined : w.writeHappened;
+  // What happened, in words or in a voice note (or both).
+  const outcomeProblem = outcome.trim() || voice ? undefined : w.writeOrRecord;
   const dayMissing = when === 'other' && !day;
   const save = async () => {
     setTried(true);
@@ -64,11 +67,14 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
     failure.clear();
     const stepChanged = (clean(nextStep) ?? null) !== (prospect.nextStep ?? null) || (nextOn || null) !== (prospect.nextStepOn ?? null);
     try {
-      await addActivity(source, prospect.id, {
-        kind, outcome: outcome.trim(), at: momentOf(when, day, time),
+      const saved = await addActivityWithVoice(source, prospect.id, {
+        kind, outcome: clean(outcome), at: momentOf(when, day, time),
         withWhom: who === OTHER ? clean(otherName) : (who || null),
         ...(stepChanged ? { nextStep: clean(nextStep), nextStepOn: nextOn || null } : {}),
-      });
+      }, voice ? { file: voice.file, durationS: voice.durationS } : null);
+      // The voice note goes to the transcriber after the save; if that cannot start, the log offers «تحويل إلى نص».
+      const voiceId = (saved as { voiceId?: string | null }).voiceId;
+      if (voiceId) await transcribeVoice(source, voiceId).catch(() => undefined);
       onSaved(w.logged(prospect.name));
     } catch (error) {
       failure.report(error);
@@ -98,8 +104,11 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
           ? <Choices label={w.withWho} value={who} onChange={setWho} options={people} />
           : <SelectField label={w.withWho} value={who} onChange={setWho} options={people} />}
         {who === OTHER && <TextField label={w.otherName} value={otherName} onChange={setOtherName} optional />}
-        <TextField label={w.happened} value={outcome} onChange={setOutcome} textarea rows={3} required placeholder={w.happenedExample}
-          error={tried ? outcomeProblem : undefined} />
+        <div className="flex flex-col gap-3">
+          <TextField label={w.happened} value={outcome} onChange={setOutcome} textarea rows={3} required={!voice} optional={Boolean(voice)}
+            placeholder={w.happenedExample} error={tried ? outcomeProblem : undefined} />
+          <VoiceRecorder value={voice} onChange={setVoice} busy={busy} label={w.record} />
+        </div>
         <TextField label={w.nextField} value={nextStep} onChange={setNextStep} optional placeholder={w.stepExample} />
         <DatePicker label={w.nextOnField} value={nextOn} onChange={setNextOn} optional clearable />
       </div>

@@ -1,7 +1,7 @@
 // HQ sales (docs/hq/sales.md): the companies Wassel sells to, their people, every contact with them, their stage, and
 // the brokers who referred them with each broker's commission. Every call is a public.hq_sales_* function of the
 // control database, which checks the operator's key; the app only hides what the database would refuse.
-import { call, type HqSource } from './hq';
+import { call, HqRefusal, type HqSource } from './hq';
 
 export const SALES_VIEW = 'hq.sales.view';
 export const SALES_MANAGE = 'hq.sales.manage';
@@ -33,6 +33,13 @@ export type SalesRow = {
   stageChangedAt: string; updatedAt: string;
   /** Names of the brokers who referred it; null without hq.sales.brokers.view. */
   brokers: string[] | null;
+  regionId: string | null; regionAr: string | null; regionEn: string | null;
+  cityId: string | null; cityAr: string | null; cityEn: string | null;
+  districtId: string | null; districtAr: string | null; districtEn: string | null;
+  officeLat: number | null; officeLng: number | null;
+  /** Where the map may put a company without office coordinates: its district's or city's centre. */
+  approxLat: number | null; approxLng: number | null; approxOf: 'district' | 'city' | null;
+  projectsValueSar: number | null; dealValueSar: number | null;
 };
 
 export type SalesList = {
@@ -47,10 +54,39 @@ export type SalesProspect = {
   ownerId: string | null; stage: SalesStage; source: LeadSource | null; nextStep: string | null; nextStepOn: string | null;
   lostReason: LostReason | null; notes: string | null; clientSlug: string | null; websiteRequestId: string | null;
   stageChangedAt: string; createdAt: string; updatedAt: string;
+  officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
+  projectsValueSar: number | null; dealValueSar: number | null;
+};
+
+export type SalesLocation = {
+  countryId: string | null; countryAr: string | null; countryEn: string | null;
+  regionId: string | null; regionAr: string | null; regionEn: string | null;
+  cityId: string | null; cityAr: string | null; cityEn: string | null;
+  districtId: string | null; districtAr: string | null; districtEn: string | null;
+};
+
+export type TranscriptStatus = 'none' | 'pending' | 'done' | 'failed';
+export type SalesFile = {
+  id: string; prospectId: string; activityId: number | null; kind: 'file' | 'voice'; name: string; mime: string; size: number;
+  durationS: number | null; transcript: string | null; transcriptStatus: TranscriptStatus; transcriptLang: string | null;
+  transcriptAt: string | null; createdAt: string; byName: string | null;
+};
+
+export type GeoLevel = 'countries' | 'regions' | 'cities' | 'districts';
+export type GeoPlace = {
+  id: string; ar: string; en: string | null; parentId: string | null;
+  /** Cities picked on their own carry their region. */
+  regionAr?: string; regionEn?: string | null; countryId?: string;
+  /** Districts carry their centre. */
+  lat?: number | null; lng?: number | null;
 };
 
 export type SalesContact = { id: string; name: string; role: string | null; phone: string | null; email: string | null; main: boolean };
-export type SalesActivity = { id: number; at: string; kind: ActivityKind; withWhom: string | null; outcome: string; byName: string | null };
+export type SalesActivity = {
+  id: number; at: string; kind: ActivityKind; withWhom: string | null;
+  /** Empty when the contact was logged with only a voice note. */
+  outcome: string | null; byName: string | null; voice: SalesFile | null;
+};
 export type SalesStageMove = { from: SalesStage | null; to: SalesStage; at: string; byName: string | null };
 
 export type SalesReferral = {
@@ -62,7 +98,7 @@ export type SalesReferral = {
 };
 
 export type SalesDetail = {
-  prospect: SalesProspect; contacts: SalesContact[]; activities: SalesActivity[]; history: SalesStageMove[];
+  prospect: SalesProspect; location: SalesLocation; files: SalesFile[]; contacts: SalesContact[]; activities: SalesActivity[]; history: SalesStageMove[];
   brokersVisible: boolean; referrals: SalesReferral[] | null;
 };
 
@@ -81,10 +117,15 @@ export type ProspectFields = Partial<{
   projectTypes: string | null; ownerId: string | null; stage: SalesStage; source: LeadSource | null;
   nextStep: string | null; nextStepOn: string | null; lostReason: LostReason | null; notes: string | null;
   websiteRequestId: string | null;
+  countryId: string | null; regionId: string | null; cityId: string | null; districtId: string | null;
+  officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
+  projectsValueSar: number | null; dealValueSar: number | null;
 }>;
 
+/** A stored voice note, sent with the contact it belongs to. */
+export type VoiceInput = { path: string; name: string; mime: string; size: number; durationS: number | null };
 export type ActivityInput = {
-  kind: ActivityKind; outcome: string; at?: string | null; withWhom?: string | null;
+  kind: ActivityKind; outcome?: string | null; at?: string | null; withWhom?: string | null; voice?: VoiceInput | null;
   /** Present to change the company's next step in the same save. */
   nextStep?: string | null; nextStepOn?: string | null;
 };
@@ -122,6 +163,114 @@ export const deleteReferral = (source: HqSource, id: string) => call<Saved>(sour
 /** Takes a payment back: right after recording it ('undo') or because it was recorded by mistake. */
 export const unpayReferral = (source: HqSource, id: string, reason: 'undo' | 'mistake') =>
   call<Saved>(source, 'hq_sales_referral_unpay', { p_id: id, p_reason: reason });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Location, files and voice notes (control migration 20261215100000; the hq-sales function).
+
+export const SALES_BUCKET = 'hq-sales';
+export const MAX_SALES_FILE_BYTES = 50 * 1024 * 1024;
+
+const geoCache = new WeakMap<HqSource, Map<string, Promise<GeoPlace[]>>>();
+/** One level of the geography under its parent (cities: null for every city); kept for the page's life. */
+export function loadGeo(source: HqSource, level: GeoLevel, parent: string | null = null): Promise<GeoPlace[]> {
+  const cache = geoCache.get(source) ?? new Map<string, Promise<GeoPlace[]>>();
+  geoCache.set(source, cache);
+  const key = `${level}:${parent ?? ''}`;
+  let found = cache.get(key);
+  if (!found) {
+    found = call<GeoPlace[]>(source, 'hq_sales_geo', { p_level: level, p_parent: parent });
+    found.catch(() => cache.delete(key));
+    cache.set(key, found);
+  }
+  return found;
+}
+
+type Bucket = {
+  upload: (path: string, file: Blob, options?: { contentType?: string; upsert?: boolean }) => PromiseLike<{ data: unknown; error: unknown }>;
+  remove: (paths: string[]) => PromiseLike<{ data: unknown; error: unknown }>;
+};
+function bucket(source: HqSource): Bucket {
+  const storage = source.storage?.from(SALES_BUCKET) as unknown as Bucket | undefined;
+  if (!storage || typeof storage.upload !== 'function') throw new HqRefusal('failed');
+  return storage;
+}
+
+const TYPES: Record<string, string> = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic',
+  txt: 'text/plain', csv: 'text/csv', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', webm: 'audio/webm',
+};
+/** The type a file is stored as: the browser's when it names one, else by its extension. */
+export function salesFileMime(file: File): string {
+  const given = (file.type || '').split(';')[0]!.trim().toLowerCase();
+  if (given) return given === 'video/webm' ? 'audio/webm' : given;
+  return TYPES[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+
+/** Reserves a place for one company's upload and stores the file there; the caller registers it. */
+async function store(source: HqSource, prospectId: string, file: File): Promise<{ path: string; name: string; mime: string; size: number }> {
+  if (file.size <= 0 || file.size > MAX_SALES_FILE_BYTES) throw new HqRefusal('file_too_large');
+  const mime = salesFileMime(file);
+  const { path } = await call<{ path: string }>(source, 'hq_sales_file_reserve', { p_prospect: prospectId, p_name: file.name.slice(0, 200) });
+  const stored = await bucket(source).upload(path, file, { contentType: mime, upsert: false });
+  if (stored.error) {
+    const text = String((stored.error as { message?: string })?.message ?? '');
+    throw new HqRefusal(/mime|type/i.test(text) ? 'file_type_not_allowed' : /size|large/i.test(text) ? 'file_too_large' : 'upload_failed');
+  }
+  return { path, name: file.name.slice(0, 200), mime, size: file.size };
+}
+
+/** Keeps a file on a company. A refused record discards the stored copy. */
+export async function uploadSalesFile(source: HqSource, prospectId: string, file: File): Promise<SalesFile> {
+  const stored = await store(source, prospectId, file);
+  try {
+    return await call<SalesFile>(source, 'hq_sales_file_register', { p_prospect: prospectId, p_file: { ...stored, kind: 'file' } });
+  } catch (error) {
+    await bucket(source).remove([stored.path]);
+    throw error;
+  }
+}
+
+/**
+ * Logs a contact, with its voice note when there is one: the recording is stored first, then the contact and the note
+ * are saved together (a refused save discards the recording). Transcription is asked for separately.
+ */
+export async function addActivityWithVoice(source: HqSource, prospectId: string, activity: ActivityInput, voice: { file: File; durationS: number | null } | null) {
+  if (!voice) return addActivity(source, prospectId, activity);
+  const stored = await store(source, prospectId, voice.file);
+  try {
+    return await call<Saved & { voiceId: string | null }>(source, 'hq_sales_activity_add', {
+      p_prospect: prospectId, p_activity: { ...activity, voice: { ...stored, durationS: voice.durationS } } });
+  } catch (error) {
+    await bucket(source).remove([stored.path]);
+    throw error;
+  }
+}
+
+export const setActivityOutcome = (source: HqSource, activityId: number, outcome: string) =>
+  call<Saved>(source, 'hq_sales_activity_outcome', { p_id: activityId, p_outcome: outcome });
+
+async function salesFunction<T>(source: HqSource, path: string, body: Record<string, unknown>): Promise<T> {
+  if (!source.functions) throw new HqRefusal(path === 'transcribe' ? 'transcription_not_set_up' : 'failed');
+  const { data, error } = await source.functions.invoke(`hq-sales/${path}`, { body });
+  if (error) {
+    const answer = (await (error as { context?: { json?: () => Promise<unknown> } }).context?.json?.().catch(() => null)) as { error?: unknown } | null;
+    throw new HqRefusal(typeof answer?.error === 'string' && /^[a-z_]+$/.test(answer.error) ? answer.error : 'failed');
+  }
+  return (data as { result: T })?.result;
+}
+
+/** A ten-minute link to open or play one company file. */
+export const salesFileUrl = (source: HqSource, id: string) =>
+  salesFunction<{ url: string; name: string; mime: string; size: number }>(source, 'file-url', { id });
+/** Lets a file go; the function removes its stored copy. */
+export const deleteSalesFile = (source: HqSource, id: string) => salesFunction<{ deleted: string | null }>(source, 'file-delete', { id });
+/** Starts turning a voice note into text, or (check) collects a finished transcript. */
+export const transcribeVoice = (source: HqSource, fileId: string, check = false) =>
+  salesFunction<{ status: TranscriptStatus }>(source, 'transcribe', check ? { fileId, check: true } : { fileId });
 
 /** Whole days from today to a YYYY-MM-DD date (negative when the date has passed). */
 export function daysFrom(today: string, day: string): number {

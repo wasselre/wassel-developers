@@ -28,13 +28,18 @@ import { SalesState, dayWords, lateBy, ownerName, stageTone, termsText, useSales
 const PAGE_SIZE = 50;
 const BOXES = ['late', 'open', 'quiet', 'won'] as const;
 type Box = typeof BOXES[number];
-const EXTRAS = ['stage', 'city', 'owner', 'checked', 'source'] as const;
+const EXTRAS = ['stage', 'region', 'city', 'district', 'owner', 'checked', 'source'] as const;
 const NO_OWNER = 'none';
 
 type CompanyRow = DataRow & {
   id: string; name: string; stage: { label: string; tone: StatusTone }; city: string; owner: string; next: string;
   nextOn: string; lateBy: string; nextOnSort: string; lastContact: string; broker: string; late: string; closed: boolean;
+  place: string; deal: number | null;
 };
+
+/** The city a company is filtered by: the picked city's Arabic name, else the research list's city text (one list). */
+export const cityKey = (row: Pick<SalesRow, 'cityAr' | 'city'>) => (row.cityAr ?? row.city?.trim()) || '';
+const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
 
 export default function SalesListPage({ source, view, navigate }: { source: HqSource; view: 'companies' | 'brokers'; navigate: Navigate }) {
   const { w } = useSalesWords();
@@ -99,8 +104,23 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
     for (const flag of flags.values()) for (const box of BOXES) if (flag[box]) result[box] += 1;
     return result;
   }, [flags]);
-  const cities = useMemo(() => [...new Set(items.map((row) => row.city).filter((city): city is string => Boolean(city)))]
-    .sort((a, b) => a.localeCompare(b, 'ar')), [items]);
+  // The place filters offer only what the companies have, each narrowed by the level above it.
+  const places = useMemo(() => {
+    const regions = new Map<string, string>();
+    const cities = new Map<string, string>();
+    const districts = new Map<string, string>();
+    for (const row of items) {
+      if (row.regionId) regions.set(row.regionId, named(row.regionAr, row.regionEn, language));
+      if (extra('region') && row.regionId !== extra('region')) continue;
+      const city = cityKey(row);
+      if (city) cities.set(city, row.cityAr ? named(row.cityAr, row.cityEn, language) : city);
+      if (extra('city') && city !== extra('city')) continue;
+      if (row.districtId) districts.set(row.districtId, named(row.districtAr, row.districtEn, language));
+    }
+    const sorted = (map: Map<string, string>) => [...map].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ar'));
+    return { regions: sorted(regions), cities: sorted(cities), districts: sorted(districts) };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, language, extra('region'), extra('city')]);
 
   const matching = useMemo(() => items.filter((row) => {
     const flag = flags.get(row.id)!;
@@ -108,11 +128,14 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
     if (list.filters.includes('nonext') && (!OPEN_STAGES.includes(row.stage) || row.nextStep)) return false;
     if (list.filters.includes('broker') && !(row.brokers && row.brokers.length > 0)) return false;
     if (extra('stage') && row.stage !== extra('stage')) return false;
-    if (extra('city') && row.city !== extra('city')) return false;
+    if (extra('region') && row.regionId !== extra('region')) return false;
+    if (extra('city') && cityKey(row) !== extra('city')) return false;
+    if (extra('district') && row.districtId !== extra('district')) return false;
     if (extra('owner') && (extra('owner') === NO_OWNER ? row.ownerId !== null : row.ownerId !== extra('owner'))) return false;
     if (extra('checked') && row.checked !== extra('checked')) return false;
     if (extra('source') && row.source !== extra('source')) return false;
-    return !list.search.trim() || searchMatches(list.search, row.name, row.city ?? undefined, row.nextStep ?? undefined, ...(row.brokers ?? []));
+    return !list.search.trim() || searchMatches(list.search, row.name, row.city ?? undefined, row.cityAr ?? undefined, row.districtAr ?? undefined,
+      row.nextStep ?? undefined, ...(row.brokers ?? []));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [items, flags, view, list.search, list.filters.join(','), EXTRAS.map(extra).join('|')]);
 
@@ -135,6 +158,8 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
       broker: (row.brokers ?? []).join('، '),
       late,
       closed: row.stage === 'lost',
+      place: row.districtId ? named(row.districtAr, row.districtEn, language) : row.cityId ? named(row.cityAr, row.cityEn, language) : row.city ?? '',
+      deal: row.dealValueSar === null ? null : Number(row.dealValueSar),
     };
   }
 
@@ -154,9 +179,12 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
     { key: 'nextOn', label: w.colNextOn, kind: 'text', render: (row) => (row.nextOn ? (
       <span className="whitespace-nowrap">{row.nextOn}{row.lateBy && <span className="block text-sm font-bold text-[#8E2F22]">{row.lateBy}</span>}</span>
     ) : '—') },
+    { key: 'place', label: w.colPlace, kind: 'text', render: (row) => text(row.place, true) },
     { key: 'owner', label: w.colOwner, kind: 'text', render: (row) => text(row.owner) },
     { key: 'lastContact', label: w.colLastContact, kind: 'text', render: (row) => <span className="whitespace-nowrap">{row.lastContact}</span> },
     ...(brokersVisible ? [{ key: 'broker', label: w.colBroker, kind: 'text' as const, render: (row: CompanyRow) => text(row.broker, true) }] : []),
+    // Sortable like every money column; an empty value is a dash.
+    { key: 'deal', label: w.colDeal, kind: 'money' },
   ];
 
   const figures: KeyFigureItem[] = [
@@ -173,7 +201,9 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
   const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
   const choices: Record<typeof EXTRAS[number], { label: string; options: { value: string; label: string }[] }> = {
     stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.stage[stage] }))] },
-    city: { label: w.cityFilter, options: [{ value: '', label: w.allCities }, ...cities.map((city) => ({ value: city, label: city }))] },
+    region: { label: w.regionFilter, options: [{ value: '', label: w.allRegions }, ...places.regions] },
+    city: { label: w.cityFilter, options: [{ value: '', label: w.allCities }, ...places.cities] },
+    district: { label: w.districtFilter, options: [{ value: '', label: w.allDistricts }, ...places.districts] },
     owner: { label: w.ownerFilter, options: ownerOptions },
     checked: { label: w.checkedFilter, options: [{ value: '', label: w.allChecked }, ...CHECKED.map((value) => ({ value, label: w.checked[value] }))] },
     source: { label: w.sourceFilter, options: [{ value: '', label: w.allSources }, ...LEAD_SOURCES.map((value) => ({ value, label: w.source[value] }))] },
@@ -182,7 +212,11 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
     <div className="flex flex-col gap-4">
       {EXTRAS.map((name) => (
         <SelectField key={name} label={choices[name].label} value={extra(name)} options={choices[name].options}
-          onChange={(value) => list.setExtra(name, value)} />
+          onChange={(value) => {
+            list.setExtra(name, value);
+            if (name === 'region') { list.setExtra('city', ''); list.setExtra('district', ''); }
+            if (name === 'city') list.setExtra('district', '');
+          }} />
       ))}
     </div>
   );

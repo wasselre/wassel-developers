@@ -54,7 +54,8 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
   `);
   const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
-  for (const file of files.filter((name) => name !== MIGRATION)) {
+  // The chain before this migration, then it, then what came after it (hq-sales-files.test.mjs tests the later part).
+  for (const file of files.filter((name) => name < MIGRATION)) {
     await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
   }
   await db.exec(`
@@ -63,6 +64,9 @@ beforeAll(async () => {
     INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${ADMIN}', 'hq.users.manage');
   `);
   await db.exec(readFileSync(`${MIGRATIONS}${MIGRATION}`, 'utf8'));
+  for (const file of files.filter((name) => name > MIGRATION)) {
+    await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  }
   await db.exec(`
     INSERT INTO auth.users VALUES ('${SELLER}'), ('${VIEWER}'), ('${OUTSIDER}');
     INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES

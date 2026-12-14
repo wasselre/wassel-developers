@@ -465,15 +465,18 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
   let devFake: Promise<DevFake> | null = null;
   const devSpace = () => (devFake ??= import('./devFake').then(({ createDevFake }) => createDevFake(keys)));
   const applicationFiles = { download: async (path: string) => keys.includes('hq.applications.view') && path==='sample/cv.pdf' ? {data:new Blob(['%PDF-1.7\nSynthetic CV fixture'],{type:'application/pdf'}),error:null} : {data:null,error:new Error('permission_required')} };
-  const devFiles = {
-    upload: async (path: string, file: Blob) => (await devSpace()).storage.upload(path, file),
-    remove: async (paths: string[]) => (await devSpace()).storage.remove(paths),
-    download: async (path: string) => (await devSpace()).storage.download(path),
-    createSignedUrls: async (paths: string[], seconds: number) => (await devSpace()).storage.createSignedUrls(paths, seconds),
-  };
+  // The development space's bucket and the sales area's (company files and voice notes), on the same in-page chain.
+  const filesIn = (bucket: 'hq-dev' | 'hq-sales') => ({
+    upload: async (path: string, file: Blob) => (await devSpace()).storageFor(bucket).upload(path, file),
+    remove: async (paths: string[]) => (await devSpace()).storageFor(bucket).remove(paths),
+    download: async (path: string) => (await devSpace()).storageFor(bucket).download(path),
+    createSignedUrls: async (paths: string[], seconds: number) => (await devSpace()).storageFor(bucket).createSignedUrls(paths, seconds),
+  });
+  const devFiles = filesIn('hq-dev');
+  const salesFiles = filesIn('hq-sales');
 
   return {
-    storage: { from: (bucket: string) => (bucket === 'hq-dev' ? devFiles : applicationFiles) },
+    storage: { from: (bucket: string) => (bucket === 'hq-dev' ? devFiles : bucket === 'hq-sales' ? salesFiles : applicationFiles) },
     functions: { invoke: async (name: string, invokeOptions: { body: Record<string, unknown> }) => name === 'hq-users'
       ? usersFunction(invokeOptions.body)
       : (await devSpace()).functions.invoke(name, invokeOptions) },

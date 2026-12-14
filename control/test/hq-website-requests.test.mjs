@@ -7,7 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 const MIGRATION = '20261117000100_hq_website_requests.sql';
-const needsRequests = (name) => readFileSync(`${MIGRATIONS}${name}`, 'utf8').includes('REFERENCES public.hq_website_requests');
+// A later migration that references the requests table, or builds on HQ sales (which does), runs after it.
+const needsRequests = (name) => /REFERENCES public\.hq_website_requests|public\.hq_sales_prospects/.test(readFileSync(`${MIGRATIONS}${name}`, 'utf8'));
 const OWNER = '00000000-0000-4000-8000-000000000301';
 const VIEWER = '00000000-0000-4000-8000-000000000302';
 const NO_VIEW = '00000000-0000-4000-8000-000000000303';

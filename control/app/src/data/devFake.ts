@@ -97,23 +97,32 @@ async function seed(db: Db) {
 }
 
 // The sales calls (data/sales.ts): each argument with its type, in the order of the database function.
-const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text'][]> = {
+const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text' | 'bigint'][]> = {
   hq_sales_list: [], hq_sales_prospect: [['p_id', 'uuid']], hq_sales_prospect_save: [['p_id', 'uuid'], ['p_fields', 'jsonb']],
   hq_sales_activity_add: [['p_prospect', 'uuid'], ['p_activity', 'jsonb']],
   hq_sales_contact_save: [['p_prospect', 'uuid'], ['p_id', 'uuid'], ['p_contact', 'jsonb']], hq_sales_contact_delete: [['p_id', 'uuid']],
   hq_sales_brokers: [], hq_sales_broker_save: [['p_id', 'uuid'], ['p_broker', 'jsonb']],
   hq_sales_referral_save: [['p_prospect', 'uuid'], ['p_broker', 'uuid'], ['p_referral', 'jsonb']], hq_sales_referral_delete: [['p_id', 'uuid']],
   hq_sales_referral_unpay: [['p_id', 'uuid'], ['p_reason', 'text']],
+  hq_sales_geo: [['p_level', 'text'], ['p_parent', 'uuid']],
+  hq_sales_file_reserve: [['p_prospect', 'uuid'], ['p_name', 'text']], hq_sales_file_register: [['p_prospect', 'uuid'], ['p_file', 'jsonb']],
+  hq_sales_file_get: [['p_id', 'uuid']], hq_sales_activity_outcome: [['p_id', 'bigint'], ['p_outcome', 'text']],
 };
 
-export type DevFake = {
-  rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult>;
-  storage: {
+type Bucket = 'hq-dev' | 'hq-sales';
+
+type FakeStorage = {
     upload: (path: string, file: Blob) => Promise<{ data: unknown; error: unknown }>;
     remove: (paths: string[]) => Promise<{ data: unknown; error: unknown }>;
     download: (path: string) => Promise<{ data: Blob | null; error: unknown }>;
     createSignedUrls: (paths: string[], seconds: number) => Promise<{ data: { path: string; signedUrl: string }[] | null; error: unknown }>;
-  };
+};
+
+export type DevFake = {
+  rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult>;
+  storage: FakeStorage;
+  /** The development space's bucket, or the sales area's (hq-sales). */
+  storageFor: (bucket: Bucket) => FakeStorage;
   functions: { invoke: (name: string, options: { body: Record<string, unknown> }) => Promise<{ data: any; error: any }> };
 };
 
@@ -138,6 +147,42 @@ export function createDevFake(keys: readonly string[]): DevFake {
     });
     queue = next.then(() => undefined, () => undefined);
     return next;
+  }
+
+  function storageFor(bucket: Bucket): FakeStorage {
+    return {
+      async upload(path, file) {
+        try {
+          await asOperator((d) => d.query(`INSERT INTO storage.objects(bucket_id, name) VALUES ('${bucket}', $1)`, [path]));
+          blobs.set(path, file);
+          return { data: { path }, error: null };
+        } catch (error) {
+          return { data: null, error };
+        }
+      },
+      async remove(paths) {
+        await asOperator((d) => d.query(`DELETE FROM storage.objects WHERE bucket_id = '${bucket}' AND name = ANY($1::text[])`, [paths]));
+        for (const path of paths) blobs.delete(path);
+        return { data: paths, error: null };
+      },
+      async download(path) {
+        const visible = await asOperator((d) => d.query(`SELECT 1 FROM storage.objects WHERE bucket_id = '${bucket}' AND name = $1`, [path]));
+        const blob = blobs.get(path);
+        return visible.rows.length && blob ? { data: blob, error: null } : { data: null, error: new Error('not_found') };
+      },
+      async createSignedUrls(paths) {
+        const visible = await asOperator((d) => d.query<{ name: string }>(`SELECT name FROM storage.objects WHERE bucket_id = '${bucket}' AND name = ANY($1::text[])`, [paths]));
+        const data = visible.rows.filter((row) => blobs.has(row.name)).map((row) => {
+          let link = links.get(row.name);
+          if (!link && typeof URL.createObjectURL === 'function') {
+            link = URL.createObjectURL(blobs.get(row.name)!);
+            links.set(row.name, link);
+          }
+          return { path: row.name, signedUrl: link ?? `blob:sample/${row.name}` };
+        });
+        return { data, error: null };
+      },
+    };
   }
 
   const failure = (error: unknown): RpcResult => {
@@ -172,39 +217,8 @@ export function createDevFake(keys: readonly string[]): DevFake {
         return failure(error);
       }
     },
-    storage: {
-      async upload(path, file) {
-        try {
-          await asOperator((d) => d.query(`INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', $1)`, [path]));
-          blobs.set(path, file);
-          return { data: { path }, error: null };
-        } catch (error) {
-          return { data: null, error };
-        }
-      },
-      async remove(paths) {
-        await asOperator((d) => d.query(`DELETE FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = ANY($1::text[])`, [paths]));
-        for (const path of paths) blobs.delete(path);
-        return { data: paths, error: null };
-      },
-      async download(path) {
-        const visible = await asOperator((d) => d.query(`SELECT 1 FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = $1`, [path]));
-        const blob = blobs.get(path);
-        return visible.rows.length && blob ? { data: blob, error: null } : { data: null, error: new Error('not_found') };
-      },
-      async createSignedUrls(paths) {
-        const visible = await asOperator((d) => d.query<{ name: string }>(`SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = ANY($1::text[])`, [paths]));
-        const data = visible.rows.filter((row) => blobs.has(row.name)).map((row) => {
-          let link = links.get(row.name);
-          if (!link && typeof URL.createObjectURL === 'function') {
-            link = URL.createObjectURL(blobs.get(row.name)!);
-            links.set(row.name, link);
-          }
-          return { path: row.name, signedUrl: link ?? `blob:sample/${row.name}` };
-        });
-        return { data, error: null };
-      },
-    },
+    storage: storageFor('hq-dev'),
+    storageFor,
     functions: {
       async invoke(name, options) {
         if (name === 'hq-dev/api') {
@@ -222,6 +236,32 @@ export function createDevFake(keys: readonly string[]): DevFake {
               for (const path of paths) blobs.delete(path);
             }
             return { data: { result }, error: null };
+          } catch (error) {
+            const code = /^[a-z_]+$/.test((error as Error).message ?? '') ? (error as Error).message : 'failed';
+            return { data: null, error: { context: { json: async () => ({ error: code }) } } };
+          }
+        }
+        // The sales area's helpers (hq-sales function): a link to a file, and letting a file go with its stored copy.
+        if (name === 'hq-sales/file-url' || name === 'hq-sales/file-delete') {
+          const id = (options.body as { id?: string }).id ?? null;
+          try {
+            if (name === 'hq-sales/file-delete') {
+              const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.hq_sales_file_delete($1::uuid) AS r`, [id])); // eslint-disable-line @typescript-eslint/no-explicit-any
+              const path = rows.rows[0]?.r?.path;
+              if (path) {
+                // As the function does with its service role: the stored copy goes, whoever uploaded it.
+                const d = await db();
+                await d.query(`DELETE FROM storage.objects WHERE bucket_id = 'hq-sales' AND name = $1`, [path]);
+                blobs.delete(path);
+              }
+              return { data: { result: { deleted: rows.rows[0]?.r?.deleted ?? null } }, error: null };
+            }
+            const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.hq_sales_file_get($1::uuid) AS r`, [id])); // eslint-disable-line @typescript-eslint/no-explicit-any
+            const file = rows.rows[0]?.r;
+            const links = await storageFor('hq-sales').createSignedUrls([file.path], 600);
+            const url = links.data?.[0]?.signedUrl;
+            if (!url) return { data: null, error: { context: { json: async () => ({ error: 'file_not_stored' }) } } };
+            return { data: { result: { url, name: file.name, mime: file.mime, size: file.size } }, error: null };
           } catch (error) {
             const code = /^[a-z_]+$/.test((error as Error).message ?? '') ? (error as Error).message : 'failed';
             return { data: null, error: { context: { json: async () => ({ error: code }) } } };

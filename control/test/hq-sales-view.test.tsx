@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { loadBrokers, loadSales, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, uploadSalesFile, type SalesList } from '../app/src/data/sales';
+import { readMapsPoint } from '@/lib/urlUtils';
 import type { HqSource } from '../app/src/data/hq';
 import { ControlI18nProvider, type Language } from '../app/src/i18n';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
@@ -241,5 +242,72 @@ describe('sales screens', () => {
   it('says who grants the section when the key is missing', async () => {
     const renderer = await render({ name: 'sales' }, createFakeHqSource({ keys: [] }), [], 'ar');
     expect(shown(renderer)).toContain('لا تملك صلاحية عرض المبيعات');
+  });
+
+  it('shows a company’s place, office point and value, and saves a location from a pasted Google Maps link', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const located = data.items.find((row) => row.officeLat !== null && row.districtId && row.dealValueSar !== null)!;
+    const renderer = await render({ name: 'salesCompany', id: located.id }, source);
+    await settle(renderer, 'Open in Google Maps');
+    expect(shown(renderer)).toContain(located.districtEn!);
+    expect(shown(renderer)).toContain(`https://www.google.com/maps?q=${located.officeLat},${located.officeLng}`);
+    expect(shown(renderer)).toContain('Expected deal value for Wassel (yearly)');
+
+    const plain = data.items.find((row) => row.cityId === null && row.officeLat === null && row.stage === 'lead')!;
+    const second = await render({ name: 'salesCompany', id: plain.id }, source);
+    await settle(second, 'Location');
+    const card = second.root.find((node) => node.type === 'section' && node.props['aria-labelledby'] === 'sales-location');
+    const edit = card.findAll((node) => node.type === 'button' && /^(Edit|Set the location)$/.test(textOf(node)))[0]!;
+    await act(async () => { edit.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    // A short share link cannot be read: it says so and asks for the full link.
+    await settle(second, 'Google Maps link');
+    const linkBox = second.root.findAll((node) => node.type === 'input' && node.props.inputMode === 'url')[0]!;
+    await act(async () => { linkBox.props.onChange({ target: { value: 'https://maps.app.goo.gl/abc123' } }); });
+    await settle(second, 'short link');
+    await act(async () => { second.root.findAll((node) => node.type === 'input' && node.props.inputMode === 'url')[0]!
+      .props.onChange({ target: { value: 'https://www.google.com/maps/place/Office/@24.7741,46.7385,17z/data=!3d24.77421!4d46.73862' } }); });
+    await settle(second, 'We read the coordinates from the link.');
+    await click(second, 'Save the location');
+    await settle(second, 'Open in Google Maps');
+    const detail = await loadProspect(source, plain.id);
+    expect(detail.prospect).toMatchObject({ officeLat: 24.77421, officeLng: 46.73862 });
+    expect(detail.prospect.officeMapsUrl).toContain('!3d24.77421');
+  }, 60000);
+
+  it('shows a voice-only contact with its player and says transcription is not set up in sample mode', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const company = data.items.find((row) => row.stage === 'lead')!;
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'voice-note.webm', { type: 'audio/webm' });
+    await addActivityWithVoice(source, company.id, { kind: 'visit' }, { file, durationS: 42 });
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'Logged as a voice note only.');
+    expect(shown(renderer)).toContain('0:42');
+    await click(renderer, /^Turn into text$/);
+    await settle(renderer, 'Turning voice into text is not set up in HQ yet');
+  }, 60000);
+
+  it('lists a company’s files and takes one away only after the undo time', async () => {
+    const source = createFakeHqSource();
+    const company = (await loadSales(source) as SalesList).items[3]!;
+    await uploadSalesFile(source, company.id, new File(['%PDF-1.7'], 'offer.pdf', { type: 'application/pdf' }));
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'offer.pdf');
+    expect(shown(renderer)).toContain('Add a file');
+    expect((await loadProspect(source, company.id)).files).toHaveLength(1);
+  }, 60000);
+});
+
+describe('Google Maps links', () => {
+  it('reads the pin, the viewport, a query and a typed pair, and names short links', () => {
+    expect(readMapsPoint('https://www.google.com/maps/place/X/@24.1,46.1,17z/data=!3d24.7742!4d46.7386')).toEqual({ kind: 'point', lat: 24.7742, lng: 46.7386 });
+    expect(readMapsPoint('https://www.google.com.sa/maps/@24.71,46.67,15z')).toEqual({ kind: 'point', lat: 24.71, lng: 46.67 });
+    expect(readMapsPoint('https://maps.google.com/?q=21.5,39.17')).toEqual({ kind: 'point', lat: 21.5, lng: 39.17 });
+    expect(readMapsPoint('24.7136, 46.6753')).toEqual({ kind: 'point', lat: 24.7136, lng: 46.6753 });
+    expect(readMapsPoint('https://maps.app.goo.gl/AbCd')).toEqual({ kind: 'short' });
+    expect(readMapsPoint('https://goo.gl/maps/AbCd')).toEqual({ kind: 'short' });
+    expect(readMapsPoint('https://www.google.com/maps/place/Riyadh')).toEqual({ kind: 'none' });
+    expect(readMapsPoint('https://google.evil.com/maps/@24.7,46.6,15z')).toEqual({ kind: 'none' });
   });
 });

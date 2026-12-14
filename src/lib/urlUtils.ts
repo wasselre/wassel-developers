@@ -132,3 +132,29 @@ export function shortenGoogleMapsUrl(input: string): string {
   // this also makes the function idempotent on its own output.
   return short.length < raw.length ? short : input;
 }
+
+/** What a pasted Google Maps link (or a typed "lat, lng" pair) says about a place. */
+export type MapsPoint =
+  | { kind: 'point'; lat: number; lng: number }
+  /** A maps.app.goo.gl / goo.gl/maps share link: its point sits behind a redirect the browser cannot follow. */
+  | { kind: 'short' }
+  | { kind: 'none' };
+
+/**
+ * Reads the coordinates out of a pasted Google Maps link (the same rules as `shortenGoogleMapsUrl`: the place pin,
+ * then the viewport centre, then q/query/ll), or out of a bare "24.71, 46.67" pair. Short share links are reported as
+ * such so the caller can ask for the full link instead.
+ */
+export function readMapsPoint(input: string): MapsPoint {
+  const raw = typeof input === 'string' ? input.trim() : '';
+  if (!raw) return { kind: 'none' };
+  const pair = coordsFromMatch(raw.match(new RegExp(`^${COORD}\\s*[,،]\\s*${COORD}$`)));
+  if (pair) return { kind: 'point', lat: Number(pair.lat), lng: Number(pair.lng) };
+  const url = parseUrl(raw);
+  if (!url) return { kind: 'none' };
+  const host = url.hostname.toLowerCase();
+  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && /^\/maps(?:\/|$)/.test(url.pathname))) return { kind: 'short' };
+  if (!isGoogleMapsUrl(url)) return { kind: 'none' };
+  const coords = extractMapsLatLng(url);
+  return coords ? { kind: 'point', lat: Number(coords.lat), lng: Number(coords.lng) } : { kind: 'none' };
+}

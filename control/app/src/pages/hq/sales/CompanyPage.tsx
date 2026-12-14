@@ -1,6 +1,6 @@
-// A sales company (P13.K1): its stage, next step and contacts log in the main column; its details, people, referral,
-// stage history and the research facts in the side column.
-import { useState, type ReactNode } from 'react';
+// A sales company (P13.K1): its stage, next step and contacts log (with voice notes) in the main column; its details,
+// location, value, files, people, referral, stage history and the research facts in the side column.
+import { useEffect, useState, type ReactNode } from 'react';
 import { PageTop, type PageTag } from '@/components/ui/standard/PageTop';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { RecordLayout } from '@/components/ui/standard/RecordLayout';
@@ -18,13 +18,14 @@ import { money, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
   BROKERS_MANAGE, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, STAGES, daysFrom, deleteContact, deleteReferral, isLate,
-  loadProspect, loadSales, saveContact, saveProspect, saveReferral, unpayReferral,
+  loadProspect, loadSales, saveContact, saveProspect, saveReferral, transcribeVoice, unpayReferral,
   type Checked, type LeadSource, type ProspectFields, type SalesContact, type SalesDetail, type SalesOwner, type SalesReferral, type SalesStage,
 } from '../../../data/sales';
 import { useCan } from '../access';
 import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { emailProblem, phoneProblem } from './AddRecords';
+import { FilesCard, LocationCard, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
   Card, Pairs, SalesState, Terms, dayWords, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
@@ -49,6 +50,19 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   const { run } = useUndoableAction();
   const back = () => navigate({ name: 'sales' });
   const ready = state.kind === 'ready' ? state.data : null;
+
+  // Voice notes being turned into text are asked about every 15 seconds while the page is open (by those who manage,
+  // who started them); the log shows the text once it is there.
+  const pendingVoices = usePendingVoices(ready?.detail ?? null);
+  useEffect(() => {
+    if (!canManage || pendingVoices.length === 0) return undefined;
+    const timer = setInterval(() => {
+      Promise.all(pendingVoices.map((id) => transcribeVoice(source, id, true).catch(() => ({ status: 'pending' as const }))))
+        .then((answers) => { if (answers.some((answer) => answer.status !== 'pending')) refresh(); });
+    }, 15_000);
+    return () => clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManage, source, pendingVoices.join(',')]);
 
   if (!ready) {
     return (
@@ -95,12 +109,15 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   const main = (
     <>
       <NextStepCard prospect={prospect} today={today} canManage={canManage} onChange={() => setOpen({ kind: 'step' })} />
-      <LogCard detail={detail} />
+      <LogCard source={source} detail={detail} canManage={canManage} onChanged={refresh} onFailure={failure.report} />
     </>
   );
   const side = (
     <>
       <DetailsCard source={source} detail={detail} owners={owners} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
+      <LocationCard source={source} detail={detail} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
+      <ValueCard source={source} detail={detail} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
+      <FilesCard source={source} detail={detail} canManage={canManage} onChanged={refresh} onFailure={failure.report} />
       <PeopleCard source={source} prospectId={prospect.id} contacts={contacts} canManage={canManage} onOpen={(person) => setOpen({ kind: 'person', person })}
         onChanged={refresh} onFailure={failure.report} />
       {brokersVisible && referrals && (
@@ -181,7 +198,9 @@ function NextStepCard({ prospect, today, canManage, onChange }: { prospect: Sale
   );
 }
 
-function LogCard({ detail }: { detail: SalesDetail }) {
+function LogCard({ source, detail, canManage, onChanged, onFailure }: {
+  source: HqSource; detail: SalesDetail; canManage: boolean; onChanged: () => void; onFailure: (error: unknown) => void;
+}) {
   const { language, w } = useSalesWords();
   const { activities } = detail;
   return (
@@ -195,7 +214,10 @@ function LogCard({ detail }: { detail: SalesDetail }) {
                 {activity.withWhom && <span className="text-base font-bold text-brand-shade">{w.withWhom('')}<bdi>{activity.withWhom}</bdi></span>}
                 <span className="text-sm text-brand-earth">{whenWords(activity.at, language)}</span>
               </div>
-              <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade"><bdi>{activity.outcome}</bdi></p>
+              {activity.outcome
+                ? <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade"><bdi>{activity.outcome}</bdi></p>
+                : <p className="text-base text-brand-earth">{w.voiceOnly}</p>}
+              {activity.voice && <VoiceInLog source={source} activity={activity} canManage={canManage} onChanged={onChanged} onFailure={onFailure} />}
               {activity.byName !== null && <p className="text-sm text-brand-earth">{w.by('')}<bdi>{personWords(activity.byName, w.noName)}</bdi></p>}
             </li>
           ))}

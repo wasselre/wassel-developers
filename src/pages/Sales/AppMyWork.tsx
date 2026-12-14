@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PhoneIncoming, X } from 'lucide-react';
-import { Button, IconButton } from '@/components/ui/standard/Button';
+import { IconButton } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { formatDate, toDateValue } from '@/components/ui/standard/dates';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -27,13 +27,14 @@ import { matchesNameOrPhone } from './lib/salesClientFilters';
 import { ALL_KINDS, callKind, kindTabs, whatsappKind } from './lib/taskKinds';
 import { ALL_FOLLOWUP_FILTERS, AllFollowups } from './components/work/AllFollowups';
 import { matchingObligations, showsWaitingMessages, useResponseBoard, WaitingMessages } from './components/work/WaitingMessages';
-import { DutyLine, QualityCorrections } from './components/work/WorkNotices';
+import { QualityCorrections, useDutyNote } from './components/work/WorkNotices';
 import { AppointmentsList, TaskLaneList, WORK_PAGE } from './components/work/WorkLists';
 import { recordsFirst, WorkTaskCard } from './components/work/WorkTaskCard';
 import { lateCount, WORK_LANES, type WorkLane } from './components/work/workRules';
 import { workText } from './components/work/workText';
 import '@/components/ui/standard/tokens.css';
 import './components/work/myWork.css';
+import './salesHome.css';
 
 const TaskChatModal = lazy(() => import('./components/TaskChatModal'));
 
@@ -188,6 +189,12 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
         : nothing ? (responses.settled ? 'empty' : 'loading')
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
+  const dutyNote = useDutyNote(language);
+  // P13.S1.2: «عميل جديد» sits in the header row (in the bottom bar on a phone). It is the main button only while no card
+  // holds the screen's one main action (P1.2); then it is the row's secondary button. Only with the work shown: the empty
+  // state offers it itself, and loading, failure and no access offer nothing.
+  const newClient = simple || status !== 'ready' ? undefined : { label: t.newClient, onClick: openNewClient };
+  const newClientIsMain = !(mainTask || messagesMain);
 
   const card = (task: FollowupTask, chat: boolean) => (
     <WorkTaskCard
@@ -211,9 +218,16 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
 
   return (
     <div className="my-work" dir={standardDirection(language)}>
-      <PageTop title={t.title} kind={formatDate(toDateValue(today), today, language)} phone={narrow} />
-      {/* The duty roster: which duties I hold right now. */}
-      <DutyLine language={language} />
+      {/* P13.F1: one header row: the title, today's date, the duty roster's line as the quiet note (which duties I hold
+          right now; it says what the lists below hold) and «عميل جديد». */}
+      <PageTop
+        title={t.title}
+        kind={formatDate(toDateValue(today), today, language)}
+        note={dutyNote ?? undefined}
+        primary={newClient && newClientIsMain ? newClient : undefined}
+        secondaryButton={newClient && !newClientIsMain ? newClient : undefined}
+        phone={narrow}
+      />
       {policyFailures > 0 && policyFailures !== policyClosed && (
         <FailureBanner message={t.policyFailed} attempt={policyFailures} onRetry={loadPolicy} onClose={() => setPolicyClosed(policyFailures)} />
       )}
@@ -242,9 +256,6 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
             </div>
             {canOverview && !simple && (
               <FilterChip pressed={team} onChange={(pressed) => list.setFilters(pressed ? [TEAM] : [])}>{t.team}</FilterChip>
-            )}
-            {!simple && (
-              <Button tone={mainTask || messagesMain ? 'secondary' : 'main'} icon={<icons.plus />} onClick={openNewClient}>{t.newClient}</Button>
             )}
           </div>
 

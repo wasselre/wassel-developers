@@ -1,10 +1,10 @@
 /**
  * My Work's two notices: the duty line (which duties I hold right now and until when, from app_my_duty, refreshed
- * every minute while visible; PARITY B1) and the corrections from my own quality reviews (Level Zero phase 5,
- * acknowledged with «اطلعت عليها»; PARITY F1–F4). Both stay away when there is nothing to say or they cannot load.
+ * every minute while visible; PARITY B1), shown as the header's note, and the corrections from my own quality reviews
+ * (Level Zero phase 5, acknowledged with «اطلعت عليها»; PARITY F1–F4). Both stay away when there is nothing to say or they cannot load.
  */
 import { useEffect, useState } from 'react';
-import { BellRing, ClipboardCheck, Coffee } from 'lucide-react';
+import { ClipboardCheck } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { latinDigits } from '@/components/ui/standard/format';
@@ -14,7 +14,12 @@ import { loadMyDuty, myDutyLine } from '@/lib/levelZero/duties';
 import { RUBRIC, acknowledgeReview, loadMyReviews, type MyReview } from '@/lib/levelZero/report';
 import { workText } from './workText';
 
-export function DutyLine({ language }: { language: StandardLanguage }) {
+/**
+ * The duty line's words (which duties I hold right now and until when, or the next duty), refreshed every minute while
+ * visible; null while it loads or cannot. My Work shows them as its header's quiet note (P13.S1, the row's end): they
+ * say what the page's lists hold, so they no longer take a row of their own. Times in Latin digits (B6.1).
+ */
+export function useDutyNote(language: StandardLanguage): string | null {
   const [duty, setDuty] = useState<MyDuty | null>(null);
   useEffect(() => {
     let live = true;
@@ -27,14 +32,7 @@ export function DutyLine({ language }: { language: StandardLanguage }) {
   }, []);
   if (!duty) return null;
   const line = myDutyLine(duty, language === 'ar');
-  return (
-    <p role="status" data-testid="duty-line" className={`my-work-duty${line.onDuty ? ' my-work-duty--on' : ''}`}>
-      {line.onDuty ? <BellRing size={20} aria-hidden="true" /> : <Coffee size={20} aria-hidden="true" />}
-      {/* B6.1: the times are written with Latin digits. */}
-      <span className="my-work-duty__text">{latinDigits(line.text)}</span>
-      {line.next && <span className="my-work-duty__next">{latinDigits(line.next)}</span>}
-    </p>
-  );
+  return latinDigits([line.text, line.next].filter(Boolean).join(' · '));
 }
 
 export function QualityCorrections({ language }: { language: StandardLanguage }) {

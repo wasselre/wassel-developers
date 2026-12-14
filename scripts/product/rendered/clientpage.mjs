@@ -188,15 +188,23 @@ async function checkReady(page, origin, width, height, lang) {
   if (dir !== (lang === 'en' ? 'ltr' : 'rtl')) throw new Error(`${label}: page direction is ${dir}`);
   const basics = await checkBasics(page, label, width, 1);
   // UI-S7-1: the side column stops below the app's sticky top bar (--shell-bar-h), not under it.
-  if (!phone && await page.locator('.client-page__side').count()) {
+  if (!phone && await page.locator('.client-record__side').count()) {
     const top = await page.evaluate(() => {
       document.documentElement.style.setProperty('--shell-bar-h', '64px');
-      const side = document.querySelector('.client-page__side');
+      const side = document.querySelector('.client-record__side');
       const value = side ? getComputedStyle(side).top : '';
       document.documentElement.style.removeProperty('--shell-bar-h');
       return value;
     });
-    if (top !== '80px') throw new Error(`${label}: the side column sticks at ${top}, not below a 64 px top bar (80px)`);
+    if (top !== '80px') throw new Error(`${label}: the side column sticks at ${top}, not below a 64 px top bar (80px)`);    // UI-CR-1: and it stays there while the page scrolls under it (sticky inside a cell as tall as MAIN).
+    const stays = await page.evaluate(async () => {
+      window.scrollTo(0, 400);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const top = Math.round(document.querySelector('.client-record__side').getBoundingClientRect().top);
+      window.scrollTo(0, 0);
+      return { top, scrolled: Math.round(window.scrollY) };
+    });
+    if (stays.top < 0) throw new Error(`${label}: the side column scrolls away (top ${stays.top} px after scrolling 400)`);
   }
 
   // L2.1-L2.3: identity and stage, then the next step first in the overview, then «تبحث عن», then what was sent or done.

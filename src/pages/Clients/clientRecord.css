@@ -24,6 +24,7 @@
 
 .client-record__side {
   display: grid;
+  height: 100%;
   gap: var(--standard-space-16);
   align-content: start;
   min-width: 0;
@@ -32,4 +33,33 @@
 /* A phone or a page squeezed beside a pop-up or the side menu has no side column: MAIN takes the record's width. */
 .client-record--single .standard-record__columns {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* UI-CR-1: beside MAIN the side cell sticks below the app's sticky top bar (--shell-bar-h, Header.tsx), so the contact
+   buttons and the latest activity stay in view while a long tab is read. The cell stretches to the row, so its sticky
+   card has the whole of MAIN's height to travel. */
+@container standard-record (min-width: 900px) {
+  .client-record .standard-record__side {
+    align-self: stretch;
+  }
+
+  .client-record .client-record__side {
+    position: sticky;
+    top: calc(var(--shell-bar-h, 0px) + var(--standard-space-16));
+    height: auto;
+  }
+}
+
+/* UI-CR-3, UI-CR-4: a long name takes at most two lines, with the whole of it on hover, and the row's buttons and tags
+   line up with the title's first line. */
+.client-record__name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.client-record__head .standard-page-top__row--one {
+  align-items: flex-start;
 }

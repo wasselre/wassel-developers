@@ -508,10 +508,11 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     <div ref={pageRef} className={`client-page${slim ? ' client-page--slim' : ''}${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
       {/* On a phone the app's top bar carries back, named for where it goes (the shell's record-page bar, F3), so the
           page drops its own; an embedded page (opened over a chat) keeps it, as it closes the overlay. On a phone the
-          tools stay in this small row: the page's bottom bar is the contact bar (L2.4). */}
-      {narrow && (
+          tools stay in this small row: the page's bottom bar is the contact bar (L2.4). A page squeezed beside the side
+          menu or a pop-up keeps back and tools on this row too, so «الأدوات» never stands alone under the title (UI-CR-2). */}
+      {(narrow || slim) && (
         <div className="client-page__top-row">
-          {embedded && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
+          {(!narrow || embedded) && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
           {ready && <Button tone="secondary" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>{t.tools}</Button>}
         </div>
       )}
@@ -519,13 +520,13 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       {/* P13.S1, L2.1: one header row on a computer: back, who the client is (name and one line of context), the client's
           status as tags and «الأدوات» as the row's one secondary button. */}
       <div className="client-record__head">
-        {!narrow && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
-        {ready && !narrow
-          ? <PageTop title={name} subtitle={subtitle} tags={tags}
+        {!narrow && !slim && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
+        {ready && !narrow && !slim
+          ? <PageTop title={<span className="client-record__name" title={name}>{name}</span>} subtitle={subtitle} tags={tags}
             secondaryButton={{ label: t.tools, onClick: () => setToolsOpen(true) }} />
-          : <PageTop title={ready ? name : t.profile} subtitle={ready ? subtitle : undefined} phone={narrow} />}
+          : <PageTop title={ready ? <span className="client-record__name" title={name}>{name}</span> : t.profile} subtitle={ready ? subtitle : undefined} phone={narrow} />}
       </div>
-      {ready && narrow && tags.length > 0 && (
+      {ready && (narrow || slim) && tags.length > 0 && (
         <div className="client-page__chips">{tags.map((tag) => <StatusChip key={tag.key} tone={tag.tone}>{tag.label}</StatusChip>)}</div>
       )}
 
@@ -554,7 +555,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
               </>
             )}
             side={showSide ? (
-              <aside className="client-page__side client-record__side" aria-label={t.contact}>
+              <aside className="client-record__side" aria-label={t.contact}>
                 {notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}
                 <section className="client-record__contact"><RecordContactBar {...contact} placement="column" /></section>
                 <LatestActivity view={view} ctx={ctx} onWhatsApp={whatsApp} />

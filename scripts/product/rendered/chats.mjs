@@ -217,6 +217,30 @@ async function checkInbox(page, origin, width, lang) {
   const most = phone ? 110 : 100;
   if (head.first > most) throw new Error(`${label}: the first chat starts ${head.first} px under the list's top (at most ${most})`);
   {
+    // UI-CH-1: a full name typed into the search reads whole, here, at a 944 px page (a 360 px list) and with two lines.
+    const fits = async (where) => {
+      const box = page.getByRole('searchbox', { name: ar ? 'بحث في المحادثات' : 'Search chats' });
+      await box.fill(ar ? 'عبدالله السبيعي' : 'Abdullah Alsubaie');
+      const m = await box.evaluate((e) => ({ room: e.clientWidth, text: e.scrollWidth }));
+      await box.fill('');
+      await page.locator('body').click({ position: { x: 1, y: 1 } });
+      if (m.text > m.room + 1) throw new Error(`${label}: ${where}: the typed name needs ${m.text} px, the search shows ${m.room}`);
+    };
+    await fits('the inbox');
+    if (!phone) {
+      await page.setViewportSize({ width: 1290, height: 900 });
+      await open(page, origin, 1290, `?frame=sales${ar ? '' : '&lang=en'}`);
+      await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+      await fits('a 1290 px window beside the side menu');
+      await page.setViewportSize({ width, height: 900 });
+    }
+    await open(page, origin, width, `?lines=both${ar ? '' : '&lang=en'}`);
+    await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+    await fits('two lines');
+    await open(page, origin, width, ar ? '' : '?lang=en');
+    await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  }
+  {
     // UI-CH-4: with two lines their chips are one row (swiping sideways when they do not fit), never a second row.
     await open(page, origin, width, `?lines=both${ar ? '' : '&lang=en'}`);
     await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });

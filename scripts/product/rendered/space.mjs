@@ -181,6 +181,8 @@ const REPRESENTATIVES = [
   { key: 'procurement/requests', url: '/design-standard-procurement-preview.html', bar: true },
   { key: 'legal/review', url: '/design-standard-legal-preview.html', bar: true },
   { key: 'sales/mywork', url: '/design-standard-mywork-preview.html', bar: true },
+  // The clients list on the standard (Sales design move, owner order 14 Dec 2026): a manager's list, the widest table.
+  { key: 'sales/clients', url: '/design-standard-screens-preview.html?role=manager', bar: true },
   { key: 'marketing/home', url: '/marketing-workspace-preview.html', bar: true },
   { key: 'chats/list', url: '/design-standard-chats-preview.html', bar: true },
   { key: 'financing/calculator', url: '/design-standard-financing-preview.html', bar: false },

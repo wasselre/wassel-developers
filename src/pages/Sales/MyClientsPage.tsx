@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -26,18 +26,20 @@ import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
+import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { EmptyState, ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { stageFromClientStage, type StageStep } from '@/components/ui/standard/StageBar';
 import { formatFull, lateWords } from '@/components/ui/standard/dates';
-import { latinDigits, moneyShort, phone as formatPhone } from '@/components/ui/standard/format';
+import { latinDigits, moneyShort, phone as formatPhone, riyalUnit } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowPage, useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useListState } from '@/components/ui/standard/useListState';
+import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { followupChannel, indexClientFollowups } from './lib/myWork';
 import { buildRelatedCountsIndex, enrichClients, type SalesClient } from './lib/salesClients';
 import {
@@ -66,6 +68,7 @@ import ClientBoard from './components/ClientBoard';
 import CorrectOutcomeWindow from '@/pages/Clients/components/outcome/CorrectOutcomeWindow';
 import { canOfferCorrection } from '@/lib/appSales/outcomeCorrection';
 import { buildBoard, type BoardGrouping } from './lib/clientBoard';
+import './salesClients.css';
 
 /** Read an assignee field's user id (scalar, array, or { user_id } shapes). */
 function ownerIdOf(v: unknown): string | null {
@@ -202,7 +205,8 @@ const TEXT = {
     record: 'تسجيل النتيجة',
     financing: 'التمويل',
     correct: 'تصحيح النتيجة',
-    columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
+    columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', nextShort: 'التالي', late: 'التأخير', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
+    viewsLabel: 'عرض العملاء',
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
     wantsGroup: 'يريد الشراء ولم يناسبه العرض',
@@ -247,7 +251,8 @@ const TEXT = {
     record: 'Record the result',
     financing: 'Financing',
     correct: 'Correct outcome',
-    columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
+    columns: { name: 'Client', stage: 'Stage', next: 'Next step', nextShort: 'Next', late: 'Late by', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
+    viewsLabel: 'Client views',
     unnamed: 'Unnamed client',
     noRep: 'No rep',
     wantsGroup: 'Wants to buy, offer didn’t fit',
@@ -258,6 +263,9 @@ const TEXT = {
 type ViewKey = keyof (typeof TEXT)['ar']['views'];
 /** Late clients are urgent, so they stay beside «كل العملاء». A phone shows the first three, the rest under «المزيد». */
 const VIEW_KEYS: ViewKey[] = ['all', 'late', 'recent', 'today', 'week'];
+/** P13.S3.1, S3.4: four of the views are the key-figure boxes that filter the list; the week is a chip in the filter row. */
+const BOX_VIEWS: ViewKey[] = ['all', 'late', 'recent', 'today'];
+const WEEK_CHIP = 'view:week';
 
 /**
  * Narrower than this (a tablet, or beside the side menu) the full table would cut off a row's actions. The row then has
@@ -395,6 +403,13 @@ function safeFull(iso: string | null, now: number, language: StandardLanguage): 
   return formatFull(at, new Date(now), language);
 }
 
+/** A phone card's time: the date and time without the weekday, so the next step fits one line (P13.S9.4). The
+ *  weekday is the first word of `formatFull` in both languages. */
+function safeShort(iso: string | null, now: number, language: StandardLanguage): string | null {
+  const full = safeFull(iso, now, language);
+  return full ? full.replace(/^\S+\s/, '') : null;
+}
+
 function toRow(sc: SalesClient, now: number, language: StandardLanguage): ClientRow {
   const isAr = language === 'ar';
   const t = TEXT[language];
@@ -442,10 +457,12 @@ function callTarget(raw: string | null): { href: string; shown: string } | null 
   return normalised && href ? { href, shown: formatPhone(normalised) } : null;
 }
 
-function budgetText(view: ClientView, language: StandardLanguage): string | null {
+/** The budget as a range; a phone card (`short`) gives only its top, so it sits beside the name (P13.S9.4) and the
+ *  full range stays on the client's page. */
+function budgetText(view: ClientView, language: StandardLanguage, short = false): string | null {
   const { min, max } = view.budget ?? { min: null, max: null };
   const ok = (value: number | null): value is number => typeof value === 'number' && Number.isFinite(value);
-  if (ok(min) && ok(max) && min !== max) return `${moneyShort(min, language)} – ${moneyShort(max, language)}`;
+  if (!short && ok(min) && ok(max) && min !== max) return `${moneyShort(min, language)} – ${moneyShort(max, language)}`;
   if (ok(max)) return moneyShort(max, language);
   if (ok(min)) return moneyShort(min, language);
   return null;
@@ -549,11 +566,6 @@ export default function MyClientsPage() {
   const teamScope = isManager && !activeQuick.includes('mine');
   // BW-7: back from a client's follow-up returns to this list as it is, filters included.
   const returnTo = `${location.pathname}${list.query}`;
-  // On a phone the filters are one line that swipes: the chosen view is brought into sight.
-  useEffect(() => {
-    if (!narrow) return;
-    pageRef.current?.querySelector?.('.standard-list-controls__view[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [narrow, view, pageRef]);
 
   const now = useClientListClock();
 
@@ -998,6 +1010,7 @@ export default function MyClientsPage() {
   };
 
   const recent = view === 'recent';
+  const run = (action: DataRowAction) => { if (action.href) window.location.href = action.href; else action.onClick?.(); };
   // «آخر التعاملات»: the outcome recorded last and its time, beside the client.
   const outcomeColumn: DataColumn<ClientRow> = {
     key: 'latestResult',
@@ -1011,11 +1024,42 @@ export default function MyClientsPage() {
         <span className="font-bold">{row.latestResult ?? row.latestType ?? '—'}</span>
         <span className="text-sm font-medium text-brand-earth">
           {row.latestResult && row.latestType && <>{row.latestType} · </>}
-          <span className={tight ? undefined : 'whitespace-nowrap'}><Num>{whenText(row.latestAt, language, now) ?? ''}</Num></span>
+          <span className="whitespace-nowrap"><Num>{whenText(row.latestAt, language, now) ?? ''}</Num></span>
         </span>
       </span>
     ),
   };
+  // P13.S5.1: a computer row is two lines (56–64 px). What used to stand under the name moves to its own column or
+  // into the row's menu, and every fact stays (P13.S8.1): status under the stage, the rep in its own column, the rest on
+  // the client's page.
+  const contactLine = (row: ClientRow) => {
+    const phone = row.phone ? (callTarget(row.phone)?.shown ?? formatPhone(row.phone)) : null;
+    if (!row.code && !phone) return null;
+    return (
+      <span className="sales-clients__sub">
+        {row.code && <Num className="whitespace-nowrap">{row.code}</Num>}{row.code && phone && ' · '}
+        {phone && <bdi dir="ltr" className="whitespace-nowrap">{phone}</bdi>}
+      </span>
+    );
+  };
+  const stageLine = (row: ClientRow) => {
+    // A lost client who still wants to buy: the reason says more than the status, so it takes the status's line.
+    if (row.wants) return <span className="sales-clients__sub font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>;
+    const named = row.stage?.step ? row.stage.label : null;
+    if (!named && !row.status) return null;
+    return (
+      // A long line ends in «…»; the whole of it shows on hover.
+      <span className="sales-clients__sub" data-stage-status={row.status ? '' : undefined}
+        title={[named, row.status && `${t.columns.status}: ${row.status}`].filter(Boolean).join(' · ')}>
+        {named && <span className="font-bold text-brand-shade">{named}</span>}{named && row.status && ' · '}
+        {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
+        {row.status && <>{t.columns.status}: {row.status}</>}
+      </span>
+    );
+  };
+  const stageChip = (row: ClientRow) => row.stage
+    ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!cards && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span>
+    : null;
   const tableColumns: DataColumn<ClientRow>[] = [
     {
       key: 'name',
@@ -1023,105 +1067,107 @@ export default function MyClientsPage() {
       kind: 'text',
       primary: true,
       phone: 'title',
-      // The client's code under the name, as the old card showed it; the open button is still named by the name.
-      // UI-7: on a computer the phone sits under them too, so the row fits without its own column. On a phone card
-      // the number is the call link under the card instead.
-      render: (row) => (
-        <span className="flex flex-col">
+      // The client's code and number on the second line; the open button is still named by the name. A tight page
+      // has no stage column: the stage sits beside the name and the status takes the second line.
+      render: (row) => cards ? (
+        // P13.S9.4: the name alone on the first line; a lost client who still wants to buy says so beside the tag.
+        <span>{row.name}</span>
+      ) : (
+        <span className="sales-clients__cell">
           {tight && row.stage
-            ? <span className="flex flex-wrap items-center gap-1"><span>{row.name}</span><span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{row.stage.label}</StatusChip></span></span>
-            : <span>{row.name}</span>}
-          {/* «آخر التعاملات» keeps its rows short: the code and the number share a line. */}
-          {(recent || tight) && !cards ? (row.code || row.phone) && (
-            <span className="text-sm font-medium text-brand-earth">
-              {row.code && <Num className="whitespace-nowrap">{row.code}</Num>}{row.code && row.phone && ' · '}
-              {row.phone && <bdi dir="ltr" className="whitespace-nowrap text-brand-shade">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
-            </span>
-          ) : row.code && <Num className="self-start text-sm font-medium text-brand-earth">{row.code}</Num>}
-          {!recent && !tight && !cards && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
-          {/* UI-SI-05: a manager's computer table names the rep here rather than in its own column, so the actions fit. */}
-          {!cards && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
-          {(tight || cards) && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
-          {tight && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
+            ? <span className="sales-clients__line"><span className="sales-clients__name">{row.name}</span>{stageChip(row)}</span>
+            : <span className="sales-clients__name">{row.name}</span>}
+          {tight ? (stageLine(row) ?? contactLine(row)) : contactLine(row)}
         </span>
       ),
     },
     ...(recent ? [outcomeColumn] : []),
-    ...(tight ? [] : [{
+    ...(tight || cards ? [] : [{
       key: 'stage',
       label: t.columns.stage,
       kind: 'status' as const,
-      phone: 'chip' as const,
-      // One line, so a longer stage name ("Visit appointment") never breaks out of its chip. UI-SI-05: on a computer the
-      // status sits under it, so the row's actions fit beside the side menu at 1366.
-      // On a computer a stored stage more specific than its step shows the step as the chip and its own name under it,
-      // as the stage bar does (P12), so the longest English name never widens the table past the side menu.
       render: (row: ClientRow) => (
-        <span className="flex flex-col items-start gap-1">
-          {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!cards && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
-          {/* A lost client who still wants to buy: the reason says more than the status, so it takes the status's line. */}
-          {!cards && row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
-          {!cards && !recent && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
-          {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
-          {!cards && !row.wants && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{recent && row.stage?.step && <><span className="font-bold text-brand-shade">{row.stage.label}</span> · </>}{t.columns.status}: {row.status}</span>}
-          {!cards && recent && !row.status && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
+        <span className="sales-clients__cell sales-clients__cell--start">
+          {stageChip(row) ?? <span>—</span>}
+          {stageLine(row)}
         </span>
       ),
     }]),
+    // A phone card keeps the stage as its tag (P13.S9.4).
+    ...(cards ? [{ key: 'stage', label: t.columns.stage, kind: 'status' as const, phone: 'chip' as const, render: (row: ClientRow) => (
+      <span className="sales-clients__line">
+        {stageChip(row) ?? <span>—</span>}
+        {row.wants && <span className="text-sm font-bold text-brand-shade" data-wants-to-buy="">{row.wants}</span>}
+      </span>
+    ) }] : []),
     {
       key: 'next',
-      label: t.columns.next,
+      // A card says it in one word, so the label and the step share one line (P13.S9.4).
+      label: cards ? t.columns.nextShort : t.columns.next,
       kind: 'date',
       phone: 'fact',
       value: (row) => row.nextAt,
       render: (row) => {
-        const when = safeFull(row.nextAt, now, language);
+        const when = cards ? safeShort(row.nextAt, now, language) : safeFull(row.nextAt, now, language);
         if (!row.nextText && !when) return <span>—</span>;
-        // K4 / UI-1, UI-7: the time is kept whole; the line may wrap at the middle dot.
-        const at = when?.indexOf(' · ') ?? -1;
         return (
-          <span className={`flex flex-col${tight ? ' text-sm' : ''}`}>
-            {row.nextText && <span>{row.nextText}</span>}
-            {/* This view is in the order of the outcomes, so a late next step says so here, not by coming first. */}
-            {recent && row.lateBy && <span><StatusChip tone="danger">{row.lateBy}</StatusChip></span>}
-            {when && (at > 0 ? (
-              <Num>
-                <span>{when.slice(0, at + 2)}</span>{' '}
-                <span className="whitespace-nowrap">{when.slice(at + 3)}</span>
-              </Num>
-            ) : <Num className="whitespace-nowrap">{when}</Num>)}
-          </span>
+          cards ? (
+            // P13.S9.4: one line on a card, the step then its time.
+            <span>{row.nextText}{row.nextText && when && ' · '}{when && <Num className="whitespace-nowrap">{when}</Num>}</span>
+          ) : (
+            <span className="sales-clients__cell">
+              {row.nextText && <span className="sales-clients__name">{row.nextText}</span>}
+              {when && <Num className="sales-clients__sub whitespace-nowrap">{when}</Num>}
+            </span>
+          )
         );
       },
     },
-    // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width and the
-    // actions stay in sight; the budget is in every other view, on the phone card and on the client's page.
+    // P13.S5.2, P11.2: how late, in words, in its own column (study change ④); late rows still come first and keep the
+    // red edge. A card says it on its second line.
+    ...(cards ? [] : [{
+      key: 'late',
+      label: t.columns.late,
+      kind: 'text' as const,
+      render: (row: ClientRow) => row.lateBy ? <span className="whitespace-nowrap"><StatusChip tone="danger">{row.lateBy}</StatusChip></span> : <span>—</span>,
+    }]),
+    // The rep is a table column; a phone card leaves it to the client's page and the rep filter, so the card keeps to
+    // three lines (P13.S9.4).
+    ...(showOwner && !cards ? [{
+      key: 'owner',
+      label: t.columns.owner,
+      kind: 'text' as const,
+      render: (row: ClientRow) => <span className="sales-clients__one-line" title={row.owner}>{row.owner}</span>,
+    }] : []),
+    // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width; the budget is
+    // in every other view, on the phone card and on the client's page. P13.S5.4: the unit is said once, in the header.
     ...(recent && !cards ? [] : [{
       key: 'budget',
-      label: t.columns.budget,
+      label: `${t.columns.budget} (${riyalUnit(language)})`,
       kind: 'money' as const,
       phone: 'number' as const,
       render: (row: ClientRow) => {
-        const text = budgetText(row.sc.view, language);
-        return text ? <span className={tight ? 'text-sm' : undefined} style={tight ? { whiteSpace: 'normal' } : undefined}>{tight ? text.split(' – ').map((part, index) => <span key={part}>{index > 0 && ' – '}<Num>{part}</Num></span>) : <Num>{text}</Num>}</span> : <span>—</span>;
+        const text = budgetText(row.sc.view, language, cards);
+        return text ? <Num className="whitespace-nowrap">{text}</Num> : <span>—</span>;
       },
     }]),
-    // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
-    ...(cards && !recent ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
-    ...(cards ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
-    // A tight page: the next step (or the call) as a button and the rest in one menu, so none is cut off (owner rule 11).
-    // The menu is its icon alone, named for the client: a worded one leaves no room beside «WhatsApp» at 820.
-    ...(tight ? [{
+    // P13.S4.4, owner rule 11: the next step as one button with its icon, and every other action in the row's one menu.
+    ...(cards ? [] : [{
       key: 'rowActions',
       label: t.actions,
       kind: 'text' as const,
       render: (row: ClientRow) => {
         const actions = rowActions(row);
         const main = actions.find((action) => action.next) ?? actions[0];
-        const run = (action: DataRowAction) => { if (action.href) window.location.href = action.href; else action.onClick?.(); };
         return (
           <span className="flex min-w-max items-center gap-1 whitespace-nowrap [&>*]:shrink-0" data-tight-actions="">
-            {main && <Button tone="secondary" icon={main.icon} aria-label={main.label} aria-haspopup={main.opensDialog ? 'dialog' : undefined} onClick={() => run(main)}>{main.text ?? main.label}</Button>}
+            {/* A call stays a real link (A2), so the phone's own dialler opens and a long press can copy the number. */}
+            {main && (main.href
+              ? <a className="standard-button standard-button--secondary standard-icon-button standard-button--compact" data-tone="secondary"
+                  href={main.href} aria-label={main.label} title={main.label}>
+                  <span className="standard-button__content"><span className="standard-button__icon" aria-hidden="true">{main.icon}</span></span>
+                </a>
+              : <Button tone="secondary" compact icon={main.icon} aria-haspopup={main.opensDialog ? 'dialog' : undefined} onClick={() => run(main)}>{main.label}</Button>)}
             {actions.length > 1 && (
               <ActionsMenu compact label={t.more} ariaLabel={t.moreFor(row.name)}
                 items={actions.filter((action) => action !== main).map((action) => ({ key: action.key, label: action.label, onClick: () => run(action) }))} />
@@ -1129,8 +1175,7 @@ export default function MyClientsPage() {
           </span>
         );
       },
-    }] : []),
-    ...(showOwner && cards ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
+    }]),
   ];
 
   const status: ScreenStatus = !initialized ? 'loading'
@@ -1139,17 +1184,50 @@ export default function MyClientsPage() {
         : baseCount === 0 ? 'empty'
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
-  const addButton = canCreateClient && status === 'ready'
-    ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={openNewClient}>{t.addClient}</Button>
-    : undefined;
+  // P13.S1.2, L1.2: the one main button in the header row on a computer; PageTop moves it to the phone's bottom bar.
+  const primary = canCreateClient && status === 'ready' ? { label: t.addClient, onClick: openNewClient } : undefined;
   // BW-5: looking at everyone's (or one rep's) clients, the views and their empty lines say so.
   const viewLabel = (key: ViewKey) => (teamScope && key === 'today' ? t.viewsTeam.today : t.views[key]);
   const viewEmpty = teamScope && (view === 'today' || view === 'week') ? t.viewEmptyTeam[view] : t.viewEmpty[view];
+  // P13.S1.6: list or board is the page's own view switch, in the header row. A phone always shows the list (L3.2).
+  const viewSwitch = !narrow && status === 'ready' ? (
+    <ViewSwitch id="sales-clients-layout" panelId="sales-clients-panel" label={t.layout}
+      items={[{ key: 'list', label: t.list }, { key: 'board', label: t.board }]}
+      value={layout} onChange={(key) => setLayout(key === 'board' ? 'board' : 'list')} />
+  ) : undefined;
+  // P13.S3.4: the views with a count are the key-figure boxes, and a box filters the list. «مواعيد هذا الأسبوع» is the
+  // fifth (P13.S3.1), so it is a chip in the one filter row (owner rule 12), as the other filters are.
+  const figures: KeyFigureItem[] = BOX_VIEWS.map((key) => ({
+    key,
+    label: viewLabel(key),
+    value: viewCounts[key],
+    tone: key === 'late' && viewCounts.late > 0 ? 'danger' : 'default',
+  }));
+  const chooseView = (key: string) => {
+    // A column's sort kept from another view would hide the newest-first order.
+    if (key === 'recent') list.setSort(undefined);
+    list.setView(key);
+  };
+  const filterChips = [...quickFilters, { key: WEEK_CHIP, label: viewLabel('week') }];
+  const filterChipsOn = view === 'week' ? [...activeChips, WEEK_CHIP] : activeChips;
+  const onFilterChips = (keys: string[]) => {
+    const week = keys.includes(WEEK_CHIP);
+    if (week !== (view === 'week')) chooseView(week ? 'week' : 'all');
+    onChipsChange(keys.filter((key) => key !== WEEK_CHIP));
+  };
+  const groupingPicker = layout === 'board' ? (
+    <div className="sales-clients__grouping">
+      <SearchPicker label={t.groupBy} noRecent
+        options={groupings.map((g) => ({ value: g.key, label: isAr ? g.ar : g.en }))}
+        value={grouping} valueLabel={groupings.find((g) => g.key === grouping)?.[isAr ? 'ar' : 'en']}
+        onChange={(value) => setGrouping(value as BoardGrouping)} />
+    </div>
+  ) : undefined;
 
   return (
-    <div ref={pageRef} className="mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
-      {/* BW-5: the count follows the scope — everyone's, the manager's own, or the chosen rep's. */}
-      <PageTop title={t.title} count={status === 'ready' ? sales.length : undefined} action={addButton} phone={narrow} />
+    <div ref={pageRef} className="sales-clients mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
+      {/* L1.1 with P13.S2.2: the «كل العملاء» box holds the count, so the title does not repeat it. */}
+      <PageTop title={t.title} views={viewSwitch} primary={primary} phone={narrow} />
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t.loading }}
@@ -1159,48 +1237,28 @@ export default function MyClientsPage() {
         }}
         failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
       >
-        <div className="flex flex-col gap-4">
+        <div id="sales-clients-panel" role={viewSwitch ? 'tabpanel' : undefined}
+          aria-labelledby={viewSwitch ? viewSwitchTabId('sales-clients-layout', layout) : undefined} className="flex flex-col gap-4">
+          {/* BW-5: the counts follow the scope — everyone's, the manager's own, or the chosen rep's. */}
+          <KeyFigures label={t.viewsLabel} items={figures} selected={BOX_VIEWS.includes(view) ? view : null}
+            onSelect={(key) => chooseView(key === view ? 'all' : key)} />
           <ListControls
-            views={VIEW_KEYS.map((key) => ({ key, label: viewLabel(key), count: viewCounts[key] }))}
-            activeView={view}
-            onViewChange={(key) => {
-              // A column's sort kept from another view would hide the newest-first order.
-              if (key === 'recent') list.setSort(undefined);
-              list.setView(key);
-            }}
+            outsideFiltersOn={view !== 'all' && view !== 'week' ? 1 : 0}
             search={list.search}
             onSearchChange={list.setSearch}
             searchLabel={t.searchLabel}
             searchPlaceholder={t.searchPlaceholder}
-            quickFilters={quickFilters}
-            activeFilters={activeChips}
-            onActiveFiltersChange={onChipsChange}
+            quickFilters={filterChips}
+            activeFilters={filterChipsOn}
+            onActiveFiltersChange={onFilterChips}
             extraFilters={extraFilters}
             moreFilters={moreFilters}
+            afterSearch={groupingPicker}
             resultCount={visible.length}
             onClearFilters={list.clear}
-            fitViews={tight || slim}
             stacked={slim}
-            totalShownElsewhere={tight || slim}
+            totalShownElsewhere
           />
-          {!narrow && (
-            <div className="flex flex-wrap items-center gap-4">
-              <ChoiceButtons
-                label={t.layout}
-                options={[{ value: 'list', label: t.list }, { value: 'board', label: t.board }]}
-                value={layout}
-                onChange={(value) => setLayout(value === 'board' ? 'board' : 'list')}
-              />
-              {layout === 'board' && (
-                <ChoiceButtons
-                  label={t.groupBy}
-                  options={groupings.map((g) => ({ value: g.key, label: isAr ? g.ar : g.en }))}
-                  value={grouping}
-                  onChange={(value) => setGrouping(value as BoardGrouping)}
-                />
-              )}
-            </div>
-          )}
           {layout === 'board' ? (
             visible.length > 0 ? (
               <ClientBoard
@@ -1221,10 +1279,13 @@ export default function MyClientsPage() {
               cards={slim}
               columns={tableColumns}
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
-              lateReason={recent ? undefined : (row) => row.late}
+              // A card names the next step in its fact, so its late line says only how late (P13.S2.1).
+              lateReason={recent ? undefined : (row) => (cards ? row.lateBy || undefined : row.late)}
+              // P13.S5.2: on a computer how late is its own column; a card keeps the reason on its second line.
+              lateReasonLine={cards}
               quietRow={(row) => row.closed}
-              rowActions={tight ? undefined : rowActions}
-              rowActionsLabel={t.actions}
+              openCue
+              totalShownElsewhere
               total={rows.length}
               filtered={list.filtered}
               resetKey={`${list.resetKey}|${mineOnly}|${person}`}
@@ -1238,15 +1299,6 @@ export default function MyClientsPage() {
         </div>
       </ScreenState>
       {correcting && <CorrectOutcomeWindow followupId={correcting} onClose={() => setCorrecting(null)} />}
-      {narrow && addButton && (
-        <>
-          {/* Keeps the end of the list clear of the bottom main button (L1.2, P1.7). */}
-          <div aria-hidden="true" className="h-[72px]" />
-          <div className="standard-frame__bottom">
-            <div className="standard-frame__phone-action">{addButton}</div>
-          </div>
-        </>
-      )}
     </div>
   );
 }

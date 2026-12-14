@@ -1639,15 +1639,20 @@ async function checkClientsReady(page, origin, width, height, role) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   if (await page.locator('select, input[type="date"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
-  // L1.1 order (owner decision 2026-12-06, one filter row): the title with its count, search, the one «تصفية» row
-  // holding the saved views and the chips, then the list.
-  const order = await page.evaluate(() => ['.standard-page-top h1', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
+  // P13.K2 (owner, 7 Dec 2026; Sales design move, 14 Dec): the header row, the views as key-figure boxes that filter,
+  // search and the one filter row, then the list.
+  const order = await page.evaluate(() => ['.standard-page-top h1', '.standard-key-figures', '.standard-list-controls__search', '.standard-list-controls__filters', '.standard-data-list']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
-  if (order.some((top) => top < 0) || order.some((top, index) => index > 0 && top < order[index - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
-  const outsideRow = await page.evaluate(() => ['.standard-list-controls__views', '.standard-list-controls__quick']
-    .filter((selector) => { const node = document.querySelector(selector); return !node || !node.closest('.standard-list-controls__filters'); }));
-  if (outsideRow.length) throw new Error(`${label}: P8 the views and chips are not in the one filter row: ${outsideRow.join(', ')}`);
-  if (!/\d/.test(await page.locator('.standard-page-top__count').textContent())) throw new Error(`${label}: the title has no count`);
+  if (order.some((top) => top < 0) || order.some((top, index) => index > 0 && top < order[index - 1])) throw new Error(`${label}: P13.K2 order is wrong: ${order.join(', ')}`);
+  if (!await page.locator('.standard-list-controls__quick').count() || await page.locator('.standard-list-controls__views').count()) throw new Error(`${label}: the views are not the boxes, or the chips left the filter row`);
+  // P13.S3.4, S2.2: the «كل العملاء» box holds the count, pressed by default, and the title does not repeat it.
+  const allBox = page.locator('.standard-key-figure', { hasText: 'كل العملاء' });
+  if (await allBox.getAttribute('aria-pressed') !== 'true' || !/\d/.test(await allBox.locator('.standard-key-figure__value').textContent())) throw new Error(`${label}: the «كل العملاء» box is not pressed with its count`);
+  if (await page.locator('.standard-page-top__count').count()) throw new Error(`${label}: the title repeats the count`);
+  if (await page.locator('.standard-key-figure').count() !== 4) throw new Error(`${label}: P13.S3.1 expects four boxes, not ${await page.locator('.standard-key-figure').count()}`);
+  // P13.S1.6: list or board is the compact switch in the header row on a computer; a phone has the list only.
+  const layoutSwitch = await page.locator('.standard-page-top__views .standard-view-switch').count();
+  if (phone ? layoutSwitch : layoutSwitch !== 1) throw new Error(`${label}: the list/board switch is ${phone ? 'shown on a phone' : 'not in the header row'}`);
 
   if (phone) {
     if (await page.locator('.standard-data-list__table').count() || !await page.locator('.standard-data-list__card').count()) throw new Error(`${label}: a phone must show cards, not a table`);
@@ -1670,9 +1675,14 @@ async function checkClientsReady(page, origin, width, height, role) {
     if (cut.length) throw new Error(`${label}: card text is cut off: ${[...new Set(cut)].slice(0, 5).join('; ')}`);
     const fact = (await page.locator('.standard-data-list__card').first().locator('.standard-data-list__card-fact strong').first().textContent()) ?? '';
     if (!/·\s*\d{1,2}:\d{2}\s*(ص|م)/.test(fact)) throw new Error(`${label}: the first card's next step lost its time: «${fact}»`);
-    // K1: the number is a tel: link under the card, outside its open button, with the row's other actions.
-    const actions = page.locator('.standard-data-list__card').first().locator('.standard-data-list__card-actions');
-    if (!await actions.locator('a[href^="tel:"]').count() || await page.locator('.standard-data-list__card-open .standard-data-list__action').count()) throw new Error(`${label}: the card has no call link outside its open button`);
+    // P13.S9.4: a card is two lines, or three when two cannot hold its facts; its actions are on the client's page.
+    if (await page.locator('.standard-data-list__card-actions').count()) throw new Error(`${label}: a card still has a row of buttons under it`);
+    const tall = await page.locator('.standard-data-list__card-open').evaluateAll((opens) => opens.slice(0, 10).map((open) => {
+      const lines = [...open.querySelectorAll('.standard-data-list__card-head, .standard-data-list__card-line')]
+        .reduce((sum, part) => sum + Math.round(part.getBoundingClientRect().height / 24), 0);
+      return { name: open.getAttribute('aria-label'), lines };
+    }).filter((card) => card.lines > 3));
+    if (tall.length) throw new Error(`${label}: P13.S9.4 cards over three lines: ${tall.map((card) => `${card.name} (${card.lines})`).join(', ')}`);
     const button = page.locator('.standard-frame__phone-action button[data-tone="main"]');
     const placement = await button.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -1680,7 +1690,7 @@ async function checkClientsReady(page, origin, width, height, role) {
       return { bottom: rect.bottom, viewport: window.innerHeight, height: rect.height, covered: !hit || !element.contains(hit) };
     });
     if (placement.covered || placement.viewport - placement.bottom > 24 || placement.height < 48) throw new Error(`${label}: the bottom «إضافة عميل» is not a full bottom button: ${JSON.stringify(placement)}`);
-    if (await page.locator('.standard-page-top__action').count()) throw new Error(`${label}: the phone keeps the title-row button as well`);
+    if (await page.locator('.standard-page-top__actions').count()) throw new Error(`${label}: the phone keeps the title-row button as well`);
   } else {
     if (!await page.locator('.standard-data-list__table').count() || await page.locator('.standard-data-list__card').count()) throw new Error(`${label}: a computer must show a table, not cards`);
     const first = page.locator('.standard-data-list__table tbody tr').first();
@@ -1688,13 +1698,30 @@ async function checkClientsReady(page, origin, width, height, role) {
     const edge = await first.locator('td').first().evaluate((element) => getComputedStyle(element).borderInlineStartColor);
     if (edge !== 'rgb(142, 47, 34)') throw new Error(`${label}: the late edge is ${edge}`);
     if (!(await page.locator('.standard-data-list__table thead th').first().textContent()).includes('العميل')) throw new Error(`${label}: the identifying column is not first`);
-    if (!(await page.locator('.standard-page-top__action').textContent()).includes('إضافة عميل')) throw new Error(`${label}: «إضافة عميل» is not in the title row`);
-    // K1: the actions column, after the client's own cells.
+    if (!(await page.locator('.standard-page-top__actions').textContent()).includes('إضافة عميل')) throw new Error(`${label}: «إضافة عميل» is not in the title row`);
+    // K1, P13.S4.4: the actions column after the client's own cells: the next step and one menu per row.
     if (!(await page.locator('.standard-data-list__table thead th').last().textContent()).includes('إجراءات')) throw new Error(`${label}: the table has no actions column`);
-    if (!await first.locator('.standard-data-list__row-actions a[href^="tel:"]').count()) throw new Error(`${label}: the late row has no call action`);
+    if (!await first.locator('a[href^="tel:"]').count()) throw new Error(`${label}: the late row has no call action`);
+    if (await first.locator('.standard-actions-menu').count() !== 1) throw new Error(`${label}: the late row has no one menu for its other actions`);
+    // P13.S5.1, S5.8: rows 56–64 px, the header 40–44 px, and each row shows it opens.
+    const heights = await page.locator('.standard-data-list__table').evaluate((table) => ({
+      head: Math.round(table.querySelector('thead tr').getBoundingClientRect().height),
+      rows: [...table.querySelectorAll('tbody tr')].slice(0, 20).map((row) => Math.round(row.getBoundingClientRect().height)),
+    }));
+    const off = heights.rows.filter((height) => height < 56 || height > 64);
+    if (off.length || heights.head < 40 || heights.head > 44) throw new Error(`${label}: P13.S5.1 rows ${off.join(', ') || 'ok'}, header ${heights.head} px`);
+    if (await first.locator('.standard-data-list__cue').count() !== 1) throw new Error(`${label}: P13.S5.8 the row has no open chevron`);
+    // P13.S5.2: how late is a tag in its own column.
+    if (!(await first.locator('.standard-status-chip--danger').first().textContent()).includes('متأخرة')) throw new Error(`${label}: the late row has no lateness tag`);
   }
-  const phoneText = await page.locator('.standard-data-list bdi[dir="ltr"]').first().textContent();
-  if (!/^05\d \d{3} \d{4}$/.test(phoneText)) throw new Error(`${label}: a phone reads ${phoneText}`);
+  // The number shows under the name in the table; a phone card leaves it to the client's page (P13.S9.4), so there it
+  // must not appear at all.
+  if (phone) {
+    if (await page.locator('.standard-data-list__card bdi[dir="ltr"]').count()) throw new Error(`${label}: P13.S9.4 a card carries the phone number`);
+  } else {
+    const phoneText = await page.locator('.standard-data-list bdi[dir="ltr"]').first().textContent();
+    if (!/^05\d \d{3} \d{4}$/.test(phoneText)) throw new Error(`${label}: a phone reads ${phoneText}`);
+  }
   const mine = page.getByRole('button', { name: 'عملائي', exact: true });
   if (role === 'manager' ? !await mine.count() : await mine.count()) throw new Error(`${label}: the «عملائي» chip is ${role === 'manager' ? 'missing for the manager' : 'shown to a rep'}`);
 
@@ -1760,7 +1787,7 @@ async function checkClientsReady(page, origin, width, height, role) {
   if (person && !await page.getByText('مسؤول المبيعات: مستشار تجريبي 1', { exact: true }).count()) throw new Error(`${label}: back lost the rep filter`);
   const rows = await page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').evaluateAll((elements) => elements.map((element) => element.className));
   if (!rows.length || rows.some((className) => !className.includes('late'))) throw new Error(`${label}: after back the list is not the late view`);
-  console.log(`ok ${label}: L1 order and count, ${phone ? 'cards and the bottom main button' : 'table, identifying column first and the title-row main button'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip, rep filter and the sheet\'s «مسح الكل» keeping view and search' : 'no manager controls'}, «بدون المغلقين» (${openOnly} of ${before}), back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+  console.log(`ok ${label}: P13.K2 order, boxes that filter with the count, ${phone ? 'cards of at most three lines and the bottom main button' : 'table rows 56–64 px with the open chevron, identifying column first, the list/board switch and the main button in the header row'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip, rep filter and the sheet\'s «مسح الكل» keeping view and search' : 'no manager controls'}, «بدون المغلقين» (${openOnly} of ${before}), back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
 /** UI-7: at 1366 the table fits its box (no sideways scroll), no cell overlaps another and no header is cut off. */

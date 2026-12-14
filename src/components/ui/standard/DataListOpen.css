@@ -9,8 +9,11 @@
   color: var(--standard-earth);
 }
 
-.standard-data-list--computer .standard-data-list__cue-cell {
+/* The table gives every cell 128 px at least (DataList.css); the chevron's column is only as wide as the chevron, so a
+   wide table keeps its room for the data. */
+.standard-data-list--computer .standard-data-list__table .standard-data-list__cue-cell {
   width: 32px;
+  min-width: 0;
   padding-inline: var(--standard-space-4) var(--standard-space-8);
   text-align: end;
   vertical-align: middle;

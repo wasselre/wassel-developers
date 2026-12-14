@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientsScreenFixture, SCREEN_CLIENT_TOTAL, type ScreenFixtureStatus, type ScreenRole } from '@/dev/designStandardScreensFixture';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { ListControls } from '@/components/ui/standard/ListControls';
+import { PageTop } from '@/components/ui/standard/PageTop';
 import MyClientsPage from './MyClientsPage';
 import { ConditionFilter } from './myClientsFilterSheet';
 
@@ -87,6 +89,11 @@ const tableRows = (html: string) => [...html.matchAll(/<tbody>([\s\S]*?)<\/tbody
 const rowsWithClass = (html: string, value: string) => tableRows(html).filter((row) => row.includes(`class="${value}"`)).length;
 
 const mainButtons = (html: string) => count(html, /data-tone="main"/g);
+/** P13.S3.4: the count of a view is its key-figure box. */
+const boxValue = (html: string, label: string) => Number(html.match(new RegExp(`title="${label}">${label}</span><span[^>]*><bdi[^>]*>(\\d+)</bdi>`))?.[1]);
+/** The rows' own «إجراءات أخرى» menus (the page row keeps an empty one it does not draw). */
+const rowMenus = (renderer: ReactTestRenderer) => renderer.root.findAllByType(ActionsMenu).filter((menu) => String(menu.props.ariaLabel ?? '').startsWith('إجراءات أخرى لـ'));
+const boxPressed = (html: string, label: string) => new RegExp(`aria-pressed="true"><span class="standard-key-figure__label" title="${label}">`).test(html);
 
 afterEach(() => {
   pageAccess.override = null;
@@ -96,10 +103,17 @@ afterEach(() => {
 });
 
 describe('MyClientsPage on the design standard (L1)', () => {
-  it('draws the title with its count, saved views, one search box, chips and a computer table', () => {
+  it('draws the title, the views as boxes that filter, one search box, chips and a computer table (P13.K2)', () => {
     const html = render();
-    expect(html).toMatch(/<h1>عملائي <bdi[^>]*>60<\/bdi><\/h1>/);
-    for (const view of ['كل العملاء', 'عملائي اليوم', 'المتأخرون', 'مواعيد هذا الأسبوع']) expect(html).toContain(view);
+    // P13.S2.2: the «كل العملاء» box holds the count, so the title does not repeat it.
+    expect(html).toContain('<h1>عملائي</h1>');
+    expect(boxValue(html, 'كل العملاء')).toBe(60);
+    expect(boxPressed(html, 'كل العملاء')).toBe(true);
+    for (const view of ['المتأخرون', 'آخر التعاملات', 'عملائي اليوم']) expect(boxValue(html, view)).toBeGreaterThanOrEqual(0);
+    // The fifth view is a chip in the one filter row (P13.S3.1, owner rule 12).
+    expect(html).toMatch(/class="standard-filter-chip" aria-pressed="false"[^>]*>مواعيد هذا الأسبوع</);
+    // P13.S1.6: list or board is the compact switch in the header row.
+    expect(html).toMatch(/standard-page-top__views"><div class="standard-view-switch" role="tablist" aria-label="طريقة العرض"/);
     expect(count(html, /type="search"/g)).toBe(1);
     expect(html).toContain('بدون إجراء');
     expect(html).toContain('المزيد من التصفية');
@@ -108,15 +122,22 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(html).not.toContain('<select');
     // One main button: «إضافة عميل» in the title row, for someone who may add clients.
     expect(mainButtons(html)).toBe(1);
-    expect(html).toMatch(/standard-page-top__action[\s\S]*إضافة عميل/);
+    expect(html).toMatch(/standard-page-top__actions">[\s\S]*إضافة عميل/);
+    // P13.S5.8: each row shows it opens.
+    expect(count(html, /standard-data-list__cue"/g)).toBe(50);
   });
 
   it('puts late clients first with a red edge and the reason, the stage as a chip and phones as 050 000 1234', () => {
     const html = render();
     const firstRow = html.slice(html.indexOf('<tbody>'), html.indexOf('</tr>', html.indexOf('<tbody>')));
     expect(firstRow).toContain('standard-data-list__row--late');
-    expect(firstRow).toMatch(/standard-data-list__late-reason">[^<]*متأخرة/);
-    expect(html).toMatch(/<bdi dir="ltr" class="whitespace-nowrap text-sm font-medium">050 000 \d{4}<\/bdi>/);
+    // P13.S5.2: how late is a tag in its own column; the reason stays for screen readers on the open button.
+    expect(firstRow).toMatch(/standard-status-chip--danger"[^>]*><span>متأخرة/);
+    expect(firstRow).toMatch(/standard-data-list__late-reason standard-visually-hidden">[^<]*متأخرة/);
+    expect(html).toContain('<th scope="col">التأخير</th>');
+    expect(html).toMatch(/<bdi dir="ltr" class="whitespace-nowrap">050 000 \d{4}<\/bdi>/);
+    // P13.S5.4: the budget's unit is said once, in its column header.
+    expect(html).toMatch(/aria-label="ترتيب حسب الميزانية \(ر\.س\)"/);
     expect(html).toContain('standard-status-chip--sand');
     expect(html).toMatch(/ريال|ألف|مليون/);
   });
@@ -153,12 +174,12 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('gives a manager everyone, the «عملائي» chip and the rep column', () => {
     const html = render({ role: 'manager' });
-    expect(html).toMatch(/<h1>عملائي <bdi[^>]*>90<\/bdi><\/h1>/);
+    expect(boxValue(html, 'كل العملاء')).toBe(90);
     expect(html).toMatch(/aria-pressed="false"[^>]*>عملائي</);
-    // UI-SI-05: on a computer the rep is named under the client, not in a column of its own, and the status sits under
-    // the stage, so the row's actions fit beside the side menu.
-    expect(html).toContain('المستشار: ');
-    expect(html).not.toContain('>المستشار<');
+    // P13.S5.1: rows are two lines, so the rep has a column of their own; the status still sits under the stage, and
+    // the row's actions are one button and a menu, so they fit beside the side menu.
+    expect(html).toContain('<th scope="col">المستشار</th>');
+    expect(html).not.toContain('المستشار: ');
     expect(html).not.toContain('>الحالة<');
   });
 
@@ -179,6 +200,10 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(mine).toMatch(/aria-pressed="true"[^>]*>عملائي</);
     expect(mine).not.toContain('>المستشار<');
 
+    // A box is a view: the late box shows pressed, and the week chip is the fifth view.
+    expect(boxPressed(late, 'المتأخرون')).toBe(true);
+    expect(render({ search: '?clients-view=week' })).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>مواعيد هذا الأسبوع</);
+
     const stage = render({ search: `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('حجز')}`)}` });
     expect(stage).toContain('<span>المرحلة: حجز</span>');
     const booked = count(stage, /class="standard-data-list__row-open"/g);
@@ -187,13 +212,26 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(count(stage, /<span>حجز<\/span>/g)).toBe(booked);
   });
 
-  it('shows cards and the bottom main button on a phone', () => {
+  it('shows two- or three-line cards and the bottom main button on a phone (P13.S9.2, S9.4)', () => {
     const html = render({ phone: true });
     expect(html).not.toContain('<table');
     expect(html).toContain('standard-data-list__card standard-data-list__card--late');
-    expect(html).toMatch(/standard-frame__phone-action">[\s\S]*إضافة عميل/);
-    expect(html).not.toContain('standard-page-top__action');
-    expect(mainButtons(html)).toBe(1);
+    // The header keeps the title; the main button is in the fixed bottom bar (a portal, drawn below).
+    expect(html).not.toContain('standard-page-top__actions');
+    expect(html).not.toContain('standard-view-switch');
+    // A card is the name and budget, then the stage, how late and the next step: no row of buttons under it.
+    expect(html).not.toContain('standard-data-list__card-actions');
+    const card = html.slice(html.indexOf('<article'), html.indexOf('</article>'));
+    expect(card).toMatch(/standard-data-list__late-reason">متأخرة/);
+    expect(card).toContain('standard-data-list__cue');
+    setUp({ phone: true });
+    let renderer: ReactTestRenderer | null = null;
+    act(() => { renderer = create(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>); });
+    const top = renderer!.root.findByType(PageTop);
+    expect(top.props.phone).toBe(true);
+    expect(top.props.primary?.label).toBe('إضافة عميل');
+    expect(top.props.views).toBeUndefined();
+    act(() => renderer!.unmount());
   });
 
   it('draws loading, empty, failed and no-access through ScreenState', () => {
@@ -205,7 +243,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(empty).toContain('standard-state--empty');
     expect(empty).toContain('لا يوجد عملاء مسندون إليك بعد');
     expect(mainButtons(empty)).toBe(1);
-    expect(empty).not.toContain('standard-page-top__action');
+    expect(empty).not.toContain('standard-page-top__actions');
 
     const failed = render({ status: 'failed' });
     expect(failed).toContain('لم نتمكن من تحميل العملاء');
@@ -220,28 +258,33 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('keeps English', () => {
     const html = render({ language: 'en', role: 'manager' });
-    expect(html).toMatch(/<h1>My Clients <bdi[^>]*>90<\/bdi><\/h1>/);
+    expect(html).toContain('<h1>My Clients</h1>');
+    expect(boxValue(html, 'All clients')).toBe(90);
     for (const text of ['All clients', 'Late', 'Appointments this week', 'No next action', 'Mine', 'More filters', 'Add client', 'Sales rep']) expect(html).toContain(text);
     expect(html).toContain('dir="ltr"');
   });
 
-  it('gives each row its next step, WhatsApp and financing outside the open button (K1)', () => {
-    const table = render();
-    expect(table).toContain('<th scope="col" class="standard-data-list__actions-cell">إجراءات</th>');
+  it('gives each row its next step as one button and the rest in one menu, outside the open button (K1, P13.S4.4)', () => {
+    setUp();
+    let renderer: ReactTestRenderer | null = null;
+    act(() => { renderer = create(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>); });
+    const table = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);
+    expect(table).toContain('<th scope="col">إجراءات</th>');
     const firstRow = table.slice(table.indexOf('<tbody>'), table.indexOf('</tr>', table.indexOf('<tbody>')));
-    // The first late client's next step is a booking call: «اتصال» first, then recording its result.
-    expect(firstRow).toMatch(/standard-data-list__action standard-data-list__action--next" href="tel:\+9665\d{8}"/);
-    expect(firstRow.indexOf('اتصال')).toBeLessThan(firstRow.indexOf('تسجيل النتيجة'));
-    // UI-7: only the next step keeps its words on a computer; the rest are icons named by their label.
-    expect(firstRow).toMatch(/standard-data-list__action--next"[^>]*>(?:(?!<\/a>).)*<span>اتصال<\/span>/);
-    for (const action of ['تسجيل النتيجة', 'واتساب', 'التمويل']) expect(firstRow).toContain(`aria-label="${action}" title="${action}"`);
-    // The low-value «آخر إجراء» column stays a card fact on a phone and leaves the computer table.
+    // The first late client's next step is a booking call: a real link, named with the number.
+    expect(firstRow).toMatch(/standard-button--compact" data-tone="secondary" href="tel:\+9665\d{8}" aria-label="اتصال 050 000 \d{4}"/);
+    expect(firstRow).toMatch(/aria-label="إجراءات أخرى لـعميل تجريبي \d+"/);
+    // Recording its result, WhatsApp and financing are in the row's one menu.
+    const menu = rowMenus(renderer!)[0]!;
+    expect(menu.props.items.map((item: { label: string }) => item.label)).toEqual(['تسجيل النتيجة', 'واتساب', 'التمويل']);
+    act(() => renderer!.unmount());
+    // The low-value «آخر إجراء» column stays off the computer table.
     expect(table).not.toContain('>آخر إجراء<');
 
     const phone = render({ phone: true });
     const card = phone.slice(phone.indexOf('<article'), phone.indexOf('</article>'));
-    // The number is the call link, under the card's open button rather than inside it.
-    expect(card).toMatch(/<\/button><div class="standard-data-list__card-actions"[^>]*><a class="standard-data-list__action[^"]*" href="tel:[^"]+" aria-label="اتصال 050 000 \d{4}">[\s\S]*<bdi dir="ltr">050 000 \d{4}<\/bdi>/);
+    // On a phone the actions are on the client's page, one tap away (P13.S9.4).
+    expect(card).not.toContain('href="tel:');
     expect(card).toMatch(/aria-describedby="[^"]+-late [^"]+-chip"/);
   });
 
@@ -259,8 +302,8 @@ describe('MyClientsPage on the design standard (L1)', () => {
         </MemoryRouter>,
       );
     });
-    const record = renderer!.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'تسجيل النتيجة')[0]!;
-    act(() => record.props.onClick());
+    const record = rowMenus(renderer!)[0]!.props.items.find((item: { label: string }) => item.label === 'تسجيل النتيجة')!;
+    act(() => record.onClick());
     const opened = new URL(String(renderer!.root.findByType('p').props['data-opened']), 'https://app.invalid');
     expect(opened.pathname).toMatch(/^\/model\/followups\/0{8}-0000-4000-8000-0000000200\d\d$/);
     expect(opened.searchParams.get('returnTo')).toBe(`/sales-workspace/clients${search}`);
@@ -276,11 +319,11 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('keeps a chosen rep and «عملائي» apart, and the views and count follow the scope (BW-3, BW-5)', () => {
     const everyone = render({ role: 'manager' });
-    expect(everyone).toMatch(/<span>اليوم<\/span><bdi[^>]*>\d+<\/bdi>/);
+    expect(boxValue(everyone, 'اليوم')).toBeGreaterThanOrEqual(0);
     expect(everyone).not.toContain('عملائي اليوم');
 
     const mine = render({ role: 'manager', search: '?clients-f=mine' });
-    const own = Number(mine.match(/<h1>عملائي <bdi[^>]*>(\d+)<\/bdi><\/h1>/)?.[1]);
+    const own = boxValue(mine, 'كل العملاء');
     expect(own).toBeGreaterThan(0);
     expect(own).toBeLessThan(SCREEN_CLIENT_TOTAL);
     expect(mine).toContain('عملائي اليوم');
@@ -289,10 +332,10 @@ describe('MyClientsPage on the design standard (L1)', () => {
     // Both in the address (an old link): «عملائي» wins and the rep is not applied.
     const both = render({ role: 'manager', search: `?clients-f=mine&clients-x-person=${rep2}` });
     expect(both).not.toContain('مسؤول المبيعات: مستشار تجريبي 2');
-    expect(both).toMatch(new RegExp(`<h1>عملائي <bdi[^>]*>${own}</bdi></h1>`));
+    expect(boxValue(both, 'كل العملاء')).toBe(own);
     // A rep's book counts the clients they have an open follow-up on, as their own list does.
     const person = render({ role: 'manager', search: `?clients-x-person=${rep2}` });
-    expect(Number(person.match(/<h1>عملائي <bdi[^>]*>(\d+)<\/bdi><\/h1>/)?.[1])).toBeGreaterThan(0);
+    expect(boxValue(person, 'كل العملاء')).toBeGreaterThan(0);
   });
 
   it('offers few projects as quick chips and names projects, never ids, in a filter chip (K3, BW-4)', () => {
@@ -494,17 +537,17 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('dials the same normalised number the card shows, as the rest of the app does (RV-3)', () => {
     const callLinks = (stored: string) => {
-      setUp({ phone: true });
+      setUp();
       const state = useAppStore.getState();
       const clients = state.models.find((model) => model.name === 'clients')!;
       const records = state.records[clients.id]!.map((record, index) => (index === 7 ? { ...record, data: { ...record.data, phone_number: stored } } : record));
       useAppStore.setState({ records: { ...state.records, [clients.id]: records } });
       const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);
-      // TEST-008 is the first, late card.
-      const card = html.slice(html.indexOf('<article'), html.indexOf('</article>'));
+      // TEST-008 is the first, late row: its number under the name and its call link.
+      const row = html.slice(html.indexOf('<tbody>'), html.indexOf('</tr>', html.indexOf('<tbody>')));
       return {
-        href: card.match(/href="(tel:[^"]*)"/)?.[1] ?? null,
-        shown: card.match(/<bdi dir="ltr">([^<]*)<\/bdi>/)?.[1] ?? null,
+        href: row.match(/href="(tel:[^"]*)"/)?.[1] ?? null,
+        shown: row.match(/<bdi dir="ltr" class="whitespace-nowrap">([^<]*)<\/bdi>/)?.[1] ?? null,
       };
     };
     for (const stored of ['0501234567', '966501234567', '+966501234567', '\u0660\u0665\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667']) {

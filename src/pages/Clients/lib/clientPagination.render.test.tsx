@@ -60,7 +60,8 @@ describe('client page render budget', () => {
   it('sales workspace mounts only 50 rows for 11257 clients', () => {
     const html = renderWithFixture(MyClientsPage);
     expect((html.match(/class="standard-data-list__row-open"/g) ?? []).length).toBe(50);
-    expect(html).toMatch(/Total: <bdi[^>]*>11257<\/bdi>/);
+    // The «All clients» box holds the total (P13.S3.4); the list does not repeat it.
+    expect(html).toMatch(/title="All clients">All clients<\/span><span[^>]*><bdi[^>]*>11257<\/bdi>/);
     expect(html).toMatch(/Showing <bdi[^>]*>50<\/bdi>/);
   }, 60_000);
 });

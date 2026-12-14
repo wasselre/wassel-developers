@@ -1,0 +1,61 @@
+/* The header row sits 16 px above the boxes (the page's own gap), so everything above the content stays within 170 px
+   (P13.F1). */
+.sales-clients > .standard-page-top {
+  margin-bottom: 0;
+}
+
+/* The clients list on the standard (P13.K2, docs/design-standard.md). A computer row is two lines, 56–64 px (P13.S5.1):
+   the first holds the name or the step, the second a small fact; a long value ends in «…» (P13.S5.7). */
+.sales-clients__cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 16rem;
+  line-height: 1.25;
+}
+
+/* The stage cell: its chip, then the status under it, inside the 64 px row; 13rem, so a manager's table with the rep
+   column fits 1300 px in English too. */
+.sales-clients__cell--start {
+  align-items: flex-start;
+  max-width: 13rem;
+}
+
+/* Held to the cell, so a long status ends in «…» instead of running into the next column. */
+.sales-clients__cell--start > .sales-clients__sub {
+  max-width: 100%;
+}
+
+.sales-clients__line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sales-clients__name,
+.sales-clients__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-clients__sub {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--standard-earth, #6B4226);
+}
+
+.sales-clients__grouping {
+  min-width: 14rem;
+}
+
+/* A rep's name stays on one line so the row keeps its two lines (P13.S5.1). */
+.sales-clients__one-line {
+  display: block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

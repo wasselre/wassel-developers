@@ -1742,6 +1742,16 @@ async function checkPeople(browser, width, height, lang) {
     if (await chosenOn(page, 'many') !== 'everyone') throw new Error(`${label}: pressing a pressed chip does not take its filter off (P8.2)`);
     await noSidewaysScroll(page, label);
     await close(opened, label);
+    // Opened on the last of eleven, its pressed chip is moved into the row's view, and the page does not scroll (UI-PP-3).
+    const last = await openPage(browser, width, height, `?view=people&person=p11${langQuery(lang)}`);
+    const shown = await last.page.locator('[data-board="many"] [role="group"]').evaluate((row) => {
+      const chip = row.querySelector('[aria-pressed="true"]');
+      const box = row.getBoundingClientRect();
+      const at = chip?.getBoundingClientRect();
+      return { name: chip?.textContent?.trim(), inside: !!at && at.left >= box.left - 1 && at.right <= box.right + 1, pageY: window.scrollY };
+    });
+    if (!shown.inside || shown.pageY !== 0) throw new Error(`${label}: the pressed chip «${shown.name}» of the last person is not in the row's view (P4.5), or the page scrolled (${shown.pageY})`);
+    await close(last, label);
     return;
   }
   const radios = page.locator(`[data-board="few"] [role="radiogroup"][aria-label="${words.label}"] [role="radio"]`);

@@ -79,8 +79,28 @@ describe('PersonPicker (P4, L3.2)', () => {
     expect(onChange).toHaveBeenLastCalledWith('p1');
   });
 
-  it('falls back to everyone when the chosen person is no longer in the list', () => {
-    draw(<PersonPicker label="الموظف" people={people(3)} everyone="الكل" value="gone" onChange={vi.fn()} />);
+  it('tells the board when the chosen person is no longer in the list, so what it shows is the filter applied (UI-PP-1)', () => {
+    const onChange = vi.fn();
+    draw(<PersonPicker label="الموظف" people={people(3)} everyone="الكل" value="gone" onChange={onChange} />);
     expect(renderer!.root.findAllByProps({ role: 'radio' })[0]!.props['aria-checked']).toBe(true);
+    expect(onChange).toHaveBeenCalledWith(null);
+    const steady = vi.fn();
+    draw(<PersonPicker label="الموظف" people={people(3)} everyone="الكل" value="p2" onChange={steady} />);
+    draw(<PersonPicker label="الموظف" people={people(3)} everyone="الكل" value={null} onChange={steady} />);
+    expect(steady).not.toHaveBeenCalled();
+  });
+
+  it('without everyone, chooses the first person when none (or a missing one) is chosen, and says so (UI-PP-2)', () => {
+    const onChange = vi.fn();
+    draw(<PersonPicker label="الموظف" people={people(3)} value={null} onChange={onChange} phone />);
+    expect(renderer!.root.findAll((node) => node.type === 'button')[0]!.props['aria-pressed']).toBe(true);
+    expect(onChange).toHaveBeenCalledWith('p1');
+    const gone = vi.fn();
+    draw(<PersonPicker label="الموظف" people={people(3)} value="gone" onChange={gone} />);
+    expect(gone).toHaveBeenCalledWith('p1');
+    // Nothing is reported before the people have loaded.
+    const early = vi.fn();
+    draw(<PersonPicker label="الموظف" people={[]} value="p4" onChange={early} />);
+    expect(early).not.toHaveBeenCalled();
   });
 });

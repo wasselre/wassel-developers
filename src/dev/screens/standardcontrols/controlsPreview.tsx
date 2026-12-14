@@ -38,7 +38,8 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *                 its reason, one with a row action, one with a name and fact too long for one line. On a phone each is
  *                 a compact card of two lines (three for the long one); on a computer a table
  *   ?view=people  the board's person choice (PersonPicker): a team of four (buttons on a computer) and one of eleven (a
- *                 search picker with recent choices first on a computer); one swiping row of chips each on a phone
+ *                 search picker with recent choices first on a computer); one swiping row of chips each on a phone;
+ *                 &person=p11 opens the team of eleven on its last person
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
@@ -372,7 +373,7 @@ function PeopleView({ phone }: { phone: boolean }) {
   const team = TEAM.map((name, index) => ({ id: `p${index + 1}`, name }));
   const everyone = t('كل من في نطاقي', 'Everyone in my view');
   const [few, setFew] = React.useState<string | null>(null);
-  const [many, setMany] = React.useState<string | null>(null);
+  const [many, setMany] = React.useState<string | null>(params.get('person'));
   const name = (id: string | null) => (id ? team.find((person) => person.id === id)?.name : everyone);
   return (
     <>

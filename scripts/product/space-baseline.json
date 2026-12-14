@@ -24,6 +24,7 @@
     "pm/today",
     "pm/unit",
     "procurement/requests",
+    "sales/clients",
     "sales/mywork",
     "setup/start",
     "website/site"
@@ -128,5 +129,8 @@
       "frame-px": 253,
       "alone-rows": 1
     }
+  },
+  "added": {
+    "sales/clients": "Sales clients list on the design standard (owner order 14 Dec 2026), measured beside the side menu"
   }
 }

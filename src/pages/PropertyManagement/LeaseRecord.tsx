@@ -91,6 +91,7 @@ export function LeaseRecord({
   onChanged,
   onUnavailable,
   onOpenLease,
+  backTo,
 }: {
   id: string;
   onClose: () => void;
@@ -98,6 +99,8 @@ export function LeaseRecord({
   onUnavailable: () => void;
   /** Opens another lease in Leasing's own record (RN-1: an address change alone leaves this lease on screen). */
   onOpenLease?: (id: string) => void;
+  /** UI-REV-1 (owner rule 14): this lease was opened from that lease, so the header's first button goes back to it and says so. */
+  backTo?: string;
 }) {
   // Close returns to the record the person came from (state.from or ?returnTo=), else the Leasing list as before.
   const onClose = useReturnClose(closeHere);
@@ -500,6 +503,9 @@ export function LeaseRecord({
     );
   const renewalOf = row?.renewal_of as Row | null | undefined,
     renewal = row?.renewal as Row | null | undefined;
+  // UI-REV-1: the Back label names the lease it returns to when it is this lease's renewal or the lease it renews.
+  const backNumber = [renewalOf, renewal].find((other) => !!other && String(other.id ?? '') === backTo)?.number;
+  const backLabel = backNumber ? t('رجوع إلى العقد ', 'Back to lease ') + String(backNumber) : t('رجوع إلى العقد السابق', 'Back to the previous lease');
   const fact = (label: string, value: ReactNode) => (
     <div key={label}>
       <dt>{label}</dt>
@@ -511,6 +517,7 @@ export function LeaseRecord({
       title={String(row.number ?? "")}
       kind={t("عقد إيجار", "Lease")}
       onClose={onClose}
+      secondary={backTo ? { label: backLabel, onClick: onClose } : undefined}
       resume={position.current}
       tags={[
         {

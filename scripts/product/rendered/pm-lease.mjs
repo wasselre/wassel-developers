@@ -946,12 +946,18 @@ async function checkLeaseToLease(page, origin, width, lang) {
   if (await page.getByRole('heading', { name: 'L-SYN-1', exact: true }).count()) throw new Error(`${label}: the first lease is still shown after opening its renewal`);
   await page.getByRole('button', { name: 'L-SYN-1', exact: true }).filter({ visible: true }).first().waitFor({ timeout: 5000 });
   await checkBasics(page, `${label}-renewal`, width, Number(await page.locator('button[data-tone="main"]:visible').count()));
-  await back().click();
+  // UI-REV-1: the header's first button names the lease it goes back to.
+  const backTo = page.locator('.standard-task-page').getByRole('button', { name: t('Back to lease L-SYN-1', 'رجوع إلى العقد L-SYN-1'), exact: true }).filter({ visible: true }).first();
+  await backTo.waitFor({ timeout: 5000 });
+  if (await back().count()) throw new Error(`${label}: the renewal still offers «Close» although it goes back to L-SYN-1`);
+  await backTo.click();
   await shown('L-SYN-1');
+  // Back on the lease opened from the list, the button is Close again.
+  await back().waitFor({ timeout: 5000 });
   await back().click();
   await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('pm-leasing-x-record'), null, { timeout: 5000 });
   if (await page.getByRole('heading', { name: 'L-SYN-1', exact: true }).count()) throw new Error(`${label}: Close on the first lease did not return to the list`);
-  console.log(`ok PM-LEASE-CHAIN-1 ${width}-${lang}: the Leasing page opens the renewal from its lease and shows it; Close returns to the lease it came from, then to the list`);
+  console.log(`ok PM-LEASE-CHAIN-1 ${width}-${lang}: the Leasing page opens the renewal from its lease and shows it; «Back to lease L-SYN-1» returns to it, then Close returns to the list`);
 }
 
 async function checkRenew(page, origin, width, lang) {

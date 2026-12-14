@@ -3,7 +3,7 @@
  * the one save's payload. Each part is checked here with the details forms' own rules before anything is sent; the
  * database checks again, takes each part through its own action and key, and keeps all or nothing.
  */
-import type { EjarBuildingRead, EjarPartyRead, EjarReadyPayload, EjarReadyPerson, EjarReadyRead, EjarUnitRead, ReadinessItem } from '@/lib/propertyManagement/ejar';
+import type { EjarBuildingRead, EjarPartyRead, EjarReadyHolder, EjarReadyPayload, EjarReadyPerson, EjarReadyRead, EjarUnitRead, ReadinessItem } from '@/lib/propertyManagement/ejar';
 import {
   buildingChanges, buildingProblems, ibanNumber, ibanProblems, latinDigitsOnly, partyChanges, partyProblems, unitChanges, unitProblems,
   type BuildingValues, type IbanValues, type PartyValues, type Problems, type UnitValues,
@@ -128,6 +128,8 @@ export function readyPayload(leaseId: string, requestKey: string, d: ReadyDraft,
     if (!p.read.can.identity) delete dates.birth_date;
     add(`party.${p.read.id}`, dates);
     const changes: Record<string, unknown> = { ...partyChanges(p.read, p.values) };
+    // A date of birth is identity: never sent without the identity key (the database refuses it too).
+    if (!p.read.can.identity) { delete changes.birth_date; delete changes.birth_date_type; }
     if (p.id && (p.id.id_type || p.id.id_number.trim())) {
       add(`party.${p.read.id}`, idProblems(p.id, isAr));
       changes.id_type = p.id.id_type;
@@ -144,4 +146,29 @@ export function readyPayload(leaseId: string, requestKey: string, d: ReadyDraft,
   if (Object.keys(problems).length) return { kind: 'refused', problems };
   if (!payload.building && !payload.unit && !payload.parties && !payload.ibans) return { kind: 'unchanged' };
   return { kind: 'ready', payload };
+}
+
+/** A person's name, or their role when the caller may not see them. */
+export function personName(p: EjarReadyPerson, isAr: boolean): string {
+  if (p.name) return p.name;
+  if (p.role === 'tenant') return isAr ? 'المستأجر' : 'The tenant';
+  if (p.role) return isAr ? 'طرف في العقد' : 'A party to the lease';
+  return isAr ? 'المالك' : 'The owner';
+}
+
+/** Who can complete a part this person cannot: the staff holding its key, by name (BW-1 (B)). */
+export function whoCanWords(holders: EjarReadyHolder[] | undefined, isAr: boolean): string {
+  const names = (holders ?? []).map((h) => (isAr ? h.name : h.name_en || h.name));
+  if (!names.length) return isAr ? 'لا أحد في مساحة العمل يستطيع إكماله بعد؛ يمنح مدير المساحة صلاحيته من الأدوار.'
+    : 'No one in the workspace can complete it yet; the workspace manager grants it in Roles.';
+  return isAr ? `يكمله: ${names.join('، ')}.` : `Who can complete it: ${names.join(', ')}.`;
+}
+
+/** Each refusal with the person it is about, so two people's «identity number» read apart. */
+export function problemLines(problems: Problems, people: EjarReadyPerson[], isAr: boolean): string[] {
+  return Object.entries(problems).map(([k, v]) => {
+    const m = /^party\.([^.]+)\./.exec(k);
+    const person = m ? people.find((p) => p.id === m[1]) : undefined;
+    return person ? `${personName(person, isAr)}: ${v}` : v;
+  });
 }

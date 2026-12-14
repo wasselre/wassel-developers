@@ -287,4 +287,21 @@ await check('one history for the number: an Ejar step confirmed with the number 
   assert.equal(d.ejar_number, 'EJ-READY-0001'); assert.equal(d.via, 'ejar_step');
 });
 
+await check('the same number confirmed again writes no second line', async () => {
+  const before = await logs(S.l1, 'ejar_number_typed');
+  const op = await scalar(`select id from app_pm_ejar_operations where lease_id = $1 and operation = 'register_contract' order by created_at desc limit 1`, [S.l1]);
+  await db.query(`insert into app_pm_ejar_events(operation_id, from_state, to_state) values ($1, 'submitted', 'confirmed')`, [op]);
+  assert.equal(await logs(S.l1, 'ejar_number_typed'), before);
+});
+
+await check('BW-1 (B): who can complete a part is named, the caller left out', async () => {
+  const r = await call(U.mgr1, 'app_pm_ejar_ready', S.l1);
+  const names = (k) => r.holders[k].map((h) => h.name);
+  assert.equal(r.can.properties, false); assert.equal(r.can.identity, false);
+  assert.ok(names('properties').includes('boss'), JSON.stringify(r.holders));
+  assert.ok(names('identity').includes('boss') && names('identity').includes('acct'), JSON.stringify(r.holders));
+  assert.ok(!names('parties').includes('mgr1'));
+  for (const list of Object.values(r.holders)) for (const h of list) assert.deepEqual(Object.keys(h).sort(), ['id', 'name', 'name_en']);
+});
+
 console.log(`${passed} checks passed`);

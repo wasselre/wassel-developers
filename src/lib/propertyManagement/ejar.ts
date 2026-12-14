@@ -231,7 +231,10 @@ export function readinessText(code: string, isAr: boolean): string {
 
 // ---------------------------------------------------------------- Ejar-ready in one task (migration 20261216200000)
 
-export interface EjarReadyPerson { id: string; name: string; kind: 'person' | 'organisation'; role?: string }
+/** name is null for a person the caller may not see (visible false): the task names them by their role. */
+export interface EjarReadyPerson { id: string; name: string | null; kind: 'person' | 'organisation'; role?: string; visible?: boolean }
+/** Staff who hold a part's key: who can complete a part the caller cannot (coordinator decision BW-1 (B), 14 Dec). */
+export interface EjarReadyHolder { id: string; name: string; name_en: string }
 
 /** What «تجهيز العقد لإيجار» needs: the readiness, the records it involves (names only) and the parts the caller may fill in. */
 export interface EjarReadyRead {
@@ -241,6 +244,7 @@ export interface EjarReadyRead {
   owners: EjarReadyPerson[];
   tenants: EjarReadyPerson[];
   can: { properties: boolean; parties: boolean; identity: boolean; ownership: boolean; office: boolean; record: boolean };
+  holders?: { properties: EjarReadyHolder[]; parties: EjarReadyHolder[]; identity: EjarReadyHolder[] };
 }
 
 /** One save for every part; each part goes through its own action and key in the database. */

@@ -23,7 +23,8 @@ import { PmCard, usePmText } from '../standardPm';
 import { BuildingFields, PartyFields, UnitFields } from '../EjarDetailsTask';
 import { buildingValues, partyValues, unitValues, type BuildingValues, type IbanValues, type PartyValues, type UnitValues } from '../EjarDetailsLogic';
 import { formsError } from '../EjarDetailsWords';
-import { EJAR_ID_TYPES, ID_TYPE_WORDS, elsewhereWords, readyGroups, readyPayload, type IdValues, type ReadyGroups } from './ejarReady';
+import { EJAR_ID_TYPES, ID_TYPE_WORDS, elsewhereWords, idProblems, personName, problemLines, readyGroups, readyPayload, whoCanWords, type IdValues, type ReadyGroups } from './ejarReady';
+import { ibanProblems } from '../EjarDetailsLogic';
 
 export interface EjarReadyTaskProps {
   leaseId: string;
@@ -40,17 +41,22 @@ interface Loaded {
   people: Record<string, EjarPartyRead>;
 }
 
-/** Reads the task and the details of each record it fills in. */
+/**
+ * Reads the task, then each record's details on its own (R1/BW-2): a part this person may not read (a building another
+ * manager runs, a person outside their scope) stays out of the form and says who can complete it; the rest still opens.
+ */
 async function loadAll(api: EjarApi, leaseId: string): Promise<Loaded> {
   const read = await api.ready(leaseId);
   const groups = readyGroups(read);
-  const [building, unit] = await Promise.all([
-    groups.building ? api.details('building', groups.building) as Promise<EjarBuildingRead> : Promise.resolve(null),
-    groups.unit ? api.details('unit', groups.unit) as Promise<EjarUnitRead> : Promise.resolve(null),
-  ]);
+  const settle = async <T,>(p: Promise<unknown> | null): Promise<T | null> => { try { return p ? await p as T : null; } catch { return null; } };
   const ids = [...new Set([...groups.people.map((g) => g.person.id), ...groups.ibanOwners.map((o) => o.id)])];
-  const reads = await Promise.all(ids.map((id) => api.details('party', id) as Promise<EjarPartyRead>));
-  return { read, groups, building, unit, people: Object.fromEntries(reads.map((r) => [r.id, r])) };
+  const [building, unit, ...reads] = await Promise.all([
+    settle<EjarBuildingRead>(groups.building ? api.details('building', groups.building) : null),
+    settle<EjarUnitRead>(groups.unit ? api.details('unit', groups.unit) : null),
+    ...ids.map((id) => settle<EjarPartyRead>(api.details('party', id))),
+  ]);
+  const people = Object.fromEntries((reads as Array<EjarPartyRead | null>).filter((r): r is EjarPartyRead => !!r).map((r) => [r.id, r]));
+  return { read, groups, building: building as EjarBuildingRead | null, unit: unit as EjarUnitRead | null, people };
 }
 
 export function EjarReadyTask({ leaseId, onClose, onSaved }: EjarReadyTaskProps) {
@@ -91,7 +97,7 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
   const [building, setBuilding] = useState<BuildingValues | null>(() => (loaded.building ? buildingValues(loaded.building) : null));
   const [unit, setUnit] = useState<UnitValues | null>(() => (loaded.unit ? unitValues(loaded.unit) : null));
   const [people, setPeople] = useState<Record<string, PartyValues>>(() =>
-    Object.fromEntries(groups.people.map((g) => [g.person.id, partyValues(loaded.people[g.person.id]!)])));
+    Object.fromEntries(groups.people.filter((g) => loaded.people[g.person.id]).map((g) => [g.person.id, partyValues(loaded.people[g.person.id]!)])));
   const [ids, setIds] = useState<Record<string, IdValues>>(() =>
     Object.fromEntries(groups.people.filter((g) => g.id).map((g) => [g.person.id, { id_type: '', id_number: '' }])));
   const [ibanOwner, setIbanOwner] = useState(groups.ibanOwners[0]?.id ?? '');
@@ -103,13 +109,18 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [result, setResult] = useState<LeaseReadiness | null>(null);
   const key = useRef(requestKey());
+  const alertRef = useRef<HTMLDivElement>(null);
+  const holders = read.holders;
+  const everyone = [...read.owners, ...read.tenants];
 
   const fillable = !!(groups.building || groups.unit || groups.people.length || groups.ibanOwners.length);
   const mayBuilding = can.properties && !!loaded.building?.can.manage;
   const mayUnit = can.properties && !!loaded.unit?.can.manage;
-  const mayIban = can.parties && can.identity;
+  const mayIban = can.parties && can.identity && groups.ibanOwners.some((o) => loaded.people[o.id]);
+  const readable = (id: string) => !!loaded.people[id];
   // A missing identity is added with pm.parties.manage; one already on file (an unsupported type) changes only with the identity key.
   const mayId = (codes: string[]) => can.parties && (can.identity || codes.includes('party_id_missing'));
+  const ibanTyped = !!(iban.iban_number.trim() || iban.alias_name.trim());
 
   const save = async () => {
     if (busy || !form.check()) return;
@@ -117,11 +128,16 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
     const outcome = readyPayload(read.lease.id, key.current, {
       building: loaded.building && building && mayBuilding ? { read: loaded.building, values: building } : undefined,
       unit: loaded.unit && unit && mayUnit ? { read: loaded.unit, values: unit } : undefined,
-      people: groups.people.filter(() => can.parties).map((g) => ({ read: loaded.people[g.person.id]!, values: people[g.person.id]!,
+      people: groups.people.filter((g) => can.parties && readable(g.person.id)).map((g) => ({ read: loaded.people[g.person.id]!, values: people[g.person.id]!,
         id: g.id && mayId(g.codes) ? ids[g.person.id] : undefined })),
       iban: ibanOwner && mayIban ? { partyId: ibanOwner, values: iban } : undefined,
     }, isAr, today);
-    if (outcome.kind === 'refused') { setProblems(outcome.problems); return; }
+    if (outcome.kind === 'refused') {
+      setProblems(outcome.problems);
+      // Whatever the fields did not already stop on is listed at the top: brought into view and read out (UI-1).
+      requestAnimationFrame(() => { alertRef.current?.scrollIntoView({ block: 'center' }); alertRef.current?.focus(); });
+      return;
+    }
     setProblems({});
     if (outcome.kind === 'unchanged') { setUnchanged(true); return; }
     setBusy(true);
@@ -140,7 +156,8 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
   const primary = fillable && (mayBuilding || mayUnit || can.parties) ? {
     label: t('حفظ وتجهيز العقد', 'Save and get the lease ready'), onClick: save, busy, result: saved ? 'saved' as const : undefined, onResultEnd: () => setSaved(false),
   } : undefined;
-  const problemList = Object.values(problems);
+  const problemList = problemLines(problems, everyone, isAr);
+  const fieldError = (k: string) => problems[k];
 
   return <TaskPage title={title} onClose={onClose} primary={primary} closeBlocked={busy}>
     <div className="pm-standard">
@@ -149,49 +166,51 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
         : t(`ينقص العقد ${missing} من بيانات إيجار. تُحفظ كلها معاً هنا، ولا يُرسل شيء إلى إيجار.`, `The lease lacks ${missing} Ejar details. They are saved together here; nothing is sent to Ejar.`)}</p>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} onRetry={save} />}
       {unchanged && <p className="pm-standard__note" role="status">{t('لم يتغير شيء لحفظه.', 'Nothing changed to save.')}</p>}
-      {problemList.length > 0 && <div role="alert" className="pm-standard__note">
+      {problemList.length > 0 && <div role="alert" ref={alertRef} tabIndex={-1} className="pm-standard__note standard-field__error">
         <p>{t('صحّح ما يلي ثم احفظ:', 'Correct the following, then save:')}</p>
         <ul>{problemList.map((p, n) => <li key={n}>{p}</li>)}</ul>
       </div>}
       <StandardForm form={form} onSubmit={() => void save()}>
         <div className="pm-standard">
-          {loaded.building && building && <>
-            <p className="pm-standard__note">{t('المبنى', 'The building')}{mayBuilding ? '' : ` · ${t('يكمله من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties completes it.')}`}</p>
-            <BuildingFields values={building} onChange={setBuilding} disabled={!mayBuilding || busy} read={loaded.building} />
-          </>}
-          {loaded.unit && unit && <>
-            {!mayUnit && <p className="pm-standard__note">{t('الوحدة يكملها من يملك صلاحية تعديل الأملاك.', 'Someone who can edit properties completes the unit.')}</p>}
-            <UnitFields values={unit} onChange={setUnit} disabled={!mayUnit || busy} read={loaded.unit} />
-          </>}
+          {groups.building && (!loaded.building || !mayBuilding) && <PmCard title={t('بيانات المبنى لإيجار', 'The building\'s Ejar details')}>
+            <p>{whoCanWords(holders?.properties, isAr)}</p>
+          </PmCard>}
+          {loaded.building && building && mayBuilding && <BuildingFields values={building} onChange={setBuilding} disabled={busy} read={loaded.building} />}
+          {groups.unit && (!loaded.unit || !mayUnit) && <PmCard title={t('بيانات الوحدة لإيجار', 'The unit\'s Ejar details')}>
+            <p>{whoCanWords(holders?.properties, isAr)}</p>
+          </PmCard>}
+          {loaded.unit && unit && mayUnit && <UnitFields values={unit} onChange={setUnit} disabled={busy} read={loaded.unit} />}
           {groups.ibanOwners.length > 0 && <PmCard title={t('آيبان المالك', 'The owner\'s IBAN')}>
             <p className="pm-standard__note">{t('حساب المالك الذي يستلم الإيجار في إيجار، مع اسم صاحب الحساب كما في البنك.', 'The owner\'s account that receives the rent on Ejar, with the account holder\'s name as the bank has it.')}</p>
-            {!mayIban ? <p>{t('يضيفه من يملك صلاحية تعديل الأشخاص وبيانات الهوية.', 'Someone who can edit people and their identity details adds it.')}</p> : <>
+            {!mayIban ? <p>{whoCanWords(holders?.identity, isAr)}</p> : <>
               {groups.ibanOwners.length > 1 && <ChoiceButtons label={t('المالك', 'Owner')} value={ibanOwner}
-                options={groups.ibanOwners.map((o) => ({ value: o.id, label: o.name }))} onChange={setIbanOwner} />}
+                options={groups.ibanOwners.filter((o) => readable(o.id)).map((o) => ({ value: o.id, label: personName(o, isAr) }))} onChange={setIbanOwner} />}
               <FormRow>
                 <TextField label={t('رقم الآيبان', 'IBAN')} value={iban.iban_number} onChange={(v) => setIban({ ...iban, iban_number: v })} dir="ltr"
-                  maxLength={34} disabled={busy} hint={t('يبدأ بـ SA ويتبعه 22 رقماً.', 'SA followed by 22 digits.')} />
+                  maxLength={34} disabled={busy} hint={t('يبدأ بـ SA ويتبعه 22 رقماً.', 'SA followed by 22 digits.')}
+                  validate={() => (ibanTyped ? ibanProblems(iban, isAr).iban_number : undefined)} error={fieldError('iban.iban_number')} />
                 <TextField label={t('اسم صاحب الحساب', 'Account holder\'s name')} value={iban.alias_name} onChange={(v) => setIban({ ...iban, alias_name: v })}
-                  maxLength={160} disabled={busy} />
+                  maxLength={160} disabled={busy} validate={() => (ibanTyped ? ibanProblems(iban, isAr).alias_name : undefined)} error={fieldError('iban.alias_name')} />
+                <TextField label={t('البنك (اختياري)', 'Bank (optional)')} value={iban.bank_name} onChange={(v) => setIban({ ...iban, bank_name: v })} maxLength={120} disabled={busy} />
               </FormRow>
-              <TextField label={t('البنك (اختياري)', 'Bank (optional)')} value={iban.bank_name} onChange={(v) => setIban({ ...iban, bank_name: v })} maxLength={120} disabled={busy} />
             </>}
           </PmCard>}
           {groups.people.map((g) => {
-            const partyRead = loaded.people[g.person.id]!;
+            const partyRead = loaded.people[g.person.id];
             const idv = ids[g.person.id];
-            return <PmCard key={g.person.id} title={g.person.name}>
+            return <PmCard key={g.person.id} title={personName(g.person, isAr)}>
               <p className="pm-standard__note">{g.codes.map((c) => readinessText(c, isAr)).join(' ')}</p>
-              {!can.parties && <p>{t('يكمله من يملك صلاحية تعديل الأشخاص.', 'Someone who can edit people completes it.')}</p>}
-              {g.id && can.parties && !mayId(g.codes) && <p>{t('تغيير هوية مسجّلة يحتاج صلاحية بيانات الهوية.', 'Changing an identity on file needs the identity permission.')}</p>}
-              {g.id && idv && mayId(g.codes) && <>
+              {(!can.parties || !partyRead) && <p>{whoCanWords(holders?.parties, isAr)}</p>}
+              {partyRead && g.id && can.parties && !mayId(g.codes) && <p>{whoCanWords(holders?.identity, isAr)}</p>}
+              {partyRead && g.id && idv && mayId(g.codes) && <>
                 <ChoiceButtons label={t('نوع الهوية', 'Identity type')} value={idv.id_type}
                   options={EJAR_ID_TYPES.map((v) => ({ value: v, label: ID_TYPE_WORDS[v][isAr ? 0 : 1] }))}
                   onChange={(v) => setIds({ ...ids, [g.person.id]: { ...idv, id_type: v } })} />
-                <TextField label={t('رقم الهوية', 'Identity number')} value={idv.id_number} dir="ltr" inputMode="numeric" maxLength={40} disabled={busy}
-                  onChange={(v) => setIds({ ...ids, [g.person.id]: { ...idv, id_number: v } })} />
+                <TextField label={t('رقم الهوية', 'Identity number')} value={idv.id_number} dir="ltr" inputMode={idv.id_type === 'passport' ? 'text' : 'numeric'}
+                  maxLength={40} disabled={busy} onChange={(v) => setIds({ ...ids, [g.person.id]: { ...idv, id_number: v } })}
+                  validate={() => (idv.id_type || idv.id_number.trim() ? idProblems(idv, isAr).id_number : undefined)} error={fieldError(`party.${g.person.id}.id_number`)} />
               </>}
-              {can.parties && g.dates && <PartyFields values={people[g.person.id]!} read={partyRead} today={today}
+              {partyRead && can.parties && g.dates && <PartyFields values={people[g.person.id]!} read={partyRead} today={today}
                 organisation={g.person.kind === 'organisation'} onChange={(v) => setPeople({ ...people, [g.person.id]: v })} />}
             </PmCard>;
           })}

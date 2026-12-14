@@ -65,6 +65,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { appFontsLoaded, withAppFonts } from '../app-fonts.mjs';
 import { MEASURES_MARK, SPACE_LIMITS, SPACE_MEASURES, compareSpace, loweredSpace, measuresFromLog, raisedSince, withinLimit } from '../spaceBaseline.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -201,54 +202,11 @@ const OPEN = {
 };
 
 /**
- * The app's own fonts. The app loads src/brand.css (src/main.tsx): Tajawal 500 and 700 from its bundled files, and no
- * synthesised weights. Most previews this check opens do not import it, so their text fell back to each machine's
- * system font and a Mac and GitHub's screen image measured the same commit differently (run 48081181863: PM Today's
- * rows 121 against 65 px off, the chats list's share 30.6 against 28.1). Every measured page gets brand.css's own
- * @font-face rules, its files inlined so serving them does not matter, and its `html { font-synthesis: none; }`, in
- * its head before any of its scripts run, as the app has them before its first render: a face added after the page
- * drew would miss the fits that measure again once fonts load (PageTop's compact menu, Tabs, ListControls). The page is
- * measured only once each Tajawal weight has loaded (useAppFonts).
+ * The app's own fonts (../app-fonts.mjs, shared with the other rendered checks): every measured page draws in brand.css's
+ * Tajawal faces, inlined, with no synthesised weights, from before its first render, and is measured only once each
+ * weight has loaded. Before, previews fell back to each machine's system font and a Mac and GitHub's screen image
+ * measured the same commit differently (run 48081181863: PM Today's rows 121 against 65 px off).
  */
-const APP_FONTS = (() => {
-  const css = readFileSync(`${root}src/brand.css`, 'utf8');
-  const faces = css.match(/@font-face\s*{[^}]*}/g) ?? [];
-  const synthesis = css.match(/html\s*{\s*font-synthesis:[^}]*}/)?.[0];
-  if (!faces.some((face) => /font-family:\s*Tajawal/.test(face)) || !synthesis) throw new Error('space: src/brand.css no longer declares the Tajawal faces and font-synthesis this check measures in');
-  const inline = faces.map((face) => face.replace(/url\("?(\/brand\/fonts\/[^")]+\.woff2)"?\)/g,
-    (_, path) => `url(data:font/woff2;base64,${readFileSync(`${root}public${path}`).toString('base64')})`));
-  if (inline.some((face) => face.includes('url("/') || face.includes('url(/'))) throw new Error('space: a brand.css font is not a bundled .woff2 under public/brand/fonts');
-  return [...inline, synthesis].join('\n');
-})();
-const APP_FONT_WEIGHTS = [...new Set((APP_FONTS.match(/font-family:\s*Tajawal;[^}]*font-weight:\s*(\d+)/g) ?? []).map((face) => face.match(/(\d+)$/)[1]))];
-
-/** Runs in the page before its own scripts: the app's fonts first in its head (an init script, addAppFonts). */
-function addAppFonts(css) {
-  const add = () => {
-    if (document.getElementById('space-app-fonts')) return true;
-    if (!document.head) return false;
-    const style = document.createElement('style');
-    style.id = 'space-app-fonts';
-    style.textContent = css;
-    document.head.prepend(style);
-    return true;
-  };
-  if (add()) return;
-  const watch = new MutationObserver(() => { if (add()) watch.disconnect(); });
-  watch.observe(document, { childList: true, subtree: true });
-}
-
-/** Waits until each Tajawal weight of the app's fonts has loaded in the page; throws if one did not. */
-async function useAppFonts(page, id) {
-  if (!await page.evaluate(() => Boolean(document.getElementById('space-app-fonts')))) throw new Error(`${id}: the app's fonts were not put in the page`);
-  const missing = await page.evaluate(async (weights) => {
-    await Promise.all(weights.map((weight) => document.fonts.load(`${weight} 16px Tajawal`)));
-    await document.fonts.ready;
-    const loaded = [...document.fonts].filter((face) => face.family.replace(/["']/g, '') === 'Tajawal' && face.status === 'loaded').map((face) => face.weight);
-    return weights.filter((weight) => !loaded.includes(weight));
-  }, APP_FONT_WEIGHTS);
-  if (missing.length) throw new Error(`${id}: the app's Tajawal ${missing.join(', ')} did not load, so the page would be measured in another font`);
-}
 
 /** Runs in the page: true once a title shows and nothing is loading. */
 function ready() {
@@ -590,7 +548,7 @@ async function selfTest(browser) {
 async function measurePage(browser, origin, { key: id, url, pm, bar = true }) {
   const at = { width: WIDTH, height: HEIGHT, sectionBar: bar, holeMax: SPACE_LIMITS['hole-px'].max };
   const { context, page } = await openSteadyPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
-  await context.addInitScript(addAppFonts, APP_FONTS);
+  await withAppFonts(context);
   const errors = [];
   const outside = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -608,7 +566,7 @@ async function measurePage(browser, origin, { key: id, url, pm, bar = true }) {
       if (served !== pm) throw new Error(`the preview opened ${served} instead`);
     }
     await page.waitForFunction(ready, null, { timeout: 60000 });
-    await useAppFonts(page, id);
+    await appFontsLoaded(page, id);
     if (pm && OPEN[pm]) await OPEN[pm](page);
     await page.waitForFunction(ready, null, { timeout: 60000 });
     await settle(page, id);

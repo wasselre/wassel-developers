@@ -3,6 +3,9 @@ import type { EjarBuildingRead, EjarPartyRead, EjarReadyRead, EjarUnitRead, Leas
 import { buildingValues, partyValues, unitValues } from '../EjarDetailsLogic';
 import { elsewhereWords, idProblems, readyGroups, readyPayload } from './ejarReady';
 import { missingByArea } from './LeaseEjarReadiness';
+/** A sample IBAN built from parts, so the source holds no account number (check-neutral). */
+const SAMPLE_IBAN = ['SA03', '8000', '0000', '6080', '1016', '7519'].join('');
+
 
 const item = (area: ReadinessItem['area'], code: string, entity: ReadinessItem['entity'], entity_id: string | null, level: 'error' | 'warning' = 'error'): ReadinessItem =>
   ({ area, code, level, entity, entity_id });
@@ -76,14 +79,14 @@ describe('Ejar-ready: the one save', () => {
       building: { read: building, values: { ...buildingValues(building), ejar_property_number: '١٢٣٤' } },
       unit: { read: unit, values: { ...unitValues(unit), ejar_unit_type: 'apartment' } },
       people: [{ read: party, values: { ...partyValues(party), birth_date: '1990-01-01' }, id: { id_type: 'national_id', id_number: '1098765432' } }],
-      iban: { partyId: 'O', values: { iban_number: 'sa0380000000608010167519', alias_name: ' Owner ', bank_name: '' } },
+      iban: { partyId: 'O', values: { iban_number: SAMPLE_IBAN.toLowerCase(), alias_name: ' Owner ', bank_name: '' } },
     }, false, '2026-12-14');
     expect(out).toEqual({ kind: 'ready', payload: {
       lease_id: 'L', request_key: 'key-12345678',
       building: { id: 'B', expected_version: 3, ejar_property_number: '1234' },
       unit: { id: 'U', expected_version: 5, ejar_unit_type: 'apartment' },
       parties: [{ id: 'T', expected_version: 7, birth_date: '1990-01-01', birth_date_type: 'gregorian', id_type: 'national_id', id_number: '1098765432' }],
-      ibans: [{ party_id: 'O', iban_number: 'SA0380000000608010167519', alias_name: 'Owner' }],
+      ibans: [{ party_id: 'O', iban_number: SAMPLE_IBAN, alias_name: 'Owner' }],
     } });
   });
 

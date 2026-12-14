@@ -657,12 +657,17 @@ async function backKeepsPlace(page, label, opened) {
   const target = cards.nth(Math.max(0, (await cards.count()) - 2));
   await target.scrollIntoViewIfNeeded();
   const key = await target.getAttribute('data-row-key');
+  // The list saves its scroll on the history entry a frame after scrolling (useBackWithState); a person never taps
+  // within that frame, so the check waits for it rather than racing it on a slow runner.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))));
   const y = await page.evaluate(() => Math.round(window.scrollY));
   await target.click();
   await page.waitForURL(opened, { timeout: 8000 });
   await page.goBack();
   await page.waitForFunction((k) => document.activeElement?.getAttribute('data-row-key') === k, key, { timeout: 8000 })
     .catch(() => { throw new Error(`${label}: back did not return the focus to the opened card ${key}`); });
+  // The kept scroll returns once the list has loaded (up to 1.5 s by design).
+  await page.waitForFunction((top) => Math.abs(window.scrollY - top) <= 4, y, { timeout: 4000 }).catch(() => undefined);
   const after = await page.evaluate(() => Math.round(window.scrollY));
   if (Math.abs(after - y) > 4) throw new Error(`${label}: back moved the list from ${y} to ${after} px`);
 }

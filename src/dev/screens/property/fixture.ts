@@ -57,10 +57,13 @@ const NO_CAN = { manage: false, states: false, marketing: false, ownership: fals
 /** Everything the screen asked the stand-in to save, for the rendered check. */
 export interface Asked { property: Array<{ action: string; payload: Row }>; portfolio: Row[] }
 
-export function buildPropertyApi({ status = 'ready', access = 'manage', saveFails = false, manyBuildings = false }: {
-  status?: PropertyStatus; access?: PropertyAccess; saveFails?: boolean; manyBuildings?: boolean;
+export function buildPropertyApi({ status = 'ready', access = 'manage', saveFails = false, manyBuildings = false, twinUnits = false }: {
+  status?: PropertyStatus; access?: PropertyAccess; saveFails?: boolean; manyBuildings?: boolean; twinUnits?: boolean;
 } = {}): { api: PmApi; asked: Asked; units: Unit[]; buildings: Row[]; edits: Row[] } {
-  const units = status === 'empty' ? [] : seedUnits();
+  // ?units=twins: 40 more units, each name in both buildings («شقة 201» twice), so the units table scrolls on a computer
+  // and back has to find the opened unit by its id, not its name (RV-451-1).
+  const twins = twinUnits ? Array.from({ length: 40 }, (_, i) => unit(`ut${i}`, `شقة ${200 + Math.floor(i / 2) + 1}`, { building: i % 2 ? B2 : B1 })) : [];
+  const units = status === 'empty' ? [] : [...seedUnits(), ...twins];
   const buildings = manyBuildings
     ? [...BUILDINGS, ...Array.from({ length: 8 }, (_, i) => ({ id: `bx${i}`, name: `مبنى تجريبي ${i + 3}`, name_en: `Sample building ${i + 3}`, number: `B${i + 3}`, manager: null, units: 0 }))]
     : BUILDINGS;

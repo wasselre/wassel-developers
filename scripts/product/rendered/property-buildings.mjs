@@ -704,6 +704,7 @@ async function checkTablePlace(page, origin, lang) {
   const key = await row.getAttribute('data-row-key');
   await row.click();
   await page.waitForURL(/building=/, { timeout: 8000 });
+  await page.waitForFunction(() => !document.querySelector('.standard-data-list__table-scroll .standard-data-list__row-open'), null, { timeout: 8000 });
   await page.goBack();
   await page.waitForFunction((k) => document.activeElement?.getAttribute('data-row-key') === k, key, { timeout: 8000 })
     .catch(() => { throw new Error(`${label}: back did not return the focus to the opened row ${key}`); });
@@ -712,6 +713,42 @@ async function checkTablePlace(page, origin, lang) {
   if (Math.abs(after - top) > 4) throw new Error(`${label}: back moved the table box from ${top} to ${after} px`);
   const inView = await page.evaluate((k) => { const row = document.querySelector(`[data-row-key="${k}"]`); const box = document.querySelector('.standard-data-list__table-scroll'); if (!row || !box) return false; const r = row.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; }, key);
   if (!inView) throw new Error(`${label}: the focused row ${key} is out of the table's view after back`);
+  console.log(`ok ${label}`);
+}
+
+/** RV-451-1 (F5, C2): on a computer the units table keeps its own scroll with Back, and the focus returns to the unit
+ *  that was opened, found by its id: «شقة 201» is in two buildings. */
+async function checkUnitsTablePlace(page, origin, lang) {
+  const label = `units-1366-${lang}-table-place`;
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(`${origin}${PREVIEW}?units=twins${lang === 'en' ? '&lang=en' : ''}`, { waitUntil: 'networkidle' });
+  await ready(page);
+  const box = page.locator('.standard-data-list__table-scroll').first();
+  const room = await box.evaluate((el) => el.scrollHeight - el.clientHeight);
+  if (room < 40) throw new Error(`${label}: the units table box has no room to scroll (${room} px)`);
+  const rows = box.locator('.standard-data-list__row-open');
+  const names = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  // The later of a name's two rows: a match by name would land on the earlier one.
+  const at = names.findIndex((n, i) => i > 16 && names.indexOf(n) < i);
+  if (at < 0) throw new Error(`${label}: the preview has no second unit of the same name to open`);
+  const row = rows.nth(at);
+  await row.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))));
+  const top = await box.evaluate((el) => Math.round(el.scrollTop));
+  if (top < 20) throw new Error(`${label}: the opened row is not down the table (box at ${top} px)`);
+  const key = await row.getAttribute('data-row-key');
+  await row.click();
+  await page.waitForURL(/unit=/, { timeout: 8000 });
+  // The unit's page has replaced the list, so the focus has really left the row and back has to bring it back.
+  await page.waitForFunction(() => !document.querySelector('.standard-data-list__table-scroll .standard-data-list__row-open'), null, { timeout: 8000 });
+  await page.goBack();
+  await page.waitForFunction((k) => document.activeElement?.getAttribute('data-row-key') === k, key, { timeout: 8000 })
+    .catch(async () => { throw new Error(`${label}: back put the focus on ${await page.evaluate(() => document.activeElement?.getAttribute('data-row-key'))}, not the opened unit ${key}`); });
+  await page.waitForFunction((y) => Math.abs((document.querySelector('.standard-data-list__table-scroll')?.scrollTop ?? -1) - y) <= 4, top, { timeout: 4000 }).catch(() => undefined);
+  const after = await box.evaluate((el) => Math.round(el.scrollTop));
+  if (Math.abs(after - top) > 4) throw new Error(`${label}: back moved the units table box from ${top} to ${after} px`);
+  const inView = await page.evaluate((k) => { const r = document.querySelector(`[data-row-key="${k}"]`)?.getBoundingClientRect(); const b = document.querySelector('.standard-data-list__table-scroll')?.getBoundingClientRect(); return Boolean(r && b && r.bottom > b.top && r.top < b.bottom); }, key);
+  if (!inView) throw new Error(`${label}: the focused unit ${key} is out of the table's view after back`);
   console.log(`ok ${label}`);
 }
 
@@ -905,7 +942,7 @@ async function main() {
     }
     // --table-place-only: just RV-D87-1, the computer table's own scroll kept with Back.
     if (process.argv.includes('--table-place-only')) {
-      for (const lang of ['ar', 'en']) await checkTablePlace(page, server.origin, lang);
+      for (const lang of ['ar', 'en']) { await checkTablePlace(page, server.origin, lang); await checkUnitsTablePlace(page, server.origin, lang); }
       console.log('Properties buildings table place check passed.');
       return;
     }
@@ -938,6 +975,7 @@ async function main() {
         await checkOwnerFindings(page, server.origin, width, lang);
         if (!isPhone(width)) await checkFullRows(page, server.origin, width, lang);
         if (!isPhone(width)) await checkTablePlace(page, server.origin, lang);
+        if (!isPhone(width)) await checkUnitsTablePlace(page, server.origin, lang);
         if (isPhone(width)) await checkPhonePolish(page, server.origin, lang);
       }
       await checkHiddenAndViewOnly(page, server.origin, width);

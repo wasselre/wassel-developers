@@ -96,6 +96,7 @@ window.WebSocket = class {
 
 const { api:baseApi, asked, units:liveUnits, buildings:liveBuildings, edits:liveEdits } = buildPropertyApi({
   status, access: params.get('access') === 'view' ? 'view' : 'manage', saveFails: params.get('save') === 'fail', manyBuildings: params.get('buildings') === 'many',
+  twinUnits: params.get('units') === 'twins',
 });
 // Buildings first (prototype 2): ?first=units shows the screen as someone without the buildings keys sees it;
 // ?money=permission|rent_off hides amounts with that reason; ?stale=1 makes each edit meet someone else's change once.

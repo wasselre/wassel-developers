@@ -216,11 +216,11 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   useEffect(() => {
     if (refocused.current || !data || !returning) return;
     refocused.current = true;
-    const unit = data.units.find((u) => u.id === returning);
-    const name = unit ? `${isAr ? 'فتح' : 'Open'} ${unit.label}` : '';
-    const target = [...document.querySelectorAll<HTMLElement>('.standard-data-list__row-open, .standard-data-list__card-open')].find((b) => b.getAttribute('aria-label') === name);
-    target?.focus({ preventScroll: true });
-  }, [data, returning, isAr]);
+    // By the row's id, never its name: several buildings have a «شقة 201» (RV-451-1).
+    const key = CSS.escape(returning);
+    document.querySelector<HTMLElement>(`.standard-data-list__row-open[data-row-key="${key}"], .standard-data-list__card-open[data-row-key="${key}"]`)
+      ?.focus({ preventScroll: true });
+  }, [data, returning]);
   const counts = data?.counts;
   const canManage = Boolean(data?.can.manage);
   const dimensionLabel: Record<Exclude<Extra, 'building'>, string> = { readiness: t('الجاهزية', 'Readiness'), marketing: t('التسويق', 'Marketing'), lease_state: t('العقد', 'Lease') };

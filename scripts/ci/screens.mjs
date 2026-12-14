@@ -49,12 +49,12 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
 export const SLOW = {
   'legal.mjs (phone)': 820, 'legal.mjs (computer)': 820, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
-  // property.mjs's twelve parts: each width and language took 1235 to 1315 s on GitHub (nightly run 49090782331), shared
-  // by its three groups of pages in proportion to their browser steps (work 33%, money 34%, leasing 33%; est.).
-  'property.mjs (phone_ar_work)': 440, 'property.mjs (phone_ar_money)': 445, 'property.mjs (phone_ar_leasing)': 430,
-  'property.mjs (phone_en_work)': 415, 'property.mjs (phone_en_money)': 420, 'property.mjs (phone_en_leasing)': 405,
-  'property.mjs (computer_ar_work)': 440, 'property.mjs (computer_ar_money)': 445, 'property.mjs (computer_ar_leasing)': 430,
-  'property.mjs (computer_en_work)': 415, 'property.mjs (computer_en_money)': 420, 'property.mjs (computer_en_leasing)': 400,
+  // property.mjs's twelve parts, on GitHub (run 49244855410, 14 Dec 2026): work 240-251 s, money 408-416 s, leasing
+  // 486-522 s; then the portal moved from leasing to work, about 29% of leasing's browser steps (est. ~145 s).
+  'property.mjs (phone_ar_work)': 393, 'property.mjs (phone_ar_money)': 410, 'property.mjs (phone_ar_leasing)': 354,
+  'property.mjs (phone_en_work)': 383, 'property.mjs (phone_en_money)': 408, 'property.mjs (phone_en_leasing)': 347,
+  'property.mjs (computer_ar_work)': 390, 'property.mjs (computer_ar_money)': 416, 'property.mjs (computer_ar_leasing)': 372,
+  'property.mjs (computer_en_work)': 391, 'property.mjs (computer_en_money)': 416, 'property.mjs (computer_en_leasing)': 355,
   'public-pages.mjs': 251, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
   'marketing.mjs': 193, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
   'hr-settings.mjs': 143, 'account.mjs': 142, 'workspace-settings.mjs': 142, 'finance-costs.mjs': 138,

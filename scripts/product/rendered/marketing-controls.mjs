@@ -1,5 +1,10 @@
 #!/usr/bin/env node
-/** Actual Marketing components, entirely SIMULATED typed receipts; all API/off-origin traffic blocked. */
+/**
+ * Actual Marketing components, entirely SIMULATED typed receipts; all API/off-origin traffic blocked.
+ * MARKETING_CONTROLS_WIDTHS=phone or computer and MARKETING_CONTROLS_LANGS=ar or en run only that width's or language's
+ * layouts (unset: all four). GitHub runs the four as parts at once (scripts/ci/screens.mjs SPLIT; owner, 14 Dec 2026:
+ * parts of about 8 minutes or less), so together they are this whole check, each layout once.
+ */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +17,13 @@ const evidence = { kind: 'SIMULATED actual Marketing components; typed synthetic
 const focusedOnly = process.argv.some((value) => /--(?:adverse|card|settings|forms|campaign|missing|corrections)-only/.test(value));
 const full = !focusedOnly;
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
+/** Only the part an environment variable names (unset: all of them). */
+const only = (variable, named) => {
+  const value = process.env[variable];
+  if (!value) return Object.values(named);
+  assert(value in named, `${variable} takes ${Object.keys(named).join(' or ')}, not ${value}`);
+  return [named[value]];
+};
 async function main() {
   const executablePath = [process.env.DESIGN_BROWSER_EXE, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
   assert(executablePath, 'No private headless browser.');
@@ -21,7 +33,7 @@ async function main() {
   try {
     let ready = false; for (let n = 0; n < 120; n++) { assert(server.exitCode === null, 'Private Marketing server stopped.'); try { if ((await fetch(origin + preview)).ok) { ready = true; break; } } catch {} await new Promise((resolve) => setTimeout(resolve, 250)); }
     assert(ready, 'Private Marketing server unavailable.'); browser = await chromium.launch({ executablePath, headless: true });
-    for (const width of (process.argv.some((arg) => ['--desktop-en', '--desktop-ar'].includes(arg)) ? [1366] : [390, 1366])) for (const lang of (process.argv.includes('--desktop-en') ? ['en'] : process.argv.includes('--desktop-ar') ? ['ar'] : ['ar', 'en'])) {
+    for (const width of (process.argv.some((arg) => ['--desktop-en', '--desktop-ar'].includes(arg)) ? [1366] : only('MARKETING_CONTROLS_WIDTHS', { phone: 390, computer: 1366 }))) for (const lang of (process.argv.includes('--desktop-en') ? ['en'] : process.argv.includes('--desktop-ar') ? ['ar'] : only('MARKETING_CONTROLS_LANGS', { ar: 'ar', en: 'en' }))) {
       const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } }), errors = [], external = [];
       const run = { width, lang, scenarios: [] }; evidence.runs.push(run);
       page.on('pageerror', (error) => errors.push(error.message));

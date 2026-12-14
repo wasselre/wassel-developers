@@ -50,7 +50,10 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
 export const SLOW = {
   // legal.mjs's four parts, measured on GitHub (run 49262128832, 14 Dec 2026; 820 s a width before).
   'legal.mjs (phone_ar)': 338, 'legal.mjs (phone_en)': 337,
-  'legal.mjs (computer_ar)': 345, 'legal.mjs (computer_en)': 326, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
+  'legal.mjs (computer_ar)': 345, 'legal.mjs (computer_en)': 326, 'shell.mjs': 336,
+  // marketing-controls.mjs: 710 s whole on GitHub, so about 3 minutes a layout (est.).
+  'marketing-controls.mjs (phone_ar)': 190 /* est. */, 'marketing-controls.mjs (phone_en)': 190 /* est. */,
+  'marketing-controls.mjs (computer_ar)': 190 /* est. */, 'marketing-controls.mjs (computer_en)': 190 /* est. */,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
   // property.mjs's twelve parts, measured on GitHub (run 49248300159, 14 Dec 2026).
   'property.mjs (phone_ar_work)': 294, 'property.mjs (phone_ar_money)': 409, 'property.mjs (phone_ar_leasing)': 464,
@@ -86,6 +89,10 @@ export const SPLIT = {
   // Its languages too (LEGAL_LANGS; owner, 14 Dec 2026: parts of about 8 minutes or less).
   'legal.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en']
     .map((lang) => [`${width}_${lang}`, { LEGAL_WIDTHS: width, LEGAL_LANGS: lang }]))),
+  // marketing-controls.mjs took about 12 minutes whole: its four layouts, each width and language
+  // (MARKETING_CONTROLS_WIDTHS, MARKETING_CONTROLS_LANGS; owner, 14 Dec 2026: parts of about 8 minutes or less).
+  'marketing-controls.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en']
+    .map((lang) => [`${width}_${lang}`, { MARKETING_CONTROLS_WIDTHS: width, MARKETING_CONTROLS_LANGS: lang }]))),
   // property.mjs ran past one check's 45 minutes whole (build 56a22563, 7 Dec 2026: stopped in its 1366 part after
   // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS), and so are its
   // three groups of pages (PROPERTY_GROUPS; owner, 14 Dec 2026: parts of about 8 minutes or less), so 12 parts.
@@ -152,8 +159,8 @@ export function onlyFrom(args, files, split = SPLIT) {
  * 2026: "Target parts of about 8 min or less. Use at most about 12 machines per run"; 15 minutes until then). On GitHub
  * (run 47774064862, 7 Dec 2026, in the browser image) each job took about its SLOW seconds (median 1.06 of them; all 66
  * jobs 15,598 s), plus about a minute a part to start, pull the image, install and build its pages. It decides only how
- * the chosen jobs are grouped, never whether one runs; a job longer than this (legal.mjs's and property.mjs's parts,
- * marketing-controls.mjs) runs alone.
+ * the chosen jobs are grouped, never whether one runs; a job longer than this runs alone (none is since the long
+ * checks run in parts, 14 Dec 2026).
  */
 export const SHARD_SECONDS = 480;
 

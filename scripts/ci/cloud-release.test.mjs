@@ -334,7 +334,7 @@ describe('cloud build helpers', () => {
   });
 
   it('screens: slowest first, a sane number at once, caches beside Vite\'s own', () => {
-    expect(order(['b.mjs', 'marketing-controls.mjs', 'a.mjs'])).toEqual(['marketing-controls.mjs', 'a.mjs', 'b.mjs']);
+    expect(order(['b.mjs', 'shell.mjs', 'a.mjs'])).toEqual(['shell.mjs', 'a.mjs', 'b.mjs']);
     expect(jobsFrom([], 32)).toBe(8);
     expect(jobsFrom([], 4)).toBe(2);
     expect(jobsFrom(['--jobs', '9'])).toBe(9);
@@ -370,6 +370,7 @@ describe('cloud build helpers', () => {
     expect(jobsFor(['a.mjs', 'legal.mjs', 'b.mjs'])).toEqual(['a.mjs', 'legal.mjs (phone_ar)', 'legal.mjs (phone_en)', 'legal.mjs (computer_ar)', 'legal.mjs (computer_en)', 'b.mjs']);
     expect(jobOf('legal.mjs (phone_ar)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'phone', LEGAL_LANGS: 'ar' } });
     expect(jobOf('legal.mjs (computer_en)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer', LEGAL_LANGS: 'en' } });
+    expect(jobOf('marketing-controls.mjs (phone_ar)')).toEqual({ file: 'marketing-controls.mjs', env: { MARKETING_CONTROLS_WIDTHS: 'phone', MARKETING_CONTROLS_LANGS: 'ar' } });
     expect(() => jobOf('legal.mjs (phone)')).toThrow(/Unknown part/);
     expect(jobOf('a.mjs')).toEqual({ file: 'a.mjs', env: {} });
     expect(() => jobOf('legal.mjs (tablet)')).toThrow(/Unknown part/);
@@ -389,8 +390,12 @@ describe('cloud build helpers', () => {
     // Every split part has a measured time, so the parts land on different machines.
     for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
     const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);
-    const legal = (part) => part.filter((name) => name.startsWith('legal.mjs')).length;
-    expect([legal(shardOf(names, 1, 2)), legal(shardOf(names, 2, 2))]).toEqual([2, 2]);
+    const count = (check, part) => part.filter((name) => name.startsWith(check)).length;
+    const [one, two] = [shardOf(names, 1, 2), shardOf(names, 2, 2)];
+    expect([...one, ...two].sort()).toEqual([...names].sort());
+    // Part 1 takes 40 % of the work, so it gets one of legal.mjs's four parts and two of marketing-controls.mjs's.
+    expect([count('legal.mjs', one), count('legal.mjs', two)]).toEqual([1, 3]);
+    expect([count('marketing-controls.mjs', one), count('marketing-controls.mjs', two)]).toEqual([2, 2]);
   });
 
   it('screens: two parts that are every check once, part 1 lighter', () => {

@@ -312,14 +312,26 @@ jobs:
       # folders included, and says where the disk went when it ran low (scripts/ci/disk-use.mjs; run 47822624498).
       - name: Watch the runner's disk
         run: sudo nohup "$(command -v node)" scripts/ci/disk-use.mjs --watch "$RUNNER_TEMP/disk" > /dev/null 2>&1 &
+      # Build once (owner, 14 Dec 2026): before its checks, the part builds the pages they open, once
+      # (scripts/ci/preview-builds.mjs: one development build per configuration and VITE_ values its checks use, under
+      # a minute). Each check still starts its own Vite dev server as before, whose plugin (scripts/ci/prebuilt-previews.mjs)
+      # serves a build of exactly this commit, configuration and values instead of compiling the app's modules for
+      # every page; anything not built, Vite serves as before. So the build is never a gate: a page set that does not
+      # build, or the builder failing, only means those checks run on Vite, which reports any real error itself. Built
+      # here rather than in a job of its own, which would hold every part back by its own start-up (about 1.5 minutes
+      # against the half minute a part takes to start).
       - name: The screen checks of this part, in the browser image
         env:
           JOBS: ${{ matrix.shard.jobs }}
         run: >-
           docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
           -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
+          -e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }}
           "$PLAYWRIGHT_IMAGE"
-          bash -ceu 'npm ci --no-audit --no-fund && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'
+          bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"'
+      - name: What came from the pages built once
+        if: always()
+        run: node scripts/ci/preview-builds.mjs --report previews | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The runner's disk during the checks
         if: always()
         run: node scripts/ci/disk-use.mjs --report "$RUNNER_TEMP/disk"

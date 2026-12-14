@@ -251,7 +251,9 @@ describe('what GitHub is given', () => {
     const screens = job('screens');
     expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);
     expect(screens).toMatch(/fail-fast: false\n\s+matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.choose\.outputs\.shards\) \}\}/);
-    inImage(screens, 'node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"');
+    // Build once: the part builds its checks' pages first; a builder that fails leaves every check to Vite, never stops it.
+    inImage(screens, '{ node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --only "$JOBS"');
+    expect(screens).toContain('-e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }}');
     expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n/);
     expect(screens).toMatch(/-e JOBS\s/);
     // The fake project, for every job (CI is no company).

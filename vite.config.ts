@@ -7,6 +7,7 @@ import path from 'path';
 import { validateProjectEnv } from './scripts/validate-project-env.mjs';
 import { readAcceptedDrift, readChain } from './scripts/fleet/lib/chain.mjs';
 import { codeSwitches } from './scripts/fleet/lib/release.mjs';
+import { prebuiltPreviewPlugin } from './scripts/ci/prebuilt-previews.mjs';
 
 // What this build expects of its company's database, for the health page (src/lib/health): every
 // migration file with the start of its hash, the reviewed differences of this company only, and the
@@ -136,7 +137,10 @@ export default defineConfig(({ command, mode }) => {
   return {
   customLogger: command === 'serve' ? designCheckLogger(process.env.DESIGN_VITE_LOG?.trim()) : undefined,
   ...(designCacheDir ? { cacheDir: designCacheDir } : {}),
-  plugins: [react(), ...(localApis.length ? [localApiPlugin(localApis, devEnv)] : [])],
+  // The screen checks on GitHub (DESIGN_PREVIEW_BUILDS, scripts/ci/preview-builds.mjs): the dev server serves pages
+  // built once for this commit, configuration and VITE_ values (scripts/ci/prebuilt-previews.mjs), and everything else
+  // as always. Unset: not there.
+  plugins: [react(), ...(localApis.length ? [localApiPlugin(localApis, devEnv)] : []), prebuiltPreviewPlugin()],
   // Honor an assigned PORT (Claude preview tooling / parallel worktree dev
   // servers all sharing one machine) — falls back to the historical fixed
   // port. Explicit `--port` CLI flags still win over this.

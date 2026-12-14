@@ -381,6 +381,10 @@ describe('cloud build helpers', () => {
     for (const width of ['phone', 'computer']) for (const lang of ['ar', 'en']) for (const group of ['work', 'money', 'leasing']) expect(cases).toContain(`${width} ${lang} ${group}`);
     expect(jobOf('property.mjs (computer_en_money)')).toEqual({ file: 'property.mjs', env: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en', PROPERTY_GROUPS: 'money' } });
     expect(() => jobOf('property.mjs (computer_en)')).toThrow(/Unknown part/);
+    // The screen map may run only some of its page groups: their parts, every width and language.
+    expect(jobsFor(['a.mjs', 'property.mjs'], SPLIT, { 'property.mjs': { variable: 'PROPERTY_GROUPS', values: ['money'] } }))
+      .toEqual(['a.mjs', 'property.mjs (phone_ar_money)', 'property.mjs (phone_en_money)', 'property.mjs (computer_ar_money)', 'property.mjs (computer_en_money)']);
+    expect(jobsFor(['property.mjs'], SPLIT, { 'property.mjs': { variable: 'PROPERTY_GROUPS', values: ['work', 'leasing'] } })).toHaveLength(8);
     // Every split part has a measured time, so the parts land on different machines.
     for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
     const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);

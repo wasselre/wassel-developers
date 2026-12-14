@@ -24,6 +24,12 @@
  * buttons, chips, tokens and the other areas keep the check-once rule (the layout frame excepted). This only adds a run;
  * no other pick changes.
  *
+ * A check that runs in groups of pages (scripts/product/screen-groups.mjs: property.mjs's work, money and leasing pages;
+ * coordinator, 14 Dec 2026) runs only the groups a change reaches when every file that chose it is imported by some
+ * groups' pages only. Anything else that chose it (a file its preview imports outside the pages, its own script, a
+ * database name, a representative, the frame or the space gate) runs every group. This only narrows which parts of a
+ * chosen check run; it chooses no check and drops none.
+ *
  * So each changed file is checked once (the layout frame also on every workspace's representative):
  *   - a file one check loads: that check;
  *   - a file several checks load is used across screens: once, on the most specific of them (one whose own script
@@ -67,6 +73,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHECK_GROUPS } from './screen-groups.mjs';
 
 const defaultRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -202,9 +209,8 @@ function globFolders(root, file) {
     }));
 }
 
-/** The files esbuild reaches from these entries, per entry, repository-relative and outside node_modules. */
-async function reach(esbuild, root, entries, platform) {
-  if (!entries.length) return {};
+/** esbuild's import graph of these entries (its metafile's inputs), npm packages left out. */
+async function graphOf(esbuild, root, entries, platform) {
   const result = await esbuild.build({
     entryPoints: entries.map((entry) => join(root, entry)), bundle: true, write: false, metafile: true, splitting: false,
     outdir: join(root, 'node_modules', '.screen-map'), outbase: root, platform, format: 'esm', logLevel: 'silent',
@@ -225,33 +231,68 @@ async function reach(esbuild, root, entries, platform) {
       },
     }],
   });
-  // Every module an entry imports, followed through the whole import graph: Vite's dev server loads each one, even
-  // one a production bundle would shake out.
-  const graph = result.metafile.inputs;
+  return result.metafile.inputs;
+}
+
+/**
+ * Every module these files import, followed through the whole graph (Vite's dev server loads each one, even one a
+ * production bundle would shake out), repository-relative and outside node_modules, with the folders an
+ * `import.meta.glob` names. A file in `stop` is neither included nor followed.
+ */
+function closure(root, graph, starts, stop = new Set()) {
+  const files = new Set();
+  const queue = [...starts];
+  while (queue.length) {
+    const file = queue.pop();
+    if (files.has(file) || stop.has(file) || !graph[file]) continue;
+    files.add(file);
+    for (const edge of graph[file].imports) if (!edge.external && !edge.path.includes('node_modules/')) queue.push(toPosix(edge.path));
+  }
+  for (const file of [...files]) {
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    for (const folder of globFolders(root, file)) for (const match of filesUnder(root, folder)) files.add(match);
+  }
+  return files;
+}
+
+/** The files esbuild reaches from these entries, per entry, repository-relative and outside node_modules. */
+async function reach(esbuild, root, entries, platform) {
+  if (!entries.length) return {};
+  const graph = await graphOf(esbuild, root, entries, platform);
   const byEntry = {};
   for (const entry of entries) {
-    const files = new Set();
-    const queue = [entry];
-    while (queue.length) {
-      const file = queue.pop();
-      if (files.has(file) || !graph[file]) continue;
-      files.add(file);
-      for (const edge of graph[file].imports) if (!edge.external && !edge.path.includes('node_modules/')) queue.push(toPosix(edge.path));
-    }
+    const files = closure(root, graph, [entry]);
     if (!files.size) throw new Error(`esbuild did not load ${entry}`);
-    for (const file of [...files]) {
-      if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-      for (const folder of globFolders(root, file)) for (const match of filesUnder(root, folder)) files.add(match);
-    }
     byEntry[entry] = files;
   }
   return byEntry;
 }
 
 /**
+ * For a check that runs in groups of pages (scripts/product/screen-groups.mjs): which groups each file reaches. A file
+ * only some groups' pages import maps to those groups. What the preview imports outside the pages (the preview itself,
+ * its fixtures, what they import) reaches every group and is left out, as is a page another such file imports.
+ */
+async function groupsOf(esbuild, root, check, spec) {
+  const graph = await graphOf(esbuild, root, [spec.preview], 'browser');
+  const pages = Object.values(spec.groups).flatMap((group) => group.pages);
+  const missing = [spec.preview, ...pages].find((file) => !graph[file]);
+  if (missing) throw new Error(`${missing}, which scripts/product/screen-groups.mjs names for ${check}, is not in its preview`);
+  let common = closure(root, graph, [spec.preview], new Set(pages));
+  const imported = pages.filter((page) => [...common].some((file) => file !== spec.preview
+    && graph[file]?.imports.some((edge) => toPosix(edge.path) === page)));
+  if (imported.length) common = new Set([...common, ...closure(root, graph, imported)]);
+  const byFile = new Map();
+  for (const [name, group] of Object.entries(spec.groups)) {
+    for (const file of closure(root, graph, group.pages)) if (!common.has(file)) (byFile.get(file) ?? byFile.set(file, []).get(file)).push(name);
+  }
+  return { variable: spec.variable, names: Object.keys(spec.groups), byFile };
+}
+
+/**
  * Builds the map: { checks: [names], owners: Map<file, Set<check>> } or { error } when any part cannot be mapped.
  */
-export async function buildScreenMap(start = defaultRoot) {
+export async function buildScreenMap(start = defaultRoot, { registry = CHECK_GROUPS } = {}) {
   const root = realpathSync(start);
   const folder = join(root, 'scripts', 'product', 'rendered');
   const checks = readdirSync(folder).filter((name) => name.endsWith('.mjs')).sort();
@@ -329,7 +370,10 @@ export async function buildScreenMap(start = defaultRoot) {
       }
     }
     const scriptsText = new Map(checks.map((check, index) => [check, readFileSync(join(root, scripts[index]), 'utf8')]));
-    return { checks, owners, names, sizes, scriptsText, root };
+    // Checks that run in groups of pages: which groups each of their preview's files reaches.
+    const groups = {};
+    for (const [check, spec] of Object.entries(registry)) if (checks.includes(check)) groups[check] = await groupsOf(esbuild, root, check, spec);
+    return { checks, owners, names, sizes, scriptsText, root, groups };
   } catch (error) {
     const detail = error?.errors?.slice(0, 3).map((item) => `${item.location?.file ?? ''} ${item.text}`.trim()).join('; ');
     return { checks, error: `the screen map could not be built: ${detail || error?.message || error}` };
@@ -424,14 +468,19 @@ export function chooseScreenChecks(changed, map, options = {}) {
   if (map.error) return every(map.error);
   const known = new Set(map.checks);
   const chosen = new Map();
-  const choose = (check, because) => (chosen.get(check) ?? chosen.set(check, []).get(check)).push(because);
+  // The changed file behind each choice (null: a database name, a representative, the frame or the space gate).
+  const sources = new Map();
+  const choose = (check, because, file = null) => {
+    (chosen.get(check) ?? chosen.set(check, []).get(check)).push(because);
+    (sources.get(check) ?? sources.set(check, new Set()).get(check)).add(file);
+  };
   const several = []; // { users, thing, database, because(check, reused) }: decided after every definite choice
   const quiet = [];
   for (const file of changed.filter((path) => !NEVER(path))) {
     const area = areas.find(({ match }) => matches(file, match));
     const owners = [...(map.owners.get(file) ?? [])];
     // A shared file goes to its area's check only when that check loads it or no check does (UI-1, 7 Dec 2026).
-    if (area && (!owners.length || owners.includes(area.check))) { choose(area.check, `${file} (${area.area}: shared, checked once here)`); continue; }
+    if (area && (!owners.length || owners.includes(area.check))) { choose(area.check, `${file} (${area.area}: shared, checked once here)`, file); continue; }
     if (MIGRATION(file)) {
       let sql = null;
       try { sql = read(file); } catch { /* a migration that is gone: its file name decides */ }
@@ -451,7 +500,7 @@ export function chooseScreenChecks(changed, map, options = {}) {
     }
     const users = owners;
     const shared = area ? `${area.area}, which ${area.check} does not load; ` : '';
-    if (users.length === 1) { choose(users[0], `${file} (${shared}loaded only here)`); continue; }
+    if (users.length === 1) { choose(users[0], `${file} (${shared}loaded only here)`, file); continue; }
     if (users.length > 1) {
       several.push({ users, thing: file, database: false, because: (reused) => `${file} (${shared}used by ${users.length} checks: checked once, ${reused ? 'on one already chosen' : 'on the most specific'})` });
       continue;
@@ -465,10 +514,11 @@ export function chooseScreenChecks(changed, map, options = {}) {
   }
   // Fewest users first, so a narrow file's choice can cover the wider ones after it.
   for (const item of several.sort((a, b) => a.users.length - b.users.length || a.thing.localeCompare(b.thing))) {
-    if (!item.database && PAGE.test(item.thing)) { choose(mostSpecific(item.users, item.thing, map, item), `${item.thing} (a page: checked once, on its own check)`); continue; }
+    const file = item.database ? null : item.thing;
+    if (!item.database && PAGE.test(item.thing)) { choose(mostSpecific(item.users, item.thing, map, item), `${item.thing} (a page: checked once, on its own check)`, file); continue; }
     const covered = item.users.filter((check) => chosen.has(check));
-    if (covered.length) choose(mostSpecific(covered, item.thing, map, item), item.because(true));
-    else choose(mostSpecific(item.users, item.thing, map, item), item.because(false));
+    if (covered.length) choose(mostSpecific(covered, item.thing, map, item), item.because(true), file);
+    else choose(mostSpecific(item.users, item.thing, map, item), item.because(false), file);
   }
   // The layout frame (owner's exception, 8 Dec 2026): after every file's own pick, so no pick changes; this only adds.
   const framed = changed.filter((path) => !NEVER(path) && matches(path, frame.match));
@@ -488,14 +538,33 @@ export function chooseScreenChecks(changed, map, options = {}) {
   if (missing) return every(`${missing}, which this map names, is not a screen check`);
   if (chosen.size && chosen.size === map.checks.length) return every('the change reaches every screen check');
   const checks = [...chosen.keys()].sort();
-  const why = checks.map((check) => `${check}: ${chosen.get(check).join('; ')}`);
+  const parts = groupParts(map, sources);
+  const only = (check) => (parts[check] ? `; only its ${parts[check].values.join(' and ')} pages (${parts[check].variable}), the only group${parts[check].values.length === 1 ? '' : 's'} these files reach` : '');
+  const why = checks.map((check) => `${check}: ${chosen.get(check).join('; ')}${only(check)}`);
   if (quiet.length) why.push(`no check loads ${quiet.length === 1 ? quiet[0] : `${quiet.length} other changed files (${quiet.slice(0, 3).join(', ')}${quiet.length > 3 ? ', …' : ''})`}`);
   const count = `${checks.length} screen check${checks.length === 1 ? '' : 's'}`;
   const reason = !checks.length ? 'no screen check loads these files'
     : framed.length ? `each changed file checked once, and the layout frame changed, so every workspace's representative runs too (owner's exception, 8 Dec 2026): ${count}`
       : gated.length ? `each changed file checked once, and a page the P13 use-of-space gate measures changed, so space.mjs runs too (coordinator decision, 8 Dec 2026): ${count}`
         : `each changed file checked once: ${count}`;
-  return { all: false, checks, reason, why };
+  return { all: false, checks, reason, why, parts };
+}
+
+/**
+ * For a check that runs in groups of pages (scripts/product/screen-groups.mjs): the groups to run when every file that
+ * chose it reaches only some of them, as { [check]: { variable, values } }. Any other reason to run it (a file outside
+ * its pages, a database name, a representative, the frame or the space gate) runs every group: no entry.
+ */
+function groupParts(map, sources) {
+  const parts = {};
+  for (const [check, spec] of Object.entries(map.groups ?? {})) {
+    const from = sources.get(check);
+    if (!from || from.has(null)) continue;
+    const reached = new Set();
+    if (![...from].every((file) => spec.byFile.get(file)?.every((name) => reached.add(name)))) continue;
+    if (reached.size < spec.names.length) parts[check] = { variable: spec.variable, values: spec.names.filter((name) => reached.has(name)) };
+  }
+  return parts;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

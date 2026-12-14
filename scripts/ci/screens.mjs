@@ -36,6 +36,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freeMb, stopMarked, whereTheDiskWent } from './disk-use.mjs';
 import { recordUnreliable, unreliableLine } from './unreliable.mjs';
+import { CHECK_GROUPS } from '../product/screen-groups.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const folder = join(root, 'scripts', 'product', 'rendered');
@@ -84,13 +85,21 @@ export const SPLIT = {
   // property.mjs ran past one check's 45 minutes whole (build 56a22563, 7 Dec 2026: stopped in its 1366 part after
   // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS), and so are its
   // three groups of pages (PROPERTY_GROUPS; owner, 14 Dec 2026: parts of about 8 minutes or less), so 12 parts.
-  'property.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en'].flatMap((lang) => ['work', 'money', 'leasing']
+  'property.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en'].flatMap((lang) => Object
+    .keys(CHECK_GROUPS['property.mjs'].groups)
     .map((group) => [`${width}_${lang}_${group}`, { PROPERTY_WIDTHS: width, PROPERTY_LANGS: lang, PROPERTY_GROUPS: group }])))),
 };
 
-/** The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". */
-export function jobsFor(files, split = SPLIT) {
-  return files.flatMap((file) => (split[file] ? Object.keys(split[file]).map((part) => `${file} (${part})`) : [file]));
+/**
+ * The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". `only` keeps,
+ * for a check the screen map runs in some of its page groups ({ [file]: { variable, values } }, screen-map.mjs), the
+ * parts whose `variable` is one of `values`.
+ */
+export function jobsFor(files, split = SPLIT, only = {}) {
+  return files.flatMap((file) => (split[file]
+    ? Object.entries(split[file]).filter(([, env]) => !only[file] || only[file].values.includes(env[only[file].variable]))
+      .map(([part]) => `${file} (${part})`)
+    : [file]));
 }
 
 /** A job's check file and the environment its part needs. */

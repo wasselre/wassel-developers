@@ -9,10 +9,10 @@
  * next step, a reason step, publish at once, setting who is in charge, the buyer as owner, a refused save, view-only
  * access, the add-unit and add-building forms with their duplicate and nobody-in-charge checks, the five states).
  * PROPERTY_PHONE_WIDTH changes the phone width (360 to prove a narrow phone). PROPERTY_WIDTHS=phone or computer and
- * PROPERTY_LANGS=ar or en run only that width's or language's cases (unset: all); the cloud checks run the four parts at
- * once (scripts/ci/screens.mjs SPLIT), because the whole file takes longer than one check's 45 minutes there.
- * PROPERTY_GROUPS=work, money or leasing runs only that group of pages (unset: all three; see GROUPS), so GitHub runs
- * each width and language in three parts of about 7 minutes. Exits 1 on failure.
+ * PROPERTY_LANGS=ar or en run only that width's or language's cases (unset: all), and PROPERTY_GROUPS=work, money or
+ * leasing only that group of pages (unset: all three; scripts/product/screen-groups.mjs). GitHub runs each width,
+ * language and group as its own part at once (scripts/ci/screens.mjs SPLIT), about 5 to 8 minutes each; the whole file
+ * takes longer than one check's 45 minutes. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -20,6 +20,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { CHECK_GROUPS, groupOfScreen } from '../screen-groups.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-property-preview.html';
@@ -40,13 +41,14 @@ const WIDTHS = part('PROPERTY_WIDTHS', { phone: PHONE, computer: 1366 });
 const LANGS = part('PROPERTY_LANGS', { ar: 'ar', en: 'en' });
 /**
  * PROPERTY_GROUPS=work|money|leasing runs only that group of pages (owner, 14 Dec 2026: parts of about 8 minutes or
- * less). work: the portal, Today and maintenance; money: imports, Ejar, finance, papers and rent; leasing: leasing,
- * inspection, settings, agreements, people and the property list, record, forms, states and chips (on GitHub, run
- * 49244855410: about 6, 7 and 6 minutes once the portal moved from leasing to work). The three groups together are
- * every case of the full run, each once and in the same order; a group changes nothing a case checks.
+ * less). The groups and their screens are in scripts/product/screen-groups.mjs, which the screen map reads too: work:
+ * the portal, Today and maintenance; money: imports, Ejar, finance, papers and rent; leasing: leasing, inspection,
+ * settings, agreements, people and the property list, record, forms, states and chips (on GitHub, run 49248300159:
+ * about 5, 7 and 8 minutes). Each case runs in its screen's group (runs), so the groups together are every case of the
+ * full run, each once and in the same order; a group changes nothing a case checks.
  */
-const GROUPS = part('PROPERTY_GROUPS', { work: 'work', money: 'money', leasing: 'leasing' });
-const inGroup = (group) => GROUPS.includes(group);
+const GROUPS = part('PROPERTY_GROUPS', Object.fromEntries(Object.keys(CHECK_GROUPS['property.mjs'].groups).map((name) => [name, name])));
+const runs = (screen) => GROUPS.includes(groupOfScreen('property.mjs', screen));
 
 /** Waits until the page has stopped changing (no DOM mutation for 200 ms, at most 4 s). */
 async function quietDom(page){await page.evaluate(()=>new Promise(done=>{let timer;const finish=()=>{observer.disconnect();clearTimeout(cap);done();};const observer=new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(finish,200);});observer.observe(document.body,{subtree:true,childList:true,attributes:true});timer=setTimeout(finish,200);const cap=setTimeout(finish,4000);}));}
@@ -1705,18 +1707,18 @@ async function main() {
       if(process.argv.includes('--settings-only')){for(const lang of LANGS){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}continue;}
       if(process.argv.includes('--properties-only')){for(const lang of LANGS)await checkList(page,server.origin,width,lang);if(LANGS.includes('ar')){await checkRecord(page,server.origin,width);await checkForms(page,server.origin,width);for(const status of Object.keys(STATES))await checkStatus(page,server.origin,width,status);}continue;}
       if(process.argv.includes('--settings-recovery-only')){for(const lang of LANGS)await checkPmSettingsRecovery(page,server.origin,width,lang);continue;}
-      for(const lang of LANGS){if(inGroup('work')){await checkPmPortalDepth(page,server.origin,width,lang);await checkPmPortalStates(page,server.origin,width,lang);}if(inGroup('money')){await checkPmImportDepth(page,server.origin,width,lang);await checkPmEjarDepth(page,server.origin,width,lang);for(const mode of ['distinct','open','source','settings','record'])await checkPmEjarPolicy(page,server.origin,width,lang,mode);}if(inGroup('work')){await checkPmTodayDepth(page,server.origin,width,lang);await checkPmMaintenanceDepth(page,server.origin,width,lang);}if(inGroup('money')){await checkPmFinanceDepth(page,server.origin,width,lang);for(const mode of ['normal','transport','removed','view-denied','read-denied','late'])await checkPmPapers(page,server.origin,width,lang,mode);await checkPmPaperStates(page,server.origin,width,lang);await checkPmRentDepth(page,server.origin,width,lang);}if(inGroup('leasing'))await checkPmLeasingDepth(page,server.origin,width,lang);}
-      if(inGroup('leasing'))for(const lang of LANGS){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}
-      if (inGroup('leasing')) for (const lang of LANGS) await checkList(page, server.origin, width, lang);
+      for(const lang of LANGS){if(runs('portal')){await checkPmPortalDepth(page,server.origin,width,lang);await checkPmPortalStates(page,server.origin,width,lang);}if(runs('imports'))await checkPmImportDepth(page,server.origin,width,lang);if(runs('ejar')){await checkPmEjarDepth(page,server.origin,width,lang);for(const mode of ['distinct','open','source','settings','record'])await checkPmEjarPolicy(page,server.origin,width,lang,mode);}if(runs('today'))await checkPmTodayDepth(page,server.origin,width,lang);if(runs('maintenance'))await checkPmMaintenanceDepth(page,server.origin,width,lang);if(runs('finance'))await checkPmFinanceDepth(page,server.origin,width,lang);if(runs('papers')){for(const mode of ['normal','transport','removed','view-denied','read-denied','late'])await checkPmPapers(page,server.origin,width,lang,mode);await checkPmPaperStates(page,server.origin,width,lang);}if(runs('rent'))await checkPmRentDepth(page,server.origin,width,lang);if(runs('leasing'))await checkPmLeasingDepth(page,server.origin,width,lang);}
+      for(const lang of LANGS){if(runs('inspection')){await checkPmInspection(page,server.origin,width,lang);await checkPmInspection(page,server.origin,width,lang,true);await checkPmInspectionPhoto(page,server.origin,width,lang);await checkPmInspectionAdverse(page,server.origin,width,lang);}if(runs('settings')){await checkPmSettings(page,server.origin,width,lang);await checkPmSettingsRecovery(page,server.origin,width,lang);}if(runs('agreements')){await checkPmAgreements(page,server.origin,width,lang);await checkPmAgreementRecovery(page,server.origin,width,lang);await checkPmAgreementDecisions(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang);await checkPmAgreementDecisionContext(page,server.origin,width,lang,true);}if(runs('people')){await checkPmPeopleIdentity(page,server.origin,width,lang);await checkPmPeople(page,server.origin,width,lang);await checkPmPeopleRecovery(page,server.origin,width,lang);await checkPmPeopleAccessLoss(page,server.origin,width,lang,'identity');await checkPmPeopleAccessLoss(page,server.origin,width,lang,'record');await checkPmPeoplePagingLoss(page,server.origin,width,lang);await checkPmPeopleReceiptVisibility(page,server.origin,width,lang);}}
+      if (runs('properties')) for (const lang of LANGS) await checkList(page, server.origin, width, lang);
       // These set their own language, so they run once per width, in the Arabic part.
-      if (LANGS.includes('ar') && inGroup('leasing')) {
+      if (LANGS.includes('ar') && runs('properties')) {
         await checkRecord(page, server.origin, width);
         await checkForms(page, server.origin, width);
         for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
       }
     }
     // The chips check is at 1366 only, so it runs in the computer part.
-    if (WIDTHS.includes(1366) && inGroup('leasing')) for (const lang of LANGS) await checkChipsInRoom(page, server.origin, lang);
+    if (WIDTHS.includes(1366) && runs('properties')) for (const lang of LANGS) await checkChipsInRoom(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok property preview: no request to another origin, /api or /rest');
     console.log('Properties rendered checks passed.');

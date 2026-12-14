@@ -187,6 +187,18 @@ describe('what GitHub is given', () => {
     expect(say({ screens: 'none', checks: [], rendered: false, reason: 'y', shards: [] })).toBe('no screen checks (y); design-standard preview check: not reached.');
   });
 
+  it('runs only the parts of the page groups the map picks (scripts/product/screen-groups.mjs)', async () => {
+    const rent = 'src/pages/PropertyManagement/RentPage.tsx';
+    const fixture = 'src/dev/screens/property/fixture.ts';
+    const map = { checks: [...ALL, 'property.mjs'], owners: new Map([[rent, ['property.mjs']], [fixture, ['property.mjs']]]),
+      groups: { 'property.mjs': { variable: 'PROPERTY_GROUPS', names: ['work', 'money', 'leasing'], byFile: new Map([[rent, ['money']]]) } } };
+    const jobs = async (files) => (await choose(files, { map })).shards.flatMap((shard) => shard.jobs.split('|')).sort();
+    expect(await jobs([rent])).toEqual(jobsFor(['property.mjs']).filter((job) => job.endsWith('_money)')).sort());
+    expect(await jobs([rent])).toHaveLength(4);
+    expect(await jobs([fixture])).toEqual(jobsFor(['property.mjs']).sort());
+    expect(await jobs([rent, fixture])).toHaveLength(12);
+  });
+
   it('gives GitHub parts that are each chosen check once, and none when none is chosen', async () => {
     const some = await choose(['src/pages/A.tsx', 'src/pages/C.tsx']);
     expect(some.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'c.mjs']);

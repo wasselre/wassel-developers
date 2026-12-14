@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHECK_GROUPS } from './screen-groups.mjs';
 import { AREAS, buildScreenMap, chooseScreenChecks, frameChecks, GENERAL, LAYOUT_FRAME, mayReachScreens, migrationNames, SHARED, SPACE_GATE, workspaceOf, WORKSPACES } from './screen-map.mjs';
 
 // A made-up repository: two checks, each opening its own preview page, with one module both pages share.
@@ -69,13 +70,13 @@ describe('screen map: the screen checks a change reaches', async () => {
   const choose = (files, extra = {}) => chooseScreenChecks(files, map, { ...options, ...extra });
 
   it('runs only the checks that load a changed file, and says which file chose which', () => {
-    expect(choose(['src/alpha/tokens.css'])).toEqual({ all: false, checks: ['alpha.mjs'], reason: 'each changed file checked once: 1 screen check', why: ['alpha.mjs: src/alpha/tokens.css (loaded only here)'] });
+    expect(choose(['src/alpha/tokens.css'])).toEqual({ all: false, checks: ['alpha.mjs'], reason: 'each changed file checked once: 1 screen check', why: ['alpha.mjs: src/alpha/tokens.css (loaded only here)'], parts: {} });
     expect(choose(['src/beta/words.txt', 'src/beta/late.ts', 'docs/x.md'])).toMatchObject({ all: false, checks: ['beta.mjs'], why: ['beta.mjs: src/beta/words.txt (loaded only here); src/beta/late.ts (loaded only here)'] });
   });
 
   it('runs none for files no screen loads: docs, tests, build files, worker, infra, and server code no check imports', () => {
     expect(choose(['docs/x.md', 'README.md', 'src/alpha/preview.test.tsx', 'cloudbuild/x.yaml', '.github/x.yml', 'worker/src/x.ts', 'infra/x', 'api/unused.ts', 'scripts/fleet/x.mjs']))
-      .toEqual({ all: false, checks: [], reason: 'no screen check loads these files', why: ['no check loads 2 other changed files (api/unused.ts, scripts/fleet/x.mjs)'] });
+      .toEqual({ all: false, checks: [], reason: 'no screen check loads these files', why: ['no check loads 2 other changed files (api/unused.ts, scripts/fleet/x.mjs)'], parts: {} });
   });
 
   it('runs the checks that load server code or configuration (RV-SM-1)', () => {
@@ -212,6 +213,54 @@ describe('screen map: the screen checks a change reaches', async () => {
   });
 });
 
+describe('a check that runs in groups of pages (screen-groups.mjs)', async () => {
+  // Two checks; gamma opens a preview that shows page A or page B, with a fixture and files both or one of them import.
+  const repo = mkdtempSync(join(tmpdir(), 'screen-groups-test-'));
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+  const put = (file, text) => { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), text); };
+  put('scripts/product/rendered/gamma.mjs', "const PREVIEW = '/gamma-preview.html';\n");
+  put('scripts/product/rendered/delta.mjs', "const PREVIEW = '/delta-preview.html';\n");
+  put('gamma-preview.html', '<script type="module" src="/src/gamma/preview.tsx"></script>\n');
+  put('delta-preview.html', '<script type="module" src="/src/delta/preview.tsx"></script>\n');
+  put('src/delta/preview.tsx', 'export const delta = 1;\n');
+  put('src/gamma/preview.tsx', "import A from './PageA';\nimport B from './PageB';\nimport { rows } from './fixture';\nexport const page = () => [A, B, rows];\n");
+  put('src/gamma/fixture.ts', "import { common } from './common';\nexport const rows = common;\n");
+  put('src/gamma/common.ts', 'export const common = 1;\n');
+  put('src/gamma/PageA.tsx', "import { onlyA } from './onlyA';\nimport { both } from './both';\nexport default onlyA + both;\n");
+  put('src/gamma/PageB.tsx', "import { both } from './both';\nimport { common } from './common';\nexport default both + common;\n");
+  put('src/gamma/onlyA.ts', 'export const onlyA = 1;\n');
+  put('src/gamma/both.ts', 'export const both = 1;\n');
+  const registry = { 'gamma.mjs': { variable: 'GAMMA_GROUPS', preview: 'src/gamma/preview.tsx', groups: { a: { screens: ['a'], pages: ['src/gamma/PageA.tsx'] }, b: { screens: ['b'], pages: ['src/gamma/PageB.tsx'] } } } };
+  const map = await buildScreenMap(repo, { registry });
+  const parts = (files) => chooseScreenChecks(files, map).parts;
+
+  it('runs only the groups whose pages a changed file reaches', () => {
+    expect(map.error).toBeUndefined();
+    expect(parts(['src/gamma/onlyA.ts'])).toEqual({ 'gamma.mjs': { variable: 'GAMMA_GROUPS', values: ['a'] } });
+    expect(parts(['src/gamma/PageA.tsx'])).toEqual({ 'gamma.mjs': { variable: 'GAMMA_GROUPS', values: ['a'] } });
+    expect(parts(['src/gamma/PageB.tsx'])).toEqual({ 'gamma.mjs': { variable: 'GAMMA_GROUPS', values: ['b'] } });
+    expect(chooseScreenChecks(['src/gamma/onlyA.ts'], map).why[0]).toMatch(/^gamma\.mjs: .*; only its a pages \(GAMMA_GROUPS\), the only group these files reach$/);
+  });
+
+  it('runs every group for what both reach, what the preview imports outside the pages, and any other reason', () => {
+    // both.ts: both pages; common.ts: the fixture imports it too; the preview, its fixture, the check and its page.
+    for (const file of ['src/gamma/both.ts', 'src/gamma/common.ts', 'src/gamma/fixture.ts', 'src/gamma/preview.tsx', 'scripts/product/rendered/gamma.mjs', 'gamma-preview.html']) {
+      expect(chooseScreenChecks([file], map).checks, file).toContain('gamma.mjs');
+      expect(parts([file]), file).toEqual({});
+    }
+    expect(parts(['src/gamma/onlyA.ts', 'src/gamma/PageB.tsx'])).toEqual({});
+    expect(parts(['src/gamma/onlyA.ts', 'src/gamma/common.ts'])).toEqual({});
+    // A file no check loads runs a representative: never narrowed.
+    expect(chooseScreenChecks(['src/gamma/onlyA.ts'], { ...map, groups: {} }).parts).toEqual({});
+  });
+
+  it('fails closed when the registry names a page its preview does not import', async () => {
+    const broken = await buildScreenMap(repo, { registry: { 'gamma.mjs': { ...registry['gamma.mjs'], groups: { a: { screens: ['a'], pages: ['src/gamma/Gone.tsx'] } } } } });
+    expect(broken.error).toMatch(/src\/gamma\/Gone\.tsx, which scripts\/product\/screen-groups\.mjs names for gamma\.mjs, is not in its preview/);
+    expect(chooseScreenChecks(['src/gamma/onlyA.ts'], broken).all).toBe(true);
+  });
+});
+
 describe('a migration\'s tables and functions', () => {
   it('reads what it creates, alters, drops or writes rows to, in the public schema only, leaving out comments and bodies', () => {
     const sql = `
@@ -332,6 +381,31 @@ describe('the real areas and workspaces', () => {
     }
     for (const file of ['src/components/ui/standard/Button.tsx', 'src/components/ui/standard/Chips.css', 'src/components/ui/standard/tokens.css']) {
       expect(chooseScreenChecks([file], map).checks, file).not.toContain(SPACE_GATE.check);
+    }
+  }, 120_000);
+
+  it('places every screen property.mjs and its preview use in one page group, and each group has files of its own (screen-groups.mjs)', async () => {
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
+    const map = await buildScreenMap(repo);
+    expect(map.error).toBeUndefined();
+    const spec = CHECK_GROUPS['property.mjs'];
+    const screens = Object.values(spec.groups).flatMap((group) => group.screens);
+    expect(new Set(screens).size).toBe(screens.length);
+    const check = readFileSync(join(repo, 'scripts/product/rendered/property.mjs'), 'utf8');
+    const gated = [...check.matchAll(/runs\('([a-z_-]+)'\)/g)].map((match) => match[1]);
+    for (const screen of gated) expect(screens, screen).toContain(screen);
+    for (const [name, group] of Object.entries(spec.groups)) expect(group.screens.some((screen) => gated.includes(screen)), name).toBe(true);
+    const preview = readFileSync(join(repo, spec.preview), 'utf8');
+    const shown = [...preview.matchAll(/params\.get\('screen'\)\s*===\s*'([a-z_-]+)'/g)].map((match) => match[1]);
+    expect(shown.length).toBeGreaterThan(10);
+    for (const screen of shown) expect(screens, screen).toContain(screen);
+    const { byFile, names } = map.groups['property.mjs'];
+    expect(names).toEqual(Object.keys(spec.groups));
+    for (const name of names) expect([...byFile.values()].some((groups) => groups.length === 1 && groups[0] === name), name).toBe(true);
+    // A pick narrowed to some groups names only the groups its files reach.
+    for (const [file, groups] of byFile) {
+      const choice = chooseScreenChecks([file], map);
+      if (choice.checks.includes('property.mjs') && choice.parts['property.mjs']) expect(choice.parts['property.mjs'].values, file).toEqual(names.filter((name) => groups.includes(name)));
     }
   }, 120_000);
 

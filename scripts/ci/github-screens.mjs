@@ -107,14 +107,15 @@ export async function chooseForGitHub({ event, ref, before, after, forced, since
   const { chooseScreenChecks, mayReachScreens } = await import('../product/screen-map.mjs');
   // The nightly run, and a run started by hand unless it asks for ship-sized parts, runs in fewer, longer parts.
   const seconds = (event === 'schedule' || event === 'workflow_dispatch') && parts !== 'ship' ? NIGHTLY_SHARD_SECONDS : SHARD_SECONDS;
-  const withShards = (choice) => ({ ...choice, shards: githubShards(jobsFor(choice.checks), { seconds }) });
+  // A check the map runs in only some of its page groups (choice.parts) runs only those groups' parts.
+  const withShards = (choice) => ({ ...choice, shards: githubShards(jobsFor(choice.checks, undefined, choice.parts), { seconds }) });
   const every = (reason) => withShards({ screens: 'all', checks: allChecks(), rendered: true, reason, why: [] });
   if (!files) return every(why);
   const rendered = files.some((file) => RENDERED_INPUTS.some((input) => file === input || file.startsWith(input)));
   if (!mayReachScreens(files)) return withShards({ screens: 'none', checks: [], rendered, reason: files.length ? 'no changed file can reach a screen' : 'the diff is empty', why: [] });
   const choice = chooseScreenChecks(files, await map());
   if (choice.all) return every(choice.reason);
-  return withShards({ screens: choice.checks.length ? 'some' : 'none', checks: choice.checks, rendered, reason: choice.reason, why: choice.why ?? [] });
+  return withShards({ screens: choice.checks.length ? 'some' : 'none', checks: choice.checks, rendered, reason: choice.reason, why: choice.why ?? [], parts: choice.parts ?? {} });
 }
 
 /** The lines for $GITHUB_OUTPUT. */

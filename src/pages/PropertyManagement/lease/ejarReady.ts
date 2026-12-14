@@ -157,6 +157,27 @@ export function personName(p: EjarReadyPerson, isAr: boolean): string {
 }
 
 /** Who can complete a part this person cannot: the staff holding its key, by name (BW-1 (B)). */
+/** Whether the task can fill in anything for this person: the save is hidden when nothing on the page is editable. A date of
+ * birth needs the identity key; a missing identity or a CR date needs only pm.parties.manage; an identity Ejar refuses
+ * changes only with the identity key (as on the page). */
+export function personEditable(g: ReadyPersonGroup, may: { parties: boolean; identity: boolean; readable: boolean }): boolean {
+  if (!may.parties || !may.readable) return false;
+  return g.codes.some((c) => c === 'org_registration_date_missing' || c === 'party_id_missing'
+    || ((c === 'birth_date_missing' || c === 'party_id_type_unsupported') && may.identity));
+}
+
+/** The task's title with the lease number isolated (U+2068…U+2069, a string's <bdi>), so RTL never splits or reorders it. */
+export function readyTitle(base: string, number: string | undefined): string {
+  return number ? `${base} · \u2068${number}\u2069` : base;
+}
+
+/** RV-1: who to name on a person's card the viewer cannot fill in. A date of birth, or an identity Ejar refuses, needs the
+ * identity key as well (holders.identity); a missing identity or a CR date needs only pm.parties.manage (holders.parties). */
+export function personHolders(g: ReadyPersonGroup, holders: EjarReadyRead['holders'] | undefined): EjarReadyHolder[] | undefined {
+  const identity = g.codes.includes('birth_date_missing') || g.codes.includes('party_id_type_unsupported');
+  return identity ? holders?.identity : holders?.parties;
+}
+
 export function whoCanWords(holders: EjarReadyHolder[] | undefined, isAr: boolean): string {
   const names = (holders ?? []).map((h) => (isAr ? h.name : h.name_en || h.name));
   if (!names.length) return isAr ? 'لا أحد في مساحة العمل يستطيع إكماله بعد؛ يمنح مدير المساحة صلاحيته من الأدوار.'

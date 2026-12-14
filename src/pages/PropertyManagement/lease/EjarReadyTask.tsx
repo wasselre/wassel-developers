@@ -23,7 +23,7 @@ import { PmCard, usePmText } from '../standardPm';
 import { BuildingFields, PartyFields, UnitFields } from '../EjarDetailsTask';
 import { buildingValues, partyValues, unitValues, type BuildingValues, type IbanValues, type PartyValues, type UnitValues } from '../EjarDetailsLogic';
 import { formsError } from '../EjarDetailsWords';
-import { EJAR_ID_TYPES, ID_TYPE_WORDS, elsewhereWords, idProblems, personName, problemLines, readyGroups, readyPayload, whoCanWords, type IdValues, type ReadyGroups } from './ejarReady';
+import { EJAR_ID_TYPES, ID_TYPE_WORDS, elsewhereWords, idProblems, personEditable, personHolders, personName, readyTitle, problemLines, readyGroups, readyPayload, whoCanWords, type IdValues, type ReadyGroups } from './ejarReady';
 import { ibanProblems } from '../EjarDetailsLogic';
 
 export interface EjarReadyTaskProps {
@@ -69,7 +69,7 @@ export function EjarReadyTask({ leaseId, onClose, onSaved }: EjarReadyTaskProps)
     catch (e) { setError((old) => ({ reason: e, attempt: (old?.attempt ?? 0) + 1 })); throw e; }
   }, [api, leaseId]);
   useEffect(() => { void load().catch(() => undefined); }, [load]);
-  const title = t('تجهيز العقد لإيجار', 'Make the lease Ejar-ready') + (loaded ? ` · ${loaded.read.lease.number}` : '');
+  const title = readyTitle(t('تجهيز العقد لإيجار', 'Make the lease Ejar-ready'), loaded?.read.lease.number);
   if (!loaded) {
     const code = error ? String(error.reason instanceof Error ? error.reason.message : error.reason).split(':')[0]?.trim() : '';
     const status: ScreenStatus = !error ? 'loading' : code === 'permission_required' ? 'no-access' : 'failed';
@@ -153,7 +153,10 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
 
   const readiness = result ?? read.readiness;
   const missing = readiness.items.filter((i) => i.level === 'error').length;
-  const primary = fillable && (mayBuilding || mayUnit || can.parties) ? {
+  // The save shows only when something on the page can be filled in by this person (daily polish, 14 Dec).
+  const editable = !!(groups.building && loaded.building && mayBuilding) || !!(groups.unit && loaded.unit && mayUnit) || mayIban
+    || groups.people.some((g) => personEditable(g, { parties: can.parties, identity: can.identity, readable: readable(g.person.id) }));
+  const primary = fillable && editable ? {
     label: t('حفظ وتجهيز العقد', 'Save and get the lease ready'), onClick: save, busy, result: saved ? 'saved' as const : undefined, onResultEnd: () => setSaved(false),
   } : undefined;
   const problemList = problemLines(problems, everyone, isAr);
@@ -200,7 +203,7 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
             const idv = ids[g.person.id];
             return <PmCard key={g.person.id} title={personName(g.person, isAr)}>
               <p className="pm-standard__note">{g.codes.map((c) => readinessText(c, isAr)).join(' ')}</p>
-              {(!can.parties || !partyRead) && <p>{whoCanWords(holders?.parties, isAr)}</p>}
+              {(!can.parties || !partyRead) && <p>{whoCanWords(personHolders(g, holders), isAr)}</p>}
               {partyRead && g.id && can.parties && !mayId(g.codes) && <p>{whoCanWords(holders?.identity, isAr)}</p>}
               {partyRead && g.id && idv && mayId(g.codes) && <>
                 <ChoiceButtons label={t('نوع الهوية', 'Identity type')} value={idv.id_type}

@@ -930,6 +930,30 @@ async function checkMoveOutPartial(page, origin, width, lang) {
 /** PM-LEASE-RENEW-1: «تجديد العقد» (migration 20261208920000) from the lease's More actions: the same tenant from the day after,
  * the current rent with its line, the deposit staying, one save with one key, a lost reply answered as already saved; a lease
  * that cannot be renewed says why with no save; without the key the action is absent; without approval it waits. */
+/** UI-PL-5 / UI-PL-1: on the Leasing page, opening the renewal from its lease changes the lease shown (RN-1), and Back
+ * returns to the lease it was opened from, then to the list (owner rule 14). */
+async function checkLeaseToLease(page, origin, width, lang) {
+  const t = words(lang), label = `pm-lease-chain-${width}-${lang}`;
+  const shown = async (number) => {
+    await page.getByRole('heading', { name: number, exact: true }).first().waitFor({ timeout: 5000 });
+    await ready(page);
+  };
+  const back = () => page.locator('.standard-task-page').getByRole('button', { name: t('Close', 'إغلاق'), exact: true }).filter({ visible: true }).first();
+  await open(page, origin, width, `view=leasing&lang=${lang}`);
+  await shown('L-SYN-1');
+  await page.getByRole('button', { name: 'L-SYN-10', exact: true }).filter({ visible: true }).first().click();
+  await shown('L-SYN-10');
+  if (await page.getByRole('heading', { name: 'L-SYN-1', exact: true }).count()) throw new Error(`${label}: the first lease is still shown after opening its renewal`);
+  await page.getByRole('button', { name: 'L-SYN-1', exact: true }).filter({ visible: true }).first().waitFor({ timeout: 5000 });
+  await checkBasics(page, `${label}-renewal`, width, Number(await page.locator('button[data-tone="main"]:visible').count()));
+  await back().click();
+  await shown('L-SYN-1');
+  await back().click();
+  await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('pm-leasing-x-record'), null, { timeout: 5000 });
+  if (await page.getByRole('heading', { name: 'L-SYN-1', exact: true }).count()) throw new Error(`${label}: Close on the first lease did not return to the list`);
+  console.log(`ok PM-LEASE-CHAIN-1 ${width}-${lang}: the Leasing page opens the renewal from its lease and shows it; Close returns to the lease it came from, then to the list`);
+}
+
 async function checkRenew(page, origin, width, lang) {
   const t = words(lang), label = `pm-lease-renew-${width}-${lang}`, title = t('Renew the lease', 'تجديد العقد');
   const main = () => page.locator('button[data-tone="main"]:visible');
@@ -1282,7 +1306,13 @@ async function checkEjarReady(page, origin, width, lang) {
   await page.getByText(t('Who can complete it: Accountant (QA).', 'يكمله: المحاسب (تجربة).'), { exact: true }).first().waitFor();
   if (await box(t('Property number', 'رقم العقار')).count()) throw new Error(`${label}: the building is offered without the properties key`);
   if (await box(t('IBAN', 'رقم الآيبان')).count()) throw new Error(`${label}: the IBAN is offered without the identity key`);
-  await checkBasics(page, `${label}-handoff`, width, 1);
+  // Daily polish (14 Dec): with every part someone else's, nothing here can be filled in, so «حفظ وتجهيز العقد» is not offered.
+  if (await page.getByRole('button', { name: t('Save and get the lease ready', 'حفظ وتجهيز العقد'), exact: true }).count()) throw new Error(`${label}: the save is offered with nothing to fill in`);
+  // The title keeps the lease number whole (U+2068…U+2069 around it, a string's <bdi>).
+  const heading = await page.getByRole('heading', { name: new RegExp('L-SYN-3') }).first().textContent();
+  if (!heading?.includes('\u2068L-SYN-3\u2069')) throw new Error(`${label}: the title does not isolate the lease number: ${JSON.stringify(heading)}`);
+  await checkBasics(page, `${label}-handoff`, width, 0);
+  console.log(`ok PM-LEASE-EJAR-READY-1 ${width}-${lang}: fill and save, refusals at their field, who completes what the person cannot; no save when nothing can be filled in; the title keeps the lease number whole`);
 }
 
 async function main() {
@@ -1314,6 +1344,7 @@ async function main() {
       for (const lang of ['ar', 'en']) {
         if (process.argv.includes('--renew-only')) { await checkRenew(page, server.origin, width, lang); continue; }
         if (process.argv.includes('--ejar-ready-only')) { await checkEjarReady(page, server.origin, width, lang); continue; }
+        if (process.argv.includes('--chain-only')) { await checkLeaseToLease(page, server.origin, width, lang); continue; }
         await checkActiveLease(page, server.origin, width, lang);
         await checkDraftLease(page, server.origin, width, lang);
         await checkPerson(page, server.origin, width, lang);
@@ -1327,6 +1358,7 @@ async function main() {
         await checkRentCeiling(page, server.origin, width, lang);
         await checkStates(page, server.origin, width, lang);
         await checkRenew(page, server.origin, width, lang);
+        await checkLeaseToLease(page, server.origin, width, lang);
         await checkEjarReady(page, server.origin, width, lang);
       }
     }

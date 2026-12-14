@@ -49,8 +49,12 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
 export const SLOW = {
   'legal.mjs (phone)': 820, 'legal.mjs (computer)': 820, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
-  'property.mjs (phone_ar)': 1300 /* est. */, 'property.mjs (phone_en)': 1200 /* est. */,
-  'property.mjs (computer_ar)': 1300 /* est. */, 'property.mjs (computer_en)': 1200 /* est. */,
+  // property.mjs's twelve parts: each width and language took 1235 to 1315 s on GitHub (nightly run 49090782331), shared
+  // by its three groups of pages in proportion to their browser steps (work 33%, money 34%, leasing 33%; est.).
+  'property.mjs (phone_ar_work)': 440, 'property.mjs (phone_ar_money)': 445, 'property.mjs (phone_ar_leasing)': 430,
+  'property.mjs (phone_en_work)': 415, 'property.mjs (phone_en_money)': 420, 'property.mjs (phone_en_leasing)': 405,
+  'property.mjs (computer_ar_work)': 440, 'property.mjs (computer_ar_money)': 445, 'property.mjs (computer_ar_leasing)': 430,
+  'property.mjs (computer_en_work)': 415, 'property.mjs (computer_en_money)': 420, 'property.mjs (computer_en_leasing)': 400,
   'public-pages.mjs': 251, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
   'marketing.mjs': 193, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
   'hr-settings.mjs': 143, 'account.mjs': 142, 'workspace-settings.mjs': 142, 'finance-costs.mjs': 138,
@@ -79,11 +83,10 @@ export const SLOW = {
 export const SPLIT = {
   'legal.mjs': { phone: { LEGAL_WIDTHS: 'phone' }, computer: { LEGAL_WIDTHS: 'computer' } },
   // property.mjs ran past one check's 45 minutes whole (build 56a22563, 7 Dec 2026: stopped in its 1366 part after
-  // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS).
-  'property.mjs': {
-    phone_ar: { PROPERTY_WIDTHS: 'phone', PROPERTY_LANGS: 'ar' }, phone_en: { PROPERTY_WIDTHS: 'phone', PROPERTY_LANGS: 'en' },
-    computer_ar: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'ar' }, computer_en: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en' },
-  },
+  // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS), and so are its
+  // three groups of pages (PROPERTY_GROUPS; owner, 14 Dec 2026: parts of about 8 minutes or less), so 12 parts.
+  'property.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en'].flatMap((lang) => ['work', 'money', 'leasing']
+    .map((group) => [`${width}_${lang}_${group}`, { PROPERTY_WIDTHS: width, PROPERTY_LANGS: lang, PROPERTY_GROUPS: group }])))),
 };
 
 /** The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". */
@@ -133,12 +136,20 @@ export function onlyFrom(args, files, split = SPLIT) {
 }
 
 /**
- * About how much of SLOW's seconds one of GitHub's parts gets: about 15 minutes, one job after another. On GitHub (run
- * 47774064862, 7 Dec 2026, in the browser image) each job took about its SLOW seconds (median 1.06 of them; all 66 jobs
- * 15,598 s), plus about 2 minutes a part to clear the disk, pull the image and install. It decides only how the chosen
- * jobs are grouped, never whether one runs; a job longer than this (property.mjs's parts) runs alone.
+ * About how much of SLOW's seconds one of GitHub's parts gets: about 8 minutes, one job after another (owner, 14 Dec
+ * 2026: "Target parts of about 8 min or less. Use at most about 12 machines per run"; 15 minutes until then). On GitHub
+ * (run 47774064862, 7 Dec 2026, in the browser image) each job took about its SLOW seconds (median 1.06 of them; all 66
+ * jobs 15,598 s), plus about a minute a part to start, pull the image, install and build its pages. It decides only how
+ * the chosen jobs are grouped, never whether one runs; a job longer than this (legal.mjs's and property.mjs's parts,
+ * marketing-controls.mjs) runs alone.
  */
-export const SHARD_SECONDS = 900;
+export const SHARD_SECONDS = 480;
+
+/**
+ * At most this many parts (machines) for one run (owner, 14 Dec 2026). When the chosen jobs need more parts of
+ * SHARD_SECONDS, they go into this many longer ones instead, each job, slowest first, to the part with the least work.
+ */
+export const MAX_PARTS = 12;
 
 /**
  * The nightly run's parts (and a run started by hand, unless asked for ship-sized parts): about 45 minutes each, so all
@@ -147,19 +158,31 @@ export const SHARD_SECONDS = 900;
  * (coordinator, 7 Dec 2026, BW-2) and leave more of the account's machines free for a release meanwhile. A part stays
  * well under the screens job's 90-minute limit; each check keeps its own 45-minute limit.
  */
-export const NIGHTLY_SHARD_SECONDS = 2700;
+// 2760 since 14 Dec 2026: with property.mjs's parts at their measured times the checks total 16,265 s, 65 s more than
+// six parts of 2700, so 2700 would start a seventh machine for 84 s of work.
+export const NIGHTLY_SHARD_SECONDS = 2760;
 
 /**
  * GitHub's parts of these jobs: the slowest first, each into the first part it still fits in, else a new one; a job
- * longer than a part runs alone. [{ name: 'I/N', jobs: 'a.mjs|b.mjs' }]; the parts together are every job once, and the
- * same jobs always give the same parts. No jobs, no parts.
+ * longer than a part runs alone. More than `max` parts that way, and the jobs go into `max` parts instead, each to the
+ * part with the least work (MAX_PARTS). [{ name: 'I/N', jobs: 'a.mjs|b.mjs' }]; the parts together are every job once,
+ * and the same jobs always give the same parts. No jobs, no parts.
  */
-export function githubShards(names, { seconds = SHARD_SECONDS, slow = SLOW } = {}) {
-  const parts = [];
-  for (const name of order([...new Set(names)], slow)) {
-    const cost = slow[name] ?? 120;
-    const part = parts.find((p) => p.load + cost <= seconds);
-    if (part) { part.load += cost; part.jobs.push(name); } else parts.push({ load: cost, jobs: [name] });
+export function githubShards(names, { seconds = SHARD_SECONDS, slow = SLOW, max = MAX_PARTS } = {}) {
+  const jobs = order([...new Set(names)], slow);
+  const cost = (name) => slow[name] ?? 120;
+  let parts = [];
+  for (const name of jobs) {
+    const part = parts.find((p) => p.load + cost(name) <= seconds);
+    if (part) { part.load += cost(name); part.jobs.push(name); } else parts.push({ load: cost(name), jobs: [name] });
+  }
+  if (parts.length > max) {
+    parts = Array.from({ length: max }, () => ({ load: 0, jobs: [] }));
+    for (const name of jobs) {
+      const part = parts.reduce((least, p) => (p.load < least.load ? p : least));
+      part.load += cost(name);
+      part.jobs.push(name);
+    }
   }
   return parts.map((part, i) => ({ name: `${i + 1}/${parts.length}`, jobs: part.jobs.join('|') }));
 }

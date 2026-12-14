@@ -24,7 +24,8 @@
  * The design-standard preview check (check-design-rendered.mjs) runs with all screen checks, or when the diff touches
  * what verify.mjs runs it for (RENDERED_INPUTS, kept the same as verify.mjs's list).
  *
- * Parts: about SHARD_SECONDS of work each, so a release's run finishes in about 15 minutes; the nightly run and a run
+ * Parts: about SHARD_SECONDS of work each, at most MAX_PARTS machines, so a release's run finishes in about 8 to 10
+ * minutes (owner, 14 Dec 2026); the nightly run and a run
  * started by hand use NIGHTLY_SHARD_SECONDS (fewer machines, fewer minutes), unless the run started by hand asks for
  * ship-sized parts (CI_PARTS=ship, the workflow's `parts` input).
  *

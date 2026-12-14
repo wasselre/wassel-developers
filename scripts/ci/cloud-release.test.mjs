@@ -372,8 +372,15 @@ describe('cloud build helpers', () => {
     expect(jobOf('legal.mjs (computer)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer' } });
     expect(jobOf('a.mjs')).toEqual({ file: 'a.mjs', env: {} });
     expect(() => jobOf('legal.mjs (tablet)')).toThrow(/Unknown part/);
-    expect(jobsFor(['property.mjs'])).toEqual(['property.mjs (phone_ar)', 'property.mjs (phone_en)', 'property.mjs (computer_ar)', 'property.mjs (computer_en)']);
-    expect(jobOf('property.mjs (computer_en)')).toEqual({ file: 'property.mjs', env: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en' } });
+    // property.mjs: every width, language and group of pages once (owner, 14 Dec 2026: parts of about 8 minutes).
+    const property = jobsFor(['property.mjs']);
+    expect(property).toHaveLength(12);
+    expect(property.slice(0, 3)).toEqual(['property.mjs (phone_ar_work)', 'property.mjs (phone_ar_money)', 'property.mjs (phone_ar_leasing)']);
+    const cases = property.map((name) => jobOf(name).env).map(({ PROPERTY_WIDTHS, PROPERTY_LANGS, PROPERTY_GROUPS }) => `${PROPERTY_WIDTHS} ${PROPERTY_LANGS} ${PROPERTY_GROUPS}`);
+    expect(new Set(cases).size).toBe(12);
+    for (const width of ['phone', 'computer']) for (const lang of ['ar', 'en']) for (const group of ['work', 'money', 'leasing']) expect(cases).toContain(`${width} ${lang} ${group}`);
+    expect(jobOf('property.mjs (computer_en_money)')).toEqual({ file: 'property.mjs', env: { PROPERTY_WIDTHS: 'computer', PROPERTY_LANGS: 'en', PROPERTY_GROUPS: 'money' } });
+    expect(() => jobOf('property.mjs (computer_en)')).toThrow(/Unknown part/);
     // Every split part has a measured time, so the parts land on different machines.
     for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
     const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);

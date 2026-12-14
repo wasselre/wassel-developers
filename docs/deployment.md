@@ -137,11 +137,13 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   cannot be built, and once a day on GitHub. Every run prints which file chose which check, and why. Over the 20 pushes to main before
   7 Dec 09:00 Riyadh it chooses 22 check runs in all (3 pushes none, 13 one, 3 two, 1 three), where the earlier rule
   chose 196 (all 62 for 2 of them, 5 to 7 for most) and GitHub ran 1,240.
-- **Parts:** GitHub's machines have two cores, so the chosen screen checks run in parts of about 15 minutes on
-  separate machines (the nightly run and a run started by hand: about 45 minutes, so all 62 take 6 machines instead of
-  15, fewer minutes and more machines left free for a release; `NIGHTLY_SHARD_SECONDS`; a run started by hand can ask
-  for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the measured times in `SLOW`; legal.mjs as its phone and
-  computer widths, property.mjs as its four width and language parts, each of those alone at 21 to 24 minutes). Each part runs its checks one after another
+- **Parts:** the chosen screen checks run one after another in parts of about 8 minutes on separate machines, at most
+  12 machines a run; work that needs more goes into 12 longer parts (owner, 14 Dec 2026; 15-minute parts until then;
+  `SHARD_SECONDS`, `MAX_PARTS`). The nightly run and a run started by hand use parts of about 46 minutes, so all the
+  checks take 6 machines, fewer minutes and more machines left free for a release (`NIGHTLY_SHARD_SECONDS`; a run
+  started by hand can ask for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the
+  measured times in `SLOW`; legal.mjs as its phone and computer widths, about 14 minutes each; property.mjs as twelve
+  parts, each width, language and group of pages (`PROPERTY_GROUPS`: work, money, leasing), about 7 minutes each). Each part runs its checks one after another
   through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs;
   one that fails runs once more, unchanged, and one that then passes is logged as unreliable (`--retry`, owner 14 Dec
   2026; `unreliable-*` artifacts and the weekly usage summary); nothing is skipped or loosened. Each part first builds

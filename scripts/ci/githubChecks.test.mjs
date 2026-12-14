@@ -10,7 +10,7 @@ import {
   cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, nightlyWarning, plainLog, REFUSED,
   REFUSED_WHY, runFailure, sameFilesPassOf, startGitHubChecks, waitForRun,
 } from './githubChecks.mjs';
-import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
+import { githubShards, jobsFor, MAX_PARTS, NIGHTLY_SHARD_SECONDS, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SHA = 'a'.repeat(40);
@@ -435,11 +435,13 @@ describe('cancelling a stopped command\'s run', () => {
 });
 
 describe('GitHub\'s parts of the screen checks', () => {
-  it('are every chosen job once, the same for the same jobs, a long job alone, about 15 minutes each', () => {
+  it('are every chosen job once, the same for the same jobs, a long job alone, about 8 minutes each', () => {
     const every = jobsFor(['legal.mjs', 'property.mjs', 'home.mjs', 'hr.mjs', 'mywork.mjs', 'new-check.mjs']);
-    const parts = githubShards(every);
+    // Without the machine cap, which has its own test below.
+    const parts = githubShards(every, { max: 99 });
     expect(parts.flatMap((part) => part.jobs.split('|')).sort()).toEqual([...every].sort());
-    expect(githubShards([...every].reverse())).toEqual(parts);
+    expect(githubShards([...every].reverse(), { max: 99 })).toEqual(parts);
+    expect(githubShards([...every].reverse())).toEqual(githubShards(every));
     expect(parts.map((part) => part.name)).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`));
     for (const part of parts) {
       const jobs = part.jobs.split('|');
@@ -450,23 +452,43 @@ describe('GitHub\'s parts of the screen checks', () => {
     expect(githubShards([])).toEqual([]);
   });
 
+  it('never use more than MAX_PARTS machines: more work goes into that many longer parts, the least loaded first', () => {
+    const slow = { 'a.mjs': 400, 'b.mjs': 300, 'c.mjs': 300, 'd.mjs': 200, 'e.mjs': 100 };
+    // Parts of 400 s would be four; at most two machines, they are two of 700 and 600.
+    expect(githubShards(Object.keys(slow), { seconds: 400, slow, max: 2 })).toEqual([
+      { name: '1/2', jobs: 'a.mjs|d.mjs|e.mjs' },
+      { name: '2/2', jobs: 'b.mjs|c.mjs' },
+    ]);
+    // Under the cap nothing changes.
+    expect(githubShards(Object.keys(slow), { seconds: 400, slow, max: 4 })).toEqual(githubShards(Object.keys(slow), { seconds: 400, slow, max: 99 }));
+  });
+
   // The real checks: a new one changes how many release parts there are, never this test (coordinator, 7 Dec 2026).
   const RENDERED = readdirSync(join(REPO, 'scripts/product/rendered')).filter((name) => name.endsWith('.mjs'));
-  it(`runs all ${RENDERED.length} in release parts of at most SHARD_SECONDS, and in 6 longer parts at night, each under the screens job limit (BW-2)`, () => {
+  it(`runs all ${RENDERED.length} in release parts of at most SHARD_SECONDS or on all MAX_PARTS machines, and in 6 longer parts at night, each under the screens job limit (BW-2)`, () => {
     const all = jobsFor(RENDERED);
     const load = (part) => part.jobs.split('|').reduce((sum, job) => sum + (SLOW[job] ?? 120), 0);
     const ship = githubShards(all);
     const night = githubShards(all, { seconds: NIGHTLY_SHARD_SECONDS });
     for (const parts of [ship, night]) expect(parts.flatMap((part) => part.jobs.split('|')).sort()).toEqual([...all].sort());
-    // A release part holds at most SHARD_SECONDS of work, unless it is one job longer than that; so does a nightly part
-    // with its own limit. No fewer parts than the work needs, and no more than 24 machines for one release (the cost).
-    for (const part of ship) expect(part.jobs.split('|').length === 1 || load(part) <= SHARD_SECONDS).toBe(true);
+    // A release part holds at most SHARD_SECONDS of work, unless it is one job longer than that, or the work needs more
+    // than MAX_PARTS machines: then every machine is used and no part holds more than its even share plus one job
+    // (owner, 14 Dec 2026: at most about 12 machines a run). A nightly part keeps its own limit.
     for (const part of night) expect(part.jobs.split('|').length === 1 || load(part) <= NIGHTLY_SHARD_SECONDS).toBe(true);
     const seconds = (job) => SLOW[job] ?? 120;
     const alone = all.filter((job) => seconds(job) > SHARD_SECONDS);
     const rest = all.filter((job) => seconds(job) <= SHARD_SECONDS).reduce((sum, job) => sum + seconds(job), 0);
-    expect(ship.length).toBeGreaterThanOrEqual(alone.length + Math.ceil(rest / SHARD_SECONDS));
-    expect(ship.length).toBeLessThanOrEqual(24);
+    const needed = alone.length + Math.ceil(rest / SHARD_SECONDS);
+    expect(ship.length).toBeLessThanOrEqual(MAX_PARTS);
+    if (needed <= MAX_PARTS) {
+      for (const part of ship) expect(part.jobs.split('|').length === 1 || load(part) <= SHARD_SECONDS).toBe(true);
+      expect(ship.length).toBeGreaterThanOrEqual(needed);
+    } else {
+      expect(ship.length).toBe(MAX_PARTS);
+      const total = all.reduce((sum, job) => sum + seconds(job), 0);
+      const longest = Math.max(...all.map(seconds));
+      for (const part of ship) expect(load(part)).toBeLessThanOrEqual(total / MAX_PARTS + longest);
+    }
     // The nightly run is 6 parts (the cost in docs/deployment.md).
     expect(night.length).toBe(6);
     // About 2 minutes a part to set up; 90 minutes is the screens job's limit (ci.yml).

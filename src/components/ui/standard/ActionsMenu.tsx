@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { Check, ChevronDown, MoreHorizontal } from 'lucide-react';
 import { Button } from './Button';
 import { standardDirection, useStandardLanguage } from './language';
 import { Overlay } from './Overlay';
@@ -17,6 +17,11 @@ export interface ActionsMenuItem {
   onClick: () => void;
   /** Greys the item and says why under its label; the item stays in the list and can be read with the keyboard. */
   disabledReason?: string;
+  /**
+   * A menu that chooses how something is shown (a board's grouping): the item is one of the choices, read as such
+   * (menuitemradio) and checked when it is the current one. Leave it out on a menu of actions.
+   */
+  checked?: boolean;
 }
 
 export interface ActionsMenuProps {
@@ -249,7 +254,8 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
       <Button
         ref={triggerRef}
         tone="secondary"
-        icon={<MoreHorizontal aria-hidden="true" />}
+        // A choice menu (its items carry `checked`) opens like a picker, with a chevron; a menu of actions keeps ⋯.
+        icon={items.some((item) => item.checked !== undefined) ? <ChevronDown aria-hidden="true" /> : <MoreHorizontal aria-hidden="true" />}
         aria-haspopup={phone ? 'dialog' : 'menu'}
         aria-expanded={open}
         aria-controls={open && !phone ? menuId : undefined}
@@ -285,9 +291,10 @@ function MenuItem({ item, tabIndex, initialFocus, buttonRef, onFocus, onRun }: {
     <button
       ref={buttonRef}
       type="button"
-      role="menuitem"
+      role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={item.checked === undefined ? undefined : item.checked}
       tabIndex={tabIndex}
-      className={`standard-actions-menu__item${reason ? ' standard-actions-menu__item--disabled' : ''}`}
+      className={`standard-actions-menu__item${reason ? ' standard-actions-menu__item--disabled' : ''}${item.checked ? ' standard-actions-menu__item--checked' : ''}`}
       aria-disabled={reason ? true : undefined}
       aria-labelledby={labelId}
       aria-describedby={reason ? reasonId : undefined}
@@ -296,6 +303,7 @@ function MenuItem({ item, tabIndex, initialFocus, buttonRef, onFocus, onRun }: {
       onClick={onRun}
     >
       <span id={labelId} className="standard-actions-menu__label">{item.label}</span>
+      {item.checked && <Check className="standard-actions-menu__check" aria-hidden="true" />}
       {reason && <span id={reasonId} className="standard-actions-menu__reason">{reason}</span>}
     </button>
   );

@@ -442,7 +442,8 @@ async function checkBack(page, origin, width, lang) {
 /** UI-CL-2: above the tight width (the app at 1440 beside the side menu, and 1366 without it) a manager's filters stay one
  *  row with nothing alone on a second (owner rules 12 and 16, P13.S5.6). */
 async function checkFilterRow(page, origin, lang) {
-  // The board keeps the same one row (P13.S5.6): «تجميع حسب» sits in «المزيد من التصفية», not beside the search.
+  // The board keeps the same one row (P13.S5.6). RV-4 (coordinator, 14 Dec; owner rule 5, chips only filter): grouping
+  // is not a filter, so «تجميع حسب» is a view control beside the list/board switch, never a chip nor in the sheet.
   for (const [width, frame, layout] of [[1440, '&frame=app', 'list'], [1366, '', 'list'], [1366, '&frame=app', 'board']]) {
     const label = `clientboard-filter-row-${layout}-${width}${frame ? '-app' : ''}-manager-${lang}`;
     await open(page, origin, width, 900, `?role=manager&layout=${layout}${frame}${lang === 'en' ? '&lang=en' : ''}`);
@@ -451,18 +452,34 @@ async function checkFilterRow(page, origin, lang) {
       .evaluateAll((els) => [...new Set(els.filter((el) => el.getClientRects().length).map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 20)))]);
     if (tops.length !== 1) throw new Error(`${label}: the filters take ${tops.length} rows`);
     if (layout === 'board') {
-      // The grouping is chosen in the sheet and shows as a removable chip in the row; removing it groups by need again.
       const name = lang === 'en' ? 'Stage' : 'المرحلة';
+      const first = lang === 'en' ? 'What needs doing' : 'ما يحتاج عمل';
+      const groupBy = lang === 'en' ? 'Group by' : 'تجميع حسب';
+      const control = page.locator('.sales-clients .standard-page-top').getByRole('button', { name: new RegExp(`^${groupBy}: ${first}`) });
+      await control.waitFor({ state: 'visible' });
+      const apart = await page.evaluate(() => {
+        const views = document.querySelector('.sales-clients .standard-view-switch')?.getBoundingClientRect();
+        const menu = document.querySelector('.sales-clients__views .standard-actions-menu')?.getBoundingClientRect();
+        return views && menu ? Math.abs((views.top + views.bottom) / 2 - (menu.top + menu.bottom) / 2) : 99;
+      });
+      if (apart > 8) throw new Error(`${label}: «${groupBy}» is not beside the list/board switch`);
+      if (await page.locator('.sales-clients .standard-filter-chip', { hasText: groupBy }).count()) throw new Error(`${label}: the grouping is a filter chip`);
       await page.locator('.sales-clients .standard-list-controls__more').click();
-      await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+      if (await page.getByRole('dialog').getByText(groupBy, { exact: true }).count()) throw new Error(`${label}: «${groupBy}» is still in the filter sheet`);
       await page.keyboard.press('Escape');
+      // The menu says which grouping is on (menuitemradio, aria-checked); choosing one regroups the board.
+      await control.click();
+      const menu = page.getByRole('menu');
+      if (await menu.getByRole('menuitemradio', { name: first, checked: true }).count() !== 1) throw new Error(`${label}: the menu does not mark «${first}» as chosen`);
+      await menu.getByRole('menuitemradio', { name, exact: true }).click();
       await page.locator('.client-board__column[data-column]').first().waitFor({ state: 'visible' });
-      const chip = page.getByRole('button', { name: new RegExp(lang === 'en' ? `Group by: ${name}` : `تجميع حسب: ${name}`) });
-      await chip.waitFor({ state: 'visible' });
-      // UI-BD-2: a grouping filters nothing, so it brings no result count.
-      if (await page.locator('.sales-clients .standard-list-controls__count:not(.standard-list-controls__count--quiet)').count()) throw new Error(`${label}: a grouping alone shows the result count`);
       if (await page.locator('[data-column="late"]').count()) throw new Error(`${label}: grouping by stage still shows the late column`);
-      await chip.click();
+      // UI-BD-2: a grouping filters nothing, so it brings no result count and no «مسح الكل».
+      if (await page.locator('.sales-clients .standard-list-controls__count:not(.standard-list-controls__count--quiet)').count()) throw new Error(`${label}: a grouping alone shows the result count`);
+      if (await page.getByRole('button', { name: lang === 'en' ? 'Clear all' : 'مسح الكل', exact: true }).count()) throw new Error(`${label}: a grouping alone offers «مسح الكل»`);
+      const changed = page.locator('.sales-clients .standard-page-top').getByRole('button', { name: new RegExp(`^${groupBy}: ${name}`) });
+      await changed.click();
+      await page.getByRole('menu').getByRole('menuitemradio', { name: first, exact: true }).click();
       await page.locator('[data-column="late"]').first().waitFor({ state: 'visible' });
       // The rep is chosen with the shared PersonPicker in the same sheet, and narrows the board to their book.
       const before = await page.locator('.client-board__card').count();
@@ -476,7 +493,7 @@ async function checkFilterRow(page, origin, lang) {
       if (!(after > 0 && after < before)) throw new Error(`${label}: choosing a rep left ${after} of ${before} cards`);
       await repChip.click();
     }
-    console.log(`ok ${label}: the filters are one row${layout === 'board' ? '; the grouping is chosen in the sheet and removed from its chip; a rep chosen there narrows the board' : ''}`);
+    console.log(`ok ${label}: the filters are one row${layout === 'board' ? '; «تجميع حسب» is a view menu beside the list/board switch, marks the chosen grouping and regroups the board; a rep chosen in the sheet narrows it' : ''}`);
   }
 }
 

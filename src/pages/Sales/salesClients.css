@@ -129,3 +129,11 @@
   max-width: 8.5rem;
   white-space: normal;
 }
+
+/* RV-4: the list/board switch and, on the board, «تجميع حسب»: the header row's two view controls, side by side. */
+.sales-clients__views {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-12);
+}

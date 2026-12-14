@@ -110,3 +110,19 @@
 .standard-actions-menu__trigger--compact .standard-button__content {
   gap: 0;
 }
+
+/* A choice menu (a board's grouping): the current choice carries a check at the row's end. */
+.standard-actions-menu__item--checked {
+  position: relative;
+  padding-inline-end: calc(var(--standard-space-16) + 20px);
+}
+
+.standard-actions-menu__check {
+  position: absolute;
+  inset-inline-end: var(--standard-space-12);
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  stroke: var(--standard-copper);
+  transform: translateY(-50%);
+}

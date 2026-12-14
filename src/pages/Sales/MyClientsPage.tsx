@@ -977,16 +977,6 @@ export default function MyClientsPage() {
           <Button tone="quiet" onClick={clearSheet}>{SHEET_TEXT[language].clearAll}</Button>
         </div>
       )}
-      {layout === 'board' && (
-        <section className="flex flex-col gap-3" aria-labelledby="sales-clients-grouping">
-          <SectionTitle id="sales-clients-grouping">{t.groupBy}</SectionTitle>
-          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="sales-clients-grouping">
-            {groupings.map((g) => (
-              <FilterChip key={g.key} pressed={grouping === g.key} onChange={() => setGrouping(g.key)}>{isAr ? g.ar : g.en}</FilterChip>
-            ))}
-          </div>
-        </section>
-      )}
       {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}
       {/* The week's appointments, a view of its own, after the three fields used most (BW-2): choosing it leaves the
           boxes' view (UI-CL-2). */}
@@ -1275,19 +1265,21 @@ export default function MyClientsPage() {
   const listFilters: ActiveFilter[] = view === 'week'
     ? [{ key: 'week', label: viewLabel('week'), onRemove: () => chooseView('all') }, ...extraFilters]
     : extraFilters;
-  // P13.S5.6 (Sales design move 3): how the board groups is chosen in «المزيد من التصفية», so the board's filters
-  // stay the list's one row. A grouping other than the first shows as a pressed chip in that row that removes it; it
-  // filters nothing, so it brings no count (UI-BD-2) and needs no «مسح الكل», which still resets it with the rest.
+  // RV-4 (coordinator, 14 Dec; owner rule 5, chips only filter): how the board groups is how it is shown, not a filter.
+  // It is a menu, «تجميع حسب: …», naming the grouping that is on, beside the list/board switch in the header row: the
+  // filter row has no room for it at 1366 beside the side menu (owner rule 12). It brings no count and «مسح الكل»
+  // leaves it.
   const groupingName = (key: BoardGrouping) => groupings.find((g) => g.key === key)?.[isAr ? 'ar' : 'en'] ?? '';
-  const groupingChip = layout === 'board' && grouping !== 'action' ? (
-    <FilterChip pressed onChange={() => setGrouping('action')}>{`${t.groupBy}: ${groupingName(grouping)}`}</FilterChip>
+  const groupingMenu = layout === 'board' && !narrow ? (
+    <ActionsMenu label={`${t.groupBy}: ${groupingName(grouping)}`}
+      items={groupings.map((g) => ({ key: g.key, label: isAr ? g.ar : g.en, checked: grouping === g.key, onClick: () => setGrouping(g.key) }))} />
   ) : undefined;
-  const clearAll = () => { list.clear(); if (layout === 'board') setGrouping('action'); };
 
   return (
     <div ref={pageRef} className={`sales-clients${tight ? ' sales-clients--tight' : ''} mx-auto flex w-full max-w-[1500px] flex-col gap-4`} dir={standardDirection(language)}>
       {/* L1.1 with P13.S2.2: the «كل العملاء» box holds the count, so the title does not repeat it. */}
-      <PageTop title={t.title} views={viewSwitch} primary={primary} phone={narrow} />
+      <PageTop title={t.title} views={groupingMenu ? <span className="sales-clients__views">{viewSwitch}{groupingMenu}</span> : viewSwitch}
+        primary={primary} phone={narrow} />
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t.loading }}
@@ -1313,9 +1305,8 @@ export default function MyClientsPage() {
             onActiveFiltersChange={onChipsChange}
             extraFilters={listFilters}
             moreFilters={moreFilters}
-            afterSearch={groupingChip}
             resultCount={visible.length}
-            onClearFilters={clearAll}
+            onClearFilters={list.clear}
             stacked={slim}
             totalShownElsewhere
           />

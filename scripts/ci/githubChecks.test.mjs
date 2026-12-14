@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { failedMessage, productionOrigin, refusedFallback, TEST_ORIGIN } from '../ship.mjs';
+import { failedMessage, note, productionOrigin, refusedFallback, TEST_ORIGIN } from '../ship.mjs';
 import { CheckTimeout } from './github.mjs';
 import {
   cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, nightlyWarning, plainLog, REFUSED,
@@ -538,5 +538,22 @@ describe('ship.mjs waits for the test company unless APP_ORIGIN names another', 
     expect(productionOrigin({})).toBe(TEST_ORIGIN);
     expect(productionOrigin({ APP_ORIGIN: '  ' })).toBe(TEST_ORIGIN);
     expect(productionOrigin({ APP_ORIGIN: ' https://other.app.wassel.re/ ' })).toBe('https://other.app.wassel.re');
+  });
+});
+
+describe('ship.mjs board notes never stop a ship', () => {
+  it('warns and goes on when the branch is not registered, and retries a held board lock', () => {
+    const warnings = [];
+    const unregistered = () => { throw new Error('Register this worktree before updating it.'); };
+    expect(note('/w', 'Pushed abc to main', { record: unregistered, warn: (line) => warnings.push(line) })).toBeUndefined();
+    expect(warnings).toEqual([expect.stringMatching(/^The session board was not updated \(Register this worktree before updating it\.\); the ship goes on\. Note it there by hand: Pushed abc to main$/)]);
+    let calls = 0;
+    const busy = () => { calls += 1; if (calls < 3) throw new Error('Lock held by another session'); return 'noted'; };
+    expect(note('/w', 'x', { record: busy, warn: () => { throw new Error('no warning expected'); }, pause: 1 })).toBe('noted');
+    expect(calls).toBe(3);
+    const always = () => { calls += 1; throw new Error('Lock held by another session'); };
+    calls = 0;
+    expect(note('/w', 'x', { record: always, warn: (line) => warnings.push(line), pause: 1 })).toBeUndefined();
+    expect(calls).toBe(21);
   });
 });

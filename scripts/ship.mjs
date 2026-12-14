@@ -59,12 +59,21 @@ const ok = (cwd, ...args) => spawnSync('git', args, { cwd, stdio: 'ignore' }).st
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 class Stop extends Error {}
 
-function note(cwd, text) {
+/**
+ * Records a line on the session board. The board is bookkeeping: once a commit is on main, a note that cannot be written
+ * (a branch not registered, the board's lock held too long) is a warning and the ship still waits for production. Before
+ * 14 Dec 2026 it stopped the ship after the push, so nobody waited for TEST (Fix A's temporary branch).
+ */
+export function note(cwd, text, { record = session, warn = console.warn, pause = 150 } = {}) {
   // The board lock is held for milliseconds; retry briefly instead of failing a release.
   for (let i = 0; ; i++) {
-    try { return session(['status', '--note', text], cwd); } catch (error) {
-      if (!/Lock held/.test(error.message) || i === 20) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+    try { return record(['status', '--note', text], cwd); } catch (error) {
+      if (/Lock held/.test(error.message) && i < 20) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+        continue;
+      }
+      warn(`The session board was not updated (${String(error.message).split('\n')[0]}); the ship goes on. Note it there by hand: ${text}`);
+      return undefined;
     }
   }
 }

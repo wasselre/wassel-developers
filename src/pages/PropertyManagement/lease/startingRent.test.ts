@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { rentCeilingNote, startingRent, startingRentHint } from './startingRent';
+import { rentCeilingNote, startingRent, startingRentHint, unitForStart } from './startingRent';
+
+describe('unitForStart (RV-T17-3)', () => {
+  const unit = { last_starts_on: '2027-01-01', rent_ceiling: { applies: true, ceiling: 100 } };
+  it('keeps the rule for a lease that starts after the latest one, as approval does', () => {
+    expect(unitForStart(unit, '2027-02-01')).toBe(unit);
+  });
+  it('drops it for a lease that starts on or before the latest one', () => {
+    expect(unitForStart(unit, '2027-01-01')?.rent_ceiling).toBeNull();
+    expect(unitForStart(unit, '2026-12-20')?.rent_ceiling).toBeNull();
+  });
+});
 
 describe('startingRent', () => {
   it('takes the asking rent before the last lease rent', () => {

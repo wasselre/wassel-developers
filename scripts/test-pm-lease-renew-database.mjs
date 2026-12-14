@@ -62,6 +62,9 @@ await load('_pm_move_out_one_task.sql');
 await load('_pm_move_in_one_task.sql');
 await load('_pm_lease_renew.sql');
 await load('_pm_early_end_dues.sql');
+// Roles as they were before the owner's 14 Dec decision, to show what the seed changes.
+const ROLE_KEYS_BEFORE = (await db.query(`select r.key, rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id order by 1, 2`)).rows;
+await load('_pm_asking_rent_property_manager.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -318,6 +321,17 @@ await check('too late, or a later lease on the unit: not renewed', async () => {
   assert.equal(b2.code, 'lease_renewed'); assert.equal(b2.lease_id, again.id);
   // The renewal itself is the later lease of the unit for an earlier lease that is not the one it renews.
   assert.equal((await call(U.boss, 'app_pm_lease_renew_options', S.r1)).blocker, null);
+});
+
+await check('the property manager role may set the asking rent; no other role changes (owner, 14 Dec)', async () => {
+  const after = await q(`select r.key, rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id order by 1, 2`);
+  const was = new Set(ROLE_KEYS_BEFORE.map((x) => x.key + ' ' + x.permission_key));
+  const added = after.filter((x) => !was.has(x.key + ' ' + x.permission_key)).map((x) => x.key + ' ' + x.permission_key);
+  const pm = await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id where r.key = 'property_manager' and rp.permission_key = 'pm.properties.asking_rent_manage'`);
+  assert.ok(pm >= 1, 'property_manager holds the key');
+  assert.ok(added.every((x) => x === 'property_manager pm.properties.asking_rent_manage'), 'only the property manager gains it: ' + added.join(', '));
+  const roles = await scalar(`select count(*)::int from app_workspace_roles where key = 'property_manager'`);
+  assert.equal(added.length, roles > 0 && !was.has('property_manager pm.properties.asking_rent_manage') ? 1 : 0);
 });
 
 console.log(passed + ' checks passed');

@@ -9,7 +9,7 @@
  * Opened from Leasing's «إنشاء عقد», or from a vacant unit with the building and unit already chosen. Once saved, the new
  * lease record opens: it shows whether the lease waits for approval and, when approved, its rent schedule.
  */
-import { rentCeilingNote, startingRent } from "./startingRent";
+import { rentCeilingNote, startingRent, unitForStart } from "./startingRent";
 import { rentHint } from "./rentHint";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Row } from "@/lib/propertyManagement/api";
@@ -175,8 +175,9 @@ export function CreateLeaseTask({
   const finite = (raw: unknown) => String(raw ?? "").trim() !== "" && Number.isFinite(Number(raw)),
     amount = (raw: unknown) => (finite(raw) ? money(Number(raw), language) : String(raw ?? "").trim() || "—");
   // The rent rule refuses this rent at approval: the save creates the lease and it waits, so the review and the button say so (RV-T10-1).
-  const ruleNote = rentCeilingNote(unitRow, f.annual_rent, language),
-    ruleRefuses = !!ruleNote && (unitRow?.rent_ceiling as Row | null | undefined)?.refuses === true,
+  const ruled = unitForStart(unitRow, f.starts_on) as Row | null | undefined,
+    ruleNote = rentCeilingNote(ruled, f.annual_rent, language),
+    ruleRefuses = !!ruleNote && (ruled?.rent_ceiling as Row | null | undefined)?.refuses === true,
     approvesNow = can.approve && !ruleRefuses;
   // The rent rule's line (migration 20261208620000): above the unit's last lease rent where the rule applies.
   // The unit's asking rent, else its last lease's rent, and its last cycle are a starting value the person can change,
@@ -711,7 +712,7 @@ export function CreateLeaseTask({
                       value={f.annual_rent}
                       onChange={(annual_rent) => change({ annual_rent })}
                       required
-                      hint={rentHint(unitRow, f.annual_rent, language)}
+                      hint={rentHint(unitForStart(unitRow, f.starts_on), f.annual_rent, language)}
                       validate={(value) =>
                         leaseMoneyValid(value, true)
                           ? undefined

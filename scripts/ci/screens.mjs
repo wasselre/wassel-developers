@@ -7,7 +7,7 @@
  * so each keeps its time limit, its Vite log and its failure report. Only the order and the number at once differ, and
  * a check too long for one machine (SPLIT below) runs as parts at once, which together run all of it.
  *
- *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N] [--checks a.mjs,b.mjs] [--only 'a.mjs|legal.mjs (phone)']
+ *   node scripts/ci/screens.mjs [--jobs N] [--shard I/N] [--checks a.mjs,b.mjs] [--only 'a.mjs|legal.mjs (phone_ar)']
  *     --jobs N     N at once (default: a quarter of the cores, at least 2)
  *     --shard I/N  only part I of N (the cloud runs the parts on separate machines: cloudbuild/checks.yaml runs part
  *                  1 beside verify.mjs, cloudbuild/screens.yaml part 2); the parts together are every check, once
@@ -48,7 +48,9 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
  * checks count as 120. They decide only the order and which part a check runs in, never whether it runs.
  */
 export const SLOW = {
-  'legal.mjs (phone)': 820, 'legal.mjs (computer)': 820, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
+  // legal.mjs: 820 s a width on GitHub; per language est., the Arabic part also runs the cases that set their own language.
+  'legal.mjs (phone_ar)': 450 /* est. */, 'legal.mjs (phone_en)': 370 /* est. */,
+  'legal.mjs (computer_ar)': 450 /* est. */, 'legal.mjs (computer_en)': 370 /* est. */, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
   // property.mjs's twelve parts, measured on GitHub (run 49248300159, 14 Dec 2026).
   'property.mjs (phone_ar_work)': 294, 'property.mjs (phone_ar_money)': 409, 'property.mjs (phone_ar_leasing)': 464,
@@ -81,7 +83,9 @@ export const SLOW = {
  * A part's name is a word (letters, digits, _), as jobOf reads it.
  */
 export const SPLIT = {
-  'legal.mjs': { phone: { LEGAL_WIDTHS: 'phone' }, computer: { LEGAL_WIDTHS: 'computer' } },
+  // Its languages too (LEGAL_LANGS; owner, 14 Dec 2026: parts of about 8 minutes or less).
+  'legal.mjs': Object.fromEntries(['phone', 'computer'].flatMap((width) => ['ar', 'en']
+    .map((lang) => [`${width}_${lang}`, { LEGAL_WIDTHS: width, LEGAL_LANGS: lang }]))),
   // property.mjs ran past one check's 45 minutes whole (build 56a22563, 7 Dec 2026: stopped in its 1366 part after
   // about 41 minutes of 390): its widths and languages are independent (PROPERTY_WIDTHS, PROPERTY_LANGS), and so are its
   // three groups of pages (PROPERTY_GROUPS; owner, 14 Dec 2026: parts of about 8 minutes or less), so 12 parts.
@@ -91,7 +95,7 @@ export const SPLIT = {
 };
 
 /**
- * The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone)". `only` keeps,
+ * The jobs for these check files: a split check becomes one job per part, named like "legal.mjs (phone_ar)". `only` keeps,
  * for a check the screen map runs in some of its page groups ({ [file]: { variable, values } }, screen-map.mjs), the
  * parts whose `variable` is one of `values`.
  */

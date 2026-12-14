@@ -367,9 +367,10 @@ describe('cloud build helpers', () => {
   });
 
   it('screens: a split check runs as parts that are all of it, each with its own setting', () => {
-    expect(jobsFor(['a.mjs', 'legal.mjs', 'b.mjs'])).toEqual(['a.mjs', 'legal.mjs (phone)', 'legal.mjs (computer)', 'b.mjs']);
-    expect(jobOf('legal.mjs (phone)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'phone' } });
-    expect(jobOf('legal.mjs (computer)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer' } });
+    expect(jobsFor(['a.mjs', 'legal.mjs', 'b.mjs'])).toEqual(['a.mjs', 'legal.mjs (phone_ar)', 'legal.mjs (phone_en)', 'legal.mjs (computer_ar)', 'legal.mjs (computer_en)', 'b.mjs']);
+    expect(jobOf('legal.mjs (phone_ar)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'phone', LEGAL_LANGS: 'ar' } });
+    expect(jobOf('legal.mjs (computer_en)')).toEqual({ file: 'legal.mjs', env: { LEGAL_WIDTHS: 'computer', LEGAL_LANGS: 'en' } });
+    expect(() => jobOf('legal.mjs (phone)')).toThrow(/Unknown part/);
     expect(jobOf('a.mjs')).toEqual({ file: 'a.mjs', env: {} });
     expect(() => jobOf('legal.mjs (tablet)')).toThrow(/Unknown part/);
     // property.mjs: every width, language and group of pages once (owner, 14 Dec 2026: parts of about 8 minutes).
@@ -389,7 +390,7 @@ describe('cloud build helpers', () => {
     for (const [file, parts] of Object.entries(SPLIT)) for (const part of Object.keys(parts)) expect(SLOW[`${file} (${part})`]).toBeGreaterThan(0);
     const names = jobsFor(['legal.mjs', 'marketing-controls.mjs', 'shell.mjs']);
     const legal = (part) => part.filter((name) => name.startsWith('legal.mjs')).length;
-    expect([legal(shardOf(names, 1, 2)), legal(shardOf(names, 2, 2))]).toEqual([1, 1]);
+    expect([legal(shardOf(names, 1, 2)), legal(shardOf(names, 2, 2))]).toEqual([2, 2]);
   });
 
   it('screens: two parts that are every check once, part 1 lighter', () => {

@@ -204,7 +204,7 @@ describe('what GitHub is given', () => {
     expect(some.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'c.mjs']);
     const every = await chooseForGitHub({ event: 'schedule', git: fakeGit(), map: async () => MAP, allChecks: () => ['legal.mjs', 'a.mjs'] });
     // A split check is one job per part (scripts/ci/screens.mjs SPLIT).
-    expect(every.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'legal.mjs (computer)', 'legal.mjs (phone)']);
+    expect(every.shards.flatMap((shard) => shard.jobs.split('|')).sort()).toEqual(['a.mjs', 'legal.mjs (computer_ar)', 'legal.mjs (computer_en)', 'legal.mjs (phone_ar)', 'legal.mjs (phone_en)']);
     expect((await choose(['docs/a.md'])).shards).toEqual([]);
     // Every check in the folder: in the long nightly parts at night and by hand, in release-sized ones when the run asks
     // for them (`parts: ship`). Exactly the parts githubShards makes of the real checks with that limit, so a new check

@@ -8,8 +8,10 @@
  * URL, taking on and refusing a handoff, opening a request and back with the list kept, closing with its consequence,
  * the new-request form, a requester's reply, refused actions, the five states). Exits 1 on failure.
  * LEGAL_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine would.
- * LEGAL_WIDTHS=phone or LEGAL_WIDTHS=computer runs only that width's checks (unset: both). The cloud checks run the two at
- * once (SPLIT in scripts/ci/screens.mjs), so together they are this whole check.
+ * LEGAL_WIDTHS=phone or LEGAL_WIDTHS=computer runs only that width's checks, and LEGAL_LANGS=ar or en only that
+ * language's (unset: both); the cases that set their own language (roles, the requester, limits, the five states) run
+ * in the Arabic part. The cloud checks run the four parts at once (SPLIT in scripts/ci/screens.mjs; owner, 14 Dec 2026:
+ * parts of about 8 minutes or less), so together they are this whole check, each case once.
  */
 import { spawn } from 'node:child_process';
 import { existsSync,mkdirSync } from 'node:fs';
@@ -44,6 +46,13 @@ function widths() {
   if (!only) return [named.phone, named.computer];
   if (!named[only]) throw new Error(`LEGAL_WIDTHS takes phone or computer, not ${only}`);
   return [named[only]];
+}
+/** The languages to check: both, or the one LEGAL_LANGS names. */
+function langs() {
+  const only = process.env.LEGAL_LANGS;
+  if (!only) return ['ar', 'en'];
+  if (!['ar', 'en'].includes(only)) throw new Error(`LEGAL_LANGS takes ar or en, not ${only}`);
+  return [only];
 }
 
 function browserExecutable() {
@@ -1049,14 +1058,18 @@ async function main() {
       if(process.argv.includes('--duties-only')){for(const lang of ['ar','en']){await checkDuties(page,server.origin,width,lang);await checkDutyUploadBack(page,server.origin,width,lang);}continue;}
       if(process.argv.includes('--file-only')){for(const lang of ['ar','en'])await checkFilePreview(page,server.origin,width,lang);continue;}
       if(process.argv.includes('--settings-only')){for(const lang of ['ar','en'])await checkSettings(page,server.origin,width,lang);continue;}
-      for(const lang of ['ar','en']){await checkLegalRequestFiles(page,server.origin,width,lang);await checkLegalTodayRequestForm(page,server.origin,width,lang);await checkLegalRequestCreateRecovery(page,server.origin,width,lang);await checkLegalRequestNoteRecovery(page,server.origin,width,lang);await checkLegalHrTerms(page,server.origin,width,lang);await checkLegalHrTermsDepth(page,server.origin,width,lang);await checkLegalToday(page,server.origin,width,lang);await checkLegalTodayDepth(page,server.origin,width,lang);await checkLegalFileChooser(page,server.origin,width,lang);await checkAgreementsLayout(page,server.origin,width,lang);await checkAgreementActions(page,server.origin,width,lang);await checkAgreementLinksCreationCopies(page,server.origin,width,lang);await checkAgreementRecovery(page,server.origin,width,lang);await checkAgreementAccessEntries(page,server.origin,width,lang);await checkAgreementPendingGuard(page,server.origin,width,lang);await checkLegalNewReturn(page,server.origin,width,lang);await checkAgreementCreatedReceiptIdentity(page,server.origin,width,lang);await checkAgreementCreateRecovery(page,server.origin,width,lang);await checkMatters(page,server.origin,width,lang);await checkMatterEntries(page,server.origin,width,lang);await checkMatterAccessReceipts(page,server.origin,width,lang);await checkMatterRecordReturn(page,server.origin,width,lang);await checkHolds(page,server.origin,width,lang);await checkHoldReceiptsAndBack(page,server.origin,width,lang);await checkTerms(page,server.origin,width,lang);await checkDuties(page,server.origin,width,lang);await checkDutyUploadBack(page,server.origin,width,lang);await checkSettings(page,server.origin,width,lang);await checkFilePreview(page,server.origin,width,lang);}
-      for (const lang of ['ar', 'en']) await checkReview(page, server.origin, width, lang);
-      await checkReviewRoles(page, server.origin, width);
-      for (const lang of ['ar', 'en']) await checkRequests(page, server.origin, width, lang);
-      await checkRequesterAndFailures(page, server.origin, width);
-      await checkLimits(page, server.origin, width);
-      for (const screen of ['review', 'requests']) {
-        for (const status of Object.keys(STATES[screen])) await checkStatus(page, server.origin, width, screen, status);
+      for(const lang of langs()){await checkLegalRequestFiles(page,server.origin,width,lang);await checkLegalTodayRequestForm(page,server.origin,width,lang);await checkLegalRequestCreateRecovery(page,server.origin,width,lang);await checkLegalRequestNoteRecovery(page,server.origin,width,lang);await checkLegalHrTerms(page,server.origin,width,lang);await checkLegalHrTermsDepth(page,server.origin,width,lang);await checkLegalToday(page,server.origin,width,lang);await checkLegalTodayDepth(page,server.origin,width,lang);await checkLegalFileChooser(page,server.origin,width,lang);await checkAgreementsLayout(page,server.origin,width,lang);await checkAgreementActions(page,server.origin,width,lang);await checkAgreementLinksCreationCopies(page,server.origin,width,lang);await checkAgreementRecovery(page,server.origin,width,lang);await checkAgreementAccessEntries(page,server.origin,width,lang);await checkAgreementPendingGuard(page,server.origin,width,lang);await checkLegalNewReturn(page,server.origin,width,lang);await checkAgreementCreatedReceiptIdentity(page,server.origin,width,lang);await checkAgreementCreateRecovery(page,server.origin,width,lang);await checkMatters(page,server.origin,width,lang);await checkMatterEntries(page,server.origin,width,lang);await checkMatterAccessReceipts(page,server.origin,width,lang);await checkMatterRecordReturn(page,server.origin,width,lang);await checkHolds(page,server.origin,width,lang);await checkHoldReceiptsAndBack(page,server.origin,width,lang);await checkTerms(page,server.origin,width,lang);await checkDuties(page,server.origin,width,lang);await checkDutyUploadBack(page,server.origin,width,lang);await checkSettings(page,server.origin,width,lang);await checkFilePreview(page,server.origin,width,lang);}
+      for (const lang of langs()) await checkReview(page, server.origin, width, lang);
+      // These set their own language (Arabic), so they run once per width, in the Arabic part.
+      const arabic = langs().includes('ar');
+      if (arabic) await checkReviewRoles(page, server.origin, width);
+      for (const lang of langs()) await checkRequests(page, server.origin, width, lang);
+      if (arabic) {
+        await checkRequesterAndFailures(page, server.origin, width);
+        await checkLimits(page, server.origin, width);
+        for (const screen of ['review', 'requests']) {
+          for (const status of Object.keys(STATES[screen])) await checkStatus(page, server.origin, width, screen, status);
+        }
       }
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

@@ -497,7 +497,7 @@ describe('GitHub\'s parts of the screen checks', () => {
 
   it('--only takes exact job names, a part of a split check by its name, and refuses anything else', () => {
     const files = ['a.mjs', 'legal.mjs'];
-    expect(onlyFrom(['--only', 'a.mjs|legal.mjs (phone)'], files)).toEqual(['a.mjs', 'legal.mjs (phone)']);
+    expect(onlyFrom(['--only', 'a.mjs|legal.mjs (phone_ar)'], files)).toEqual(['a.mjs', 'legal.mjs (phone_ar)']);
     expect(onlyFrom(['--only', ''], files)).toEqual([]);
     expect(onlyFrom([], files)).toBeNull();
     expect(() => onlyFrom(['--only', 'legal.mjs'], files)).toThrow(/names no screen check job: legal\.mjs/);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundFloor,
+  cancelledDuesDetail, dueRefundState, paidOnSchedule, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundFloor, refundMin,
   refundPreview, refundRecorded, refundRefusal, refundReviews,
 } from './refundReviews';
 
@@ -77,6 +77,11 @@ describe('refund review after a cancelled lease (20261208670000)', () => {
     expect(refundedWaits({ ...f, from: '2026-12-08' })).toBeUndefined();
     expect(refundFloor('2026-12-07T22:30:00Z')).toBe('2026-12-08');
     expect(refundFloor(null)).toBe('');
+    // TEST check of 14 Dec and M1: the server's floor (end day, receipt day) wins; the flag day only when it is not read.
+    expect(refundMin(refundFeeBack({ paid: 10, refund_floor: '2026-12-13' }), '2026-12-07T22:30:00Z')).toBe('2026-12-13');
+    expect(refundMin(refundFeeBack({ paid: 10, refund_floor: '2026-12-01' }), '2026-12-07T22:30:00Z')).toBe('2026-12-01');
+    expect(refundMin(refundFeeBack({ paid: 10 }), '2026-12-07T22:30:00Z')).toBe('2026-12-08');
+    expect(refundMin(null, '2026-12-07T22:30:00Z')).toBe('2026-12-08');
     expect(refundedWaits({ ...f, creditNote: '' })?.[1]).toMatch(/credit note/);
     expect(refundedWaits({ ...f, creditNeeded: false, creditNote: '' })).toBeUndefined();
   });

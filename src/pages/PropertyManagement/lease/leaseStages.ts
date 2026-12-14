@@ -104,6 +104,10 @@ function waitingFor(row: Row, kind: LeaseAction): Words {
 }
 
 export function leaseStageAction(row: Row, kind: LeaseAction): LeaseStageAction {
+  if ((kind === 'inspection_in' || kind === 'move_in') && row.renewal_of && String(row.status ?? '') === 'approved') {
+    // M5 (owner UI rule 3): an approved renewal keeps these steps in view, greyed with why. Starting it marks it moved in (RN-3).
+    return { kind, available: false, waiting: ['التجديد يكمل سكن المستأجر: بدؤه يسجل الاستلام، فلا فحص استلام ولا استلام.', 'A renewal continues the tenant’s stay: starting it records the move-in, so there is no move-in inspection or move-in.'] };
+  }
   const available = leaseActionAvailable(row, kind);
   if (!available) return { kind, available, waiting: waitingFor(row, kind) };
   if (kind === 'activate' && !row.ejar) {
@@ -134,9 +138,8 @@ export function leaseStages(row: Row): LeaseStage[] {
   const approved: LeaseAction[] = status === 'approved' && row.ejar ? ['activate', 'ejar_record'] : status === 'draft' || status === 'approved' ? ['ejar_record', 'activate'] : [];
   // A running lease may still have its Ejar number typed or corrected (LeaseDecision allows it while active).
   const correction: LeaseAction[] = status === 'active' ? ['ejar_record'] : [];
-  // An approved renewal is not received (RN-3): starting it marks it moved in, so it shows no move-in inspection or move-in.
-  const receives = !(row.renewal_of && status === 'approved');
-  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : [...(receives ? ['inspection_in', 'move_in'] as LeaseAction[] : []), 'end', ...correction];
+  // An approved renewal is not received (RN-3): starting it marks it moved in; its move-in steps stay greyed with why (M5).
+  const active: LeaseAction[] = row.moved_in_at ? (status === 'active' ? ['end', ...correction] : []) : ['inspection_in', 'move_in', 'end', ...correction];
   // A lease the tenant never moved into has no move-out to record (RV-MO-6): the database refuses it.
   // The tenant stays under a renewal (BW-RN-1): no move-out and no move-out inspection here; the last lease of the stay has them.
   const renewed = !!row.continued_by || !!row.renewal;

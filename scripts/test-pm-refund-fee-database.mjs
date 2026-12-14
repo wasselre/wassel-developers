@@ -64,6 +64,7 @@ await load('_pm_move_in_one_task.sql');
 await load('_pm_refund_fee_reversal.sql');
 await load('_pm_refund_paid_on_floor.sql');
 await load('_pm_early_end_dues.sql');
+if (migrations.some((n) => n.endsWith('_pm_refund_floor_polish.sql'))) await load('_pm_refund_floor_polish.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -151,8 +152,8 @@ await check('fixture: two owners 60/40 on one unit, an 8% fee with 15% VAT, mone
   S.o2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Fee Two', phone: '0544800002' })).id;
   for (const n of [1, 2, 3]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Fee ' + n, phone: '054480001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Fee Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3, 4, 5, 6, 7]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6, S.u7];
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6, S.u7, S.u8, S.u9, S.u10];
   for (const unit of units) {
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o1, share: '60', effective_from: '2024-01-01' });
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o2, share: '40', effective_from: '2024-01-01' });
@@ -381,6 +382,55 @@ await check('a closed month keeps the spanning due whole and sends it to refund 
   near(kept.amount, span.amount, 'a closed month leaves the spanning due whole (BW-EE-2)');
   assert.equal(kept.review, true, 'and sends it to refund review');
   near(kept.after_end, Math.max(Number(kept.allocated) - earnedOf(kept), 0), 'with what was paid for after the end');
+});
+
+// Daily polish, 14 Dec: M4 (business review of 14 Dec) and M1 with the TEST check's refund picker.
+await check('an early end cuts a VAT due from its cut rent, so they never differ by a halala (M4)', async () => {
+  const res = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: S.u8, party_id: S.t3, number: 'L-FEE-08', annual_rent: '36500',
+    payment_cycle: 'quarterly', starts_on: day(-100), ends_on: day(264), vat_percent: '15' });
+  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '100 days' where id = $1`, [res.id]);
+  await call(U.boss, 'app_pm_rent_action', 'schedule', { lease_id: res.id }).catch(() => null);
+  const all = await q(`select id, kind, period_from::text, period_to::text, amount::numeric as amount from app_pm_dues where lease_id = $1 and cancelled_at is null order by period_from, kind`, [res.id]);
+  const rent = all.find((d) => d.kind === 'rent' && d.period_from <= day(0) && d.period_to >= day(0));
+  const vat = all.find((d) => d.kind === 'vat' && d.period_from === rent?.period_from);
+  assert.ok(rent && vat, 'the lease has a rent and a VAT due spanning today');
+  const R = Number(rent.amount), V = Number(vat.amount), n = (Date.parse(rent.period_to) - Date.parse(rent.period_from)) / 864e5 + 1;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  // An end day inside the period where cutting the VAT by days and taking 15% of the cut rent differ by a halala.
+  let k = 0;
+  for (let i = 1; i < n; i += 1) if (r2(V * i / n) !== r2(r2(R * i / n) * 0.15)) { k = i; break; }
+  assert.ok(k > 0, 'an end day with a halala of difference exists');
+  const end = new Date(Date.parse(rent.period_from + 'T00:00:00Z') + (k - 1) * 864e5).toISOString().slice(0, 10);
+  await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: res.id, reason: 'SAMPLE: left early, VAT', ended_on: end });
+  const after = await q(`select id, amount::numeric as amount from app_pm_dues where id = any($1)`, [[rent.id, vat.id]]);
+  const rentNow = Number(after.find((d) => d.id === rent.id).amount), vatNow = Number(after.find((d) => d.id === vat.id).amount);
+  assert.equal(rentNow, r2(R * k / n), 'the rent is cut by days');
+  assert.equal(vatNow, r2(rentNow * 0.15), 'the VAT is 15% of the cut rent (M4)');
+});
+
+const paidEarly = async (unit, number, receivedOn, endedOn) => {
+  const lease = await earlyLease(unit, number);
+  const total = (await rentDues(lease)).reduce((a, d) => a + Number(d.amount), 0);
+  const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: lease, amount: String(total), received_on: receivedOn, method: 'bank_transfer', reference: 'TRX-' + number })).id;
+  await call(U.boss, 'app_pm_rent_action', 'receipt_verify', { id: rec });
+  await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: lease, reason: 'SAMPLE: left early, refund day', ended_on: endedOn });
+  return (await rentDues(lease)).find((d) => d.review && d.period_from > endedOn);
+};
+
+await check('a refund after an early end can be dated from the end day, not the day the end was entered (M1)', async () => {
+  const due = await paidEarly(S.u9, 'L-FEE-09', day(-20), day(-10));
+  assert.ok(due, 'a paid due after the end waits for a refund decision');
+  assert.equal((await call(U.boss, 'app_pm_due_fee_back', due.id)).refund_floor, day(-10), 'the earliest refund day is the end day');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(due.id, { paid_on: day(-11) })), 'refund_paid_on', 'not before the end');
+  const ok = await call(U.boss, 'app_pm_due_refund_decide', decide(due.id, { paid_on: day(-10), reference: 'TRX-M1', credit_note: 'CN-M1' }));
+  assert.equal(ok.decision, 'refunded', 'a refund handed over on the end day is recorded on its real day');
+});
+
+await check('the decision\'s earliest refund day counts a receipt that came in after the end (TEST check, 14 Dec)', async () => {
+  const due = await paidEarly(S.u10, 'L-FEE-10', day(-1), day(-10));
+  assert.ok(due, 'a paid due after the end waits for a refund decision');
+  assert.equal((await call(U.boss, 'app_pm_due_fee_back', due.id)).refund_floor, day(-1), 'the earliest refund day is the receipt day');
+  assert.equal(await refusal(U.boss, 'app_pm_due_refund_decide', decide(due.id, { paid_on: day(-2) })), 'refund_paid_on');
 });
 
 console.log(`${passed} checks passed`);

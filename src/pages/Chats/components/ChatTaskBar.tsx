@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { ClipboardCheck, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -92,6 +92,19 @@ export default function ChatTaskBar({
 
   const [open, setOpen] = useState(false);
   const phone = useNarrowScreen();
+  // UI-3B-1: a computer's bar as narrow as a phone's (a conversation beside the list inside the Sales frame) takes the
+  // phone's short words too, so «تسجيل النتيجة» never drops alone to a second line.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const element = barRef.current;
+    if (!element || !compact) return;
+    const update = () => { const width = element.getBoundingClientRect().width; if (width > 0) setTight(width < TIGHT_BAR); };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [compact]);
   // The most overdue of the other open tasks says how late it is, so an older late task is never hidden in the chat.
   const firstOther = others[0];
   const otherDue = firstOther && typeof firstOther.data.scheduled_datetime === 'string' ? Date.parse(firstOther.data.scheduled_datetime) : NaN;
@@ -114,7 +127,7 @@ export default function ChatTaskBar({
     </span>
   );
   // FCL-UI-2: on a phone the «+N» of the other open tasks rides in the late chip, so the task's type keeps its room.
-  const phoneRow = compact && phone;
+  const phoneRow = compact && (phone || tight);
   const phoneCount = phoneRow && others.length > 0;
   // FCL-UI-2: the phone's one row says how late in short («متأخرة 2س» / "2h late"); the full words are read out.
   const late = lateBy > 60_000 && (
@@ -156,7 +169,7 @@ export default function ChatTaskBar({
   if (compact) {
     const Chevron = open ? ChevronUp : ChevronDown;
     return (
-      <div className="chats-task chats-task--compact" dir={isAr ? 'rtl' : 'ltr'}>
+      <div ref={barRef} className="chats-task chats-task--compact" dir={isAr ? 'rtl' : 'ltr'}>
         <div className="chats-task__row">
           <button type="button" className="chats-task__toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <Chevron aria-hidden="true" className="chats-task__icon" />
@@ -175,12 +188,12 @@ export default function ChatTaskBar({
               <span className="standard-visually-hidden">{othersText}</span>
             </StatusChip>
           )}
-          {!phone && more}
+          {!phoneRow && more}
           {action}
         </div>
         {open && (
           <>
-            <div className="chats-task__details">{phone && more}{details}</div>
+            <div className="chats-task__details">{phoneRow && more}{details}</div>
             {reasonLine}
           </>
         )}
@@ -204,6 +217,9 @@ export default function ChatTaskBar({
     </div>
   );
 }
+
+/** Under this width a computer's one-row task bar says things as briefly as a phone's (UI-3B-1). */
+const TIGHT_BAR = 720;
 
 /** How late, short, for a phone's one row: «متأخرة 2س» / "2h late" (days ي/d, hours س/h, minutes د/m). */
 export function shortLate(milliseconds: number, isAr: boolean): string {

@@ -1,5 +1,5 @@
 import { appLocalStorage } from '../../../lib/isolation/storage';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
 import { useChatsBasePath } from '../chatsBasePath';
@@ -436,6 +436,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   // with the top section hidden.
   const [detailEl, setDetailEl] = useState<HTMLDivElement | null>(null);
   const shortWindow = useShortPane(detailEl);
+  const extraId = useId();
   const headerCollapsed = headerChoice ?? true;
   const toggleHeaderCollapsed = () => {
     const next = !headerCollapsed;
@@ -721,7 +722,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         {/* Back, where the list is not beside the conversation (a phone, a narrow page) */}
         {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
         {openClientProfile ? (
-          // P13.S2.2: the name beside it is the button that opens the client's file; the avatar opens it too for a pointer
+          // P13.S2.1, say it once: the name beside it is the button that opens the client's file; the avatar opens it too for a pointer
           // or a finger, without being a second stop for the keyboard and screen readers.
           <span onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-hidden="true">
             {avatarLetter}
@@ -768,14 +769,14 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         {/* Computer: collapse the client section, the status, Done / Reopen. */}
         {!narrow && (
           <div className="chats-head__tools">
-            {/* Hidden, the section's button says what it brings back (the actions), not only a chevron. */}
-            {collapsedHeader ? (
-              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop}>
-                {t.showActions}
-              </Button>
-            ) : (
-              <IconButton label={t.hideTop} icon={<ChevronUp />} onClick={toggleHeaderCollapsed} aria-pressed={false} />
-            )}
+            {/* Hidden, the section's button says what it brings back (the actions), not only a chevron. UI-3B-2: one
+                button that stays in place, so focus stays on it; it says whether the section is open (aria-expanded),
+                and shown it is its icon alone with its words as its name. */}
+            <Button tone="quiet" icon={collapsedHeader ? <ChevronDown /> : <ChevronUp />} onClick={toggleHeaderCollapsed}
+              compact={!collapsedHeader} aria-expanded={!collapsedHeader} aria-controls={collapsedHeader ? undefined : extraId}
+              title={collapsedHeader ? t.showTop : t.hideTop} className="chats-head__toggle">
+              {collapsedHeader ? t.showActions : t.hideTop}
+            </Button>
             {canClose && <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />}
             {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} fit={doneFit} />}
           </div>
@@ -795,7 +796,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
       {/* CRM actions inline, the preference chips and the main project — COMPUTER ONLY and not when the header is
           collapsed (re-clicking the chevron brings them back). */}
       {!narrow && !collapsedHeader && (
-        <div className="chats-head__extra">
+        <div id={extraId} className="chats-head__extra">
           {/* FCL-UI-1: a short window keeps the actions on one line; the rest are under «المزيد». */}
           <CrmActions {...crmActionProps} layout="inline" compact={shortWindow} onMore={() => setShowMoreActions(true)} />
           {/* BW-W3A-1: the preference chips and the main project share one row (one line on a short window). */}

@@ -5,7 +5,7 @@
  * الوحدات» stays the second view (PropertiesPage's units list). Every count and amount is the database's
  * (app_pm_buildings_overview); money shows only to whoever may see rent, with the reason when it is hidden.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { List } from 'lucide-react';
 import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
@@ -76,7 +76,7 @@ export function lateWords(late: Late, isAr: boolean): string {
 
 interface Row extends DataRow { id: string; name: string; b: BuildingRow }
 
-export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpenBuilding, onOpenUnit, switchView }: {
+export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpenBuilding, onOpenUnit, switchView, focusBuilding = null }: {
   fallbackHref: string;
   notice: ReactNode;
   onAdd: (kind: 'building' | 'unit') => void;
@@ -86,6 +86,8 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   /** A unit opened from the units peek. */
   onOpenUnit: (id: string) => void;
   switchView: (v: PropertiesView) => void;
+  /** The building last opened from this list: its open control takes focus again on the way back. */
+  focusBuilding?: string | null;
 }) {
   const t = useT();
   const isAr = useIsAr();
@@ -97,6 +99,15 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
   const load = useLoadWith(api, (a) => a.overview(), 'overview');
   const data: BuildingsOverview | null = load.data;
   const [dismissed, setDismissed] = useState(0);
+  // Back from a building puts the focus on its card or row again, without moving the kept scroll (as C2 does for units).
+  const [returning] = useState(focusBuilding);
+  const refocused = useRef(false);
+  useEffect(() => {
+    if (refocused.current || !data || !returning) return;
+    refocused.current = true;
+    const key = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(returning) : returning;
+    document.querySelector<HTMLElement>(`.standard-data-list__row-open[data-row-key="${key}"], .standard-data-list__card-open[data-row-key="${key}"]`)?.focus({ preventScroll: true });
+  }, [data, returning]);
   // The building whose units are open in the peek panel (owner finding 3), or null.
   const [peek, setPeek] = useState<{ id: string; name: string } | null>(null);
   // F5: the list's scroll comes back with its history entry once the buildings have loaded.
@@ -231,7 +242,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
             // The units with no building stay the last row (so none goes missing), never moved up as a problem.
             // UI-SP-02 (P13.S9.4): a phone card names the first problem and counts the rest; all of them show on the
             // building's page and in the computer's columns.
-            lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return !p.length ? undefined : narrow && p.length > 1 ? `${p[0]} · +${number(p.length - 1)}` : p.join(' · '); }}
+            lateReason={(r) => { if (r.b.id === null) return undefined; const p = problems(r.b); return !p.length ? undefined : narrow && p.length > 1 ? `${p[0]} · \u2066+${number(p.length - 1)}\u2069` : p.join(' · '); }}
             total={realBuildings}
             // On a computer the reasons show as their own columns («التأخير», «تنبيهات»), so the line under the name is
             // hidden; the red edge, problems first and the open control's description stay (P13.S5.2). A phone card has

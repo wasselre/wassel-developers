@@ -111,21 +111,25 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const shown = useMemo(() => filterUnits(allUnits, search, view), [allUnits, search, view]);
   const rows: UnitRow[] = shown.map((u) => ({ id: u.id, name: u.label, u }));
   const filtered = Boolean(search.trim()) || view !== 'all';
+  const tenancyLine = (r: UnitRow) => (r.u.lease ? [r.u.lease.tenant?.name ?? '—', ...(b?.can.money && r.u.lease.annual_rent != null ? [money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')] : [])].join(' · ') : '—');
   const columns: DataColumn<UnitRow>[] = [
     { key: 'name', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name },
     { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.u.occupancy, isAr),
       render: (r) => <StateChip dimension="occupancy" code={r.u.occupancy} /> },
     ...(b?.can.tenancy ? [
-      { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text' as const, phone: 'fact' as const, value: (r: UnitRow) => r.u.lease?.tenant?.name ?? '—',
+      { key: 'tenant', label: t('المستأجر', 'Tenant'), kind: 'text' as const, phone: narrow ? false as const : 'fact' as const, value: (r: UnitRow) => r.u.lease?.tenant?.name ?? '—',
         // A phone card is one open control: a link inside it could not be reached, so there the name is text (UI-R1-01).
         render: (r: UnitRow) => (r.u.lease?.tenant ? <RecordLink href={pmLinks.person(r.u.lease.tenant.id, 'tenant')} allowed={access.person && !narrow}>{r.u.lease.tenant.name ?? '—'}</RecordLink> : <span>—</span>) },
       // P13.S9.4 (UI-SP-02): a phone card keeps the tenant and the rent; the lease's end is on the opened unit.
       { key: 'ends', label: t('ينتهي العقد', 'Lease ends'), kind: 'date' as const, phone: false as const, value: (r: UnitRow) => r.u.lease?.ends_on ?? '',
         render: (r: UnitRow) => (r.u.lease ? <RecordLink href={pmLinks.lease(r.u.lease.id)} allowed={access.lease && !narrow}><Num>{dayWords(r.u.lease.ends_on, isAr)}</Num></RecordLink> : <span>—</span>) },
     ] : []),
-    ...(b?.can.tenancy && b?.can.money ? [{ key: 'rent', label: t('الإيجار السنوي', 'Annual rent'), kind: 'money' as const, phone: 'fact' as const,
+    ...(b?.can.tenancy && b?.can.money ? [{ key: 'rent', label: t('الإيجار السنوي', 'Annual rent'), kind: 'money' as const, phone: narrow ? false as const : 'fact' as const,
       value: (r: UnitRow) => Number(r.u.lease?.annual_rent ?? 0),
       render: (r: UnitRow) => (r.u.lease?.annual_rent != null ? <Num>{money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')}</Num> : <span>—</span>) }] : []),
+    // A phone card says the tenant and the rent as one unlabelled fact, «الاسم · 40,000 ر.س», so they share a line (UI-SP-02-R2).
+    ...(narrow && b?.can.tenancy ? [{ key: 'tenancy', label: '', kind: 'text' as const, phone: 'fact' as const, value: (r: UnitRow) => tenancyLine(r),
+      render: (r: UnitRow) => <span><bdi>{tenancyLine(r)}</bdi></span> }] : []),
   ];
   const lateOf = (r: UnitRow) => (r.u.late && Number(r.u.late.amount) > 0 ? t(`إيجار متأخر ${number(r.u.late.days)} يوماً`, `Rent ${number(r.u.late.days)} days late`) : undefined);
 

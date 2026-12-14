@@ -470,8 +470,12 @@ export function HistoryList({ entity, id, version }: { entity: string; id: strin
   if (error) return <p className="pm-props__error" role="alert">{error}</p>;
   if (!data) return <p className="pm-props__quiet" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</p>;
   if (data.length === 0) return <p className="pm-props__quiet">{t('لا تغييرات مسجلة.', 'No changes recorded.')}</p>;
+  // «مبنى جديد» saves the building, its units and agreement in one transaction, which also logs the plain
+  // «أُضيف المبنى»; that entry folds into the setup's own (same transaction, so the same time) (RV-DC-3).
+  const setUpAt = new Set(data.filter((h) => h.action === 'building_set_up').map((h) => String(h.at)));
+  const shown = data.filter((h) => !(h.action === 'building_created' && setUpAt.has(String(h.at))));
   return <ol className="pm-props__history">
-    {data.map((h) => <li key={String(h.id)}>
+    {shown.map((h) => <li key={String(h.id)}>
       <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
       <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
         {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}

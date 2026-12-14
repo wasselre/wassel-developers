@@ -608,6 +608,53 @@ async function checkBuildingSetup(page, origin, width, lang) {
   console.log(`ok ${label}`);
 }
 
+/** Daily polish, 14 Dec (phone): a units card's reason stays on one line («…»), «+n» reads left to right in Arabic,
+ *  a building's units card says the tenant and the rent as one fact, and back from an opened building or unit returns
+ *  to the list at the same place with the focus on what was opened. */
+async function checkPhonePolish(page, origin, lang) {
+  const label = `buildings-${PHONE}-${lang}-polish`;
+  const plus = (texts) => texts.filter((x) => /\+\d/.test(x) && !/⁦\+\d+⁩/.test(x));
+  // Units list (no first=buildings): reasons are one line and «+n» is isolated.
+  await page.setViewportSize({ width: PHONE, height: 844 });
+  await page.goto(`${origin}${PREVIEW}?rows=full&buildings=many${lang === 'en' ? '&lang=en' : ''}`, { waitUntil: 'networkidle' });
+  await ready(page);
+  const reasons = await page.locator('.pm-props__units-cards .standard-data-list__late-reason').evaluateAll((els) => els.map((el) => ({
+    text: el.textContent ?? '', lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) })));
+  if (!reasons.length) throw new Error(`${label}: no units reason to check`);
+  const wrapped = reasons.filter((r) => r.lines > 1);
+  if (wrapped.length) throw new Error(`${label}: a units reason wraps (${wrapped.map((r) => r.text).join(' | ')})`);
+  if (plus(reasons.map((r) => r.text)).length) throw new Error(`${label}: «+n» is not isolated left to right in ${plus(reasons.map((r) => r.text)).join(' | ')}`);
+  // Back from a unit: same scroll, focus on its card.
+  await backKeepsPlace(page, `${label}-unit`, /unit=/);
+  // Buildings list: «+n» isolated; back from a building keeps the place and the focus.
+  await open(page, origin, PHONE, `buildings=many&rows=full${lang === 'en' ? '&lang=en' : ''}`);
+  await ready(page);
+  const buildingReasons = await page.locator('.standard-data-list__late-reason').allTextContents();
+  if (plus(buildingReasons).length) throw new Error(`${label}: a building's «+n» is not isolated (${plus(buildingReasons).join(' | ')})`);
+  await backKeepsPlace(page, `${label}-building`, /building=/);
+  // A building's units: tenant and rent are one unlabelled fact, not two labelled ones.
+  await open(page, origin, PHONE, `building=b1${lang === 'en' ? '&lang=en' : ''}`);
+  await ready(page);
+  const facts = await page.locator('.standard-data-list__card-fact > span:first-child').allTextContents();
+  if (facts.some((f) => /المستأجر|Tenant|الإيجار السنوي|Annual rent/.test(f))) throw new Error(`${label}: a building's units card still labels the tenant or rent apart (${facts.join(', ')})`);
+  console.log(`ok ${label}`);
+}
+
+async function backKeepsPlace(page, label, opened) {
+  const cards = page.locator('.standard-data-list__card-open');
+  const target = cards.nth(Math.max(0, (await cards.count()) - 2));
+  await target.scrollIntoViewIfNeeded();
+  const key = await target.getAttribute('data-row-key');
+  const y = await page.evaluate(() => Math.round(window.scrollY));
+  await target.click();
+  await page.waitForURL(opened, { timeout: 8000 });
+  await page.goBack();
+  await page.waitForFunction((k) => document.activeElement?.getAttribute('data-row-key') === k, key, { timeout: 8000 })
+    .catch(() => { throw new Error(`${label}: back did not return the focus to the opened card ${key}`); });
+  const after = await page.evaluate(() => Math.round(window.scrollY));
+  if (Math.abs(after - y) > 4) throw new Error(`${label}: back moved the list from ${y} to ${after} px`);
+}
+
 async function checkHiddenAndViewOnly(page, origin, width) {
   const label = `hidden-${width}`;
   await open(page, origin, width, 'building=b1&money=permission&access=view&lang=en');
@@ -796,6 +843,12 @@ async function main() {
       console.log('Properties buildings asking-rent check passed.');
       return;
     }
+    // --polish-only: just the phone polish of 14 Dec (one-line reasons, «+n», tenant and rent, back keeps the place).
+    if (process.argv.includes('--polish-only')) {
+      for (const lang of ['ar', 'en']) await checkPhonePolish(page, server.origin, lang);
+      console.log('Properties buildings phone polish check passed.');
+      return;
+    }
     // --setup-only: just «مبنى جديد», at both widths and in both languages.
     if (process.argv.includes('--setup-only')) {
       for (const width of [PHONE, 1366]) for (const lang of ['ar', 'en']) await checkBuildingSetup(page, server.origin, width, lang);
@@ -818,6 +871,7 @@ async function main() {
         await checkBuildingSetup(page, server.origin, width, lang);
         await checkOwnerFindings(page, server.origin, width, lang);
         if (!isPhone(width)) await checkFullRows(page, server.origin, width, lang);
+        if (isPhone(width)) await checkPhonePolish(page, server.origin, lang);
       }
       await checkHiddenAndViewOnly(page, server.origin, width);
       await checkStates(page, server.origin, width);

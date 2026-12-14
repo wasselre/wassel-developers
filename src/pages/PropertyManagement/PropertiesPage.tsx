@@ -93,6 +93,8 @@ export default function PropertiesPage() {
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   // C2: the unit last opened from the list, whose open button takes focus again on the way back.
   const [lastOpened, setLastOpened] = useState<string | null>(null);
+  // The same for a building opened from the buildings list (polish 14 Dec: back returns to the list at the same place).
+  const [lastBuilding, setLastBuilding] = useState<string | null>(null);
 
   const listHref = useCallback(() => {
     // The list's own filters are written with replaceState, so the address bar is the latest word on them.
@@ -166,7 +168,8 @@ export default function PropertiesPage() {
   const switchView = (v: PropertiesView) => { setNotice(null); views.setView(v === 'units' ? 'units' : 'buildings'); };
   if (shown === 'buildings') {
     return <BuildingsList fallbackHref={fallbackHref} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />}
-      onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => open({ building: id })} onOpenUnit={(id) => open({ unit: id })} switchView={switchView}
+      onAdd={(kind) => open({ add: kind })} onOpenBuilding={(id) => { setLastBuilding(id); open({ building: id }); }} onOpenUnit={(id) => open({ unit: id })} switchView={switchView}
+      focusBuilding={lastBuilding}
       onOpenUnits={(occupancy) => {
         // A portfolio number opens a list: it gets its own history entry, so Back returns to the buildings (F5).
         navigate({ pathname: location.pathname, search: window.location.search });
@@ -287,7 +290,8 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
     const alerts = r.unit.alerts.filter((a) => a !== 'no_manager' && !(narrow && a === 'occupancy_unknown'));
     if (!alerts.length) return undefined;
     // On a phone the first reason and a count of the rest (P13.S9.4); all of them show on the opened unit.
-    return narrow && alerts.length > 1 ? `${word(ALERTS, alerts[0], isAr)} · +${alerts.length - 1}` : alerts.map((a) => word(ALERTS, a, isAr)).join(' · ');
+    // «+n» isolated left to right (U+2066…U+2069, as <bdi dir="ltr">) so Arabic shows «+1», not «1+».
+    return narrow && alerts.length > 1 ? `${word(ALERTS, alerts[0], isAr)} · \u2066+${alerts.length - 1}\u2069` : alerts.map((a) => word(ALERTS, a, isAr)).join(' · ');
   };
 
   // S1: with no units at all, the empty state's own «إضافة وحدة» is the one main button.
@@ -342,6 +346,8 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
         </div>}
         {refreshFailure && refreshFailure.attempt !== dismissed && <FailureBanner message={refreshFailure.message} attempt={refreshFailure.attempt}
           onRetry={async () => { if (!await onReload()) throw new Error(refreshFailure.message); }} onClose={() => setDismissed(refreshFailure.attempt)} />}
+        {/* display: contents; it scopes the phone card's one-line reason (properties.css). */}
+        <div className="pm-props__units-cards">
         <DataList
           rows={rows}
           columns={columns}
@@ -357,6 +363,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           onLimitChange={list.setLimit}
           empty={{ text: t('لا توجد وحدات في هذا العرض.', 'No units in this view.') }}
         />
+        </div>
         {data && data.total > data.units.length && <p className="pm-props__more-line">{t(`يظهر ${data.units.length} من ${data.total}؛ ضيّق البحث.`, `Showing ${data.units.length} of ${data.total}; narrow the search.`)}</p>}
       </div>
     </ScreenState>)}

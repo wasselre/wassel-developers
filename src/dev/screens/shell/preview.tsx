@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Header from '@/components/layout/Header';
 import Sidebar from '@/components/layout/Sidebar';
-import { WorkspaceFrame, type WorkspaceTab } from '@/components/layout/WorkspaceFrame';
+import { WorkspaceFrame, type WorkspaceSectionChoice, type WorkspaceTab } from '@/components/layout/WorkspaceFrame';
+import { linkOfPath, tabOfPath, WORKSPACE_TABS as MARKETING_TABS } from '@/pages/Marketing/workspace/nav';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useShellPage } from '@/components/layout/shellTrail';
@@ -47,13 +48,16 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  *            names its client the way the follow-up workspace does), `followup-elsewhere` the same opened from Projects &
  *            Inventory (its back is off the trail, so a computer shows it too); `records`, `record` and `record-new` the real
  *            records list and record form on the records preview's sample data (DB-UI-2); `project-new` and
- *            `project-edit` the same record form on a sample project, whose other pages are not on the frame (D1-BW-1)
+ *            `project-edit` the same record form on a sample project, whose other pages are not on the frame (D1-BW-1);
+ *            `sections` a workspace whose sections hold places (Marketing's real six and Studio's places, the Designer
+ *            open): the open section as a picker at the start of the one row, its places after it (owner decision of
+ *            14 Dec 2026, choice B)
  *   ?preview=1    a profile preview is on (the banner and the exit control)
  *   ?lang=en      English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'brokers', 'hr', 'property', 'property-today', 'legal', 'finance', 'procurement', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'brokers', 'hr', 'property', 'property-today', 'legal', 'finance', 'procurement', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp', 'sections'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
@@ -202,10 +206,26 @@ const PATHS: Record<Screen, string> = {
   inventory: '/projects-inventory',
   settings: '/settings',
   whatsapp: '/sales-workspace/whatsapp',
+  sections: '/m/studio/designer',
 };
 
-function tabsFor(path: string, ar: boolean): { label: string; tabs: WorkspaceTab[]; tools?: React.ReactNode } | null {
+function tabsFor(path: string, ar: boolean): { label: string; tabs: WorkspaceTab[]; tools?: React.ReactNode; section?: WorkspaceSectionChoice; active?: string } | null {
   const section = path.split('/')[1];
+  if (section === 'm') {
+    // Marketing's real sections and the open one's places, as Marketing's bar will draw them in one row (choice B).
+    // Choosing another section in the picker opens it here too, with its own places.
+    const open = tabOfPath(path);
+    return {
+      label: open ? (ar ? open.ar : open.en) : ar ? 'التسويق' : 'Marketing',
+      tabs: (open?.links ?? []).map((link) => ({ key: link.to, label: ar ? link.ar : link.en, href: link.to })),
+      active: linkOfPath(open, path)?.to,
+      section: {
+        label: ar ? 'أقسام التسويق' : 'Marketing sections',
+        tabs: MARKETING_TABS.map((tab) => ({ key: tab.key, label: ar ? tab.ar : tab.en, href: tab.to, icon: tab.Icon })),
+        active: open?.key,
+      },
+    };
+  }
   if (section === 'sales-workspace') {
     const simple = screen === 'simple' || screen === 'simple-hidden';
     const list = simple ? SALES_SECTIONS.filter((s) => ['work-queue', 'kit', 'whatsapp'].includes(s.key)) : SALES_SECTIONS;
@@ -247,7 +267,7 @@ function Body() {
     );
   }
   if (workspace) {
-    const active = pathname.split('/')[2];
+    const active = workspace.active ?? pathname.split('/')[2];
     if (screen === 'simple-hidden' && active === 'overview') {
       return (
         <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={undefined} tools={workspace.tools}>
@@ -260,7 +280,7 @@ function Body() {
     // data-tabs: the section names in order, so the rendered check can tell whether one more would have fit.
     return (
       <div data-tabs={JSON.stringify(workspace.tabs.map((tab) => tab.label))}>
-        <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={workspace.tools}>{sample}</WorkspaceFrame>
+        <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={workspace.tools} section={workspace.section}>{sample}</WorkspaceFrame>
       </div>
     );
   }
@@ -316,7 +336,7 @@ function Shell() {
         <Header onMenuClick={() => setMenuOpen(true)} authAvailable />
         <main className="safe-bottom px-4 md:px-8 py-6">
           {/* The workspaces sit in the Sales look's wrapper, as in the app; record pages and other pages do not. */}
-          {screen !== 'whatsapp' && ['sales-workspace', 'brokers-workspace', 'hr', 'property-management', 'legal', 'finance', 'procurement'].includes(PATHS[screen].split('/')[1]!)
+          {screen !== 'whatsapp' && ['sales-workspace', 'brokers-workspace', 'hr', 'property-management', 'legal', 'finance', 'procurement', 'm'].includes(PATHS[screen].split('/')[1]!)
             ? <div className="app-sales app-sales-workspace" dir={standardDirection(lang)}><Body /></div>
             : <Body />}
         </main>

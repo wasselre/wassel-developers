@@ -7,6 +7,11 @@
  *   slot). Never a second row, never a sideways scroll. The open one is a sand fill, so the bar never looks like the
  *   underline tabs inside a page (P6.4, B1.3).
  * - Phone: a segmented control of at most three sections plus «المزيد», which opens the rest in a sheet (P6.1).
+ * - A workspace whose sections each hold places (`section`, owner decision of 14 Dec 2026 on the design-fit study,
+ *   choice B): the open section is a picker at the start of the same row, opening the workspace's sections in the
+ *   standard sheet; the bar's tabs are that section's places after it, fitted to the room the picker leaves. On a phone
+ *   the picker keeps the section's icon and ▾ (its name stays its accessible name), as the Sales Tools button keeps its
+ *   icon, so three places still fit beside it.
  *   Fewer show when three do not fit the width, and the open section is always one of them: when it comes later in
  *   the order it takes the last visible slot (P4.5).
  * - Tabs are links (A2), the open one marked with aria-current; text is earth or shade on white or sand (A1), and the
@@ -16,7 +21,7 @@
  * The bar tells the shell its section names (shellTrail.ts), so the breadcrumb names the open section.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { icons } from '@/components/ui/standard/icons';
@@ -34,6 +39,19 @@ export interface WorkspaceTab {
   label: string;
   href: string;
   icon?: LucideIcon;
+}
+
+/**
+ * The workspace's sections, when the bar's tabs are the open section's places (Marketing: home, projects, studio,
+ * social, ads, results, each with its own places): the picker at the start of the row names the open one and lists
+ * them all.
+ */
+export interface WorkspaceSectionChoice {
+  /** The picker's sheet title and, with the open section's name, its accessible name («أقسام التسويق: الاستوديو»). */
+  label: string;
+  tabs: readonly WorkspaceTab[];
+  /** The open section's key. */
+  active: string | undefined;
 }
 
 /**
@@ -60,8 +78,9 @@ const TEXT = {
     more: 'المزيد',
     moreSections: 'المزيد من الأقسام',
     moreCount: (n: number) => `المزيد: ${n === 1 ? 'قسم واحد' : n === 2 ? 'قسمان' : n <= 10 ? `${n} أقسام` : `${n} قسمًا`}`,
+    sections: 'الأقسام',
   },
-  en: { more: 'More', moreSections: 'More sections', moreCount: (n: number) => `More: ${n} ${n === 1 ? 'section' : 'sections'}` },
+  en: { more: 'More', moreSections: 'More sections', moreCount: (n: number) => `More: ${n} ${n === 1 ? 'section' : 'sections'}`, sections: 'Sections' },
 } as const;
 
 /** P6.1: three sections plus «المزيد» at most. */
@@ -174,7 +193,7 @@ export function useSectionsInSidebar({ label, tabs, active, allowed }: {
   return inSidebar;
 }
 
-export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true }: {
+export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true, section }: {
   /** The bar's name for screen readers ("أقسام المبيعات"). */
   label: string;
   tabs: readonly WorkspaceTab[];
@@ -183,11 +202,21 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   tools?: ReactNode;
   /** False keeps the bar on the page even when the person lists sections in the side menu. */
   sidebar?: boolean;
+  /**
+   * The workspace's sections when `tabs` are the open section's places: a picker at the start of the row. When the
+   * person lists sections in the side menu, these sections go there and the places keep their row on the page.
+   */
+  section?: WorkspaceSectionChoice;
 }) {
   const language = useStandardLanguage();
   const text = TEXT[language];
   const narrow = useNarrowScreen();
-  const inSidebar = useSectionsInSidebar({ label, tabs, active, allowed: sidebar });
+  const inSidebar = useSectionsInSidebar(section
+    ? { label: section.label, tabs: section.tabs, active: section.active, allowed: sidebar }
+    : { label, tabs, active, allowed: sidebar });
+  // With a section picker only the sections go to the side menu; the places stay a row on the page.
+  const rowInMenu = inSidebar && !section;
+  const picker = section && !inSidebar ? section : null;
   const toolsHost = useSectionPlacement((s) => s.toolsHost);
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -220,9 +249,9 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   const fitFor = [narrow ? 'phone' : 'computer', width, fonts, language, names, openIndex].join('|');
   // A computer row is measured too (P13.F2): its room changes with the window and with the side menu folding, so the
   // bar watches its own width there.
-  const measuring = !inSidebar && layout?.key !== fitFor;
+  const measuring = !rowInMenu && layout?.key !== fitFor;
   useEffect(() => {
-    if (inSidebar || typeof window === 'undefined') return;
+    if (rowInMenu || typeof window === 'undefined') return;
     let live = true;
     void document.fonts?.ready.then(() => { if (live) setFonts((value) => value + 1); });
     if (narrow) {
@@ -239,7 +268,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
     });
     observer.observe(nav);
     return () => { live = false; observer.disconnect(); };
-  }, [narrow, inSidebar]);
+  }, [narrow, rowInMenu]);
   useLayoutEffect(() => {
     const nav = navRef.current;
     const list = listRef.current;
@@ -317,7 +346,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
   // Sections listed in the side menu: the page has no row above its header at all. Owner, 8 Dec 2026 (Sales «عملي»):
   // "the actual page should go up". The workspace's tools move up into the top bar's slot (Header.tsx); only without a
   // top bar do they keep a row of their own, so they are never lost.
-  if (inSidebar) {
+  if (rowInMenu) {
     if (tools && !toolsHost) {
       return (
         <div className="shell-tabs shell-tabs--computer shell-tabs--tools-only" dir={standardDirection(language)}>
@@ -339,6 +368,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
       className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}${squeeze ? ' shell-tabs--squeeze' : ''}${moreIcon ? ' shell-tabs--more-icon' : ''}`}
       dir={standardDirection(language)}
     >
+      {picker && <SectionPicker choice={picker} fallback={text.sections} navigate={navigate} />}
       <nav ref={navRef} className="shell-tabs__nav" aria-label={label}>
         <ul ref={listRef} className="shell-tabs__list">
           {shown.map((tab) => {
@@ -376,7 +406,11 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
           </button>
         )}
       </nav>
-      {tools && <div className="shell-tabs__tools">{tools}</div>}
+      {/* Sections in the side menu with the places still here: the tools go up into the top bar, as they do without
+          a picker, so the row holds only the places. */}
+      {tools && (inSidebar && toolsHost
+        ? createPortal(<div className="shell-tabs__tools" dir={standardDirection(language)}>{tools}</div>, toolsHost)
+        : <div className="shell-tabs__tools">{tools}</div>)}
       {rest.length > 0 && (
         <Overlay open={moreOpen} onClose={() => setMoreOpen(false)} title={text.moreSections} phonePresentation="sheet">
           <ul className="shell-tabs__sheet" dir={standardDirection(language)} aria-label={label}>
@@ -404,15 +438,75 @@ export function WorkspaceSectionBar({ label, tabs, active, tools, sidebar = true
 }
 
 /**
+ * The open section at the start of the bar (`section`): one button with the section's icon, its name and ▾, opening the
+ * standard sheet (a dialog on a computer) with every section, the open one marked. Escape closes it and focus returns
+ * to the button, which then names the section chosen.
+ */
+function SectionPicker({ choice, fallback, navigate }: {
+  choice: WorkspaceSectionChoice;
+  fallback: string;
+  navigate: (href: string) => void;
+}) {
+  const language = useStandardLanguage();
+  const [open, setOpen] = useState(false);
+  const current = choice.tabs.find((tab) => tab.key === choice.active);
+  const name = current?.label ?? fallback;
+  const Icon = current?.icon;
+  const go = (href: string) => {
+    setOpen(false);
+    navigate(href);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className={`shell-tabs__section${Icon ? ' shell-tabs__section--icon' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`${choice.label}: ${name}`}
+        onClick={() => setOpen(true)}
+      >
+        {Icon && <Icon size={20} className="shell-tabs__icon" aria-hidden="true" />}
+        <span className="shell-tabs__section-name">{name}</span>
+        <ChevronDown size={20} className="shell-tabs__section-chevron" aria-hidden="true" />
+      </button>
+      <Overlay open={open} onClose={() => setOpen(false)} title={choice.label} phonePresentation="sheet">
+        <ul className="shell-tabs__sheet" dir={standardDirection(language)} aria-label={choice.label}>
+          {choice.tabs.map((tab) => {
+            const TabIcon = tab.icon;
+            const here = tab.key === choice.active;
+            return (
+              <li key={tab.key}>
+                <a
+                  className={`shell-tabs__sheet-item${here ? ' shell-tabs__sheet-item--current' : ''}`}
+                  href={tab.href}
+                  aria-current={here ? 'page' : undefined}
+                  onClick={follow(tab.href, go)}
+                >
+                  {TabIcon && <TabIcon size={20} className="shell-tabs__icon" aria-hidden="true" />}
+                  <span>{tab.label}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </Overlay>
+    </>
+  );
+}
+
+/**
  * A workspace's section bar, then the open section's title when the section does not draw its own, then the section.
  * The workspace's breadcrumb is the shell's (Header.tsx), so there is one `h1` and no second top bar (F2, B2.4).
  */
-export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', children }: {
+export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', section, children }: {
   label: string;
   tabs: readonly WorkspaceTab[];
   active: string | undefined;
   tools?: ReactNode;
   title?: SectionTitle;
+  /** The workspace's sections when `tabs` are the open section's places (WorkspaceSectionBar `section`). */
+  section?: WorkspaceSectionChoice;
   children: ReactNode;
 }) {
   const narrow = useNarrowScreen();
@@ -420,7 +514,7 @@ export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', ch
   // `shell-frame` scopes the standard title size to the workspaces on this frame (SH-1).
   return (
     <div className="shell-frame">
-      <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} />
+      <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} section={section} />
       {open && title === 'shown' && <PageTop title={open.label} phone={narrow} />}
       {open && title === 'hidden' && <h1 className="standard-visually-hidden">{open.label}</h1>}
       <FrameTitle.Provider value={Boolean(open) && title === 'shown'}>{children}</FrameTitle.Provider>

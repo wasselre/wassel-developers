@@ -866,6 +866,80 @@ async function checkMoreSheet(browser, lang, [width, height] = [PHONE_WIDTH, 844
 }
 
 /**
+ * A workspace whose sections hold places (owner decision of 14 Dec 2026, choice B; P13.F2): Marketing's sections with
+ * the Studio's places, the Designer open. The open section is a picker at the start of the ONE row, named with the open
+ * section and never shrunk; its places follow, the open place marked and on the row, nothing cut and no second line. The
+ * picker opens the six sections with the open one marked (sand, not white); Escape returns focus to it; choosing
+ * another section opens that section's places with the picker named after it.
+ */
+async function checkSectionPicker(browser, [width, height], lang) {
+  const phone = width < 768;
+  const label = `section picker ${width} ${lang}`;
+  const t = (ar, en) => (lang === 'ar' ? ar : en);
+  const opened = await openPage(browser, width, height, `screen=sections${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const picker = page.locator('.shell-tabs__section');
+  if (await picker.count() !== 1) throw new Error(`${label}: ${await picker.count()} section pickers, expected one`);
+  const name = await picker.getAttribute('aria-label');
+  if (name !== t('أقسام التسويق: الاستوديو', 'Marketing sections: Studio')) throw new Error(`${label}: the picker is named «${name}»`);
+  const row = await page.evaluate(() => {
+    const bar = document.querySelector('.shell-tabs');
+    const box = (element) => element.getBoundingClientRect();
+    const parts = [bar.querySelector('.shell-tabs__section'), ...bar.querySelectorAll('.shell-tabs__tab, .shell-tabs__more')].filter(Boolean);
+    const list = bar.querySelector('.shell-tabs__list');
+    return {
+      first: bar.firstElementChild?.classList.contains('shell-tabs__section') ?? false,
+      tops: parts.map((part) => Math.round(box(part).top)),
+      bottoms: parts.map((part) => Math.round(box(part).bottom)),
+      height: Math.round(box(bar).height),
+      cut: list.scrollWidth > list.clientWidth + 1 || [...bar.querySelectorAll('.shell-tabs__tab span')].some((span) => span.scrollWidth > span.clientWidth + 1),
+      pickerShrunk: (() => { const p = bar.querySelector('.shell-tabs__section'); return p.scrollWidth > p.clientWidth + 1; })(),
+      current: bar.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() ?? null,
+      scrollX: document.scrollingElement.scrollWidth > window.innerWidth,
+    };
+  });
+  if (!row.first) throw new Error(`${label}: the picker is not at the start of the bar`);
+  // One row: every part starts above the end of every other (a phone's tabs sit 5 px inside their segmented track).
+  if (Math.max(...row.tops) >= Math.min(...row.bottoms)) throw new Error(`${label}: the bar is not one row (tops ${row.tops.join(', ')}, bottoms ${row.bottoms.join(', ')})`);
+  if (row.height > (phone ? 56 : 40)) throw new Error(`${label}: the bar is ${row.height} px tall, expected one row of at most ${phone ? 56 : 40} px`);
+  if (row.cut || row.pickerShrunk) throw new Error(`${label}: something on the bar is cut`);
+  if (row.scrollX) throw new Error(`${label}: the page scrolls sideways`);
+  if (row.current !== t('المصمم', 'Designer')) throw new Error(`${label}: the open place on the bar is «${row.current}», expected the Designer`);
+  await tapSizes(page, '.shell-tabs', phone, label);
+  await contrast(page, '.shell-tabs', label);
+  await picker.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  await settle(page, label);
+  const items = sheet.locator('.shell-tabs__sheet-item');
+  if (await items.count() !== 6) throw new Error(`${label}: ${await items.count()} sections in the picker, expected six`);
+  const marked = await sheet.locator('.shell-tabs__sheet-item[aria-current="page"]').allTextContents();
+  if (marked.length !== 1 || marked[0].trim() !== t('الاستوديو', 'Studio')) throw new Error(`${label}: the picker marks ${marked.join(', ') || 'nothing'}`);
+  const grounds = await items.evaluateAll((links) => links.map((link) => getComputedStyle(link).backgroundColor));
+  const markedGround = grounds[await items.evaluateAll((links) => links.findIndex((link) => link.getAttribute('aria-current') === 'page'))];
+  if (grounds.filter((ground) => ground === markedGround).length !== 1) throw new Error(`${label}: the open section is not drawn apart from the others (${markedGround})`);
+  await tapSizes(page, '[role="dialog"]', phone, label);
+  await contrast(page, '[role="dialog"] .shell-tabs__sheet', label);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+  await page.waitForFunction(() => document.activeElement?.classList.contains('shell-tabs__section'), undefined, { timeout: TIMEOUT });
+  // Another section: its places replace the Studio's on the same row, and the picker names it.
+  await picker.click();
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  await sheet.getByRole('link', { name: t('السوشال', 'Social'), exact: true }).click();
+  await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+  await page.waitForFunction((want) => document.querySelector('.shell-tabs__section')?.getAttribute('aria-label') === want, t('أقسام التسويق: السوشال', 'Marketing sections: Social'), { timeout: TIMEOUT });
+  await barSettled(page);
+  const social = await page.evaluate(() => ({
+    current: document.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() ?? null,
+    pickers: document.querySelectorAll('.shell-tabs__section').length,
+  }));
+  if (social.current !== t('التقويم', 'Calendar') || social.pickers !== 1) throw new Error(`${label}: after choosing Social the open place is «${social.current}»`);
+  await close(opened, label);
+  return label;
+}
+
+/**
  * The account sheet holds account, the preview picker, language and sign out on a phone (UI-SI-03); on a record page it
  * also opens the menu (BW-SH-2). The preview choice is the standard picker, never a browser dropdown (SHELL-R1-02).
  */
@@ -1167,6 +1241,8 @@ try {
     passed.push(await checkMoreSheet(browser, lang));
     passed.push(await checkMoreSheet(browser, lang, [1024, 768]));
     passed.push(await checkAccountSheet(browser, lang));
+    // The narrowest phone and the narrowest computer too: the picker never shrinks, and the places give way.
+    for (const size of [...SIZES, [320, 700], [1024, 768]]) passed.push(await checkSectionPicker(browser, size, lang));
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
     for (const size of SIZES) passed.push(await checkRecordGuard(browser, size, lang));
   }

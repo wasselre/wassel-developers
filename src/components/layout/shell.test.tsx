@@ -294,6 +294,58 @@ describe('WorkspaceSectionBar (P6)', () => {
   });
 });
 
+describe('WorkspaceSectionBar with the open section as a picker (P13.F2, choice B of 14 Dec 2026)', () => {
+  const Icon = () => <svg data-icon="" />;
+  const sections: WorkspaceTab[] = [
+    { key: 'home', label: 'الرئيسية', href: '/m', icon: Icon },
+    { key: 'studio', label: 'الاستوديو', href: '/m/content', icon: Icon },
+    { key: 'social', label: 'السوشال', href: '/m/calendar', icon: Icon },
+  ];
+  const places: WorkspaceTab[] = ['content', 'studio', 'designer', 'brochures'].map((key) => ({ key, label: `مكان ${key}`, href: `/m/${key}` }));
+  const section = { label: 'أقسام التسويق', tabs: sections, active: 'studio' };
+
+  it('draws the open section as a named picker at the start of the one row, its places after it', () => {
+    const html = at('/m/designer', <WorkspaceSectionBar label="الاستوديو" tabs={places} active="designer" section={section} />);
+    const picker = html.indexOf('class="shell-tabs__section');
+    expect(picker).toBeGreaterThan(-1);
+    expect(picker).toBeLessThan(html.indexOf('<nav'));
+    expect(html).toContain('aria-label="أقسام التسويق: الاستوديو"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('<span class="shell-tabs__section-name">الاستوديو</span>');
+    // The places are the bar's tabs, measured for the one row; the open place is the only current one.
+    expect(count(html, /class="shell-tabs__tab/g)).toBe(4);
+    expect(html).toContain('href="/m/designer" aria-current="page"');
+    expect(count(html, /aria-current="page"/g)).toBe(1);
+    expect(html).toContain('<nav class="shell-tabs__nav" aria-label="الاستوديو">');
+  });
+
+  it('names a section with no open one plainly, and keeps the icon class only for a section that has one', () => {
+    const none = at('/m', <WorkspaceSectionBar label="x" tabs={places} active={undefined} section={{ ...section, active: undefined }} />);
+    expect(none).toContain('aria-label="أقسام التسويق: الأقسام"');
+    expect(none).not.toContain('shell-tabs__section--icon');
+    expect(at('/m', <WorkspaceSectionBar label="x" tabs={places} active={undefined} section={section} />)).toContain('shell-tabs__section--icon');
+  });
+
+  it('is drawn the same on a phone: the picker first, then the places with «المزيد» (P6.1)', () => {
+    screen(true);
+    const html = at('/m/designer', <WorkspaceSectionBar label="الاستوديو" tabs={places} active="designer" section={section} />);
+    expect(html).toContain('shell-tabs--phone');
+    expect(html.indexOf('shell-tabs__section')).toBeLessThan(html.indexOf('<nav'));
+    expect(html).toContain('shell-tabs__more');
+  });
+
+  it('passes through the frame, which still titles the open place', () => {
+    const html = at('/m/designer', <WorkspaceFrame label="الاستوديو" tabs={places} active="designer" section={section}><p>body</p></WorkspaceFrame>);
+    expect(html).toContain('aria-label="أقسام التسويق: الاستوديو"');
+    expect(count(html, /<h1/g)).toBe(1);
+    expect(html).toContain('مكان designer');
+  });
+
+  it('draws no picker without a section, as before', () => {
+    expect(at('/sales-workspace/clients', <WorkspaceSectionBar label="أقسام المبيعات" tabs={tabs} active="clients" />)).not.toContain('shell-tabs__section');
+  });
+});
+
 describe('A section heading under the frame (DB-UI-1)', () => {
   const pmTabs: WorkspaceTab[] = [{ key: 'today', label: 'اليوم', href: '/property-management/today' }];
   const headings = [

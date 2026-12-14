@@ -13,8 +13,9 @@
  *             document, a page's source. A changed file in FORCE_ALL (the package files, the Vite config, the test setup,
  *             migrations, config) runs every test, and so does a diff that cannot be read. Main runs everything after
  *             it, so what the walk misses is still caught there, the same day.
- *   --shard   part I of N: the chosen files sorted by path, every Nth from the Ith, so the parts together are each
- *             chosen file once and the same files always give the same parts.
+ *   --shard   part I of N: the slowest files first (SECONDS below), each to the part with the least work so far, so
+ *             the parts end about together; the parts together are each chosen file once and the same files always give
+ *             the same parts.
  *   --workers Vitest's workers (default: one per core).
  *
  * The diff is read as scripts/ci/github-screens.mjs reads it for the screen checks (changedFiles: a check/ branch
@@ -63,10 +64,127 @@ export function parseArgs(args, cores = cpus().length) {
   return { mode, shard, workers };
 }
 
-/** Part I of N of these paths: sorted, every Nth from the Ith. */
-export function shardPaths(paths, shard) {
-  const sorted = [...new Set(paths)].sort();
-  return shard ? sorted.filter((_, i) => i % shard.count === shard.index - 1) : sorted;
+/**
+ * Seconds a test file took on GitHub's machines (four workers; runs 49225219191 and 49226802235, 14 Dec 2026), for the
+ * files of 4 seconds or more; any other counts as UNKNOWN_SECONDS. They decide only which part a file runs in, never
+ * whether it runs: the database tests took most of the time and, sorted by path, went to one part (297 s against 111 s).
+ */
+export const UNKNOWN_SECONDS = 1;
+export const SECONDS = {
+  'api/_lib/ads/googleTransparency.test.ts': 5,
+  'api/_lib/appAgent/agentTickDatabase.test.ts': 7,
+  'api/_lib/appAgent/assistantDatabase.test.ts': 13,
+  'api/_lib/appAgent/automatedSends.test.ts': 7,
+  'api/_lib/appAgent/closedVisitsReminderLine.test.ts': 8,
+  'api/_lib/appAgent/memoryDatabase.test.ts': 11,
+  'api/_lib/appAgent/optBack.test.ts': 12,
+  'api/_lib/appAgent/optBackSize.test.ts': 8,
+  'api/_lib/appAgent/projectExtrasDatabase.test.ts': 6,
+  'api/_lib/appAgent/retiredClient.test.ts': 11,
+  'api/_lib/appAgent/rulesDatabase.test.ts': 8,
+  'api/_lib/appAgent/staffSendsDatabase.test.ts': 5,
+  'api/_lib/appAgent/toolsDatabase.test.ts': 10,
+  'api/_lib/appAgent/unitStatusOffersDatabase.test.ts': 5,
+  'api/_lib/appAgent/voiceContextDatabase.test.ts': 7,
+  'api/_lib/platformData/activationFoundation.database.test.ts': 10,
+  'api/_lib/platformData/connectionPurge.database.test.ts': 4,
+  'api/_lib/platformData/googleWasselPaysSafety.database.test.ts': 10,
+  'api/_lib/platformData/platformDataDeletion.database.test.ts': 4,
+  'api/_lib/whatsappCloud/automation.database.test.ts': 6,
+  'api/_lib/whatsappCloud/broadcastSettleLate.database.test.ts': 8,
+  'api/_lib/whatsappCloud/broadcastSpend.database.test.ts': 5,
+  'api/_lib/whatsappCloud/lines.database.test.ts': 7,
+  'api/_lib/whatsappCloud/retiredClient.database.test.ts': 9,
+  'api/_lib/whatsappCloud/signup.database.test.ts': 6,
+  'api/_lib/whatsappCloud/signupBlankDatabase.test.ts': 5,
+  'api/_lib/whatsappCloud/stopEverywhere.database.test.ts': 7,
+  'api/_lib/whatsappLineCaps.database.test.ts': 7,
+  'api/_lib/whatsappLineDatabase.test.ts': 10,
+  'api/_lib/whatsappLineOrderDatabase.test.ts': 10,
+  'api/_lib/whatsappLineServiceFixes.database.test.ts': 7,
+  'api/_lib/whatsappWalletPriceDatabase.test.ts': 6,
+  'api/_lib/xAds/authorization.database.test.ts': 5,
+  'control/test/control-database.test.mjs': 5,
+  'control/test/hq-dev-fake.test.ts': 5,
+  'control/test/hq-dev-flows-view.test.tsx': 13,
+  'control/test/hq-dev-flows.test.mjs': 5,
+  'control/test/hq-dev-space.test.mjs': 7,
+  'control/test/hq-dev-view.test.tsx': 10,
+  'control/test/hq-goals-view.test.tsx': 16,
+  'control/test/hq-goals.test.mjs': 5,
+  'control/test/hq-website-requests.test.mjs': 6,
+  'control/test/monitor.test.mjs': 9,
+  'control/test/onboarding.test.mjs': 5,
+  'scripts/access-speed-database.test.mjs': 71,
+  'scripts/ai-billing-database.test.mjs': 11,
+  'scripts/appointment-project-required-database.test.mjs': 6,
+  'scripts/audit-log-database.test.mjs': 4,
+  'scripts/broker-campaigns-database.test.mjs': 16,
+  'scripts/calling-database.test.mjs': 13,
+  'scripts/calling-onboarding-database.test.mjs': 8,
+  'scripts/ci/database-tests.test.mjs': 4,
+  'scripts/ci/docsOnly.test.mjs': 9,
+  'scripts/commission-timing-database.test.mjs': 20,
+  'scripts/deal-money-database.test.mjs': 105,
+  'scripts/file-access-database.test.mjs': 7,
+  'scripts/finance-database.test.mjs': 23,
+  'scripts/fleet/backup.test.mjs': 9,
+  'scripts/fleet/control-copy.test.mjs': 38,
+  'scripts/fleet/emit-sql.test.mjs': 20,
+  'scripts/fleet/entitlements.test.mjs': 5,
+  'scripts/fleet/fleet.test.mjs': 60,
+  'scripts/fleet/waves.test.mjs': 6,
+  'scripts/hr-database.test.mjs': 45,
+  'scripts/jobs/database.test.mjs': 6,
+  'scripts/legal-database.test.mjs': 35,
+  'scripts/linked-create-client-project-database.test.mjs': 5,
+  'scripts/linked-create-set-fields-database.test.mjs': 6,
+  'scripts/marketing-material-add-database.test.mjs': 4,
+  'scripts/pm-building-setup-database.test.mjs': 8,
+  'scripts/pm-buildings-database.test.mjs': 7,
+  'scripts/pm-collections-urgency-database.test.mjs': 9,
+  'scripts/pm-contract-requests-database.test.mjs': 8,
+  'scripts/pm-daily-money-database.test.mjs': 8,
+  'scripts/pm-dashboard-database.test.mjs': 8,
+  'scripts/pm-fixes-database.test.mjs': 16,
+  'scripts/pm-lease-create-database.test.mjs': 7,
+  'scripts/pm-lease-pages-database.test.mjs': 9,
+  'scripts/pm-owner-money-database.test.mjs': 7,
+  'scripts/pm-papers-paging-database.test.mjs': 42,
+  'scripts/pm-places-database.test.mjs': 8,
+  'scripts/pm-repairs-database.test.mjs': 10,
+  'scripts/pm-unit-page-asking-rent-database.test.mjs': 5,
+  'scripts/procurement-database.test.mjs': 24,
+  'scripts/product/check-json-imports.test.mjs': 14,
+  'scripts/product/check-services.test.mjs': 7,
+  'scripts/product/screen-map.test.mjs': 49,
+  'scripts/property-management-database.test.mjs': 69,
+  'scripts/purchase-to-pay-database.test.mjs': 19,
+  'scripts/role-scopes-database.test.mjs': 13,
+  'scripts/sales-board-database.test.mjs': 8,
+  'scripts/sales-catalog.test.mjs': 51,
+  'scripts/shared-groundwork-database.test.mjs': 51,
+  'scripts/wallet-database.test.mjs': 80,
+  'scripts/website-database.test.mjs': 12,
+  'src/lib/health/health.database.test.ts': 4,
+  'src/lib/reader/core/__tests__/plateSplit.test.ts': 16,
+  'src/pages/Marketing/social/SocialResults.test.tsx': 5,
+  'worker/src/aiWorker/aiWorker.test.ts': 6,
+};
+
+/** Part I of N of these paths: the slowest first, each to the part with the least seconds so far (a tie: the first). */
+export function shardPaths(paths, shard, seconds = SECONDS) {
+  const cost = (path) => seconds[path] ?? UNKNOWN_SECONDS;
+  const sorted = [...new Set(paths)].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : a > b ? 1 : 0));
+  if (!shard) return sorted.sort();
+  const load = Array(shard.count).fill(0);
+  const parts = load.map(() => []);
+  for (const path of sorted) {
+    const part = load.indexOf(Math.min(...load));
+    load[part] += cost(path);
+    parts[part].push(path);
+  }
+  return parts[shard.index - 1].sort();
 }
 
 /** The files the CI event changed, or null (with why) when everything runs. */

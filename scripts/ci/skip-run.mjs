@@ -9,6 +9,8 @@
  *     scripts/fleet/release-test.mjs push main only after that run passed on exactly that commit): the same commit and
  *     the same diff against main, so the same checks with the same result. Only a passed run of ci.yml for a push of
  *     exactly this commit counts, as in scripts/ci/githubChecks.mjs;
+ *   - a push to main of a commit with exactly the files of one that passed on its check/ branch, on a parent with
+ *     exactly the same files too (sameFilesPassed: an amended message, the same change made again);
  *   - a push to main that changes only documentation no check reads (scripts/ci/docsOnly.mjs docsOnlyPath), onto a
  *     commit that itself passed on GitHub: `docs=true`, and `choose` still runs the guard that reads documentation
  *     (scripts/audit-isolation.mjs). Not a forced push, and not a push with no earlier commit to compare with;
@@ -58,6 +60,28 @@ async function ranEveryScreen(api, run) {
 }
 
 /**
+ * A passed check/ run of another commit with exactly this commit's files (its tree), on a first parent with exactly
+ * the files of this commit's first parent (owner, 14 Dec 2026: "Skip a SHA (or tree hash) that already passed"): an
+ * amended message or the same change made again on the same files. The same files on the same base files give the
+ * same diff, so the same screen checks and the same results. null when there is none or git cannot say.
+ */
+export async function sameFilesPassed({ sha, api, git }) {
+  const tree = git('rev-parse', '--verify', '--quiet', `${sha}^{tree}`);
+  const parentTree = git('rev-parse', '--verify', '--quiet', `${sha}^1^{tree}`);
+  if (!tree.ok || !parentTree.ok || !SHA.test(tree.out.trim()) || !SHA.test(parentTree.out.trim())) return null;
+  const answer = await api('actions/workflows/ci.yml/runs?event=push&status=success&per_page=100');
+  for (const r of answer?.workflow_runs ?? []) {
+    if (r.head_sha === sha || r.event !== 'push' || !ownWorkflow(r) || !CHECK_BRANCH.test(r.head_branch ?? '') || r.status !== 'completed'
+      || r.conclusion !== 'success' || r.head_commit?.tree_id !== tree.out.trim()) continue;
+    const commit = await api(`git/commits/${r.head_sha}`);
+    const parent = commit?.parents?.[0]?.sha;
+    if (!SHA.test(parent ?? '')) continue;
+    if ((await api(`git/commits/${parent}`))?.tree?.sha === parentTree.out.trim()) return r;
+  }
+  return null;
+}
+
+/**
  * { skip, docs, why }. `api(path)` reads GitHub (the parsed answer, or throws); `git(...args)` returns { ok, out }.
  */
 export async function skipRun({ event, ref, sha, before, forced, api, git, now = Date.now() }) {
@@ -69,6 +93,8 @@ export async function skipRun({ event, ref, sha, before, forced, api, git, now =
       const passed = (answer?.workflow_runs ?? []).find((r) => r.head_sha === sha && r.event === 'push' && ownWorkflow(r)
         && CHECK_BRANCH.test(r.head_branch ?? '') && r.status === 'completed' && r.conclusion === 'success');
       if (passed) return { skip: true, docs: false, why: `GitHub's checks already passed on exactly ${short(sha)}, on ${passed.head_branch}: ${passed.html_url}` };
+      const same = await sameFilesPassed({ sha, api, git });
+      if (same) return { skip: true, docs: false, why: `GitHub's checks already passed on ${short(same.head_sha)} (${same.head_branch}), which has exactly the files of ${short(sha)}, on a parent with exactly the files of ${short(sha)}'s: ${same.html_url}` };
       if (String(forced) === 'true') return run('a forced push has no diff to trust');
       if (!SHA.test(before ?? '') || /^0+$/.test(before)) return run('the push has no earlier commit to compare with');
       const other = notOnlyDocs(git, before, sha);

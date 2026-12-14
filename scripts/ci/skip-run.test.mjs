@@ -42,6 +42,35 @@ describe('skipping work already done (BW-2)', () => {
     }
   });
 
+  it('skips a push to main whose files and parent files are those of a commit that passed on its check/ branch', async () => {
+    const TREE = 'd'.repeat(40);
+    const PARENT_TREE = 'e'.repeat(40);
+    const OTHER_PARENT = 'f'.repeat(40);
+    const twin = run({ head_sha: OLD, head_branch: 'check/claude-cccccccccccc-abc123', html_url: 'https://github.example/runs/3', head_commit: { id: OLD, tree_id: TREE } });
+    const git = (...args) => {
+      if (args[0] !== 'rev-parse') return { ok: false, out: '' };
+      if (args.at(-1) === `${SHA}^{tree}`) return { ok: true, out: `${TREE}\n` };
+      if (args.at(-1) === `${SHA}^1^{tree}`) return { ok: true, out: `${PARENT_TREE}\n` };
+      return { ok: false, out: '' };
+    };
+    const github = (parentTree, runs = [twin]) => async (path) => {
+      if (path === `git/commits/${OLD}`) return { parents: [{ sha: OTHER_PARENT }] };
+      if (path === `git/commits/${OTHER_PARENT}`) return { tree: { sha: parentTree } };
+      if (path.startsWith('actions/workflows/ci.yml/runs?event=push&status=success&per_page=100')) return { workflow_runs: runs };
+      return { workflow_runs: [] };
+    };
+    expect(await skipRun({ event: 'push', ref: 'main', sha: SHA, before: BEFORE, forced: 'false', api: github(PARENT_TREE), git })).toEqual({
+      skip: true, docs: false,
+      why: "GitHub's checks already passed on cccccccccccc (check/claude-cccccccccccc-abc123), which has exactly the files of aaaaaaaaaaaa, on a parent with exactly the files of aaaaaaaaaaaa's: https://github.example/runs/3",
+    });
+    // Other base files (another diff), other files, not a check/ branch, a failed run, or git that cannot say: no skip.
+    expect((await skipRun({ event: 'push', ref: 'main', sha: SHA, before: BEFORE, forced: 'false', api: github('9'.repeat(40)), git })).skip).toBe(false);
+    for (const other of [{ head_commit: { id: OLD, tree_id: '9'.repeat(40) } }, { head_branch: 'main' }, { conclusion: 'failure' }, { head_commit: undefined }]) {
+      expect((await skipRun({ event: 'push', ref: 'main', sha: SHA, before: BEFORE, forced: 'false', api: github(PARENT_TREE, [{ ...twin, ...other }]), git })).skip, JSON.stringify(other)).toBe(false);
+    }
+    expect((await skipRun({ event: 'push', ref: 'main', sha: SHA, before: BEFORE, forced: 'false', api: github(PARENT_TREE), git: fakeGit([['src/a.ts']]) })).skip).toBe(false);
+  });
+
   it('skips a documentation push to main onto a commit that passed, running the documentation guard (docs=true)', async () => {
     const passedBefore = { [`head_sha=${BEFORE}`]: [run({ head_sha: BEFORE, head_branch: 'main', html_url: 'https://github.example/runs/2' })] };
     let result = await skipRun({ event: 'push', ref: 'main', sha: SHA, before: BEFORE, forced: 'false', api: fakeApi({ runs: passedBefore }).api, git: fakeGit([['docs/a.md'], ['README.md']]) });
@@ -100,7 +129,7 @@ describe('skipping work already done (BW-2)', () => {
     // The unit tests still run on main when its check/ branch passed (that branch ran only the ones its diff reaches);
     // only documentation, or the nightly run, skips them.
     expect(job('units')).toMatch(/needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.units != 'none' && \(needs\.choose\.outputs\.skip != 'true' \|\| needs\.choose\.outputs\.docs != 'true'\)/);
-    expect(chooser).toMatch(/schedule:\*\) echo 'units=none' ;;\n\s+push:main\|workflow_dispatch:\*\) echo 'units=all'; echo 'parts=\["1\/3","2\/3","3\/3"\]' ;;\n\s+\*\) echo 'units=related'; echo 'parts=\["1\/2","2\/2"\]' ;;/);
+    expect(chooser).toMatch(/schedule:\*\) echo 'units=none' ;;\n\s+push:main\|workflow_dispatch:\*\) echo 'units=all'; echo 'parts=\["1\/4","2\/4","3\/4","4\/4"\]' ;;\n\s+\*\) echo 'units=related'; echo 'parts=\["1\/4","2\/4","3\/4","4\/4"\]' ;;/);
     // A hung job stops at its own limit, not GitHub's six hours.
     for (const [name, minutes] of [['static', 30], ['build', 30], ['units', 30], ['choose', 15], ['preview', 30], ['screens', 90], ['nightly-report', 5]]) expect(job(name), name).toContain(`timeout-minutes: ${minutes}\n`);
   });

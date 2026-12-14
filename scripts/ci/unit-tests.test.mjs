@@ -18,6 +18,17 @@ describe('unit test parts', () => {
     expect(shardPaths(files, null)).toEqual([...files].sort());
   });
 
+  it('spreads the slow files, so the parts end about together', () => {
+    const seconds = { 'db/a.test.mjs': 100, 'db/b.test.mjs': 80, 'db/c.test.mjs': 70 };
+    const files = ['db/a.test.mjs', 'db/b.test.mjs', 'db/c.test.mjs', ...Array.from({ length: 60 }, (_, i) => `src/f${i}.test.ts`)];
+    const parts = [1, 2].map((index) => shardPaths(files, { index, count: 2 }, seconds));
+    expect(parts.flat().sort()).toEqual([...files].sort());
+    const load = parts.map((part) => part.reduce((sum, path) => sum + (seconds[path] ?? 1), 0));
+    expect(Math.abs(load[0] - load[1])).toBeLessThanOrEqual(1);
+    expect(parts[0]).toContain('db/a.test.mjs');
+    expect(parts[1]).toEqual(expect.arrayContaining(['db/b.test.mjs', 'db/c.test.mjs']));
+  });
+
   it('always runs a test that reads files or starts processes, since an import walk cannot see what it reads', () => {
     for (const source of [
       "const sql = readFileSync(join(root, 'supabase/migrations', name), 'utf8');",

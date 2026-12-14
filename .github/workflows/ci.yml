@@ -135,7 +135,7 @@ jobs:
 
   # The unit tests in parts on separate machines, a worker per core (scripts/ci/unit-tests.mjs): on a check/ branch or a
   # pull request only the test files the change reaches (their imports, plus every test that reads files or starts
-  # processes), in two parts; on main and in a run started by hand all of them, in three. Job choose decides.
+  # processes); on main and in a run started by hand all of them. Four parts, balanced by seconds. Job choose decides.
   units:
     needs: choose
     if: github.event_name != 'schedule' && needs.choose.outputs.units != 'none' && (needs.choose.outputs.skip != 'true' || needs.choose.outputs.docs != 'true')
@@ -249,8 +249,8 @@ jobs:
         run: |
           case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
             schedule:*) echo 'units=none' ;;
-            push:main|workflow_dispatch:*) echo 'units=all'; echo 'parts=["1/3","2/3","3/3"]' ;;
-            *) echo 'units=related'; echo 'parts=["1/2","2/2"]' ;;
+            push:main|workflow_dispatch:*) echo 'units=all'; echo 'parts=["1/4","2/4","3/4","4/4"]' ;;
+            *) echo 'units=related'; echo 'parts=["1/4","2/4","3/4","4/4"]' ;;
           esac >> "$GITHUB_OUTPUT"
 
   # The design-standard preview check, when the change reaches it (and in every run of all screens).

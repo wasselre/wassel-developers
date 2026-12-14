@@ -188,6 +188,8 @@ const REPRESENTATIVES = [
   { key: 'sales/client', url: '/design-standard-clientpage-preview.html', bar: false },
   { key: 'marketing/home', url: '/marketing-workspace-preview.html', bar: true },
   { key: 'chats/list', url: '/design-standard-chats-preview.html', bar: true },
+  // E1 (Sales design move 3b): live chat is measured with a conversation open, its top section hidden by default.
+  { key: 'chats/conversation', url: '/design-standard-chats-preview.html?open=client', bar: true },
   { key: 'financing/calculator', url: '/design-standard-financing-preview.html', bar: false },
   { key: 'inventory/projects', url: '/design-standard-inventory-preview.html', bar: false },
   { key: 'calling/connection', url: '/calling-onboarding-preview.html', bar: false },

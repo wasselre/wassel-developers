@@ -90,6 +90,15 @@ async function startServer() {
   throw new Error('Vite did not serve the Chats preview within 30 seconds');
 }
 
+/** E1: a computer's conversation starts with its top section hidden; a check that uses its buttons shows it first. */
+async function showTop(page) {
+  const toggle = page.locator('.chats-head__tools button[aria-pressed="true"]');
+  if (await toggle.count()) {
+    await toggle.click();
+    await page.locator('.chats-head__extra').waitFor({ state: 'visible' });
+  }
+}
+
 async function open(page, origin, width, query = '', height = isPhone(width) ? 844 : 900) {
   await page.setViewportSize({ width, height });
   await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
@@ -360,6 +369,7 @@ async function checkInbox(page, origin, width, lang) {
     await page.locator('.chats-task').waitFor({ state: 'visible' });
   } else {
     // BW-CH-4: a tool chosen from «أدوات» opens with focus inside its own pop-up.
+    await showTop(page);
     await page.getByRole('button', { name: 'أدوات', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: /تسجيل تواصل/ }).click();
     const tool = page.getByRole('dialog', { name: /تسجيل تواصل —/ });
@@ -649,6 +659,30 @@ async function checkLaptop(page, origin, [width, height], lang) {
   await toggle.click();
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
   console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown with every control whole and the rest under «المزيد»; the message box in view`);
+}
+
+/**
+ * E1 (Sales design move 3b, live chat full height): on any computer an open conversation starts with its top section
+ * hidden, so the messages begin under one header row and the one-row task bar; «الإجراءات» in the header brings the
+ * call and the rest of the actions back.
+ */
+async function checkFullHeight(page, origin, [width, height], lang) {
+  const label = `chats-full-height-${width}x${height}-${lang}`;
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  await open(page, origin, width, `?open=client${lang === 'en' ? '&lang=en' : ''}`, height);
+  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  await settle(page, label);
+  const toggle = page.locator('.chats-head__tools button[aria-pressed]');
+  if (await toggle.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the top section does not start hidden`);
+  const start = await page.evaluate(() => Math.round(document.querySelector('.chats-thread__scroll').getBoundingClientRect().top
+    - document.querySelector('.chats-detail').getBoundingClientRect().top));
+  if (start > 200) throw new Error(`${label}: the messages start ${start} px below the conversation's top (at most 200)`);
+  if (await toggle.textContent().then((words) => words.trim()) !== (lang === 'en' ? 'Actions' : 'الإجراءات')) throw new Error(`${label}: the header's button to show the actions is not «الإجراءات»`);
+  await toggle.click();
+  await page.locator('.chats-head__extra').waitFor({ state: 'visible' });
+  await toggle.click();
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  console.log(`ok ${label}: the top section starts hidden, the messages start ${start} px down, «الإجراءات» brings the actions back`);
 }
 
 /**
@@ -1311,6 +1345,7 @@ async function main() {
     for (const lang of ['ar', 'en']) await checkBothPanes(page, server.origin, lang);
     for (const lang of ['ar', 'en']) await checkLongName(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
+    for (const size of [[1366, 900], [1440, 900], [1920, 1080]]) for (const lang of ['ar', 'en']) await checkFullHeight(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkPageFits(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) {

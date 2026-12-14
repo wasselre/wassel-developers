@@ -422,8 +422,8 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   // Collapse the conversation's top section (CRM actions, meta, preference
   // chips, study card) so the thread owns the height — especially useful in
   // split view where the chat column is narrow. Persisted; desktop-only effect.
-  // Null until the person chooses: then a short window (a laptop, BW-W3A-1) starts with it hidden and a tall one
-  // with it shown.
+  // Null until the person chooses: then every computer starts with it hidden (E1, Sales design move 3b: live chat is
+  // full height, the messages start under one header row); «الإجراءات» shows it and the choice is remembered.
   const [headerChoice, setHeaderChoice] = useState<boolean | null>(() => {
     try {
       const stored = appLocalStorage.getItem('wassell_chat_header_collapsed');
@@ -436,7 +436,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   // with the top section hidden.
   const [detailEl, setDetailEl] = useState<HTMLDivElement | null>(null);
   const shortWindow = useShortPane(detailEl);
-  const headerCollapsed = headerChoice ?? shortWindow;
+  const headerCollapsed = headerChoice ?? true;
   const toggleHeaderCollapsed = () => {
     const next = !headerCollapsed;
     setHeaderChoice(next);
@@ -721,9 +721,11 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         {/* Back, where the list is not beside the conversation (a phone, a narrow page) */}
         {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
         {openClientProfile ? (
-          <button type="button" onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-label={t.viewClient}>
-            <span aria-hidden="true">{avatarLetter}</span>
-          </button>
+          // P13.S2.2: the name beside it is the button that opens the client's file; the avatar opens it too for a pointer
+          // or a finger, without being a second stop for the keyboard and screen readers.
+          <span onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-hidden="true">
+            {avatarLetter}
+          </span>
         ) : (
           <span className="chats-avatar chats-avatar--head" aria-hidden="true">{avatarLetter}</span>
         )}
@@ -819,7 +821,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
       {clientLinkId && activeTask && !(narrow && composerFocused) && (
         <ChatTaskBar
           key={clientLinkId}
-          compact={narrow || shortWindow}
+          compact={narrow || shortWindow || collapsedHeader}
           task={activeTask}
           live={outcomeSuggestion.live}
           onRecordOutcome={recordTaskOutcome}

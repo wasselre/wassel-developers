@@ -503,9 +503,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
       {showStartModal && <StartChatModal onClose={() => setShowStartModal(false)} />}
       <section className="chats-list" aria-labelledby="chats-list-title" dir={standardDirection(language)}>
         {/* Header — compact on mobile (safe-top clears the notch when installed to the Home Screen). */}
-        <div className={`chats-list__head safe-top${searching ? ' chats-list__head--searching' : ''}`}>
+        <div className={"chats-list__head chats-head-row safe-top"}>
           {/* While searching, the title stays for screen readers and gives its room to the search. */}
-          <h1 id="chats-list-title" className={`chats-list__title${searching ? ' standard-visually-hidden' : ''}`}>
+          <h1 id="chats-list-title" className={`chats-list__title chats-head-title${searching ? ' standard-visually-hidden' : ''}`}>
             {t.title}
             {/* UI-CH-1: on a computer «الكل» already says how many (P13.S2.2), so the search keeps that room. */}
             {phone && lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
@@ -530,7 +530,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
         {/* Number switcher — all numbers, or one (Sales / Operations / Client requests…). Only with more than one
             active number. */}
         {lines.length > 1 && (
-          <div className="chats-list__lines" role="group" aria-label={t.lines}>
+          <div className="chats-list__lines chats-line-chips" role="group" aria-label={t.lines}>
             {[
               { id: null as string | null, label: t.allLines, count: totalRows },
               ...lines.map((d) => ({ id: d.device_id as string | null, label: lineLabel(d, isAr), count: lineCounts.get(d.device_id) ?? 0 })),

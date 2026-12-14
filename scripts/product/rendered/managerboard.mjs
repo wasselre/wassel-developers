@@ -408,6 +408,27 @@ async function checkDealsList(page, origin, width, height, lang) {
   });
   if (gap === null || gap > 24) problems.push(`the filter row starts ${gap} px under the board's tabs, not within 24`);
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  // UI-DL-1: a stage picked from «المزيد» with the keyboard keeps the focus, on that stage in the row.
+  const more = controls.locator('.standard-list-controls__view--more');
+  if (await more.count()) {
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible' });
+    const picked = sheet.locator('.standard-list-controls__view').first();
+    const key = await picked.getAttribute('data-view-key');
+    await picked.focus();
+    await page.keyboard.press('Enter');
+    await sheet.waitFor({ state: 'detached' });
+    await page.waitForTimeout(300);
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-view-key') ?? document.activeElement?.tagName);
+    if (focused !== key) problems.push(`after picking «${key}» from «المزيد» the focus is on ${focused}, not that stage`);
+    const group = await controls.locator('.standard-list-controls__views').first().getAttribute('aria-label');
+    if (group !== (en ? 'Deal stages' : 'مراحل الصفقات')) problems.push(`the stages are announced as «${group}»`);
+    if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+    await open(page, origin, width, height, `?role=manager&view=deals${en ? '&lang=en' : ''}`);
+    await page.locator('[data-row-open]').first().waitFor({ state: 'visible' });
+  }
   const before = await page.locator('[data-row-open]').count();
   await controls.locator('.standard-list-controls__view', { hasText: en ? 'Completed' : 'مكتمل' }).first().click().catch(async () => {
     await controls.locator('.standard-list-controls__view--more').click();
@@ -415,7 +436,7 @@ async function checkDealsList(page, origin, width, height, lang) {
   });
   await page.waitForFunction((n) => document.querySelectorAll('[data-row-open]').length !== n, before).catch(() => problems.push('choosing «completed» did not change the list'));
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
-  console.log(`ok ${label}: one title, the stages are the filter row's views with counts, ${gap} px under the board's tabs`);
+  console.log(`ok ${label}: one title, the stages are the filter row's views with counts, a stage from «المزيد» keeps the focus, ${gap} px under the board's tabs`);
 }
 
 async function checkDeals(page, origin, width, height) {

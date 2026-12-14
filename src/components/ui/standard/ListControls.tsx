@@ -93,6 +93,12 @@ export interface ListControlsProps {
    * on neither its first view nor that one, should name it.
    */
   defaultView?: string;
+  /**
+   * What the views are, for a screen reader: the row's group and the «المزيد» sheet (default «العروض المحفوظة» and
+   * «العروض الأخرى»). A list whose views are its stages names them so («مراحل الصفقات», UI-DL-3).
+   */
+  viewsLabel?: string;
+  moreViewsLabel?: string;
 }
 
 /**
@@ -317,6 +323,8 @@ export function ListControls({
   fitViews = false,
   stacked = false,
   defaultView,
+  viewsLabel,
+  moreViewsLabel,
 }: ListControlsProps) {
   const language = useStandardLanguage();
   const ar = language === 'ar';
@@ -423,6 +431,7 @@ export function ListControls({
       type="button"
       className={`standard-list-controls__view${view.count === 0 ? ' standard-list-controls__view--zero' : ''}`}
       aria-pressed={activeView === view.key}
+      data-view-key={view.key}
       onClick={onPick}
     >
       <span>{view.label}</span>
@@ -485,7 +494,7 @@ export function ListControls({
             >
               <span id={rowLabelId} className="standard-list-controls__filters-label">{ar ? 'تصفية' : 'Filter'}</span>
               {views.length > 0 && (
-                <div className="standard-list-controls__views" role="group" aria-label={ar ? 'العروض المحفوظة' : 'Saved views'}>
+                <div className="standard-list-controls__views" role="group" aria-label={viewsLabel ?? (ar ? 'العروض المحفوظة' : 'Saved views')}>
                   {split.row.map((view) => viewButton(view, () => onViewChange(view.key)))}
                   {split.more.length > 0 && (
                     <button type="button" className="standard-list-controls__view standard-list-controls__view--more" aria-haspopup="dialog" onClick={() => setViewsOpen(true)}>
@@ -554,9 +563,17 @@ export function ListControls({
         </div>
       )}
       {split.more.length > 0 && (
-        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={ar ? 'العروض الأخرى' : 'Other views'}>
-          <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={ar ? 'العروض الأخرى' : 'Other views'}>
-            {split.more.map((view) => viewButton(view, () => { onViewChange(view.key); setViewsOpen(false); }))}
+        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={moreViewsLabel ?? (ar ? 'العروض الأخرى' : 'Other views')}>
+          <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={moreViewsLabel ?? (ar ? 'العروض الأخرى' : 'Other views')}>
+            {split.more.map((view) => viewButton(view, () => {
+              onViewChange(view.key);
+              setViewsOpen(false);
+              // UI-DL-1: the chosen view takes a place in the row; once the sheet has given focus back, it moves to that
+              // view, so a keyboard user goes on from what they picked instead of the page's start.
+              setTimeout(() => setTimeout(() => {
+                rowRef.current?.querySelector<HTMLElement>(`[data-view-key="${CSS.escape(view.key)}"]`)?.focus();
+              }, 0), 0);
+            }))}
           </div>
         </Overlay>
       )}

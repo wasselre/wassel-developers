@@ -107,6 +107,7 @@ export default function DealsPage({ files = defaultFiles, refresh = 0 }: { files
           {/* The stages are the row's views, each with its count; «كل المفتوحة» says how many there are (P13.S2.2). */}
           <div className="deals-filter"><ListControls
             views={SHOWN.map((s) => ({ key: s, label: s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1], count: counts[s] }))}
+            viewsLabel={t('مراحل الصفقات', 'Deal stages')} moreViewsLabel={t('المراحل الأخرى', 'Other stages')}
             activeView={filters.stage} onViewChange={(stage) => set({ stage: stage as DealFilters['stage'] })} defaultView="open" fitViews
             search={filters.search} onSearchChange={(search) => set({ search })}
             searchLabel={t('بحث في الصفقات', 'Search deals')} searchPlaceholder={t('العميل أو الجوال أو المشروع أو الوحدة', 'Client, phone, project or unit')}

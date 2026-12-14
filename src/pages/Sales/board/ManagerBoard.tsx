@@ -13,7 +13,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, Settings2 } from 'lucide-react';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { useAccessStore, useHas } from '@/lib/access/useAccess';
+import { useAccessStore, useCan, useHas } from '@/lib/access/useAccess';
 import { Button } from '@/components/ui/standard/Button';
 import { FilterChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -49,6 +49,7 @@ export default function ManagerBoard() {
   const canPerformance = useCanAccessPage('sw_board_performance');
   const canAlarms = useCanAccessPage('sw_board_alarms');
   const canDeals = useCanAccessPage('sw_deals');
+  const dealsScope = useCan('sales', 'deals.view');
   const canSettings = useHas('sales', 'board.settings.manage');
   // The old overview's tools keep the page key that opened them.
   const canTools = useCanAccessPage('sw_overview');
@@ -155,7 +156,11 @@ export default function ManagerBoard() {
   return (
     <div className={`board${narrow ? ' board--phone' : ''}`} dir={dir}>
       <PageTop title={title} phone={narrow}
-        help={{topic:title,content:<p>{t('What needs you, and how sales is going', 'ما يحتاجك، وكيف تسير المبيعات')} · {t('Open any figure to see the records behind it.', 'افتح أي رقم لترى السجلات خلفه.')}</p>}}
+        help={{topic:title,content:<><p>{t('What needs you, and how sales is going', 'ما يحتاجك، وكيف تسير المبيعات')} · {t('Open any figure to see the records behind it.', 'افتح أي رقم لترى السجلات خلفه.')}</p>
+          {/* UI-DL-2: the Deals tab's own explanation, which left with its header, says whose reservations it lists. */}
+          {canDeals && <p>{t('Deals', 'الصفقات')}: {dealsScope === 'all'
+            ? t('every reservation in Sales, from the reservation to the handover, and what each deal waits for.', 'كل حجوزات المبيعات من الحجز حتى التسليم، وما تنتظره كل صفقة.')
+            : t('your clients’ reservations, from the reservation to the handover, and what each deal waits for.', 'حجوزات عملائك من الحجز حتى التسليم، وما تنتظره كل صفقة.')}</p>}</>}}
         action={narrow ? undefined : <span className="board__tools">{settingsButton}{refresh}</span>} />
       {narrow && <div className="board__tools">{refresh}{settingsButton}</div>}
 

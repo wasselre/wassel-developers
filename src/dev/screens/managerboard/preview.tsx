@@ -86,8 +86,8 @@ useAppStore.setState({
   saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'The design preview saves nothing.' }),
 } as never);
 
-// The Deals tab lists the brokers preview's sample deals, so its stages, counts and filter row are seen in the board.
-const dealsApi: DealsApi = buildBrokersFixture({ role: 'manager', status: 'ready', fail: '', many: false }).dealsApi;
+// The Deals tab lists the brokers preview's sample deals, in the board's own role and state (UI-DL-4), so its stages, counts and filter row are seen in the board.
+const dealsApi: DealsApi = buildBrokersFixture({ role, status, fail: '', many: false }).dealsApi;
 
 /** Stands in for the task and client pages a board item opens; back returns to the board as it was (F5). */
 function Destination({ kind }: { kind: 'client' | 'followup' }) {

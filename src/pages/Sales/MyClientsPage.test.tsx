@@ -346,6 +346,8 @@ describe('MyClientsPage on the design standard (L1)', () => {
   it('offers few projects as quick chips and names projects, never ids, in a filter chip (K3, BW-4)', () => {
     const html = render();
     for (const name of ['مشروع تجريبي أ', 'مشروع تجريبي ب', 'مشروع تجريبي ج']) expect(html).toMatch(new RegExp(`class="standard-filter-chip" aria-pressed="false"[^>]*>${name}<`));
+    // UI-CL-2: a manager's row holds «عملائي», so three projects stay in «المزيد من التصفية».
+    expect(render({ role: 'manager' })).not.toMatch(/class="standard-filter-chip"[^>]*>مشروع تجريبي/);
     const project = '00000000-0000-4000-8000-000000000101';
     const excluded = render({ search: `?clients-x-projects=none:${project}` });
     expect(excluded).toContain('المشاريع: ليس مشروع تجريبي أ');

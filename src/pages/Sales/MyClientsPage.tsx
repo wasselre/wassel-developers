@@ -155,9 +155,10 @@ function isClosedClient(view: ClientView): boolean {
 
 /** K3 / BW-2: the sheet's fields in the order they are used day to day. */
 const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'lostReason', 'units', 'tags'];
-/** With this many projects or fewer, each project is a quick chip too. */
-/** K3: up to three projects are also quick chips, so the one filter row holds them on a computer (UI-CL-2). */
+/** K3: up to three projects are also quick chips, so the one filter row holds them on a computer (UI-CL-2). A manager's
+ *  row already holds «عملائي», so there only a single project is a chip (owner rules 12 and 16). */
 const PROJECT_CHIP_LIMIT = 3;
+const MANAGER_PROJECT_CHIP_LIMIT = 1;
 const PROJECT_CHIP = 'project:';
 
 const STEP_LABELS: Record<StandardLanguage, Record<StageStep, string>> = {
@@ -883,7 +884,7 @@ export default function MyClientsPage() {
 
   // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
   // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters stay one line (owner rule 12).
-  const projectChips = !tight && !slim && names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
+  const projectChips = !tight && !slim && names.companyProjects.length > 0 && names.companyProjects.length <= (isManager ? MANAGER_PROJECT_CHIP_LIMIT : PROJECT_CHIP_LIMIT);
   const projectCondition = filters.fields.projects;
   const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
   const quickFilters = [

@@ -348,6 +348,20 @@ async function checkListFits(page, origin, role, lang) {
   console.log(`ok ${label}: statuses labelled «${word.trim()}», the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), every row with its main button and menu (${fit.actions}) inside it, two opened menus complete (${opened.join(' and ')} actions, as with room), tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
 }
 
+/** UI-CL-2: above the tight width (the app at 1440 beside the side menu, and 1366 without it) a manager's filters stay one
+ *  row with nothing alone on a second (owner rules 12 and 16, P13.S5.6). */
+async function checkFilterRow(page, origin, lang) {
+  for (const [width, frame] of [[1440, '&frame=app'], [1366, '']]) {
+    const label = `clientboard-filter-row-${width}${frame ? '-app' : ''}-manager-${lang}`;
+    await open(page, origin, width, 900, `?role=manager&layout=list${frame}${lang === 'en' ? '&lang=en' : ''}`);
+    await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+    const tops = await page.locator('.sales-clients input[type="search"], .sales-clients .standard-filter-chip, .sales-clients .standard-list-controls__more')
+      .evaluateAll((els) => [...new Set(els.filter((el) => el.getClientRects().length).map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 20)))]);
+    if (tops.length !== 1) throw new Error(`${label}: the filters take ${tops.length} rows`);
+    console.log(`ok ${label}: the filters are one row`);
+  }
+}
+
 /** RV-SI-4: the list and the board name each client's stage in the same words (one source, stageName). */
 async function checkStageNames(page, origin, lang) {
   const label = `clientboard-stage-names-${lang}`;
@@ -545,6 +559,7 @@ async function main() {
       await checkFlows(page, server.origin, lang);
       await checkColumns(page, server.origin, lang);
       for (const role of ['agent', 'manager']) await checkListFits(page, server.origin, role, lang);
+      await checkFilterRow(page, server.origin, lang);
       await checkStageNames(page, server.origin, lang);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

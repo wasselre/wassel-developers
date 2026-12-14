@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { IconButton } from './Button';
 import { TextField } from './Field';
@@ -22,8 +23,9 @@ export interface SearchBoxProps {
 export function SearchBox({ label, placeholder, value, onChange, className = '' }: SearchBoxProps) {
   const ar = useStandardLanguage() === 'ar';
   const searching = value.length > 0;
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <div className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}${className ? ` ${className}` : ''}`}>
+    <div ref={box} className={`standard-list-controls__search${searching ? ' standard-list-controls__search--filled' : ''}${className ? ` ${className}` : ''}`}>
       <Search aria-hidden="true" />
       <TextField
         label={label}
@@ -38,7 +40,8 @@ export function SearchBox({ label, placeholder, value, onChange, className = '' 
             label={ar ? 'مسح البحث' : 'Clear search'}
             icon={<X />}
             className="standard-list-controls__clear-search"
-            onClick={() => onChange('')}
+            // RV-CH-1: the clear button leaves with the text, so focus goes back to the search instead of the page.
+            onClick={() => { onChange(''); box.current?.querySelector('input')?.focus(); }}
           />
         ) : undefined}
       />

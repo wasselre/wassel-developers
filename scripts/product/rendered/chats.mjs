@@ -222,8 +222,11 @@ async function checkInbox(page, origin, width, lang) {
       const box = page.getByRole('searchbox', { name: ar ? 'بحث في المحادثات' : 'Search chats' });
       await box.fill(ar ? 'عبدالله السبيعي' : 'Abdullah Alsubaie');
       const m = await box.evaluate((e) => ({ room: e.clientWidth, text: e.scrollWidth }));
-      await box.fill('');
+      // RV-CH-1: «مسح البحث» keeps focus in the search; leaving it brings the title back.
+      await page.locator('.chats-list__search-room').getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search' }).click();
+      if (await box.inputValue() !== '' || !await box.evaluate((e) => e === document.activeElement)) throw new Error(`${label}: ${where}: «مسح البحث» did not keep focus in an empty search`);
       await page.locator('body').click({ position: { x: 1, y: 1 } });
+      if (await page.locator('#chats-list-title.standard-visually-hidden').count()) throw new Error(`${label}: ${where}: the title stays hidden after the search is cleared and left`);
       if (m.text > m.room + 1) throw new Error(`${label}: ${where}: the typed name needs ${m.text} px, the search shows ${m.room}`);
     };
     await fits('the inbox');

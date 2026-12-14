@@ -14,16 +14,11 @@
   line-height: 1.25;
 }
 
-/* The stage cell: its chip, then the status under it, inside the 64 px row; 13rem, so a manager's table with the rep
-   column fits 1300 px in English too. */
-.sales-clients__cell--start {
-  align-items: flex-start;
-  max-width: 13rem;
-}
-
-/* Held to the cell, so a long status ends in «…» instead of running into the next column. */
-.sales-clients__cell--start > .sales-clients__sub {
-  max-width: 100%;
+/* UI-CL-1: the study's columns fit the app beside its side menu (about 970 px at 1366): each column is as wide as its
+   content (the client and next-step cells are capped above), instead of the shared table's 128 px at least. */
+.sales-clients .standard-data-list__table th,
+.sales-clients .standard-data-list__table td {
+  min-width: 0;
 }
 
 .sales-clients__line {
@@ -57,4 +52,58 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The client column holds the name with its 28 px stage tag over one line: without the open control's 4 px above and
+   below, the row stays within 64 px (P13.S5.1). Its focus ring is drawn outside, so nothing is lost. */
+.sales-clients .standard-data-list__table .standard-data-list__row-open {
+  padding-block: 0;
+}
+
+/* UI-CL-1: beside the side menu (the app at 1366, about 970 px) the client, next-step and rep cells are capped so the
+   study's columns fit; a wider page gives them the room above. */
+.sales-clients--tight .sales-clients__cell {
+  max-width: 13.5rem;
+}
+
+.sales-clients--tight .sales-clients__cell--next {
+  max-width: 9rem;
+}
+
+.sales-clients--tight .sales-clients__one-line {
+  max-width: 8rem;
+}
+
+/* Beside the name a long stage tag gives way first: its words end in «…» while the client's name stays whole. */
+.sales-clients__line > .sales-clients__name {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.sales-clients__line > :not(.sales-clients__name) {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sales-clients__line .standard-status-chip {
+  min-width: 0;
+}
+
+/* English words are longer («Appointment Booking Call»): there the next step takes more of the row, the rep less. */
+.sales-clients--tight[dir="ltr"] .sales-clients__cell--next {
+  max-width: 11rem;
+}
+
+.sales-clients--tight[dir="ltr"] .sales-clients__one-line {
+  max-width: 7rem;
+}
+
+/* A card's fact reads as one sentence, its label then its value, wrapping as text does: a long English step no longer
+   leaves «Next» alone on a line (UI-CL-3, P13.S9.4). */
+.sales-clients .standard-data-list__card-fact {
+  display: inline;
+}
+
+.sales-clients .standard-data-list__card-fact > span:first-child {
+  margin-inline-end: 4px;
 }

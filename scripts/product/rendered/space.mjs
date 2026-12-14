@@ -181,8 +181,9 @@ const REPRESENTATIVES = [
   { key: 'procurement/requests', url: '/design-standard-procurement-preview.html', bar: true },
   { key: 'legal/review', url: '/design-standard-legal-preview.html', bar: true },
   { key: 'sales/mywork', url: '/design-standard-mywork-preview.html', bar: true },
-  // The clients list on the standard (Sales design move, owner order 14 Dec 2026): a manager's list, the widest table.
-  { key: 'sales/clients', url: '/design-standard-screens-preview.html?role=manager', bar: true },
+  // The clients list on the standard (Sales design move, owner order 14 Dec 2026): a manager's list, the widest table, in
+  // the room the app's side menu leaves at 1366 (UI-CL-1: what people see).
+  { key: 'sales/clients', url: '/design-standard-clientboard-preview.html?role=manager&layout=list&frame=app', bar: true },
   { key: 'marketing/home', url: '/marketing-workspace-preview.html', bar: true },
   { key: 'chats/list', url: '/design-standard-chats-preview.html', bar: true },
   { key: 'financing/calculator', url: '/design-standard-financing-preview.html', bar: false },

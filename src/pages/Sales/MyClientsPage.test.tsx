@@ -111,7 +111,8 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(boxPressed(html, 'كل العملاء')).toBe(true);
     for (const view of ['المتأخرون', 'آخر التعاملات', 'عملائي اليوم']) expect(boxValue(html, view)).toBeGreaterThanOrEqual(0);
     // The fifth view is a chip in the one filter row (P13.S3.1, owner rule 12).
-    expect(html).toMatch(/class="standard-filter-chip" aria-pressed="false"[^>]*>مواعيد هذا الأسبوع</);
+    // UI-CL-2: the week's appointments are chosen in «المزيد من التصفية», so the filter row stays one line.
+    expect(html).not.toMatch(/class="standard-filter-chip"[^>]*>مواعيد هذا الأسبوع</);
     // P13.S1.6: list or board is the compact switch in the header row.
     expect(html).toMatch(/standard-page-top__views"><div class="standard-view-switch" role="tablist" aria-label="طريقة العرض"/);
     expect(count(html, /type="search"/g)).toBe(1);
@@ -132,10 +133,11 @@ describe('MyClientsPage on the design standard (L1)', () => {
     const firstRow = html.slice(html.indexOf('<tbody>'), html.indexOf('</tr>', html.indexOf('<tbody>')));
     expect(firstRow).toContain('standard-data-list__row--late');
     // P13.S5.2: how late is a tag in its own column; the reason stays for screen readers on the open button.
-    expect(firstRow).toMatch(/standard-status-chip--danger"[^>]*><span>متأخرة/);
+    // The column is «التأخير», so its tag says only how long (P13.S5.4).
+    expect(firstRow).toMatch(/standard-status-chip--danger"[^>]*><span>\d+ (أيام|يوماً)</);
     expect(firstRow).toMatch(/standard-data-list__late-reason standard-visually-hidden">[^<]*متأخرة/);
     expect(html).toContain('<th scope="col">التأخير</th>');
-    expect(html).toMatch(/<bdi dir="ltr" class="whitespace-nowrap">050 000 \d{4}<\/bdi>/);
+    expect(html).toMatch(/aria-label="اتصال 050 000 \d{4}"/);
     // P13.S5.4: the budget's unit is said once, in its column header.
     expect(html).toMatch(/aria-label="ترتيب حسب الميزانية \(ر\.س\)"/);
     expect(html).toContain('standard-status-chip--sand');
@@ -202,7 +204,10 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
     // A box is a view: the late box shows pressed, and the week chip is the fifth view.
     expect(boxPressed(late, 'المتأخرون')).toBe(true);
-    expect(render({ search: '?clients-view=week' })).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>مواعيد هذا الأسبوع</);
+    // The week's view, chosen in the sheet, shows on the list as a removable chip and presses no box.
+    const week = render({ search: '?clients-view=week' });
+    expect(week).toContain('مواعيد هذا الأسبوع');
+    for (const box of ['كل العملاء', 'المتأخرون', 'آخر التعاملات', 'عملائي اليوم']) expect(boxPressed(week, box)).toBe(false);
 
     const stage = render({ search: `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('حجز')}`)}` });
     expect(stage).toContain('<span>المرحلة: حجز</span>');
@@ -260,7 +265,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     const html = render({ language: 'en', role: 'manager' });
     expect(html).toContain('<h1>My Clients</h1>');
     expect(boxValue(html, 'All clients')).toBe(90);
-    for (const text of ['All clients', 'Late', 'Appointments this week', 'No next action', 'Mine', 'More filters', 'Add client', 'Sales rep']) expect(html).toContain(text);
+    for (const text of ['All clients', 'Late', 'Recent interactions', 'No next action', 'Mine', 'More filters', 'Add client', 'Sales rep']) expect(html).toContain(text);
     expect(html).toContain('dir="ltr"');
   });
 
@@ -543,11 +548,11 @@ describe('MyClientsPage on the design standard (L1)', () => {
       const records = state.records[clients.id]!.map((record, index) => (index === 7 ? { ...record, data: { ...record.data, phone_number: stored } } : record));
       useAppStore.setState({ records: { ...state.records, [clients.id]: records } });
       const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);
-      // TEST-008 is the first, late row: its number under the name and its call link.
+      // TEST-008 is the first, late row: its call link, named with the number it dials.
       const row = html.slice(html.indexOf('<tbody>'), html.indexOf('</tr>', html.indexOf('<tbody>')));
       return {
         href: row.match(/href="(tel:[^"]*)"/)?.[1] ?? null,
-        shown: row.match(/<bdi dir="ltr" class="whitespace-nowrap">([^<]*)<\/bdi>/)?.[1] ?? null,
+        shown: row.match(/aria-label="اتصال ([^"]*)"/)?.[1] ?? null,
       };
     };
     for (const stored of ['0501234567', '966501234567', '+966501234567', '\u0660\u0665\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667']) {

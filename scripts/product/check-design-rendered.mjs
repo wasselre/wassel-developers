@@ -1711,16 +1711,20 @@ async function checkClientsReady(page, origin, width, height, role) {
     const off = heights.rows.filter((height) => height < 56 || height > 64);
     if (off.length || heights.head < 40 || heights.head > 44) throw new Error(`${label}: P13.S5.1 rows ${off.join(', ') || 'ok'}, header ${heights.head} px`);
     if (await first.locator('.standard-data-list__cue').count() !== 1) throw new Error(`${label}: P13.S5.8 the row has no open chevron`);
-    // P13.S5.2: how late is a tag in its own column.
-    if (!(await first.locator('.standard-status-chip--danger').first().textContent()).includes('متأخرة')) throw new Error(`${label}: the late row has no lateness tag`);
+    // P13.S5.2: how late is a tag in its own «التأخير» column; the header says it is lateness, so the tag says how long.
+    const lateColumn = await page.locator('.standard-data-list__table thead th').evaluateAll((heads) => heads.findIndex((th) => th.textContent.trim() === 'التأخير'));
+    if (lateColumn < 0) throw new Error(`${label}: P13.S5.2 no «التأخير» column`);
+    const lateTag = (await first.locator('td').nth(lateColumn).locator('.standard-status-chip--danger').first().textContent()).trim();
+    if (!/^\d+ (أيام|يوماً)$|^(يوم واحد|يومان)$/.test(lateTag)) throw new Error(`${label}: the late row's lateness tag reads «${lateTag}»`);
   }
-  // The number shows under the name in the table; a phone card leaves it to the client's page (P13.S9.4), so there it
-  // must not appear at all.
+  // A row's call button is named with the number it dials, as 050 000 1234 (the line under the name holds the stage's
+  // status, the study's client column); a phone card leaves the number to the client's page (P13.S9.4).
   if (phone) {
     if (await page.locator('.standard-data-list__card bdi[dir="ltr"]').count()) throw new Error(`${label}: P13.S9.4 a card carries the phone number`);
   } else {
-    const phoneText = await page.locator('.standard-data-list bdi[dir="ltr"]').first().textContent();
-    if (!/^05\d \d{3} \d{4}$/.test(phoneText)) throw new Error(`${label}: a phone reads ${phoneText}`);
+    const call = page.locator('.standard-data-list__table a[href^="tel:"]').first();
+    const phoneText = (await call.getAttribute('aria-label')) ?? '';
+    if (!/^اتصال 05\d \d{3} \d{4}$/.test(phoneText) || !/^tel:\+9665\d{8}$/.test((await call.getAttribute('href')) ?? '')) throw new Error(`${label}: a call reads «${phoneText}»`);
   }
   const mine = page.getByRole('button', { name: 'عملائي', exact: true });
   if (role === 'manager' ? !await mine.count() : await mine.count()) throw new Error(`${label}: the «عملائي» chip is ${role === 'manager' ? 'missing for the manager' : 'shown to a rep'}`);

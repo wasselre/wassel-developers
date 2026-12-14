@@ -23,7 +23,7 @@ import { normalizePhone, telUrl } from '@/lib/phone';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
-import { StatusChip } from '@/components/ui/standard/Chips';
+import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
@@ -156,7 +156,8 @@ function isClosedClient(view: ClientView): boolean {
 /** K3 / BW-2: the sheet's fields in the order they are used day to day. */
 const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'lostReason', 'units', 'tags'];
 /** With this many projects or fewer, each project is a quick chip too. */
-const PROJECT_CHIP_LIMIT = 5;
+/** K3: up to three projects are also quick chips, so the one filter row holds them on a computer (UI-CL-2). */
+const PROJECT_CHIP_LIMIT = 3;
 const PROJECT_CHIP = 'project:';
 
 const STEP_LABELS: Record<StandardLanguage, Record<StageStep, string>> = {
@@ -206,7 +207,7 @@ const TEXT = {
     financing: 'التمويل',
     correct: 'تصحيح النتيجة',
     columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', nextShort: 'التالي', late: 'التأخير', budget: 'الميزانية', latest: 'آخر إجراء', latestResult: 'آخر نتيجة', status: 'الحالة', owner: 'المستشار' },
-    viewsLabel: 'عرض العملاء',
+    viewsLabel: 'عرض العملاء', appointments: 'المواعيد',
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
     wantsGroup: 'يريد الشراء ولم يناسبه العرض',
@@ -252,7 +253,7 @@ const TEXT = {
     financing: 'Financing',
     correct: 'Correct outcome',
     columns: { name: 'Client', stage: 'Stage', next: 'Next step', nextShort: 'Next', late: 'Late by', budget: 'Budget', latest: 'Latest', latestResult: 'Last outcome', status: 'Status', owner: 'Sales rep' },
-    viewsLabel: 'Client views',
+    viewsLabel: 'Client views', appointments: 'Appointments',
     unnamed: 'Unnamed client',
     noRep: 'No rep',
     wantsGroup: 'Wants to buy, offer didn’t fit',
@@ -265,11 +266,11 @@ type ViewKey = keyof (typeof TEXT)['ar']['views'];
 const VIEW_KEYS: ViewKey[] = ['all', 'late', 'recent', 'today', 'week'];
 /** P13.S3.1, S3.4: four of the views are the key-figure boxes that filter the list; the week is a chip in the filter row. */
 const BOX_VIEWS: ViewKey[] = ['all', 'late', 'recent', 'today'];
-const WEEK_CHIP = 'view:week';
 
 /**
- * Narrower than this (a tablet, or beside the side menu) the full table would cut off a row's actions. The row then has
- * four columns: the stage sits with the client, and the actions are one button and a menu.
+ * Narrower than this (a tablet, or beside the side menu) the one filter row has no room for project chips: the projects
+ * are chosen in «المزيد من التصفية» only. The table is the same at every computer width (UI-CL-1): the study's columns
+ * fit the app's 970 px at 1366.
  */
 const ROOMY_WIDTH = 1000;
 
@@ -353,6 +354,8 @@ interface ClientRow extends DataRow {
   late?: string;
   /** How late the next step is, in words; '' when it is not late. */
   lateBy: string;
+  /** The table's «التأخير» cell: how long only. */
+  lateFor: string;
   closed: boolean;
 }
 
@@ -396,6 +399,27 @@ function budgetOf(view: ClientView): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * How late, as a length of time only («4 أيام», "4 days"): the table's «التأخير» column already says it is lateness, so
+ * each row need not repeat «متأخرة» (P13.S5.4, said once in the header). A card has no header and keeps `lateWords`.
+ */
+function lateLength(milliseconds: number, language: StandardLanguage): string {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '';
+  const days = Math.floor(milliseconds / 86_400_000);
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const amount = days || hours || Math.max(1, Math.floor(milliseconds / 60_000));
+  const unit = days ? 'day' : hours ? 'hour' : 'minute';
+  if (language === 'en') return `${amount} ${unit}${amount === 1 ? '' : 's'}`;
+  const words: readonly [string, string, string, string] = {
+    day: ['يوم واحد', 'يومان', 'أيام', 'يوماً'] as const,
+    hour: ['ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'] as const,
+    minute: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'] as const,
+  }[unit];
+  if (amount === 1) return words[0];
+  if (amount === 2) return words[1];
+  return `${amount} ${amount <= 10 ? words[2] : words[3]}`;
+}
+
 function safeFull(iso: string | null, now: number, language: StandardLanguage): string | null {
   if (!iso) return null;
   const at = new Date(iso);
@@ -403,11 +427,14 @@ function safeFull(iso: string | null, now: number, language: StandardLanguage): 
   return formatFull(at, new Date(now), language);
 }
 
-/** A phone card's time: the date and time without the weekday, so the next step fits one line (P13.S9.4). The
- *  weekday is the first word of `formatFull` in both languages. */
+/** A next step's time: the date and time without the weekday, so a card's step fits one line (P13.S9.4) and the
+ *  table's time is never cut (P13.S5.7). The weekday is the first word of `formatFull` in both languages. */
 function safeShort(iso: string | null, now: number, language: StandardLanguage): string | null {
   const full = safeFull(iso, now, language);
-  return full ? full.replace(/^\S+\s/, '') : null;
+  if (!full) return null;
+  const dated = full.replace(/^\S+\s/, '');
+  // English month names are long («10 December»): three letters keep the step and its time on fewer lines (UI-CL-3).
+  return language === 'en' ? dated.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/, (month) => month.slice(0, 3)) : dated;
 }
 
 function toRow(sc: SalesClient, now: number, language: StandardLanguage): ClientRow {
@@ -441,6 +468,7 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     // L1.3: the reason a late client is first, with how late in words (P11.2).
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
     lateBy: sc.followup.late ? lateness || t.lateFollowup : '',
+    lateFor: sc.followup.late ? (Number.isFinite(scheduled) ? lateLength(now - scheduled, language) : '') || t.lateFollowup : '',
     closed: isClosedClient(v),
   };
 }
@@ -854,7 +882,7 @@ export default function MyClientsPage() {
   };
 
   // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
-  // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters take two lines, not five.
+  // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters stay one line (owner rule 12).
   const projectChips = !tight && !slim && names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
   const projectCondition = filters.fields.projects;
   const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
@@ -947,6 +975,12 @@ export default function MyClientsPage() {
         </div>
       )}
       {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}
+      {/* The week's appointments, a view of its own, after the three fields used most (BW-2): choosing it leaves the
+          boxes' view (UI-CL-2). */}
+      <section className="flex flex-col gap-3" aria-labelledby="sales-clients-week">
+        <SectionTitle id="sales-clients-week">{t.appointments}</SectionTitle>
+        <div><FilterChip pressed={view === 'week'} onChange={(pressed) => chooseView(pressed ? 'week' : 'all')}>{t.views.week}</FilterChip></div>
+      </section>
       {personSection}
       {SHEET_FIELDS.slice(3).map((key) => conditionFilter(key, filters.fields[key]))}
       {visiblePrefs.length > 0 && (
@@ -1067,32 +1101,21 @@ export default function MyClientsPage() {
       kind: 'text',
       primary: true,
       phone: 'title',
-      // The client's code and number on the second line; the open button is still named by the name. A tight page
-      // has no stage column: the stage sits beside the name and the status takes the second line.
+      // The study's client column (14 Dec 2026): the name with its stage tag, then the stage's status (or, with none, the
+      // client's code and number). The open button is still named by the name.
       render: (row) => cards ? (
         // P13.S9.4: the name alone on the first line; a lost client who still wants to buy says so beside the tag.
         <span>{row.name}</span>
       ) : (
         <span className="sales-clients__cell">
-          {tight && row.stage
+          {row.stage
             ? <span className="sales-clients__line"><span className="sales-clients__name">{row.name}</span>{stageChip(row)}</span>
             : <span className="sales-clients__name">{row.name}</span>}
-          {tight ? (stageLine(row) ?? contactLine(row)) : contactLine(row)}
+          {stageLine(row) ?? contactLine(row)}
         </span>
       ),
     },
     ...(recent ? [outcomeColumn] : []),
-    ...(tight || cards ? [] : [{
-      key: 'stage',
-      label: t.columns.stage,
-      kind: 'status' as const,
-      render: (row: ClientRow) => (
-        <span className="sales-clients__cell sales-clients__cell--start">
-          {stageChip(row) ?? <span>—</span>}
-          {stageLine(row)}
-        </span>
-      ),
-    }]),
     // A phone card keeps the stage as its tag (P13.S9.4).
     ...(cards ? [{ key: 'stage', label: t.columns.stage, kind: 'status' as const, phone: 'chip' as const, render: (row: ClientRow) => (
       <span className="sales-clients__line">
@@ -1108,14 +1131,15 @@ export default function MyClientsPage() {
       phone: 'fact',
       value: (row) => row.nextAt,
       render: (row) => {
-        const when = cards ? safeShort(row.nextAt, now, language) : safeFull(row.nextAt, now, language);
+        // The date and time without the weekday, so the time is never cut (UI-CL-1, P13.S5.7).
+        const when = safeShort(row.nextAt, now, language);
         if (!row.nextText && !when) return <span>—</span>;
         return (
           cards ? (
             // P13.S9.4: one line on a card, the step then its time.
             <span>{row.nextText}{row.nextText && when && ' · '}{when && <Num className="whitespace-nowrap">{when}</Num>}</span>
           ) : (
-            <span className={`sales-clients__cell${tight ? ' text-sm' : ''}`}>
+            <span className="sales-clients__cell sales-clients__cell--next">
               {row.nextText && <span className="sales-clients__name">{row.nextText}</span>}
               {when && <Num className="sales-clients__sub whitespace-nowrap">{when}</Num>}
             </span>
@@ -1124,13 +1148,12 @@ export default function MyClientsPage() {
       },
     },
     // P13.S5.2, P11.2: how late, in words, in its own column (study change ④); late rows still come first and keep the
-    // red edge. A card says it on its second line, and a tight page (beside the side menu) under the name, as before, so
-    // its table fits without sideways scrolling.
-    ...(cards || tight ? [] : [{
+    // red edge. A card says it on its second line.
+    ...(cards ? [] : [{
       key: 'late',
       label: t.columns.late,
       kind: 'text' as const,
-      render: (row: ClientRow) => row.lateBy ? <span className="whitespace-nowrap"><StatusChip tone="danger">{row.lateBy}</StatusChip></span> : <span>—</span>,
+      render: (row: ClientRow) => row.lateFor ? <span className="whitespace-nowrap"><StatusChip tone="danger">{row.lateFor}</StatusChip></span> : <span>—</span>,
     }]),
     // The rep is a table column; a phone card leaves it to the client's page and the rep filter, so the card keeps to
     // three lines (P13.S9.4).
@@ -1138,8 +1161,7 @@ export default function MyClientsPage() {
       key: 'owner',
       label: t.columns.owner,
       kind: 'text' as const,
-      // One line with room; a tight page lets the name wrap, as before, so the table fits beside the side menu.
-      render: (row: ClientRow) => tight ? <span>{row.owner}</span> : <span className="sales-clients__one-line" title={row.owner}>{row.owner}</span>,
+      render: (row: ClientRow) => <span className="sales-clients__one-line" title={row.owner}>{row.owner}</span>,
     }] : []),
     // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width; the budget is
     // in every other view, on the phone card and on the client's page. P13.S5.4: the unit is said once, in the header.
@@ -1150,11 +1172,7 @@ export default function MyClientsPage() {
       phone: 'number' as const,
       render: (row: ClientRow) => {
         const text = budgetText(row.sc.view, language, cards);
-        if (!text) return <span>—</span>;
-        // A tight page lets a range break after its dash, each amount whole, so the table fits beside the side menu.
-        return tight && !cards
-          ? <span style={{ whiteSpace: 'normal' }}>{text.split(' – ').map((part, index) => <span key={part}>{index > 0 && ' – '}<Num className="whitespace-nowrap">{part}</Num></span>)}</span>
-          : <Num className="whitespace-nowrap">{text}</Num>;
+        return text ? <Num className="whitespace-nowrap">{text}</Num> : <span>—</span>;
       },
     }]),
     // P13.S4.4, owner rule 11: the next step as one button with its icon, and every other action in the row's one menu.
@@ -1214,13 +1232,11 @@ export default function MyClientsPage() {
     if (key === 'recent') list.setSort(undefined);
     list.setView(key);
   };
-  const filterChips = [...quickFilters, { key: WEEK_CHIP, label: viewLabel('week') }];
-  const filterChipsOn = view === 'week' ? [...activeChips, WEEK_CHIP] : activeChips;
-  const onFilterChips = (keys: string[]) => {
-    const week = keys.includes(WEEK_CHIP);
-    if (week !== (view === 'week')) chooseView(week ? 'week' : 'all');
-    onChipsChange(keys.filter((key) => key !== WEEK_CHIP));
-  };
+  // UI-CL-2: «مواعيد هذا الأسبوع» is chosen in «المزيد من التصفية», so the filter row stays one line (owner rule 12);
+  // while on it shows as a removable chip, as the sheet's other filters do.
+  const listFilters: ActiveFilter[] = view === 'week'
+    ? [{ key: 'week', label: viewLabel('week'), onRemove: () => chooseView('all') }, ...extraFilters]
+    : extraFilters;
   const groupingPicker = layout === 'board' ? (
     <div className="sales-clients__grouping">
       <SearchPicker label={t.groupBy} noRecent
@@ -1231,7 +1247,7 @@ export default function MyClientsPage() {
   ) : undefined;
 
   return (
-    <div ref={pageRef} className="sales-clients mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
+    <div ref={pageRef} className={`sales-clients${tight ? ' sales-clients--tight' : ''} mx-auto flex w-full max-w-[1500px] flex-col gap-4`} dir={standardDirection(language)}>
       {/* L1.1 with P13.S2.2: the «كل العملاء» box holds the count, so the title does not repeat it. */}
       <PageTop title={t.title} views={viewSwitch} primary={primary} phone={narrow} />
       <ScreenState
@@ -1254,10 +1270,10 @@ export default function MyClientsPage() {
             onSearchChange={list.setSearch}
             searchLabel={t.searchLabel}
             searchPlaceholder={t.searchPlaceholder}
-            quickFilters={filterChips}
-            activeFilters={filterChipsOn}
-            onActiveFiltersChange={onFilterChips}
-            extraFilters={extraFilters}
+            quickFilters={quickFilters}
+            activeFilters={activeChips}
+            onActiveFiltersChange={onChipsChange}
+            extraFilters={listFilters}
             moreFilters={moreFilters}
             afterSearch={groupingPicker}
             resultCount={visible.length}
@@ -1287,8 +1303,8 @@ export default function MyClientsPage() {
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
               // A card names the next step in its fact, so its late line says only how late (P13.S2.1).
               lateReason={recent ? undefined : (row) => (cards ? row.lateBy || undefined : row.late)}
-              // P13.S5.2: on a computer with room how late is its own column; a card or a tight page keeps the reason as a line.
-              lateReasonLine={cards || tight}
+              // P13.S5.2: on a computer how late is its own column; a card keeps the reason on its second line.
+              lateReasonLine={cards}
               quietRow={(row) => row.closed}
               openCue
               totalShownElsewhere

@@ -299,6 +299,16 @@ async function checkListFits(page, origin, role, lang) {
   });
   if (fit.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${fit.width} px)`);
   if (fit.scroll > fit.room + 1) throw new Error(`${label}: the table scrolls sideways (${fit.scroll}/${fit.room})`);
+  // UI-CL-1: beside the side menu (the app at 1366) the rows keep the study's columns in two lines: 56–64 px rows, a
+  // 40–44 px header and the lateness in its own column (P13.S5.1, S5.2).
+  const sizes = await page.locator('.standard-data-list__table').evaluate((table) => ({
+    head: Math.round(table.querySelector('thead tr').getBoundingClientRect().height),
+    rows: [...table.querySelectorAll('tbody tr')].slice(0, 20).map((row) => Math.round(row.getBoundingClientRect().height)),
+    heads: [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim()),
+  }));
+  const offRows = sizes.rows.filter((height) => height < 56 || height > 64);
+  if (offRows.length || sizes.head < 40 || sizes.head > 44) throw new Error(`${label}: P13.S5.1 rows ${offRows.join(', ') || 'ok'}, header ${sizes.head} px`);
+  if (!sizes.heads.includes(lang === 'ar' ? 'التأخير' : 'Late by')) throw new Error(`${label}: P13.S5.2 no lateness column beside the side menu (${sizes.heads.join(' | ')})`);
   if (!fit.actions || fit.bare) throw new Error(`${label}: ${fit.actions ? `${fit.bare} rows miss` : 'the table misses'} the main action button or the menu`);
   if (fit.outside.length) throw new Error(`${label}: row actions past the table's edge: ${[...new Set(fit.outside)].slice(0, 4).join(', ')}`);
   // The button and the opened menu together are exactly that client's actions: the first row, and one whose main action
@@ -344,11 +354,12 @@ async function checkStageNames(page, origin, lang) {
   const query = `?role=manager${lang === 'en' ? '&lang=en' : ''}`;
   await open(page, origin, 1366, 900, `${query}&layout=list`);
   await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
-  // The list's stage cell: the stored stage's own name under its step, or the chip alone.
+  // The list's client cell (the study's columns, 14 Dec 2026): the stored stage's own name under its step, or the chip
+  // beside the name alone.
   const list = await page.locator('.standard-data-list__table tbody tr').evaluateAll((rows) => Object.fromEntries(rows.map((row) => {
-    const name = row.querySelector('.standard-data-list__row-open span span')?.textContent.trim() ?? '';
-    const cell = row.children[1];
-    const own = cell.querySelector('.font-bold');
+    const name = row.querySelector('.standard-data-list__row-open .sales-clients__name')?.textContent.trim() ?? '';
+    const cell = row.querySelector('.standard-data-list__identifying');
+    const own = cell.querySelector('.sales-clients__sub .font-bold');
     return [name, (own ?? cell.querySelector('.standard-status-chip'))?.textContent.trim() ?? '—'];
   })));
   await open(page, origin, 1366, 900, `${query}&layout=board&group=action`);

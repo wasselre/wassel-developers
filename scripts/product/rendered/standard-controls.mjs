@@ -1803,6 +1803,111 @@ async function checkPeople(browser, width, height, lang) {
   await close(opened, label);
 }
 
+// ---- Card board (CardBoard: a record's or a section's cards, packed; moved from Property management, 14 Dec 2026) ----
+const BOARD_GAP = 24;
+const nextFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+
+/** As pm-board.mjs measures PM's boards: the columns, each card's box, the space under it and inside it, empty areas. */
+function measureBoard(page) {
+  return page.evaluate(() => {
+    const board = document.querySelector('.standard-card-board');
+    const grid = board.querySelector(':scope > .standard-card-board__grid');
+    const template = getComputedStyle(grid).gridTemplateColumns;
+    const gridBox = grid.getBoundingClientRect();
+    const cards = Array.from(grid.children).map((card) => ({ card, name: card.querySelector('h2')?.textContent?.trim() ?? '', box: card.getBoundingClientRect() }));
+    const gaps = cards.map((card) => {
+      let under = null;
+      for (const other of cards) {
+        if (other === card) continue;
+        const shared = Math.min(card.box.right, other.box.right) - Math.max(card.box.left, other.box.left);
+        if (shared > 1 && other.box.top >= card.box.bottom - 0.5 && (!under || other.box.top < under.box.top)) under = other;
+      }
+      return under ? { from: card.name, to: under.name, gap: under.box.top - card.box.bottom } : null;
+    }).filter(Boolean);
+    const inside = cards.map(({ card, name, box }) => {
+      const style = getComputedStyle(card);
+      const end = Math.max(...Array.from(card.children).map((part) => part.getBoundingClientRect().bottom));
+      return { name, space: box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom) - end };
+    });
+    const columns = template && template !== 'none' ? template.trim().split(/\s+/).length : 1;
+    const empty = [];
+    if (columns > 1) {
+      for (let y = gridBox.top + 4; y < gridBox.bottom; y += 8) {
+        for (let x = gridBox.left + 4; x < gridBox.right; x += 8) {
+          if (cards.some(({ box }) => x >= box.left - 20 && x <= box.right + 20 && y >= box.top - 20 && y <= box.bottom + 20)) continue;
+          const below = cards.find(({ box }) => box.top > y && x >= box.left && x <= box.right);
+          if (below) empty.push(`${Math.round(x - gridBox.left)},${Math.round(y - gridBox.top)} above «${below.name}»`);
+        }
+      }
+    }
+    const rows = new Set(cards.map(({ box }) => Math.round(box.top)));
+    return {
+      boardWidth: board.clientWidth,
+      columns,
+      packed: grid.hasAttribute('data-board-packed'),
+      cards: cards.map(({ name, box }) => ({ name, top: box.top, width: box.width })),
+      gridWidth: gridBox.width,
+      sideBySide: cards.length - rows.size,
+      gaps,
+      inside,
+      empty,
+    };
+  });
+}
+
+function checkBoardFacts(facts, label, phone) {
+  const want = facts.boardWidth >= 900 ? 12 : facts.boardWidth >= 700 ? 6 : 1;
+  if (facts.columns !== want) throw new Error(`${label}: a ${facts.boardWidth}px board has ${facts.columns} columns, expected ${want} (12 from 900 px of board, 6 from 700)`);
+  if (facts.cards.length !== 6) throw new Error(`${label}: ${facts.cards.length} cards on the board, expected the fixture's 6`);
+  facts.cards.forEach((card, index) => {
+    const earlier = facts.cards.slice(0, index).find((other) => other.top > card.top + 0.5);
+    if (earlier) throw new Error(`${label}: «${card.name}» comes after «${earlier.name}» on the page but starts above it, so the order seen is not the reading order`);
+  });
+  const padded = facts.inside.find((card) => card.space > BOARD_GAP + 0.5);
+  if (padded) throw new Error(`${label}: «${padded.name}» holds ${Math.round(padded.space)} px of empty space under its content; a card is never stretched (UI-BP-1)`);
+  if (phone || facts.columns === 1) {
+    if (facts.packed) throw new Error(`${label}: a one-column board is packed; it is a plain list`);
+    const narrow = facts.cards.find((card) => Math.abs(card.width - facts.gridWidth) > 1);
+    if (narrow) throw new Error(`${label}: «${narrow.name}» is ${Math.round(narrow.width)}px on a ${Math.round(facts.gridWidth)}px one-column board`);
+    const off = facts.gaps.find((gap) => gap.gap < 15.5 || gap.gap > BOARD_GAP + 0.5);
+    if (off) throw new Error(`${label}: ${Math.round(off.gap)} px between «${off.from}» and «${off.to}», expected 16 to ${BOARD_GAP}`);
+    return;
+  }
+  if (!facts.packed) throw new Error(`${label}: a ${facts.columns}-column board is not packed`);
+  // On twelve columns the small client card sits beside the wide follow-ups under the full-width next step, whatever the
+  // font; on six only medium cards share a row and the packer may stack them by height, so no pair is required there.
+  if (facts.columns === 12 && facts.sideBySide < 1) throw new Error(`${label}: no two cards share a row on a 12-column board: ${facts.cards.map((card) => `«${card.name}» ${Math.round(card.top)}`).join(', ')}`);
+  const worst = facts.gaps.reduce((most, gap) => (gap.gap > most.gap ? gap : most), { gap: 0 });
+  if (worst.gap > BOARD_GAP + 0.5) throw new Error(`${label}: ${Math.round(worst.gap)} px between «${worst.from}» and «${worst.to}» under it, over ${BOARD_GAP} (owner, 8 Dec 2026)`);
+  if (facts.empty.length) throw new Error(`${label}: an empty area between cards (${facts.empty.length} points, the first ${facts.empty[0]}) (owner, 8 Dec 2026)`);
+}
+
+/**
+ * The shared card board: 12 columns from 900 px of board, 6 from 700, a plain one-column list below with 16 to 24 px
+ * between cards each the board's width; packed with no card more than 24 px above the one under it, no empty area
+ * between cards, no card stretched, cards in reading order; when the follow-ups list grows and shrinks back, the board
+ * packs again within the same limits.
+ */
+async function checkBoard(browser, width, height, lang) {
+  const phone = width < 768;
+  const label = `board ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `?view=board${langQuery(lang)}`);
+  const { page } = opened;
+  await nextFrames(page);
+  const first = await measureBoard(page);
+  checkBoardFacts(first, label, phone);
+  await page.getByRole('button', { name: lang === 'ar' ? 'إضافة سطر' : 'Add a line', exact: true }).click();
+  await nextFrames(page);
+  const grown = await measureBoard(page);
+  checkBoardFacts(grown, `${label} after a list grows`, phone);
+  await page.getByRole('button', { name: lang === 'ar' ? 'إخفاء الإضافات' : 'Hide the added', exact: true }).click();
+  await nextFrames(page);
+  checkBoardFacts(await measureBoard(page), `${label} after it shrinks back`, phone);
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+  return first;
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -1846,6 +1951,15 @@ async function main() {
         await checkPeople(browser, width, height, lang);
         console.log(`ok people ${width}x${height} ${lang}: ${width < 768 ? 'one swiping row of chips per board, everyone first and pressed; a chip filters at once and takes its filter off when pressed again' : 'four people as buttons on one row, the current one filled and moved by arrows; eleven as a search picker showing its choice, opening under its field with focus in the search, the last choice first among the recent ones; Escape returns focus'}`);
       }
+    }
+    for (const lang of LANGS) {
+      const columns = [];
+      for (const [width, height] of [PHONE, [900, 900], [1024, 768], [1366, 900]]) {
+        const facts = await checkBoard(browser, width, height, lang);
+        columns.push(facts.columns);
+        console.log(`ok board ${width}x${height} ${lang}: ${facts.columns} column${facts.columns === 1 ? '' : 's'} on a ${facts.boardWidth}px board; ${facts.columns === 1 ? 'a plain list, every card the board\'s width, 16 to 24 px apart' : 'packed: no card more than 24 px above the next, no empty area, none stretched, reading order kept'}, also after a list grows and shrinks back`);
+      }
+      if (columns.join(',') !== '1,6,12,12') throw new Error(`board ${lang}: columns ${columns.join(',')} at the phone, 900, 1024 and 1366, expected 1,6,12,12`);
     }
     for (const lang of LANGS) await checkComputerViews(browser, lang);
     for (const lang of LANGS) await checkHeaderCompact(browser, lang);

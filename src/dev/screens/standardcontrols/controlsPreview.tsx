@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
+import { BoardCard, CardBoard } from '@/components/ui/standard/CardBoard';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
@@ -40,10 +41,13 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *   ?view=people  the board's person choice (PersonPicker): a team of four (buttons on a computer) and one of eleven (a
  *                 search picker with recent choices first on a computer); one swiping row of chips each on a phone;
  *                 &person=p11 opens the team of eleven on its last person
+ *   ?view=board   the shared card board (CardBoard, moved from Property management on 14 Dec 2026): a client's
+ *                 full-width next step, then cards of every size, one empty (one quiet line), one whose list grows with
+ *                 «إضافة سطر» and shrinks back
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['menu', 'list', 'many', 'figures', 'cards', 'rows', 'people'] as const).find((value) => value === params.get('view')) ?? 'menu';
+const view = (['menu', 'list', 'many', 'figures', 'cards', 'rows', 'board', 'people'] as const).find((value) => value === params.get('view')) ?? 'menu';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const isAr = language === 'ar';
 const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -392,13 +396,46 @@ function PeopleView({ phone }: { phone: boolean }) {
   );
 }
 
+function BoardView() {
+  const [extra, setExtra] = React.useState(0);
+  const lines = (count: number, what: string) => Array.from({ length: count }, (_, index) => <li key={index}>{what} {index + 1}</li>);
+  const facts: Array<[string, string]> = [[t('الجوال', 'Mobile'), '0501234567'], [t('المصدر', 'Source'), t('إعلان', 'Ad')], [t('المرحلة', 'Stage'), t('زيارة', 'Visit')], [t('الموظف', 'Owner'), t('سارة', 'Sara')]];
+  return (
+    <>
+      <h1 style={{ margin: '0 0 16px', fontSize: 28 }}>{t('سارة القحطاني', 'Sara Al-Qahtani')}</h1>
+      <CardBoard>
+        <BoardCard title={t('الخطوة التالية', 'Next step')}>
+          <p style={{ margin: 0 }}>{t('اتصل بها اليوم لتأكيد موعد الزيارة.', 'Call her today to confirm the visit.')}</p>
+        </BoardCard>
+        <BoardCard title={t('العميل', 'Client')} size="small">
+          <dl className="preview-controls__facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+        </BoardCard>
+        <BoardCard title={t('المتابعات', 'Follow-ups')} size="wide"
+          actions={<span className="preview-controls__actions"><Button tone="secondary" onClick={() => setExtra((count) => count + 4)}>{t('إضافة سطر', 'Add a line')}</Button>
+            {extra > 0 && <Button tone="secondary" onClick={() => setExtra(0)}>{t('إخفاء الإضافات', 'Hide the added')}</Button>}</span>}>
+          <ul className="preview-controls__rows">{lines(5 + extra, t('متابعة', 'Follow-up'))}</ul>
+        </BoardCard>
+        <BoardCard title={t('الوثائق', 'Papers')} size="small">
+          <p style={{ margin: 0 }}>{t('لا وثائق بعد.', 'No papers yet.')}</p>
+        </BoardCard>
+        <BoardCard title={t('الدفعات', 'Payments')} size="medium">
+          <ul className="preview-controls__rows">{lines(3, t('دفعة', 'Payment'))}</ul>
+        </BoardCard>
+        <BoardCard title={t('الملاحظات', 'Notes')} size="medium">
+          <p style={{ margin: 0 }}>{t('يفضّل التواصل مساءً، ويسأل عن وحدات بثلاث غرف قريبة من المدارس.', 'Prefers evening calls and asks about three-room units near schools.')}</p>
+        </BoardCard>
+      </CardBoard>
+    </>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   React.useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = standardDirection(language); }, []);
   return (
     <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="design-screens__main">
-        {view === 'people' ? <PeopleView phone={narrow} /> : view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : view === 'rows' ? <RowsView /> : <ListView many={view === 'many'} />}
+        {view === 'board' ? <BoardView /> : view === 'people' ? <PeopleView phone={narrow} /> : view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : view === 'rows' ? <RowsView /> : <ListView many={view === 'many'} />}
       </main>
       <style>{`
         .preview-controls__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
@@ -419,6 +456,9 @@ function Preview() {
         .preview-controls__rows { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
         .preview-controls__rows li { padding: 8px 12px; background: var(--standard-white); border: 1px solid var(--standard-border-14); border-radius: 12px; }
         .preview-controls__sheet { display: grid; gap: 8px; }
+        .preview-controls__facts { display: grid; gap: 12px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); margin: 0; }
+        .preview-controls__facts dt { color: var(--standard-earth); font-size: 14px; }
+        .preview-controls__facts dd { margin: 0; }
         .preview-controls__people { display: grid; gap: 12px; margin-bottom: 16px; min-width: 0; }
         .preview-controls__people .preview-controls__ran { margin: 0; }
       `}</style>

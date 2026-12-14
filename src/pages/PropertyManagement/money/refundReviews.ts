@@ -64,6 +64,8 @@ export interface RefundFeeBack {
   vat: number;
   total: number;
   rent_vat: number;
+  /** Paid for days after an early end (20261216190100), or null when the due was not flagged by one. */
+  after_end: number | null;
   owners: Array<{ party_id: string; name: string; rent: number; fee: number }>;
 }
 
@@ -73,6 +75,7 @@ export function refundFeeBack(data: Row | null | undefined): RefundFeeBack | nul
   const n = (v: unknown) => Number(v ?? 0) || 0;
   return {
     paid: n(data.paid), fee: n(data.fee), vat: n(data.vat), total: n(data.total), rent_vat: n(data.rent_vat),
+    after_end: data.after_end == null || !Number.isFinite(Number(data.after_end)) ? null : Number(data.after_end),
     owners: ((Array.isArray(data.owners) ? data.owners : []) as Row[]).filter((o) => o && typeof o === 'object')
       .map((o) => ({ party_id: String(o.party_id ?? ''), name: String(o.name ?? ''), rent: n(o.rent), fee: n(o.fee) })),
   };
@@ -106,7 +109,7 @@ export function refundedWaits(f: { amount: string; paid: number; paidOn: string;
   const amount = refundAmount(f.amount);
   if (amount === null || amount <= 0 || amount > f.paid) return ['اكتب مبلغ الرد: أكبر من صفر ولا يزيد على المدفوع.', 'Write the refund: more than 0 and no more than what was paid.'];
   if (!f.paidOn || f.paidOn > f.today) return ['اختر يوم الرد للمستأجر، ولا يكون بعد اليوم.', 'Choose the day the tenant was paid back, not after today.'];
-  if (f.from && f.paidOn < f.from) return ['اختر يوماً لا يسبق إلغاء العقد؛ يُرد المال بعد استلامه.', 'Choose a day on or after the lease was cancelled; money is paid back after it came in.'];
+  if (f.from && f.paidOn < f.from) return ['اختر يوماً لا يسبق إلغاء العقد أو إنهاءه؛ يُرد المال بعد استلامه.', 'Choose a day on or after the lease was cancelled or ended; money is paid back after it came in.'];
   if (!f.reference.trim()) return ['اكتب مرجع تحويل الرد.', 'Write the refund transfer’s reference.'];
   if (f.creditNeeded && !f.creditNote.trim()) return ['اكتب رقم الإشعار الدائن.', 'Write the credit note number.'];
   return undefined;

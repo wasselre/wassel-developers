@@ -115,6 +115,12 @@ function RefundDecide({ row, leaseTo, money: amount, onClose, onDone }: { row: R
     const frame = requestAnimationFrame(() => { const at = document.getElementById(ids[fieldRefusal.field]); (at?.matches('input, textarea, button') ? at : at?.querySelector<HTMLElement>('input, button'))?.focus(); });
     return () => cancelAnimationFrame(frame);
   }, [fieldRefusal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // BW-EE-3: a due flagged by an early end starts from what was paid for after the end (the rest was earned), until edited.
+  const afterEnd = refundFeeBack(read.data)?.after_end ?? null,
+    [refundTouched, setRefundTouched] = useState(false);
+  useEffect(() => {
+    if (afterEnd != null && afterEnd > 0 && afterEnd < row.paid && !refundTouched) setRefund(String(afterEnd));
+  }, [afterEnd]); // eslint-disable-line react-hooks/exhaustive-deps
   const back = refundFeeBack(read.data),
     typed = refundAmount(refund),
     shown = typed !== null && typed > 0 && typed <= row.paid ? typed : row.paid,
@@ -161,12 +167,13 @@ function RefundDecide({ row, leaseTo, money: amount, onClose, onDone }: { row: R
       <p>{leaseTo ? <PmLink to={leaseTo} aria-label={t('فتح العقد', 'Open the lease') + ' ' + row.number}><bdi>{row.number}</bdi></PmLink> : <bdi>{row.number}</bdi>} · <bdi>{row.unit}</bdi> · <bdi>{row.tenant}</bdi></p>
       {/* BW-FR-6: the refund is paid first, then recorded here; recording it moves the money back in the books. */}
       <p className="pm-standard__note">{t('المدفوع: ', 'Paid: ')}<Num>{amount(row.paid)}</Num>{t('. يُدفع الرد للمستأجر بالطريقة المعتادة أولاً، ثم يُسجَّل هنا بيومه ومرجعه؛ تسجيله يسترد المبلغ من الملاك ويعيد إليهم أتعاب الإدارة عليه.', '. Pay the refund to the tenant the usual way first, then record it here with its day and reference; recording it takes the money back from the owners and returns the management fee on it to them.')}</p>
+      {afterEnd != null && afterEnd > 0 && <p className="pm-standard__note">{t('المدفوع عن فترة بعد إنهاء العقد مبكراً: ', 'Paid for after the lease ended early: ')}<Num>{amount(afterEnd)}</Num>{t('. الباقي مستحق عن الأيام التي سكنها المستأجر.', '. The rest is owed for the days the tenant stayed.')}</p>}
       <fieldset className="pm-standard__form" disabled={send.busy || !!done}>
         <ChoiceButtons label={t('القرار', 'Decision')} value={decision} onChange={setDecision}
           options={REFUND_DECISIONS.map((value) => ({ value, label: t(...REFUND_DECISION_WORDS[value]) }))} />
         {refunded && <>
           <FormRow>
-            <DecimalMoneyField id={ids.amount} label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={change('amount', setRefund)} required
+            <DecimalMoneyField id={ids.amount} label={t('مبلغ الرد', 'Refund amount')} value={refund} onChange={change('amount', (v: string) => { setRefundTouched(true); setRefund(v); })} required
               validate={(raw) => { const v = refundAmount(raw); return v === null || v <= 0 || v > row.paid ? t('اكتب مبلغاً أكبر من صفر ولا يزيد على المدفوع، بمنزلتين عشريتين كحد أقصى.', 'Write an amount over 0 and no more than what was paid, with at most two decimals.') : undefined; }} />
             <div id={ids.paid_on} style={{ display: 'contents' }}><DatePicker label={t('يوم الرد للمستأجر', 'Day the tenant was paid back')} value={paidOn} onChange={change('paid_on', setPaidOn)} allowPast min={from || undefined} max={today} /></div>
           </FormRow>

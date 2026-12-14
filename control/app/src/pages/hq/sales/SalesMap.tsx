@@ -4,8 +4,8 @@
 // place is counted under «بلا موقع» and listed there. The streets are Esri's with HQ's key, else Google's; a build with
 // neither key says so instead of a broken map. On a phone the map takes the screen between the top and bottom bars,
 // and the counts, colour key and «بلا موقع» list open in a sheet over it (UI-M2).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Info, LocateFixed, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Info, LocateFixed, SlidersHorizontal, X } from 'lucide-react';
 import PlacesMap, { type PlacePin } from '@/components/map/PlacesMap';
 import { firstMapService } from '@/components/map/mapEngine';
 import { isArcgisKeyConfigured } from '@/lib/map/arcgisKey';
@@ -51,8 +51,10 @@ function useFillHeight(on: boolean) {
   return { ref, height };
 }
 
-export default function SalesMap({ rows, data, navigate, focusId, phone }: {
+export default function SalesMap({ rows, data, navigate, focusId, phone, filters, filtersOn = 0 }: {
   rows: SalesRow[]; data: SalesList; navigate: Navigate; focusId?: string; phone: boolean;
+  /** On a phone: the list's search and filters, opened from «بحث وتصفية» on the map instead of standing above it. */
+  filters?: ReactNode; filtersOn?: number;
 }) {
   const { language, w } = useSalesWords();
   const isAr = language === 'ar';
@@ -68,7 +70,16 @@ export default function SalesMap({ rows, data, navigate, focusId, phone }: {
     ...cities.map((group) => ({ id: group.id, lat: group.lat, lng: group.lng, name: w.cityGroup(cityName(group), String(group.rows.length)), color: CITY_COLOUR, approx: true, alone: true })),
   ], [places, cities, language]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMissing, setShowMissing] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState<'info' | 'filters' | null>(null);
+  // N1: a phone opens with the map box at the top of the screen, under the top bar, its zoom controls in sight.
+  const phoneBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!phone || typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+    const box = phoneBox.current?.getBoundingClientRect?.();
+    if (!box) return;
+    const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+    window.scrollTo({ top: Math.max(0, window.scrollY + box.top - bar) });
+  }, [phone]);
   // «عرض على الخريطة» from a company, or the company last opened from here: its pin with its card open (or its city's).
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
   useEffect(() => {
@@ -160,20 +171,25 @@ export default function SalesMap({ rows, data, navigate, focusId, phone }: {
   }
 
   const shownCity = cities.reduce((sum, group) => sum + group.rows.length, 0);
+  // N-2: with the city markers hidden, their companies are still counted, so the line adds up to «الكل».
+  const hiddenCity = places.city - shownCity;
   const onMap = places.pins.length + shownCity;
   const rough = places.district + shownCity;
   const counts = (
     <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-base text-brand-earth" role="status">
       <span>{w.mapAll} <b className="text-brand-shade">{rows.length}</b></span>
-      <span aria-hidden="true">·</span>
-      <span>{w.mapOn} <b className="text-brand-shade">{onMap}</b>{rough > 0 && <> ({w.mapApproxCount(String(rough))})</>}</span>
-      <span aria-hidden="true">·</span>
-      {/* m4: a quiet chip that opens the list, not a link in the sentence. */}
-      <button type="button" aria-expanded={showMissing} aria-controls="sales-map-missing" onClick={() => setShowMissing((on) => !on)}
-        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand-copper ${
-          showMissing ? 'border-brand-earth bg-brand-sand text-brand-shade' : 'border-brand-sand bg-white text-brand-earth hover:bg-brand-sand/40'}`}>
-        {w.mapNone} <span className="text-brand-shade">{places.missing.length}</span>
-      </button>
+      {/* N4: each «·» stays with the item after it, never alone at a line's end. */}
+      <span><span className="whitespace-nowrap"><span aria-hidden="true">· </span>{w.mapOn} <b className="text-brand-shade">{onMap}</b></span>{rough > 0 && <> ({w.mapApproxCount(String(rough))})</>}</span>
+      {hiddenCity > 0 && <span className="whitespace-nowrap"><span aria-hidden="true">· </span>{w.cityHidden} <b className="text-brand-shade">{hiddenCity}</b></span>}
+      <span className="inline-flex items-center gap-2 whitespace-nowrap">
+        <span aria-hidden="true">·</span>
+        {/* m4: a quiet chip that opens the list, not a link in the sentence. */}
+        <button type="button" aria-expanded={showMissing} aria-controls="sales-map-missing" onClick={() => setShowMissing((on) => !on)}
+          className={`inline-flex ${phone ? 'min-h-11' : 'min-h-10'} items-center gap-1.5 rounded-full border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand-copper ${
+            showMissing ? 'border-brand-earth bg-brand-sand text-brand-shade' : 'border-brand-sand bg-white text-brand-earth hover:bg-brand-sand/40'}`}>
+          {w.mapNone} <span className="text-brand-shade">{places.missing.length}</span>
+        </button>
+      </span>
     </p>
   );
   const legend = (
@@ -229,28 +245,40 @@ export default function SalesMap({ rows, data, navigate, focusId, phone }: {
   if (phone) {
     // The whole screen between the bars; what the computer shows above the map opens in a sheet over it.
     return (
-      <div className="relative -mx-4" style={{ height: `calc(100dvh - ${PHONE_BARS}px)`, minHeight: '24rem' }}>
+      <div ref={phoneBox} className="relative -mx-4" style={{ height: `calc(100dvh - ${PHONE_BARS}px)`, minHeight: '24rem' }}>
         {map}
         <div className="absolute start-3 top-3 z-20 flex flex-col items-start gap-2">
-          <button type="button" onClick={() => setSheet(true)} aria-expanded={sheet} aria-controls="sales-map-sheet"
-            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-brand-shade shadow-md focus-visible:outline-2 focus-visible:outline-brand-copper">
-            <Info aria-hidden="true" size={18} className="text-brand-earth" />
-            <span>{w.mapOn} {onMap}</span><span aria-hidden="true">·</span><span>{w.mapNone} {places.missing.length}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setSheet('info')} aria-expanded={sheet === 'info'} aria-controls="sales-map-sheet"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-brand-shade shadow-md focus-visible:outline-2 focus-visible:outline-brand-copper">
+              <Info aria-hidden="true" size={18} className="text-brand-earth" />
+              <span>{w.mapOn} {onMap}</span><span aria-hidden="true">·</span><span>{w.mapNone} {places.missing.length}</span>
+            </button>
+            {filters && (
+              <button type="button" onClick={() => setSheet('filters')} aria-expanded={sheet === 'filters'} aria-controls="sales-map-sheet"
+                aria-label={filtersOn > 0 ? `${w.searchFilter} (${filtersOn})` : w.searchFilter}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white px-3 text-sm font-bold text-brand-shade shadow-md focus-visible:outline-2 focus-visible:outline-brand-copper">
+                <SlidersHorizontal aria-hidden="true" size={18} className="text-brand-earth" />
+                {filtersOn > 0 && <span className="rounded-full bg-brand-sand px-1.5 text-brand-shade">{filtersOn}</span>}
+              </button>
+            )}
+          </div>
           <div className="rounded-full bg-white shadow-md">{locateButton}</div>
           {locateMessage && <p role="alert" className="m-0 max-w-[16rem] rounded-2xl bg-white p-3 text-sm text-[#8E2F22] shadow-md">{locateMessage}</p>}
         </div>
         {sheet && (
-          <section id="sales-map-sheet" aria-label={w.mapInfo}
+          <section id="sales-map-sheet" aria-label={sheet === 'filters' ? w.searchFilter : w.mapInfo}
             className="absolute inset-x-0 bottom-0 z-30 flex max-h-[75%] flex-col gap-3 overflow-y-auto rounded-t-3xl border-t border-brand-sand bg-white p-4 pb-6 shadow-lg">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="m-0 text-lg font-bold text-brand-shade">{w.mapInfo}</h2>
-              <IconButton label={w.closeInfo} icon={<X aria-hidden="true" />} onClick={() => setSheet(false)} />
+              <h2 className="m-0 text-lg font-bold text-brand-shade">{sheet === 'filters' ? w.searchFilter : w.mapInfo}</h2>
+              <IconButton label={w.closeInfo} icon={<X aria-hidden="true" />} onClick={() => setSheet(null)} />
             </div>
-            {counts}
-            {missing}
-            {legend}
-            {preciseSwitch}
+            {sheet === 'filters' ? <>{filters}{counts}</> : <>
+              {counts}
+              {missing}
+              {legend}
+              {preciseSwitch}
+            </>}
           </section>
         )}
       </div>

@@ -231,26 +231,31 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
     onRemove: () => list.setExtra(name, ''),
   }));
 
+  const controls = (
+    <ListControls
+      search={list.search}
+      onSearchChange={list.setSearch}
+      searchLabel={w.searchCompanies}
+      searchPlaceholder={w.searchCompanies}
+      quickFilters={quickFilters}
+      activeFilters={list.filters}
+      onActiveFiltersChange={list.setFilters}
+      extraFilters={extraFilters}
+      moreFilters={moreFilters}
+      outsideFiltersOn={view ? 1 : 0}
+      resultCount={rows.length}
+      onClearFilters={list.clear}
+      totalShownElsewhere
+    />
+  );
+
   return (
     <>
       {/* A phone's map keeps the screen for the map: the boxes stay with the list (UI-M2). */}
       {!(phone && map) && <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />}
-      <ListControls
-        search={list.search}
-        onSearchChange={list.setSearch}
-        searchLabel={w.searchCompanies}
-        searchPlaceholder={w.searchCompanies}
-        quickFilters={quickFilters}
-        activeFilters={list.filters}
-        onActiveFiltersChange={list.setFilters}
-        extraFilters={extraFilters}
-        moreFilters={moreFilters}
-        outsideFiltersOn={view ? 1 : 0}
-        resultCount={rows.length}
-        onClearFilters={list.clear}
-        totalShownElsewhere
-      />
-      {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone} /> : <DataList
+      {!(phone && map) && controls}
+      {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone}
+        filters={phone ? controls : undefined} filtersOn={list.filters.length + extraFilters.length + (view ? 1 : 0) + (list.search.trim() ? 1 : 0)} /> : <DataList
         rows={rows}
         columns={columns}
         onOpen={(row) => { rememberOpenedFromMap(null); navigate({ name: 'salesCompany', id: row.id }); }}

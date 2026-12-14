@@ -392,6 +392,8 @@ describe('sales map', () => {
     await act(async () => { renderer.root.find((node) => node.props.role === 'switch').props.onClick(); });
     await settle(renderer, () => !pinsOf(renderer).some((pin) => String(pin.props['data-pin']).startsWith('city:')));
     expect(pinsOf(renderer).length).toBe(exact.length + byDistrict.length);
+    // The hidden ones are still counted, so the line adds up.
+    expect(textOf(renderer.root.find((node) => node.props.role === 'status' && textOf(node).startsWith('All')))).toContain(`Hidden in city markers ${byCity.length}`);
     await act(async () => { renderer.root.find((node) => node.props.role === 'switch').props.onClick(); });
     // The counts strip: all · on the map · no location, which opens the list of the companies without one.
     const strip = textOf(renderer.root.find((node) => node.props.role === 'status' && textOf(node).startsWith('All')));

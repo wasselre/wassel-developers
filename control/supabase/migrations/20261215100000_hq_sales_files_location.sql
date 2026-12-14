@@ -178,37 +178,59 @@ END $$;
 
 -- The research file's city text read as a place of the geography: a bracketed note and anything after " - " dropped,
 -- a few spellings mapped to the geography's («مكة» → «مكة المكرمة», «الأحساء» → «الهفوف», «أبها» → «ابها», «المدينة»
--- → «المدينة المنورة»), and «الشرقية» read as the Eastern Province alone (no city). A city is taken only when exactly one
--- active city has that Arabic or English name. Null when nothing matches.
-CREATE FUNCTION control_private.hq_sales_text_place(p_text text) RETURNS jsonb
+-- → «المدينة المنورة»), and «الشرقية» read as the Eastern Province alone (no city), or as the city its bracket names
+-- («الشرقية (الخبر)» → الخبر). A city is taken only when exactly one active city has that Arabic or English name.
+-- `uncertain` is true when the note says the place is a guess (محتمل, غير مؤكد, استنتاج, من الاسم): such a place is only
+-- suggested to the editor, never backfilled nor drawn on the map. Null when nothing matches.
+CREATE FUNCTION control_private.hq_sales_text_city(p_name text) RETURNS public.hq_geo_cities
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE v text; v_city public.hq_geo_cities; v_region public.hq_geo_regions; v_count integer;
+DECLARE v text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')); v_city public.hq_geo_cities; v_count integer;
 BEGIN
-  v := regexp_replace(coalesce(p_text, ''), '\([^)]*\)|（[^）]*）|\[[^]]*\]', '', 'g');
-  v := btrim(regexp_replace(split_part(v, ' - ', 1), '\s+', ' ', 'g'));
-  IF v = '' THEN RETURN NULL; END IF;
   v := CASE v WHEN 'مكة' THEN 'مكة المكرمة' WHEN 'الأحساء' THEN 'الهفوف' WHEN 'الاحساء' THEN 'الهفوف' WHEN 'الحسا' THEN 'الهفوف'
     WHEN 'أبها' THEN 'ابها' WHEN 'جده' THEN 'جدة' WHEN 'المدينة' THEN 'المدينة المنورة' ELSE v END;
-  IF v IN ('الشرقية', 'المنطقة الشرقية') THEN
-    SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.name_ar = 'المنطقة الشرقية' AND r.active ORDER BY r.id LIMIT 1;
-    IF NOT FOUND THEN RETURN NULL; END IF;
-    RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', NULL);
-  END IF;
+  IF v = '' THEN RETURN NULL; END IF;
   SELECT count(*) INTO v_count FROM public.hq_geo_cities c WHERE c.active AND (c.name_ar = v OR lower(c.name_en) = lower(v));
   IF v_count <> 1 THEN RETURN NULL; END IF;
   SELECT * INTO v_city FROM public.hq_geo_cities c WHERE c.active AND (c.name_ar = v OR lower(c.name_en) = lower(v));
+  RETURN v_city;
+END $$;
+
+CREATE FUNCTION control_private.hq_sales_text_place(p_text text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE v text; v_note text; v_inner text; v_unsure boolean; v_city public.hq_geo_cities; v_region public.hq_geo_regions;
+BEGIN
+  v_inner := btrim(coalesce(substring(coalesce(p_text, '') FROM '\(([^)]*)\)'), ''));
+  v_note := coalesce(p_text, '');
+  v_unsure := v_note ~ '(محتمل|غير مؤكد|استنتاج|من الاسم)';
+  v := regexp_replace(coalesce(p_text, ''), '\([^)]*\)|（[^）]*）|\[[^]]*\]', '', 'g');
+  v := btrim(regexp_replace(split_part(v, ' - ', 1), '\s+', ' ', 'g'));
+  IF v = '' THEN RETURN NULL; END IF;
+  IF v IN ('الشرقية', 'المنطقة الشرقية') THEN
+    -- A bracket naming a city of the province gives that city.
+    v_city := control_private.hq_sales_text_city(v_inner);
+    IF v_city.id IS NOT NULL THEN
+      SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.id = v_city.region_id;
+      RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', v_city.id, 'uncertain', v_unsure);
+    END IF;
+    SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.name_ar = 'المنطقة الشرقية' AND r.active ORDER BY r.id LIMIT 1;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', NULL, 'uncertain', v_unsure);
+  END IF;
+  v_city := control_private.hq_sales_text_city(v);
+  IF v_city.id IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.id = v_city.region_id;
-  RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', v_city.id);
+  RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', v_city.id, 'uncertain', v_unsure);
 END $$;
 
 -- Once, in the release, after the geography is loaded (it is empty when this migration runs): every company whose
 -- location is still empty and whose research city text reads as a place (hq_sales_text_place) gets that country,
--- region and city. A company with any location id already set is never touched. Returns how many got a city, how many
--- only a region, and the city spellings left unmatched with their counts (no company names). Service role only; a
--- second run changes nothing.
+-- region and city. A company with any location id already set is never touched, nor one whose note marks the place as
+-- a guess (left for the editor's suggestion). Returns how many got a city, how many only a region, the city spellings
+-- left unmatched and those left as uncertain, with their counts (no company names). Service role only; a second run
+-- changes nothing.
 CREATE FUNCTION control_private.hq_sales_backfill_places() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-DECLARE r record; v jsonb; v_cities integer := 0; v_regions integer := 0; v_unmatched jsonb;
+DECLARE r record; v jsonb; v_cities integer := 0; v_regions integer := 0; v_unmatched jsonb; v_uncertain jsonb;
 BEGIN
   FOR r IN SELECT p.id, p.city FROM public.hq_sales_prospects p
     WHERE nullif(btrim(p.city), '') IS NOT NULL AND p.country_id IS NULL AND p.region_id IS NULL AND p.city_id IS NULL
@@ -216,16 +238,20 @@ BEGIN
     FOR UPDATE
   LOOP
     v := control_private.hq_sales_text_place(r.city);
-    CONTINUE WHEN v IS NULL;
+    CONTINUE WHEN v IS NULL OR (v ->> 'uncertain')::boolean;
     UPDATE public.hq_sales_prospects SET country_id = (v ->> 'countryId')::uuid, region_id = (v ->> 'regionId')::uuid,
       city_id = (v ->> 'cityId')::uuid WHERE id = r.id;
     IF v ->> 'cityId' IS NULL THEN v_regions := v_regions + 1; ELSE v_cities := v_cities + 1; END IF;
   END LOOP;
-  SELECT coalesce(jsonb_agg(jsonb_build_object('text', x.t, 'count', x.n) ORDER BY x.n DESC, x.t), '[]'::jsonb) INTO v_unmatched
-  FROM (SELECT btrim(p.city) AS t, count(*) AS n FROM public.hq_sales_prospects p
+  SELECT coalesce(jsonb_agg(jsonb_build_object('text', x.t, 'count', x.n) ORDER BY x.n DESC, x.t) FILTER (WHERE NOT x.unsure), '[]'::jsonb),
+    coalesce(jsonb_agg(jsonb_build_object('text', x.t, 'count', x.n) ORDER BY x.n DESC, x.t) FILTER (WHERE x.unsure), '[]'::jsonb)
+  INTO v_unmatched, v_uncertain
+  FROM (SELECT btrim(p.city) AS t, count(*) AS n,
+      coalesce((control_private.hq_sales_text_place(p.city) ->> 'uncertain')::boolean, false) AS unsure
+    FROM public.hq_sales_prospects p
     WHERE nullif(btrim(p.city), '') IS NOT NULL AND p.country_id IS NULL AND p.region_id IS NULL AND p.city_id IS NULL
-      AND p.district_id IS NULL GROUP BY 1) x;
-  RETURN jsonb_build_object('cities', v_cities, 'regionsOnly', v_regions, 'unmatched', v_unmatched);
+      AND p.district_id IS NULL GROUP BY 1, 3) x;
+  RETURN jsonb_build_object('cities', v_cities, 'regionsOnly', v_regions, 'unmatched', v_unmatched, 'uncertain', v_uncertain);
 END $$;
 
 -- One file as HQ shows it.
@@ -287,8 +313,10 @@ BEGIN
       LEFT JOIN public.hq_geo_cities gc ON gc.id = p.city_id
       LEFT JOIN public.hq_geo_districts gd ON gd.id = p.district_id
       LEFT JOIN LATERAL (
-        SELECT (control_private.hq_sales_text_place(p.city) ->> 'cityId')::uuid AS id
-        WHERE p.city_id IS NULL AND p.district_id IS NULL AND p.city IS NOT NULL
+        SELECT (t.place ->> 'cityId')::uuid AS id
+        FROM (SELECT control_private.hq_sales_text_place(p.city) AS place) t
+        -- A guessed place (محتمل, غير مؤكد…) is not drawn: the company counts under «بلا موقع» until someone sets it.
+        WHERE p.city_id IS NULL AND p.district_id IS NULL AND p.city IS NOT NULL AND NOT coalesce((t.place ->> 'uncertain')::boolean, false)
       ) tx ON true
       LEFT JOIN public.hq_geo_cities tc ON tc.id = tx.id AND tc.center_lat IS NOT NULL
       LEFT JOIN LATERAL (
@@ -830,6 +858,7 @@ REVOKE ALL ON FUNCTION control_private.hq_sales_coord(jsonb, text, numeric), con
   control_private.hq_sales_file_json(public.hq_sales_files), control_private.hq_sales_file_take(uuid, bigint, text, jsonb)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION control_private.hq_sales_text_place(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_sales_text_city(text) FROM PUBLIC, anon, authenticated;
 -- Run once by the release, as the service role (docs/hq/sales.md).
 REVOKE ALL ON FUNCTION control_private.hq_sales_backfill_places() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION control_private.hq_sales_backfill_places() TO service_role;

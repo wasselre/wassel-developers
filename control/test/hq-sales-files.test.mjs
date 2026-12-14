@@ -184,26 +184,34 @@ describe('location and values', () => {
     const id = async (name, city) => (await call(SELLER, 'hq_sales_prospect_save', null, { name, city })).id;
     const noted = await id('Noted', 'الرياض (المقر)');
     const unsure = await id('Unsure', 'الدمام (محتمل)');
-    const east = await id('East', 'الشرقية (الخبر) - غير مؤكد');
+    const east = await id('East', 'الشرقية');
+    const guessed = await id('Guessed', 'الشرقية (الدمام) - غير مؤكد');
     const nowhere = await id('Nowhere', 'Atlantis');
     const chosen = (await call(SELLER, 'hq_sales_prospect_save', null, { name: 'Chosen', city: 'الدمام', cityId: RIYADH })).id;
     const items = Object.fromEntries((await call(VIEWER, 'hq_sales_list')).items.map((item) => [item.id, item]));
     expect(items[noted]).toMatchObject({ approxOf: 'city', approxCityId: RIYADH });
-    expect((await call(VIEWER, 'hq_sales_prospect', unsure)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: DAMMAM });
-    expect((await call(VIEWER, 'hq_sales_prospect', east)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: null });
+    // A guess (محتمل, غير مؤكد…) is only suggested to the editor, and not drawn on the map.
+    expect((await call(VIEWER, 'hq_sales_prospect', unsure)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: DAMMAM, uncertain: true });
+    expect(items[unsure]).toMatchObject({ approxLat: null, approxCityId: null });
+    expect((await call(VIEWER, 'hq_sales_prospect', east)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: null, uncertain: false });
+    // «الشرقية (الدمام)»: the city the bracket names.
+    expect((await call(VIEWER, 'hq_sales_prospect', guessed)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: DAMMAM, uncertain: true });
     expect((await call(VIEWER, 'hq_sales_prospect', chosen)).location.suggested).toBeNull();
 
     // Only the service role runs it; ids already set are never overwritten; a second run changes nothing.
     await refusal(as(SELLER, 'SELECT control_private.hq_sales_backfill_places()'), '42501', 'permission denied for schema control_private');
     const first = (await as(null, 'SELECT control_private.hq_sales_backfill_places() AS r'))[0].r;
-    expect(first).toEqual({ cities: 2, regionsOnly: 1, unmatched: [{ text: 'Atlantis', count: 1 }] });
+    expect(first).toEqual({ cities: 1, regionsOnly: 1, unmatched: [{ text: 'Atlantis', count: 1 }],
+      uncertain: [{ text: 'الدمام (محتمل)', count: 1 }, { text: 'الشرقية (الدمام) - غير مؤكد', count: 1 }] });
     const rows = Object.fromEntries((await db.query('SELECT id, country_id, region_id, city_id FROM public.hq_sales_prospects')).rows.map((row) => [row.id, row]));
     expect(rows[noted]).toMatchObject({ country_id: SA, region_id: RIYADH_REGION, city_id: RIYADH });
     expect(rows[east]).toMatchObject({ region_id: EAST_REGION, city_id: null });
     expect(rows[chosen]).toMatchObject({ city_id: RIYADH });
     expect(rows[nowhere]).toMatchObject({ city_id: null, region_id: null });
+    expect(rows[unsure]).toMatchObject({ city_id: null, region_id: null });
+    expect(rows[guessed]).toMatchObject({ city_id: null, region_id: null });
     expect((await as(null, 'SELECT control_private.hq_sales_backfill_places() AS r'))[0].r).toEqual(
-      { cities: 0, regionsOnly: 0, unmatched: [{ text: 'Atlantis', count: 1 }] });
+      { cities: 0, regionsOnly: 0, unmatched: [{ text: 'Atlantis', count: 1 }], uncertain: first.uncertain });
   });
 
   it('audits the keys sent, never a place, a value or a name', async () => {

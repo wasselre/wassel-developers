@@ -175,12 +175,13 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           stopTimers();
           openTimer.current = window.setTimeout(() => openCard(pin.id, false), OPEN_MS);
         });
-        button.addEventListener('mouseleave', () => { if (holder.parentElement && !holder.classList.contains('place-pin--open')) holder.parentElement.style.zIndex = '2'; leaveCard(); });
+        button.addEventListener('mouseleave', () => { if (holder.parentElement && !holder.classList.contains('place-pin--open')) holder.parentElement.style.zIndex = pin.alone ? '1' : '2'; leaveCard(); });
         button.addEventListener('click', (event) => { moved.current = true; openCard(pin.id, true); if (event.detail === 0) focusCard(); });
         button.addEventListener('focus', () => { if (!quiet.current && button.matches(':focus-visible') && !pinnedRef.current) openCard(pin.id, false); });
         button.addEventListener('blur', (event) => { if (!cardRef.current?.contains(event.relatedTarget as Node | null)) leaveCard(); });
         nodes.set(pin.id, { holder, button });
-        off.push(engine.attach(holder, pin, 'bottom', 2));
+        // A marker that stands alone (a city's companies) sits under the group badges, so their «+N» stays readable.
+        off.push(engine.attach(holder, pin, 'bottom', pin.alone ? 1 : 2));
       }
       keepInside();
       setDrawn((n) => n + 1);
@@ -224,7 +225,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     node?.holder.classList.add('place-pin--open');
     if (layer) layer.style.zIndex = '6';
     node?.button.setAttribute('aria-expanded', 'true');
-    return () => { node?.holder.classList.remove('place-pin--open'); node?.button.removeAttribute('aria-expanded'); if (layer) layer.style.zIndex = '2'; };
+    return () => { node?.holder.classList.remove('place-pin--open'); node?.button.removeAttribute('aria-expanded'); if (layer) layer.style.zIndex = pins.find((one) => one.id === selectedId)?.alone ? '1' : '2'; };
   }, [selectedId, drawn, engine]);
 
   const asked = useRef<number | null>(null);

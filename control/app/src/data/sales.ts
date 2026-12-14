@@ -66,7 +66,7 @@ export type SalesLocation = {
   cityId: string | null; cityAr: string | null; cityEn: string | null;
   districtId: string | null; districtAr: string | null; districtEn: string | null;
   /** With no location yet: the place the research city text reads as, for the editor to start from. */
-  suggested?: { countryId: string | null; regionId: string | null; cityId: string | null } | null;
+  suggested?: { countryId: string | null; regionId: string | null; cityId: string | null; uncertain?: boolean } | null;
 };
 
 export type TranscriptStatus = 'none' | 'pending' | 'done' | 'failed';

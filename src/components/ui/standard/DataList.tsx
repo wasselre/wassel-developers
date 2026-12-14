@@ -8,6 +8,7 @@ import { formatDate } from './dates';
 import { money, number } from './format';
 import { standardDirection, useStandardLanguage } from './language';
 import { useNarrowScreen } from './responsive';
+import { useKeptBoxScroll } from './useBackWithState';
 import { EmptyState, type StateAction } from './States';
 import './tokens.css';
 import './DataList.css';
@@ -88,6 +89,11 @@ export interface DataListProps<T extends DataRow = DataRow> {
   onSortChange?: (sort: DataSort) => void;
   /** S1 / W6: what will appear here and the first action, when the list is empty with no search or filter on. */
   empty?: { text: string; action?: StateAction };
+  /**
+   * F5 on a computer: the table's own scroll area keeps its place on the history entry under this key and comes back
+   * with Back (RV-D87-1). Give a key unique on the page; without one the area is not kept.
+   */
+  keepPlace?: string;
   /** True while a search or filter is on: ListControls then owns the "no results" message and DataList stays quiet. */
   filtered?: boolean;
   /** The loaded count goes back to the first page only when this changes (view, search, filters), not on every update. */
@@ -166,9 +172,12 @@ export function DataList<T extends DataRow>({
   lateReasonLine = true,
   totalShownElsewhere = false,
   cards = false,
+  keepPlace,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const phone = useNarrowScreen(), narrow = phone || cards;
+  // The table's own scroll area keeps its place with Back once the rows are drawn (phones scroll the page instead).
+  const keptBox = useKeptBoxScroll(narrow ? undefined : keepPlace, rows.length > 0);
   const idPrefix = useId();
   const [internalLimit, setInternalLimit] = useState(pageSize);
   const limit = Math.max(limitProp ?? internalLimit, pageSize);
@@ -468,7 +477,7 @@ export function DataList<T extends DataRow>({
   return (
     <div className={`standard-data-list standard-data-list--computer${openCue ? ' standard-data-list--cue' : ''}`} dir={standardDirection(language)}>
       {selectionBar}
-      <div className="standard-data-list__table-scroll">
+      <div className="standard-data-list__table-scroll" ref={keptBox}>
         <table className="standard-data-list__table">
           <thead>
             <tr>

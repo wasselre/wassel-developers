@@ -233,6 +233,7 @@ export function BuildingsList({ fallbackHref, notice, onAdd, onOpenUnits, onOpen
           <DataList
             rows={rows}
             columns={columns}
+            keepPlace="pm-buildings"
             onOpen={(r) => onOpenBuilding(r.id)}
             // The units peek is the owner's own request (6 Dec, item 3), so phone cards keep it in the shared card's
             // action row; UI-SP-02's three lines are the card's text (P13.S9.4).

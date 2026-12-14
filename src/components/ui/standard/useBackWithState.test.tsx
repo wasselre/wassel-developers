@@ -1,6 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { canReturn, openKeepingPlace, useBackWithState, useKeptState } from './useBackWithState';
+import { useEffect } from 'react';
+import { canReturn, openKeepingPlace, useBackWithState, useKeptBoxScroll, useKeptState } from './useBackWithState';
 
 let renderer: ReactTestRenderer | null = null;
 
@@ -160,5 +161,51 @@ describe('useBackWithState', () => {
     expect(navigate).toHaveBeenCalledWith('/clients/sara');
     expect(win.current().state).toMatchObject({ idx: 1, standardCanReturn: true });
     expect(win.entries[0]!.state).toMatchObject({ idx: 0, standardScrollY: 0 });
+  });
+});
+
+function fakeBox(scrollTop = 0) {
+  const listeners = new Set<() => void>();
+  return {
+    scrollTop, scrollHeight: 3000, clientHeight: 500,
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    emit: () => listeners.forEach((listener) => listener()),
+  };
+}
+
+function Box({ box, ready = true }: { box: ReturnType<typeof fakeBox>; ready?: boolean }) {
+  const set = useKeptBoxScroll('list', ready);
+  useEffect(() => { set(box as unknown as HTMLElement); }, [box, set]);
+  return null;
+}
+
+describe('useKeptBoxScroll (RV-D87-1)', () => {
+  it('keeps a table box\'s own scroll on the entry and brings it back with Back', () => {
+    const win = fakeWindow({ state: { idx: 0 }, href: '/properties' });
+    const first = fakeBox();
+    act(() => { renderer = create(<Box box={first} />); });
+    first.scrollTop = 900;
+    act(() => first.emit());
+    expect(win.current().state).toMatchObject({ idx: 0, standardBoxScroll: { list: 900 } });
+    win.history.pushState({ idx: 1 }, '', '/properties?building=b7');
+    act(() => renderer!.unmount());
+    act(() => win.history.back());
+    const again = fakeBox();
+    act(() => { renderer = create(<Box box={again} ready={false} />); });
+    expect(again.scrollTop).toBe(0);
+    act(() => renderer!.update(<Box box={again} />));
+    expect(again.scrollTop).toBe(900);
+  });
+
+  it('a box left by back does not save onto the entry the person came back to', () => {
+    const win = fakeWindow({ state: { idx: 0, standardBoxScroll: { list: 900 } }, href: '/properties' });
+    win.history.pushState({ idx: 1 }, '', '/properties?building=b7');
+    const left = fakeBox();
+    act(() => { renderer = create(<Box box={left} />); });
+    act(() => win.history.back());
+    left.scrollTop = 0;
+    act(() => left.emit());
+    expect(win.current().state).toMatchObject({ idx: 0, standardBoxScroll: { list: 900 } });
   });
 });

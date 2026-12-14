@@ -352,6 +352,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           rows={rows}
           columns={columns}
           onOpen={(r) => onOpen(r.id)}
+          keepPlace="pm-units"
           lateReason={lateReason}
           total={rows.length}
           filtered={list.filtered}

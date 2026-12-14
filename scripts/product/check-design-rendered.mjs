@@ -1760,7 +1760,8 @@ async function checkClientsReady(page, origin, width, height, role) {
     await checkSimpleSheet(sheet, label, 'ar', phone);
     const titles = await sheet.locator('h3').allTextContents();
     if (titles.slice(0, 3).join('|') !== 'المشاريع|المرحلة|الإجراء التالي') throw new Error(`${label}: the sheet starts with ${titles.slice(0, 3).join(', ')}`);
-    await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
+    // The shared person choice (PersonPicker): radio buttons on a computer, a row of chips on a phone (P8.3).
+    await sheet.getByRole(phone ? 'button' : 'radio', { name: 'مستشار تجريبي 1', exact: true }).click();
     // P8.4: with a filter on, the sheet offers «مسح الكل» too. FF-UI-3: it clears the sheet's own filters only — the
     // view and the search stay. Then the rep is chosen again for the back test below.
     await sheet.getByRole('button', { name: 'مسح الكل', exact: true }).click();
@@ -1768,7 +1769,7 @@ async function checkClientsReady(page, origin, width, height, role) {
       const params = new URLSearchParams(window.location.search);
       return !params.has('clients-x-person') && params.get('clients-view') === 'late' && params.get('clients-q') === 'عميل';
     }, null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: the sheet's «مسح الكل» did not keep the view and search: ${page.url()}`); });
-    await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
+    await sheet.getByRole(phone ? 'button' : 'radio', { name: 'مستشار تجريبي 1', exact: true }).click();
     // UI-5: the sheet closes through a button that carries the live count.
     await sheet.getByRole('button', { name: /^عرض النتائج \(\d+\)$/ }).click();
     await sheet.waitFor({ state: 'detached' });

@@ -166,7 +166,9 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
     <div className="pm-standard">
       <p className="pm-standard__note" role="status">{readiness.ready
         ? t('العقد جاهز لإيجار. أدخل رقم إيجار في صفحة العقد بعد تسجيله هناك.', 'The lease is ready for Ejar. Type the Ejar number on the lease page once it is registered there.')
-        : t(`ينقص العقد ${missing} من بيانات إيجار. تُحفظ كلها معاً هنا، ولا يُرسل شيء إلى إيجار.`, `The lease lacks ${missing} Ejar details. They are saved together here; nothing is sent to Ejar.`)}</p>
+        : editable ? t(`ينقص العقد ${missing} من بيانات إيجار. تُحفظ كلها معاً هنا، ولا يُرسل شيء إلى إيجار.`, `The lease lacks ${missing} Ejar details. They are saved together here; nothing is sent to Ejar.`)
+        // UI-REV-3: with nothing to save here, say who completes them instead.
+        : t(`ينقص العقد ${missing} من بيانات إيجار، ويستكملها من سُمّي أدناه.`, `The lease lacks ${missing} Ejar details; the people named below complete them.`)}</p>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} onRetry={save} />}
       {unchanged && <p className="pm-standard__note" role="status">{t('لم يتغير شيء لحفظه.', 'Nothing changed to save.')}</p>}
       {problemList.length > 0 && <div role="alert" ref={alertRef} tabIndex={-1} className="pm-standard__note standard-field__error">

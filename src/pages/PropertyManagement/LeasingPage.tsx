@@ -48,7 +48,9 @@ export const leasingRecordValue=(stage:LeasingGroup,id:string,view='')=>stage===
 
 /** UI-PL-1 (owner rule 14): a lease opened from another lease (its renewal, the lease it renews) closes back to that lease.
  * `from` is the way back, oldest first, comma-separated in the page address. */
-export const leasingOpenFrom=(from:string,current:string)=>[...from.split(',').filter(Boolean),current].join(',');
+export function leasingOpenFrom(from:string,current:string,next:string):string{const back=[...from.split(',').filter(Boolean),current],at=back.indexOf(next);return (at>=0?back.slice(0,at):back).join(',');}
+/** The lease Close goes back to, if any: its id, for the Back label (UI-REV-1). */
+export const leasingBackTo=(from:string)=>{const last=leasingCloseTo(from).record;return last?leasingRecord(last).id:undefined;};
 export function leasingCloseTo(from:string):{record:string;from:string}{const back=from.split(',').filter(Boolean);return {record:back[back.length-1]??'',from:back.slice(0,-1).join(',')};}
 
 /** A finished row sinks to the bottom and shows quiet. */
@@ -66,7 +68,7 @@ export default function LeasingPage(){
  const canEnquire=!retired&&!needsRead&&!!(observedCan??read.data?.can)?.manage&&!adding,canStartLease=canCreate&&!retired;
  useEffect(()=>{if(selected||adding||creating||!position.current)return;const saved=position.current;let frame=0;const restore=()=>{if(restoreTaskPageReturn(saved))position.current=null;else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[selected,adding,creating]);
  if(creating)return <CreateLeaseTask onClose={()=>{setCreating(false);void retry().catch(()=>undefined);}} onOpenLease={id=>{setCreating(false);void retry().catch(()=>undefined);state.setExtra('record','leases:'+id);}}/>;
- if(selected){const open=leasingRecord(selected,state.view);return open.stage==='leases'?<LeaseRecord key={selected} id={open.id} onOpenLease={other=>{state.setExtra('from',leasingOpenFrom(state.extras.from??'',selected));state.setExtra('record','leases:'+other);}} onClose={()=>{const back=leasingCloseTo(state.extras.from??'');state.setExtra('from',back.from);state.setExtra('record',back.record);}} onChanged={changed} onUnavailable={retire}/>:<LeasingFeedRecord key={selected} group={open.stage} id={open.id} onClose={()=>state.setExtra('record','')} onChanged={changed} onUnavailable={retire}/>;}
+ if(selected){const open=leasingRecord(selected,state.view);return open.stage==='leases'?<LeaseRecord key={selected} id={open.id} backTo={leasingBackTo(state.extras.from??'')} onOpenLease={other=>{state.setExtra('from',leasingOpenFrom(state.extras.from??'',selected,'leases:'+other));state.setExtra('record','leases:'+other);}} onClose={()=>{const back=leasingCloseTo(state.extras.from??'');state.setExtra('from',back.from);state.setExtra('record',back.record);}} onChanged={changed} onUnavailable={retire}/>:<LeasingFeedRecord key={selected} group={open.stage} id={open.id} onClose={()=>state.setExtra('record','')} onChanged={changed} onUnavailable={retire}/>;}
  const data=retired?null:read.data;
  const all:Item[]=STAGES.flatMap(s=>((data?.[s]??[]) as Row[]).map(row=>({...row,id:String(row.id),rawId:String(row.id),stage:s})));
  // Status chips: the statuses of the chosen stage (enquiries or applications) for those who hold the status views.

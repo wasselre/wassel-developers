@@ -107,6 +107,16 @@ export function installEvidence({ dir, chromium, out = console, max = EVIDENCE_M
       await beforeClosing([page]);
       return close.apply(this, args);
     };
+    // A picture is taken after its "ok" line, while the check goes on: it is finished before the check moves or resizes
+    // the page, or it shows the next page loading (a blank chats picture in run 49251528593, UI-NC-4, 14 Dec 2026).
+    for (const method of ['goto', 'reload', 'goBack', 'goForward', 'setContent', 'setViewportSize']) {
+      const original = page[method];
+      if (typeof original !== 'function') continue;
+      page[method] = async function afterPictures(...args) {
+        await Promise.allSettled([...state.pending]);
+        return original.apply(this, args);
+      };
+    }
   };
 
   const log = out.log;

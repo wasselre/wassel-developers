@@ -17,6 +17,7 @@ function fakeChromium(shots) {
       on: (event, handler) => { (handlers[event] ??= []).push(handler); },
       emit: (event, value) => (handlers[event] ?? []).forEach((handler) => handler(value)),
       navigate: (to) => { url = to; page.emit('framenavigated', 'main'); },
+      goto: async (to) => { page.navigate(to); },
       screenshot: async ({ path }) => { shots.push(path.split('/').at(-1)); writeFileSync(path, 'jpeg'); },
       close: async () => { page.closed = true; page.emit('close'); },
     };
@@ -55,6 +56,23 @@ describe('screen evidence', () => {
     const state = installEvidence({ dir, chromium, out, max });
     return { chromium, out, shots, lines, state, dir };
   };
+
+  it('finishes an "ok" line\'s picture before the check moves the page on (a blank picture, UI-NC-4)', async () => {
+    const { chromium, out } = setUp();
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    const events = [];
+    let release = null;
+    page.screenshot = ({ path }) => new Promise((resolve) => { release = () => { events.push('picture'); writeFileSync(path, 'jpeg'); resolve(); }; });
+    out.log('ok chats-both-panes-ar: both panes');
+    const moving = page.goto('http://127.0.0.1:5173/b.html').then(() => events.push(`goto ${page.url()}`));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual([]);
+    expect(release).toBeTypeOf('function');
+    release();
+    await moving;
+    expect(events).toEqual(['picture', 'goto http://127.0.0.1:5173/b.html']);
+  });
 
   it('names a picture by the screen its "ok" line names', () => {
     expect(evidenceLabel('ok HOME-DESIGN-1 390-ar: 12 cards')).toBe('HOME-DESIGN-1 390-ar');

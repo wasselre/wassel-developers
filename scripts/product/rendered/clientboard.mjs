@@ -373,6 +373,16 @@ async function checkBack(page, origin, width, lang) {
     await page.waitForTimeout(300);
     scrolled = await page.evaluate(() => Math.round(window.scrollY));
     if (scrolled < 500) throw new Error(`${label}: the list is too short to scroll (${scrolled})`);
+  } else {
+    // RV-D87-1: on a computer the table scrolls inside its own box; DataList keepPlace keeps that place on the entry.
+    scrolled = await page.evaluate(() => {
+      const box = document.querySelector('.sales-clients .standard-data-list__table-scroll');
+      if (!box) return -1;
+      box.scrollTop = 600;
+      return Math.round(box.scrollTop);
+    });
+    await page.waitForTimeout(300);
+    if (scrolled < 500) throw new Error(`${label}: the table is too short to scroll inside its box (${scrolled})`);
   }
   // The first client whose open button is on screen, below the header.
   const opened = await page.locator(openSelector).evaluateAll((buttons) => {
@@ -404,6 +414,7 @@ async function checkBack(page, origin, width, lang) {
     search: window.location.search,
     entry: window.history.state?.idx,
     y: Math.round(window.scrollY),
+    box: Math.round(document.querySelector('.sales-clients .standard-data-list__table-scroll')?.scrollTop ?? -1),
     query: document.querySelector('.sales-clients input[type="search"]')?.value ?? '',
     focused: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? '',
   }));
@@ -412,9 +423,10 @@ async function checkBack(page, origin, width, lang) {
   if (after.search !== before.search) problems.push(`the list's address changed («${before.search}» → «${after.search}»)`);
   if (after.query !== 'عميل') problems.push(`the search box reads «${after.query}»`);
   if (phone && Math.abs(after.y - scrolled) > 4) problems.push(`the list is at ${after.y} px, not ${scrolled}`);
+  if (!phone && Math.abs(after.box - scrolled) > 4) problems.push(`the table's own scroll is at ${after.box} px, not ${scrolled}`);
   if (after.focused !== opened) problems.push(`focus is on «${after.focused}», not «${opened}»`);
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
-  console.log(`ok ${label}: the client opened at its top; back kept the search, the chip${phone ? `, ${scrolled} px` : ''} and the focus on «${opened}», on the list's own history entry`);
+  console.log(`ok ${label}: the client opened at its top; back kept the search, the chip, ${phone ? `${scrolled} px` : `the table's own ${scrolled} px`} and the focus on «${opened}», on the list's own history entry`);
 }
 
 /** UI-CL-2: above the tight width (the app at 1440 beside the side menu, and 1366 without it) a manager's filters stay one

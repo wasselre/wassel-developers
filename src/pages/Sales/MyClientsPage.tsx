@@ -1336,6 +1336,7 @@ export default function MyClientsPage() {
             <DataList
               rows={rows}
               cards={slim}
+              keepPlace="sales-clients"
               columns={tableColumns}
               onOpen={(row) => openClient(row.id)}
               // A card names the next step in its fact, so its late line says only how late (P13.S2.1).

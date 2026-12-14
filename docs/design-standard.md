@@ -243,6 +243,8 @@ P13 keeps the ids of the owner-approved wording, prefixed P13 so they do not cla
 | P13.F3 | The location (path) shows once: in the top bar. The page does not repeat it. |
 | P13.F4 | Back is a quiet icon button at the start of the page header row, labelled with the page it returns to. |
 
+Recorded owner decision, 14 December 2026 (the owner, "I approve. Go work on the sales workspace.", after the design-fit study of every workspace: 47 page groups in 9 workspaces, one standard with scoped exceptions), choice B: P13.F2 is unchanged and Marketing has no exception to it. A workspace whose sections each hold places (Marketing: home, projects, studio, social, ads, results) folds its two navigation rows into this one bar: the current section as a picker at the start of the bar (it opens the workspace's sections, as Marketing's phone picker does today), that section's places after it.
+
 #### P13.S1 Page header: one row
 | Rule | |
 |---|---|
@@ -369,8 +371,10 @@ Recorded owner decision, 6 December 2026 (owner UI rule 12): L1.1 changed from "
 |---|---|
 | L3.1 | Counters first: at most four, each a number with what it means, red only for late. |
 | L3.2 | On a phone: one list, late first, filtered by person chips. |
-| L3.3 | On a computer: a person × stage grid where every cell is a button that lists its items beside the grid. |
+| L3.3 | On a computer: one list of what needs attention, late first, with the counters (L3.1) as its filters (P13.S3.4); each row names its person and its stage. |
 | L3.4 | Every item on a board shows its next step and who owns it. |
+
+Recorded owner decision, 14 December 2026 (the owner, "I approve. Go work on the sales workspace.", after the design-fit study of every workspace: 47 page groups in 9 workspaces, one standard with scoped exceptions), choice A: L3.3 changed from "On a computer: a person × stage grid where every cell is a button that lists its items beside the grid." to the text above. The manager's board stays a list of what needs attention; no person × stage grid is built.
 
 ### L4 Form (add or edit)
 | Rule | |
@@ -451,6 +455,17 @@ Recorded owner decision, 6 December 2026 (Property Management study of Osool, ph
 | Visit booking, delete file, send units | Pop-up or sheet (L5) |
 | Sales settings, technical settings | Settings (L7) |
 | WhatsApp, map, content calendar, document editor, file library, sign-in, reservation link, PDFs | Own layout: needs the owner's eye (marked on the canvas) |
+
+Recorded owner decision, 14 December 2026 (the owner, "I approve. Go work on the sales workspace.", after the design-fit study of every workspace: 47 page groups in 9 workspaces, one standard with scoped exceptions): six exceptions, each for the screens in its scope only. On those screens every other rule still holds; a screen outside a scope follows the standard in full. Where the row above says «own layout», these exceptions now say what that layout may do; the file library, sign-in, the reservation link and PDFs are not covered by them.
+
+| Exception | What differs from the standard | Why | Scope |
+|---|---|---|---|
+| E1 Live chat | The list and the conversation take the full height; no key-figure boxes (P13.S3); a chat row is two lines (about 72 px) instead of a 56–64 px table row; the content is measured with a chat open; on a phone the typing box replaces the page's action bar (P13.S9). | A conversation moves and grows; the typing box stays under the thumb; boxes and table rows have nothing to show here. | WhatsApp chats; the client page's WhatsApp tab. |
+| E2 Boards of columns | The board may scroll sideways inside its own box, as a wide table may (P10.3); the page never does. Cards follow the phone card rule (two to three lines). On a phone a board is one list (L3.2). | A stage or a day per column is the point of a board; more columns than fit is normal. | The clients board, the publishing board. Not the manager's board (L3, choice A above). |
+| E3 Editors with a live preview | The preview keeps the side third and stays in view while the form scrolls; no key-figure boxes (P13.S3); the device drawing keeps its real look (recorded decision of 13 December 2026, B1). | The person checks each word against the post as they type. | The writing card, the designer, brochures, document templates, the website editor, the document editor. |
+| E4 Calendars | A day cell may hold up to three items and «+n أخرى», taller than a table row; the week starts on Sunday (B6.5); on a phone the calendar is an agenda list. | A month is read as a grid; cutting it into rows loses the week. | The content calendar. |
+| E5 Maps | The map fills the content area; its list sits beside it on a computer and in a sheet on a phone. This was already «own layout» above. | A map needs its area to be usable. | The project finder, geo review and labelling, market intelligence. |
+| E6 Drawing canvases | Deferred: decided when the builders are reopened (`config/builders.json`). Until then nothing is excepted. | Closed today by their switch. | The model builder, the workflow builder. |
 
 ## 9. Inspection before handover: the checklist
 

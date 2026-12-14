@@ -158,9 +158,7 @@ export const MAX_PARTS = 12;
  * (coordinator, 7 Dec 2026, BW-2) and leave more of the account's machines free for a release meanwhile. A part stays
  * well under the screens job's 90-minute limit; each check keeps its own 45-minute limit.
  */
-// 2760 since 14 Dec 2026: with property.mjs's parts at their measured times the checks total 16,265 s, 65 s more than
-// six parts of 2700, so 2700 would start a seventh machine for 84 s of work.
-export const NIGHTLY_SHARD_SECONDS = 2760;
+export const NIGHTLY_SHARD_SECONDS = 2700;
 
 /**
  * GitHub's parts of these jobs: the slowest first, each into the first part it still fits in, else a new one; a job

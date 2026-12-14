@@ -41,8 +41,16 @@ import { context, run as session, samePath } from './session.mjs';
 // The two rendered checks GitHub runs when the diff reaches them; locally they can take most of an hour.
 export const LEFT_TO_CLOUD = ['design rendered', 'design screens'];
 
-// The deployment to wait for: each company has its own, named in this shell.
-const PRODUCTION = (process.env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '');
+/** The test company's address: main deploys only there (customers follow `release`, AGENTS.md product rule 8). */
+export const TEST_ORIGIN = 'https://test.app.wassel.re';
+/**
+ * The deployment to wait for: APP_ORIGIN when this shell names one, else the test company's. Without it a ship pushed to
+ * main and stopped before waiting (pm-money 7 Dec, pm-buildings 14 Dec 2026; coordinator: every ship waits for TEST).
+ */
+export function productionOrigin(env = process.env) {
+  return ((env.APP_ORIGIN ?? '').trim() || TEST_ORIGIN).replace(/\/+$/, '');
+}
+const PRODUCTION = productionOrigin();
 const WAIT_MINUTES = 15;
 const PUSH_ATTEMPTS = 3;
 
@@ -135,7 +143,6 @@ export function localPassed(stamp, head, { local }) {
 }
 
 async function waitForProduction(root, head) {
-  if (!PRODUCTION) throw new Stop('Set APP_ORIGIN to the deployment to wait for, or pass --no-wait.');
   const deadline = Date.now() + WAIT_MINUTES * 60_000;
   let last = '';
   let failure = 'no response yet';

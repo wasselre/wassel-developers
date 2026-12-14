@@ -139,7 +139,7 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   chose 196 (all 62 for 2 of them, 5 to 7 for most) and GitHub ran 1,240.
 - **Parts:** the chosen screen checks run one after another in parts of about 8 minutes on separate machines, at most
   12 machines a run; work that needs more goes into 12 longer parts (owner, 14 Dec 2026; 15-minute parts until then;
-  `SHARD_SECONDS`, `MAX_PARTS`). The nightly run and a run started by hand use parts of about 46 minutes, so all the
+  `SHARD_SECONDS`, `MAX_PARTS`). The nightly run and a run started by hand use parts of about 45 minutes, so all the
   checks take 6 machines, fewer minutes and more machines left free for a release (`NIGHTLY_SHARD_SECONDS`; a run
   started by hand can ask for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the
   measured times in `SLOW`; legal.mjs as its phone and computer widths, about 14 minutes each; property.mjs as twelve
@@ -274,10 +274,11 @@ $930 a month projected with the screen map); they moved to GitHub for that.
 `node scripts/ship.mjs` rebases, runs the checks, pushes that commit to main and waits for production to serve it. The
 checks run on GitHub on that exact commit, with the light local checks meanwhile (above); `--local` runs them on the
 computer (verify.mjs) instead, and ship does that by itself when GitHub refuses to run. When main moves during the
-checks, the rebased commit is checked again. Give it the test company's address:
+checks, the rebased commit is checked again. It waits for the test company's address (`https://test.app.wassel.re`)
+unless `APP_ORIGIN` names another (since 14 Dec 2026; before, a ship without it pushed and stopped without waiting):
 
 ```sh
-APP_ORIGIN=https://test.app.wassel.re node scripts/ship.mjs
+node scripts/ship.mjs
 ```
 
 The board note says which checks ran; say it in the pull request too.

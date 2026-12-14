@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { failedMessage, refusedFallback } from '../ship.mjs';
+import { failedMessage, productionOrigin, refusedFallback, TEST_ORIGIN } from '../ship.mjs';
 import { CheckTimeout } from './github.mjs';
 import {
   cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, nightlyWarning, plainLog, REFUSED,
@@ -529,5 +529,14 @@ describe('the nightly run, seen from ship and release-test (BW-3)', () => {
     // A push run is no nightly run; GitHub not answering is no warning.
     expect(await ask([run({ id: 30 })])).toMatch(/no nightly run/);
     expect(await nightlyWarning({ root: '.', deps: { slug: 'o/r', token: 't', fetchFn: async () => { throw new Error('offline'); } } })).toBeNull();
+  });
+});
+
+describe('ship.mjs waits for the test company unless APP_ORIGIN names another', () => {
+  it('defaults to TEST and trims what the shell gives', () => {
+    expect(TEST_ORIGIN).toBe('https://test.app.wassel.re');
+    expect(productionOrigin({})).toBe(TEST_ORIGIN);
+    expect(productionOrigin({ APP_ORIGIN: '  ' })).toBe(TEST_ORIGIN);
+    expect(productionOrigin({ APP_ORIGIN: ' https://other.app.wassel.re/ ' })).toBe('https://other.app.wassel.re');
   });
 });

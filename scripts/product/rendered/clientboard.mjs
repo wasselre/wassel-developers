@@ -258,15 +258,29 @@ async function checkReady(page, origin, width, height, role, lang) {
  */
 async function checkListFits(page, origin, role, lang) {
   const label = `clientboard-list-app-1366-${role}-${lang}`;
-  // With room, a row shows every action it has. Beside the side menu the same client must still reach each of them.
+  // With room, a row shows its main action as a button and one menu for the rest (P13.S4.4, owner rule 11; Sales design
+  // move, 14 Dec 2026). Beside the side menu the same client must still reach each of them.
+  const rowActions = async (row) => {
+    const main = await row.locator('[data-tight-actions] .standard-button:not([aria-haspopup="menu"])').first()
+      .evaluate((button) => (button.getAttribute('aria-label') || button.textContent || '').trim());
+    await row.locator('[data-tight-actions] [aria-haspopup="menu"]').click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor({ state: 'visible' });
+    const inMenu = await menu.locator('.standard-actions-menu__label').allTextContents();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    return [main, ...inMenu].filter(Boolean);
+  };
   await open(page, origin, 1366, 900, `?role=${role}&layout=list${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
-  const wide = await page.locator('.standard-data-list__table tbody tr').evaluateAll((rows) => rows.map((row) => ({
-    client: row.querySelector('.standard-data-list__row-open span span')?.textContent.trim() ?? '',
-    actions: [...row.querySelectorAll('.standard-data-list__action')].filter((action) => action.getBoundingClientRect().width > 0).map((action) => action.getAttribute('aria-label') || action.textContent.trim()),
+  const wideRows = page.locator('.standard-data-list__table tbody tr');
+  const wide = await wideRows.evaluateAll((rows) => rows.map((row) => ({
+    client: row.querySelector('.standard-data-list__row-open .sales-clients__name, .standard-data-list__row-open span span')?.textContent.trim() ?? '',
+    main: Boolean(row.querySelector('[data-tight-actions] .standard-button:not([aria-haspopup="menu"])')),
+    menu: Boolean(row.querySelector('[data-tight-actions] [aria-haspopup="menu"]')),
   })));
-  const short = wide.filter((row) => row.actions.length < 2);
-  if (!wide.length || short.length) throw new Error(`${label}: with room for all, ${short.length} of ${wide.length} rows show fewer than two actions`);
+  const bareWide = wide.filter((row) => !row.main || !row.menu);
+  if (!wide.length || bareWide.length) throw new Error(`${label}: with room for all, ${bareWide.length} of ${wide.length} rows miss the main action button or the menu`);
   await open(page, origin, 1366, 900, `?role=${role}&layout=list&frame=app${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
   const fit = await page.evaluate(() => {
@@ -290,14 +304,17 @@ async function checkListFits(page, origin, role, lang) {
   // The button and the opened menu together are exactly that client's actions: the first row, and one whose main action
   // is another.
   const rows = page.locator('.standard-data-list__table tbody tr');
-  const mains = await rows.evaluateAll((all) => all.map((row) => row.querySelector('[data-tight-actions] .standard-button')?.getAttribute('aria-label') ?? ''));
+  const mains = await rows.evaluateAll((all) => all.map((row) => ((button) => (button?.getAttribute('aria-label') || button?.textContent || '').trim())(row.querySelector('[data-tight-actions] .standard-button'))));
   const kind = (name) => name.replace(/[\d\s+]/g, '');
   const other = mains.findIndex((name) => kind(name) !== kind(mains[0]));
   if (other < 1) throw new Error(`${label}: every row has the same main action («${mains[0]}»), so only one kind of row is checked`);
+  const expectedOf = {};
+  for (const index of [0, other]) expectedOf[index] = await rowActions(wideRows.nth(index));
   const opened = [];
   for (const index of [0, other]) {
     const row = rows.nth(index);
-    const { client, actions: expected } = wide[index];
+    const { client } = wide[index];
+    const expected = expectedOf[index];
     // The same row in both tables: the tight one writes the stage after the name.
     if (!client || !(await row.locator('.standard-data-list__row-open').textContent()).includes(client)) throw new Error(`${label}: row ${index + 1} is not «${client}», as it is with room`);
     await row.locator('[data-tight-actions] [aria-haspopup="menu"]').click();

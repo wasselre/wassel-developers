@@ -1049,11 +1049,11 @@ export default function MyClientsPage() {
     if (!named && !row.status) return null;
     return (
       // A long line ends in «…»; the whole of it shows on hover.
-      <span className="sales-clients__sub" data-stage-status={row.status ? '' : undefined}
+      <span className="sales-clients__sub"
         title={[named, row.status && `${t.columns.status}: ${row.status}`].filter(Boolean).join(' · ')}>
         {named && <span className="font-bold text-brand-shade">{named}</span>}{named && row.status && ' · '}
         {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
-        {row.status && <>{t.columns.status}: {row.status}</>}
+        {row.status && <span data-stage-status="">{t.columns.status}: {row.status}</span>}
       </span>
     );
   };
@@ -1115,7 +1115,7 @@ export default function MyClientsPage() {
             // P13.S9.4: one line on a card, the step then its time.
             <span>{row.nextText}{row.nextText && when && ' · '}{when && <Num className="whitespace-nowrap">{when}</Num>}</span>
           ) : (
-            <span className="sales-clients__cell">
+            <span className={`sales-clients__cell${tight ? ' text-sm' : ''}`}>
               {row.nextText && <span className="sales-clients__name">{row.nextText}</span>}
               {when && <Num className="sales-clients__sub whitespace-nowrap">{when}</Num>}
             </span>
@@ -1124,8 +1124,9 @@ export default function MyClientsPage() {
       },
     },
     // P13.S5.2, P11.2: how late, in words, in its own column (study change ④); late rows still come first and keep the
-    // red edge. A card says it on its second line.
-    ...(cards ? [] : [{
+    // red edge. A card says it on its second line, and a tight page (beside the side menu) under the name, as before, so
+    // its table fits without sideways scrolling.
+    ...(cards || tight ? [] : [{
       key: 'late',
       label: t.columns.late,
       kind: 'text' as const,
@@ -1137,7 +1138,8 @@ export default function MyClientsPage() {
       key: 'owner',
       label: t.columns.owner,
       kind: 'text' as const,
-      render: (row: ClientRow) => <span className="sales-clients__one-line" title={row.owner}>{row.owner}</span>,
+      // One line with room; a tight page lets the name wrap, as before, so the table fits beside the side menu.
+      render: (row: ClientRow) => tight ? <span>{row.owner}</span> : <span className="sales-clients__one-line" title={row.owner}>{row.owner}</span>,
     }] : []),
     // «آخر التعاملات» on a computer: the outcome stands in the budget's place, so the row keeps its width; the budget is
     // in every other view, on the phone card and on the client's page. P13.S5.4: the unit is said once, in the header.
@@ -1148,7 +1150,11 @@ export default function MyClientsPage() {
       phone: 'number' as const,
       render: (row: ClientRow) => {
         const text = budgetText(row.sc.view, language, cards);
-        return text ? <Num className="whitespace-nowrap">{text}</Num> : <span>—</span>;
+        if (!text) return <span>—</span>;
+        // A tight page lets a range break after its dash, each amount whole, so the table fits beside the side menu.
+        return tight && !cards
+          ? <span style={{ whiteSpace: 'normal' }}>{text.split(' – ').map((part, index) => <span key={part}>{index > 0 && ' – '}<Num className="whitespace-nowrap">{part}</Num></span>)}</span>
+          : <Num className="whitespace-nowrap">{text}</Num>;
       },
     }]),
     // P13.S4.4, owner rule 11: the next step as one button with its icon, and every other action in the row's one menu.
@@ -1281,8 +1287,8 @@ export default function MyClientsPage() {
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
               // A card names the next step in its fact, so its late line says only how late (P13.S2.1).
               lateReason={recent ? undefined : (row) => (cards ? row.lateBy || undefined : row.late)}
-              // P13.S5.2: on a computer how late is its own column; a card keeps the reason on its second line.
-              lateReasonLine={cards}
+              // P13.S5.2: on a computer with room how late is its own column; a card or a tight page keeps the reason as a line.
+              lateReasonLine={cards || tight}
               quietRow={(row) => row.closed}
               openCue
               totalShownElsewhere

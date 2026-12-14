@@ -619,10 +619,18 @@ async function checkPhonePolish(page, origin, lang) {
   await page.goto(`${origin}${PREVIEW}?rows=full&buildings=many${lang === 'en' ? '&lang=en' : ''}`, { waitUntil: 'networkidle' });
   await ready(page);
   const reasons = await page.locator('.pm-props__units-cards .standard-data-list__late-reason').evaluateAll((els) => els.map((el) => ({
-    text: el.textContent ?? '', lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) })));
+    text: el.textContent ?? '', lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+    cut: el.scrollWidth > el.clientWidth + 1 })));
   if (!reasons.length) throw new Error(`${label}: no units reason to check`);
   const wrapped = reasons.filter((r) => r.lines > 1);
   if (wrapped.length) throw new Error(`${label}: a units reason wraps (${wrapped.map((r) => r.text).join(' | ')})`);
+  // UI-PB-01: a reason is never cut: its warning and «+n» stay readable on a phone, where there is no hover.
+  const cut = reasons.filter((r) => r.cut);
+  if (cut.length) throw new Error(`${label}: a units reason is cut (${cut.map((r) => r.text).join(' | ')})`);
+  // Arabic stays at three lines; long English states («Lease ended · Needs inspection») may take a fourth rather than
+  // cut a warning (owner rule 16), within the 140 px every phone card keeps (basics).
+  const tall = await page.locator('.pm-props__units-cards .standard-data-list__card-open').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > 120).length);
+  if (lang === 'ar' && tall) throw new Error(`${label}: ${tall} units card(s) are over three lines`);
   if (plus(reasons.map((r) => r.text)).length) throw new Error(`${label}: «+n» is not isolated left to right in ${plus(reasons.map((r) => r.text)).join(' | ')}`);
   // Back from a unit: same scroll, focus on its card.
   await backKeepsPlace(page, `${label}-unit`, /unit=/);
@@ -637,6 +645,10 @@ async function checkPhonePolish(page, origin, lang) {
   await ready(page);
   const facts = await page.locator('.standard-data-list__card-fact > span:first-child').allTextContents();
   if (facts.some((f) => /المستأجر|Tenant|الإيجار السنوي|Annual rent/.test(f))) throw new Error(`${label}: a building's units card still labels the tenant or rent apart (${facts.join(', ')})`);
+  // UI-PB-02 / -03: English reads the name before the rent; a unit with no lease says so instead of a bare «—».
+  const tenancy = await page.locator('.standard-data-list__card-fact strong').allTextContents();
+  if (lang === 'en' && tenancy.some((x) => /^SAR/.test(x.trim()))) throw new Error(`${label}: the rent comes before the tenant (${tenancy.join(' | ')})`);
+  if (tenancy.some((x) => x.trim() === '—')) throw new Error(`${label}: a building's units card shows a bare «—» (${tenancy.join(' | ')})`);
   console.log(`ok ${label}`);
 }
 

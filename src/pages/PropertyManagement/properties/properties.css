@@ -815,16 +815,13 @@
   .pm-props__unit-cell--one-line .pm-props__unit-context { flex: 1 1 0; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* Units list on a phone: the reason sits beside the occupancy tag and ends in «…» rather than wrapping to a line of
-   its own, so the card stays name / tag + reason / lease · readiness (P13.S9.4, RV-QC-PS-1, UI-SP-02-R1). The full
-   reasons are read with the open button and shown on the opened unit. */
+/* Units list on a phone: the lease · readiness fact sits beside the occupancy tag and the reason takes the next line
+   whole, so the card stays name / tag + states / reason and no warning or «+n» is cut (P13.S9.4, owner rule 16,
+   RV-QC-PS-1, UI-SP-02-R1, UI-PB-01). Only the visual order changes; the open button still reads tag, reason, states. */
 .pm-props__units-cards { display: contents; }
 @media (max-width: 767px) {
   .pm-props__units-cards .standard-data-list__card-line > .standard-data-list__late-reason {
-    flex: 1 1 5rem;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    order: 1;
+    flex: 1 0 100%;
   }
 }

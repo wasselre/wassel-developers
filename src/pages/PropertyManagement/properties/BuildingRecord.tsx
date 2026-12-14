@@ -111,7 +111,7 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
   const shown = useMemo(() => filterUnits(allUnits, search, view), [allUnits, search, view]);
   const rows: UnitRow[] = shown.map((u) => ({ id: u.id, name: u.label, u }));
   const filtered = Boolean(search.trim()) || view !== 'all';
-  const tenancyLine = (r: UnitRow) => (r.u.lease ? [r.u.lease.tenant?.name ?? '—', ...(b?.can.money && r.u.lease.annual_rent != null ? [money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')] : [])].join(' · ') : '—');
+  const tenancyLine = (r: UnitRow) => (r.u.lease ? [r.u.lease.tenant?.name ?? '—', ...(b?.can.money && r.u.lease.annual_rent != null ? [money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')] : [])].join(' · ') : t('بلا عقد', 'No lease'));
   const columns: DataColumn<UnitRow>[] = [
     { key: 'name', label: t('الوحدة', 'Unit'), kind: 'text', primary: true, phone: 'title', value: (r) => r.name },
     { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.u.occupancy, isAr),
@@ -129,7 +129,9 @@ export default function BuildingRecord({ id, fallbackHref, backLabel, saved, onE
       render: (r: UnitRow) => (r.u.lease?.annual_rent != null ? <Num>{money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')}</Num> : <span>—</span>) }] : []),
     // A phone card says the tenant and the rent as one unlabelled fact, «الاسم · 40,000 ر.س», so they share a line (UI-SP-02-R2).
     ...(narrow && b?.can.tenancy ? [{ key: 'tenancy', label: '', kind: 'text' as const, phone: 'fact' as const, value: (r: UnitRow) => tenancyLine(r),
-      render: (r: UnitRow) => <span><bdi>{tenancyLine(r)}</bdi></span> }] : []),
+      // The name alone is isolated, so English reads «name · SAR 54,000.00» whatever script the name is in (UI-PB-02).
+      render: (r: UnitRow) => (r.u.lease ? <span><bdi>{r.u.lease.tenant?.name ?? '—'}</bdi>{b?.can.money && r.u.lease.annual_rent != null
+        ? <> · <Num>{money(Number(r.u.lease.annual_rent), isAr ? 'ar' : 'en')}</Num></> : null}</span> : <span>{t('بلا عقد', 'No lease')}</span>) }] : []),
   ];
   const lateOf = (r: UnitRow) => (r.u.late && Number(r.u.late.amount) > 0 ? t(`إيجار متأخر ${number(r.u.late.days)} يوماً`, `Rent ${number(r.u.late.days)} days late`) : undefined);
 

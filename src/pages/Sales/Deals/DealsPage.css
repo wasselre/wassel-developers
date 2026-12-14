@@ -1,35 +1,4 @@
-/* The deals list (Sales review point 21): stages, then one card per deal whose columns line up. */
-.deals-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--standard-space-8);
-}
-
-.deals-stage {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--standard-space-8);
-  flex: 0 0 auto;
-  min-height: var(--standard-tap-computer);
-  padding: 0 var(--standard-space-12);
-  border: 1px solid var(--standard-border-20);
-  border-radius: var(--standard-radius-chip);
-  background: var(--standard-white);
-  color: var(--standard-earth);
-  font-family: var(--standard-font-family);
-  font-size: var(--standard-text-14);
-  font-weight: var(--standard-weight-bold);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.deals-stage[aria-selected='true'] {
-  border-color: var(--standard-earth);
-  background: var(--standard-earth);
-  color: var(--standard-cream);
-}
-
-.deals-stage:focus-visible,
+/* The deals list (Sales review point 21): one card per deal whose columns line up; the stages are the filter row's views. */
 .deals-card:focus-visible {
   outline: 2px solid var(--standard-copper);
   outline-offset: 2px;
@@ -99,17 +68,6 @@
 }
 
 @media (max-width: 767px) {
-  /* One line that swipes; the page itself never scrolls sideways. */
-  .deals-stages {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .deals-stage {
-    min-height: var(--standard-tap-phone);
-  }
-
   .deals-card {
     grid-template-columns: minmax(0, 1fr) auto;
   }

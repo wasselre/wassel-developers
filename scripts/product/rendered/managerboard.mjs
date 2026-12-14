@@ -387,6 +387,37 @@ async function checkCounters(page, origin, lang) {
   console.log(`ok managerboard-counters-${lang}: the four figures keep their words beside the side menu, open or folded`);
 }
 
+// Sales design move 1c (P13.S1, S2): the Deals tab is the board's own view, so it draws no second title, and its stages
+// are the views of its one filter row, straight under the board's tabs, with their counts; nothing sits alone between.
+async function checkDealsList(page, origin, width, height, lang) {
+  const en = lang === 'en';
+  const label = `managerboard-${width}-deals-list-${lang}`;
+  await open(page, origin, width, height, `?role=manager&view=deals${en ? '&lang=en' : ''}`);
+  await page.locator('[data-row-open]').first().waitFor({ state: 'visible' });
+  const problems = [];
+  const titles = await page.locator('h1').count();
+  if (titles !== 1) problems.push(`${titles} page titles (h1), not the board's one`);
+  const controls = page.locator('.standard-list-controls').first();
+  const allOpen = controls.locator('.standard-list-controls__view', { hasText: en ? 'All open' : 'كل المفتوحة' }).first();
+  if (!await allOpen.count()) problems.push('the stages are not the filter row\'s views');
+  else if (!/\d/.test(await allOpen.textContent())) problems.push('the «all open» view shows no count');
+  const gap = await page.evaluate(() => {
+    const tabs = document.querySelector('.standard-tabs__list');
+    const row = document.querySelector('.standard-list-controls');
+    return tabs && row ? Math.round(row.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom) : null;
+  });
+  if (gap === null || gap > 24) problems.push(`the filter row starts ${gap} px under the board's tabs, not within 24`);
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  const before = await page.locator('[data-row-open]').count();
+  await controls.locator('.standard-list-controls__view', { hasText: en ? 'Completed' : 'مكتمل' }).first().click().catch(async () => {
+    await controls.locator('.standard-list-controls__view--more').click();
+    await page.getByRole('button', { name: new RegExp(en ? 'Completed' : 'مكتمل') }).last().click();
+  });
+  await page.waitForFunction((n) => document.querySelectorAll('[data-row-open]').length !== n, before).catch(() => problems.push('choosing «completed» did not change the list'));
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  console.log(`ok ${label}: one title, the stages are the filter row's views with counts, ${gap} px under the board's tabs`);
+}
+
 async function checkDeals(page, origin, width, height) {
   const w = WORDS.ar;
   const label = `managerboard-${width}-deals`;
@@ -471,6 +502,7 @@ async function main() {
       for (const lang of ['ar', 'en']) await checkLongLists(page, server.origin, width, height, lang);
       await checkAgent(page, server.origin, width, height);
       await checkDeals(page, server.origin, width, height);
+      for (const lang of ['ar', 'en']) await checkDealsList(page, server.origin, width, height, lang);
       for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);
     }
     for (const lang of ['ar', 'en']) await checkGridRoom(page, server.origin, lang);

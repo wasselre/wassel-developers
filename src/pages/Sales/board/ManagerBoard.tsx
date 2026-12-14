@@ -146,7 +146,7 @@ export default function ManagerBoard() {
     <div className="board">
       {(k === 'performance' || k === 'alarms') && period}
       {k === 'performance' && range && <PerformanceZone from={range.from} to={range.to} person={person} version={version} onPickPerson={setPerson} onLoading={setLoading} onReload={reload} />}
-      {k === 'deals' && <Suspense fallback={<LoadingShapes variant="list" label={t('Loading…', 'جارٍ التحميل…')} />}><DealsPage /></Suspense>}
+      {k === 'deals' && <Suspense fallback={<LoadingShapes variant="list" label={t('Loading…', 'جارٍ التحميل…')} />}><DealsPage refresh={version} /></Suspense>}
       {k === 'alarms' && range && <AlarmsZone timeZone={timezone} from={range.from} to={range.to} person={person} version={version} onChanged={reload} />}
       {k === 'performance' && canTools && <BoardTools />}
     </div>

@@ -10,6 +10,7 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { DealsApiContext, type DealsApi } from '@/lib/deals/deals';
+import { buildBrokersFixture } from '../brokers/fixture';
 import { installBoardPreviewRpc } from '@/lib/salesBoard/client';
 import ManagerBoard from '@/pages/Sales/board/ManagerBoard';
 import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
@@ -85,11 +86,8 @@ useAppStore.setState({
   saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'The design preview saves nothing.' }),
 } as never);
 
-const dealsApi: DealsApi = {
-  list: async () => ({ can_manage: true, can_extend: true, deals: [] }),
-  state: async () => { throw new Error(language === 'ar' ? 'لا صفقات في هذه المعاينة' : 'No deals in this preview'); },
-  action: async () => undefined,
-};
+// The Deals tab lists the brokers preview's sample deals, so its stages, counts and filter row are seen in the board.
+const dealsApi: DealsApi = buildBrokersFixture({ role: 'manager', status: 'ready', fail: '', many: false }).dealsApi;
 
 /** Stands in for the task and client pages a board item opens; back returns to the board as it was (F5). */
 function Destination({ kind }: { kind: 'client' | 'followup' }) {

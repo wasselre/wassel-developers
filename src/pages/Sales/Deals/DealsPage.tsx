@@ -14,7 +14,6 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { standardDirection } from '@/components/ui/standard/language';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
-import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState } from '@/components/ui/standard/States';
@@ -37,19 +36,23 @@ const defaultFiles: DealFiles = {
 const DANGER: ReadonlySet<DealFlag> = new Set<DealFlag>(['hold_ended', 'transfer_overdue', 'handover_overdue']);
 const SHOWN: Array<DealStage | 'open'> = ['open', 'requested', 'confirmed', 'financing', 'transfer', 'handover', 'completed', 'refund', 'closed'];
 
-export default function DealsPage({ files = defaultFiles }: { files?: DealFiles }) {
+/**
+ * The manager board's Deals view (ManagerBoard): the board's title and tab name it, so this draws no title of its own,
+ * and the stages are the views of its one filter row (P13.S1, S2; Sales design move 1c). `refresh` moves when the board
+ * is refreshed, so its «تحديث» reloads the deals too.
+ */
+export default function DealsPage({ files = defaultFiles, refresh = 0 }: { files?: DealFiles; refresh?: number }) {
   const api = useContext(DealsApiContext);
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const [version, setVersion] = useState(0);
-  const { data: list, failure, loading, reload } = useLoad(async () => { const next = await api.list(); setVersion((v) => v + 1); return next; }, [api], dealError);
+  const { data: list, failure, reload } = useLoad(async () => { const next = await api.list(); setVersion((v) => v + 1); return next; }, [api, refresh], dealError);
   const load = () => reload().catch(() => undefined);
   const [closed, setClosed] = useState(0);
   const [filters, setFilters] = useState<DealFilters>(DEFAULT_FILTERS);
   const [params, setParams] = useSearchParams();
   const openId = params.get('deal');
   const seesRequests = useHas('sales', 'reservation_requests.view');
-  const stages = useRef<HTMLDivElement>(null);
 
   const rows = list?.deals ?? [];
   const now = new Date();
@@ -82,10 +85,6 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
     restoreRowFocus(name);
   }, [openId]);
   const set = (patch: Partial<DealFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  // On a phone the stages are one line that swipes: the chosen one is brought into sight.
-  useEffect(() => {
-    if (narrow) stages.current?.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [narrow, filters.stage, list]);
   const methodWord = (m: DealFilters['method']) => (m === 'cash' ? t('نقداً', 'Cash') : t('تمويل بنكي', 'Bank financing'));
   const chosen: ActiveFilter[] = [
     filters.project && { key: 'project', label: `${t('المشروع', 'Project')}: ${projects.find(([id]) => id === filters.project)?.[1] ?? ''}`, onRemove: () => set({ project: '' }) },
@@ -97,11 +96,6 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
 
   return (
     <section className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} aria-label={t('الصفقات', 'Deals')}>
-      {/* The «all open» stage below says how many there are, so the title does not repeat it (P13.S2.2). */}
-      <PageTop title={t('الصفقات', 'Deals')} phone={narrow} refresh={{ onClick: () => { void load(); }, busy: loading }}
-        help={{ topic: t('الصفقات', 'Deals'), content: <p>{list?.can_manage ? t('كل حجوزات المبيعات من الحجز حتى التسليم، وما تنتظره كل صفقة.', 'Every reservation in Sales, from the reservation to the handover, and what each deal waits for.')
-          : t('حجوزات عملائك من الحجز حتى التسليم، وما تنتظره كل صفقة.', 'Your clients’ reservations, from the reservation to the handover, and what each deal waits for.')}</p> }} />
-
       {seesRequests && <ReservationRequests isAr={isAr} version={version} onOpenDeal={(id) => setOpen(id)} onChanged={() => void load()} />}
 
       <ScreenState
@@ -110,12 +104,11 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
         failed={{ message: failure?.message ?? '', attempt: failure?.attempt ?? 1, onRetry: () => reload() }}
       >
         <div className="brokers-screen">
-          <div ref={stages} className="deals-stages" role="tablist" aria-label={t('مراحل الصفقات', 'Deal stages')}>
-            {SHOWN.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.stage === s} className="deals-stage" onClick={() => set({ stage: s })}>
-              {s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1]} <b className="deals-stage__count"><Num>{counts[s]}</Num></b>
-            </button>)}
-          </div>
-          <div className="deals-filter"><ListControls search={filters.search} onSearchChange={(search) => set({ search })}
+          {/* The stages are the row's views, each with its count; «كل المفتوحة» says how many there are (P13.S2.2). */}
+          <div className="deals-filter"><ListControls
+            views={SHOWN.map((s) => ({ key: s, label: s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1], count: counts[s] }))}
+            activeView={filters.stage} onViewChange={(stage) => set({ stage: stage as DealFilters['stage'] })} defaultView="open" fitViews
+            search={filters.search} onSearchChange={(search) => set({ search })}
             searchLabel={t('بحث في الصفقات', 'Search deals')} searchPlaceholder={t('العميل أو الجوال أو المشروع أو الوحدة', 'Client, phone, project or unit')}
             quickFilters={[{ key: 'action', label: `${t('تحتاج إجراء', 'Needs action')} ${counts.needs_action}` }]}
             activeFilters={filters.needsAction ? ['action'] : []} onActiveFiltersChange={(keys) => set({ needsAction: keys.includes('action') })}

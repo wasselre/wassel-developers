@@ -229,8 +229,36 @@ export function readinessText(code: string, isAr: boolean): string {
   return w ? w[isAr ? 0 : 1] : code;
 }
 
+// ---------------------------------------------------------------- Ejar-ready in one task (migration 20261216200000)
+
+export interface EjarReadyPerson { id: string; name: string; kind: 'person' | 'organisation'; role?: string }
+
+/** What «تجهيز العقد لإيجار» needs: the readiness, the records it involves (names only) and the parts the caller may fill in. */
+export interface EjarReadyRead {
+  readiness: LeaseReadiness;
+  lease: { id: string; number: string; status: string; ejar_number: string | null };
+  unit: { id: string; label: string; building_id: string | null };
+  owners: EjarReadyPerson[];
+  tenants: EjarReadyPerson[];
+  can: { properties: boolean; parties: boolean; identity: boolean; ownership: boolean; office: boolean; record: boolean };
+}
+
+/** One save for every part; each part goes through its own action and key in the database. */
+export interface EjarReadyPayload {
+  lease_id: string;
+  request_key: string;
+  building?: { id: string; expected_version?: number } & EjarBuildingDetails;
+  unit?: { id: string; expected_version?: number } & EjarUnitDetails;
+  ibans?: Array<{ party_id: string; iban_number: string; alias_name: string; bank_name?: string }>;
+  parties?: Array<{ id: string; expected_version?: number; id_type?: string | null; id_number?: string | null } & EjarPartyDetails>;
+}
+
 export const ejarApi = {
   readiness: (leaseId: string) => call<LeaseReadiness>('app_pm_ejar_readiness', { p_lease: leaseId }),
+  /** «تجهيز العقد لإيجار»: readiness plus what the task needs (pm.ejar.readiness or pm.ejar.send). */
+  ready: (leaseId: string) => call<EjarReadyRead>('app_pm_ejar_ready', { p_lease: leaseId }),
+  /** Saves every part in one transaction and answers the lease's fresh readiness. */
+  readySave: (payload: EjarReadyPayload) => call<LeaseReadiness & { repeated?: boolean }>('app_pm_ejar_ready_save', { p_payload: payload }),
   readinessList: (limit = 100) => call<Array<Omit<LeaseReadiness, 'items'> & { number: string }>>('app_pm_ejar_readiness_list', { p_limit: limit }),
   office: () => call<EjarOffice>('app_pm_ejar_office'),
   saveOffice: (input: EjarOfficeInput) => call<{ ok: true; office: EjarOffice }>('app_pm_ejar_office_save', { p_payload: input }),

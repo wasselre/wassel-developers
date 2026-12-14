@@ -22,7 +22,7 @@ import {useAppStore} from '@/stores/appStore';
 import {useAccessStore} from '@/lib/access/useAccess';
 import type {GrantScope, MyAccess} from '@/lib/access/types';
 import {PmApiContext, type PmApi, type Row} from '@/lib/propertyManagement/api';
-import {EjarApiContext, type EjarApi} from '@/lib/propertyManagement/ejar';
+import {EjarApiContext, type EjarApi, type LeaseReadiness, type ReadinessItem} from '@/lib/propertyManagement/ejar';
 import {PmPapersContext, type PmPapersApi} from '@/pages/PropertyManagement/papersDesign';
 import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 import {LeaseRecord} from '@/pages/PropertyManagement/LeaseRecord';
@@ -70,7 +70,9 @@ const wait = <T,>(name: string, value: () => T): Promise<T> => {
 
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.parties.view', 'pm.parties.manage', 'pm.agreements.view', 'pm.leasing.view', 'pm.leasing.manage',
   'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage', 'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.settle',
-  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling', 'pm.maintenance.manage', 'pm.leases.renew'].filter((k) => !deny.has(k));
+  'pm.history.view', 'pm.papers.view', 'pm.leases.schedule_view', 'pm.parties.tenant_page', 'pm.parties.owner_page', 'pm.leasing.request_from_unit', 'pm.leasing.create_lease', 'pm.settings.rent_ceiling', 'pm.maintenance.manage', 'pm.leases.renew',
+  // «تجهيز العقد لإيجار» only with ?ejar=ready, so the other checks see the «إيجار» card as before.
+  ...(params.get('ejar') === 'ready' ? ['pm.ejar.readiness'] : [])].filter((k) => !deny.has(k));
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management',
   name_ar: 'إدارة الأملاك', member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
@@ -154,7 +156,40 @@ const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
   };
   return known[name] ?? (() => Promise.reject(new Error('SYNTHETIC: not in this preview (' + name + ')')));
 } });
-const ejarApi = new Proxy({} as EjarApi, { get: (_t, name: string) => name === 'papers' ? async () => ({ papers: [], can: { attach: false } }) : () => Promise.reject(new Error('SYNTHETIC: not in this preview')) });
+/** «تجهيز العقد لإيجار» on lease lp (?ejar=ready): building b1, unit u2, owner po and tenant pt lack Ejar details; a save takes what it fixes away. */
+const ejarState = { building: false, unit: false, iban: false, birth: false };
+const ejarItems = (): ReadinessItem[] => [
+  { area: 'office', code: 'office_not_linked', level: 'error', entity: 'office', entity_id: null },
+  ...(ejarState.building ? [] : [{ area: 'property', code: 'property_number_missing', level: 'error', entity: 'building', entity_id: 'b1' } as ReadinessItem]),
+  ...(ejarState.unit ? [] : [{ area: 'unit', code: 'unit_type_missing', level: 'error', entity: 'unit', entity_id: 'u2' } as ReadinessItem]),
+  ...(ejarState.iban ? [] : [{ area: 'owner', code: 'iban_missing', level: 'error', entity: 'unit', entity_id: 'u2' } as ReadinessItem]),
+  ...(ejarState.birth ? [] : [{ area: 'tenant', code: 'birth_date_missing', level: 'warning', entity: 'party', entity_id: 'pt' } as ReadinessItem]),
+];
+const ejarReadiness = (): LeaseReadiness => {
+  const items = ejarItems();
+  return { lease_id: 'lp', ready: !items.some((i) => i.level === 'error'), errors: items.filter((i) => i.level === 'error').length, warnings: items.filter((i) => i.level === 'warning').length,
+    items, derived: { contract_type: 'residential', billing_type: 'monthly', contract_start_date: null, contract_end_date: null, annual_rent: 96000 }, checked_at: 'syn-' + calls.length };
+};
+const ejarFake: Partial<EjarApi> = {
+  readiness: () => wait('ejar_readiness', ejarReadiness),
+  ready: () => wait('ejar_ready', () => ({ readiness: ejarReadiness(), lease: { id: 'lp', number: 'L-SYN-3', status: 'approved', ejar_number: null },
+    unit: { id: 'u2', label: 'برج تجريبي · 102', building_id: 'b1' }, owners: [{ id: 'po', name: 'مالك تجريبي SYNTHETIC', kind: 'person' }],
+    tenants: [{ id: 'pt', name: tenants[0]!.name, kind: 'person', role: 'tenant' }],
+    can: { properties: true, parties: true, identity: !deny.has('pm.parties.identity'), ownership: true, office: false, record: true } })),
+  details: ((entity: string, id: string) => wait('ejar_details', () => entity === 'building'
+    ? { id, version: 1, ejar_facilities: {}, on_ejar: false, can: { manage: true } }
+    : entity === 'unit' ? { id, version: 1, ejar_amenities: {}, on_ejar: false, can: { manage: true } }
+      : { id, version: 1, has_birth_date: false, verified_on_ejar: false, ibans: [], can: { manage: true, identity: !deny.has('pm.parties.identity') } })) as EjarApi['details'],
+  readySave: (payload) => { calls.push({ name: 'ejarReadySave', args: [payload] }); return wait('ejar_ready_save', () => {
+    if (payload.building) ejarState.building = true;
+    if (payload.unit) ejarState.unit = true;
+    if (payload.ibans?.length) ejarState.iban = true;
+    if (payload.parties?.some((p) => p.birth_date)) ejarState.birth = true;
+    return ejarReadiness();
+  }); },
+};
+const ejarApi = new Proxy({} as EjarApi, { get: (_t, name: string) => name === 'papers' ? async () => ({ papers: [], can: { attach: false } })
+  : params.get('ejar') === 'ready' && name in ejarFake ? ejarFake[name as keyof EjarApi] : () => Promise.reject(new Error('SYNTHETIC: not in this preview')) });
 const papersApi: PmPapersApi = { read: async () => [], view: async () => ({ url: '', original_name: '', mime_type: 'text/plain' }), download: async () => ({ url: '' }) };
 const sentRequests: { id: string; party_id: string }[] = [];
 const created: Row[] = [];

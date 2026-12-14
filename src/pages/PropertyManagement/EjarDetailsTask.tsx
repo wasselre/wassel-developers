@@ -174,7 +174,7 @@ function Box({ field, label, values, problems, onChange, disabled, hint, digits,
     dir={digits ? 'ltr' : undefined} inputMode={digits ? 'numeric' : undefined} validate={(v) => problems({ ...values, [field]: v })[field]} inputRef={inputRef} />;
 }
 
-function BuildingFields({ values, onChange, disabled, read }: { values: BuildingValues; onChange: (v: BuildingValues) => void; disabled: boolean; read: EjarBuildingRead }) {
+export function BuildingFields({ values, onChange, disabled, read }: { values: BuildingValues; onChange: (v: BuildingValues) => void; disabled: boolean; read: EjarBuildingRead }) {
   const t = useT();
   const isAr = useIsAr();
   const set = (k: BuildingField) => (v: string) => onChange({ ...values, [k]: v });
@@ -229,7 +229,7 @@ function BuildingFields({ values, onChange, disabled, read }: { values: Building
   </>;
 }
 
-function UnitFields({ values, onChange, disabled, read }: { values: UnitValues; onChange: (v: UnitValues) => void; disabled: boolean; read: EjarUnitRead }) {
+export function UnitFields({ values, onChange, disabled, read }: { values: UnitValues; onChange: (v: UnitValues) => void; disabled: boolean; read: EjarUnitRead }) {
   const t = useT();
   const isAr = useIsAr();
   const problems = (v: Record<string, string>) => unitProblems(v as unknown as UnitValues, isAr);
@@ -255,7 +255,7 @@ function fullDate(value: string, language: 'ar' | 'en'): string | undefined {
   try { return `${formatDate(v, new Date(), language)} · ${hijriLine(v, language)}`; } catch { return undefined; }
 }
 
-function PartyFields({ values, onChange, read, organisation, today }: { values: PartyValues; onChange: (v: PartyValues) => void; read: EjarPartyRead; organisation?: boolean; today: string }) {
+export function PartyFields({ values, onChange, read, organisation, today }: { values: PartyValues; onChange: (v: PartyValues) => void; read: EjarPartyRead; organisation?: boolean; today: string }) {
   const { t, isAr, language } = usePmText();
   const problems = (v: Record<string, string>) => partyProblems(v as unknown as PartyValues, today, isAr);
   const asRecord = values as unknown as Record<string, string>;

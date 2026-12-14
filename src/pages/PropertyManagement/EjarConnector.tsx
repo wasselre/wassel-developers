@@ -29,7 +29,7 @@ import {
 import { pmError } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from './parts';
 import { PmCard } from './standardPm';
-import { EjarDetailsTask } from './EjarDetailsTask';
+import { EjarReadyTask } from './lease/EjarReadyTask';
 
 /** The service that sends the activation request. Off until switched on, so its buttons stay hidden (rule 10). */
 export const EJAR_ACTIVATION_SERVICE = EJAR_SERVICE;
@@ -234,16 +234,17 @@ export function LeaseReadinessPanel({ leaseId, number }: { leaseId: string; numb
   const t = useT();
   const api = useContext(EjarApiContext);
   const { data, error, attempt, status, reload } = useEjarLoad(() => api.readiness(leaseId), [leaseId]);
-  // The record an item names, opened in Ejar's details form; saving reads the lease's readiness again.
-  const [editing, setEditing] = useState<{ entity: FormEntity; id: string } | null>(null);
+  // An item's «إكمال البيانات» opens the lease's one task («تجهيز العقد لإيجار»), which fills in every record the lease
+  // needs together; saving reads the lease's readiness again.
+  const [editing, setEditing] = useState(false);
   return <div className="rounded-2xl border border-[rgba(107,66,38,0.18)] bg-white p-4" aria-live="polite">
     <h4 className="mb-3 text-lg font-bold text-charcoal">{t('ما ينقص العقد', 'What the lease lacks')} <bdi>{number}</bdi></h4>
     <ScreenState status={status}
       loading={{ variant: 'record-body', label: t('جارٍ فحص العقد', 'Checking the lease') }}
       failed={{ message: error || t('تعذّر فحص العقد. لم يتغير شيء. حاول مرة أخرى.', 'Could not check the lease. Nothing changed. Try again.'), onRetry: reload, attempt }}>
-      {data && <ReadinessBody data={data} onOpen={(item) => { if (formEntity(item)) setEditing({ entity: formEntity(item)!, id: item.entity_id! }); }} />}
+      {data && <ReadinessBody data={data} onOpen={(item) => { if (formEntity(item)) setEditing(true); }} />}
     </ScreenState>
-    {editing && <EjarDetailsTask entity={editing.entity} id={editing.id} onClose={() => setEditing(null)} onSaved={() => { void reload().catch(() => undefined); }} />}
+    {editing && <EjarReadyTask leaseId={leaseId} onClose={() => setEditing(false)} onSaved={() => { void reload().catch(() => undefined); }} />}
   </div>;
 }
 

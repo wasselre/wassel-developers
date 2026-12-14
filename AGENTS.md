@@ -2,6 +2,16 @@
 
 This is the product Wassel sells to real-estate developers. One codebase runs every company. Each company has its own database stack, app service and address (`companyname.app.wassel.re`). **Since 3 Dec 2026 everything runs on Google Cloud in Dammam, built and deployed by Cloud Build; Vercel, hosted Supabase and Fly.io were cancelled on 6 Dec 2026. Read `docs/deployment.md` before any push, deploy or release: it wins over any older Vercel wording below.** Plan and decisions: https://claude.ai/artifact/Q7NmX6AWMobAb4oDgNnhdv
 
+## How we test, review and ship (owner, 14 Dec 2026) — read first
+
+Everyone who works on this repository, on any computer, follows three tracked documents:
+
+- [docs/process/reviews-and-testing.md](docs/process/reviews-and-testing.md): build, test, review and ship. No release trains; each piece ships by itself with `node scripts/ship.mjs`. Only the screens a change reaches run; every screen runs nightly; never hand-start full runs or rerun "to see". Review depth follows risk (all three roles for money, permissions, migrations and business rules; `ui-reviewer` alone for screen-only changes; none for checks, docs and tooling). The repository is public: never commit secrets or company data.
+- [docs/owner-ui-rules.md](docs/owner-ui-rules.md): the owner's 16 UI rules for every screen.
+- [docs/design-standard.md](docs/design-standard.md): the full design standard (below).
+
+Where older text in this file or another document differs, these win.
+
 ## Required design standard — all future UI work (owner instruction, 2026-11-19)
 
 Read this entire file, `README.md`, and `docs/session-process.md` before working; the capability table makes this file longer than some agents' automatic instruction-loading limits.
@@ -12,7 +22,7 @@ Before planning, implementing, or reviewing any user-facing change, read the ful
 - Preserve business behavior, permissions, capability switches, data formats and persistence. Design work grants no permission to activate services, publish a company website, move `release`, or change customer data.
 - Check the affected journey in its applicable loading, empty, failure/retry, no-access and saved states, at 390 × 844 and 1366 × 900, in Arabic/RTL and English where supported. Check readable content, keyboard/focus behavior, back navigation, touch targets, overflow, refused saves and persistence after reopening. A visible preview or canvas alone does not prove readable content.
 - Run `node scripts/product/check-design.mjs` and the relevant rendered checks in `scripts/product/rendered/`, then the required `node scripts/verify.mjs` checks before an authorized release. The baseline may only record verified decreases; never increase allowances, suppress a finding or weaken an assertion to pass. Static checks cover only implemented rules and do not replace the full inspection checklist.
-- Follow `~/Coding/Docs/FEATURE-REVIEW.md`: independent UI, business-workflow and functional/release reviews, with all three checking the actual target after every deployment. Findings cite the design rule and scenario; preserve accepted decisions, closed findings and review history in the existing project review jobs. Record justified exclusions and outstanding failures explicitly. Never call the rollout complete from compilation, scanner counts, simulated checks or a majority of reviewer passes.
+- Follow [docs/process/reviews-and-testing.md](docs/process/reviews-and-testing.md): independent reviews by risk in one round, and one quick check on TEST per release. Findings cite the design rule and scenario; preserve accepted decisions, closed findings and review history in the existing project review jobs. Record justified exclusions and outstanding failures explicitly. Never call the rollout complete from compilation, scanner counts, simulated checks or a majority of reviewer passes.
 - An exception or conflicting product requirement must be recorded with its scope and the owner's decision. Preserve existing accepted exceptions; do not silently redefine the standard. Keep the task handoff current so the next session resumes unfinished work.
 
 ## Product rules

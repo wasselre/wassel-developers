@@ -2,7 +2,7 @@
 
 @AGENTS.md
 
-Read `AGENTS.md`, `README.md`, and `docs/session-process.md` before changing this repository. `AGENTS.md` applies equally to Claude and Codex. Domain boundaries are defined in `config/isolation.json` and the foundation sections of `README.md`.
+Read `AGENTS.md`, `README.md`, `docs/session-process.md`, [how we test, review and ship](docs/process/reviews-and-testing.md) and the [owner's UI rules](docs/owner-ui-rules.md) before changing this repository. `AGENTS.md` applies equally to Claude and Codex. Domain boundaries are defined in `config/isolation.json` and the foundation sections of `README.md`.
 
 For any user-facing change, also read the full [required Wassel design standard](docs/design-standard.md) and follow the design section near the start of `AGENTS.md`. Use the existing shared standard components and required design checks. These instructions apply to future sessions as well as the current rollout; passing automated checks does not replace the full standard or independent deployed review.
 

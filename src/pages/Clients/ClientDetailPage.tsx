@@ -28,6 +28,7 @@ import { Tabs } from '@/components/ui/standard/Tabs';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { useShellPage } from '@/components/layout/shellTrail';
+import { FROM_CLIENT_PAGE, fromClientPage } from './lib/clientPageReturn';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
@@ -316,10 +317,15 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   // Advanced view (`?generic=1`) — the raw record form, incl. the permission-gated
   // delete button. A slim bar on top routes back to the workspace view.
   if (generic) {
+    // UI-BK-1: opened from this client's page, it returns by going back, so the client's own back still reaches the list.
     const backToWorkspace = () => {
+      if (fromClientPage(location.state)) {
+        navigate(-1);
+        return;
+      }
       const sp = new URLSearchParams(location.search);
       sp.delete('generic');
-      navigate({ pathname: location.pathname, search: sp.toString() });
+      navigate({ pathname: location.pathname, search: sp.toString() }, { replace: true });
     };
     return (
       <div>
@@ -359,7 +365,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     }
     const sp = new URLSearchParams(location.search);
     sp.set('generic', '1');
-    navigate({ pathname: location.pathname, search: sp.toString() });
+    navigate({ pathname: location.pathname, search: sp.toString() }, { state: FROM_CLIENT_PAGE });
   };
   const openTab = (tab: ClientTabKey, nextSection?: string) => {
     setActiveTab(tab);
@@ -565,7 +571,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             <Button tone="secondary" fullWidth icon={<icons.appointment />} disabledReason={blocks.appointment} onClick={fromTools(() => setShowApptModal(true))}>{t.appointment}</Button>
             {canVisit && view.stage !== VISIT_STAGE && visitTool}
             {serviceOn('/api/project-finder') && (
-              <Button tone="secondary" fullWidth icon={<Compass aria-hidden="true" />} onClick={fromTools(() => navigate(`/model/clients/${view.id}/projects`))}>{t.findProjects}</Button>
+              <Button tone="secondary" fullWidth icon={<Compass aria-hidden="true" />} onClick={fromTools(() => navigate(`/model/clients/${view.id}/projects`, { state: FROM_CLIENT_PAGE }))}>{t.findProjects}</Button>
             )}
             {canFinance && (
               <Button tone="secondary" fullWidth icon={<Calculator aria-hidden="true" />} onClick={fromTools(() => navigate(`/financing?client=${view.id}`))}>{t.financing}</Button>

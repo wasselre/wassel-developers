@@ -386,6 +386,16 @@ async function checkBack(page, origin, width, lang) {
   await page.waitForTimeout(600);
   const atClient = await page.evaluate(() => Math.round(window.scrollY));
   if (atClient !== 0) throw new Error(`${label}: the client opens ${atClient} px down, not at its top (owner rule 14)`);
+  if (!phone) {
+    // UI-BK-1: a round trip to the client's advanced view and back leaves no second client entry, so «رجوع» still
+    // reaches the list.
+    const words = lang === 'en' ? { tools: 'Tools', advanced: 'Advanced view', back: 'Back to client workspace' } : { tools: 'الأدوات', advanced: 'العرض المتقدم', back: 'العودة إلى ملف العميل' };
+    await page.getByRole('button', { name: words.tools, exact: true }).first().click();
+    await page.getByRole('button', { name: words.advanced }).first().click();
+    await page.getByRole('button', { name: words.back }).first().click();
+    await page.locator('h1').first().waitFor({ state: 'visible' });
+    await page.waitForTimeout(300);
+  }
   if (phone) await page.goBack();
   else await page.getByRole('button', { name: lang === 'en' ? 'Back' : 'رجوع', exact: true }).first().click();
   await page.locator(openSelector).first().waitFor({ state: 'visible' });

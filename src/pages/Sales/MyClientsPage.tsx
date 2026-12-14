@@ -1238,7 +1238,9 @@ export default function MyClientsPage() {
     const target = document.querySelector<HTMLElement>(`[data-standard-row="${id}"] .standard-data-list__row-open, `
       + `[data-standard-row="${id}"] .standard-data-list__card-open, [data-client="${id}"] .client-board__open`);
     target?.focus({ preventScroll: true });
-  }, [status, returningTo]);
+    // UI-BK-2: once used, so a later reload of this entry does not move the focus to a client opened long ago.
+    setOpenedId(null);
+  }, [status, returningTo, setOpenedId]);
   const openClient = (id: string) => {
     setOpenedId(id);
     openKeepingPlace(`/model/clients/${id}`, navigate);

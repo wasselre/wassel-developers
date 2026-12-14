@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { fromClientPage } from './lib/clientPageReturn';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import SuggestedProjectsView from '@/pages/Followups/components/SuggestedProjectsView';
@@ -19,6 +20,7 @@ import type { AppRecord } from '@/types';
 export default function ClientProjectsPage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
 
@@ -42,9 +44,10 @@ export default function ClientProjectsPage() {
   // "Edit preferences" panel lets the rep refine + re-run from here).
   const prefDraft = (clientRec?.data as Record<string, unknown> | undefined) ?? {};
 
+  // UI-BK-1: opened from the client's page, done goes back to it, so the client's own back still reaches the list.
   const onDone = () => {
-    if (recordId) navigate(`/model/clients/${recordId}`);
-    else navigate(-1);
+    if (!recordId || fromClientPage(location.state)) navigate(-1);
+    else navigate(`/model/clients/${recordId}`, { replace: true });
   };
 
   // The records slow-tail can resolve AFTER first paint on a cold URL load — wait

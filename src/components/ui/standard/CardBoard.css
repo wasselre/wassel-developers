@@ -1,0 +1,45 @@
+/* CardBoard.tsx: moved unchanged from Property management's record board (standardPm.css, `pm-standard--board`), with
+   the standard's names. The board decides its columns from its own width (UI-1): twelve from 900 px of board, six from
+   700 px where only medium cards share a row, one below. */
+.standard-card-board { container: standard-card-board / inline-size; min-width: 0; }
+.standard-card-board > .standard-card-board__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
+
+@container standard-card-board (min-width: 700px) {
+  .standard-card-board > .standard-card-board__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; }
+  .standard-card-board > .standard-card-board__grid > * { grid-column: 1 / -1; }
+  .standard-card-board > .standard-card-board__grid > [data-board-size="medium"] { grid-column: span 3; }
+}
+@container standard-card-board (min-width: 900px) {
+  .standard-card-board > .standard-card-board__grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .standard-card-board > .standard-card-board__grid > [data-board-size="small"] { grid-column: span 4; }
+  .standard-card-board > .standard-card-board__grid > [data-board-size="medium"] { grid-column: span 6; }
+  .standard-card-board > .standard-card-board__grid > [data-board-size="wide"] { grid-column: span 8; }
+  .standard-card-board > .standard-card-board__grid > [data-board-tall] { grid-row: span 2; }
+}
+
+/* No empty areas between cards (owner, 8 Dec 2026): while a board has more than one column, cardBoardPack.ts makes its
+   rows 4 px and places each card itself, in page order: its column and width (`--board-col`, `--board-span`) and its
+   rows (`--board-row`, `--board-rows`: its own height and 16 px). A card keeps its own height and is never stretched,
+   and 16 to 19 px stay under it. */
+.standard-card-board > .standard-card-board__grid[data-board-packed] { grid-auto-rows: 4px; row-gap: 0; align-items: start; }
+.standard-card-board > .standard-card-board__grid[data-board-packed] > [data-board-placed] {
+  grid-column: var(--board-col) / span var(--board-span);
+  grid-row: var(--board-row) / span var(--board-rows);
+  align-self: start;
+}
+
+.standard-board-card {
+  display: grid;
+  align-content: start;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-sand);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+}
+.standard-board-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); justify-content: space-between; min-width: 0; }
+.standard-board-card__head > h2 { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-20); font-weight: 600; }

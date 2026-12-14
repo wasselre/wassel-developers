@@ -1,0 +1,210 @@
+// The HQ sales screens against sample mode (the real control chain on PGlite): the list's boxes and chips, a company's
+// contact log and stage, «لم تتم» with its reason, the referral card's permission, and a broker's payment
+// (docs/hq/sales.md).
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { createFakeHqSource } from '../app/src/data/fakeHq';
+import { loadBrokers, loadSales, type SalesList } from '../app/src/data/sales';
+import type { HqSource } from '../app/src/data/hq';
+import { ControlI18nProvider, type Language } from '../app/src/i18n';
+import { StandardLanguageProvider } from '@/components/ui/standard/language';
+import { HqAccessProvider } from '../app/src/pages/hq/access';
+import SalesSection from '../app/src/pages/hq/sales/SalesSection';
+import { parseRoute, routeHref, type HqRoute } from '../app/src/pages/hq/routes';
+
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false, useNarrowPage: () => false }));
+vi.mock('react-dom', async (original) => ({ ...await original<typeof import('react-dom')>(), createPortal: (children: unknown) => children }));
+
+const ALL = ['hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage'];
+const mounted: ReactTestRenderer[] = [];
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+/** The browser the screens need, stubbed once the sample database is up (PGlite must not see a browser window). */
+function stubBrowser() {
+  vi.stubGlobal('HTMLElement', class {});
+  const location = { hash: '', search: '', pathname: '/' };
+  vi.stubGlobal('window', {
+    location,
+    history: { state: null, replaceState: (_state: unknown, _title: string, url: string) => { location.search = url.includes('?') ? url.slice(url.indexOf('?')).split('#')[0]! : ''; } },
+    localStorage: { getItem: () => null, setItem() {} },
+    scrollTo: vi.fn(),
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
+    cancelAnimationFrame: () => undefined,
+  });
+  vi.stubGlobal('document', {
+    documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {} },
+    title: '', activeElement: null, body: { style: { overflow: '' } },
+    addEventListener() {}, removeEventListener() {},
+  });
+}
+
+afterEach(async () => {
+  for (const renderer of mounted.splice(0)) await act(async () => renderer.unmount());
+  vi.unstubAllGlobals();
+});
+
+function Screen({ source, keys, start, language }: { source: HqSource; keys: string[]; start: HqRoute; language: Language }) {
+  const [route, setRoute] = useState(start);
+  return (
+    <StandardLanguageProvider language={language}>
+      <HqAccessProvider value={keys}>
+        <SalesSection source={source} route={route as Parameters<typeof SalesSection>[0]['route']} navigate={setRoute} />
+      </HqAccessProvider>
+    </StandardLanguageProvider>
+  );
+}
+
+async function render(start: HqRoute, source: HqSource, keys = ALL, language: Language = 'en') {
+  stubBrowser();
+  let renderer: ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = create(<ControlI18nProvider initialLanguage={language}><Screen source={source} keys={keys} start={start} language={language} /></ControlI18nProvider>);
+  });
+  mounted.push(renderer!);
+  return renderer!;
+}
+
+const textOf = (node: ReactTestInstance | string): string => (typeof node === 'string' ? node : node.children.map(textOf).join(''));
+const shown = (renderer: ReactTestRenderer) => JSON.stringify(renderer.toJSON());
+async function settle(renderer: ReactTestRenderer, check: string | ((text: string) => boolean), tries = 200) {
+  for (let i = 0; i < tries; i += 1) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    const text = shown(renderer);
+    if (typeof check === 'string' ? text.includes(check) : check(text)) return;
+  }
+  throw new Error(`never appeared: ${String(check)}`);
+}
+const button = (renderer: ReactTestRenderer, label: string | RegExp) => {
+  const found = renderer.root.findAll((node) => node.type === 'button' && (typeof label === 'string' ? textOf(node).includes(label) : label.test(textOf(node))));
+  if (!found.length) throw new Error(`no button ${String(label)}`);
+  return found[0]!;
+};
+const click = async (renderer: ReactTestRenderer, label: string | RegExp) => {
+  await act(async () => { button(renderer, label).props.onClick?.({ preventDefault() {}, stopPropagation() {}, currentTarget: {}, target: {} }); });
+};
+const typeInto = async (renderer: ReactTestRenderer, placeholder: string, value: string) => {
+  const box = renderer.root.find((node) => (node.type === 'input' || node.type === 'textarea') && node.props.placeholder === placeholder);
+  await act(async () => { box.props.onChange({ target: { value } }); });
+};
+/** The open buttons of the list's rows, in the order shown. */
+const rowNames = (renderer: ReactTestRenderer) => renderer.root
+  .findAll((node) => node.type === 'button' && typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith('Open '))
+  .map((node) => (node.props['aria-label'] as string).slice(5));
+
+describe('sales routes', () => {
+  it('round-trips every sales address', () => {
+    const routes: HqRoute[] = [{ name: 'sales' }, { name: 'sales', view: 'brokers' }, { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
+    for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
+  });
+});
+
+describe('sales screens', () => {
+  it('filters the list by its boxes and chips, with late rows first', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const renderer = await render({ name: 'sales' }, source);
+    await settle(renderer, 'Need follow-up');
+    // Late next steps come first.
+    const lateNames = new Set(data.items.filter((row) => row.nextStepOn && row.nextStepOn < data.today && !['won', 'lost'].includes(row.stage)).map((row) => row.name));
+    expect(lateNames.size).toBe(5);
+    expect(new Set(rowNames(renderer).slice(0, 5))).toEqual(lateNames);
+    // The «Need follow-up» box filters to them alone.
+    await click(renderer, /^Need follow-up/);
+    await settle(renderer, () => rowNames(renderer).length === 5);
+    expect(new Set(rowNames(renderer))).toEqual(lateNames);
+    // Choosing it again shows everyone; the «From a broker» chip keeps the referred companies.
+    await click(renderer, /^Need follow-up/);
+    await settle(renderer, () => rowNames(renderer).length === data.items.length);
+    await click(renderer, 'From a broker');
+    const referred = data.items.filter((row) => row.brokers && row.brokers.length > 0).map((row) => row.name);
+    await settle(renderer, () => rowNames(renderer).length === referred.length);
+    expect(new Set(rowNames(renderer))).toEqual(new Set(referred));
+  }, 60000);
+
+  it('logs a contact on a company and moves its stage', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const company = data.items.find((row) => row.stage === 'contacted')!;
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'Contacts log');
+    await click(renderer, 'Log a contact');
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'They asked for a demo next week');
+    await click(renderer, 'Save the contact');
+    await settle(renderer, 'They asked for a demo next week');
+    // The stages box moves it on.
+    await click(renderer, 'Change the stage');
+    await click(renderer, 'Move to Meeting');
+    await settle(renderer, 'Moved');
+    const after = await loadSales(source) as SalesList;
+    expect(after.items.find((row) => row.id === company.id)!.stage).toBe('meeting');
+  }, 60000);
+
+  it('asks for the reason before «لم تتم»', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const company = data.items.find((row) => row.stage === 'meeting')!;
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source, ALL, 'ar');
+    await settle(renderer, 'سجل التواصل');
+    await click(renderer, 'تغيير المرحلة');
+    await click(renderer, 'نقل إلى «لم تتم»');
+    await settle(renderer, 'لماذا لم تتم؟');
+    // Saving without a reason asks for one and changes nothing.
+    await click(renderer, /^نقل إلى «لم تتم»$/);
+    await settle(renderer, 'اختر السبب أولاً');
+    expect((await loadSales(source) as SalesList).items.find((row) => row.id === company.id)!.stage).toBe('meeting');
+    await click(renderer, 'لديهم نظام آخر');
+    await click(renderer, /^نقل إلى «لم تتم»$/);
+    await settle(renderer, 'السبب: لديهم نظام آخر');
+    expect((await loadSales(source) as SalesList).items.find((row) => row.id === company.id)!.stage).toBe('lost');
+  }, 60000);
+
+  it('hides the referral card without brokers.view', async () => {
+    const full = createFakeHqSource();
+    const data = await loadSales(full) as SalesList;
+    const referred = data.items.find((row) => row.brokers && row.brokers.length > 0)!;
+    const keys = ['hq.sales.view', 'hq.sales.manage'];
+    const limited = createFakeHqSource({ keys });
+    const id = (await loadSales(limited) as SalesList).items.find((row) => row.name === referred.name)!.id;
+    const withBrokers = await render({ name: 'salesCompany', id: referred.id }, full);
+    await settle(withBrokers, 'Referral and commission');
+
+    const without = await render({ name: 'salesCompany', id }, limited, keys);
+    await settle(without, 'Contacts log');
+    expect(shown(without)).not.toContain('Referral and commission');
+    expect(shown(without)).not.toContain('Brokers');
+  }, 60000);
+
+  it('records a broker’s due commission as paid', async () => {
+    const source = createFakeHqSource();
+    const broker = (await loadBrokers(source)).items.find((item) => item.referrals.some((referral) => referral.status === 'due'))!;
+    const due = broker.referrals.find((referral) => referral.status === 'due')!;
+    const renderer = await render({ name: 'salesBroker', id: broker.id }, source);
+    await settle(renderer, 'Companies referred');
+    await click(renderer, /^Record payment$/);
+    await settle(renderer, 'Record the commission paid');
+    const buttons = renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record payment');
+    await act(async () => { buttons[buttons.length - 1]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    await settle(renderer, 'Recorded the commission paid');
+    const after = (await loadBrokers(source)).items.find((item) => item.id === broker.id)!.referrals.find((referral) => referral.id === due.id)!;
+    expect(after.status).toBe('paid');
+    expect(after.paidOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // Everything else on the referral stayed as it was.
+    expect(after.referredOn).toBe(due.referredOn);
+    expect(after.commissionSar).toBe(due.commissionSar);
+    expect(after.commissionPercent).toBe(due.commissionPercent);
+  }, 60000);
+
+  it('says who grants the section when the key is missing', async () => {
+    const renderer = await render({ name: 'sales' }, createFakeHqSource({ keys: [] }), [], 'ar');
+    expect(shown(renderer)).toContain('لا تملك صلاحية عرض المبيعات');
+  });
+});

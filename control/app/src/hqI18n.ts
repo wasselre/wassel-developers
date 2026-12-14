@@ -465,6 +465,20 @@ const en = {
   'refusal.wallet_price_monthly_only': 'A wallet item has a monthly price only.',
   'refusal.wallet_price_required': 'Write the monthly price. A wallet price cannot be removed in HQ.',
   'refusal.item_not_switchable': 'This product is bought from the client\u2019s wallet; HQ does not switch it.',
+  // Sales (pages/hq/sales; the section's own words are in sales/salesText.ts).
+  navSales: 'Sales',
+  'perm.hq.sales.view': 'See sales companies',
+  'perm.hq.sales.manage': 'Work on sales companies',
+  'perm.hq.sales.brokers.view': 'See brokers and their commission',
+  'perm.hq.sales.brokers.manage': 'Manage brokers and their commission',
+  'refusal.invalid_request': 'Not saved: one of the values is not in the expected form. What you typed is still here; check it and save again.',
+  'refusal.lost_reason_required': 'Choose why it did not go ahead before moving it to Lost.',
+  'refusal.paid_on_required': 'Choose the day the commission was paid.',
+  'refusal.referral_paid': 'This commission is paid, so its referral stays on record and cannot be deleted.',
+  'refusal.prospect_not_found': 'That company no longer exists. Go back to the sales list.',
+  'refusal.broker_not_found': 'That broker no longer exists. Go back to the brokers list.',
+  'refusal.contact_not_found': 'That person was already removed. Refresh the page.',
+  'refusal.referral_not_found': 'That referral was already removed. Refresh the page.',
 } as const;
 
 export type HqKey = keyof typeof en;
@@ -923,6 +937,19 @@ const ar: Record<HqKey, string> = {
   'refusal.wallet_price_monthly_only': 'بند المحفظة له سعر شهري فقط.',
   'refusal.wallet_price_required': 'اكتب السعر الشهري. لا يمكن إلغاء سعر المحفظة في المقر.',
   'refusal.item_not_switchable': 'يشتري العميل هذا المنتج من محفظته، ولا يفعّله المقر.',
+  navSales: 'المبيعات',
+  'perm.hq.sales.view': 'عرض شركات المبيعات',
+  'perm.hq.sales.manage': 'متابعة شركات المبيعات',
+  'perm.hq.sales.brokers.view': 'عرض الوسطاء وعمولاتهم',
+  'perm.hq.sales.brokers.manage': 'إدارة الوسطاء وعمولاتهم',
+  'refusal.invalid_request': 'لم يُحفظ: إحدى القيم ليست بالشكل المطلوب. ما كتبته ما زال هنا، راجعه ثم احفظ مرة أخرى.',
+  'refusal.lost_reason_required': 'اختر سبب عدم إتمامها قبل نقلها إلى «لم تتم».',
+  'refusal.paid_on_required': 'اختر يوم دفع العمولة.',
+  'refusal.referral_paid': 'دُفعت عمولة هذه الإحالة، فتبقى في السجل ولا تُحذف.',
+  'refusal.prospect_not_found': 'هذه الشركة لم تعد موجودة. ارجع إلى قائمة المبيعات.',
+  'refusal.broker_not_found': 'هذا الوسيط لم يعد موجوداً. ارجع إلى قائمة الوسطاء.',
+  'refusal.contact_not_found': 'حُذف هذا الشخص من قبل. حدّث الصفحة.',
+  'refusal.referral_not_found': 'حُذفت هذه الإحالة من قبل. حدّث الصفحة.',
 };
 
 const all: Record<Language, Record<HqKey, string>> = { ar, en };

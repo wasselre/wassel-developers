@@ -18,17 +18,19 @@ import RequestsPage from './RequestsPage';
 import TicketPage from './TicketPage';
 import TicketsPage from './TicketsPage';
 import UsersPage from './UsersPage';
+import SalesSection from './sales/SalesSection';
 import AccountPage from './AccountPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
-import { Briefcase, Building2, CircleUserRound, History, Inbox, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
+import { Briefcase, Building2, CircleUserRound, Handshake, History, Inbox, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
 import type { FrameLink } from '@/components/ui/standard/frameLinks';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import type { StandardIcon } from '@/components/ui/standard/icons';
 import { StandardFrame } from '@/components/ui/standard/StandardFrame';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
 
-const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
+const menu: { name: 'clients' | 'sales' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
+  { name: 'sales', label: 'navSales', key: 'hq.sales.view' },
   { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
   { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
   { name: 'jobs', label: 'navJobs', key: 'hq.jobs.view' },
@@ -47,7 +49,7 @@ function hqIcon(Source: LucideIcon): StandardIcon {
 }
 
 const menuIcons: Record<(typeof menu)[number]['name'], StandardIcon> = {
-  clients: hqIcon(Building2), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow), goals: hqIcon(Target),
+  clients: hqIcon(Building2), sales: hqIcon(Handshake), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow), goals: hqIcon(Target),
   prices: hqIcon(Tag), audit: hqIcon(History), fleet: hqIcon(Server), users: hqIcon(UserCog),
 };
 const accountIcon = hqIcon(CircleUserRound);
@@ -63,6 +65,7 @@ function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'goal') return 'goals';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
+  if (route.name === 'salesCompany' || route.name === 'salesBroker') return 'sales';
   if (route.name === 'ticket') return 'tickets';
   if (route.name === 'request') return 'requests';
   return route.name;
@@ -183,6 +186,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {fakeMode && <p role="status" className="mb-6 rounded-xl border border-brand-earth/15 bg-white px-4 py-2 text-sm leading-6 text-brand-earth">{t('sampleBanner')}</p>}
         {route.name === 'clients' && <ClientsPage source={hqSource} navigate={navigate} />}
         {route.name === 'client' && <ClientPage key={route.slug} source={hqSource} slug={route.slug} navigate={navigate} />}
+        {(route.name === 'sales' || route.name === 'salesCompany' || route.name === 'salesBroker') && <SalesSection source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'tickets' && <TicketsPage source={hqSource} navigate={navigate} />}
         {route.name === 'ticket' && <TicketPage key={route.id} source={hqSource} id={route.id} navigate={navigate} />}
         {route.name === 'requests' && <RequestsPage source={hqSource} navigate={navigate} filter={route.status} focusRequestId={returnRequestId} deleted={requestDeleted} />}

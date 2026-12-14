@@ -21,6 +21,9 @@ export type HqRoute =
   | { name: 'job'; id: string }
   | { name: 'applications'; id: string; applicationId?: string }
   | { name: 'clients' }
+  | { name: 'sales'; view?: 'brokers' }
+  | { name: 'salesCompany'; id: string }
+  | { name: 'salesBroker'; id: string }
   | { name: 'client'; slug: string }
   | { name: 'tickets' }
   | { name: 'ticket'; id: string }
@@ -62,6 +65,9 @@ export function parseRoute(hash: string): HqRoute {
   if (parts[0] === 'jobs') return { name: 'jobs' };
   if (parts[0] === 'applications' && parts[1]) return { name: 'applications', id: parts[1], applicationId: parts[2] };
   if (parts[0] === 'clients' && parts[1]) return { name: 'client', slug: parts[1] };
+  if (parts[0] === 'sales' && parts[1]) return { name: 'salesCompany', id: parts[1] };
+  if (parts[0] === 'sales') return new URLSearchParams(query).get('view') === 'brokers' ? { name: 'sales', view: 'brokers' } : { name: 'sales' };
+  if (parts[0] === 'sales-broker' && parts[1]) return { name: 'salesBroker', id: parts[1] };
   if (parts[0] === 'tickets' && parts[1]) return { name: 'ticket', id: parts[1] };
   if (parts[0] === 'tickets') return { name: 'tickets' };
   if (parts[0] === 'request' && parts[1]) {
@@ -98,6 +104,9 @@ export function routeHref(route: HqRoute): string {
   if (route.name === 'job') return `#/jobs/${encodeURIComponent(route.id)}`;
   if (route.name === 'applications') return `#/applications/${encodeURIComponent(route.id)}${route.applicationId ? '/' + encodeURIComponent(route.applicationId) : ''}`;
   if (route.name === 'client') return `#/clients/${encodeURIComponent(route.slug)}`;
+  if (route.name === 'sales') return `#/sales${route.view === 'brokers' ? '?view=brokers' : ''}`;
+  if (route.name === 'salesCompany') return `#/sales/${encodeURIComponent(route.id)}`;
+  if (route.name === 'salesBroker') return `#/sales-broker/${encodeURIComponent(route.id)}`;
   if (route.name === 'ticket') return `#/tickets/${encodeURIComponent(route.id)}`;
   if (route.name === 'request') return `#/request/${encodeURIComponent(route.id)}${route.from ? `?from=${route.from}` : ''}`;
   if (route.name === 'requests') return `#/requests${route.status && route.status !== 'new' ? `?status=${route.status}` : ''}`;

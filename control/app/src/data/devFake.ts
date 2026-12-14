@@ -3,6 +3,7 @@
 // leaves the page; stored files are kept in memory until reload.
 import { seedFlows } from './flowsFake';
 import { seedGoals } from './goalsFake';
+import { seedSales } from './salesFake';
 import type { RpcResult } from './hq';
 
 export const FAKE_OPERATOR = '00000000-0000-4000-8000-000000000999';
@@ -40,10 +41,19 @@ async function boot(keys: readonly string[]): Promise<Db> {
   await db.query(`INSERT INTO public.fleet_operators(user_id, email) VALUES ($1, 'owner@example.test'), ($2, 'product@example.test')`, [FAKE_OPERATOR, PRODUCT_OWNER]);
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT $1, unnest($2::text[])`, [FAKE_OPERATOR, [...keys]]);
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.dev.use')`, [PRODUCT_OWNER]);
-  await seed(db);
+  // The sample map is written as the signed-in operator; one signed in without the development space (a sales-only
+  // sample) holds it only while it is written, so the other sample areas still load.
+  await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.dev.use') ON CONFLICT DO NOTHING`, [FAKE_OPERATOR]);
+  try {
+    await seed(db);
+  } finally {
+    if (!keys.includes('hq.dev.use')) await db.query(`DELETE FROM public.fleet_operator_permissions WHERE user_id = $1 AND key = 'hq.dev.use'`, [FAKE_OPERATOR]);
+  }
   await seedGoals(db, FAKE_OPERATOR, PRODUCT_OWNER, keys);
   // The sample flow is written by the product owner, who always holds the development space here.
   await seedFlows(db, PRODUCT_OWNER);
+  // Sample sales companies, people, contacts, brokers and referrals (docs/hq/sales.md).
+  await seedSales(db, FAKE_OPERATOR, PRODUCT_OWNER);
   return db;
 }
 
@@ -85,6 +95,15 @@ async function seed(db: Db) {
   await run(db, 'ticket.save', { workspace: 'property', title: 'تسجيل الدفعة النقدية', problem: 'لا يوجد طريقة لتسجيل دفعة نقدية استلمها المكتب.', checkText: 'سجّل دفعة نقدية لمستأجر في شركة الاختبار وتأكد من ظهورها في كشف المالك.', targets: [{ kind: 'step', id: s2.id }], assignee: PRODUCT_OWNER });
   await run(db, 'ticket.save', { workspace: 'property', title: 'التنبيه قبل انتهاء العقد', problem: 'لا يصل تنبيه لمدير العقار.', targets: [{ kind: 'process', id: lease.id }] });
 }
+
+// The sales calls (data/sales.ts): each argument with its type, in the order of the database function.
+const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb'][]> = {
+  hq_sales_list: [], hq_sales_prospect: [['p_id', 'uuid']], hq_sales_prospect_save: [['p_id', 'uuid'], ['p_fields', 'jsonb']],
+  hq_sales_activity_add: [['p_prospect', 'uuid'], ['p_activity', 'jsonb']],
+  hq_sales_contact_save: [['p_prospect', 'uuid'], ['p_id', 'uuid'], ['p_contact', 'jsonb']], hq_sales_contact_delete: [['p_id', 'uuid']],
+  hq_sales_brokers: [], hq_sales_broker_save: [['p_id', 'uuid'], ['p_broker', 'jsonb']],
+  hq_sales_referral_save: [['p_prospect', 'uuid'], ['p_broker', 'uuid'], ['p_referral', 'jsonb']], hq_sales_referral_delete: [['p_id', 'uuid']],
+};
 
 export type DevFake = {
   rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult>;
@@ -130,6 +149,17 @@ export function createDevFake(keys: readonly string[]): DevFake {
       const params: Record<string, string[]> = {
         hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_flows: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
       };
+      const sales = SALES_CALLS[name];
+      if (sales) {
+        try {
+          const values = sales.map(([key, type]) => type === 'jsonb' ? JSON.stringify(args[key] ?? null) : args[key] ?? null);
+          const cast = sales.map(([, type], index) => `$${index + 1}::${type}`);
+          const rows = await asOperator((d) => d.query<{ r: unknown }>(`SELECT public.${name}(${cast.join(', ')}) AS r`, values));
+          return { data: rows.rows[0]?.r ?? null, error: null };
+        } catch (error) {
+          return failure(error);
+        }
+      }
       const order = params[name];
       if (!order) return { data: null, error: { code: 'P0001', message: 'unknown_request' } };
       try {

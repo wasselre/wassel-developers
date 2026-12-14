@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 const MIGRATION = '20261117000100_hq_website_requests.sql';
+const needsRequests = (name) => readFileSync(`${MIGRATIONS}${name}`, 'utf8').includes('REFERENCES public.hq_website_requests');
 const OWNER = '00000000-0000-4000-8000-000000000301';
 const VIEWER = '00000000-0000-4000-8000-000000000302';
 const NO_VIEW = '00000000-0000-4000-8000-000000000303';
@@ -89,7 +90,9 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
   `);
   const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
-  for (const file of files.filter((name) => name !== MIGRATION)) {
+  // Later migrations that reference the requests table (HQ sales links a company to its request) run after it.
+  const later = files.filter((name) => name > MIGRATION);
+  for (const file of files.filter((name) => name < MIGRATION || (name > MIGRATION && !needsRequests(name)))) {
     await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
   }
   await db.exec(`
@@ -98,6 +101,7 @@ beforeAll(async () => {
     INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${OWNER}', 'hq.tickets.manage');
   `);
   await db.exec(readFileSync(`${MIGRATIONS}${MIGRATION}`, 'utf8'));
+  for (const file of later.filter(needsRequests)) await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
   await db.exec(`
     INSERT INTO auth.users VALUES ('${VIEWER}'), ('${NO_VIEW}');
     INSERT INTO public.fleet_operators(user_id, email) VALUES

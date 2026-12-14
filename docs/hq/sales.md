@@ -134,14 +134,16 @@ out would fall back to its default (the referral day to today, the commission to
   apart). Companies known only by their city (a city picked from the geography, or the research file's city text read
   by `control_private.hq_sales_text_place`: the bracketed note dropped, a few spellings mapped, «الشرقية» a region only)
   gather into **one marker at the city centre**, «الرياض · 673 بلا حي أو عنوان», whose card lists them, each opening
-  its company. «المواقع الدقيقة وما على مستوى الحي فقط» hides those markers. A company with none of these counts under
+  its company. «المواقع الدقيقة وما على مستوى الحي فقط» hides those markers (the counts then add «مخفية في علامات المدن N», so they still add up; city
+  markers sit under group badges). A company with none of these counts under
   «بلا موقع»; that chip opens the list of them, and each opens its company.
 - The map fits every pin when it opens (once its box has its size), when the box changes size, and when the filter
   changes, until the person moves it. «موقعي» brings the map to the person's own place with a «أنت هنا» dot.
 - Above the map on a computer: «الكل · على الخريطة (منها … بموقع تقريبي) · بلا موقع», the colour key, the switch and
   «موقعي»; the map fills the rest of the window. On a phone the boxes are left out, the map takes the screen between
   the top and bottom bars, and a chip on it («على الخريطة … · بلا موقع …») opens a sheet with the counts, the «بلا موقع»
-  list, the colour key and the switch. Pins are coloured by stage
+  list, the colour key and the switch. The phone opens scrolled to the map, and its search and filters open from
+  «بحث وتصفية» on the map instead of standing above it. Pins are coloured by stage
   in Wassel's colours (عميل محتمل; تواصل أولي and اجتماع; عرض ببياناته and تجربة; تعاقد; لم تتم); a gathered pin keeps
   its colour when its companies share one, and is plain white when they differ.
 - The map is `src/components/map/PlacesMap.tsx` (docs/places-map.md): named pins that gather as «الاسم +N», numbered
@@ -198,7 +200,9 @@ out would fall back to its default (the referral day to today, the commission to
    window keeps its city text box. The file ends with `SELECT control_private.hq_sales_backfill_places()`, run once the
    cities are in: companies whose four place ids are all empty take the country, region and city their research city
    text reads as (ids already set are never touched; a rerun changes nothing). Its answer is
-   `{cities, regionsOnly, unmatched: [{text, count}]}`: the spellings left unmatched (city texts only, no company names)
+   `{cities, regionsOnly, unmatched: [{text, count}], uncertain: [{text, count}]}`: a text whose note marks the place as
+   a guess («محتمل», «غير مؤكد», «استنتاج», «من الاسم») is never backfilled nor drawn on the map, only listed under
+   `uncertain` and suggested in the company's location editor («الشرقية (الخبر) - غير مؤكد» suggests الخبر); the spellings left unmatched (city texts only, no company names)
    are for the owner to map by hand or to add to the alias list in the migration.
 3. Function: `node scripts/fleet/stack-functions.mjs --out <dir> --control` and the stack's install step, as for hq-dev.
 4. Map keys for the HQ build: `cloudbuild/hq.yaml` takes `_ARCGIS_API_KEY_SECRET` and `_GOOGLE_MAPS_API_KEY_SECRET`

@@ -691,6 +691,30 @@ async function checkBesideMenu(page, origin, lang) {
       if (faults.length) wide.push(`${name}, menu ${menu}: ${faults.slice(0, 4).join('; ')}`);
     }
   }
+  // RV-CR-1: a laptop or tablet beside the open side menu (pages of 680 and 836 px) takes the squeezed layout, so the
+  // contact buttons are near the top, never under the whole of MAIN.
+  for (const width of [1024, 1180]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${origin}/design-standard-clientpage-preview.html?client=late&menu=open${lang === 'en' ? '&lang=en' : ''}`);
+    await page.locator('.standard-contact-bar').first().waitFor();
+    const top = await page.evaluate(() => document.querySelector('.standard-contact-bar').getBoundingClientRect().top);
+    if (top > 800) wide.push(`${width} px, menu open: the contact buttons start at ${Math.round(top)} px, below the screen`);
+  }
+  // RV-CR-2: a very long name keeps back, the tags and «الأدوات» on the one header row at their size.
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(`${origin}/design-standard-clientpage-preview.html?client=late${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-record__name').first().waitFor();
+  const head = await page.evaluate(() => {
+    document.querySelector('.client-record__name').textContent = 'عبدالرحمن بن سعيد بن عبدالله بن محمد بن فهد بن سلطان بن ناصر بن خالد آل الشيخ القحطاني الدوسري العتيبي الشمري';
+    const box = (element) => element?.getBoundingClientRect();
+    const name = box(document.querySelector('.client-record__name'));
+    const back = box(document.querySelector('.client-record__head > .standard-button-wrap'));
+    const tools = box([...document.querySelectorAll('.client-record__head button')].at(-1));
+    return { name, back, tools };
+  });
+  if (!head.back || head.back.width < 70 || Math.abs(head.back.top - head.name.top) > 12 || Math.abs(head.tools.top - head.name.top) > 12) {
+    wide.push(`a long name: back ${Math.round(head.back?.width)} px wide, back and «الأدوات» not on the name's row`);
+  }
   if (wide.length) throw new Error(`clientpage-820-${lang} beside the side menu: ${wide.join(' | ')}`);
   return 'beside the side menu, open and closed: the client page and the clients list, nothing cut, sideways or overlapping';
 }

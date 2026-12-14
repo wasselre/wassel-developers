@@ -50,8 +50,12 @@ import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 type ClientTabKey = 'overview' | ProfileTabKey;
-/** Narrower than this (px), the page cannot hold the client and the side column: the five stage steps would run under it. */
-const SIDE_COLUMN_WIDTH = 640;
+/**
+ * Narrower than this (px), the page cannot hold the client and the side column, so it takes the squeezed layout: one
+ * column, back and «الأدوات» in a small row, the contact buttons pinned in MAIN. It is the record layout's own two-column
+ * limit (RecordLayout.css, 900), so no page width is left with one column and the contact buttons at the bottom (RV-CR-1).
+ */
+const SIDE_COLUMN_WIDTH = 900;
 /** The phone contact bar's height (Frame.css .standard-contact-bar--bar), kept clear for the undo bar. */
 // Kept here for its callers; the rule lives with the retire words (lib/retire.ts).
 export { cancelledOnRetire };

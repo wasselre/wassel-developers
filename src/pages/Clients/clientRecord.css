@@ -61,5 +61,28 @@
 }
 
 .client-record__head .standard-page-top__row--one {
+  flex-wrap: nowrap;
   align-items: flex-start;
+}
+
+/* RV-CR-2: only the name gives way to a long name; back, the tags and «الأدوات» keep their size on the one row. */
+.client-record__head > .standard-button-wrap,
+.client-record__head .standard-page-top__row--one > :not(.standard-page-top__heading),
+.client-record__head .standard-page-top__tags {
+  flex-shrink: 0;
+}
+
+.client-record__head .standard-page-top__row--one .standard-page-top__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.client-record__head .standard-page-top__title-line {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.client-record__head .standard-page-top__title-words,
+.client-record__head .standard-page-top__title-line h1 {
+  min-width: 0;
 }

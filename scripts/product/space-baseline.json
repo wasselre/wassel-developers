@@ -35,7 +35,7 @@
     },
     "chats/list": {
       "frame-px": 258,
-      "content-share": 30.6,
+      "content-share": 29,
       "alone-rows": 1
     },
     "files/library": {
@@ -95,7 +95,7 @@
       "rows-off-count": 1
     },
     "pm/settings": {
-      "row-off-px": 73,
+      "row-off-px": 17,
       "rows-off-count": 60,
       "hole-px": 100,
       "hole-count": 1
@@ -125,7 +125,7 @@
       "frame-px": 206
     },
     "website/site": {
-      "frame-px": 279,
+      "frame-px": 253,
       "alone-rows": 1
     }
   }

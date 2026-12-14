@@ -1136,8 +1136,9 @@ async function checkTablet(page, origin, menu, lang) {
 
 /**
  * The limit itself (BOTH_PANES_WIDTH, 920 px of page): one pixel under shows one pane; at it both show and the name,
- * number and buttons are whole. Where the name has no room beside the header's buttons, a button shows its icon alone
- * (useFitSteps, Button compact) and keeps its words as its name; on a wide page again every button has its words back.
+ * number and buttons are whole. Where the name has no room beside the header's buttons, «إنهاء المحادثة» says «إنهاء»,
+ * then shows its icon alone (useFitSteps, Button compact) keeping its words as its name and tooltip; on a wide page
+ * again it has its full words back (UI-NC-1, 14 Dec 2026).
  */
 async function checkBothPanes(page, origin, lang) {
   const label = `chats-both-panes-${lang}`;
@@ -1162,17 +1163,21 @@ async function checkBothPanes(page, origin, lang) {
     if (m.page !== room || !m.chat) throw new Error(`${label}: expected ${room} px of page, found ${JSON.stringify(m)}`);
     if (m.cut.length || m.name < 80) throw new Error(`${label}: ${room} px: cut: ${m.cut.join(' | ')} (name ${m.name} px)`);
   }
-  const iconsAlone = () => page.evaluate(() => [...document.querySelectorAll('.chats-head .standard-button--compact')].map((button) => ({
-    name: button.textContent.trim(), tip: button.getAttribute('title') ?? '', icon: !!button.querySelector('.standard-button__icon svg'),
+  // The header's buttons as shown: their words, or [words] for one shown as its icon alone.
+  const tools = () => page.evaluate(() => [...document.querySelectorAll('.chats-head__tools button')].map((button) => ({
+    words: button.textContent.trim(), alone: button.classList.contains('standard-button--compact'),
+    tip: button.getAttribute('title') ?? '', icon: !!button.querySelector('.standard-button__icon svg'),
   })));
-  const narrowed = await iconsAlone();
-  if (narrowed.some((button) => !button.name || !button.tip || !button.icon)) throw new Error(`${label}: 920 px: a button shown as its icon alone lost its name, tooltip or icon: ${JSON.stringify(narrowed)}`);
+  const shown = (list) => list.map((button) => (button.alone ? `[${button.words}]` : button.words)).filter(Boolean).join(' · ');
+  const narrowed = await tools();
+  if (narrowed.some((button) => button.alone && (!button.words || !button.tip || !button.icon))) throw new Error(`${label}: 920 px: a button shown as its icon alone lost its name, tooltip or icon: ${JSON.stringify(narrowed)}`);
+  const done = lang === 'en' ? 'Done' : 'إنهاء المحادثة';
   await page.setViewportSize({ width: 1366, height: 900 });
-  await until(page, () => document.querySelectorAll('.chats-head .standard-button--compact').length === 0, undefined, `${label}: a wide page again: a header button still shows its icon alone`);
+  await until(page, (words) => [...document.querySelectorAll('.chats-head__tools button')].some((button) => button.textContent.trim() === words && !button.classList.contains('standard-button--compact')), done, `${label}: a wide page again: «${done}» did not get its words back`);
   await settle(page, `${label}-wide`);
   const wide = await seen();
   if (wide.cut.length) throw new Error(`${label}: a wide page again: cut: ${wide.cut.join(' | ')}`);
-  console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either (${narrowed.length ? `${narrowed.map((button) => button.name).join(' and ')} as icon${narrowed.length > 1 ? 's' : ''} alone` : 'every button with its words'}); a wide page has every button's words back`);
+  console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either (header at 920: ${shown(narrowed)}); a wide page has «${done}» back`);
 }
 
 async function main() {

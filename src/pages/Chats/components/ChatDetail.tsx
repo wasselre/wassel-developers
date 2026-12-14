@@ -697,14 +697,15 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   const closed = status === 'resolved' || status === 'archived';
   const Title = narrow ? 'h1' : 'h2';
   // The name stays whole beside the computer header's buttons: where the pane has no room for it (a page of 920 px,
-  // both panes), «إنهاء المحادثة» shows its icon alone first, then the hidden section's «الإجراءات» (its words are
-  // FCL-UI-1's, so they go last). The words come back when the pane widens (the shared useFitSteps, 14 Dec 2026).
+  // both panes), «إنهاء المحادثة» says «إنهاء» first, and shows its icon alone only if that is still too wide (a double
+  // tick alone reads as "read" in a chat, UI-NC-1). The hidden section's «الإجراءات» keeps its words (FCL-UI-1, UI-NC-2):
+  // past that, a long name ends in «…». The words come back when the pane widens (the shared useFitSteps, 14 Dec 2026).
   const headRef = useRef<HTMLElement>(null);
-  const givesWay = narrow ? [] : [canClose && 'done', collapsedHeader && 'actions'].filter((part): part is string => Boolean(part));
-  const headStep = useFitSteps(headRef, givesWay.length,
+  const doneSteps = !narrow && canClose ? 2 : 0;
+  const headStep = useFitSteps(headRef, doneSteps,
     (head) => textIsCut(head.querySelector('.chats-head__name-button') ?? head.querySelector('.chats-head__name')),
     [language, name, closed, status, chatLineKind ?? '', collapsedHeader].join('|'));
-  const iconAlone = (part: string) => { const at = givesWay.indexOf(part); return at >= 0 && at < headStep; };
+  const doneFit: DoneFit = headStep >= 2 ? 'icon' : headStep === 1 ? 'short' : 'full';
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
   const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
@@ -766,14 +767,14 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
           <div className="chats-head__tools">
             {/* Hidden, the section's button says what it brings back (the actions), not only a chevron. */}
             {collapsedHeader ? (
-              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop} compact={iconAlone('actions')}>
+              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop}>
                 {t.showActions}
               </Button>
             ) : (
               <IconButton label={t.hideTop} icon={<ChevronUp />} onClick={toggleHeaderCollapsed} aria-pressed={false} />
             )}
             {canClose && <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />}
-            {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} compact={iconAlone('done')} />}
+            {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} fit={doneFit} />}
           </div>
         )}
 
@@ -1329,24 +1330,26 @@ function CrmActions({
  * it flips to Reopen. Same optimistic patchChat path as the status
  * choices — the store reverts and says why on failure. A secondary button: the composer's send is the main one.
  */
+/** How much of «إنهاء المحادثة» the header has room for beside the name: its words, «إنهاء», or its icon alone. */
+type DoneFit = 'full' | 'short' | 'icon';
+
 function DoneButton({
   chatWid,
   closed,
   isAr,
   onChange,
-  compact = false,
+  fit = 'full',
 }: {
   chatWid: string | null;
   closed: boolean;
   isAr: boolean;
   onChange: (status: ChatStatus) => Promise<void>;
-  /** Its icon alone, where the header has no room for its words beside the name. */
-  compact?: boolean;
+  fit?: DoneFit;
 }) {
   return (
     <Button
       tone="secondary"
-      compact={compact}
+      compact={fit === 'icon'}
       icon={closed ? <RotateCcw /> : <CheckCheck />}
       disabled={!chatWid}
       onClick={async () => {
@@ -1363,7 +1366,7 @@ function DoneButton({
           : (isAr ? 'إنهاء المحادثة — تظهر ضمن «مغلقة»' : 'End this conversation — moves to “Closed”')
       }
     >
-      {closed ? (isAr ? 'إعادة فتح' : 'Reopen') : (isAr ? 'إنهاء المحادثة' : 'Done')}
+      {closed ? (isAr ? 'إعادة فتح' : 'Reopen') : isAr ? (fit === 'full' ? 'إنهاء المحادثة' : 'إنهاء') : 'Done'}
     </Button>
   );
 }

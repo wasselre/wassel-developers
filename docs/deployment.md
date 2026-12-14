@@ -142,8 +142,13 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   15, fewer minutes and more machines left free for a release; `NIGHTLY_SHARD_SECONDS`; a run started by hand can ask
   for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the measured times in `SLOW`; legal.mjs as its phone and
   computer widths, property.mjs as its four width and language parts, each of those alone at 21 to 24 minutes). Each part runs its checks one after another
-  through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs
-  once; nothing is skipped, retried or loosened.
+  through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs;
+  one that fails runs once more, unchanged, and one that then passes is logged as unreliable (`--retry`, owner 14 Dec
+  2026; `unreliable-*` artifacts and the weekly usage summary); nothing is skipped or loosened. Each part first builds
+  its checks' pages once (`scripts/ci/preview-builds.mjs`), which their dev servers serve only for that exact commit,
+  configuration and values (`scripts/ci/prebuilt-previews.mjs`), else Vite as before. On branch and main runs a part
+  saves a picture of each screen a check reports passed, its output and a summary for reviewers (`--evidence`,
+  `scripts/ci/screen-evidence.mjs`; the run summary and its `evidence-*` artifacts).
 - **One exact commit:** ship and release-test push the rebased commit to a `check/` branch of their own
   (`scripts/ci/githubChecks.mjs`; no Cloud Build trigger follows that prefix), wait for the ci.yml run of a push of
   exactly that commit, and push exactly that commit to main only after it passed. A pull request's run (it tests

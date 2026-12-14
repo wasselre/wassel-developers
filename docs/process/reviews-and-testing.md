@@ -16,7 +16,9 @@ hand-started full runs and three-role reviews of every change. Also read [AGENTS
    [owner's UI rules](../owner-ui-rules.md) before asking for review, so reviewers do not find what a
    script or the list already catches.
 3. **Push your branch.** GitHub's branch check runs only the screens your diff reaches
-   (`scripts/product/screen-map.mjs`) plus the quick checks.
+   (`scripts/product/screen-map.mjs`) plus the quick checks, in about 3 to 5 minutes: static checks, the
+   build and the unit tests (in four parts, only those your diff reaches) run side by side, and each part of
+   the screen checks builds its pages once. A passed result for the same commit or the same files is reused.
 4. **Review** (section 3), started when the branch check passes.
 5. **Ship** with `node scripts/ship.mjs`. It rebases on `main`, runs what the new `main` changes need, pushes,
    and waits until TEST serves your commit. Each piece ships by itself; there is no release train and no
@@ -29,8 +31,10 @@ hand-started full runs and three-role reviews of every change. Also read [AGENTS
 - **Only the screens a change reaches.** A change runs only the screen checks its diff reaches. Every screen
   runs once a night (21:17 UTC); a nightly failure goes to the owner of that screen and blocks nobody.
 - **Never test the same code twice.** No hand-started full or all-screens runs, no reruns "to see", no
-  measuring runs. A failed job is retried once automatically; if it then passes it is logged as unreliable,
-  and a check that is unreliable twice in a week gets fixed.
+  measuring runs. A failed screen check or unit test file runs once more automatically (`--retry`); if it
+  then passes, the run warns "Unreliable check", keeps it in an `unreliable-*` artifact, and the Sunday
+  "Weekly usage" summary (`.github/workflows/weekly-usage.yml`) counts it. A check that is unreliable twice
+  in a week gets fixed.
 - **Never weaken a check to pass.** No removed assertions, raised allowances or longer limits without the
   owner's recorded decision. A design baseline only records verified decreases.
 - **Trust GitHub's result.** Screen checks load the app's own fonts, so GitHub's Linux result is the
@@ -38,8 +42,9 @@ hand-started full runs and three-role reviews of every change. Also read [AGENTS
 - **The repository is public.** Never commit keys, passwords, `.env` files, tokens or any company's data.
   GitHub minutes are free for a public repository, but the plan runs at most 20 machines at once for
   everyone, so a run should use what it needs and no more.
-- **If GitHub refuses to start a run** (`startup_failure`, no jobs), `ship.mjs` runs the checks on your
-  computer instead (being added in December 2026; until it lands, report the refusal instead of retrying).
+- **If GitHub refuses to start a run** (`startup_failure`, no jobs, billing or its spending limit),
+  `ship.mjs` runs the checks on your computer instead. A commit that changes `.github/workflows` and does
+  not start is a failure of that commit, not a refusal.
 
 ## 3. Reviews
 
@@ -54,8 +59,10 @@ needless steps) and `release-verifier` (real outcomes, saved data after reopenin
    - **No reviewer:** checks, tests, docs, CI and tooling, and text-only fixes. The automatic checks are the gate.
    When unsure, choose the higher level.
 2. **One round, all roles at once,** when the branch check passes. Reviewers read the diff and the branch
-   check's saved results and screenshots. They never run test suites, screen checks, `verify` or development
-   servers themselves; at most one targeted command when a specific finding cannot be judged otherwise.
+   check's saved results and screenshots: the run summary's "Screen check evidence" table and the run's
+   `evidence-*` artifacts, a folder per check with a picture of each screen it reported passed and its
+   output. They never run test suites, screen checks, `verify` or development servers themselves; at most
+   one targeted command when a specific finding cannot be judged otherwise.
 3. **Only blockers and majors block.** Minor and polish findings go on the workspace's polish list and are
    fixed together once a day in one change, with no recheck. A fixed blocker or major gets one recheck, by the
    role that raised it, on that fix's diff only.

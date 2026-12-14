@@ -15,6 +15,7 @@ import {
   REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, ReservationRequestsApiContext, requestOpen, unitOpen,
   type ReservationRequestRow, type ReservationRequestsList,
 } from '@/lib/reservations/requests';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 
 // B3.2 and B1.4: a real button shape, 44 px on a phone and 40 px on a computer, earth text (copper is never text).
 const small = 'inline-flex min-h-[44px] md:min-h-[40px] items-center gap-1 rounded-lg border border-sand px-3 text-sm font-bold text-[#6b4226] disabled:opacity-40';
@@ -58,6 +59,7 @@ function RequestRow({ r, isAr, canManage, onStart, onOpenDeal, onDeclined }: {
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(ReservationRequestsApiContext);
+  const { title: unitName } = useUnitRefTitle(isAr);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,7 +80,7 @@ function RequestRow({ r, isAr, canManage, onStart, onOpenDeal, onDeclined }: {
         <small className="block text-sm text-charcoal/70" dir="ltr">{phoneText(r.client.phone ?? r.submitted.phone ?? '')}</small>
         {owner && <small className="block text-sm text-charcoal/70">{owner}</small>}
       </span>
-      <span>{[r.project.name, r.unit.number && t(`وحدة ${r.unit.number}`, `Unit ${r.unit.number}`)].filter(Boolean).join(' · ') || t('بلا وحدة', 'No unit')}
+      <span>{[r.project.name, unitName(r.unit)].filter(Boolean).join(' · ') || t('بلا وحدة', 'No unit')}
         <small className="block text-sm text-charcoal/70">{when}</small></span>
       <span className="inline-flex min-h-[28px] items-center rounded-full bg-[#f0e7d7] px-3 text-sm font-bold text-[#6b4226]">{REQUEST_STATUS_LABEL[r.status]?.[isAr ? 0 : 1] ?? r.status}</span>
       <span className="inline-flex min-h-[28px] items-center rounded-full border border-sand px-3 text-sm text-[#6b4226]">{REQUEST_SOURCE_LABEL[r.source]?.[isAr ? 0 : 1] ?? r.source}</span>

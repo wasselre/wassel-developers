@@ -3,6 +3,7 @@ import {
   ArrowLeft, ArrowRight, Image as ImageIcon, Video, Mic, FileText, MessageSquare, Plus, Building2, UserRound, X,
 } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
+import { atTheTop } from '@/lib/atTheTop';
 import { useAppStore } from '@/stores/appStore';
 import { uploadFile } from '@/lib/haberchat/client';
 import { resolveTemplateCategory, templateCategoryLabel, type TemplateCategory } from '@/lib/chatTemplates';
@@ -398,7 +399,7 @@ export default function TemplatePickerModal({
 
   const createView = (
     <StandardForm form={form} className="chats-form" onSubmit={() => { void handleCreate(); }}>
-      <div className="chats-form" dir={standardDirection(currentLanguage)}>
+      <div ref={atTheTop} className="chats-form" dir={standardDirection(currentLanguage)}>
         <div>
           <Button tone="quiet" icon={<Back />} onClick={() => { if (!saving) setView('list'); }}>{t.back}</Button>
         </div>
@@ -464,7 +465,7 @@ export default function TemplatePickerModal({
   );
 
   const listView = (
-    <div className="chats-form" dir={standardDirection(currentLanguage)}>
+    <div ref={atTheTop} className="chats-form" dir={standardDirection(currentLanguage)}>
       <div>
         <Button tone="secondary" icon={<Plus />} onClick={openCreate}>{t.add}</Button>
       </div>

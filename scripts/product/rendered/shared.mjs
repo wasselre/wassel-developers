@@ -11,6 +11,9 @@
  *     of the bar; without a reason the bar stays 72 px;
  *   - Overlay size="wide": a centred card up to 1080 px on a computer, full-screen on a phone; focus stays inside on
  *     Tab and Shift+Tab, Escape closes it and focus returns to its opener;
+ *   - a full-screen window on a phone: nothing in it is cut, its last box is reached with the wheel and, focused, stands
+ *     clear of the buttons (also at 360x560, what a keyboard leaves); its next step starts at the top; a window that
+ *     scrolls its own list keeps that as its only scrolling area;
  *   - Overlay suspend: an old Modal opened from inside an Overlay is drawn on top while the Overlay is hidden, Tab
  *     and the first Escape belong to the old dialog, then the Overlay shows again with focus back on the opener;
  *   - Overlay danger main action: focus starts on the reason box, never on the danger button, which runs only once
@@ -384,6 +387,45 @@ async function checkWide(browser, width, height, lang) {
   return box.width;
 }
 
+/** What a window cannot be scrolled to, and how many boxes of it scroll. */
+const windowScroll = (page) => page.locator('.standard-overlay__surface').evaluate((surface) => {
+  const boxes = [...surface.querySelectorAll('.standard-overlay__body, .standard-overlay__original, [data-own-list]')].map((box) => ({ scrolls: /auto|scroll/.test(getComputedStyle(box).overflowY), more: box.scrollHeight - box.clientHeight }));
+  return { cut: Math.max(0, ...boxes.filter((box) => !box.scrolls).map((box) => box.more)), scrolling: boxes.filter((box) => box.scrolls && box.more > 0).length };
+});
+
+async function checkLong(browser, width, height, lang) {
+  const label = `long ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `?view=long${langQuery(lang)}`);
+  const { page } = opened;
+  const before = await windowScroll(page);
+  if (before.cut > 1) throw new Error(`${label}: ${before.cut}px of the window cannot be scrolled to`);
+  if (before.scrolling !== 1) throw new Error(`${label}: ${before.scrolling} scrolling areas, expected one`);
+  const surface = await page.locator('.standard-overlay__surface').boundingBox();
+  const lastBox = page.locator('[data-step] input').last();
+  const place = () => lastBox.evaluate((input) => {
+    const at = input.getBoundingClientRect(), bar = [...document.querySelectorAll('.standard-overlay__actions')].find((one) => one.offsetHeight > 0).getBoundingClientRect();
+    return at.top >= 0 && at.bottom <= bar.top + 1 && document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) === input;
+  });
+  if (await place()) throw new Error(`${label}: the sample window is not longer than the screen`);
+  // As a person does it: the wheel over the window, never a script's own scrolling.
+  await page.mouse.move(surface.x + surface.width / 2, surface.y + surface.height / 2);
+  for (let turn = 0; turn < 12 && !await place(); turn += 1) { await page.mouse.wheel(0, 400); await settle(page, label); }
+  if (!await place()) throw new Error(`${label}: the last box cannot be scrolled to`);
+  await lastBox.focus();
+  if (!await place()) throw new Error(`${label}: the focused last box is under the buttons`);
+  await page.locator('.standard-overlay__actions button').first().click();
+  await page.locator('[data-step="2"]').waitFor();
+  await settle(page, label);
+  const top = await page.locator('[data-step="2"] input').first().evaluate((input) => input.getBoundingClientRect().top - document.querySelector('.standard-overlay__body').getBoundingClientRect().top);
+  if (top < 0) throw new Error(`${label}: the next step does not start at its top (${top}px)`);
+  await close(opened, label);
+
+  const ownOpened = await openPage(browser, width, height, `?view=long&own=1${langQuery(lang)}`);
+  const own = await windowScroll(ownOpened.page);
+  if (own.cut > 1 || own.scrolling !== 1) throw new Error(`${label}: a window with its own list: ${JSON.stringify(own)}, expected one scrolling area and nothing cut`);
+  await close(ownOpened, label);
+}
+
 async function checkStack(browser, width, height, lang) {
   const label = `stack ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `?view=stack${langQuery(lang)}`);
@@ -567,6 +609,12 @@ async function main() {
       for (const lang of LANGS) {
         const { bar, reason } = await checkBar(browser, view, lang);
         console.log(`ok ${view} ${PHONE.join('x')} ${lang}: the reason line (${Math.round(reason.top)}-${Math.round(reason.bottom)}px) sits above the button inside the ${Math.round(bar)}px bar and the viewport; nothing covers it or the form's end; without a reason the bar stays 72px`);
+      }
+    }
+    for (const [width, height] of [PHONE, [360, 560]]) {
+      for (const lang of LANGS) {
+        await checkLong(browser, width, height, lang);
+        console.log(`ok long ${width}x${height} ${lang}: a window taller than the phone scrolls to its last box, clear of the buttons; its next step starts at the top; a list that scrolls itself stays the only scrolling area`);
       }
     }
     for (const [width, height] of SIZES) {

@@ -30,6 +30,7 @@ import {
   type CollectionList, type CollectionRow, type CollectionWindow, type InstalmentStatus,
 } from '@/lib/commerce/collections';
 import { instalmentsText } from '@/lib/commerce/format';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import { CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 import PaymentDialog, { type RecordedPayment } from './PaymentDialog';
 import TickStatus from './TickStatus';
@@ -108,18 +109,19 @@ export default function CollectionsPage() {
   };
 
   const q = list.search;
+  const units = useUnitRefTitle(isAr);
   const tableRows: Row[] = useMemo(() => rows
-    .filter((r) => searchMatches(q, r.client.name ?? '', r.project.name ?? '', r.unit.number ?? '', r.reservation_number ?? '', r.label_ar, r.label_en))
+    .filter((r) => searchMatches(q, r.client.name ?? '', r.project.name ?? '', units.search(r.unit), r.reservation_number ?? '', r.label_ar, r.label_en))
     // L1.3: overdue first, each group in the server's due-date order.
     .map((r, i) => ({ r, i }))
     .sort((a, b) => Number(b.r.status === 'overdue') - Number(a.r.status === 'overdue') || a.i - b.i)
-    .map(({ r }) => ({ id: r.id, r })), [rows, q]);
+    .map(({ r }) => ({ id: r.id, r })), [rows, q, units]);
 
   const ownerName = (o: CollectionRow['owner']) => (isAr ? o.name_ar : o.name_en) ?? o.name_ar ?? '';
   const columns: DataColumn<Row>[] = [
     { key: 'client', label: t('العميل', 'Client'), kind: 'text', primary: true, phone: 'title', value: (row) => row.r.client.name ?? t('عميل', 'Client'),
       render: (row) => <span className="coll-std__cell"><bdi>{row.r.client.name ?? t('عميل', 'Client')}</bdi>
-        <span className="coll-std__meta">{[row.r.project.name, row.r.unit.number && t(`وحدة ${row.r.unit.number}`, `Unit ${row.r.unit.number}`)].filter(Boolean).join(' · ')}</span>
+        <span className="coll-std__meta">{[row.r.project.name, units.title(row.r.unit)].filter(Boolean).join(' · ')}</span>
         {ownerName(row.r.owner) && <span className="coll-std__meta">{ownerName(row.r.owner)}</span>}</span> },
     { key: 'outstanding', label: t('المتبقي', 'Outstanding'), kind: 'money', phone: 'number', value: (row) => Number(row.r.outstanding) || 0,
       render: (row) => <span className="coll-std__cell"><span className="coll-std__nowrap"><Num>{riyal(row.r.outstanding, lang)}</Num></span>

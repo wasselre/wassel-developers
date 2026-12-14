@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { unitDeveloperLine, unitListLine, unitNames, unitNumberText, unitRecordTitle, unitSearchText, unitTells, unitTitle } from './unitTitle';
+import { unitDeveloperLine, unitListLine, unitNames, unitNumberText, unitRecordTitle, unitRefSearch, unitRefTitle, unitSearchText, unitTells, unitTitle } from './unitTitle';
 
 const unit = (id: string, data: Record<string, unknown>) => ({ id, model_id: 'units', data: { project_id: 'p1', ...data } }) as unknown as AppRecord;
 const BUILDING = { building: true, code: null } as const;
@@ -79,4 +79,19 @@ describe('a unit has one name', () => {
 it('never says the name\'s own code a second time', () => {
   const only = unitNames({ unit_code: 'U-0203' });
   expect(unitTitle(only, false, { building: false, code: 'internal' })).toBe('Unit U-0203');
+});
+
+describe('a unit that a deal, an instalment or a commission names', () => {
+  const units = [unit('a', full), unit('b', { ...full, building_number: 'B', developer_unit_code: 'JAW2-B05' })];
+  it('has its one name, looked up by its id', () => {
+    expect(unitRefTitle(units, { id: 'b', number: '105' }, false)).toBe('Unit 105 · Building B');
+    expect(unitRefTitle(units, { id: 'b', number: '105' }, true)).toBe('وحدة 105 · مبنى B');
+    expect(unitRefSearch(units, { id: 'b', number: '105' })).toBe('105 JAW2-B05 U-0200');
+  });
+  it('keeps the server’s number when the unit is not in this person’s list, and says nothing without one', () => {
+    for (const list of [undefined, [], units]) expect(unitRefTitle(list, { id: 'x', number: '105' }, false)).toBe('Unit 105');
+    expect(unitRefSearch(undefined, { id: 'x', number: '105' })).toBe('105');
+    expect(unitRefTitle(units, { id: 'x', number: null }, false)).toBeNull();
+    expect(unitRefTitle(units, { id: null }, false)).toBeNull();
+  });
 });

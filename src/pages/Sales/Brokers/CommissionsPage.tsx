@@ -35,6 +35,7 @@ import {
 } from '@/lib/commerce/brokers';
 import { dealStage, STAGE_LABEL } from '@/lib/deals/deals';
 import { RECOVERY_OUTCOME_LABEL } from '@/lib/commerce/brokerPortal';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import { BasisSheet, RecoverySheet } from './CommissionReview';
 import {
   ChosenFile, FailureInView, Note, Num, ReasonSheet, dayLabel, moneyText, nextFailure, percentText, refusalText, riyadhToday, screenStatus, useLoad, useWords, type Failure,
@@ -113,9 +114,10 @@ export default function CommissionsPage() {
     catch (error) { setActFailure((f) => nextFailure(f, refusalText(error, isAr))); }
     finally { setActing(''); }
   };
+  const units = useUnitRefTitle(isAr);
   const commissions = data?.commissions ?? [];
   const rows: CommissionRow[] = commissions
-    .filter((c) => !list.search.trim() || searchMatches(list.search, c.broker.name, c.client.name ?? '', c.project.name ?? '', c.unit.number ?? ''))
+    .filter((c) => !list.search.trim() || searchMatches(list.search, c.broker.name, c.client.name ?? '', c.project.name ?? '', units.search(c.unit)))
     .map((c) => ({ id: c.id, c }));
   const brokerOptions = (data?.brokers ?? []).map((b) => ({ value: b.id, label: b.name }));
   const projectOptions = (data?.projects ?? []).map((p) => ({ value: p.id, label: p.name ?? p.id }));
@@ -142,7 +144,7 @@ export default function CommissionsPage() {
   const columns: DataColumn<CommissionRow>[] = [
     { key: 'broker', label: t('الوسيط', 'Broker'), kind: 'text', primary: true, phone: 'title', value: (r) => r.c.broker.name,
       render: (r) => <span className="brokers-cell"><span>{r.c.broker.name}</span>
-        <span className="brokers-cell__sub">{[r.c.client.name, r.c.project.name, r.c.unit.number && t(`وحدة ${r.c.unit.number}`, `Unit ${r.c.unit.number}`)].filter(Boolean).join(' · ')}</span></span> },
+        <span className="brokers-cell__sub">{[r.c.client.name, r.c.project.name, units.title(r.c.unit)].filter(Boolean).join(' · ')}</span></span> },
     { key: 'amount', label: t('العمولة', 'Commission'), kind: 'text', phone: 'fact', value: (r) => moneyText(r.c.amount, lang),
       render: (r) => <span className="brokers-cell"><Num>{moneyText(r.c.amount, lang)}</Num>
         <span className="brokers-cell__sub"><Num>{`${percentText(r.c.percent)} ${t('من', 'of')} ${moneyText(r.c.deal_value, lang)}`}</Num></span></span> },
@@ -239,6 +241,7 @@ export default function CommissionsPage() {
 /** Everything recorded on one commission (C8), as the old row's lines said it. */
 function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   const api = useContext(BrokersApiContext);
   const [openFailure, setOpenFailure] = useState<Failure | null>(null);
   const openReceipt = (id: string) => { void api.openReceipt(id).then(() => setOpenFailure(null)).catch((error) => setOpenFailure((f) => nextFailure(f, refusalText(error, isAr, 'load')))); };
@@ -251,7 +254,7 @@ function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
   return (
     <Overlay open onClose={onClose} title={`${c.broker.name} · ${COMMISSION_STATUS_LABEL[c.status][isAr ? 0 : 1]}`} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
       <div className="brokers-sheet">
-        <p className="brokers-card__meta">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</p>
+        <p className="brokers-card__meta">{[c.client.name, c.project.name, unitName(c.unit)].filter(Boolean).join(' · ')}</p>
         <p className="brokers-sheet__consequence"><Num>{`${moneyText(c.amount, lang)} · ${percentText(c.percent)} ${t('من', 'of')} ${moneyText(c.deal_value, lang)}`}</Num></p>
         {openFailure && <FailureInView failure={openFailure} onClose={() => setOpenFailure(null)} />}
         {stageText(c, isAr) && <Note>{`${t('مرحلة الصفقة', 'Deal stage')}: ${stageText(c, isAr)}`}</Note>}

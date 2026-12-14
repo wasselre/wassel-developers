@@ -39,6 +39,12 @@ describe('client resolver indexes', () => {
     expect(fieldBySlug(schemaModel, 'other_client')?.id).toBe('l2');
     expect(fieldBySlug(model, 'other_client')).toBeNull();
   });
+  it('reads a status the process wrote in Arabic in the person’s language', () => {
+    const fixture = clientPaginationFixture(1), row = fixture.records[fixture.model('clients').id]![0]!;
+    const client = { ...row, data: { ...row.data, client_status: 'جديد' } };
+    expect(resolveClientView(client, { ...fixture, language: 'en' }).statusLabel).toBe('New');
+    expect(resolveClientView(client, { ...fixture, language: 'ar' }).statusLabel).toBe('جديد');
+  });
   it('refreshes target names after records change and uses the option snapshot only when missing', () => {
     const fixture = clientPaginationFixture(1);
     const ctx = { ...fixture, language: 'ar' as const };

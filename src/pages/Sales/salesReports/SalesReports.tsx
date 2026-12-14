@@ -18,6 +18,7 @@ import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { money } from '@/components/ui/standard/format';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { searchMatches } from '@/components/ui/standard/search';
+import { atTheTop } from '@/lib/atTheTop';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { getSalesProcessConfig } from '@/lib/salesProcess/config';
@@ -186,7 +187,7 @@ export function SalesReportPanel({ data, isAr, names = {}, projects = {}, reason
       secondary={{ label: t('إغلاق', 'Close'), onClick: () => setDrill(null) }}>
       {drill && <div className="sr-std__stack">
         <TextField label={t('بحث في كل النتائج', 'Search all results')} type="search" value={search} onChange={v => { setSearch(v); setPage(0); }} autoComplete="off" />
-        <ul className="sr-std__drill" aria-label={drill.title}>
+        <ul key={page} ref={atTheTop} className="sr-std__drill" aria-label={drill.title}>
           {drillRows.slice(page * PAGE, (page + 1) * PAGE).map(r => <li key={r.id}><button type="button" className="sr-std__drill-row" onClick={() => {
             const name = Object.entries(data).find(([, rows]) => rows.some(row => row.id === r.id))?.[0];
             setDrill(null);

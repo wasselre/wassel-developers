@@ -31,6 +31,7 @@ import { UnitPartsStrip } from '@/components/units/UnitPartsStrip';
 import ClientMoney from './ClientMoney';
 import { MoneyDecision } from './MoneyDecision';
 import { DealMoneyApiContext, MONEY_STATE, undecidedLine, type DealMoney } from '@/lib/deals/money';
+import { useUnitRefTitle } from '@/lib/projects/useUnitTitle';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -90,6 +91,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const [money, setMoney] = useState<DealMoney | null>(null);
   const injected = useContext(ReservationGateActionsContext);
   const { lang, isAr, t } = useWords();
+  const { title: unitName } = useUnitRefTitle(isAr);
   const narrow = useNarrowScreen();
   const rmId = useAppStore((s) => modelByName(s.models, 'reservations')?.id ?? 'reservations');
   const stored = useAppStore((s) => (s.records[rmId] ?? []).find((r) => r.id === row.id));
@@ -195,7 +197,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
       <div className="brokers-sheet">
         <div><Button tone="quiet" icon={<Back />} onClick={onClose}>{t('الصفقات', 'Deals')}</Button></div>
         <h2 className="brokers-record-title" data-deal-title>{row.client.name ?? t('عميل', 'Client')}</h2>
-        <p className="brokers-card__meta">{[row.project.name, row.unit.number && t(`وحدة ${row.unit.number}`, `Unit ${row.unit.number}`)].filter(Boolean).join(' · ')}</p>
+        <p className="brokers-card__meta">{[row.project.name, unitName(row.unit)].filter(Boolean).join(' · ')}</p>
         <p className="brokers-card__meta">{[rep, row.number && <Code key="n">{row.number}</Code>].filter(Boolean).map((p, i) => <span key={i}>{i > 0 && ' · '}{p}</span>)}</p>
         <div className="brokers-chips">
           <StatusChip tone={stage === 'completed' ? 'success' : stage === 'closed' ? 'quiet' : 'sand'}>{STAGE_LABEL[stage][isAr ? 0 : 1]}</StatusChip>
@@ -338,7 +340,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
       </ScreenState>
 
       {cancelling && <MoneyDecision mode="cancel" money={money?.visible ? money : null} title={t('إلغاء الحجز', 'Cancel the reservation')}
-        context={[row.client.name, row.unit.number && t(`وحدة ${row.unit.number}`, `Unit ${row.unit.number}`)].filter(Boolean).join(' · ')}
+        context={[row.client.name, unitName(row.unit)].filter(Boolean).join(' · ')}
         onOpenReceipt={(id) => { void moneyApi.openFile(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', dealMoneyError)))); }}
         onSubmit={async (payload, after) => {
           setBusy(true); setDone(null);

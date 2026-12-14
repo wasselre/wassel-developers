@@ -11,6 +11,7 @@ import { MoneyField, StandardForm, TextField, useStandardForm } from '@/componen
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { StandardFrame } from '@/components/ui/standard/StandardFrame';
 import { standardDirection } from '@/components/ui/standard/language';
+import { atTheTop } from '@/lib/atTheTop';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
@@ -27,6 +28,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard shared preview is dev
  *   ?view=bar               a screen that draws its own fixed phone bar and 72 px spacer, as ManualClientPage does
  *   ?reason=none            the same main button without a disabled reason
  *   ?view=wide              Overlay size="wide": a reference view (project units) opened inside a task
+ *   ?view=long              a full-screen window taller than a phone, with two steps; ?own=1: one that scrolls its own list
  *   ?view=stack             an old Modal opened from inside an Overlay, with suspend while it is open
  *   ?view=danger            an Overlay whose main action is danger, with a reason box that takes focus
  *   ?view=dates             DatePicker in past mode (past, and max = today) and DateTimePicker defaultTime="19:00"
@@ -35,7 +37,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard shared preview is dev
  *   ?lang=en                English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['fields', 'frame', 'bar', 'wide', 'stack', 'danger', 'dates', 'find', 'list'] as const).find((value) => value === params.get('view')) ?? 'fields';
+const view = (['fields', 'frame', 'bar', 'wide', 'long', 'stack', 'danger', 'dates', 'find', 'list'] as const).find((value) => value === params.get('view')) ?? 'fields';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const withReason = params.get('reason') !== 'none';
 const isAr = language === 'ar';
@@ -173,6 +175,25 @@ function Wide() {
   );
 }
 
+/** A window whose content is taller than a phone: it scrolls to its last box, and its second step starts at the top. */
+function Long() {
+  const own = params.get('own') === '1';
+  const [step, setStep] = React.useState(1);
+  const [values, setValues] = React.useState<Record<number, string>>({});
+  const rows = Array.from({ length: 14 }, (_, index) => index + 1);
+  return (
+    <section className="design-screens__destination" data-view="long">
+      <h1>{isAr ? 'وسيط جديد' : 'New broker'}</h1>
+      <Overlay open onClose={() => undefined} title={isAr ? 'وسيط جديد' : 'New broker'} phonePresentation="full-screen"
+        primary={{ label: step === 1 ? (isAr ? 'التالي' : 'Next') : (isAr ? 'حفظ' : 'Save'), onClick: () => setStep(2) }}>
+        {own
+          ? <ul data-own-list style={{ flex: 1, minHeight: 0, margin: 0, padding: 0, overflowY: 'auto' }}>{rows.map((row) => <li key={row} style={{ padding: 16 }}>{isAr ? `صف ${row}` : `Row ${row}`}</li>)}</ul>
+          : <div key={step} ref={atTheTop} data-step={step} className="flex flex-col gap-4">{rows.map((row) => <TextField key={row} label={isAr ? `الخانة ${row}` : `Box ${row}`} value={values[row] ?? ''} onChange={(value) => setValues((now) => ({ ...now, [row]: value }))} />)}</div>}
+      </Overlay>
+    </section>
+  );
+}
+
 /** An Overlay that opens an old dialog (Modal, z-index 50) and steps aside while it is open. */
 function Stack() {
   const [open, setOpen] = React.useState(true);
@@ -285,7 +306,7 @@ function List() {
   );
 }
 
-const views = { wide: Wide, stack: Stack, danger: Danger, dates: Dates, find: Find, list: List } as const;
+const views = { wide: Wide, long: Long, stack: Stack, danger: Danger, dates: Dates, find: Find, list: List } as const;
 
 function Preview() {
   React.useEffect(() => {

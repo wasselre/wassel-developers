@@ -129,3 +129,17 @@ export function unitTitleById(units: readonly AppRecord[] | undefined, id: unkno
   const unit = rowById(units, id);
   return unit ? unitRecordTitle(units, unit, isAr) : units?.length ? (isAr ? 'وحدة محذوفة' : 'Deleted unit') : null;
 }
+
+/** A unit as a deal, an instalment or a commission names it: its id and, from the server, its number. */
+export interface UnitRef { id?: string | null; number?: string | null }
+const sent = (unit: UnitRef): UnitNames => ({ number: text(unit.number), building: null, developerCode: null, code: null });
+/**
+ * Its name. A unit this person's list does not hold keeps the number the server sent («وحدة 105»), so a deal never says
+ * "Deleted unit" over a number that is known. Null without either.
+ */
+export const unitRefTitle = (units: readonly AppRecord[] | undefined, unit: UnitRef, isAr: boolean): string | null =>
+  (unit.id && (landing() || rowById(units, unit.id)) ? unitTitleById(units, unit.id, isAr) : text(unit.number) && unitTitle(sent(unit), isAr));
+export const unitRefSearch = (units: readonly AppRecord[] | undefined, unit: UnitRef): string => {
+  const row = rowById(units, unit.id);
+  return unitSearchText(row ? unitNames(row.data) : sent(unit));
+};

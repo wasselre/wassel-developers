@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Unplug } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { lateWords } from '@/components/ui/standard/dates';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import type { Attention, BoardAlarm, OverdueRow } from '@/lib/salesBoard/client';
@@ -80,7 +81,7 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
   const overdue = (o: OverdueRow) => {
     const late = Date.now() - Date.parse(o.due_at);
     return <BoardItem key={o.task_id} late
-      chips={<StatusChip tone="danger" late={late > 0 ? late : undefined}>{t('Overdue', 'متأخرة')}</StatusChip>}
+      chips={<StatusChip tone="danger">{lateWords(late, isAr ? 'ar' : 'en') || t('Overdue', 'متأخرة')}</StatusChip>}
       title={<>{t('Task overdue past the line', 'مهمة تأخرت عن الحد')} · <span dir="auto">{o.client_name ?? '—'}</span></>}
       ownerLabel={t('Owner', 'المسؤول')} owner={o.assignee ? (isAr ? o.assignee.ar : o.assignee.en) : t('Unassigned', 'بلا مسؤول')}
       facts={[{ key: 'due', label: <>{t('Due', 'موعدها')} <bdi>{when(o.due_at, timeZone, isAr)}</bdi></> }]}

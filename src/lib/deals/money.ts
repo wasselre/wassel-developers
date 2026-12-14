@@ -127,8 +127,9 @@ export const BLOCKED_REASON: Record<'own_request' | 'own_approval' | 'own_revers
   own_reversal: ['أنت من عكس هذه الدفعة؛ يوافق زميل آخر.', 'You reversed this payment; a colleague agrees to it.'],
   own_decision: ['أنت من ألغى الصفقة أو قرّر مبلغها؛ يوافق زميل آخر.', 'You cancelled this deal or decided on its money; a colleague agrees to it.'],
 };
-export const unitLabel = (d: Pick<DealLabel, 'unit_number' | 'project_name' | 'number'> | undefined, isAr: boolean): string =>
-  [d?.unit_number ? (isAr ? `وحدة ${d.unit_number}` : `Unit ${d.unit_number}`) : d?.number, d?.project_name].filter(Boolean).join(' · ') || (isAr ? 'صفقة أخرى' : 'Another deal');
+/** `unit`: the unit's one name on every screen (useUnitRefTitle). */
+export const unitLabel = (d: Pick<DealLabel, 'unit_id' | 'unit_number' | 'project_name' | 'number'> | undefined, isAr: boolean, unit: (unit: { id?: string; number?: string }) => string | null): string =>
+  [(d && unit({ id: d.unit_id, number: d.unit_number })) ?? d?.number, d?.project_name].filter(Boolean).join(' · ') || (isAr ? 'صفقة أخرى' : 'Another deal');
 
 /** Does a typed deposit wait for a colleague? The same rule as the database, to say so before the press. */
 export const typedNeedsColleague = (typed: number, ownDeposit: number, unconfirmed: Unconfirmed | null | undefined, agreed?: number): boolean =>

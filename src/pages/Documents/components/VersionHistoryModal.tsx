@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import { atTheTop } from '@/lib/atTheTop';
 import { useAppStore } from '@/stores/appStore';
 import {
   getVersion,
@@ -180,7 +181,7 @@ export default function VersionHistoryModal({
       secondary={step !== 'list' ? { label: isAr ? 'رجوع' : 'Back', onClick: back } : undefined}
     >
       {step === 'confirm' && confirmRestore ? (
-        <div className="space-y-3">
+        <div key="confirm" ref={atTheTop} className="space-y-3">
           {versionLine(confirmRestore)}
           <p className="text-sm text-charcoal">{t('doc.versions.restore_msg')}</p>
           {restoreFailure && (
@@ -188,7 +189,7 @@ export default function VersionHistoryModal({
           )}
         </div>
       ) : step === 'preview' && preview ? (
-        <div className="space-y-3">
+        <div key="preview" ref={atTheTop} className="space-y-3">
           {versionLine(preview)}
           <div
             className="wassel-doc-surface max-h-[55vh] overflow-y-auto rounded-lg border border-(--standard-cream) bg-white p-5 doc-version-preview"
@@ -199,7 +200,7 @@ export default function VersionHistoryModal({
           />
         </div>
       ) : (
-        <div className="space-y-4">
+        <div key="list" ref={atTheTop} className="space-y-4">
           {/* Manual snapshot composer (editors only). */}
           {canEdit && (
             <div className="flex items-end gap-2 flex-wrap">

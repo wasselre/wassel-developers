@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { X, Loader2, Contact } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { saveConflictText } from '@/lib/parties/errors';
 import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 
@@ -39,6 +40,7 @@ export default function ContactIntakeModal({
   const [position, setPosition] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const form = useStandardForm();
 
   const contactsModel = models.find((m) => m.name === 'contacts') ?? null;
 
@@ -83,97 +85,28 @@ export default function ContactIntakeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-chocolate">
-            <Contact size={18} className="text-copper" />
-            {isAr ? 'إضافة جهة اتصال جديدة' : 'Add a new contact'}
-          </h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-charcoal/50 hover:bg-cream hover:text-charcoal">
-            <X size={18} />
-          </button>
-        </div>
-
-        <p className="mb-4 text-sm text-charcoal/70">
+    <Overlay open onClose={onClose} title={isAr ? 'إضافة جهة اتصال جديدة' : 'Add a new contact'} closeBlocked={saving}
+      primary={{ label: isAr ? 'حفظ جهة الاتصال' : 'Save contact', busy: saving, onClick: async () => { if (form.check()) await save(); } }}
+      secondary={{ label: isAr ? 'إلغاء' : 'Cancel', onClick: onClose, disabledReason: saving ? (isAr ? 'جارٍ الحفظ' : 'Saving') : undefined }}>
+      <StandardForm form={form} className="flex flex-col gap-4" onSubmit={() => { void save(); }}>
+        <p className="text-sm text-brand-earth">
           {isAr
             ? 'لحفظ الاسم والرقم فقط — لشخص ليس عميلاً ولا مكتب عقاري. لن تُنشأ أي مهمة متابعة.'
             : 'Just a name and a number — for someone who is neither a client nor a real-estate office. No follow-up task is created.'}
         </p>
-
         {existing && (
-          <p className="mb-3 rounded-lg bg-gold/15 px-3 py-2 text-xs font-medium text-chocolate">
+          <p className="rounded-xl bg-(--standard-cream) px-4 py-3 text-base text-brand-shade" role="status">
             {isAr
               ? `هذا الرقم محفوظ بالفعل باسم «${existingName ?? 'بدون اسم'}» — الحفظ سينشئ بطاقة ثانية.`
               : `This number is already saved as "${existingName ?? 'unnamed'}" — saving will create a second card.`}
           </p>
         )}
-
-        <label className="mb-3 block">
-          <span className="mb-1 block text-xs font-bold text-charcoal/70">{isAr ? 'الاسم' : 'Name'}</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-            placeholder={isAr ? 'الاسم' : 'Name'}
-          />
-        </label>
-        <label className="mb-3 block">
-          <span className="mb-1 block text-xs font-bold text-charcoal/70">{isAr ? 'رقم الجوال' : 'Phone'}</span>
-          <input
-            value={phoneVal}
-            onChange={(e) => setPhoneVal(e.target.value)}
-            dir="ltr"
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-hidden"
-          />
-        </label>
-        <div className="mb-3 grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="mb-1 block text-xs font-bold text-charcoal/70">
-              {isAr ? 'الجهة / الشركة' : 'Company'}
-            </span>
-            <input
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-              placeholder={isAr ? 'اختياري' : 'Optional'}
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-bold text-charcoal/70">{isAr ? 'المنصب' : 'Position'}</span>
-            <input
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-              placeholder={isAr ? 'اختياري' : 'Optional'}
-            />
-          </label>
-        </div>
-        <label className="mb-4 block">
-          <span className="mb-1 block text-xs font-bold text-charcoal/70">{isAr ? 'ملاحظات' : 'Notes'}</span>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={2}
-            className="w-full resize-none rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-            placeholder={isAr ? 'اختياري — من هو ولماذا نحفظ رقمه' : 'Optional — who they are and why we keep the number'}
-          />
-        </label>
-
-        <button
-          type="button"
-          disabled={saving}
-          onClick={save}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-60"
-        >
-          {saving && <Loader2 size={15} className="animate-spin" />}
-          {isAr ? 'حفظ جهة الاتصال' : 'Save contact'}
-        </button>
-      </div>
-    </div>
+        <TextField label={isAr ? 'الاسم' : 'Name'} value={name} onChange={setName} dir="auto" required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب الاسم' : 'Enter the name')} />
+        <TextField label={isAr ? 'رقم الجوال' : 'Phone'} type="tel" dir="ltr" value={phoneVal} onChange={setPhoneVal} required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب رقم الجوال' : 'Enter the phone number')} />
+        <TextField label={isAr ? 'الجهة / الشركة' : 'Company'} value={company} onChange={setCompany} dir="auto" optional />
+        <TextField label={isAr ? 'المنصب' : 'Position'} value={position} onChange={setPosition} dir="auto" optional />
+        <TextField label={isAr ? 'ملاحظات' : 'Notes'} value={notes} onChange={setNotes} dir="auto" textarea rows={2} placeholder={isAr ? 'اختياري — من هو ولماذا نحفظ رقمه' : 'Optional — who they are and why we keep the number'} />
+      </StandardForm>
+    </Overlay>
   );
 }

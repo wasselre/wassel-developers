@@ -153,6 +153,12 @@
   overflow: hidden;
 }
 
+/* What does not fit scrolls. A window that scrolls a part of its own keeps doing so: it never gets taller than this. */
+.standard-overlay__surface--full-screen .standard-overlay__original:not([hidden]),
+.standard-overlay__surface--full-screen .standard-overlay__replacement:not([hidden]) {
+  overflow-y: auto;
+}
+
 /* An empty subview slot takes no room, so a full-screen page's content fills the height. */
 .standard-overlay__surface--full-screen .standard-overlay__subview:empty {
   display: none;

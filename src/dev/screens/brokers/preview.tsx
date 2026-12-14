@@ -17,6 +17,7 @@ import { ReservationGateActionsContext } from '@/pages/ProjectsInventory/Reserva
 import BrokersPage from '@/pages/Sales/Brokers/BrokersPage';
 import CommissionsPage from '@/pages/Sales/Brokers/CommissionsPage';
 import DealsPage from '@/pages/Sales/Deals/DealsPage';
+import { PreviewMenuFrame } from '@/dev/PreviewMenuFrame';
 import { useAppStore } from '@/stores/appStore';
 import { ME, buildBrokersFixture, type BrokersRole, type BrokersStatus } from './fixture';
 import '@/index.css';
@@ -34,6 +35,7 @@ if (!import.meta.env.DEV) throw new Error('The brokers design preview is develop
  *   ?as=manager|agent                          who is looking
  *   ?status=loading|empty|failed|no-access     the states (S1–S4)
  *   ?lang=en                                   English
+ *   ?menu=open|closed                          beside the app's real side menu
  *   ?fail=act|code|net                         every change is refused: a worded refusal, an unknown code, or no connection
  *   ?many=1                                    450 registrations (200 a read) and 200 portal events
  *   ?records=1                                 this person also records instalment payments
@@ -107,11 +109,11 @@ function Preview() {
                     <p className="design-brokers__note">
                       {lang === 'ar' ? `معاينة محلية · بيانات نموذجية · ${who} · لا اتصال بالشبكة` : `Local preview · sample data · ${who} · no network`}
                     </p>
-                    <main className="design-brokers__main">
+                    <PreviewMenuFrame className="design-brokers__main" workspace>
                       {screen === 'brokers' && <BrokersPage />}
                       {screen === 'commissions' && <CommissionsPage />}
                       {screen === 'deals' && <DealsPage files={files} />}
-                    </main>
+                    </PreviewMenuFrame>
                   </div>
                 </BrowserRouter>
               </CollectionsApiContext.Provider>

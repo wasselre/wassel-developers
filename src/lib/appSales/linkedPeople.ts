@@ -74,6 +74,8 @@ const REASONS: [RegExp, string, string][] = [
   [/at most 20/, 'لا يمكن ربط أكثر من 20 شخصاً بعميل واحد.', 'A client has at most 20 linked people.'],
   [/complete phone number/, 'اكتب رقم الهاتف كاملاً.', 'Enter the whole phone number.'],
 ];
+/** The number is on this client's list already: the same save again cannot help. */
+export const personTaken = (error: unknown) => /already linked/.test(error instanceof Error ? error.message : String(error));
 /** The database's reason in the reader's language; null for anything else, which the screen words itself. */
 export function personRefusal(error: unknown, isAr: boolean): string | null {
   const message = error instanceof Error ? error.message : String(error);

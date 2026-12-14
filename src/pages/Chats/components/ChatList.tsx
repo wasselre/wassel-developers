@@ -16,7 +16,8 @@ import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
 import { IconButton } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
-import { TextField } from '@/components/ui/standard/Field';
+import { SearchBox } from '@/components/ui/standard/SearchBox';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { Num } from '@/components/ui/standard/Num';
@@ -130,6 +131,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const navigate = useNavigate();
   const chatsBase = useChatsBasePath();
   const language = useStandardLanguage();
+  const phone = useNarrowScreen();
   const isAr = language === 'ar';
   const t = TEXT[language];
   const initialized = useAppStore((s) => s.initialized);
@@ -501,13 +503,12 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
         <div className="chats-list__head safe-top">
           <h1 id="chats-list-title" className="chats-list__title">
             {t.title}
-            {lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
+            {/* UI-CH-1: on a computer «الكل» already says how many (P13.S2.2), so the search keeps that room. */}
+            {phone && lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
           </h1>
           {/* P13.S1/S2: the search sits in the list's one header row, so the kinds of chat are the only row above the
               chats; its label stays for screen readers and as the placeholder. */}
-          <div className="chats-list__search chats-list__search--head">
-            <TextField label={t.search} hideLabel placeholder={t.searchShort} type="search" value={search} onChange={setSearch} autoComplete="off" />
-          </div>
+          <SearchBox className="chats-list__search--head" label={t.search} placeholder={t.searchShort} value={search} onChange={setSearch} />
           <IconButton label={t.newChat} icon={<Plus />} onClick={() => setShowStartModal(true)} />
           <IconButton
             label={refreshing ? t.refreshing : t.refresh}
@@ -535,7 +536,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
 
         {/* UI-C2: while searching, how many chats match in this tab (the whole inbox is loaded, so it is exact). The
             line is always there for screen readers and shows only while a search is typed. */}
-        <p className={`chats-list__found${search.trim() ? '' : ' standard-visually-hidden'}`} role="status">
+        {/* UI-CH-3: on a computer the kinds' counts say it, so the line is only for screen readers there. */}
+        <p className={`chats-list__found${search.trim() && phone ? '' : ' standard-visually-hidden'}`} role="status">
           {search.trim() ? <Num>{t.found(visibleRows.length)}</Num> : null}
         </p>
 

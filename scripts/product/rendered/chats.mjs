@@ -216,6 +216,20 @@ async function checkInbox(page, origin, width, lang) {
   // A phone's kinds keep their 44 px touch height, so it allows 110 (it was 175 with the search on its own row).
   const most = phone ? 110 : 100;
   if (head.first > most) throw new Error(`${label}: the first chat starts ${head.first} px under the list's top (at most ${most})`);
+  {
+    // UI-CH-4: with two lines their chips are one row (swiping sideways when they do not fit), never a second row.
+    await open(page, origin, width, `?lines=both${ar ? '' : '&lang=en'}`);
+    await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+    const lines = await page.evaluate(() => {
+      const chips = [...document.querySelectorAll('.chats-list__lines > *')].map((chip) => Math.round(chip.getBoundingClientRect().top));
+      const list = document.querySelector('.chats-list').getBoundingClientRect();
+      return { rows: new Set(chips).size, first: Math.round(document.querySelector('[data-chat-row]').getBoundingClientRect().top - list.top) };
+    });
+    if (lines.rows !== 1) throw new Error(`${label}: two lines' chips take ${lines.rows} rows`);
+    if (lines.first > most + 60) throw new Error(`${label}: with two lines the first chat starts ${lines.first} px under the list's top (at most ${most + 60})`);
+    await open(page, origin, width, ar ? '' : '?lang=en');
+    await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  }
   if (!ar) {
     for (const text of ['Chats', 'Search chats', 'All', 'Clients', 'Other']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);

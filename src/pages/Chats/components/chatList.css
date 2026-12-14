@@ -2,6 +2,11 @@
    The search takes the row's free width; the kinds of chat are the only row between it and the chats. */
 .chats-list__head { gap: var(--standard-space-8); }
 .chats-list__title { flex: 0 0 auto; }
-.chats-list__search--head { flex: 1 1 0; min-width: 96px; padding: 0; }
-.chats-list__search--head .standard-field { margin: 0; }
 .chats-list__found:not(.standard-visually-hidden) { margin: 0; padding: 0 var(--standard-space-16) var(--standard-space-8); }
+
+/* UI-CH-1: the shared SearchBox (its look is ListControls.css's) takes the header row's free width. */
+.chats-list__head .standard-list-controls__search { flex: 1 1 0; min-width: 120px; }
+
+/* UI-CH-4 (P8.3): the lines are one row that swipes sideways when they do not fit, never a second row of chips. */
+.chats-list__lines { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.chats-list__lines > * { flex: none; }

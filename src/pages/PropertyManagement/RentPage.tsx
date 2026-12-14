@@ -97,7 +97,8 @@ export default function RentPage(){
   // RV-QC-PC-1: a late phone card's red reason line names its cause («وعد بالسداد يحلّ اليوم»), so it shows no status chip beside it;
   // a phone card keeps the unit and the late count; this month and the last payment are on the lease page
   // it opens (its schedule and receipts), so the card stays two or three lines.
-  ...(cards&&rules?[{key:'times_late',label:t('مرات التأخر','Times late'),kind:'text' as const,phone:'fact' as const,value:(row:LeaseRow)=>{const short=historyShort((accountOf(row)?.history??null) as Row|null);return short?t(...short):'';},render:(row:LeaseRow)=>history(row)}]:[]),
+  ...(cards&&rules?[{key:'times_late',label:t('مرات التأخر','Times late'),kind:'text' as const,phone:'fact' as const,value:(row:LeaseRow)=>{const short=historyShort((accountOf(row)?.history??null) as Row|null);return short?t(...short):'';},render:(row:LeaseRow)=>{const value=history(row);return value==='—'?null:value;}}]:[]),// RV-QC19-2: a lease with no due payments yet shows no late count on its card, so the unit keeps the room.
+
   {key:'month',label:t('هذا الشهر (ر.س)','This month (SAR)'),kind:'money',phone:false,value:row=>n(accountOf(row)?.month_paid),render:row=>{const a=accountOf(row);if(!a)return '—';if(cards)return <span><Num>{money(n(a.month_paid),language)}</Num> {t('من','of')} <Num>{money(n(a.month_due),language)}</Num></span>;
    // P13.S5.1 at the app's 972 px: the next instalment is this cell's quiet second line, not a column of its own (RV-P13D-1).
    return <span className="pm-money__stack"><span><Num>{amountOnly(n(a.month_paid))}</Num> {t('من','of')} <Num>{amountOnly(n(a.month_due))}</Num></span>{a.next_due_on?<span className="pm-money__sub">{t('القادم','Next')} {shortDay(a.next_due_on)} · <Num>{amountOnly(n(a.next_due_left))}</Num></span>:null}</span>;}},

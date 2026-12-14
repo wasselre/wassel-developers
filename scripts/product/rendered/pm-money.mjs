@@ -193,6 +193,16 @@ async function run(browser, origin, width, height, lang) {
     const cardRows = await cardLines();
     check(cardRows.length > 0 && cardRows.every((card) => card.lines <= 3), `${label}: a Collections card takes more than three lines: ${JSON.stringify(cardRows)} (RV-QC-PC-1)`);
     check(cardRows.every((card) => card.amountOnly), `${label}: the late count is still under a card's amount (RV-QC-PC-1)`);
+    // RV-QC19-2: on a card that is not late, the status and late count share a line and TEST's longer place shows whole on
+    // the next; a lease with no due payments yet shows no late count at all.
+    await page.evaluate(() => { for (const place of document.querySelectorAll('.standard-data-list__card .pm-money__place')) place.textContent = 'مكتب 501 · Dahiya Business Centre 10'; });
+    const calm = await page.locator('.standard-data-list').first().locator('.standard-data-list__card:not(:has(.standard-data-list__late-reason))').evaluateAll((cards) => cards.map((card) => {
+      const place = card.querySelector('.pm-money__place')?.closest('.standard-data-list__card-fact'), times = card.querySelector('.pm-money__history')?.closest('.standard-data-list__card-fact'), value = place?.querySelector('strong');
+      return { cut: !value || value.scrollWidth > value.clientWidth + 1, placeBelow: !!times && place.getBoundingClientRect().top > times.getBoundingClientRect().top + 8 };
+    }));
+    check(calm.length > 0 && calm.every((card) => !card.cut && card.placeBelow), `${label}: a Collections card that is not late cuts its unit or splits its late count from its status: ${JSON.stringify(calm)} (RV-QC19-2)`);
+    const emptyShown = await page.locator('.standard-data-list__card-fact:has(> strong:empty)').evaluateAll((facts) => facts.filter((fact) => fact.getBoundingClientRect().width > 0).length);
+    check(emptyShown === 0, `${label}: ${emptyShown} empty fact(s) still take room on a Collections card (RV-QC19-2)`);
     // RV-QC18-1: TEST's long places and reasons («مكتب 501 · Dahiya Business Centre 10», a promise date in words) must not
     // push a card past three lines; the unit and a long reason end in «…».
     await page.evaluate(() => {

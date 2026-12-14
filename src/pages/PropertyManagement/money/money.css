@@ -117,4 +117,9 @@
  .pm-money-scope .standard-data-list__card-fact:has(.pm-money__place) { flex:1 1 140px; flex-wrap:nowrap; }
  .pm-money-scope .standard-data-list__card-fact:has(.pm-money__place) strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
  .pm-money-scope .standard-data-list__card-fact:has(.pm-money__history) { flex:0 0 auto; flex-wrap:nowrap; white-space:nowrap; }
+ /* RV-QC19-2: a card that is not late keeps the same three lines every time: its status and late count share line two, and
+    the unit takes all of line three, so it is cut only when it is longer than the card. With no due payments yet the late
+    count is left out and the unit sits beside the status. */
+ .pm-money-scope .standard-data-list__card-fact:has(> strong:empty) { display:none; }
+ .pm-money-scope .standard-data-list__card-line:not(:has(.standard-data-list__late-reason)):has(.pm-money__history) .standard-data-list__card-fact:has(.pm-money__place) { order:1; flex:1 0 100%; }
 }

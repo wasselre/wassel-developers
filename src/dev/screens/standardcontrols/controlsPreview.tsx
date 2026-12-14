@@ -8,6 +8,7 @@ import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { PersonPicker } from '@/components/ui/standard/PersonPicker';
 import { ShortList } from '@/components/ui/standard/ShortList';
 import { StageStrip, type StageStripStep } from '@/components/ui/standard/StageBar';
 import { TextField } from '@/components/ui/standard/Field';
@@ -36,10 +37,12 @@ if (!import.meta.env.DEV) throw new Error('Design standard controls preview is d
  *   ?view=rows    P13.S9.4: a list of buildings, each with a name, its rent, three facts and a status tag; one late with
  *                 its reason, one with a row action, one with a name and fact too long for one line. On a phone each is
  *                 a compact card of two lines (three for the long one); on a computer a table
+ *   ?view=people  the board's person choice (PersonPicker): a team of four (buttons on a computer) and one of eleven (a
+ *                 search picker with recent choices first on a computer); one swiping row of chips each on a phone
  *   ?lang=en      English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['menu', 'list', 'many', 'figures', 'cards', 'rows'] as const).find((value) => value === params.get('view')) ?? 'menu';
+const view = (['menu', 'list', 'many', 'figures', 'cards', 'rows', 'people'] as const).find((value) => value === params.get('view')) ?? 'menu';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const isAr = language === 'ar';
 const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -51,7 +54,8 @@ window.fetch = (input, init) => {
   if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
   return originalFetch(input, init);
 };
-useAppStore.setState({ language } as never);
+// The people view keeps recent choices, which belong to a signed-in person: a preview one, on this device only.
+useAppStore.setState((view === 'people' ? { language, authUid: 'preview-person' } : { language }) as never);
 
 function useNarrow() {
   const query = '(max-width: 767px)';
@@ -360,13 +364,40 @@ function RowsView() {
   );
 }
 
+const TEAM = isAr
+  ? ['سارة القحطاني', 'خالد العتيبي', 'نورة الشهري', 'فهد الدوسري', 'ريم الحربي', 'عبدالله الزهراني', 'منى السبيعي', 'ماجد الغامدي', 'هند المطيري', 'تركي العنزي', 'لمى الشمري']
+  : ['Sara Al-Qahtani', 'Khalid Al-Otaibi', 'Noura Al-Shehri', 'Fahad Al-Dosari', 'Reem Al-Harbi', 'Abdullah Al-Zahrani', 'Mona Al-Subaie', 'Majed Al-Ghamdi', 'Hind Al-Mutairi', 'Turki Al-Anazi', 'Lama Al-Shammari'];
+
+function PeopleView({ phone }: { phone: boolean }) {
+  const team = TEAM.map((name, index) => ({ id: `p${index + 1}`, name }));
+  const everyone = t('كل من في نطاقي', 'Everyone in my view');
+  const [few, setFew] = React.useState<string | null>(null);
+  const [many, setMany] = React.useState<string | null>(null);
+  const name = (id: string | null) => (id ? team.find((person) => person.id === id)?.name : everyone);
+  return (
+    <>
+      <h1 style={{ margin: '0 0 16px', fontSize: 28 }}>{t('لوحة الفريق', 'Team board')}</h1>
+      <section className="preview-controls__card preview-controls__people" data-board="few">
+        <h2>{t('فريق من أربعة', 'A team of four')}</h2>
+        <PersonPicker label={t('الموظف', 'Salesperson')} people={team.slice(0, 4)} everyone={everyone} value={few} onChange={setFew} phone={phone} />
+        <p className="preview-controls__ran" data-chosen={few ?? 'everyone'}>{t('يعرض: ', 'Showing: ')}{name(few)}</p>
+      </section>
+      <section className="preview-controls__card preview-controls__people" data-board="many">
+        <h2>{t('فريق من أحد عشر', 'A team of eleven')}</h2>
+        <PersonPicker label={t('الموظف', 'Salesperson')} people={team} everyone={everyone} value={many} onChange={setMany} phone={phone} recentKey="preview-board-person" />
+        <p className="preview-controls__ran" data-chosen={many ?? 'everyone'}>{t('يعرض: ', 'Showing: ')}{name(many)}</p>
+      </section>
+    </>
+  );
+}
+
 function Preview() {
   const narrow = useNarrow();
   React.useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = standardDirection(language); }, []);
   return (
     <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(language)} data-ready="true">
       <main className="design-screens__main">
-        {view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : view === 'rows' ? <RowsView /> : <ListView many={view === 'many'} />}
+        {view === 'people' ? <PeopleView phone={narrow} /> : view === 'menu' ? <MenuView /> : view === 'figures' ? <FiguresView /> : view === 'cards' ? <CardsView /> : view === 'rows' ? <RowsView /> : <ListView many={view === 'many'} />}
       </main>
       <style>{`
         .preview-controls__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
@@ -387,6 +418,8 @@ function Preview() {
         .preview-controls__rows { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
         .preview-controls__rows li { padding: 8px 12px; background: var(--standard-white); border: 1px solid var(--standard-border-14); border-radius: 12px; }
         .preview-controls__sheet { display: grid; gap: 8px; }
+        .preview-controls__people { display: grid; gap: 12px; margin-bottom: 16px; min-width: 0; }
+        .preview-controls__people .preview-controls__ran { margin: 0; }
       `}</style>
     </div>
   );

@@ -1692,6 +1692,107 @@ async function checkHeaderPlain(browser, width, height, lang) {
   console.log(`ok ${label}: today's header (the title, its count and line${phone ? '' : ', the main button in the title row'})`);
 }
 
+// ---- People (PersonPicker: whose work a board shows) -------------------------------------------------------------------
+const PEOPLE_WORDS = {
+  ar: { label: 'الموظف', everyone: 'كل من في نطاقي', ninth: 'هند المطيري', search: 'هند' },
+  en: { label: 'Salesperson', everyone: 'Everyone in my view', ninth: 'Hind Al-Mutairi', search: 'Hind' },
+};
+const chosenOn = (page, board) => page.locator(`[data-board="${board}"] [data-chosen]`).getAttribute('data-chosen');
+
+/**
+ * L3.2 and P8.3 on a phone: one row of chips per board, «everyone» first and pressed, a long team swiping inside its own
+ * row with the page still; a chip filters at once and pressing it again takes the filter off (P8.2). On a computer: a
+ * team of four as buttons, all visible, the current one filled and moved by the arrow keys (P4.1, P4.5); a team of
+ * eleven as a search picker whose face shows the current choice (P4.5), opening as a list card under it (P4.3) with
+ * focus in its search box, and the person just chosen first under the recent choices when it opens again (P4.2).
+ */
+async function checkPeople(browser, width, height, lang) {
+  const phone = width < 768;
+  const label = `people ${width}x${height} ${lang}`;
+  const words = PEOPLE_WORDS[lang];
+  const opened = await openPage(browser, width, height, `?view=people${langQuery(lang)}`);
+  const { page } = opened;
+  await noSidewaysScroll(page, label);
+  if (phone) {
+    for (const [board, count] of [['few', 5], ['many', 12]]) {
+      const facts = await page.locator(`[data-board="${board}"] [role="group"][aria-label="${words.label}"]`).evaluate((row) => {
+        const chips = [...row.querySelectorAll('button')];
+        return {
+          count: chips.length,
+          rows: new Set(chips.map((chip) => Math.round(chip.getBoundingClientRect().top))).size,
+          pressed: chips.map((chip) => chip.getAttribute('aria-pressed')),
+          first: chips[0]?.textContent?.trim(),
+          small: chips.filter((chip) => chip.getBoundingClientRect().height + 0.5 < 44).map((chip) => chip.textContent?.trim()),
+          swipes: row.scrollWidth > row.clientWidth + 1 && getComputedStyle(row).overflowX === 'auto',
+        };
+      });
+      if (facts.count !== count) throw new Error(`${label}: ${facts.count} chips on the ${board} board, expected ${count}`);
+      if (facts.rows !== 1) throw new Error(`${label}: the ${board} board's chips take ${facts.rows} rows; expected one swiping row (L3.2, P8.3)`);
+      if (facts.first !== words.everyone || facts.pressed[0] !== 'true' || facts.pressed.filter((value) => value === 'true').length !== 1) {
+        throw new Error(`${label}: the ${board} board starts on «${facts.first}» with ${facts.pressed.join(',')}; expected «${words.everyone}» first and alone pressed`);
+      }
+      if (facts.small.length) throw new Error(`${label}: chips under 44px: ${facts.small.slice(0, 4).join(', ')}`);
+      if (board === 'many' && !facts.swipes) throw new Error(`${label}: eleven people do not swipe inside their own row`);
+    }
+    const chip = page.locator('[data-board="many"] [role="group"] button', { hasText: words.ninth });
+    await chip.scrollIntoViewIfNeeded();
+    await chip.click();
+    if (await chosenOn(page, 'many') !== 'p9' || await chip.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: a chip does not filter at once`);
+    await chip.click();
+    if (await chosenOn(page, 'many') !== 'everyone') throw new Error(`${label}: pressing a pressed chip does not take its filter off (P8.2)`);
+    await noSidewaysScroll(page, label);
+    await close(opened, label);
+    return;
+  }
+  const radios = page.locator(`[data-board="few"] [role="radiogroup"][aria-label="${words.label}"] [role="radio"]`);
+  if (await radios.count() !== 5) throw new Error(`${label}: ${await radios.count()} buttons for a team of four and everyone, expected 5 (P4.1)`);
+  const buttons = await radios.evaluateAll((all) => all.map((button) => ({
+    checked: button.getAttribute('aria-checked'),
+    ground: getComputedStyle(button).backgroundColor,
+    height: button.getBoundingClientRect().height,
+    top: Math.round(button.getBoundingClientRect().top),
+  })));
+  if (buttons[0].checked !== 'true' || buttons[0].ground === buttons[1].ground) throw new Error(`${label}: «${words.everyone}» is not the filled current choice (P4.1, P4.5)`);
+  if (buttons.some((button) => button.height + 0.5 < 40)) throw new Error(`${label}: a person's button is under 40px`);
+  if (new Set(buttons.map((button) => button.top)).size !== 1) throw new Error(`${label}: four people and everyone do not fit one row at ${width}px`);
+  await radios.nth(2).click();
+  if (await chosenOn(page, 'few') !== 'p2') throw new Error(`${label}: choosing a person's button does not filter`);
+  await page.keyboard.press('ArrowDown');
+  if (await chosenOn(page, 'few') !== 'p3' || await radios.nth(3).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the arrow keys do not move the choice`);
+  if (await page.locator('[data-board="many"] [role="radiogroup"]').count()) throw new Error(`${label}: eleven people are drawn as buttons; past 7 they open a picker (P4.2)`);
+  const trigger = page.locator('[data-board="many"] .standard-picker-trigger');
+  const face = async () => (await page.locator('[data-board="many"] .standard-picker-trigger__value').textContent())?.trim();
+  if (await face() !== words.everyone) throw new Error(`${label}: the picker's face shows «${await face()}», expected «${words.everyone}» (P4.5)`);
+  const choose = async (query, name) => {
+    await trigger.click();
+    const search = page.locator('[data-board="many"] [role="combobox"]');
+    await search.waitFor({ state: 'visible', timeout: 15000 });
+    await expectFocus(page, label, (now) => now.role === 'combobox', 'the picker opens with focus in its search box');
+    const card = await page.evaluate(() => {
+      const field = document.querySelector('[data-board="many"] .standard-picker-trigger').getBoundingClientRect();
+      const panel = document.querySelector('[data-board="many"] .standard-search-picker__panel, .standard-search-picker__panel').getBoundingClientRect();
+      return { under: panel.top >= field.bottom - 2, width: panel.width, field: field.width, viewport: window.innerWidth };
+    });
+    if (card.field > 320.5) throw new Error(`${label}: the person picker's field is ${Math.round(card.field)}px wide; a board's filter is at most 320px`);
+    if (!card.under || card.width >= card.viewport - 32) throw new Error(`${label}: the picker does not open as a list card under its field (P4.3): ${JSON.stringify(card)}`);
+    if (query) await search.fill(query);
+    await page.locator('[data-board="many"] [role="option"]', { hasText: name }).first().click();
+    await search.waitFor({ state: 'hidden', timeout: 15000 });
+  };
+  await choose(words.search, words.ninth);
+  if (await chosenOn(page, 'many') !== 'p9' || await face() !== words.ninth) throw new Error(`${label}: choosing in the picker does not filter or show the choice on its face`);
+  await expectFocus(page, label, (now) => now.tag === 'button' && now.name.includes(words.ninth), 'focus returns to the picker after a choice');
+  await trigger.click();
+  const firstGroup = page.locator('[data-board="many"] [role="listbox"] [role="group"]').first();
+  await firstGroup.waitFor({ state: 'visible', timeout: 15000 });
+  const recent = (await firstGroup.locator('[role="option"]').first().textContent())?.trim();
+  if (!recent?.includes(words.ninth)) throw new Error(`${label}: the recent choices do not start with «${words.ninth}» (P4.2): «${recent}»`);
+  await page.keyboard.press('Escape');
+  await expectFocus(page, label, (now) => now.tag === 'button' && now.name.includes(words.ninth), 'Escape closes the picker and returns focus to it');
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -1728,6 +1829,12 @@ async function main() {
         await checkHeaderToday(browser, width, height, lang);
         await checkHeaderList(browser, width, height, lang, 'pm');
         await checkHeaderPlain(browser, width, height, lang);
+      }
+    }
+    for (const lang of LANGS) {
+      for (const [width, height] of [...SIZES, [320, 700], [1024, 768]]) {
+        await checkPeople(browser, width, height, lang);
+        console.log(`ok people ${width}x${height} ${lang}: ${width < 768 ? 'one swiping row of chips per board, everyone first and pressed; a chip filters at once and takes its filter off when pressed again' : 'four people as buttons on one row, the current one filled and moved by arrows; eleven as a search picker showing its choice, opening under its field with focus in the search, the last choice first among the recent ones; Escape returns focus'}`);
       }
     }
     for (const lang of LANGS) await checkComputerViews(browser, lang);

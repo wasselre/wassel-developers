@@ -1,0 +1,27 @@
+/* PersonPicker.tsx: a phone's chips are one row that swipes sideways inside itself (P8.3); nothing wraps to a second
+   row and the page never scrolls sideways. */
+.standard-person-picker {
+  min-width: 0;
+}
+
+.standard-person-picker--chips {
+  display: flex;
+  gap: var(--standard-space-8);
+  overflow-x: auto;
+  padding-block: 2px;
+  scrollbar-width: none;
+}
+
+.standard-person-picker--chips::-webkit-scrollbar {
+  display: none;
+}
+
+.standard-person-picker--chips > * {
+  flex: 0 0 auto;
+}
+
+/* Past 7 people on a computer: a field the width of a long name, not the board's whole width (as the Sales board's own
+   picker, at least 220 px). */
+.standard-person-picker--picker {
+  width: min(100%, 320px);
+}

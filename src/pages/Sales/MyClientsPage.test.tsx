@@ -142,6 +142,9 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(html).toMatch(/aria-label="ترتيب حسب الميزانية \(ر\.س\)"/);
     expect(html).toContain('standard-status-chip--sand');
     expect(html).toMatch(/ريال|ألف|مليون/);
+    // RV-1: a range says its shared unit once («1–1.6 مليون»), so the budget column fits beside the side menu.
+    expect(html).toMatch(/>[\d.]+–[\d.]+ (مليون|ألف)</);
+    expect(html).not.toMatch(/[\d.]+ مليون – [\d.]+ مليون/);
   });
 
   it('«آخر التعاملات» lists clients by the outcome recorded last, with the outcome and no late client pulled to the top', () => {

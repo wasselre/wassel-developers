@@ -488,10 +488,20 @@ function callTarget(raw: string | null): { href: string; shown: string } | null 
 
 /** The budget as a range; a phone card (`short`) gives only its top, so it sits beside the name (P13.S9.4) and the
  *  full range stays on the client's page. */
+/** A range says a shared unit once: «2.1–2.6 مليون», "1–1.6m"; with different units both stay («700 ألف – 1.2 مليون»).
+ *  The Arabic unit words otherwise widen the budget column past the room beside the side menu (RV-1). */
+function moneyRange(low: string, high: string): string {
+  const parts = (text: string) => text.match(/^([\d.,]+)(\s*)(\D*)$/);
+  const a = parts(low);
+  const b = parts(high);
+  if (a && b && a[3] === b[3] && a[2] === b[2]) return `${a[1]}–${b[1]}${b[2]}${b[3]}`;
+  return `${low} – ${high}`;
+}
+
 function budgetText(view: ClientView, language: StandardLanguage, short = false): string | null {
   const { min, max } = view.budget ?? { min: null, max: null };
   const ok = (value: number | null): value is number => typeof value === 'number' && Number.isFinite(value);
-  if (!short && ok(min) && ok(max) && min !== max) return `${moneyShort(min, language)} – ${moneyShort(max, language)}`;
+  if (!short && ok(min) && ok(max) && min !== max) return moneyRange(moneyShort(min, language), moneyShort(max, language));
   if (ok(max)) return moneyShort(max, language);
   if (ok(min)) return moneyShort(min, language);
   return null;
@@ -1137,8 +1147,12 @@ export default function MyClientsPage() {
         if (!row.nextText && !when) return <span>—</span>;
         return (
           cards ? (
-            // P13.S9.4: one line on a card, the step then its time.
-            <span>{row.nextText}{row.nextText && when && ' · '}{when && <Num className="whitespace-nowrap">{when}</Num>}</span>
+            // P13.S9.4: one line on a card: a long step ends in «…» and its time stays whole (RV-3).
+            <span className="sales-clients__card-next" title={[row.nextText, when].filter(Boolean).join(' · ')}>
+              {row.nextText && <span className="sales-clients__card-step">{row.nextText}</span>}
+              {row.nextText && when && <span aria-hidden="true">·</span>}
+              {when && <Num className="whitespace-nowrap">{when}</Num>}
+            </span>
           ) : (
             <span className="sales-clients__cell sales-clients__cell--next">
               {row.nextText && <span className="sales-clients__name">{row.nextText}</span>}
@@ -1173,7 +1187,7 @@ export default function MyClientsPage() {
       phone: 'number' as const,
       render: (row: ClientRow) => {
         const text = budgetText(row.sc.view, language, cards);
-        return text ? <Num className="whitespace-nowrap">{text}</Num> : <span>—</span>;
+        return text ? <Num className={`sales-clients__budget${tight ? '' : ' whitespace-nowrap'}`}>{text}</Num> : <span>—</span>;
       },
     }]),
     // P13.S4.4, owner rule 11: the next step as one button with its icon, and every other action in the row's one menu.

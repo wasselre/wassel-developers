@@ -74,19 +74,22 @@
   max-width: 8rem;
 }
 
-/* Beside the name a long stage tag gives way first: its words end in «…» while the client's name stays whole. */
+/* The name and its stage tag share the line: both shorten with «…», neither below a readable width (RV-2). */
 .sales-clients__line > .sales-clients__name {
-  flex: 0 0 auto;
-  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 4rem;
 }
 
 .sales-clients__line > :not(.sales-clients__name) {
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 3.5rem;
   overflow: hidden;
 }
 
+/* A stage tag stays readable («جديد», «مهتم»): it gives way only down to 3.5rem, and the name shortens with it (RV-2). */
 .sales-clients__line .standard-status-chip {
-  min-width: 0;
+  min-width: 3.5rem;
+  max-width: 100%;
 }
 
 /* English words are longer («Appointment Booking Call»): there the next step takes more of the row, the rep less. */
@@ -98,12 +101,35 @@
   max-width: 7rem;
 }
 
-/* A card's fact reads as one sentence, its label then its value, wrapping as text does: a long English step no longer
-   leaves «Next» alone on a line (UI-CL-3, P13.S9.4). */
-.sales-clients .standard-data-list__card-fact {
-  display: inline;
+/* A card's next step is one line: its label, then the step ending in «…» and its time kept whole (UI-CL-3, RV-3,
+   P13.S9.4). */
+.sales-clients .standard-data-list__card-fact:has(.sales-clients__card-next) {
+  flex-wrap: nowrap;
+  width: 100%;
 }
 
-.sales-clients .standard-data-list__card-fact > span:first-child {
-  margin-inline-end: 4px;
+.sales-clients .standard-data-list__card-fact:has(.sales-clients__card-next) > strong {
+  display: flex;
+  min-width: 0;
+}
+
+.sales-clients__card-next {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  align-items: baseline;
+}
+
+.sales-clients__card-step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* RV-1: beside the side menu the budget's range wraps under itself rather than widen the table. */
+.sales-clients--tight .sales-clients__budget {
+  display: block;
+  max-width: 8.5rem;
+  white-space: normal;
 }

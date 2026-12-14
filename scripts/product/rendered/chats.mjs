@@ -16,6 +16,8 @@
  * back; typed text, focus and the newest message survive folding the menu and turning the tablet (checkTablet).
  * A customer on two of our lines opens on the line they last wrote on, and everything on the page is that line's
  * (checkTwoLines).
+ * Every page draws in the app's own fonts (scripts/product/app-fonts.mjs), as the app does: in a machine's system font a
+ * Mac and GitHub's screen image measured the same header differently (the 920 px name, 14 Dec 2026).
  * CHATS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as
  * a slow CI machine would.
  */
@@ -24,6 +26,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { appFontsLoaded, withAppFonts } from '../app-fonts.mjs';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -1131,7 +1134,11 @@ async function checkTablet(page, origin, menu, lang) {
   console.log(`ok ${label}: a page of ${listRoom.page} px shows the list (${listRoom.controls} controls) or the conversation (${chatRoom.controls}), each whole; the way back, typed text, focus, the address and the newest message survive the menu and a turn; the answer window note is whole`);
 }
 
-/** The limit itself (BOTH_PANES_WIDTH, 920 px of page): one pixel under shows one pane; at it both show and the name, number and buttons are whole. */
+/**
+ * The limit itself (BOTH_PANES_WIDTH, 920 px of page): one pixel under shows one pane; at it both show and the name,
+ * number and buttons are whole. Where the name has no room beside the header's buttons, a button shows its icon alone
+ * (useFitSteps, Button compact) and keeps its words as its name; on a wide page again every button has its words back.
+ */
 async function checkBothPanes(page, origin, lang) {
   const label = `chats-both-panes-${lang}`;
   const seen = () => page.evaluate(() => {
@@ -1155,7 +1162,17 @@ async function checkBothPanes(page, origin, lang) {
     if (m.page !== room || !m.chat) throw new Error(`${label}: expected ${room} px of page, found ${JSON.stringify(m)}`);
     if (m.cut.length || m.name < 80) throw new Error(`${label}: ${room} px: cut: ${m.cut.join(' | ')} (name ${m.name} px)`);
   }
-  console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either`);
+  const iconsAlone = () => page.evaluate(() => [...document.querySelectorAll('.chats-head .standard-button--compact')].map((button) => ({
+    name: button.textContent.trim(), tip: button.getAttribute('title') ?? '', icon: !!button.querySelector('.standard-button__icon svg'),
+  })));
+  const narrowed = await iconsAlone();
+  if (narrowed.some((button) => !button.name || !button.tip || !button.icon)) throw new Error(`${label}: 920 px: a button shown as its icon alone lost its name, tooltip or icon: ${JSON.stringify(narrowed)}`);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await until(page, () => document.querySelectorAll('.chats-head .standard-button--compact').length === 0, undefined, `${label}: a wide page again: a header button still shows its icon alone`);
+  await settle(page, `${label}-wide`);
+  const wide = await seen();
+  if (wide.cut.length) throw new Error(`${label}: a wide page again: cut: ${wide.cut.join(' | ')}`);
+  console.log(`ok ${label}: 919 px of page shows the conversation alone, 920 both, nothing cut in either (${narrowed.length ? `${narrowed.map((button) => button.name).join(' and ')} as icon${narrowed.length > 1 ? 's' : ''} alone` : 'every button with its words'}); a wide page has every button's words back`);
 }
 
 async function main() {
@@ -1174,6 +1191,7 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
     const { page } = await openSteadyPage(browser);
+    await withAppFonts(page.context());
     // CHATS_NOW=<ISO> starts the preview's clock at that moment (it then runs on), e.g. a minute after Riyadh's
     // midnight, to prove the day labels hold at any hour.
     if (process.env.CHATS_NOW) await page.clock.install({ time: new Date(process.env.CHATS_NOW) });
@@ -1184,6 +1202,7 @@ async function main() {
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
     await warmUp(page, server.origin);
+    await appFontsLoaded(page, 'chats');
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);

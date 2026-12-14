@@ -55,6 +55,26 @@ describe('Button', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('compact shows its icon alone and keeps its words as its name and tooltip', () => {
+    const compact = renderToStaticMarkup(withProvider(<Button tone="secondary" icon={<svg />} compact>إنهاء المحادثة</Button>));
+    expect(compact).toContain('standard-icon-button');
+    expect(compact).toContain('title="إنهاء المحادثة"');
+    expect(compact).toContain('<span class="standard-visually-hidden">إنهاء المحادثة</span>');
+
+    // A title that says more stays; without an icon there is nothing to show alone, so the words stay.
+    const titled = renderToStaticMarkup(withProvider(<Button icon={<svg />} compact title="إنهاء المحادثة — تظهر ضمن «مغلقة»">إنهاء المحادثة</Button>));
+    expect(titled).toContain('title="إنهاء المحادثة — تظهر ضمن «مغلقة»"');
+    const noIcon = renderToStaticMarkup(withProvider(<Button compact>إنهاء المحادثة</Button>));
+    expect(noIcon).not.toContain('standard-icon-button');
+    expect(noIcon).not.toContain('standard-visually-hidden');
+    expect(noIcon).not.toContain('title=');
+
+    // Back to its words, it is the same button with no tooltip of its own.
+    const full = renderToStaticMarkup(withProvider(<Button icon={<svg />}>إنهاء المحادثة</Button>));
+    expect(full).not.toContain('standard-icon-button');
+    expect(full).not.toContain('title=');
+  });
+
   it('reserves saved-result width only for result-capable buttons', () => {
     const ordinary = renderToStaticMarkup(withProvider(<Button tone="quiet">تراجع</Button>));
     const saving = renderToStaticMarkup(withProvider(<Button savable>حفظ</Button>));

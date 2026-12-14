@@ -52,6 +52,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   disabledReason?: string;
   icon?: ReactNode;
   fullWidth?: boolean;
+  /**
+   * Its icon alone, where a row has no room for its words (useFitSteps): the words stay its name for a screen reader
+   * and, unless `title` says more, its tooltip. It is the same button, so focus stays on it. Needs `icon`.
+   */
+  compact?: boolean;
   result?: 'saved';
   savable?: boolean;
   onResultEnd?: () => void;
@@ -63,6 +68,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   disabledReason,
   icon,
   fullWidth = false,
+  compact: compactAsked = false,
   result,
   savable = false,
   onResultEnd,
@@ -72,6 +78,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   className = '',
   onClick,
   'aria-describedby': describedBy,
+  title,
   ...props
 }, ref) {
   const reasonId = useId();
@@ -96,10 +103,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const isDisabled = disabled || Boolean(reason);
   const isBlocked = isDisabled || isBusy || showResult;
   const reservesResult = savable || result === 'saved';
+  const compact = compactAsked && Boolean(icon);
   const classes = [
     'standard-button',
     `standard-button--${tone}`,
     fullWidth && 'standard-button--full',
+    compact && 'standard-icon-button standard-button--compact',
     isBusy && 'standard-button--busy',
     className,
   ].filter(Boolean).join(' ');
@@ -168,6 +177,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         {...props}
         ref={ref}
         type={type}
+        title={title ?? (compact && typeof children === 'string' ? children : undefined)}
         className={classes}
         disabled={isDisabled}
         aria-disabled={isBlocked || undefined}
@@ -179,7 +189,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       >
         <span className="standard-button__content" aria-hidden={showResult || undefined}>
           {icon && <span className="standard-button__icon" aria-hidden="true">{icon}</span>}
-          <span>{children}</span>
+          <span className={compact ? 'standard-visually-hidden' : undefined}>{children}</span>
         </span>
         {reservesResult && (
           <span className="standard-button__result" aria-hidden={!showResult}>

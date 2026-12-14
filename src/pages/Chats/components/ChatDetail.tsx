@@ -57,6 +57,7 @@ import { resolveConversationIdentity, conversationIdentityMessage } from '../lib
 import { chatLineKindOf, chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines, chatLines, lineGroupOf } from '../lib/chatLines';
 import { deviceIdString } from '@/lib/haberchat/normalize';
 import { Button, IconButton } from '@/components/ui/standard/Button';
+import { textIsCut, useFitSteps } from '@/components/ui/standard/fitSteps';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
@@ -695,6 +696,15 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   const collapsedHeader = headerCollapsed && !isMobile;
   const closed = status === 'resolved' || status === 'archived';
   const Title = narrow ? 'h1' : 'h2';
+  // The name stays whole beside the computer header's buttons: where the pane has no room for it (a page of 920 px,
+  // both panes), «إنهاء المحادثة» shows its icon alone first, then the hidden section's «الإجراءات» (its words are
+  // FCL-UI-1's, so they go last). The words come back when the pane widens (the shared useFitSteps, 14 Dec 2026).
+  const headRef = useRef<HTMLElement>(null);
+  const givesWay = narrow ? [] : [canClose && 'done', collapsedHeader && 'actions'].filter((part): part is string => Boolean(part));
+  const headStep = useFitSteps(headRef, givesWay.length,
+    (head) => textIsCut(head.querySelector('.chats-head__name-button') ?? head.querySelector('.chats-head__name')),
+    [language, name, closed, status, chatLineKind ?? '', collapsedHeader].join('|'));
+  const iconAlone = (part: string) => { const at = givesWay.indexOf(part); return at >= 0 && at < headStep; };
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
   const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
@@ -705,7 +715,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
       <div className="chats-detail__body">
       {/* Header — compact messaging-style bar. On a phone the CRM stack and the status move OUT of the bar (into
           the actions sheet) so the thread owns the screen; a computer keeps the full inline header. */}
-      <header className="chats-head safe-top">
+      <header ref={headRef} className="chats-head safe-top">
         {/* Back, where the list is not beside the conversation (a phone, a narrow page) */}
         {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
         {openClientProfile ? (
@@ -756,14 +766,14 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
           <div className="chats-head__tools">
             {/* Hidden, the section's button says what it brings back (the actions), not only a chevron. */}
             {collapsedHeader ? (
-              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop}>
+              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop} compact={iconAlone('actions')}>
                 {t.showActions}
               </Button>
             ) : (
               <IconButton label={t.hideTop} icon={<ChevronUp />} onClick={toggleHeaderCollapsed} aria-pressed={false} />
             )}
             {canClose && <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />}
-            {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} />}
+            {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} compact={iconAlone('done')} />}
           </div>
         )}
 
@@ -1324,15 +1334,19 @@ function DoneButton({
   closed,
   isAr,
   onChange,
+  compact = false,
 }: {
   chatWid: string | null;
   closed: boolean;
   isAr: boolean;
   onChange: (status: ChatStatus) => Promise<void>;
+  /** Its icon alone, where the header has no room for its words beside the name. */
+  compact?: boolean;
 }) {
   return (
     <Button
       tone="secondary"
+      compact={compact}
       icon={closed ? <RotateCcw /> : <CheckCheck />}
       disabled={!chatWid}
       onClick={async () => {

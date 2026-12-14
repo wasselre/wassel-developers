@@ -213,6 +213,34 @@ async function run(browser, origin, width, height, lang) {
     check(longRows.every((card) => card.lines <= 3), `${label}: with long places and reasons a Collections card takes more than three lines: ${JSON.stringify(longRows)} (RV-QC18-1)`);
     await open('section=rent');
   }
+  {
+    // RV-D87-2 / RV-D87-4 (F5): opening a lease from Collections adds a history entry, so the browser's or phone's back
+    // returns to Collections, not the page before it; «إغلاق» goes back the same way and puts focus on that lease's row.
+    const lease = () => page.evaluate(() => new URLSearchParams(location.search).get('pm-rent-x-lease'));
+    await page.evaluate(() => history.replaceState({ ...(history.state ?? {}), collectionsList: true }, ''));
+    const before = await page.evaluate(() => history.length);
+    const opener = page.locator('.standard-data-list').first().locator(phone ? '.standard-data-list__card-open' : '.standard-data-list__row-open').first();
+    const row = await opener.evaluate((node) => node.closest('[data-standard-row]')?.getAttribute('data-standard-row') ?? null);
+    await opener.click();
+    await settle(page, label);
+    const opened = { length: await page.evaluate(() => history.length), lease: await lease() };
+    check(opened.length === before + 1 && !!opened.lease, `${label}: opening a lease from Collections does not add a history entry (${JSON.stringify({ before, ...opened })}), so back leaves Collections (RV-D87-2)`);
+    await page.goBack();
+    await settle(page, label);
+    const back = { lease: await lease(), list: await page.evaluate(() => history.state?.collectionsList === true && !!document.querySelector('.standard-data-list')) };
+    check(!back.lease && back.list, `${label}: back from a lease opened in Collections does not return to the Collections list: ${JSON.stringify(back)} (RV-D87-2)`);
+    if (back.list && !back.lease) {
+      await opener.click();
+      await settle(page, label);
+      await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).first().click();
+      await settle(page, label);
+      await page.waitForTimeout(300);
+      const closed = await page.evaluate(() => ({ list: history.state?.collectionsList === true, row: document.activeElement?.closest('[data-standard-row]')?.getAttribute('data-standard-row') ?? null, focus: document.activeElement?.className ?? '' }));
+      check(closed.list && !(await lease()), `${label}: «${ar ? 'إغلاق' : 'Close'}» on a lease opened from Collections does not return to the list's own history entry: ${JSON.stringify(closed)} (RV-D87-2)`);
+      check(closed.row === row, `${label}: after «${ar ? 'إغلاق' : 'Close'}» focus is on ${JSON.stringify(closed)}, not lease row ${row} (RV-D87-4)`);
+    }
+    await open('section=rent');
+  }
   if (!phone) {
     await fitsAppRoom(page, `${label} Collections`);
     // RV-P13Q2-1: the place cell takes all the room the other columns leave, with no fixed cap: a short name with its

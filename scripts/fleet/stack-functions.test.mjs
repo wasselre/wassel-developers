@@ -6,7 +6,7 @@ import { bundleAll, keepStackMain, mainRouter } from './stack-functions.mjs';
 
 // A self-run stack runs its functions folder as it is, so the bundle must be the whole folder.
 describe('Edge Functions bundled for a self-run stack', () => {
-  it.each([[false, 8], [true, 6]])('control=%s: each of the %i functions is one file, with a main router for exactly those', async (control, count) => {
+  it.each([[false, 8], [true, 7]])('control=%s: each of the %i functions is one file, with a main router for exactly those', async (control, count) => {
     const out = join(mkdtempSync(join(tmpdir(), 'stack-functions-')), 'functions');
     try {
       const names = await bundleAll(out, { control });

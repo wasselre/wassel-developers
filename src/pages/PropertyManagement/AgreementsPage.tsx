@@ -15,6 +15,7 @@ import {ListControls} from '@/components/ui/standard/ListControls';
 import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
 import {StageStrip,type StageStripStep} from '@/components/ui/standard/StageBar';
 import {KeyFigures,type KeyFigureItem} from '@/components/ui/standard/KeyFigure';
+import {RecordLayout} from '@/components/ui/standard/RecordLayout';
 import {ShortList} from '@/components/ui/standard/ShortList';
 import {EmptyLine} from '@/components/ui/standard/EmptyLine';
 import {toDateValue} from '@/components/ui/standard/dates';
@@ -161,9 +162,9 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
   {key:'authority',label:t('تفويض المكتب الآن','Office authority now'),value:inForce?(powers.length?powers.join(' · '):t('لا تفويض','None')):undefined,hint:inForce?t('من شروط','Terms of')+' '+dayText(inForce.effective_from,language):notInForce,kind:'text'}]:[];
  // P13.S1.1/S1.5 (TaskPage header row): the kind beside the number and the agreement's status as its tag; the version stays in the details card.
  return <TaskPage title={row?String(row.number):t('الاتفاقية','Agreement')} kind={t('اتفاقية إدارة','Management agreement')} tags={row?[{key:'status',label:word(AGREEMENT_STATUS,status,isAr),tone:agreementTone(row.status)}]:[]} onClose={onClose} primary={main}>
- <div className="pm-standard"><ReadState read={readView}>{row&&<div className="pm-record">{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}
- <KeyFigures label={t('أرقام الاتفاقية','Agreement figures')} items={figures}/>
- <div className="pm-record__cols"><div className="pm-record__col">
+ <div className="pm-standard"><ReadState read={readView}>{row&&<RecordLayout above={<>{pendingTerms&&<Button tone="secondary" onClick={()=>{capture();setTask('terms');}}>{t('التحقق من الشروط السابقة','Check the earlier terms')}</Button>}{pendingActions.map(([action,target])=><Button key={action+':'+target} tone="secondary" onClick={()=>open(action as AgreementAction,t('التحقق من الإجراء السابق','Check the earlier action'),target||undefined)}>{t('التحقق من الإجراء السابق','Check the earlier action')}</Button>)}</>}
+ figures={<KeyFigures label={t('أرقام الاتفاقية','Agreement figures')} items={figures}/>}
+ main={<>
  {next&&<section className="pm-standard__card pm-standard__card--next" aria-labelledby={'pm-agreement-next-'+id}><div className="pm-standard__head"><h2 id={'pm-agreement-next-'+id}>{t('الخطوة التالية','Next step')}</h2>{refresh}</div><p className="pm-standard__next-title">{next.title}</p><p className="pm-standard__next-why">{next.why}</p>
   {stages.length?<StageStrip compact label={t('مراحل الاتفاقية','Agreement stages')} steps={stages} current={stage!.current}/>:loose}</section>}
  <PmCard title={t('الشروط','Terms')}><DataList<Row & {id:string}> {...lists('terms')} onOpen={term=>{capture();setTermView(term);}} rows={terms} columns={([
@@ -178,14 +179,14 @@ export function AgreementRecord({id,onClose,onChanged,onUnavailable}:{onUnavaila
  <PmCard title={t('الوحدات','Units')}><DataList<Row & {id:string}> {...lists('units')} rows={units} columns={[{key:'label',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},{key:'owners',label:t('الملاك وحصصهم','Owners and shares'),kind:'text',phone:'fact',value:row=>(row.owners as Row[]).map(owner=>String(owner.name)+' '+String(owner.share)+'%').join(isAr?'، ':', ')}]}/></PmCard>
  {/* Once Legal has handoffs, its table needs the main column's width (RV-D1); until then it is one line in the side column. */}
  {handoffs&&<LegalReviewCard review={review} row={row} onEvidence={handoff=>{capture();setEvidence(handoff);}}/>}
- </div><div className="pm-record__col">
+ </>} side={<>
  <PlaceCard title={t('تفاصيل الاتفاقية','Agreement details')}><dl className="pm-standard__grid"><div><dt>{t('المالك','Owner')}</dt><dd>{String((row.owner as Row)?.name??'—')}</dd></div><div><dt>{t('النسخة','Version')}</dt><dd><bdi>{String(row.version??'—')}</bdi></dd></div></dl>{!!row.notes&&<p className="pm-standard__text">{String(row.notes)}</p>}{!!row.end_reason&&<p className="pm-standard__text">{t('سبب الإنهاء أو الإلغاء','End or cancellation reason')}: {String(row.end_reason)}</p>}</PlaceCard>
  {!handoffs&&<LegalReviewCard review={review} row={row} onEvidence={handoff=>{capture();setEvidence(handoff);}}/>}
  <RecordPaperCard entity="agreement" id={id}/>
  <PlaceCard title={t('سجل التغييرات','Change history')} help={<p>{t('آخر 100 تغيير متاح في هذه القراءة.','This read includes up to the latest 100 changes.')}</p>}><ReadState read={history}><ShortList<Row & {id:string}> label={t('سجل التغييرات','Change history')} items={(history.data??[]).map((row,index)=>({...row,id:String(row.id??index)}))} itemKey={row=>row.id}
   empty={<EmptyLine message={t('لا تغييرات في هذه القراءة.','No changes in this read.')}/>}
   renderItem={row=><span className="pm-places__line"><span className="pm-places__line-name">{word(HISTORY_ACTIONS,String(row.action),isAr)}</span><span className="pm-places__line-meta">{pmMoment(row.at,language)} · {String((row.actor as Row)?.name??'—')}{row.reason?<> · {String(row.reason)}</>:null}</span></span>}/></ReadState></PlaceCard>
- </div></div></div>}</ReadState></div></TaskPage>;
+ </>}/>}</ReadState></div></TaskPage>;
 }
 /** Legal review: one line while nothing was sent; its handoffs table once something was. The version shows here only when it differs from the agreement's own (P13.S2). */
 function LegalReviewCard({review,row,onEvidence}:{review:ReturnType<typeof usePmLoad<AgreementReview>>;row:Row;onEvidence:(handoff:Handoff)=>void}){

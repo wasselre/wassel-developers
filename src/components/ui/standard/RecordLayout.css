@@ -1,0 +1,51 @@
+/*
+ * P13.K1 record page (RecordLayout.tsx): what applies now, the boxes, then MAIN about two thirds beside SIDE about one
+ * third. The record measures its own width: two columns from 900 px of record, one column below with MAIN first.
+ */
+.standard-record {
+  container: standard-record / inline-size;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-16);
+}
+
+.standard-record__columns {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-16);
+  align-items: start;
+}
+
+@container standard-record (min-width: 900px) {
+  .standard-record__columns {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.standard-record__main,
+.standard-record__side {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-16);
+  align-content: start;
+}
+
+/* A table in a column fits its card: each cell gives up the full-width list's minimum (DataList's 720 px floor and 128 px
+   cells suit a list across the page), and the first column keeps 8rem. Beside the app's side menu at 1366 a record's
+   MAIN is about 670 px, and a four-column table in English needs no sideways scroll there. */
+.standard-record__main .standard-data-list__table,
+.standard-record__side .standard-data-list__table,
+.standard-record__main .standard-data-list__table th,
+.standard-record__main .standard-data-list__table td,
+.standard-record__side .standard-data-list__table th,
+.standard-record__side .standard-data-list__table td {
+  min-width: 0;
+}
+
+.standard-record__main .standard-data-list__table .standard-data-list__identifying,
+.standard-record__side .standard-data-list__table .standard-data-list__identifying {
+  min-width: 8rem;
+}

@@ -3,17 +3,20 @@ import { useEffect, useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField, MoneyField, Tick } from '@/components/ui/standard/Field';
 import { SelectField } from '@/components/ui/standard/SelectField';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { toDateValue } from '@/components/ui/standard/dates';
 import type { HqSource } from '../../../data/hq';
+import { refusalMessage } from '../ui';
 import {
-  ACTIVITY_KINDS, COMMISSION_STATUSES, LOST_REASONS, addActivity, loadBrokers, saveContact, saveProspect, saveReferral,
-  type ActivityKind, type CommissionKind, type CommissionStatus, type LostReason, type SalesBroker, type SalesContact,
+  ACTIVITY_KINDS, LOST_REASONS, addActivity, loadBrokers, saveContact, saveProspect, saveReferral,
+  type ActivityKind, type CommissionKind, type LostReason, type SalesBroker, type SalesContact,
   type SalesProspect, type SalesReferral,
 } from '../../../data/sales';
-import { clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
-import { Choices, useSalesWords } from './salesUi';
+import { BrokerPicker, clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
+import { Choices, Terms, useSalesWords } from './salesUi';
 
 type When = 'now' | 'hour' | 'yesterday' | 'other';
 const OTHER = '__other';
@@ -225,18 +228,24 @@ export function PersonWindow({ source, prospectId, person, open, onClose, onSave
   );
 }
 
-/** Every field of a referral: the database's save replaces the whole referral, so nothing is left to its defaults. */
-export function referralInput(referral: Pick<SalesReferral, 'referredOn' | 'commissionKind' | 'commissionPercent' | 'commissionSar' | 'status' | 'paidOn' | 'note'>) {
+/**
+ * Every field of a referral: the database's save replaces the whole referral, so nothing is left to its defaults. The
+ * status is never pending or due by hand: a cancelled one stays cancelled, any other follows the company's stage.
+ */
+export function referralInput(referral: Pick<SalesReferral, 'referredOn' | 'commissionKind' | 'commissionPercent' | 'commissionSar' | 'status' | 'note'>) {
   return {
     referredOn: referral.referredOn, commissionKind: referral.commissionKind,
     commissionPercent: referral.commissionKind === 'percent' ? referral.commissionPercent : null,
     commissionSar: referral.commissionKind === 'fixed' ? referral.commissionSar : null,
-    status: referral.status, paidOn: referral.status === 'paid' ? referral.paidOn : null, note: referral.note,
+    status: referral.status === 'cancelled' ? 'cancelled' as const : 'active' as const, paidOn: null, paidSar: null, note: referral.note,
   };
 }
 
-export function ReferralWindow({ source, prospectId, referral, taken, open, onClose, onSaved }: {
-  source: HqSource; prospectId: string; referral: SalesReferral | null; taken: string[]; open: boolean; onClose: () => void; onSaved: (message: string) => void;
+/** Adds a referral or changes one that is not paid (a paid one is final and is never offered here). */
+export function ReferralWindow({ source, prospectId, referral, others, taken, open, onClose, onSaved }: {
+  source: HqSource; prospectId: string; referral: SalesReferral | null;
+  /** Other referrals of the company that are not cancelled (F5). */
+  others: number; taken: string[]; open: boolean; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const { w } = useSalesWords();
   const [brokers, setBrokers] = useState<SalesBroker[] | null>(null);
@@ -245,8 +254,7 @@ export function ReferralWindow({ source, prospectId, referral, taken, open, onCl
   const [kind, setKind] = useState<CommissionKind>('percent');
   const [percent, setPercent] = useState('');
   const [sar, setSar] = useState<number | null>(null);
-  const [status, setStatus] = useState<CommissionStatus>('pending');
-  const [paidOn, setPaidOn] = useState('');
+  const [cancelled, setCancelled] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const failure = useWindowFailure();
@@ -259,26 +267,26 @@ export function ReferralWindow({ source, prospectId, referral, taken, open, onCl
     setKind(referral?.commissionKind ?? 'percent');
     setPercent(referral?.commissionPercent === null || referral?.commissionPercent === undefined ? '' : String(referral.commissionPercent));
     setSar(referral?.commissionSar ?? null);
-    setStatus(referral?.status ?? 'pending');
-    setPaidOn(referral?.paidOn ?? '');
+    setCancelled(referral?.status === 'cancelled');
     if (!referral) loadBrokers(source).then((data) => setBrokers(data.items.filter((broker) => broker.active && !taken.includes(broker.id))), () => setBrokers([]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const chooseBroker = (id: string) => {
-    setBrokerId(id);
-    const broker = brokers?.find((entry) => entry.id === id);
-    if (!broker) return;
+  const useTerms = (broker: SalesBroker) => {
     // The broker's own terms, which can still be changed for this company.
     setKind(broker.commissionKind);
     setPercent(broker.commissionPercent === null ? '' : String(broker.commissionPercent));
     setSar(broker.commissionSar);
   };
+  const chooseBroker = (id: string) => {
+    setBrokerId(id);
+    const broker = brokers?.find((entry) => entry.id === id);
+    if (broker) useTerms(broker);
+  };
   const percentValue = Number(percent);
   const problems = {
     broker: brokerId ? undefined : w.chooseBroker,
     percent: kind === 'percent' && percent.trim() && (!Number.isFinite(percentValue) || percentValue < 0 || percentValue > 100) ? w.percentRange : undefined,
-    paidOn: status === 'paid' && !paidOn ? w.paidOnField : undefined,
   };
   const save = async () => {
     setTried(true);
@@ -288,7 +296,7 @@ export function ReferralWindow({ source, prospectId, referral, taken, open, onCl
     try {
       await saveReferral(source, prospectId, brokerId, referralInput({
         referredOn, commissionKind: kind, commissionPercent: percent.trim() ? percentValue : null, commissionSar: sar,
-        status, paidOn: paidOn || null, note: referral?.note ?? null,
+        status: cancelled ? 'cancelled' : 'pending', note: referral?.note ?? null,
       }));
       onSaved(w.saved);
     } catch (error) {
@@ -297,59 +305,59 @@ export function ReferralWindow({ source, prospectId, referral, taken, open, onCl
       setBusy(false);
     }
   };
-  const noBrokers = !referral && brokers !== null && brokers.length === 0;
   return (
     <Overlay open={open} onClose={onClose} title={referral ? w.editReferral(referral.brokerName) : w.referralTitle} closeBlocked={busy}
-      primary={noBrokers ? undefined : { label: w.saveReferral, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
+      primary={{ label: w.saveReferral, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
-      {noBrokers ? <p className="text-base leading-7 text-brand-shade">{w.noActiveBrokers}</p> : (
-        <div className="flex flex-col gap-4">
-          {!referral && (
-            <div>
-              <SelectField label={w.brokerField} value={brokerId} onChange={chooseBroker}
-                options={[{ value: '', label: w.chooseBroker }, ...(brokers ?? []).map((broker) => ({ value: broker.id, label: broker.name }))]} />
-              {tried && problems.broker && <p className="mt-1 text-sm font-bold text-[#8E2F22]" role="alert">{problems.broker}</p>}
-            </div>
-          )}
-          <DatePicker label={w.referredOnField} value={referredOn} onChange={setReferredOn} allowPast past max={toDateValue(new Date())} />
-          <Choices label={w.commissionKind} value={kind} onChange={(value) => setKind(value === 'fixed' ? 'fixed' : 'percent')}
-            options={[{ value: 'percent', label: w.percentKind }, { value: 'fixed', label: w.fixedKind }]} />
-          {kind === 'percent'
-            ? <TextField label={w.percentField} value={percent} onChange={setPercent} optional dir="ltr" inputMode="decimal" error={tried ? problems.percent : undefined} />
-            : <MoneyField label={w.amountField} value={sar} onChange={setSar} optional />}
-          <Choices label={w.statusField} value={status} onChange={(value) => setStatus(value as CommissionStatus)}
-            options={COMMISSION_STATUSES.map((value) => ({ value, label: w.status[value] }))} />
-          {status === 'paid' && (
-            <div>
-              <DatePicker label={w.paidOnField} value={paidOn} onChange={setPaidOn} allowPast past max={toDateValue(new Date())} />
-              {tried && problems.paidOn && <p className="mt-1 text-sm font-bold text-[#8E2F22]" role="alert">{w.paidOnField}</p>}
-            </div>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col gap-4">
+        {!referral && others > 0 && <p role="note" className="rounded-xl bg-brand-sand/50 px-3 py-2 text-base leading-7 text-brand-shade">{w.otherBroker}</p>}
+        {!referral && (
+          <div>
+            <BrokerPicker source={source} label={w.brokerField} value={brokerId} brokers={brokers ?? []} empty={w.chooseBroker} onChange={chooseBroker}
+              onBrokerAdded={(broker) => { setBrokers((current) => [...(current ?? []), broker]); setBrokerId(broker.id); useTerms(broker); }} />
+            {tried && problems.broker && <p className="mt-1 text-sm font-bold text-[#8E2F22]" role="alert">{problems.broker}</p>}
+          </div>
+        )}
+        <DatePicker label={w.referredOnField} value={referredOn} onChange={setReferredOn} allowPast past max={toDateValue(new Date())} />
+        <Choices label={w.commissionKind} value={kind} onChange={(value) => setKind(value === 'fixed' ? 'fixed' : 'percent')}
+          options={[{ value: 'percent', label: w.percentKind }, { value: 'fixed', label: w.fixedKind }]} />
+        {kind === 'percent'
+          ? <TextField label={w.percentField} value={percent} onChange={setPercent} optional dir="ltr" inputMode="decimal" error={tried ? problems.percent : undefined} />
+          : <MoneyField label={w.amountField} value={sar} onChange={setSar} optional />}
+        {referral && (
+          <Choices label={w.statusField} value={cancelled ? 'cancelled' : 'active'} onChange={(value) => setCancelled(value === 'cancelled')}
+            options={[{ value: 'active', label: w.statusActive }, { value: 'cancelled', label: w.status.cancelled }]} />
+        )}
+      </div>
     </Overlay>
   );
 }
 
-/** «سجّل الدفع»: the day it was paid; the referral keeps everything else as it is. */
-export function PaymentWindow({ source, referral, open, onClose, onPaid }: {
-  source: HqSource; referral: SalesReferral | null; open: boolean; onClose: () => void; onPaid: (referral: SalesReferral, paidOn: string) => Promise<void>;
+/** «تسجيل الدفع»: the day and the amount paid in riyals; the referral keeps everything else as it is. */
+export function PaymentWindow({ referral, name, open, onClose, onPaid }: {
+  referral: SalesReferral | null; name: string; open: boolean; onClose: () => void;
+  onPaid: (referral: SalesReferral, paidOn: string, paidSar: number) => Promise<void>;
 }) {
   const { w } = useSalesWords();
   const [paidOn, setPaidOn] = useState('');
+  const [amount, setAmount] = useState<number | null>(null);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const failure = useWindowFailure();
   useEffect(() => {
-    if (open) { setPaidOn(toDateValue(new Date())); failure.clear(); }
+    if (!open) return;
+    setPaidOn(toDateValue(new Date())); setTried(false); failure.clear();
+    // A fixed amount is known; a percentage's amount depends on the subscription, so it is written by hand.
+    setAmount(referral?.commissionKind === 'fixed' && referral.commissionSar !== null ? Number(referral.commissionSar) : null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  void source;
   const save = async () => {
-    if (!referral || !paidOn) return;
+    setTried(true);
+    if (!referral || !paidOn || amount === null) return;
     setBusy(true);
     failure.clear();
     try {
-      await onPaid(referral, paidOn);
+      await onPaid(referral, paidOn, amount);
     } catch (error) {
       failure.report(error);
     } finally {
@@ -357,10 +365,32 @@ export function PaymentWindow({ source, referral, open, onClose, onPaid }: {
     }
   };
   return (
-    <Overlay open={open && referral !== null} onClose={onClose} title={referral ? w.payTitle(referral.prospectName ?? referral.brokerName) : w.recordPayment}
+    <Overlay open={open && referral !== null} onClose={onClose} title={w.payTitle(name)}
       closeBlocked={busy} primary={{ label: w.recordPayment, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
-      <DatePicker label={w.paidOnField} value={paidOn} onChange={setPaidOn} allowPast past max={toDateValue(new Date())} />
+      <div className="flex flex-col gap-4">
+        {referral && <p className="text-base text-brand-shade"><Terms kind={referral.commissionKind} percent={referral.commissionPercent} sar={referral.commissionSar} /></p>}
+        <MoneyField label={w.paidSarField} value={amount} onChange={setAmount} required error={tried && amount === null ? w.writePaidSar : undefined} />
+        <DatePicker label={w.paidOnField} value={paidOn} onChange={setPaidOn} allowPast past max={toDateValue(new Date())} />
+      </div>
     </Overlay>
+  );
+}
+
+/** «إلغاء الدفع»: a payment recorded by mistake is taken back after a plain confirmation; the database records why. */
+export function UnpayConfirm({ referral, name, onClose, onConfirm }: {
+  referral: SalesReferral | null; name: string; onClose: () => void; onConfirm: (referral: SalesReferral) => Promise<void>;
+}) {
+  const { language, w } = useSalesWords();
+  return (
+    <ConfirmAction open={referral !== null} onClose={onClose} title={w.unpayTitle(name)} consequence={w.unpayConsequence} actionLabel={w.unpayAction}
+      onConfirm={async () => {
+        if (!referral) return;
+        try {
+          await onConfirm(referral);
+        } catch (error) {
+          throw new UserFacingError(refusalMessage(error, language));
+        }
+      }} />
   );
 }

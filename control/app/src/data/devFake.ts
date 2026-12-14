@@ -53,7 +53,7 @@ async function boot(keys: readonly string[]): Promise<Db> {
   // The sample flow is written by the product owner, who always holds the development space here.
   await seedFlows(db, PRODUCT_OWNER);
   // Sample sales companies, people, contacts, brokers and referrals (docs/hq/sales.md).
-  await seedSales(db, FAKE_OPERATOR, PRODUCT_OWNER);
+  await seedSales(db, FAKE_OPERATOR);
   return db;
 }
 
@@ -97,12 +97,13 @@ async function seed(db: Db) {
 }
 
 // The sales calls (data/sales.ts): each argument with its type, in the order of the database function.
-const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb'][]> = {
+const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text'][]> = {
   hq_sales_list: [], hq_sales_prospect: [['p_id', 'uuid']], hq_sales_prospect_save: [['p_id', 'uuid'], ['p_fields', 'jsonb']],
   hq_sales_activity_add: [['p_prospect', 'uuid'], ['p_activity', 'jsonb']],
   hq_sales_contact_save: [['p_prospect', 'uuid'], ['p_id', 'uuid'], ['p_contact', 'jsonb']], hq_sales_contact_delete: [['p_id', 'uuid']],
   hq_sales_brokers: [], hq_sales_broker_save: [['p_id', 'uuid'], ['p_broker', 'jsonb']],
   hq_sales_referral_save: [['p_prospect', 'uuid'], ['p_broker', 'uuid'], ['p_referral', 'jsonb']], hq_sales_referral_delete: [['p_id', 'uuid']],
+  hq_sales_referral_unpay: [['p_id', 'uuid'], ['p_reason', 'text']],
 };
 
 export type DevFake = {

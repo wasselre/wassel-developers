@@ -2,8 +2,9 @@
 // Turns the researched companies file (Business Docs/Sales/Clients CRM/source/companies.json) into one SQL line for the
 // control database's sales import (docs/hq/sales.md). It never connects to a database: it prints
 //   SELECT control_private.hq_sales_import('<json>'::jsonb);
-// to stdout, or writes it to the file given with --out. Someone with the service role runs it; running it again
-// updates the same companies by their ref (C-0001, … in file order) and keeps their stage, people and contacts.
+// to stdout, or writes it to the file given with --out. Someone with the service role runs it. Each company is matched
+// by the "ref" kept in the file itself (C-0001, …), so reordering the file changes nothing; a row without one gets the
+// next free number, and the script says which (write it back into the file so it stays the same next time).
 //
 //   node control/scripts/import-prospects.mjs <companies.json> [--out <file.sql>]
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -44,9 +45,35 @@ export function checkCode(label) {
 }
 
 export const refOf = (index) => `C-${String(index + 1).padStart(4, '0')}`;
+const REF = /^C-(\d{4,8})$/;
+
+/** Each row's ref: its own when it has one, else the next number after the highest in the file. */
+export function assignRefs(rows) {
+  const seen = new Set();
+  let highest = 0;
+  for (const [index, row] of rows.entries()) {
+    const ref = cleanText(row.ref);
+    if (ref === null) continue;
+    const match = REF.exec(ref);
+    if (!match) throw new Error(`Row ${index + 1} has a ref that is not like C-0001: ${ref}`);
+    if (seen.has(ref)) throw new Error(`Ref ${ref} is used twice`);
+    seen.add(ref);
+    highest = Math.max(highest, Number(match[1]));
+  }
+  const given = [];
+  const refs = rows.map((row) => {
+    const own = cleanText(row.ref);
+    if (own !== null) return own;
+    highest += 1;
+    const ref = refOf(highest - 1);
+    given.push(ref);
+    return ref;
+  });
+  return { refs, given };
+}
 
 /** One company of the file as the import function reads it; `cut` lists the fields shortened to their limit. */
-export function mapCompany(row, index) {
+export function mapCompany(row, index, ref = cleanText(row.ref) ?? refOf(index)) {
   const cut = [];
   const text = (key, value) => {
     const clean = cleanText(value);
@@ -62,7 +89,7 @@ export function mapCompany(row, index) {
   const about = [cleanText(row.about), cleanText(row.note)].filter(Boolean).join('\n\n') || null;
   const units = row.units === null || row.units === undefined ? null : String(row.units);
   const company = {
-    ref: refOf(index),
+    ref,
     name: text('name', row.name),
     city: text('city', row.city),
     cities: text('cities', row.cities),
@@ -86,12 +113,14 @@ export function mapCompany(row, index) {
 
 export function importSql(rows) {
   if (!Array.isArray(rows)) throw new Error('The companies file must hold a list');
-  const mapped = rows.map(mapCompany);
+  const { refs, given } = assignRefs(rows);
+  const mapped = rows.map((row, index) => mapCompany(row, index, refs[index]));
   const json = JSON.stringify(mapped.map((entry) => entry.company));
   return {
     sql: `SELECT control_private.hq_sales_import('${json.replace(/'/g, "''")}'::jsonb);\n`,
     count: mapped.length,
     cut: mapped.flatMap((entry) => entry.cut.map((key) => `${entry.company.ref} ${key}`)),
+    given,
   };
 }
 
@@ -104,10 +133,14 @@ function main(argv) {
     process.stderr.write('Usage: node control/scripts/import-prospects.mjs <companies.json> [--out <file.sql>]\n');
     process.exit(2);
   }
-  const { sql, count, cut } = importSql(JSON.parse(readFileSync(file, 'utf8')));
+  const { sql, count, cut, given } = importSql(JSON.parse(readFileSync(file, 'utf8')));
   if (out) writeFileSync(out, sql);
   else process.stdout.write(sql);
   process.stderr.write(`${count} companies${out ? ` written to ${out}` : ''}.${cut.length ? ` Shortened to the field limit: ${cut.join(', ')}.` : ''}\n`);
+  if (given.length) {
+    process.stderr.write(`${given.length} rows had no ref and were given ${given[0]}${given.length > 1 ? ` to ${given[given.length - 1]}` : ''}`
+      + ' in file order. Write these refs into the file before the next import, or they may be numbered differently.\n');
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv);

@@ -14,19 +14,21 @@ import { SelectField } from '@/components/ui/standard/SelectField';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
-import { phone as phoneText } from '@/components/ui/standard/format';
+import { money, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
   BROKERS_MANAGE, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, STAGES, daysFrom, deleteContact, deleteReferral, isLate,
-  loadProspect, loadSales, saveContact, saveProspect, saveReferral,
+  loadProspect, loadSales, saveContact, saveProspect, saveReferral, unpayReferral,
   type Checked, type LeadSource, type ProspectFields, type SalesContact, type SalesDetail, type SalesOwner, type SalesReferral, type SalesStage,
 } from '../../../data/sales';
 import { useCan } from '../access';
 import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { emailProblem, phoneProblem } from './AddRecords';
-import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, referralInput } from './CompanyWindows';
-import { Card, Pairs, SalesState, Terms, dayWords, lateBy, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords } from './salesUi';
+import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
+import {
+  Card, Pairs, SalesState, Terms, dayWords, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+} from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
 type Loaded = { detail: SalesDetail; owners: SalesOwner[]; today: string };
@@ -82,15 +84,12 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   ];
   const tags: PageTag[] = [{ key: 'stage', label: w.stage[prospect.stage], tone: stageTone(prospect.stage) }];
   const lastContact = activities[0]?.at ?? null;
-  const activeReferrals = (referrals ?? []).filter((referral) => referral.status !== 'cancelled');
-  // P13.S2.2: the stage and the next step already show; the boxes add what the page does not say elsewhere.
+  // P13.S2.2 / U6: the stage, next step and referrals already show in their cards; the boxes add only what the page does
+  // not say elsewhere (how long in this stage, the last contact and how many were logged).
   const figures: KeyFigureItem[] = [
-    { key: 'days', label: w.daysInStage, value: Math.max(0, daysFrom(prospect.stageChangedAt.slice(0, 10), today)) },
+    { key: 'days', label: w.daysInStage, value: w.days(Math.max(0, daysFrom(prospect.stageChangedAt.slice(0, 10), today))), kind: 'text' },
     { key: 'last', label: w.lastContact, value: lastContact ? whenWords(lastContact, language, new Date(), true) : w.notYet, kind: 'text' },
     { key: 'count', label: w.contactsLogged, value: activities.length },
-    brokersVisible
-      ? { key: 'referral', label: w.referral, value: activeReferrals.length ? activeReferrals.map((referral) => referral.brokerName).join('، ') : w.noReferral, kind: 'text' }
-      : { key: 'people', label: w.people, value: contacts.length },
   ];
 
   const main = (
@@ -132,16 +131,17 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
         onClose={() => setOpen(null)} onSaved={saved} />
       {brokersVisible && (
         <ReferralWindow source={source} prospectId={prospect.id} referral={open?.kind === 'referral' ? open.referral : null}
+          others={(referrals ?? []).filter((referral) => referral.status !== 'cancelled').length}
           taken={(referrals ?? []).map((referral) => referral.brokerId)} open={open?.kind === 'referral'} onClose={() => setOpen(null)} onSaved={saved} />
       )}
     </div>
   );
 }
 
+/** The stage once: the bar (or «لم تتم» with its reason). How long it has been there is the first box, not repeated here. */
 function StageCard({ detail, canManage, items }: { detail: SalesDetail; canManage: boolean; items: ActionsMenuItem[] }) {
-  const { language, w } = useSalesWords();
+  const { w } = useSalesWords();
   const { prospect } = detail;
-  const since = w.since(formatDate(prospect.stageChangedAt.slice(0, 10), new Date(), language));
   return (
     <Card title={w.stageCard} id="sales-stage"
       actions={canManage ? <ActionsMenu items={items} label={w.changeStage} /> : undefined}>
@@ -150,10 +150,9 @@ function StageCard({ detail, canManage, items }: { detail: SalesDetail; canManag
         <div className="flex flex-wrap items-center gap-2">
           <StatusChip tone="quiet">{w.stage.lost}</StatusChip>
           {prospect.lostReason && <span className="text-base text-brand-shade">{w.lostBecause(w.lostReason[prospect.lostReason])}</span>}
-          <span className="text-sm text-brand-earth">{since}</span>
         </div>
       ) : (
-        <StepBar steps={PIPELINE.map((stage) => w.stage[stage])} current={PIPELINE.indexOf(prospect.stage)} label={w.stageCard} caption={since} />
+        <StepBar steps={PIPELINE.map((stage) => w.stage[stage])} current={PIPELINE.indexOf(prospect.stage)} label={w.stageCard} />
       )}
     </Card>
   );
@@ -167,7 +166,7 @@ function NextStepCard({ prospect, today, canManage, onChange }: { prospect: Sale
       actions={canManage && prospect.nextStep ? <Button tone="secondary" onClick={onChange}>{w.changeNext}</Button> : undefined}>
       {prospect.nextStep ? (
         <div className="flex flex-col gap-1">
-          <p className="text-lg font-bold leading-8 text-brand-shade">{prospect.nextStep}</p>
+          <p className="text-lg font-bold leading-8 text-brand-shade"><bdi>{prospect.nextStep}</bdi></p>
           {prospect.nextStepOn && (
             <p className="flex flex-wrap items-center gap-2 text-base text-brand-earth">
               <span>{dayWords(prospect.nextStepOn, today, w, language)}</span>
@@ -193,11 +192,11 @@ function LogCard({ detail }: { detail: SalesDetail }) {
             <li key={activity.id} className="flex flex-col gap-1 border-b border-brand-earth/10 py-3 first:pt-0 last:border-b-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusChip tone="sand">{w.kind[activity.kind]}</StatusChip>
-                {activity.withWhom && <span className="text-base font-bold text-brand-shade">{w.withWhom(activity.withWhom)}</span>}
+                {activity.withWhom && <span className="text-base font-bold text-brand-shade">{w.withWhom('')}<bdi>{activity.withWhom}</bdi></span>}
                 <span className="text-sm text-brand-earth">{whenWords(activity.at, language)}</span>
               </div>
-              <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade">{activity.outcome}</p>
-              {activity.byName && <p className="text-sm text-brand-earth">{w.by(personWords(activity.byName) ?? '')}</p>}
+              <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade"><bdi>{activity.outcome}</bdi></p>
+              {activity.byName !== null && <p className="text-sm text-brand-earth">{w.by('')}<bdi>{personWords(activity.byName, w.noName)}</bdi></p>}
             </li>
           ))}
         </ol>
@@ -257,7 +256,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
   };
   const set = <K extends keyof DetailsDraft>(key: K, value: DetailsDraft[K]) => setDraft((current) => (current ? { ...current, [key]: value } : current));
   const website = prospect.website ? (
-    <a className="text-brand-earth underline" dir="ltr" href={/^https?:\/\//.test(prospect.website) ? prospect.website : `https://${prospect.website}`}
+    <a className={linkClass} dir="ltr" href={/^https?:\/\//.test(prospect.website) ? prospect.website : `https://${prospect.website}`}
       target="_blank" rel="noreferrer">{prospect.website}</a>
   ) : null;
   return (
@@ -269,7 +268,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
           <TextField label={w.name} value={draft.name} onChange={(value) => set('name', value)} required error={tried ? problems.name : undefined} />
           <TextField label={w.city} value={draft.city} onChange={(value) => set('city', value)} optional />
           <SelectField label={w.owner} value={draft.ownerId} onChange={(value) => set('ownerId', value)}
-            options={[{ value: '', label: w.noOwner }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id) ?? '—' }))]} />
+            options={[{ value: '', label: w.noOwner }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' }))]} />
           <SelectField label={w.sourceLabel} value={draft.source} onChange={(value) => set('source', value)}
             options={[{ value: '', label: w.notSet }, ...LEAD_SOURCES.map((value) => ({ value, label: w.source[value] }))]} />
           <SelectField label={w.checkedLabel} value={draft.checked} onChange={(value) => set('checked', value as Checked)}
@@ -287,16 +286,16 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
         </div>
       ) : (
         <Pairs items={[
-          { label: w.city, value: prospect.city },
-          { label: w.owner, value: ownerName(owners, prospect.ownerId) },
+          { label: w.city, value: prospect.city && <bdi>{prospect.city}</bdi> },
+          { label: w.owner, value: ownerName(owners, prospect.ownerId, w.noName) },
           { label: w.sourceLabel, value: prospect.source ? w.source[prospect.source] : null },
           { label: w.checkedLabel, value: w.checked[prospect.checked] },
-          { label: w.phone, value: prospect.phone ? <a dir="ltr" className="text-brand-earth underline" href={`tel:${prospect.phone.replace(/\s/g, '')}`}>{phoneText(prospect.phone)}</a> : null },
-          { label: w.email, value: prospect.email ? <a dir="ltr" className="text-brand-earth underline" href={`mailto:${prospect.email}`}>{prospect.email}</a> : null },
+          { label: w.phone, value: prospect.phone ? <a dir="ltr" className={linkClass} href={`tel:${prospect.phone.replace(/\s/g, '')}`}>{phoneText(prospect.phone)}</a> : null },
+          { label: w.email, value: prospect.email ? <a dir="ltr" className={`break-all ${linkClass}`} href={`mailto:${prospect.email}`}>{prospect.email}</a> : null },
           { label: w.website, value: website, wide: true },
           { label: w.projects, value: prospect.projects === null ? null : <bdi>{prospect.projects}</bdi> },
-          { label: w.units, value: prospect.units },
-          ...(prospect.notes ? [{ label: w.notes, value: <span className="whitespace-pre-line">{prospect.notes}</span>, wide: true }] : []),
+          { label: w.units, value: prospect.units && <bdi>{prospect.units}</bdi> },
+          ...(prospect.notes ? [{ label: w.notes, value: <bdi className="whitespace-pre-line">{prospect.notes}</bdi>, wide: true }] : []),
         ]} />
       )}
     </Card>
@@ -328,11 +327,11 @@ function PeopleCard({ source, prospectId, contacts, canManage, onOpen, onChanged
             <li key={person.id} className="flex items-start justify-between gap-2 border-b border-brand-earth/10 py-3 first:pt-0 last:border-b-0 last:pb-0">
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-base font-bold text-brand-shade">
-                  {person.name}{person.main && <StatusChip tone="sand">{w.main}</StatusChip>}
+                  <bdi>{person.name}</bdi>{person.main && <StatusChip tone="sand">{w.main}</StatusChip>}
                 </p>
-                {person.role && <p className="text-sm text-brand-earth">{person.role}</p>}
-                {person.phone && <p><a dir="ltr" className="text-base text-brand-earth underline" href={`tel:${person.phone.replace(/\s/g, '')}`}>{phoneText(person.phone)}</a></p>}
-                {person.email && <p className="break-all"><a dir="ltr" className="text-base text-brand-earth underline" href={`mailto:${person.email}`}>{person.email}</a></p>}
+                {person.role && <p className="text-sm text-brand-earth"><bdi>{person.role}</bdi></p>}
+                {person.phone && <p><a dir="ltr" className={`text-base ${linkClass}`} href={`tel:${person.phone.replace(/\s/g, '')}`}>{phoneText(person.phone)}</a></p>}
+                {person.email && <p className="break-all"><a dir="ltr" className={`text-base ${linkClass}`} href={`mailto:${person.email}`}>{person.email}</a></p>}
               </div>
               {canManage && (
                 <ActionsMenu compact ariaLabel={w.rowActions(person.name)} items={[
@@ -355,6 +354,7 @@ function ReferralCard({ source, prospectId, referrals, navigate, onOpen, onChang
   const { language, w } = useSalesWords();
   const canManage = useCan(BROKERS_MANAGE);
   const { run } = useUndoableAction();
+  const [unpaying, setUnpaying] = useState<SalesReferral | null>(null);
   const remove = (referral: SalesReferral) => {
     run({
       action: async () => { await deleteReferral(source, referral.id); onChanged(); },
@@ -371,42 +371,61 @@ function ReferralCard({ source, prospectId, referrals, navigate, onOpen, onChang
             <li key={referral.id} className="flex items-start justify-between gap-2 border-b border-brand-earth/10 py-3 first:pt-0 last:border-b-0 last:pb-0">
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="flex flex-wrap items-center gap-2">
-                  <a className="text-base font-bold text-brand-shade underline" href={`#/sales-broker/${encodeURIComponent(referral.brokerId)}`}
-                    onClick={(event) => { event.preventDefault(); navigate({ name: 'salesBroker', id: referral.brokerId }); }}>{referral.brokerName}</a>
+                  <a className={`text-base ${linkClass}`} href={`#/sales-broker/${encodeURIComponent(referral.brokerId)}`}
+                    onClick={(event) => { event.preventDefault(); navigate({ name: 'salesBroker', id: referral.brokerId }); }}><bdi>{referral.brokerName}</bdi></a>
                   <StatusChip tone={statusTone(referral.status)}>{w.status[referral.status]}</StatusChip>
                 </p>
                 <p className="text-base text-brand-shade"><Terms kind={referral.commissionKind} percent={referral.commissionPercent} sar={referral.commissionSar} /></p>
                 <p className="text-sm text-brand-earth">
                   {w.referredOn(formatDate(referral.referredOn, new Date(), language))}
                   {referral.paidOn ? ` · ${w.paidOn(formatDate(referral.paidOn, new Date(), language))}` : ''}
+                  {referral.paidSar !== null ? ` · ${w.paidAmount(money(Number(referral.paidSar), language))}` : ''}
                 </p>
               </div>
               {canManage && (
-                <ActionsMenu compact ariaLabel={w.rowActions(referral.brokerName)} items={[
+                // A paid referral is final: no change or delete, only taking back a payment recorded by mistake.
+                <ActionsMenu compact ariaLabel={w.rowActions(referral.brokerName)} items={referral.status === 'paid' ? [
+                  { key: 'unpay', label: w.unpay, onClick: () => setUnpaying(referral) },
+                ] : [
                   { key: 'change', label: w.change, onClick: () => onOpen(referral) },
-                  { key: 'remove', label: w.remove, onClick: () => remove(referral), disabledReason: referral.status === 'paid' ? w.paidKeeps : undefined },
+                  { key: 'remove', label: w.remove, onClick: () => remove(referral) },
                 ]} />
               )}
             </li>
           ))}
         </ul>
       )}
+      <UnpayConfirm referral={unpaying} name={unpaying?.brokerName ?? ''} onClose={() => setUnpaying(null)}
+        onConfirm={async (referral) => { await unpayReferral(source, referral.id, 'mistake'); onChanged(); }} />
     </Card>
   );
 }
 
+const HISTORY_SHOWN = 5;
+
+/** The latest five moves, newest first; «عرض الكل» opens the rest in place (U11). */
 function HistoryCard({ detail }: { detail: SalesDetail }) {
   const { language, w } = useSalesWords();
+  const [all, setAll] = useState(false);
+  const moves = all ? detail.history : detail.history.slice(0, HISTORY_SHOWN);
   return (
     <Card title={w.history} id="sales-history">
       <ol className="flex flex-col gap-2">
-        {detail.history.map((move, index) => (
+        {moves.map((move, index) => (
           <li key={`${move.at}-${index}`} className="text-base leading-7 text-brand-shade">
             <span className="font-bold">{move.from ? w.historyMove(w.stage[move.from], w.stage[move.to]) : w.historyAdded(w.stage[move.to])}</span>
-            <span className="block text-sm text-brand-earth">{formatFull(new Date(move.at), new Date(), language)}{move.byName ? ` · ${personWords(move.byName)}` : ''}</span>
+            <span className="block text-sm text-brand-earth">
+              {formatFull(new Date(move.at), new Date(), language)}
+              {move.byName !== null && <> · <bdi>{personWords(move.byName, w.noName)}</bdi></>}
+            </span>
           </li>
         ))}
       </ol>
+      {detail.history.length > HISTORY_SHOWN && (
+        <button type="button" className={`mt-3 text-base ${linkClass}`} aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? w.showLess : w.showAll(detail.history.length)}
+        </button>
+      )}
     </Card>
   );
 }

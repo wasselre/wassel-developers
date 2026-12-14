@@ -9,7 +9,6 @@ import { formatDate, formatFull, formatTime, lateWords, toDateValue, toTimeValue
 import { money } from '@/components/ui/standard/format';
 import { ChoiceButtons, type ChoiceButtonsProps } from '@/components/ui/standard/ChoiceButtons';
 import { daysFrom, type CommissionKind, type CommissionStatus, type SalesOwner, type SalesStage } from '../../../data/sales';
-import { shortName } from '../../../data/goals';
 import { useHqText } from '../../../hqI18n';
 import type { Language } from '../../../i18n';
 import { Empty, card, refusalMessage, type LoadState } from '../ui';
@@ -23,11 +22,15 @@ export function useSalesWords(): { language: Language; w: SalesWords } {
 export const stageTone = (stage: SalesStage): StatusTone => (stage === 'won' ? 'success' : stage === 'lost' ? 'quiet' : 'sand');
 export const statusTone = (status: CommissionStatus): StatusTone => (status === 'paid' ? 'success' : status === 'due' ? 'sand' : 'quiet');
 
-export function ownerName(owners: readonly SalesOwner[], id: string | null): string | null {
+/** An operator's name, or «بدون اسم» when HQ has none (never a piece of their email); null when nobody is set. */
+export function ownerName(owners: readonly SalesOwner[], id: string | null, noName: string): string | null {
   if (!id) return null;
   const owner = owners.find((entry) => entry.id === id);
-  return owner ? owner.name || shortName(owner.email) || null : null;
+  return owner ? owner.name?.trim() || noName : noName;
 }
+
+/** A link inside the section: coloured and bold at rest, a soft background on hover, never underlined (U3). */
+export const linkClass = 'rounded px-0.5 font-bold text-brand-earth no-underline hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper';
 
 /** Arabic counting: 1 and 2 have their own words, 3 to 10 the plural, 11 and more the singular. */
 function arabicCount(n: number, one: string, two: string, few: string, many: string): string {
@@ -59,8 +62,8 @@ export function whenWords(iso: string, language: Language, now = new Date(), sho
   return short ? formatDate(day, now, language) : formatFull(date, now, language);
 }
 
-/** Who did something: their name, or the first part of their email when HQ has no name for them. */
-export const personWords = (name: string | null): string | null => (name && name.includes('@') ? shortName(name) || name : name);
+/** Who did something: their name, «بدون اسم» for an operator HQ has no name for (''), null for nobody. */
+export const personWords = (name: string | null, noName: string): string | null => (name === null ? null : name.trim() || noName);
 
 /** A next step's day: today, tomorrow, or its date (B6.3, B6.4). */
 export function dayWords(day: string, today: string, w: SalesWords, language: Language, now = new Date()): string {

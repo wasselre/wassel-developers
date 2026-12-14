@@ -1,7 +1,7 @@
 // The companies file to sales import mapping (control/scripts/import-prospects.mjs): labels to codes, refs in file
 // order, clean text, the note kept in «about», over-long values shortened, and SQL quoting. No database is touched.
 import { describe, expect, it } from 'vitest';
-import { CHECK_CODES, LIMITS, checkCode, cleanText, importSql, mapCompany, refOf } from '../scripts/import-prospects.mjs';
+import { CHECK_CODES, LIMITS, assignRefs, checkCode, cleanText, importSql, mapCompany, refOf } from '../scripts/import-prospects.mjs';
 
 const row = (extra = {}) => ({
   name: 'شركة المثال', city: 'الرياض', cities: '', check: 'مرخّص في وافي', src: 'وافي', lic: '12, 13', cr: '', projects: 4, units: 120,
@@ -29,6 +29,15 @@ describe('import mapping', () => {
     expect(mapCompany(row({ projects: '' }), 0).company.projects).toBeNull();
     expect(mapCompany(row({ about: 'نبذة', note: 'ملاحظة' }), 0).company.about).toBe('نبذة\n\nملاحظة');
     expect(cleanText('‫نص‬')).toBe('نص');
+  });
+
+  it('keeps each row\u2019s own ref and numbers only rows without one, after the highest', () => {
+    expect(assignRefs([row({ ref: 'C-0007' }), row(), row({ ref: 'C-0002' }), row()])).toEqual({
+      refs: ['C-0007', 'C-0008', 'C-0002', 'C-0009'], given: ['C-0008', 'C-0009'],
+    });
+    expect(importSql([row({ ref: 'C-0005' }), row()]).sql).toContain('"ref":"C-0005"');
+    expect(() => assignRefs([row({ ref: 'X1' })])).toThrow(/not like C-0001/);
+    expect(() => assignRefs([row({ ref: 'C-0001' }), row({ ref: 'C-0001' })])).toThrow(/used twice/);
   });
 
   it('shortens a value past the import function’s limit instead of refusing the whole import', () => {

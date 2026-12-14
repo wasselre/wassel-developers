@@ -84,8 +84,16 @@ const PEOPLE: [string, string][] = [
   ['ريم الافتراضية', 'مديرة المشاريع'],
 ];
 
-export async function seedSales(db: Db, owner: string, colleague: string) {
-  // The colleague also works on sales, so the list has more than one person to filter by.
+/** A second salesperson of the sample, with a name, so the owner filter has more than one person. */
+export const SALES_COLLEAGUE = '00000000-0000-4000-8000-000000000997';
+
+export async function seedSales(db: Db, owner: string) {
+  const colleague = SALES_COLLEAGUE;
+  // Sample operators read as people: the signed-in operator gets a name if it has none, and the colleague has one.
+  await db.query(`UPDATE public.fleet_operators SET full_name = coalesce(full_name, 'نورة الشمري') WHERE user_id = $1`, [owner]);
+  await db.query(`INSERT INTO auth.users VALUES ($1) ON CONFLICT DO NOTHING`, [colleague]);
+  await db.query(`INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES ($1, 'sales@example.test', 'خالد الدوسري')
+    ON CONFLICT DO NOTHING`, [colleague]);
   await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.sales.manage') ON CONFLICT DO NOTHING`, [colleague]);
   const ids: string[] = [];
   for (const [index, [name, city, checked, stage, who, source, nextStep, nextOn, lastContact]] of COMPANIES.entries()) {
@@ -143,11 +151,12 @@ export async function seedSales(db: Db, owner: string, colleague: string) {
   const office = await broker('مكتب الدليل العقاري (مثال)', 'company', 'fixed', null, 5000, '050 000 0202');
   const salma = await broker('سلمى المحيلة (مثال)', 'person', 'percent', 7.5, null, '050 000 0203');
 
-  const refer = (company: number, brokerId: string, ago: number, kind: string, percent: number | null, sar: number | null, status: string, paidAgo: number | null) =>
-    db.query(`INSERT INTO public.hq_sales_referrals(prospect_id, broker_id, referred_on, commission_kind, commission_percent, commission_sar, status, paid_on)
-      VALUES ($1, $2, control_private.hq_today() - $3::integer, $4, $5, $6, $7, CASE WHEN $8::integer IS NULL THEN NULL ELSE control_private.hq_today() - $8::integer END)`,
-    [ids[company], brokerId, ago, kind, percent, sar, status, paidAgo]);
-  await refer(34, fahad, 70, 'percent', 10, null, 'paid', 5);
+  const refer = (company: number, brokerId: string, ago: number, kind: string, percent: number | null, sar: number | null, status: string, paidAgo: number | null, paidSar: number | null = null) =>
+    db.query(`INSERT INTO public.hq_sales_referrals(prospect_id, broker_id, referred_on, commission_kind, commission_percent, commission_sar, status, paid_on, paid_sar, paid_by)
+      VALUES ($1, $2, control_private.hq_today() - $3::integer, $4, $5, $6, $7, CASE WHEN $8::integer IS NULL THEN NULL ELSE control_private.hq_today() - $8::integer END,
+        $9, CASE WHEN $9::numeric IS NULL THEN NULL ELSE $10::uuid END)`,
+    [ids[company], brokerId, ago, kind, percent, sar, status, paidAgo, paidSar, owner]);
+  await refer(34, fahad, 70, 'percent', 10, null, 'paid', 5, 4800);
   await refer(35, fahad, 55, 'percent', 10, null, 'due', null);
   await refer(21, fahad, 20, 'percent', 10, null, 'pending', null);
   await refer(36, office, 50, 'fixed', null, 7500, 'due', null);

@@ -181,13 +181,16 @@ describe('brokers and commission', () => {
 
     const referral = detail.referrals.find((r) => r.brokerName === 'Broker Percent');
     await refusal(call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'paid' }), '22023', 'paid_on_required', 'paidOn');
-    saved = await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'paid', paidOn: '2026-12-14', commissionPercent: 12.5 });
+    await refusal(call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'paid', paidOn: '2026-12-14' }), '22023', 'paid_sar_required', 'paidSar');
+    saved = await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'paid', paidOn: '2026-12-14', paidSar: 4200, commissionPercent: 12.5 });
     expect(saved.status).toBe('paid');
-    await refusal(call(ADMIN, 'hq_sales_referral_delete', referral.id), '42501', 'referral_paid');
+    await refusal(call(ADMIN, 'hq_sales_referral_delete', referral.id), 'P0001', 'referral_paid', 'status');
 
     const brokers = await call(ADMIN, 'hq_sales_brokers');
     const percent = brokers.items.find((b) => b.name === 'Broker Percent');
-    expect(percent).toMatchObject({ referred: 1, won: 1, paid: 1, due: 0 });
+    expect(percent).toMatchObject({ referred: 1, won: 1, paid: 1, due: 0, paidSar: 4200, dueFixedSar: 0, duePercent: 0 });
+    expect(percent.referrals[0]).toMatchObject({ status: 'paid', paidOn: '2026-12-14', paidSar: 4200 });
+    expect(brokers.items.find((b) => b.name === 'Broker Fixed')).toMatchObject({ due: 1, dueFixedSar: 5000, duePercent: 0, paidSar: 0 });
     expect(Number(percent.referrals[0].commissionPercent)).toBe(12.5);
     const list = await call(ADMIN, 'hq_sales_list');
     expect(list.items.find((item) => item.id === id).brokers.sort()).toEqual(['Broker Fixed', 'Broker Percent']);
@@ -205,20 +208,85 @@ describe('brokers and commission', () => {
 });
 
 describe('import', () => {
-  it('adds by ref and updates research columns on a second run without touching the sales work', async () => {
+  it('adds by ref and on a second run replaces only the research columns, keeping the sales work', async () => {
     const rows = [
       { ref: 'C-0001', name: 'Imported One', city: 'Riyadh', checked: 'wafi', wafiLicences: '12, 13', projects: 4 },
       { ref: 'C-0002', name: 'Imported Two', checked: 'unverified' },
     ];
     expect(await as(null, 'SELECT control_private.hq_sales_import($1::jsonb) AS r', [JSON.stringify(rows)]))
-      .toEqual([{ r: { ok: true, added: 2, updated: 0 } }]);
+      .toEqual([{ r: { ok: true, added: 2, updated: 0, skipped: [] } }]);
     const [{ id }] = (await db.query("SELECT id FROM public.hq_sales_prospects WHERE ref = 'C-0001'")).rows;
     await call(SELLER, 'hq_sales_prospect_save', id, { stage: 'meeting', notes: 'Keep me' });
     rows[0].projects = 6;
+    rows[0].wafiLicences = '12, 13, 14';
     const [again] = await as(null, 'SELECT control_private.hq_sales_import($1::jsonb) AS r', [JSON.stringify(rows)]);
-    expect(again.r).toEqual({ ok: true, added: 0, updated: 2 });
+    expect(again.r).toEqual({ ok: true, added: 0, updated: 2, skipped: [] });
     const detail = await call(SELLER, 'hq_sales_prospect', id);
-    expect(detail.prospect).toMatchObject({ projects: 6, stage: 'meeting', notes: 'Keep me', checked: 'wafi' });
+    // Research HQ cannot edit is replaced; a value HQ can edit (projects) is kept once set.
+    expect(detail.prospect).toMatchObject({ projects: 4, wafiLicences: '12, 13, 14', stage: 'meeting', notes: 'Keep me', checked: 'wafi' });
+  });
+});
+
+describe('paid is final', () => {
+  it('refuses any change to a paid referral, sets pending and due only from the stage, and takes a payment back', async () => {
+    const broker = await call(ADMIN, 'hq_sales_broker_save', null, { name: 'Final Broker', kind: 'person', commissionKind: 'fixed', commissionSar: 3000 });
+    const { id } = await call(ADMIN, 'hq_sales_prospect_save', null, { name: 'Final Company' });
+    // pending and due are never chosen by hand.
+    await refusal(call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'due' }), '22023', 'invalid_request', 'status');
+    await refusal(call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'pending' }), '22023', 'invalid_request', 'status');
+    expect((await call(ADMIN, 'hq_sales_referral_save', id, broker.id, {})).status).toBe('pending');
+    // Cancelled stays cancelled on a save without a status; 'active' reopens it to what the stage makes it.
+    expect((await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'cancelled' })).status).toBe('cancelled');
+    expect((await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { note: 'kept' })).status).toBe('cancelled');
+    await call(ADMIN, 'hq_sales_prospect_save', id, { stage: 'won' });
+    expect((await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'active' })).status).toBe('due');
+
+    const paid = await call(ADMIN, 'hq_sales_referral_save', id, broker.id, { status: 'paid', paidOn: '2026-12-10', paidSar: 3000 });
+    expect(paid.status).toBe('paid');
+    const [{ paid_by: paidBy }] = (await db.query('SELECT paid_by FROM public.hq_sales_referrals WHERE id = $1', [paid.id])).rows;
+    expect(paidBy).toBe(ADMIN);
+    for (const change of [{ status: 'paid', paidOn: '2026-12-11', paidSar: 1 }, { status: 'cancelled' }, { note: 'edit' }, { status: 'active' }]) {
+      await refusal(call(ADMIN, 'hq_sales_referral_save', id, broker.id, change), 'P0001', 'referral_paid', 'status');
+    }
+    await refusal(call(ADMIN, 'hq_sales_referral_delete', paid.id), 'P0001', 'referral_paid', 'status');
+
+    // Taking it back: only a known reason, only with brokers.manage, only from paid.
+    await refusal(call(ADMIN, 'hq_sales_referral_unpay', paid.id, 'because'), '22023', 'invalid_request', 'reason');
+    await refusal(call(VIEWER, 'hq_sales_referral_unpay', paid.id, 'mistake'), '42501', 'permission_required');
+    expect(await call(ADMIN, 'hq_sales_referral_unpay', paid.id, 'mistake')).toEqual({ ok: true, id: paid.id, status: 'due' });
+    const [row] = (await db.query('SELECT status, paid_on, paid_sar, paid_by FROM public.hq_sales_referrals WHERE id = $1', [paid.id])).rows;
+    expect(row).toEqual({ status: 'due', paid_on: null, paid_sar: null, paid_by: null });
+    await refusal(call(ADMIN, 'hq_sales_referral_unpay', paid.id, 'undo'), 'P0001', 'referral_not_paid', 'status');
+    const [audit] = (await db.query("SELECT detail FROM public.fleet_audit WHERE action = 'sales_referral_unpaid' ORDER BY id DESC LIMIT 1")).rows;
+    expect(audit.detail).toMatchObject({ reason: 'mistake', before: 'paid', paidSar: 3000 });
+    expect(Object.keys(audit.detail).sort()).toEqual(['before', 'broker', 'number', 'paidSar', 'reason']);
+    const [saved] = (await db.query("SELECT detail FROM public.fleet_audit WHERE action = 'sales_referral_saved' ORDER BY id DESC LIMIT 1")).rows;
+    expect(Object.keys(saved.detail).sort()).toEqual(['before', 'broker', 'commissionKind', 'commissionPercent', 'commissionSar', 'number', 'paidOn', 'paidSar', 'status']);
+    // The table itself refuses a paid row without its amount.
+    await expect(db.query("UPDATE public.hq_sales_referrals SET status = 'paid', paid_on = '2026-12-01' WHERE id = $1", [paid.id])).rejects.toThrow(/check/);
+  });
+
+  it('links a website request only by the id of one that exists', async () => {
+    const { id } = await call(ADMIN, 'hq_sales_prospect_save', null, { name: 'Linked Company' });
+    await refusal(call(ADMIN, 'hq_sales_prospect_save', id, { websiteRequestId: 'not-a-uuid' }), '22023', 'invalid_request', 'websiteRequestId');
+    await refusal(call(ADMIN, 'hq_sales_prospect_save', id, { websiteRequestId: '00000000-0000-4000-8000-0000000000ff' }), '22023', 'invalid_request', 'websiteRequestId');
+    expect((await call(ADMIN, 'hq_sales_prospect_save', id, { websiteRequestId: null })).ok).toBe(true);
+  });
+});
+
+describe('import safety', () => {
+  it('skips a ref held by a company of another name and never overwrites what HQ edited', async () => {
+    const rows = [{ ref: 'C-0101', name: 'Safe  One', city: 'Riyadh', phone: '0500000001', about: 'old', checked: 'wafi' }];
+    await as(null, 'SELECT control_private.hq_sales_import($1::jsonb) AS r', [JSON.stringify(rows)]);
+    const [{ id }] = (await db.query("SELECT id FROM public.hq_sales_prospects WHERE ref = 'C-0101'")).rows;
+    await call(SELLER, 'hq_sales_prospect_save', id, { city: 'Jeddah', checked: 'confirmed' });
+    const [again] = await as(null, 'SELECT control_private.hq_sales_import($1::jsonb) AS r', [JSON.stringify([
+      { ...rows[0], name: ' safe one ', city: 'Dammam', checked: 'unverified', about: 'new', website: 'one.example' },
+      { ref: 'C-0101', name: 'Another Company' },
+    ])]);
+    expect(again.r).toEqual({ ok: true, added: 0, updated: 1, skipped: ['C-0101'] });
+    const detail = await call(SELLER, 'hq_sales_prospect', id);
+    expect(detail.prospect).toMatchObject({ name: 'Safe  One', city: 'Jeddah', checked: 'confirmed', about: 'new', website: 'one.example' });
   });
 });
 

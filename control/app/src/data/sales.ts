@@ -56,7 +56,7 @@ export type SalesStageMove = { from: SalesStage | null; to: SalesStage; at: stri
 export type SalesReferral = {
   id: string; prospectId: string; brokerId: string; brokerName: string; referredOn: string;
   commissionKind: CommissionKind; commissionPercent: number | null; commissionSar: number | null;
-  status: CommissionStatus; paidOn: string | null; note: string | null;
+  status: CommissionStatus; paidOn: string | null; paidSar: number | null; note: string | null;
   /** Present in a broker's list. */
   prospectName?: string; prospectStage?: SalesStage;
 };
@@ -70,6 +70,8 @@ export type SalesBroker = {
   id: string; number: number; name: string; kind: 'person' | 'company'; phone: string | null; email: string | null;
   commissionKind: CommissionKind; commissionPercent: number | null; commissionSar: number | null;
   note: string | null; active: boolean; referred: number; won: number; due: number; paid: number;
+  /** Fixed amounts due; a due percentage is only counted, as its amount waits for the subscription. */
+  dueFixedSar: number; duePercent: number; paidSar: number;
   referrals: SalesReferral[];
 };
 
@@ -92,9 +94,12 @@ export type BrokerInput = {
   commissionKind: CommissionKind; commissionPercent?: number | null; commissionSar?: number | null;
   note?: string | null; active?: boolean;
 };
+/** Status: left out keeps a cancelled referral cancelled and otherwise follows the stage; 'active' reopens a cancelled
+ * one; 'paid' needs its day and amount. Pending and due are the stage's, never chosen; a paid referral is final. */
+export type ReferralStatusInput = 'active' | 'cancelled' | 'paid';
 export type ReferralInput = Partial<{
   referredOn: string; commissionKind: CommissionKind; commissionPercent: number | null; commissionSar: number | null;
-  status: CommissionStatus; paidOn: string | null; note: string | null;
+  status: ReferralStatusInput | null; paidOn: string | null; paidSar: number | null; note: string | null;
 }>;
 
 type Saved = { ok: true; id: string; number?: number; stage?: SalesStage; status?: CommissionStatus };
@@ -113,14 +118,10 @@ export const saveBroker = (source: HqSource, id: string | null, broker: BrokerIn
   call<Saved>(source, 'hq_sales_broker_save', { p_id: id, p_broker: broker });
 export const saveReferral = (source: HqSource, prospectId: string, brokerId: string, referral: ReferralInput) =>
   call<Saved>(source, 'hq_sales_referral_save', { p_prospect: prospectId, p_broker: brokerId, p_referral: referral });
-/** The database refuses a paid referral with the permission code (42501) and no key; it is a refusal of its own, not a
- * missing permission, so it reaches the screen as `referral_paid`. */
-export const deleteReferral = (source: HqSource, id: string) => call<Saved>({
-  rpc: async (name, args) => {
-    const result = await source.rpc(name, args);
-    return result.error?.message === 'referral_paid' ? { data: null, error: { ...result.error, code: 'P0001' } } : result;
-  },
-}, 'hq_sales_referral_delete', { p_id: id });
+export const deleteReferral = (source: HqSource, id: string) => call<Saved>(source, 'hq_sales_referral_delete', { p_id: id });
+/** Takes a payment back: right after recording it ('undo') or because it was recorded by mistake. */
+export const unpayReferral = (source: HqSource, id: string, reason: 'undo' | 'mistake') =>
+  call<Saved>(source, 'hq_sales_referral_unpay', { p_id: id, p_reason: reason });
 
 /** Whole days from today to a YYYY-MM-DD date (negative when the date has passed). */
 export function daysFrom(today: string, day: string): number {

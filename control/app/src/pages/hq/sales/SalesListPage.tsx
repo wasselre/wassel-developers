@@ -1,6 +1,6 @@
 // The sales list (P13.K2): the companies with their key-figure boxes as filters, one filter row, the table on a computer
 // and compact cards on a phone; the brokers are the page's second view.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter, type QuickFilter } from '@/components/ui/standard/ListControls';
@@ -33,7 +33,7 @@ const NO_OWNER = 'none';
 
 type CompanyRow = DataRow & {
   id: string; name: string; stage: { label: string; tone: StatusTone }; city: string; owner: string; next: string;
-  lastContact: string; broker: string; late: string; closed: boolean;
+  nextOn: string; lateBy: string; nextOnSort: string; lastContact: string; broker: string; late: string; closed: boolean;
 };
 
 export default function SalesListPage({ source, view, navigate }: { source: HqSource; view: 'companies' | 'brokers'; navigate: Navigate }) {
@@ -44,6 +44,7 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
   const canAddBroker = useCan(BROKERS_MANAGE);
   const [state, reload] = useLoad(() => loadSales(source), [source]);
   const [adding, setAdding] = useState(false);
+  const [brokerCount, setBrokerCount] = useState<number | undefined>(undefined);
   const shown = view === 'brokers' && seeBrokers ? 'brokers' : 'companies';
   const ready = state.kind === 'ready' ? state.data : null;
   // P13.S1.6: the page's two views sit in the header row; brokers only for those who may see them.
@@ -59,19 +60,20 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {/* L1.1: the count sits beside the title, so the filter row does not repeat it (P13.S5.6). */}
-      <PageTop title={w.title} count={shown === 'companies' && ready ? ready.items.length : undefined} views={views} primary={primary} phone={phone} />
+      <PageTop title={w.title} count={shown === 'companies' ? ready?.items.length : brokerCount} views={views} primary={primary} phone={phone} />
       <div id="sales-panel" role={views ? 'tabpanel' : undefined} aria-labelledby={views ? viewSwitchTabId('sales-views', shown) : undefined}
         className="flex flex-col gap-4">
         {shown === 'brokers' ? (
-          <BrokersView source={source} navigate={navigate} adding={adding} onAddingEnd={() => setAdding(false)} onAdd={() => setAdding(true)} />
+          <BrokersView source={source} navigate={navigate} adding={adding} onAddingEnd={() => setAdding(false)} onAdd={() => setAdding(true)}
+            onCount={setBrokerCount} />
         ) : (
           <>
             <SalesState state={state} onRetry={reload} loading={w.loadingCompanies} failed={w.listFailed} denied={w.noAccess} />
             {ready && (ready.items.length === 0
               ? <EmptyState message={w.companiesEmpty} action={canAddCompany ? { label: w.addCompany, icon: <icons.plus />, onClick: () => setAdding(true) } : undefined} />
-              : <Companies data={ready} navigate={navigate} />)}
+              : <Companies data={ready} navigate={navigate} phone={phone} />)}
             {ready && (
-              <AddCompany source={source} open={adding} onClose={() => setAdding(false)} owners={ready.owners}
+              <AddCompany source={source} open={adding} onClose={() => setAdding(false)} existing={ready.items}
                 onAdded={(id) => navigate({ name: 'salesCompany', id })} />
             )}
           </>
@@ -81,7 +83,7 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
   );
 }
 
-function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) {
+function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navigate; phone: boolean }) {
   const { language, w } = useSalesWords();
   const list = useListState('sales', { extras: [...EXTRAS], pageSize: PAGE_SIZE });
   const { today, items, owners, brokersVisible } = data;
@@ -116,15 +118,19 @@ function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) 
 
   const rows = useMemo(() => matching.map((row): CompanyRow => toRow(row)), [matching, language]); // eslint-disable-line react-hooks/exhaustive-deps
   function toRow(row: SalesRow): CompanyRow {
-    const late = flags.get(row.id)!.late ? `${w.colNext} ${lateBy(row.nextStepOn!, today, language)}` : '';
-    const next = row.nextStep ? `${row.nextStep}${row.nextStepOn ? ` · ${dayWords(row.nextStepOn, today, w, language)}` : ''}` : (OPEN_STAGES.includes(row.stage) ? w.notSet : '');
+    const lateness = flags.get(row.id)!.late ? lateBy(row.nextStepOn!, today, language) : '';
+    const late = lateness ? `${w.colNext} ${lateness}` : '';
+    const next = row.nextStep ?? (OPEN_STAGES.includes(row.stage) ? w.notSet : '');
     return {
       id: row.id,
       name: row.name,
       stage: { label: w.stage[row.stage], tone: stageTone(row.stage) },
       city: row.city ?? '',
-      owner: ownerName(owners, row.ownerId) ?? '',
+      owner: ownerName(owners, row.ownerId, w.noName) ?? '',
       next,
+      nextOn: row.nextStepOn ? dayWords(row.nextStepOn, today, w, language) : '',
+      nextOnSort: row.nextStepOn ?? '',
+      lateBy: lateness,
       lastContact: row.lastContactAt ? whenWords(row.lastContactAt, language, new Date(), true) : w.notYet,
       broker: (row.brokers ?? []).join('، '),
       late,
@@ -132,14 +138,25 @@ function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) 
     };
   }
 
-  const columns: DataColumn<CompanyRow>[] = [
-    { key: 'name', label: w.colCompany, kind: 'text', primary: true, phone: 'title' },
+  // U4: one line a row on a computer — the step cut with «…», its day and lateness in their own column; the city is a
+  // filter and on the company page, so the row keeps room for the name. U8: a phone card
+  // is the name, the stage (with its lateness) and the step with its day, without labels.
+  const text = (value: string, cut = false) => (value ? <bdi className={cut ? 'block max-w-[18rem] truncate' : undefined} title={cut ? value : undefined}>{value}</bdi> : '—');
+  const columns: DataColumn<CompanyRow>[] = phone ? [
+    { key: 'name', label: w.colCompany, kind: 'text', primary: true, phone: 'title', render: (row) => text(row.name) },
     { key: 'stage', label: w.colStage, kind: 'status', phone: 'chip' },
-    { key: 'next', label: w.colNext, kind: 'text', phone: 'fact' },
-    { key: 'city', label: w.colCity, kind: 'text', phone: 'fact' },
-    { key: 'owner', label: w.colOwner, kind: 'text', phone: false },
-    { key: 'lastContact', label: w.colLastContact, kind: 'text', phone: false },
-    ...(brokersVisible ? [{ key: 'broker', label: w.colBroker, kind: 'text' as const, phone: false as const }] : []),
+    { key: 'next', label: '', kind: 'text', phone: 'fact',
+      render: (row) => (row.next ? <bdi>{row.next}{row.nextOn ? ` · ${row.nextOn}` : ''}</bdi> : '—') },
+  ] : [
+    { key: 'name', label: w.colCompany, kind: 'text', primary: true, render: (row) => <bdi className="whitespace-nowrap">{row.name}</bdi> },
+    { key: 'stage', label: w.colStage, kind: 'status' },
+    { key: 'next', label: w.colNext, kind: 'text', render: (row) => text(row.next, true) },
+    { key: 'nextOn', label: w.colNextOn, kind: 'text', render: (row) => (row.nextOn ? (
+      <span className="whitespace-nowrap">{row.nextOn}{row.lateBy && <span className="block text-sm font-bold text-[#8E2F22]">{row.lateBy}</span>}</span>
+    ) : '—') },
+    { key: 'owner', label: w.colOwner, kind: 'text', render: (row) => text(row.owner) },
+    { key: 'lastContact', label: w.colLastContact, kind: 'text', render: (row) => <span className="whitespace-nowrap">{row.lastContact}</span> },
+    ...(brokersVisible ? [{ key: 'broker', label: w.colBroker, kind: 'text' as const, render: (row: CompanyRow) => text(row.broker, true) }] : []),
   ];
 
   const figures: KeyFigureItem[] = [
@@ -153,7 +170,7 @@ function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) 
     ...(brokersVisible ? [{ key: 'broker', label: w.fromBroker }] : []),
   ];
 
-  const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
+  const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
   const choices: Record<typeof EXTRAS[number], { label: string; options: { value: string; label: string }[] }> = {
     stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.stage[stage] }))] },
     city: { label: w.cityFilter, options: [{ value: '', label: w.allCities }, ...cities.map((city) => ({ value: city, label: city }))] },
@@ -198,8 +215,10 @@ function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) 
         columns={columns}
         onOpen={(row) => navigate({ name: 'salesCompany', id: row.id })}
         lateReason={(row) => row.late || undefined}
+        lateReasonLine={phone}
         quietRow={(row) => row.closed}
         openCue
+        totalShownElsewhere
         total={rows.length}
         filtered={list.filtered}
         resetKey={list.resetKey}
@@ -212,19 +231,20 @@ function Companies({ data, navigate }: { data: SalesList; navigate: Navigate }) 
 }
 
 type BrokerRow = DataRow & {
-  id: string; name: string; kind: string; terms: string; referred: number; won: number; due: number; paid: number;
+  id: string; name: string; kind: string; terms: string; referred: number; won: number; due: number; paidSar: number;
   status: { label: string; tone: StatusTone } | null; inactive: boolean;
 };
 const BROKER_BOXES = ['due', 'paid', 'inactive'] as const;
 
-function BrokersView({ source, navigate, adding, onAddingEnd, onAdd }: {
-  source: HqSource; navigate: Navigate; adding: boolean; onAddingEnd: () => void; onAdd: () => void;
+function BrokersView({ source, navigate, adding, onAddingEnd, onAdd, onCount }: {
+  source: HqSource; navigate: Navigate; adding: boolean; onAddingEnd: () => void; onAdd: () => void; onCount: (count: number | undefined) => void;
 }) {
   const { language, w } = useSalesWords();
   const canAdd = useCan(BROKERS_MANAGE);
   const [state, reload] = useLoad(() => loadBrokers(source), [source]);
   const list = useListState('brokers', { pageSize: PAGE_SIZE });
-  const items = state.kind === 'ready' ? state.data.items : [];
+  const items = useMemo(() => (state.kind === 'ready' ? state.data.items : []), [state]);
+  useEffect(() => { onCount(state.kind === 'ready' ? items.length : undefined); }, [state, items, onCount]);
   const view = (BROKER_BOXES as readonly string[]).includes(list.view) ? list.view : '';
   const isIn = (broker: SalesBroker, box: string) => (box === 'due' ? broker.due > 0 : box === 'paid' ? broker.paid > 0 : !broker.active);
   const rows = useMemo(() => items
@@ -237,27 +257,29 @@ function BrokersView({ source, navigate, adding, onAddingEnd, onAdd }: {
       referred: broker.referred,
       won: broker.won,
       due: broker.due,
-      paid: broker.paid,
+      paidSar: Number(broker.paidSar),
       status: broker.active ? null : { label: w.inactive, tone: 'quiet' },
       inactive: !broker.active,
     })), [items, view, list.search, w, language]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dueMoney = items.flatMap((broker) => broker.referrals).filter((referral) => referral.status === 'due');
-  const dueSar = dueMoney.reduce((sum, referral) => sum + (referral.commissionKind === 'fixed' ? Number(referral.commissionSar ?? 0) : 0), 0);
+  // A percentage commission has no amount until the first-year subscription is known, so the due box counts and its
+  // hint says plainly how much of it is fixed money and how many are percentages (no total that mixes the two).
+  const dueFixed = items.reduce((sum, broker) => sum + Number(broker.dueFixedSar), 0);
+  const duePercent = items.reduce((sum, broker) => sum + broker.duePercent, 0);
   const figures: KeyFigureItem[] = [
-    { key: 'due', label: w.dueBox, value: items.reduce((sum, broker) => sum + broker.due, 0), tone: dueMoney.length > 0 ? 'danger' : 'default',
-      hint: dueSar > 0 ? money(dueSar, language) : undefined },
-    { key: 'paid', label: w.paidBox, value: items.reduce((sum, broker) => sum + broker.paid, 0) },
+    { key: 'due', label: w.dueBox, value: items.reduce((sum, broker) => sum + broker.due, 0),
+      hint: w.dueHint(dueFixed > 0 ? money(dueFixed, language) : '', duePercent) || undefined },
+    { key: 'paid', label: w.paidBox, value: money(items.reduce((sum, broker) => sum + Number(broker.paidSar), 0), language), kind: 'figure' },
     { key: 'inactive', label: w.inactiveBox, value: items.filter((broker) => !broker.active).length },
   ];
   const columns: DataColumn<BrokerRow>[] = [
-    { key: 'name', label: w.broker, kind: 'text', primary: true, phone: 'title' },
+    { key: 'name', label: w.broker, kind: 'text', primary: true, phone: 'title', render: (row) => <bdi>{row.name}</bdi> },
     { key: 'status', label: w.colStatus, kind: 'status', phone: 'chip' },
     { key: 'kind', label: w.colKind, kind: 'text', phone: 'fact' },
     { key: 'terms', label: w.colTerms, kind: 'text', phone: 'fact' },
     { key: 'referred', label: w.colReferred, kind: 'number', phone: false },
     { key: 'won', label: w.colWon, kind: 'number', phone: false },
     { key: 'due', label: w.colDue, kind: 'number', phone: false },
-    { key: 'paid', label: w.colPaid, kind: 'number', phone: false },
+    { key: 'paidSar', label: w.colPaid, kind: 'money', phone: false },
   ];
   return (
     <>
@@ -269,9 +291,9 @@ function BrokersView({ source, navigate, adding, onAddingEnd, onAdd }: {
             <KeyFigures label={w.brokersLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />
             <ListControls search={list.search} onSearchChange={list.setSearch} searchLabel={w.searchBrokers} searchPlaceholder={w.searchBrokers}
               quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} outsideFiltersOn={view ? 1 : 0}
-              resultCount={rows.length} onClearFilters={list.clear} />
+              resultCount={rows.length} onClearFilters={list.clear} totalShownElsewhere />
             <DataList rows={rows} columns={columns} onOpen={(row) => navigate({ name: 'salesBroker', id: row.id })} openCue
-              quietRow={(row) => row.inactive} total={rows.length} filtered={list.filtered} resetKey={list.resetKey}
+              quietRow={(row) => row.inactive} totalShownElsewhere total={rows.length} filtered={list.filtered} resetKey={list.resetKey}
               limit={list.limit} onLimitChange={list.setLimit} empty={{ text: w.brokersViewEmpty }} />
           </>
         ))}

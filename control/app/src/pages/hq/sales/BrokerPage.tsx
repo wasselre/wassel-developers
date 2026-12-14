@@ -10,15 +10,15 @@ import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { formatDate } from '@/components/ui/standard/dates';
-import { phone as phoneText } from '@/components/ui/standard/format';
+import { money, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
-import { BROKERS_MANAGE, BROKERS_VIEW, loadBrokers, saveBroker, saveReferral, type SalesBroker, type SalesReferral } from '../../../data/sales';
+import { BROKERS_MANAGE, BROKERS_VIEW, loadBrokers, saveBroker, saveReferral, unpayReferral, type SalesBroker, type SalesReferral } from '../../../data/sales';
 import { useCan } from '../access';
 import { useLoad, type LoadState } from '../ui';
 import type { Navigate } from '../routes';
 import { BrokerFields, brokerInput, brokerProblems, draftOf, type BrokerDraft } from './AddRecords';
-import { PaymentWindow, referralInput } from './CompanyWindows';
-import { Card, Pairs, SalesState, Terms, stageTone, statusTone, useSaveFailure, useSalesWords } from './salesUi';
+import { PaymentWindow, UnpayConfirm, referralInput } from './CompanyWindows';
+import { Card, Pairs, SalesState, Terms, linkClass, stageTone, statusTone, useSaveFailure, useSalesWords } from './salesUi';
 import { NoAccessState } from '@/components/ui/standard/States';
 
 export default function BrokerPage({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
@@ -28,6 +28,7 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
   const canManage = useCan(BROKERS_MANAGE);
   const [loaded, reload, , refresh] = useLoad(() => loadBrokers(source), [source]);
   const [paying, setPaying] = useState<SalesReferral | null>(null);
+  const [unpaying, setUnpaying] = useState<SalesReferral | null>(null);
   const failure = useSaveFailure();
   const { run } = useUndoableAction();
   const back = () => navigate({ name: 'sales', view: 'brokers' });
@@ -63,15 +64,16 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
       message: active ? w.activated(data.name) : w.deactivated(data.name),
     }).catch(failure.report);
   };
-  // «سجّل الدفع»: the referral is saved whole with its day paid; undone by saving it back as it was.
-  const pay = async (referral: SalesReferral, paidOn: string) => {
+  // «تسجيل الدفع»: the referral is saved whole with its day and amount paid. A paid referral is final, so the undo takes
+  // the payment back through its own call, recorded as an undo.
+  const pay = async (referral: SalesReferral, paidOn: string, paidSar: number) => {
     await run({
       action: async () => {
-        await saveReferral(source, referral.prospectId, referral.brokerId, referralInput({ ...referral, status: 'paid', paidOn }));
+        await saveReferral(source, referral.prospectId, referral.brokerId, { ...referralInput(referral), status: 'paid', paidOn, paidSar });
         setPaying(null);
         refresh();
       },
-      undo: async () => { await saveReferral(source, referral.prospectId, referral.brokerId, referralInput(referral)); refresh(); },
+      undo: async () => { await unpayReferral(source, referral.id, 'undo'); refresh(); },
       message: w.paymentRecorded(referral.prospectName ?? data.name),
     });
   };
@@ -80,8 +82,9 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
   const figures: KeyFigureItem[] = [
     { key: 'referred', label: w.referredCompanies, value: data.referred },
     { key: 'won', label: w.signed, value: data.won },
-    { key: 'due', label: w.colDue, value: data.due, tone: data.due > 0 ? 'danger' : 'default' },
-    { key: 'paid', label: w.colPaid, value: data.paid },
+    { key: 'due', label: w.colDue, value: data.due,
+      hint: w.dueHint(Number(data.dueFixedSar) > 0 ? money(Number(data.dueFixedSar), language) : '', data.duePercent) || undefined },
+    { key: 'paid', label: w.colPaid, value: money(Number(data.paidSar), language), kind: 'figure' },
   ];
   const main = (
     <Card title={w.referredCompanies} id="broker-referrals">
@@ -91,8 +94,8 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
             <li key={referral.id} className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-earth/10 py-3 first:pt-0 last:border-b-0 last:pb-0">
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="flex flex-wrap items-center gap-2">
-                  <a className="text-base font-bold text-brand-shade underline" href={`#/sales/${encodeURIComponent(referral.prospectId)}`}
-                    onClick={(event) => { event.preventDefault(); navigate({ name: 'salesCompany', id: referral.prospectId }); }}>{referral.prospectName}</a>
+                  <a className={`text-base ${linkClass}`} href={`#/sales/${encodeURIComponent(referral.prospectId)}`}
+                    onClick={(event) => { event.preventDefault(); navigate({ name: 'salesCompany', id: referral.prospectId }); }}><bdi>{referral.prospectName}</bdi></a>
                   {referral.prospectStage && <StatusChip tone={stageTone(referral.prospectStage)}>{w.stage[referral.prospectStage]}</StatusChip>}
                 </p>
                 <p className="flex flex-wrap items-center gap-2 text-base text-brand-shade">
@@ -102,9 +105,11 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
                 <p className="text-sm text-brand-earth">
                   {w.referredOn(formatDate(referral.referredOn, new Date(), language))}
                   {referral.paidOn ? ` · ${w.paidOn(formatDate(referral.paidOn, new Date(), language))}` : ''}
+                  {referral.paidSar !== null ? ` · ${w.paidAmount(money(Number(referral.paidSar), language))}` : ''}
                 </p>
               </div>
               {canManage && referral.status === 'due' && <Button tone="secondary" onClick={() => { failure.clear(); setPaying(referral); }}>{w.recordPayment}</Button>}
+              {canManage && referral.status === 'paid' && <Button tone="quiet" onClick={() => { failure.clear(); setUnpaying(referral); }}>{w.unpay}</Button>}
             </li>
           ))}
         </ul>
@@ -121,7 +126,9 @@ export default function BrokerPage({ source, id, navigate }: { source: HqSource;
       {failure.banner}
       <RecordLayout figures={<KeyFigures label={w.brokerFigures} items={figures} />} main={main}
         side={<TermsCard source={source} broker={data} canManage={canManage} onSaved={refresh} onFailure={failure.report} />} />
-      <PaymentWindow source={source} referral={paying} open={paying !== null} onClose={() => setPaying(null)} onPaid={pay} />
+      <PaymentWindow referral={paying} name={paying?.prospectName ?? data.name} open={paying !== null} onClose={() => setPaying(null)} onPaid={pay} />
+      <UnpayConfirm referral={unpaying} name={unpaying?.prospectName ?? data.name} onClose={() => setUnpaying(null)}
+        onConfirm={async (referral) => { await unpayReferral(source, referral.id, 'mistake'); refresh(); }} />
     </div>
   );
 }
@@ -168,8 +175,8 @@ function TermsCard({ source, broker, canManage, onSaved, onFailure }: {
         <Pairs items={[
           { label: w.colTerms, value: <Terms kind={broker.commissionKind} percent={broker.commissionPercent} sar={broker.commissionSar} />, wide: true },
           { label: w.kindLabel, value: broker.kind === 'company' ? w.companyKind : w.person },
-          { label: w.phone, value: broker.phone ? <a dir="ltr" className="text-brand-earth underline" href={`tel:${broker.phone.replace(/\s/g, '')}`}>{phoneText(broker.phone)}</a> : null },
-          { label: w.email, value: broker.email ? <a dir="ltr" className="break-all text-brand-earth underline" href={`mailto:${broker.email}`}>{broker.email}</a> : null, wide: true },
+          { label: w.phone, value: broker.phone ? <a dir="ltr" className={linkClass} href={`tel:${broker.phone.replace(/\s/g, '')}`}>{phoneText(broker.phone)}</a> : null },
+          { label: w.email, value: broker.email ? <a dir="ltr" className={`break-all ${linkClass}`} href={`mailto:${broker.email}`}>{broker.email}</a> : null, wide: true },
           ...(broker.note ? [{ label: w.note, value: <span className="whitespace-pre-line">{broker.note}</span>, wide: true }] : []),
         ]} />
       )}

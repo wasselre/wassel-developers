@@ -43,7 +43,7 @@ function stubBrowser() {
   vi.stubGlobal('document', {
     documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {} },
     title: '', activeElement: null, body: { style: { overflow: '' } },
-    addEventListener() {}, removeEventListener() {},
+    addEventListener() {}, removeEventListener() {}, getElementById: () => null,
   });
 }
 
@@ -73,6 +73,11 @@ async function render(start: HqRoute, source: HqSource, keys = ALL, language: La
   return renderer!;
 }
 
+/** Where a due referral's «Record payment» button sits among the broker's due referrals, in the order shown. */
+const rowsPaid = (data: Awaited<ReturnType<typeof loadBrokers>>, id: string) => {
+  const dues = data.items.find((item) => item.id === id)!.referrals.filter((referral) => referral.status === 'due');
+  return { dueIndex: (referral: string) => dues.findIndex((entry) => entry.id === referral) };
+};
 const textOf = (node: ReactTestInstance | string): string => (typeof node === 'string' ? node : node.children.map(textOf).join(''));
 const shown = (renderer: ReactTestRenderer) => JSON.stringify(renderer.toJSON());
 async function settle(renderer: ReactTestRenderer, check: string | ((text: string) => boolean), tries = 200) {
@@ -183,24 +188,54 @@ describe('sales screens', () => {
     expect(shown(without)).not.toContain('Brokers');
   }, 60000);
 
-  it('records a broker’s due commission as paid', async () => {
+  it('records a broker’s due commission as paid with the amount written', async () => {
     const source = createFakeHqSource();
-    const broker = (await loadBrokers(source)).items.find((item) => item.referrals.some((referral) => referral.status === 'due'))!;
-    const due = broker.referrals.find((referral) => referral.status === 'due')!;
+    const brokers = (await loadBrokers(source)).items;
+    // A percentage's amount is not known in advance, so the window asks for it.
+    const broker = brokers.find((item) => item.referrals.some((referral) => referral.status === 'due' && referral.commissionKind === 'percent'))
+      ?? brokers.find((item) => item.referrals.some((referral) => referral.status === 'due'))!;
+    const due = broker.referrals.find((referral) => referral.status === 'due' && referral.commissionKind === 'percent')
+      ?? broker.referrals.find((referral) => referral.status === 'due')!;
     const renderer = await render({ name: 'salesBroker', id: broker.id }, source);
     await settle(renderer, 'Companies referred');
-    await click(renderer, /^Record payment$/);
-    await settle(renderer, 'Record the commission paid');
-    const buttons = renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record payment');
+    const before = rowsPaid(await loadBrokers(source), broker.id);
+    const payButtons = () => renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record payment');
+    await act(async () => { payButtons()[before.dueIndex(due.id)]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    await settle(renderer, 'Amount paid (SAR)');
+    const amount = renderer.root.find((node) => node.type === 'input' && node.props.inputMode === 'numeric');
+    await act(async () => { amount.props.onChange({ target: { value: '3,250', selectionStart: 5 } }); });
+    const buttons = payButtons();
     await act(async () => { buttons[buttons.length - 1]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
     await settle(renderer, 'Recorded the commission paid');
     const after = (await loadBrokers(source)).items.find((item) => item.id === broker.id)!.referrals.find((referral) => referral.id === due.id)!;
     expect(after.status).toBe('paid');
     expect(after.paidOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(Number(after.paidSar)).toBe(3250);
     // Everything else on the referral stayed as it was.
     expect(after.referredOn).toBe(due.referredOn);
     expect(after.commissionSar).toBe(due.commissionSar);
     expect(after.commissionPercent).toBe(due.commissionPercent);
+
+    // A paid commission is final: only «Cancel the payment», after a confirmation, takes it back to due.
+    await settle(renderer, (text) => text.includes('Cancel the payment'));
+    await click(renderer, /^Cancel the payment$/);
+    await settle(renderer, 'Cancel the mistaken payment');
+    await click(renderer, /^Cancel the mistaken payment$/);
+    await settle(renderer, (text) => !text.includes('Cancel the mistaken payment'));
+    const back = (await loadBrokers(source)).items.find((item) => item.id === broker.id)!.referrals.find((referral) => referral.id === due.id)!;
+    expect(back).toMatchObject({ status: 'due', paidOn: null, paidSar: null });
+  }, 60000);
+
+  it('names companies already in the list while a new one is typed', async () => {
+    const source = createFakeHqSource();
+    const existing = (await loadSales(source)).items[0]!;
+    const renderer = await render({ name: 'sales' }, source);
+    await settle(renderer, existing.name);
+    await click(renderer, /^Add company$/);
+    await settle(renderer, 'For example: Horizon Development');
+    await typeInto(renderer, 'For example: Horizon Development', existing.name.slice(0, Math.max(3, existing.name.length - 1)));
+    await settle(renderer, 'Already here: open it');
+    expect(shown(renderer)).toContain('Companies with this name');
   }, 60000);
 
   it('says who grants the section when the key is missing', async () => {

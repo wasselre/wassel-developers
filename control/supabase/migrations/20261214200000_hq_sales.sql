@@ -107,11 +107,15 @@ CREATE TABLE public.hq_sales_referrals (
   commission_sar numeric(12,2) CHECK (commission_sar IS NULL OR commission_sar >= 0),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'due', 'paid', 'cancelled')),
   paid_on date,
+  paid_sar numeric(12,2) CHECK (paid_sar IS NULL OR paid_sar >= 0),
+  paid_by uuid REFERENCES public.fleet_operators(user_id),
   note text CHECK (note IS NULL OR char_length(note) <= 1000),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (prospect_id, broker_id),
-  CHECK ((status = 'paid') = (paid_on IS NOT NULL))
+  -- A paid referral carries its day and amount; any other carries neither.
+  CHECK ((status = 'paid' AND paid_on IS NOT NULL AND paid_sar IS NOT NULL)
+    OR (status <> 'paid' AND paid_on IS NULL AND paid_sar IS NULL))
 );
 CREATE INDEX hq_sales_referrals_broker ON public.hq_sales_referrals(broker_id);
 
@@ -263,7 +267,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   SELECT jsonb_build_object(
     'id', r.id, 'prospectId', r.prospect_id, 'brokerId', r.broker_id, 'brokerName', b.name, 'referredOn', r.referred_on,
     'commissionKind', r.commission_kind, 'commissionPercent', r.commission_percent, 'commissionSar', r.commission_sar,
-    'status', r.status, 'paidOn', r.paid_on, 'note', r.note)
+    'status', r.status, 'paidOn', r.paid_on, 'paidSar', r.paid_sar, 'note', r.note)
   FROM public.hq_sales_brokers b WHERE b.id = r.broker_id;
 $$;
 
@@ -292,13 +296,13 @@ BEGIN
       FROM public.hq_sales_contacts c WHERE c.prospect_id = p.id),
     'activities', (
       SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'at', a.happened_at, 'kind', a.kind,
-        'withWhom', a.with_whom, 'outcome', a.outcome, 'byName', coalesce(o.full_name, o.email))
+        'withWhom', a.with_whom, 'outcome', a.outcome, 'byName', CASE WHEN o.user_id IS NULL THEN NULL ELSE coalesce(o.full_name, '') END)
         ORDER BY a.happened_at DESC, a.id DESC), '[]'::jsonb)
       FROM public.hq_sales_activities a LEFT JOIN public.fleet_operators o ON o.user_id = a.by_user
       WHERE a.prospect_id = p.id),
     'history', (
       SELECT coalesce(jsonb_agg(jsonb_build_object('from', h.from_stage, 'to', h.to_stage, 'at', h.at,
-        'byName', coalesce(o.full_name, o.email)) ORDER BY h.at DESC, h.id DESC), '[]'::jsonb)
+        'byName', CASE WHEN o.user_id IS NULL THEN NULL ELSE coalesce(o.full_name, '') END) ORDER BY h.at DESC, h.id DESC), '[]'::jsonb)
       FROM public.hq_sales_stage_history h LEFT JOIN public.fleet_operators o ON o.user_id = h.by_user
       WHERE h.prospect_id = p.id),
     'brokersVisible', v_brokers,
@@ -334,6 +338,8 @@ DECLARE
   v_stage text;
   v_lost text;
   v_projects integer;
+  v_request_text text;
+  v_request uuid;
 BEGIN
   PERFORM control_private.hq_guard('hq.sales.manage');
   IF jsonb_typeof(p_fields) IS DISTINCT FROM 'object' THEN
@@ -362,6 +368,15 @@ BEGIN
   END IF;
   v_projects := CASE WHEN jsonb_typeof(p_fields -> 'projects') = 'number' THEN (p_fields ->> 'projects')::numeric::integer END;
   IF v_projects < 0 THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'projects'; END IF;
+  -- A website request is linked only by the id of one that exists.
+  v_request_text := control_private.hq_sales_text(p_fields, 'websiteRequestId', 36);
+  IF v_request_text IS NOT NULL THEN
+    IF v_request_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      OR NOT EXISTS (SELECT 1 FROM public.hq_website_requests w WHERE w.id = v_request_text::uuid) THEN
+      RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'websiteRequestId';
+    END IF;
+    v_request := v_request_text::uuid;
+  END IF;
 
   IF p_id IS NULL THEN
     v_name := control_private.hq_sales_text(p_fields, 'name', 200);
@@ -413,8 +428,7 @@ BEGIN
     next_step = CASE WHEN p_fields ? 'nextStep' THEN control_private.hq_sales_text(p_fields, 'nextStep', 300) ELSE x.next_step END,
     next_step_on = CASE WHEN p_fields ? 'nextStepOn' THEN control_private.hq_sales_date(p_fields, 'nextStepOn') ELSE x.next_step_on END,
     notes = CASE WHEN p_fields ? 'notes' THEN control_private.hq_sales_text(p_fields, 'notes', 4000) ELSE x.notes END,
-    website_request_id = CASE WHEN p_fields ? 'websiteRequestId' THEN
-      nullif(control_private.hq_sales_text(p_fields, 'websiteRequestId', 36), '')::uuid ELSE x.website_request_id END,
+    website_request_id = CASE WHEN p_fields ? 'websiteRequestId' THEN v_request ELSE x.website_request_id END,
     updated_at = now()
   WHERE x.id = v_before.id
   RETURNING * INTO v_after;
@@ -534,6 +548,12 @@ BEGIN
         WHERE r.broker_id = b.id AND p.stage = 'won'),
       'due', (SELECT count(*) FROM public.hq_sales_referrals r WHERE r.broker_id = b.id AND r.status = 'due'),
       'paid', (SELECT count(*) FROM public.hq_sales_referrals r WHERE r.broker_id = b.id AND r.status = 'paid'),
+      -- Due money is known only for fixed terms; a percentage waits for the first-year subscription, so it is counted.
+      'dueFixedSar', (SELECT coalesce(sum(r.commission_sar), 0) FROM public.hq_sales_referrals r
+        WHERE r.broker_id = b.id AND r.status = 'due' AND r.commission_kind = 'fixed'),
+      'duePercent', (SELECT count(*) FROM public.hq_sales_referrals r
+        WHERE r.broker_id = b.id AND r.status = 'due' AND r.commission_kind = 'percent'),
+      'paidSar', (SELECT coalesce(sum(r.paid_sar), 0) FROM public.hq_sales_referrals r WHERE r.broker_id = b.id AND r.status = 'paid'),
       'referrals', (SELECT coalesce(jsonb_agg(control_private.hq_sales_referral_json(r)
           || jsonb_build_object('prospectName', p.name, 'prospectStage', p.stage) ORDER BY r.referred_on DESC), '[]'::jsonb)
         FROM public.hq_sales_referrals r JOIN public.hq_sales_prospects p ON p.id = r.prospect_id WHERE r.broker_id = b.id)
@@ -584,13 +604,26 @@ BEGIN
 END $$;
 
 -- Records that a broker brought a company, with this company's commission (the broker's terms unless given).
+-- What a referral that is neither cancelled nor paid owes: due once the company signed, else waiting for it.
+CREATE FUNCTION control_private.hq_sales_referral_status(p_stage text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN p_stage = 'won' THEN 'due' ELSE 'pending' END;
+$$;
+
+-- Adds or replaces a company's referral by one broker. Every field is replaced: a key left out takes its default
+-- (the day to today, the terms to the broker's). Status: absent keeps a cancelled one cancelled and otherwise follows
+-- the company's stage; 'active' reopens a cancelled one; 'cancelled'; or 'paid' with its day and amount. 'pending'
+-- and 'due' are never set by hand. A paid referral is final: only hq_sales_referral_unpay changes it.
 CREATE FUNCTION public.hq_sales_referral_save(p_prospect uuid, p_broker uuid, p_referral jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE
   b public.hq_sales_brokers;
   p public.hq_sales_prospects;
+  v_old public.hq_sales_referrals;
+  v_asked text;
   v_status text;
   v_paid date;
+  v_paid_sar numeric;
   v_kind text;
   v_row public.hq_sales_referrals;
 BEGIN
@@ -602,35 +635,72 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'prospect_not_found' USING ERRCODE = 'P0002'; END IF;
   SELECT * INTO b FROM public.hq_sales_brokers WHERE id = p_broker;
   IF NOT FOUND THEN RAISE EXCEPTION 'broker_not_found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO v_old FROM public.hq_sales_referrals WHERE prospect_id = p_prospect AND broker_id = p_broker FOR UPDATE;
+  IF FOUND AND v_old.status = 'paid' THEN
+    RAISE EXCEPTION 'referral_paid' USING ERRCODE = 'P0001', DETAIL = 'status';
+  END IF;
   v_kind := coalesce(control_private.hq_sales_in(control_private.hq_sales_text(p_referral, 'commissionKind', 10),
     ARRAY['percent', 'fixed'], 'commissionKind'), b.commission_kind);
-  v_status := control_private.hq_sales_in(control_private.hq_sales_text(p_referral, 'status', 10),
-    ARRAY['pending', 'due', 'paid', 'cancelled'], 'status');
+  v_asked := control_private.hq_sales_in(control_private.hq_sales_text(p_referral, 'status', 10),
+    ARRAY['active', 'cancelled', 'paid'], 'status');
+  v_status := CASE
+    WHEN v_asked IN ('cancelled', 'paid') THEN v_asked
+    WHEN v_asked IS NULL AND v_old.status = 'cancelled' THEN 'cancelled'
+    ELSE control_private.hq_sales_referral_status(p.stage) END;
   v_paid := control_private.hq_sales_date(p_referral, 'paidOn');
-  v_status := coalesce(v_status, CASE WHEN p.stage = 'won' THEN 'due' ELSE 'pending' END);
+  v_paid_sar := control_private.hq_sales_amount(p_referral, 'paidSar', 10000000);
   IF v_status = 'paid' AND v_paid IS NULL THEN
     RAISE EXCEPTION 'paid_on_required' USING ERRCODE = '22023', DETAIL = 'paidOn';
   END IF;
-  IF v_status <> 'paid' THEN v_paid := NULL; END IF;
+  IF v_status = 'paid' AND v_paid_sar IS NULL THEN
+    RAISE EXCEPTION 'paid_sar_required' USING ERRCODE = '22023', DETAIL = 'paidSar';
+  END IF;
+  IF v_status <> 'paid' THEN v_paid := NULL; v_paid_sar := NULL; END IF;
 
   INSERT INTO public.hq_sales_referrals AS r(prospect_id, broker_id, referred_on, commission_kind, commission_percent,
-    commission_sar, status, paid_on, note)
+    commission_sar, status, paid_on, paid_sar, paid_by, note)
   VALUES (p_prospect, p_broker, coalesce(control_private.hq_sales_date(p_referral, 'referredOn'), control_private.hq_today()),
     v_kind,
     CASE WHEN p_referral ? 'commissionPercent' THEN control_private.hq_sales_amount(p_referral, 'commissionPercent', 100) ELSE b.commission_percent END,
     CASE WHEN p_referral ? 'commissionSar' THEN control_private.hq_sales_amount(p_referral, 'commissionSar', 10000000) ELSE b.commission_sar END,
-    v_status, v_paid, control_private.hq_sales_text(p_referral, 'note', 1000))
+    v_status, v_paid, v_paid_sar, CASE WHEN v_status = 'paid' THEN auth.uid() END, control_private.hq_sales_text(p_referral, 'note', 1000))
   ON CONFLICT (prospect_id, broker_id) DO UPDATE SET
     referred_on = EXCLUDED.referred_on, commission_kind = EXCLUDED.commission_kind,
     commission_percent = EXCLUDED.commission_percent, commission_sar = EXCLUDED.commission_sar,
-    status = EXCLUDED.status, paid_on = EXCLUDED.paid_on, note = EXCLUDED.note, updated_at = now()
+    status = EXCLUDED.status, paid_on = EXCLUDED.paid_on, paid_sar = EXCLUDED.paid_sar, paid_by = EXCLUDED.paid_by,
+    note = EXCLUDED.note, updated_at = now()
   RETURNING * INTO v_row;
   IF p.lead_source IS NULL THEN
     UPDATE public.hq_sales_prospects SET lead_source = 'referral', updated_at = now() WHERE id = p_prospect;
   END IF;
-  PERFORM control_private.hq_audit('sales_referral_saved', NULL,
-    jsonb_build_object('number', p.number, 'broker', b.number, 'status', v_row.status));
+  PERFORM control_private.hq_audit('sales_referral_saved', NULL, jsonb_build_object(
+    'number', p.number, 'broker', b.number, 'before', v_old.status, 'status', v_row.status,
+    'commissionKind', v_row.commission_kind, 'commissionPercent', v_row.commission_percent,
+    'commissionSar', v_row.commission_sar, 'paidSar', v_row.paid_sar, 'paidOn', v_row.paid_on));
   RETURN jsonb_build_object('ok', true, 'id', v_row.id, 'status', v_row.status);
+END $$;
+
+-- Takes a payment back: right after recording it ('undo') or when it was recorded by mistake ('mistake'). The
+-- referral returns to what its company's stage makes it, without its day and amount.
+CREATE FUNCTION public.hq_sales_referral_unpay(p_id uuid, p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE v_row public.hq_sales_referrals; v_after public.hq_sales_referrals; v_number bigint; v_stage text; v_broker bigint;
+BEGIN
+  PERFORM control_private.hq_guard('hq.sales.brokers.manage');
+  IF p_reason IS NULL OR p_reason NOT IN ('undo', 'mistake') THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'reason';
+  END IF;
+  SELECT * INTO v_row FROM public.hq_sales_referrals WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'referral_not_found' USING ERRCODE = 'P0002'; END IF;
+  IF v_row.status <> 'paid' THEN RAISE EXCEPTION 'referral_not_paid' USING ERRCODE = 'P0001', DETAIL = 'status'; END IF;
+  SELECT number, stage INTO v_number, v_stage FROM public.hq_sales_prospects WHERE id = v_row.prospect_id;
+  SELECT number INTO v_broker FROM public.hq_sales_brokers WHERE id = v_row.broker_id;
+  UPDATE public.hq_sales_referrals SET status = control_private.hq_sales_referral_status(v_stage), paid_on = NULL,
+    paid_sar = NULL, paid_by = NULL, updated_at = now()
+  WHERE id = p_id RETURNING * INTO v_after;
+  PERFORM control_private.hq_audit('sales_referral_unpaid', NULL, jsonb_build_object(
+    'number', v_number, 'broker', v_broker, 'reason', p_reason, 'before', 'paid', 'paidSar', v_row.paid_sar));
+  RETURN jsonb_build_object('ok', true, 'id', p_id, 'status', v_after.status);
 END $$;
 
 CREATE FUNCTION public.hq_sales_referral_delete(p_id uuid) RETURNS jsonb
@@ -640,7 +710,7 @@ BEGIN
   PERFORM control_private.hq_guard('hq.sales.brokers.manage');
   SELECT * INTO v_row FROM public.hq_sales_referrals WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'referral_not_found' USING ERRCODE = 'P0002'; END IF;
-  IF v_row.status = 'paid' THEN RAISE EXCEPTION 'referral_paid' USING ERRCODE = '42501'; END IF;
+  IF v_row.status = 'paid' THEN RAISE EXCEPTION 'referral_paid' USING ERRCODE = 'P0001', DETAIL = 'status'; END IF;
   SELECT number INTO v_number FROM public.hq_sales_prospects WHERE id = v_row.prospect_id;
   DELETE FROM public.hq_sales_referrals WHERE id = p_id;
   PERFORM control_private.hq_audit('sales_referral_deleted', NULL, jsonb_build_object('number', v_number));
@@ -651,15 +721,25 @@ END $$;
 -- second run updates the research columns and never touches stage, owner, next step or notes.
 CREATE FUNCTION control_private.hq_sales_import(p_rows jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-DECLARE v_row jsonb; v_added integer := 0; v_updated integer := 0; v_id uuid; v_inserted boolean;
+DECLARE
+  v_row jsonb; v_added integer := 0; v_updated integer := 0; v_id uuid; v_inserted boolean; v_skipped jsonb := '[]'::jsonb;
+  v_ref text; v_have text;
 BEGIN
   IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'rows';
   END IF;
   FOR v_row IN SELECT value FROM jsonb_array_elements(p_rows) LOOP
+    -- A ref already given to a company of another name is a renumbered file, not an update: skip it and say which.
+    v_ref := control_private.hq_sales_text(v_row, 'ref', 10);
+    SELECT x.name INTO v_have FROM public.hq_sales_prospects x WHERE x.ref = v_ref;
+    IF FOUND AND lower(regexp_replace(btrim(v_have), '\s+', ' ', 'g'))
+        IS DISTINCT FROM lower(regexp_replace(btrim(coalesce(v_row ->> 'name', '')), '\s+', ' ', 'g')) THEN
+      v_skipped := v_skipped || to_jsonb(v_ref);
+      CONTINUE;
+    END IF;
     INSERT INTO public.hq_sales_prospects AS x(ref, name, city, cities, checked, data_source, wafi_licences, cr_number,
       projects, units, project_types, size_class, website, phone, email, social, about)
-    VALUES (control_private.hq_sales_text(v_row, 'ref', 10), control_private.hq_sales_text(v_row, 'name', 200),
+    VALUES (v_ref, control_private.hq_sales_text(v_row, 'name', 200),
       control_private.hq_sales_text(v_row, 'city', 80), control_private.hq_sales_text(v_row, 'cities', 300),
       coalesce(control_private.hq_sales_in(control_private.hq_sales_text(v_row, 'checked', 30),
         ARRAY['confirmed', 'confirmed_web', 'wafi', 'maybe_not_residential', 'unverified'], 'checked'), 'unverified'),
@@ -671,11 +751,15 @@ BEGIN
       control_private.hq_sales_text(v_row, 'phone', 80), control_private.hq_sales_text(v_row, 'email', 200),
       control_private.hq_sales_text(v_row, 'social', 600), control_private.hq_sales_text(v_row, 'about', 1000))
     ON CONFLICT (ref) DO UPDATE SET
-      name = EXCLUDED.name, city = EXCLUDED.city, cities = EXCLUDED.cities, checked = EXCLUDED.checked,
-      data_source = EXCLUDED.data_source, wafi_licences = EXCLUDED.wafi_licences, cr_number = EXCLUDED.cr_number,
-      projects = EXCLUDED.projects, units = EXCLUDED.units, project_types = EXCLUDED.project_types,
-      size_class = EXCLUDED.size_class, website = EXCLUDED.website, phone = EXCLUDED.phone, email = EXCLUDED.email,
-      social = EXCLUDED.social, about = EXCLUDED.about, updated_at = now()
+      -- Research only HQ cannot edit is replaced; what HQ can edit is filled in only where HQ has nothing.
+      cities = EXCLUDED.cities, data_source = EXCLUDED.data_source, wafi_licences = EXCLUDED.wafi_licences,
+      size_class = EXCLUDED.size_class, social = EXCLUDED.social, about = EXCLUDED.about,
+      name = coalesce(x.name, EXCLUDED.name), city = coalesce(x.city, EXCLUDED.city),
+      checked = coalesce(x.checked, EXCLUDED.checked), website = coalesce(x.website, EXCLUDED.website),
+      phone = coalesce(x.phone, EXCLUDED.phone), email = coalesce(x.email, EXCLUDED.email),
+      cr_number = coalesce(x.cr_number, EXCLUDED.cr_number), projects = coalesce(x.projects, EXCLUDED.projects),
+      units = coalesce(x.units, EXCLUDED.units), project_types = coalesce(x.project_types, EXCLUDED.project_types),
+      updated_at = now()
     RETURNING x.id, (xmax = 0) INTO v_id, v_inserted;
     IF v_inserted THEN
       v_added := v_added + 1;
@@ -685,22 +769,25 @@ BEGIN
     END IF;
   END LOOP;
   INSERT INTO public.fleet_audit(actor, action, slug, detail)
-  VALUES ('service_role', 'sales_prospects_imported', NULL, jsonb_build_object('added', v_added, 'updated', v_updated));
-  RETURN jsonb_build_object('ok', true, 'added', v_added, 'updated', v_updated);
+  VALUES ('service_role', 'sales_prospects_imported', NULL,
+    jsonb_build_object('added', v_added, 'updated', v_updated, 'skipped', jsonb_array_length(v_skipped)));
+  RETURN jsonb_build_object('ok', true, 'added', v_added, 'updated', v_updated, 'skipped', v_skipped);
 END $$;
 
 REVOKE ALL ON FUNCTION control_private.hq_sales_text(jsonb, text, integer), control_private.hq_sales_in(text, text[], text),
   control_private.hq_sales_date(jsonb, text), control_private.hq_sales_amount(jsonb, text, numeric),
   control_private.hq_sales_phone(jsonb, text), control_private.hq_sales_email(jsonb, text),
   control_private.hq_sales_referral_json(public.hq_sales_referrals), control_private.hq_sales_set_stage(uuid, text, text),
-  control_private.hq_sales_import(jsonb) FROM PUBLIC, anon, authenticated;
+  control_private.hq_sales_import(jsonb), control_private.hq_sales_referral_status(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION control_private.hq_sales_import(jsonb) TO service_role;
 
 REVOKE ALL ON FUNCTION public.hq_sales_list(), public.hq_sales_prospect(uuid), public.hq_sales_prospect_save(uuid, jsonb),
   public.hq_sales_activity_add(uuid, jsonb), public.hq_sales_contact_save(uuid, uuid, jsonb),
   public.hq_sales_contact_delete(uuid), public.hq_sales_brokers(), public.hq_sales_broker_save(uuid, jsonb),
-  public.hq_sales_referral_save(uuid, uuid, jsonb), public.hq_sales_referral_delete(uuid) FROM PUBLIC, anon, service_role;
+  public.hq_sales_referral_save(uuid, uuid, jsonb), public.hq_sales_referral_delete(uuid),
+  public.hq_sales_referral_unpay(uuid, text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.hq_sales_list(), public.hq_sales_prospect(uuid), public.hq_sales_prospect_save(uuid, jsonb),
   public.hq_sales_activity_add(uuid, jsonb), public.hq_sales_contact_save(uuid, uuid, jsonb),
   public.hq_sales_contact_delete(uuid), public.hq_sales_brokers(), public.hq_sales_broker_save(uuid, jsonb),
-  public.hq_sales_referral_save(uuid, uuid, jsonb), public.hq_sales_referral_delete(uuid) TO authenticated;
+  public.hq_sales_referral_save(uuid, uuid, jsonb), public.hq_sales_referral_delete(uuid),
+  public.hq_sales_referral_unpay(uuid, text) TO authenticated;

@@ -2,7 +2,9 @@
 /**
  * Whether GitHub's run of .github/workflows/ci.yml can skip its checks and screen checks because the work is already
  * done (coordinator, 7 Dec 2026, BW-2: GitHub's minutes against a budget of $100 a month). Job `choose` asks first;
- * `skip=true` skips the jobs checks, preview and screens, and the run passes on the result it names:
+ * `skip=true` skips the jobs static, build, preview and screens, and the run passes on the result it names. Job units
+ * still runs every unit test on main when its check/ branch passed (that branch ran only the ones its diff reaches,
+ * scripts/ci/unit-tests.mjs); `docs=true` skips it too:
  *   - a push to main of a commit whose own check/ branch already passed on GitHub (scripts/ship.mjs and
  *     scripts/fleet/release-test.mjs push main only after that run passed on exactly that commit): the same commit and
  *     the same diff against main, so the same checks with the same result. Only a passed run of ci.yml for a push of

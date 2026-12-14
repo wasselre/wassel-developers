@@ -9,7 +9,8 @@ const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
 describe('CI workflow', () => {
   it('never cancels in-progress runs unconditionally', () => {
     expect(ci).not.toMatch(/^\s*cancel-in-progress:\s*true\s*$/m);
-    expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    // Only a pull request or a branch push gives way to a newer run of the same branch; main and the nightly run never.
+    expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}");
   });
 });
 

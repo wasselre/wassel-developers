@@ -9,8 +9,18 @@
 # 72 GB disk, about 40 GB free after the 7 Dec clearing. This also removes the tool caches and SDKs these jobs never
 # use (the checks run in the browser image; the runner itself needs only Docker and Node). It only deletes software
 # preinstalled on the runner, never the checkout or anything a check reads.
+#
+# Since the repository went public (10 Dec 2026) its machines have a 145 GB disk with about 91 GB free (run
+# 49183102685), and the most one check has taken is about 33 GB (run 48076055770, property.mjs computer_en). The clearing
+# took 2.7 minutes of every screens job, so it now runs only when less than NEED_GB is free.
 set -u
-echo "Before:"; df -h /
+NEED_GB=${FREE_DISK_NEED_GB:-45}
+free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+if [ -n "$free_gb" ] && [ "$free_gb" -ge "$NEED_GB" ]; then
+  echo "${free_gb} GB free, at least ${NEED_GB} GB needed: nothing to clear."; df -h /
+  exit 0
+fi
+echo "Before (${free_gb:-unknown} GB free, ${NEED_GB} GB needed):"; df -h /
 paths=(
   /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost
   "${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}"

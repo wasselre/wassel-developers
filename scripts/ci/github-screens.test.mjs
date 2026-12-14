@@ -256,10 +256,10 @@ describe('what GitHub is given', () => {
     expect(screens).toMatch(/-e JOBS\s/);
     // The fake project, for every job (CI is no company).
     expect(ci).toMatch(/\nenv:\n  APP_PROJECT_REF: fakelocalproject0000\n  VITE_APP_PROJECT_REF: fakelocalproject0000\n/);
-    // The checks job runs on every push and pull request as before (but work already done, scripts/ci/skip-run.mjs), and
+    // The static job runs on every push and pull request as before (but work already done, scripts/ci/skip-run.mjs), and
     // every guard verify.mjs --full runs.
-    const checks = job('checks');
-    expect(checks).toMatch(/\n  checks:\n(\s+#.*\n)*\s+needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.skip != 'true'\n/);
+    const checks = job('static');
+    expect(checks).toMatch(/\n  static:\n(\s+#.*\n)*\s+needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.skip != 'true'\n/);
     const verify = readFileSync(join(REPO, 'scripts/verify.mjs'), 'utf8');
     const guards = verify.split('\n').find((line) => line.trim().startsWith("['guards',"));
     for (const script of guards.match(/scripts\/[\w/.-]+\.mjs/g)) expect(checks, script).toContain(script.replace('scripts/check-isolation.mjs', 'check:isolation').replace('scripts/check-service-clients.mjs', 'check:service-clients'));

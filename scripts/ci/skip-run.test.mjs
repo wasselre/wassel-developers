@@ -96,9 +96,12 @@ describe('skipping work already done (BW-2)', () => {
     expect(chooser).toContain('GH_TOKEN: ${{ github.token }}');
     expect(chooser).toMatch(/- run: npm ci\n\s+if: steps\.skip\.outputs\.skip != 'true' \|\| steps\.skip\.outputs\.docs == 'true'/);
     expect(chooser).toMatch(/if: steps\.skip\.outputs\.docs == 'true'\n\s+run: node scripts\/audit-isolation\.mjs/);
-    const checks = job('checks');
-    expect(checks).toMatch(/needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.skip != 'true'/);
+    for (const name of ['static', 'build']) expect(job(name), name).toMatch(/needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.skip != 'true'/);
+    // The unit tests still run on main when its check/ branch passed (that branch ran only the ones its diff reaches);
+    // only documentation, or the nightly run, skips them.
+    expect(job('units')).toMatch(/needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.units != 'none' && \(needs\.choose\.outputs\.skip != 'true' \|\| needs\.choose\.outputs\.docs != 'true'\)/);
+    expect(chooser).toMatch(/schedule:\*\) echo 'units=none' ;;\n\s+push:main\|workflow_dispatch:\*\) echo 'units=all'; echo 'parts=\["1\/3","2\/3","3\/3"\]' ;;\n\s+\*\) echo 'units=related'; echo 'parts=\["1\/2","2\/2"\]' ;;/);
     // A hung job stops at its own limit, not GitHub's six hours.
-    for (const [name, minutes] of [['checks', 45], ['choose', 15], ['preview', 30], ['screens', 90], ['nightly-report', 5]]) expect(job(name), name).toContain(`timeout-minutes: ${minutes}\n`);
+    for (const [name, minutes] of [['static', 30], ['build', 30], ['units', 30], ['choose', 15], ['preview', 30], ['screens', 90], ['nightly-report', 5]]) expect(job(name), name).toContain(`timeout-minutes: ${minutes}\n`);
   });
 });

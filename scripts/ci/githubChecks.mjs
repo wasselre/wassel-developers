@@ -7,13 +7,14 @@
  * It pushes the commit to a temporary branch check/<agent>-<sha12>-<random>, which starts GitHub's workflow
  * "Independent foundation" (.github/workflows/ci.yml) on exactly that commit and no Cloud Build trigger (theirs follow
  * main, ship/, fullcheck/ and db-release/test). That run is every check of `node scripts/verify.mjs --full` but the
- * screen checks (job `checks`), and of the screen checks only the ones for the screens the commit's diff against main
+ * screen checks (jobs `static`, `build` and `units`, at once; `units` runs the unit tests the commit's diff reaches,
+ * scripts/ci/unit-tests.mjs), and of the screen checks only the ones for the screens the commit's diff against main
  * edits (jobs `choose`, `preview` and `screens`; scripts/ci/github-screens.mjs). It waits for that run's result, then
  * deletes the branch (the result stays on the commit).
  *
  * Only a run of ci.yml for a push of exactly this commit counts: a pull request's run tests GitHub's merge commit, the
- * nightly run skips the `checks` job, and a run on any other commit never counts, even with the same files. A push to
- * main of the same commit runs the same checks, so its result counts too.
+ * nightly run skips the quick checks, and a run on any other commit never counts, even with the same files. A push to
+ * main of the same commit runs the same checks (and every unit test), so its result counts too.
  *
  *   - A result that already exists is reused: a pass counts, a failure stops (the failure is shown), unless `recheck`
  *     asks for a new run (a result that depends on the date or on timing); a run still going is waited for. A
@@ -363,7 +364,7 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
     if (push.status !== 0) { forget(); throw new Error(`Could not push ${branch} for GitHub's checks:\n${(push.stderr || push.stdout).trim()}`); }
     pushed = branch;
     pushedAt = now();
-    log(`Pushed ${branch}; GitHub runs every check of verify.mjs --full on it, with the screen checks for the screens this commit edits (about 15 minutes; longer when it edits a long screen check).`);
+    log(`Pushed ${branch}; GitHub runs every check of verify.mjs --full on it (the unit tests this commit reaches), with the screen checks for the screens this commit edits.`);
   }
 
   return {

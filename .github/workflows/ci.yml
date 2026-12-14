@@ -36,29 +36,37 @@ env:
   VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
   # The browser image of package-lock.json's playwright-core (a test keeps them equal); jobs preview and screens below.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.63.0-noble
-# On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests still cancel superseded runs.
+# On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests
+# and other branch pushes cancel a superseded run of the same branch (owner, 14 Dec 2026).
 # GitHub documents that only one run per group waits at a time, so a newer pending run replaces an older pending one on main and the latest revision is always the one that gets checked.
 # Each check/ branch is its own group (one commit, pushed once), so a release tool's run is never replaced.
 # The nightly and hand-started runs check everything, so they have their own group: a push never replaces one, and one
 # never replaces a push's pending run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-all' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 jobs:
-  checks:
-    # Every push and pull request already ran these on its own commit; the nightly run is for the screen checks. A push
-    # to main skips them when its commit already passed on its check/ branch, or changes only documentation (job choose).
+  # The quick checks run as parallel jobs (owner, 14 Dec 2026: a branch check in 5 to 10 minutes): the guards and the
+  # database tests (static), the typecheck and the build (build), and the unit tests in parts (units). One job did all
+  # of them one after another in about 16 minutes (run 49183102685: 12 of them the unit tests, 2.5 the build). Every
+  # push and pull request already ran these on its own commit; the nightly run is for the screen checks. A push to main
+  # skips static and build when its commit already passed on its check/ branch, or changes only documentation (job
+  # choose); its unit tests still run, all of them, because a check/ branch runs only the ones its change reaches.
+  static:
     needs: choose
     if: github.event_name != 'schedule' && needs.choose.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    # About 12 to 20 minutes; GitHub stops a hung job here instead of at its 6-hour default.
-    timeout-minutes: 45
+    # About 2 minutes; GitHub stops a hung job here instead of at its 6-hour default.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
       - run: npm ci
       - run: npm ci
         working-directory: worker
@@ -87,14 +95,11 @@ jobs:
       - run: node scripts/product/check-json-imports.mjs
       - name: Module tests for both editions
         run: |
-          APP_TEST_EDITION=developers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs --maxWorkers=2
-          APP_TEST_EDITION=marketers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs --maxWorkers=2
+          APP_TEST_EDITION=developers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs
+          APP_TEST_EDITION=marketers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs
       # No screen calls a service this product does not have (AGENTS.md, Product rule 10).
       - run: node scripts/product/check-services.mjs
-      # The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).
-      - run: npm run build
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
+      # The database tests: each starts its own database in the process (about 15 seconds together).
       - run: node scripts/test-sales-settings-database.mjs
       - run: node scripts/test-sales-board-database.mjs
       - run: node scripts/test-entitlements-database.mjs
@@ -104,12 +109,67 @@ jobs:
         env:
           APP_TEST_EDITION: marketers
       - run: node scripts/engineering-preflight.mjs
-      - run: npm test -- --maxWorkers=2
       - run: npm run test:sessions
       - run: npm run test:onboarding
       - run: npm run test:ai-evals
       - run: npm run typecheck
         working-directory: worker
+
+  build:
+    needs: choose
+    if: github.event_name != 'schedule' && needs.choose.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    # About 3 minutes.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The typecheck, then the Vite build. The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  # The unit tests in parts on separate machines, a worker per core (scripts/ci/unit-tests.mjs): on a check/ branch or a
+  # pull request only the test files the change reaches (their imports, plus every test that reads files or starts
+  # processes), in two parts; on main and in a run started by hand all of them, in three. Job choose decides.
+  units:
+    needs: choose
+    if: github.event_name != 'schedule' && needs.choose.outputs.units != 'none' && (needs.choose.outputs.skip != 'true' || needs.choose.outputs.docs != 'true')
+    name: unit tests ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.choose.outputs.unit_parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The diff a branch's part reads (as job choose): every commit, without the files' contents.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
+      - run: npm ci
+      # Worker tests import the worker's own packages (sharp, for one).
+      - run: npm ci
+        working-directory: worker
+      - run: node scripts/ci/unit-tests.mjs --mode ${{ needs.choose.outputs.units }} --shard ${{ matrix.part }}
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_REF: ${{ github.ref_name }}
+          CI_BEFORE: ${{ github.event.before }}
+          CI_AFTER: ${{ github.sha }}
+          CI_FORCED: ${{ github.event.forced }}
 
   # The rendered checks run in their own jobs (issue #23): about 2.5 hours one after another, and while one of them
   # fails, every step after it in the same job was skipped, so the unit tests, typecheck, build and database tests
@@ -140,6 +200,8 @@ jobs:
       checks: ${{ steps.choose.outputs.checks }}
       rendered: ${{ steps.choose.outputs.rendered || 'false' }}
       shards: ${{ steps.choose.outputs.shards || '[]' }}
+      units: ${{ steps.units.outputs.units || 'none' }}
+      unit_parts: ${{ steps.units.outputs.parts || '[]' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -180,6 +242,16 @@ jobs:
           CI_AFTER: ${{ github.sha }}
           CI_FORCED: ${{ github.event.forced }}
           CI_PARTS: ${{ github.event.inputs.parts }}
+      # Which unit tests run (job units): all on main and in a run started by hand, only the ones the change reaches on
+      # a check/ branch or a pull request, none at night (the nightly run is for the screen checks).
+      - name: Choose the unit tests
+        id: units
+        run: |
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
+            schedule:*) echo 'units=none' ;;
+            push:main|workflow_dispatch:*) echo 'units=all'; echo 'parts=["1/3","2/3","3/3"]' ;;
+            *) echo 'units=related'; echo 'parts=["1/2","2/2"]' ;;
+          esac >> "$GITHUB_OUTPUT"
 
   # The design-standard preview check, when the change reaches it (and in every run of all screens).
   # It and the screen checks run in the browser image the screen checks were made to pass in (Cloud Build's until 7 Dec

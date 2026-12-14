@@ -661,6 +661,19 @@ async function backKeepsPlace(page, label, opened) {
   // within that frame, so the check waits for it rather than racing it on a slow runner.
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))));
   const y = await page.evaluate(() => Math.round(window.scrollY));
+  // What moved the page, kept for the failure message only: scroll events, history writes and pops, with the saved
+  // scroll each write carries (the list's restore reads standardScrollY from its entry, useBackWithState).
+  await page.evaluate(() => {
+    const log = [];
+    const at = () => Math.round(performance.now());
+    window.__backTrail = log;
+    addEventListener('scroll', () => log.push(`${at()} scroll ${Math.round(scrollY)}/${document.documentElement.scrollHeight}`), { passive: true });
+    addEventListener('popstate', () => log.push(`${at()} pop ${JSON.stringify(history.state)}`));
+    for (const name of ['pushState', 'replaceState']) {
+      const original = history[name].bind(history);
+      history[name] = (state, ...rest) => { log.push(`${at()} ${name} y=${state?.standardScrollY} ${String(rest[1] ?? '').slice(-30)} restoration=${history.scrollRestoration}`); return original(state, ...rest); };
+    }
+  });
   await target.click();
   await page.waitForURL(opened, { timeout: 8000 });
   await page.goBack();
@@ -669,7 +682,10 @@ async function backKeepsPlace(page, label, opened) {
   // The kept scroll returns once the list has loaded (up to 1.5 s by design).
   await page.waitForFunction((top) => Math.abs(window.scrollY - top) <= 4, y, { timeout: 4000 }).catch(() => undefined);
   const after = await page.evaluate(() => Math.round(window.scrollY));
-  if (Math.abs(after - y) > 4) throw new Error(`${label}: back moved the list from ${y} to ${after} px`);
+  if (Math.abs(after - y) > 4) {
+    const trail = await page.evaluate(() => [...(window.__backTrail ?? []), `now state ${JSON.stringify(history.state)} restoration=${history.scrollRestoration}`]);
+    throw new Error(`${label}: back moved the list from ${y} to ${after} px\n  ${trail.slice(-40).join('\n  ')}`);
+  }
 }
 
 async function checkHiddenAndViewOnly(page, origin, width) {

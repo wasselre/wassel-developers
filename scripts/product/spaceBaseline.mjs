@@ -118,17 +118,16 @@ export const MEASURES_MARK = 'SPACE-MEASURES ';
 
 /**
  * The measures a space.mjs run printed in a saved log (`gh run view <id> --log-failed > space.log`): the last line
- * carrying MEASURES_MARK, or, from a run before that line existed, its table (one line per page, «page: measure value
- * measure value …», ✗ marking a failure and — a measure the page does not have). GitHub's prefix on each line is
- * ignored. Throws when the log holds neither, or a table line lacks a measure.
+ * that is MEASURES_MARK followed by the measures' JSON object, or, from a run before that line existed, its table (one
+ * line per page, «page: measure value measure value …», ✗ marking a failure and — a measure the page does not have).
+ * GitHub's prefix on each line is ignored, and so is any other line naming the mark, such as the check's own hint
+ * «… (it reads the SPACE-MEASURES line above)». Throws when the log holds neither, or a table line lacks a measure.
  */
 export function measuresFromLog(text) {
   const lines = text.split(/\r?\n/);
-  const marked = lines.filter((line) => line.includes(MEASURES_MARK));
-  if (marked.length) {
-    const line = marked[marked.length - 1];
-    return JSON.parse(line.slice(line.indexOf(MEASURES_MARK) + MEASURES_MARK.length));
-  }
+  const measuresLine = new RegExp(`${MEASURES_MARK}(\\{.*\\})\\s*$`);
+  const marked = lines.map((line) => line.match(measuresLine)?.[1]).filter((json) => json !== undefined);
+  if (marked.length) return JSON.parse(marked[marked.length - 1]);
   const current = {};
   // A table line names the first two measures in order; a failure line («page: frame-px 216 breaks its limit») does not.
   const row = new RegExp(`(?:^|\\s)([a-z]+/[a-z0-9-]+): (${SPACE_MEASURES[0]} \\S+\\s{2}${SPACE_MEASURES[1]} .*)$`);

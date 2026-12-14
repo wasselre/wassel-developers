@@ -197,6 +197,15 @@ describe('measuresFromLog', () => {
     expect(measuresFromLog(log)).toEqual({ 'pm/a': values(), 'pm/b': values({ 'row-off-px': null }) });
   });
 
+  it('skips the check\'s own hint that names the measures line, printed after it', () => {
+    const measures = { 'pm/a': values(), 'pm/b': values({ 'row-off-px': null }) };
+    const log = [
+      github(`${MEASURES_MARK}${JSON.stringify(measures)}`),
+      github('  record: gh run view <this run> --log-failed > space.log, then node scripts/product/rendered/space.mjs --update-baseline --from-log space.log (it reads the SPACE-MEASURES line above)'),
+    ].join('\n');
+    expect(measuresFromLog(log)).toEqual(measures);
+  });
+
   it('reads the table of an older run: GitHub\'s prefix, ✗ and — (run 48081181863)', () => {
     const log = [
       github('P13 Use of space at 1366 × 900, Arabic (limits: frame-px ≤ 170, …)'),

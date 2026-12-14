@@ -143,7 +143,7 @@ they push main or apply. `--local` runs the checks on the computer instead (ship
   checks take 6 machines, fewer minutes and more machines left free for a release (`NIGHTLY_SHARD_SECONDS`; a run
   started by hand can ask for release-sized parts with its `parts` input) (`scripts/ci/screens.mjs githubShards`, by the
   measured times in `SLOW`; legal.mjs as its phone and computer widths, about 14 minutes each; property.mjs as twelve
-  parts, each width, language and group of pages (`PROPERTY_GROUPS`: work, money, leasing), about 7 minutes each). Each part runs its checks one after another
+  parts, each width, language and group of pages (`PROPERTY_GROUPS`: work, money, leasing), about 5 to 8 minutes each). Each part runs its checks one after another
   through the same runner as `check-design-screens.mjs`; each check keeps its 45-minute limit. Every chosen check runs;
   one that fails runs once more, unchanged, and one that then passes is logged as unreliable (`--retry`, owner 14 Dec
   2026; `unreliable-*` artifacts and the weekly usage summary); nothing is skipped or loosened. Each part first builds

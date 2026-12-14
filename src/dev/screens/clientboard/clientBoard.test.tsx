@@ -178,8 +178,9 @@ describe('ClientBoard on the design standard (L3, P10, P11)', () => {
     expect(render()).not.toContain('المستشار: ');
     // A manager's team board: every card names its owner, «بدون مسؤول» for the unowned client.
     const team = render({ role: 'manager' });
-    expect(cards(team).every((card) => /المستشار: <bdi>(مستشار تجريبي \d|مدير تجريبي|بدون مسؤول)<\/bdi>/.test(card))).toBe(true);
-    expect(cards(team).some((card) => card.includes('المستشار: <bdi>بدون مسؤول</bdi>'))).toBe(true);
+    // The label is said to screen readers; the name shows beside the quick actions (Sales design move 3).
+    expect(cards(team).every((card) => /المستشار: <\/span><bdi>(مستشار تجريبي \d|مدير تجريبي|بدون مسؤول)<\/bdi>/.test(card))).toBe(true);
+    expect(cards(team).some((card) => card.includes('المستشار: </span><bdi>بدون مسؤول</bdi>'))).toBe(true);
     // Grouped by rep, the column is the owner: no card repeats it, the «بدون مسؤول» column included.
     const byRep = render({ role: 'manager', group: 'rep' });
     expect(cards(byRep).length).toBeGreaterThan(0);
@@ -187,7 +188,7 @@ describe('ClientBoard on the design standard (L3, P10, P11)', () => {
     expect(byRep).toContain('aria-label="بدون مسؤول"');
     const byStage = render({ role: 'manager', group: 'stage' });
     expect(byStage).toContain('data-column="مهتم"');
-    expect(cards(byStage).some((card) => card.includes(' · مهتم</p>'))).toBe(false);
+    expect(cards(byStage).some((card) => / · (<span[^>]*>)?مهتم(<\/span>)?\s*<\/p>/.test(card))).toBe(false);
   });
 
   it('speaks English when the app does', () => {

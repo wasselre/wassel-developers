@@ -7,7 +7,7 @@ import { normalizePhone, telUrl } from '@/lib/phone';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { addDays, formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
+import { addDays, formatFull, lateWords, RIYADH_TIME_ZONE, toDateValue } from '@/components/ui/standard/dates';
 import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import type { StandardLanguage } from '@/components/ui/standard/language';
@@ -115,6 +115,13 @@ function validDate(iso: string | null | undefined): Date | null {
 }
 
 /** The time after the middle dot of B6.3 ("4:30 م"). */
+/** «15 ديسمبر» / "15 December", in Riyadh's calendar day, with Latin digits (B6.1). */
+function dayMonth(at: Date, language: StandardLanguage): string {
+  return new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', {
+    timeZone: RIYADH_TIME_ZONE, day: 'numeric', month: 'long',
+  }).format(at);
+}
+
 function timeOf(at: Date, now: number, language: StandardLanguage): string {
   const full = formatFull(at, new Date(now), language);
   const dot = full.indexOf(' · ');
@@ -339,42 +346,49 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
   } else if (next && nextAt && next.bucket === 'today') {
     when = <Num>{`${t.today} · ${timeOf(nextAt, now, language)}`}</Num>;
   } else if (next && nextAt) {
-    when = <Num>{formatFull(nextAt, new Date(now), language)}</Num>;
+    // The card's first line says the day and month only; the weekday and time are in the record (P13.S9.4).
+    when = <Num>{dayMonth(nextAt, language)}</Num>;
   }
 
+  // The project and the stage, unless the column already names it; the status is in the record (P13.S9.4), so the
+  // line stays one line.
+  const stage = showStage && v.stage ? (v.stageLabel ?? v.stage) : null;
+
+  // E2 with P13.S9.4 (Sales design move 3): three lines, then the quick actions. The name and when its next step
+  // falls due; the next step and who owns it (L3.4); the project and stage. The last activity is in the record.
   return (
     <article className={`client-board__card${late ? ' client-board__card--late' : ''}`} data-client={v.id}>
-      <h3 className="client-board__card-title">
-        <button type="button" className="client-board__open" onClick={() => onOpen(v.id)}><bdi>{name}</bdi></button>
-      </h3>
-      {project && <p className="client-board__fact">{project}</p>}
-      {showStage && v.stage && (
-        <p className="client-board__fact">{v.stageLabel ?? v.stage}{v.status ? ` · ${v.statusLabel ?? v.status}` : ''}</p>
-      )}
+      <div className="client-board__line">
+        <h3 className="client-board__card-title">
+          <button type="button" className="client-board__open" onClick={() => onOpen(v.id)}><bdi>{name}</bdi></button>
+        </h3>
+        {when && <span className="client-board__when">{when}</span>}
+      </div>
 
       {/* The next step (L3.4), late in words (P11.2). */}
-      {next || late ? (
-        <div className={`client-board__next${late ? ' client-board__next--late' : ''}`}>
+      <p className={`client-board__next${late ? ' client-board__next--late' : ''}${!next && !late && noNext ? ' client-board__next--none' : ''}`}>
+        {next || late ? (
           <span className="client-board__next-what">{t.next} {nextLabel}</span>
-          {when}
-        </div>
-      ) : noNext ? (
-        <div className="client-board__next client-board__next--none">
-          <icons.alert aria-hidden="true" />
-          <span>{t.nothingNext}</span>
-        </div>
-      ) : null}
-
-      <p className="client-board__meta">
-        <span>{activity ? <>{t.lastActivity} <Num>{activity}</Num></> : t.noActivity}</span>
-        {/* Who owns it (L3.4), where the screen does not already say so. */}
-        {showOwner && <span>{t.owner}: <bdi>{owner}</bdi></span>}
+        ) : noNext ? (
+          <><icons.alert aria-hidden="true" /><span>{t.nothingNext}</span></>
+        ) : (
+          <span className="client-board__quiet">{activity ? <>{t.lastActivity} <Num>{activity}</Num></> : t.noActivity}</span>
+        )}
       </p>
 
+      {(project || stage) && (
+        <p className="client-board__fact">
+          {project}{project && stage ? ' · ' : ''}
+          {stage && <span className="client-board__stage">{stage}</span>}
+        </p>
+      )}
+      <div className="client-board__foot">
       {actions.length > 0 && (
         <div className="client-board__actions" role="group" aria-label={t.actions(name)}>
           {actions.map((action) => {
-            const iconOnly = !action.next;
+            // Icons only, the next one outlined, so the owner fits beside them; each keeps its name for screen readers
+            // and on hover.
+            const iconOnly = true;
             const classes = `client-board__action${action.next ? ' client-board__action--next' : ''}${iconOnly ? ' client-board__action--icon' : ''}`;
             const content = (
               <>
@@ -394,6 +408,10 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
           })}
         </div>
       )}
+      {/* Who owns it (L3.4), where the screen does not already say so, in the room beside the quick actions. The label
+          is said, not shown: on a team board the name alone reads as the owner. */}
+      {showOwner && <span className="client-board__owner"><span className="standard-visually-hidden">{t.owner}: </span><bdi>{owner}</bdi></span>}
+      </div>
     </article>
   );
 }

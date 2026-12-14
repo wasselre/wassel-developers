@@ -207,6 +207,12 @@ async function checkBoardLook(page, label, lang, owner) {
       if (!open || open.tagName !== 'BUTTON' || !card.querySelector('h3 > .client-board__open')) problems.push(`${name}: the open control is not a button in the card title`);
       if (card.querySelector('.client-board__open .client-board__action, .client-board__open button, .client-board__open a')) problems.push(`${name}: an action sits inside the open button`);
     }
+    // E2 with P13.S9.4 (Sales design move 3): three short lines, then the quick actions (cards were 211 to 236 px).
+    // Most cards are that (at most 150 px); a long value wraps rather than being cut, to at most 170 px.
+    const heights = cards.map((card) => Math.round(card.getBoundingClientRect().height)).sort((a, b) => a - b);
+    const middle = heights[Math.floor(heights.length / 2)];
+    if (middle > 150) problems.push(`half the cards are taller than ${middle} px (three lines and the actions: at most 150 px)`);
+    if (heights.at(-1) > 170) problems.push(`a card is ${heights.at(-1)} px tall (at most 170 px)`);
     if (board.querySelector('[role="button"]:not(button)')) problems.push('a clickable non-button is on the board');
     if (board.querySelector('[data-column="late"] .client-board__counters .standard-status-chip--danger')) problems.push('the late column repeats its count as a late chip');
     for (const chip of board.querySelectorAll('.client-board__counters .standard-status-chip')) {
@@ -432,14 +438,39 @@ async function checkBack(page, origin, width, lang) {
 /** UI-CL-2: above the tight width (the app at 1440 beside the side menu, and 1366 without it) a manager's filters stay one
  *  row with nothing alone on a second (owner rules 12 and 16, P13.S5.6). */
 async function checkFilterRow(page, origin, lang) {
-  for (const [width, frame] of [[1440, '&frame=app'], [1366, '']]) {
-    const label = `clientboard-filter-row-${width}${frame ? '-app' : ''}-manager-${lang}`;
-    await open(page, origin, width, 900, `?role=manager&layout=list${frame}${lang === 'en' ? '&lang=en' : ''}`);
-    await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+  // The board keeps the same one row (P13.S5.6): «تجميع حسب» sits in «المزيد من التصفية», not beside the search.
+  for (const [width, frame, layout] of [[1440, '&frame=app', 'list'], [1366, '', 'list'], [1366, '&frame=app', 'board']]) {
+    const label = `clientboard-filter-row-${layout}-${width}${frame ? '-app' : ''}-manager-${lang}`;
+    await open(page, origin, width, 900, `?role=manager&layout=${layout}${frame}${lang === 'en' ? '&lang=en' : ''}`);
+    await page.locator(layout === 'list' ? '.standard-data-list__table tbody tr' : '.client-board__card').first().waitFor({ state: 'visible' });
     const tops = await page.locator('.sales-clients input[type="search"], .sales-clients .standard-filter-chip, .sales-clients .standard-list-controls__more')
       .evaluateAll((els) => [...new Set(els.filter((el) => el.getClientRects().length).map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 20)))]);
     if (tops.length !== 1) throw new Error(`${label}: the filters take ${tops.length} rows`);
-    console.log(`ok ${label}: the filters are one row`);
+    if (layout === 'board') {
+      // The grouping is chosen in the sheet and shows as a removable chip in the row; removing it groups by need again.
+      const name = lang === 'en' ? 'Stage' : 'المرحلة';
+      await page.locator('.sales-clients .standard-list-controls__more').click();
+      await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+      await page.keyboard.press('Escape');
+      await page.locator('.client-board__column[data-column]').first().waitFor({ state: 'visible' });
+      const chip = page.getByRole('button', { name: new RegExp(lang === 'en' ? `Group by: ${name}` : `تجميع حسب: ${name}`) });
+      await chip.waitFor({ state: 'visible' });
+      if (await page.locator('[data-column="late"]').count()) throw new Error(`${label}: grouping by stage still shows the late column`);
+      await chip.click();
+      await page.locator('[data-column="late"]').first().waitFor({ state: 'visible' });
+      // The rep is chosen with the shared PersonPicker in the same sheet, and narrows the board to their book.
+      const before = await page.locator('.client-board__card').count();
+      const rep = lang === 'en' ? 'Sales rep' : 'مسؤول المبيعات';
+      await page.locator('.sales-clients .standard-list-controls__more').click();
+      await page.getByRole('dialog').getByRole('radiogroup', { name: rep }).getByRole('radio', { name: /2$/ }).first().click();
+      await page.keyboard.press('Escape');
+      const repChip = page.getByRole('button', { name: new RegExp(`${rep}: .*2`) });
+      await repChip.waitFor({ state: 'visible' });
+      const after = await page.locator('.client-board__card').count();
+      if (!(after > 0 && after < before)) throw new Error(`${label}: choosing a rep left ${after} of ${before} cards`);
+      await repChip.click();
+    }
+    console.log(`ok ${label}: the filters are one row${layout === 'board' ? '; the grouping is chosen in the sheet and removed from its chip; a rep chosen there narrows the board' : ''}`);
   }
 }
 
@@ -460,7 +491,8 @@ async function checkStageNames(page, origin, lang) {
   await open(page, origin, 1366, 900, `${query}&layout=board&group=action`);
   await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
   const board = await page.locator('.client-board__card').evaluateAll((cards) => cards.map((card) => {
-    const facts = [...card.querySelectorAll('.client-board__fact')].map((el) => el.textContent.trim());
+    // The stage has its own element beside the project (Sales design move 3); compare that.
+    const facts = [...card.querySelectorAll('.client-board__stage')].map((el) => el.textContent.trim());
     return [card.querySelector('.client-board__open')?.textContent.trim() ?? '', facts];
   }));
   let compared = 0;

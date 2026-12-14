@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -24,12 +24,11 @@ import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { PersonPicker } from '@/components/ui/standard/PersonPicker';
 import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { PageTop } from '@/components/ui/standard/PageTop';
-import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { EmptyState, ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { stageFromClientStage, type StageStep } from '@/components/ui/standard/StageBar';
 import { formatFull, lateWords } from '@/components/ui/standard/dates';
@@ -196,7 +195,6 @@ const TEXT = {
     board: 'لوحة',
     groupBy: 'تجميع حسب',
     person: 'مسؤول المبيعات',
-    personPick: 'اختر مسؤول المبيعات',
     anyone: 'الكل',
     preferences: 'تفضيلات العميل',
     actions: 'إجراءات',
@@ -242,7 +240,6 @@ const TEXT = {
     board: 'Board',
     groupBy: 'Group by',
     person: 'Sales rep',
-    personPick: 'Choose the sales rep',
     anyone: 'Everyone',
     preferences: 'Client preferences',
     actions: 'Actions',
@@ -892,6 +889,10 @@ export default function MyClientsPage() {
     list.setExtra('person', value);
     if (value && list.filters.includes('mine')) list.setFilters(list.filters.filter((key) => key !== 'mine'));
   };
+  // The shared PersonPicker asks for a stable onChange.
+  const setPersonRef = useRef(setPerson);
+  setPersonRef.current = setPerson;
+  const pickPerson = useCallback((id: string | null) => setPersonRef.current(id ?? ''), []);
 
   // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
   // On a tight page the projects are chosen in «المزيد من التصفية» only, so the filters stay one line (owner rule 12).
@@ -947,26 +948,16 @@ export default function MyClientsPage() {
   const personSection = isManager && personOptions.length > 0 && (
     <section key="person" className="flex flex-col gap-3" aria-label={t.person}>
       <SectionTitle id={personHeading}>{t.person}</SectionTitle>
-      {personOptions.length <= 6 ? (
-        <ChoiceButtons
-          label={t.personPick}
-          options={[{ value: '', label: t.anyone }, ...personOptions]}
-          value={person}
-          onChange={setPerson}
-        />
-      ) : (
-        // Named by the heading above it, the box reads only «الكل» until a rep is chosen (FF-UI-1).
-        <SearchPicker
-          label={t.person}
-          labelledBy={personHeading}
-          placeholder={SHEET_TEXT[language].any}
-          options={personOptions}
-          value={person}
-          valueLabel={person ? userName(person) : undefined}
-          onChange={setPerson}
-          recentKey="sales-clients-filter-person"
-        />
-      )}
+      {/* The shared person choice (P4.1): buttons up to seven reps, a search picker past that, chips on a phone. */}
+      <PersonPicker
+        label={t.person}
+        people={personOptions.map((option) => ({ id: option.value, name: option.label }))}
+        everyone={t.anyone}
+        value={person || null}
+        onChange={pickPerson}
+        recentKey="sales-clients-filter-person"
+        phone={narrow}
+      />
     </section>
   );
 
@@ -985,6 +976,16 @@ export default function MyClientsPage() {
           </div>
           <Button tone="quiet" onClick={clearSheet}>{SHEET_TEXT[language].clearAll}</Button>
         </div>
+      )}
+      {layout === 'board' && (
+        <section className="flex flex-col gap-3" aria-labelledby="sales-clients-grouping">
+          <SectionTitle id="sales-clients-grouping">{t.groupBy}</SectionTitle>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="sales-clients-grouping">
+            {groupings.map((g) => (
+              <FilterChip key={g.key} pressed={grouping === g.key} onChange={() => setGrouping(g.key)}>{isAr ? g.ar : g.en}</FilterChip>
+            ))}
+          </div>
+        </section>
       )}
       {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}
       {/* The week's appointments, a view of its own, after the three fields used most (BW-2): choosing it leaves the
@@ -1274,14 +1275,13 @@ export default function MyClientsPage() {
   const listFilters: ActiveFilter[] = view === 'week'
     ? [{ key: 'week', label: viewLabel('week'), onRemove: () => chooseView('all') }, ...extraFilters]
     : extraFilters;
-  const groupingPicker = layout === 'board' ? (
-    <div className="sales-clients__grouping">
-      <SearchPicker label={t.groupBy} noRecent
-        options={groupings.map((g) => ({ value: g.key, label: isAr ? g.ar : g.en }))}
-        value={grouping} valueLabel={groupings.find((g) => g.key === grouping)?.[isAr ? 'ar' : 'en']}
-        onChange={(value) => setGrouping(value as BoardGrouping)} />
-    </div>
-  ) : undefined;
+  // P13.S5.6 (Sales design move 3): how the board groups is chosen in «المزيد من التصفية», so the board's filters
+  // stay the list's one row; a grouping other than the first shows as a removable chip, as the sheet's filters do.
+  const groupingName = (key: BoardGrouping) => groupings.find((g) => g.key === key)?.[isAr ? 'ar' : 'en'] ?? '';
+  const boardFilters: ActiveFilter[] = layout === 'board' && grouping !== 'action'
+    ? [{ key: 'grouping', label: `${t.groupBy}: ${groupingName(grouping)}`, onRemove: () => setGrouping('action') }, ...listFilters]
+    : listFilters;
+  const clearAll = () => { list.clear(); if (layout === 'board') setGrouping('action'); };
 
   return (
     <div ref={pageRef} className={`sales-clients${tight ? ' sales-clients--tight' : ''} mx-auto flex w-full max-w-[1500px] flex-col gap-4`} dir={standardDirection(language)}>
@@ -1310,11 +1310,10 @@ export default function MyClientsPage() {
             quickFilters={quickFilters}
             activeFilters={activeChips}
             onActiveFiltersChange={onChipsChange}
-            extraFilters={listFilters}
+            extraFilters={boardFilters}
             moreFilters={moreFilters}
-            afterSearch={groupingPicker}
             resultCount={visible.length}
-            onClearFilters={list.clear}
+            onClearFilters={clearAll}
             stacked={slim}
             totalShownElsewhere
           />

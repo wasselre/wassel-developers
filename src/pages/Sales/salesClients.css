@@ -41,10 +41,6 @@
   color: var(--standard-earth, #6B4226);
 }
 
-.sales-clients__grouping {
-  min-width: 14rem;
-}
-
 /* A rep's name stays on one line so the row keeps its two lines (P13.S5.1). */
 .sales-clients__one-line {
   display: block;

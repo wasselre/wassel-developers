@@ -8,7 +8,7 @@ import { failedMessage, refusedFallback } from '../ship.mjs';
 import { CheckTimeout } from './github.mjs';
 import {
   cancelOwnRuns, cancelRuns, CHECK_BRANCH, githubPassOf, latestWorkflowRun, logExcerpt, nightlyWarning, plainLog, REFUSED,
-  runFailure, startGitHubChecks, waitForRun,
+  REFUSED_WHY, runFailure, sameFilesPassOf, startGitHubChecks, waitForRun,
 } from './githubChecks.mjs';
 import { githubShards, jobsFor, NIGHTLY_SHARD_SECONDS, onlyFrom, SHARD_SECONDS, SLOW } from './screens.mjs';
 
@@ -251,6 +251,80 @@ describe('a check branch and its run', () => {
     // ship and release-test then run every check on this computer by themselves, after a loud notice (BW-6).
     expect(refusedFallback(SHA, result.url, 'ship.mjs')).toMatch(/^={100}\nGITHUB ACTIONS REFUSED TO RUN THE CHECKS ON a{12} \(billing or the account's spending limit: https:\/\/github\.example\/runs\/10\)\.\nNothing is wrong with the commit\. ship\.mjs now runs every check on this computer instead, as --local does\.\n.*\n={100}$/);
     expect(failedMessage(SHA, { refused: false, url: 'https://x/1' }, 'Nothing was applied or pushed.')).toBe("GitHub's checks failed on aaaaaaaaaaaa (https://x/1; what failed is shown above). Nothing was applied or pushed.");
+  });
+});
+
+describe('a run GitHub never started (Saad, 14 Dec 2026)', () => {
+  const start = async ({ conclusion, jobs = [], workflowChanged = false }) => {
+    const calls = [];
+    const git = (...args) => {
+      calls.push(args.join(' '));
+      if (args[0] === 'merge-base') return { status: 0, stdout: `${OTHER}\n`, stderr: '' };
+      if (args[0] === 'diff') return { status: workflowChanged ? 1 : 0, stdout: '', stderr: '' };
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    git.calls = calls;
+    const time = clock();
+    const logs = [];
+    const github = fakeGitHub({ runs: (n) => (n === 1 ? [] : [run({ conclusion })]), jobs });
+    const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'claude', log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'fff666', fetchFn: github.fetchFn, now: time.now, wait: time.wait } });
+    return { result: await started.wait(), logs: logs.join('\n'), calls };
+  };
+
+  it('is a refusal when it ended startup_failure or with no job, and ship and release-test then check on this computer', async () => {
+    const startup = await start({ conclusion: 'startup_failure' });
+    expect(startup.result).toMatchObject({ ok: false, refused: true, refusedWhy: REFUSED_WHY.startup });
+    expect(startup.logs).toContain('GitHub would not start the jobs (GitHub could not start the run: startup_failure)');
+    expect(startup.calls).toContain(`diff --quiet ${OTHER} ${SHA} -- .github/workflows`);
+    const empty = await start({ conclusion: 'failure' });
+    expect(empty.result).toMatchObject({ ok: false, refused: true, refusedWhy: REFUSED_WHY.noJobs });
+    expect(refusedFallback(SHA, empty.result.url, 'ship.mjs', empty.result.refusedWhy)).toMatch(/^={100}\nGITHUB ACTIONS REFUSED TO RUN THE CHECKS ON a{12} \(GitHub ended the run without starting a job: https:\/\/github\.example\/runs\/10\)\.\nNothing is wrong with the commit\. ship\.mjs now runs every check on this computer instead, as --local does\.\nTell the coordinating session so the owner can see why GitHub Actions did not start; until then each release checks here\.\n={100}$/);
+  });
+
+  it('is the commit\'s own failure when the commit changes the workflow, and a stopped run is never a refusal', async () => {
+    const own = await start({ conclusion: 'startup_failure', workflowChanged: true });
+    expect(own.result).toMatchObject({ ok: false, refused: false, refusedWhy: '' });
+    expect(own.logs).toContain('GitHub could not start the run: startup_failure, and aaaaaaaaaaaa changes .github/workflows: that may be what stopped it, so it counts as this commit\'s failure, not a refusal.');
+    const stopped = await start({ conclusion: 'cancelled' });
+    expect(stopped.result).toMatchObject({ ok: false, refused: false, cancelled: true });
+    const jobs = [{ id: 5, name: 'static', status: 'completed', conclusion: 'failure', html_url: 'https://github.example/job/5', steps: [{ name: 'Run npm ci', conclusion: 'failure' }] }];
+    expect((await start({ conclusion: 'failure', jobs })).result).toMatchObject({ ok: false, refused: false });
+  });
+});
+
+describe('checking again only what changed since the same work passed (owner, 14 Dec 2026)', () => {
+  it('names the earlier passed commit at the end of the check branch, which stays a check branch', async () => {
+    const git = fakeGit();
+    const time = clock();
+    const logs = [];
+    const github = fakeGitHub({ runs: (n) => (n === 1 ? [] : [run({})]) });
+    const started = await startGitHubChecks({ root: '.', head: SHA, agent: 'codex', since: OTHER, log: (line) => logs.push(line), deps: { token: 't', slug: 'o/r', git, suffix: 'abc123', fetchFn: github.fetchFn, now: time.now, wait: time.wait } });
+    const branch = `check/codex-${SHA.slice(0, 12)}-abc123s${OTHER}`;
+    expect(git.calls[0]).toBe(`push --no-progress origin ${SHA}:refs/heads/${branch}`);
+    expect(CHECK_BRANCH.test(branch)).toBe(true);
+    expect(logs[0]).toMatch(/of what changed since bbbbbbbbbbbb, whose checks passed/);
+    expect((await started.wait()).ok).toBe(true);
+    await expect(startGitHubChecks({ root: '.', head: SHA, agent: 'codex', since: SHA, deps: { token: 't', slug: 'o/r', git, fetchFn: github.fetchFn } })).rejects.toThrow(/another full commit id/);
+    await expect(startGitHubChecks({ root: '.', head: SHA, agent: 'codex', since: 'main', deps: { token: 't', slug: 'o/r', git, fetchFn: github.fetchFn } })).rejects.toThrow(/another full commit id/);
+  });
+
+  it('carries over the result of another commit with the same files on the same parent files', async () => {
+    const TREE = 'd'.repeat(40);
+    const PARENT_TREE = 'e'.repeat(40);
+    const PARENT = 'f'.repeat(40);
+    const git = (...args) => ({ ok: true, out: args.at(-1).endsWith('^1^{tree}') ? `${PARENT_TREE}\n` : `${TREE}\n` });
+    const other = run({ id: 20, head_sha: OTHER, head_branch: `check/claude-${OTHER.slice(0, 12)}-a1b2c3`, head_commit: { tree_id: TREE } });
+    const fetchFn = async (url) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith('/actions/workflows/ci.yml/runs')) return json(200, { workflow_runs: [other] });
+      if (pathname.endsWith(`/git/commits/${OTHER}`)) return json(200, { parents: [{ sha: PARENT }] });
+      if (pathname.endsWith(`/git/commits/${PARENT}`)) return json(200, { tree: { sha: PARENT_TREE } });
+      return json(404, {});
+    };
+    expect(await sameFilesPassOf({ root: '.', head: SHA, deps: { slug: 'o/r', token: 't', fetchFn, git } })).toEqual({ head: OTHER, url: 'https://github.example/runs/20' });
+    const elsewhere = async (url) => (new URL(url).pathname.endsWith(`/git/commits/${PARENT}`) ? json(200, { tree: { sha: TREE } }) : fetchFn(url));
+    expect(await sameFilesPassOf({ root: '.', head: SHA, deps: { slug: 'o/r', token: 't', fetchFn: elsewhere, git } })).toBeNull();
+    expect(await sameFilesPassOf({ root: '.', head: SHA, deps: { slug: 'o/r', token: 't', fetchFn: async () => json(500, {}), git } })).toBeNull();
   });
 });
 

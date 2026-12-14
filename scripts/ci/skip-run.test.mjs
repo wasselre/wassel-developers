@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { FULL_EVERY_DAYS, notOnlyDocs, skipRun } from './skip-run.mjs';
+import { FULL_EVERY_DAYS, notOnlyDocs, sinceOf, skipRun } from './skip-run.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const SHA = 'a'.repeat(40);
@@ -109,6 +109,28 @@ describe('skipping work already done (BW-2)', () => {
     expect(notOnlyDocs(() => ({ ok: false, out: '' }), BEFORE, SHA)).toBe('git could not compare bbbbbbbbbbbb with aaaaaaaaaaaa');
   });
 
+  it('compares a check/ branch with the earlier commit its name carries, only when that commit passed on a check/ branch', async () => {
+    const ref = `check/claude-aaaaaaaaaaaa-d4e5f6s${BEFORE}`;
+    const { api, asked } = fakeApi({ runs: { [`head_sha=${BEFORE}`]: [run({ head_sha: BEFORE, head_branch: 'check/claude-bbbbbbbbbbbb-a1b2c3' })] } });
+    const found = await sinceOf({ event: 'push', ref, sha: SHA, api });
+    expect(found.since).toBe(BEFORE);
+    expect(found.why).toMatch(/^GitHub's checks passed on bbbbbbbbbbbb \(check\/claude-bbbbbbbbbbbb-a1b2c3: https:\/\/github\.example\/runs\/1\)/);
+    expect(asked).toEqual([`actions/workflows/ci.yml/runs?head_sha=${BEFORE}&event=push&status=success&per_page=50`]);
+    // Not a failed, running or main run of it, another workflow or commit, or a branch name without one.
+    for (const other of [{ conclusion: 'failure' }, { status: 'in_progress' }, { head_branch: 'main' }, { path: '.github/workflows/other.yml' }, { head_sha: OLD }]) {
+      const { api: answer } = fakeApi({ runs: { [`head_sha=${BEFORE}`]: [run({ head_sha: BEFORE, ...other })] } });
+      expect((await sinceOf({ event: 'push', ref, sha: SHA, api: answer })).since, JSON.stringify(other)).toBeNull();
+    }
+    for (const [event, name] of [['push', 'check/claude-aaaaaaaaaaaa-d4e5f6'], ['push', 'main'], ['pull_request', ref], ['push', `check/claude-aaaaaaaaaaaa-s${SHA}`]]) {
+      const { api: none, asked: none2 } = fakeApi({ runs: { [`head_sha=${BEFORE}`]: [run({ head_sha: BEFORE })] } });
+      const result = await sinceOf({ event, ref: name, sha: SHA, api: none });
+      expect(result.since, name).toBeNull();
+      if (!name.includes(`s${SHA}`)) expect(none2).toEqual([]);
+    }
+    const broken = await sinceOf({ event: 'push', ref, sha: SHA, api: async () => { throw new Error('GitHub answered 502'); } });
+    expect(broken).toEqual({ since: null, why: "could not read bbbbbbbbbbbb's runs (GitHub answered 502); comparing with main" });
+  });
+
   it('is wired into job choose with read-only access to earlier runs; checks, preview and screens follow it', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
     const job = (name) => { const from = ci.indexOf(`\n  ${name}:\n`); const next = ci.slice(from + 1).search(/\n  [a-z-]+:\n/); return ci.slice(from, next === -1 ? undefined : from + 1 + next); };
@@ -130,6 +152,10 @@ describe('skipping work already done (BW-2)', () => {
     // only documentation, or the nightly run, skips them.
     expect(job('units')).toMatch(/needs: choose\n\s+if: github\.event_name != 'schedule' && needs\.choose\.outputs\.units != 'none' && \(needs\.choose\.outputs\.skip != 'true' \|\| needs\.choose\.outputs\.docs != 'true'\)/);
     expect(chooser).toMatch(/schedule:\*\) echo 'units=none' ;;\n\s+push:main\|workflow_dispatch:\*\) echo 'units=all'; echo 'parts=\["1\/4","2\/4","3\/4","4\/4"\]' ;;\n\s+\*\) echo 'units=related'; echo 'parts=\["1\/4","2\/4","3\/4","4\/4"\]' ;;/);
+    // The earlier passed commit a check/ branch names reaches the screen choice and every part of the unit tests.
+    expect(chooser).toContain('since: ${{ steps.skip.outputs.since }}');
+    expect(chooser).toMatch(/run: node scripts\/ci\/github-screens\.mjs\n(\s+[A-Za-z_]+:.*\n)*\s+CI_SINCE: \$\{\{ steps\.skip\.outputs\.since \}\}/);
+    expect(job('units')).toContain('CI_SINCE: ${{ needs.choose.outputs.since }}');
     // A hung job stops at its own limit, not GitHub's six hours.
     for (const [name, minutes] of [['static', 30], ['build', 30], ['units', 30], ['choose', 15], ['preview', 30], ['screens', 90], ['nightly-report', 5]]) expect(job(name), name).toContain(`timeout-minutes: ${minutes}\n`);
   });

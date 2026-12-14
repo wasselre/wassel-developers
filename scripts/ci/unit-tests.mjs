@@ -197,7 +197,7 @@ async function changedForEvent() {
       return { ok: false, out: '', err: String(error.stderr || error.message).trim().split('\n')[0] };
     }
   };
-  return changedFiles({ event: process.env.CI_EVENT, ref: process.env.CI_REF, before: process.env.CI_BEFORE, after: process.env.CI_AFTER, forced: process.env.CI_FORCED, git });
+  return changedFiles({ event: process.env.CI_EVENT, ref: process.env.CI_REF, before: process.env.CI_BEFORE, after: process.env.CI_AFTER, forced: process.env.CI_FORCED, since: process.env.CI_SINCE, git });
 }
 
 async function main(args) {

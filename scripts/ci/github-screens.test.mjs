@@ -321,6 +321,28 @@ describe('real diffs', () => {
     expect(none.why).toMatch(/no meeting point/);
   });
 
+  it('compares a check branch with the earlier passed commit it names, fetched by its id, else with main', () => {
+    const SINCE = 'c'.repeat(40);
+    const answers = {
+      [`cat-file -e ${SINCE}^{commit}`]: { ok: true, out: '' },
+      [`diff --name-only --no-renames ${SINCE} ${AFTER}`]: { ok: true, out: 'src/main-gained.tsx\n' },
+      'rev-parse --verify --quiet refs/remotes/origin/main': { ok: true, out: '' },
+      [`merge-base refs/remotes/origin/main ${AFTER}`]: { ok: true, out: `${BEFORE}\n` },
+      [`diff --name-only --no-renames ${BEFORE} ${AFTER}`]: { ok: true, out: 'src/pages/A.tsx\n' },
+    };
+    const ref = `check/claude-0123456789ab-x4s${SINCE}`;
+    expect(changedFiles({ event: 'push', ref, after: AFTER, since: SINCE, git: fakeGit(answers) }).files).toEqual(['src/main-gained.tsx']);
+    // Not in the checkout: fetched by its id first.
+    let fetched = false;
+    const lazy = fakeGit({ ...answers, [`cat-file -e ${SINCE}^{commit}`]: () => ({ ok: fetched, out: '' }), [`fetch --no-tags --depth=1 --filter=blob:none origin ${SINCE}`]: () => { fetched = true; return { ok: true, out: '' }; } });
+    expect(changedFiles({ event: 'push', ref, after: AFTER, since: SINCE, git: lazy }).files).toEqual(['src/main-gained.tsx']);
+    // GitHub does not give it, or there is none: compared with main as before.
+    const gone = fakeGit({ ...answers, [`cat-file -e ${SINCE}^{commit}`]: { ok: false, out: '' } });
+    expect(changedFiles({ event: 'push', ref, after: AFTER, since: SINCE, git: gone }).files).toEqual(['src/pages/A.tsx']);
+    expect(changedFiles({ event: 'push', ref, after: AFTER, since: '', git: fakeGit(answers) }).files).toEqual(['src/pages/A.tsx']);
+    expect(changedFiles({ event: 'push', ref, after: AFTER, since: AFTER, git: fakeGit(answers) }).files).toEqual(['src/pages/A.tsx']);
+  });
+
   it('fetches main for a check branch when the checkout lacks it', () => {
     const git = fakeGit({
       [`merge-base refs/remotes/origin/main ${AFTER}`]: { ok: true, out: `${BEFORE}\n` },

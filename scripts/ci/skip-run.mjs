@@ -18,6 +18,8 @@
  *     commit, or on one that differs from it only in such documentation, and is less than FULL_EVERY_DAYS old: main
  *     has not changed since. Once a week it runs all of them anyway, for screens whose result depends on the date.
  * Never on a check/ branch (a release tool waits for that run's full result), a pull request or a run started by hand.
+ * A check/ branch whose name carries an earlier passed commit (sinceOf) still runs, comparing with that commit: output
+ * `since`, read by github-screens.mjs and unit-tests.mjs (CI_SINCE).
  * Anything it cannot read (GitHub, git) runs everything: it never throws.
  *
  * It reads this repository's earlier runs with the workflow's own token, given `actions: read` on job `choose` only;
@@ -81,6 +83,32 @@ export async function sameFilesPassed({ sha, api, git }) {
   return null;
 }
 
+/** The suffix a release tool gives a check/ branch that rechecks only what changed since an earlier passed commit. */
+export const SINCE_SUFFIX = /s([0-9a-f]{40})$/;
+
+/**
+ * The commit a check/ branch's run compares with instead of where it meets main ({ since, why }, since null when it
+ * compares with main as usual). ship names it in the branch (scripts/ci/githubChecks.mjs startGitHubChecks `since`):
+ * the same work before it was rebased onto a newer main, whose checks passed. It counts only when GitHub's checks did
+ * pass on exactly that commit, on a check/ branch; then only what changed since (what main gained, and anything the
+ * rebase changed) needs checking again (owner, 14 Dec 2026). Never throws.
+ */
+export async function sinceOf({ event, ref, sha, api }) {
+  const match = event === 'push' && CHECK_BRANCH.test(ref ?? '') ? SINCE_SUFFIX.exec(ref) : null;
+  if (!match) return { since: null, why: '' };
+  const since = match[1];
+  if (since === sha) return { since: null, why: `${ref} names its own commit as the earlier one; comparing with main` };
+  try {
+    const answer = await api(`actions/workflows/ci.yml/runs?head_sha=${since}&event=push&status=success&per_page=50`);
+    const passed = (answer?.workflow_runs ?? []).find((r) => r.head_sha === since && r.event === 'push' && ownWorkflow(r)
+      && CHECK_BRANCH.test(r.head_branch ?? '') && r.status === 'completed' && r.conclusion === 'success');
+    if (!passed) return { since: null, why: `${short(since)}, which ${ref} names, has no passed check/ run on GitHub; comparing with main` };
+    return { since, why: `GitHub's checks passed on ${short(since)} (${passed.head_branch}: ${passed.html_url}), the same work before it was rebased: only what changed since is checked again` };
+  } catch (error) {
+    return { since: null, why: `could not read ${short(since)}'s runs (${String(error.message).split('\n')[0]}); comparing with main` };
+  }
+}
+
 /**
  * { skip, docs, why }. `api(path)` reads GitHub (the parsed answer, or throws); `git(...args)` returns { ok, out }.
  */
@@ -142,8 +170,10 @@ async function main() {
   const result = await skipRun({ event: process.env.CI_EVENT, ref: process.env.CI_REF, sha: process.env.CI_AFTER, before: process.env.CI_BEFORE, forced: process.env.CI_FORCED, api, git });
   const line = result.skip ? `Skipping the checks and screen checks: ${result.why}.` : `Running the checks: ${result.why}.`;
   console.log(line);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `skip=${result.skip}\ndocs=${result.docs}\n`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Work already done\n\n${line}\n`);
+  const { since, why: sinceWhy } = await sinceOf({ event: process.env.CI_EVENT, ref: process.env.CI_REF, sha: process.env.CI_AFTER, api });
+  if (sinceWhy) console.log(sinceWhy);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `skip=${result.skip}\ndocs=${result.docs}\nsince=${since ?? ''}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Work already done\n\n${line}\n${sinceWhy ? `\n${sinceWhy}.\n` : ''}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();

@@ -13,7 +13,9 @@
  *   - push to main: the files between the push's `before` and `after` commits. A forced push, a missing or all-zero
  *     `before`, or a `before` GitHub cannot give runs them all;
  *   - push to a check/ branch (scripts/ci/githubChecks.mjs: ship and release-test, on a commit rebased onto main): the
- *     files between where the commit and main meet and the commit, as verify.mjs compares. No meeting point runs all;
+ *     files between where the commit and main meet and the commit, as verify.mjs compares. No meeting point runs all.
+ *     When ship names the same work's earlier passed commit (CI_SINCE, verified by skip-run.mjs sinceOf), the files
+ *     between that commit and this one: what main gained since, and anything the rebase changed;
  *   - pull request: the checked-out commit is GitHub's test merge of the pull request into its base branch, so its
  *     first parent is the base branch as it is now. The diff against it is what the pull request changes there. Any
  *     other checkout runs them all;
@@ -56,7 +58,7 @@ const runGit = (root) => (...args) => {
  * The files the event changed: { files } or { files: null, why } when every check runs. Never throws.
  * `git` returns { ok, out }.
  */
-export function changedFiles({ event, ref = '', before, after, forced, git }) {
+export function changedFiles({ event, ref = '', before, after, forced, since = '', git }) {
   if (event === 'schedule') return { files: null, why: 'the nightly run checks every screen' };
   if (event === 'workflow_dispatch') return { files: null, why: 'a run started by hand checks every screen' };
   const diff = (from, to) => {
@@ -65,6 +67,11 @@ export function changedFiles({ event, ref = '', before, after, forced, git }) {
   };
   if (event === 'push' && /^check\//.test(ref)) {
     if (!SHA.test(after ?? '')) return { files: null, why: 'the pushed commit is not known' };
+    // The same work checked before it was rebased (CI_SINCE, verified by skip-run.mjs sinceOf): only what changed since.
+    if (SHA.test(since ?? '') && since !== after) {
+      if (!git('cat-file', '-e', `${since}^{commit}`).ok) git('fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', since);
+      if (git('cat-file', '-e', `${since}^{commit}`).ok) return diff(since, after);
+    }
     if (!git('rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main').ok) git('fetch', '--no-tags', '--filter=blob:none', 'origin', '+refs/heads/main:refs/remotes/origin/main');
     const base = git('merge-base', 'refs/remotes/origin/main', after);
     if (!base.ok || !SHA.test(base.out.trim())) return { files: null, why: `the check branch ${ref} and main have no meeting point to compare with` };
@@ -94,8 +101,8 @@ export function changedFiles({ event, ref = '', before, after, forced, git }) {
  * The choice for GitHub: { screens: 'all' | 'some' | 'none', checks, rendered, reason }. `map` builds the screen map
  * (only when the diff may reach a screen); `allChecks` lists every check.
  */
-export async function chooseForGitHub({ event, ref, before, after, forced, git, map, allChecks, parts = '' }) {
-  const { files, why } = changedFiles({ event, ref, before, after, forced, git });
+export async function chooseForGitHub({ event, ref, before, after, forced, since = '', git, map, allChecks, parts = '' }) {
+  const { files, why } = changedFiles({ event, ref, before, after, forced, since, git });
   const { chooseScreenChecks, mayReachScreens } = await import('../product/screen-map.mjs');
   // The nightly run, and a run started by hand unless it asks for ship-sized parts, runs in fewer, longer parts.
   const seconds = (event === 'schedule' || event === 'workflow_dispatch') && parts !== 'ship' ? NIGHTLY_SHARD_SECONDS : SHARD_SECONDS;
@@ -130,6 +137,7 @@ async function main() {
     before: process.env.CI_BEFORE,
     after: process.env.CI_AFTER,
     forced: process.env.CI_FORCED,
+    since: process.env.CI_SINCE,
     parts: process.env.CI_PARTS,
     git: runGit(root),
     map: () => buildScreenMap(root),

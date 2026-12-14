@@ -33,7 +33,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
 import { CheckTimeout } from './ci/github.mjs';
-import { githubPassOf, nightlyWarning, startGitHubChecks } from './ci/githubChecks.mjs';
+import { githubPassOf, nightlyWarning, REFUSED_WHY, sameFilesPassOf, startGitHubChecks } from './ci/githubChecks.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
 import { describeLock, readLock } from './fleet/lib/releaseLock.mjs';
 import { context, run as session, samePath } from './session.mjs';
@@ -110,14 +110,19 @@ export function failedMessage(head, { url, cancelled }, nothing) {
   return `GitHub's checks failed on ${head.slice(0, 12)} (${url}; what failed is shown above). ${nothing}`;
 }
 
-/** The loud notice when GitHub refused to run the checks (billing or its spending limit) and this computer runs them. */
-export function refusedFallback(head, url, tool) {
+/**
+ * The loud notice when GitHub refused to run the checks (billing or its spending limit, or a run it never started:
+ * REFUSED_WHY) and this computer runs them.
+ */
+export function refusedFallback(head, url, tool, why = REFUSED_WHY.billing) {
   const line = '='.repeat(100);
   return [
     line,
-    `GITHUB ACTIONS REFUSED TO RUN THE CHECKS ON ${head.slice(0, 12)} (billing or the account's spending limit: ${url}).`,
+    `GITHUB ACTIONS REFUSED TO RUN THE CHECKS ON ${head.slice(0, 12)} (${why}: ${url}).`,
     `Nothing is wrong with the commit. ${tool} now runs every check on this computer instead, as --local does.`,
-    'Tell the coordinating session so the owner can fix GitHub\'s billing; until then each release checks here.',
+    why === REFUSED_WHY.billing
+      ? 'Tell the coordinating session so the owner can fix GitHub\'s billing; until then each release checks here.'
+      : 'Tell the coordinating session so the owner can see why GitHub Actions did not start; until then each release checks here.',
     line,
   ].join('\n');
 }
@@ -182,6 +187,7 @@ async function main(args) {
   // each one checked here. A rebased commit that differs from it only in documentation from main reuses its result.
   const before = git(root, 'rev-parse', 'HEAD');
   let passed;
+  let same;
   for (let attempt = 1; ; attempt++) {
     head = sync(root);
     // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
@@ -194,10 +200,19 @@ async function main(args) {
       console.log(reuseMessage(passed, head, reuse));
       if (!localChecks(root, head, { local })) throw new Stop('Local checks failed. Nothing was pushed.');
       checked = `light local checks; GitHub's checks passed on ${passed.head.slice(0, 12)} (${passed.url}), and ${head.slice(0, 12)} differs from it only in documentation (${reuse.paths.join(', ') || 'no file'}), all main gained meanwhile being documentation`;
+    } else if ((same = await sameFilesPassOf({ root, head }))) {
+      // The same files on the same main files already passed on GitHub (an amended message, the same change made again).
+      console.log(`GitHub's checks already passed on ${same.head.slice(0, 12)} (${same.url}), which has exactly the files of ${head.slice(0, 12)}, on a main with exactly the same files: its result carries over.`);
+      if (!localChecks(root, head, { local })) throw new Stop('Local checks failed. Nothing was pushed.');
+      passed = { head, url: same.url, base: checkedOn };
+      checked = `light local checks; GitHub's checks passed on ${same.head.slice(0, 12)} (${same.url}), which has exactly the files of ${head.slice(0, 12)} and its parent`;
     } else {
-      if (reuse) console.log(`Checking ${head.slice(0, 12)} on GitHub: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over.`);
+      // The same work passed before this rebase onto a newer main: GitHub checks again only what changed since (what
+      // main gained, and anything the rebase changed), owner 14 Dec 2026.
+      const since = passed && passed.head !== head ? passed.head : null;
+      if (reuse) console.log(`Checking ${head.slice(0, 12)} on GitHub: ${reuse.why}, so the result of ${passed.head.slice(0, 12)} does not carry over${since ? `; only what changed since it is checked again` : ''}.`);
       // GitHub's checks start first; the light local checks run while they do.
-      const started = await startGitHubChecks({ root, head, agent: ctx.branch.split('/')[0], recheck: args.includes('--recheck') && attempt === 1 });
+      const started = await startGitHubChecks({ root, head, agent: ctx.branch.split('/')[0], recheck: args.includes('--recheck') && attempt === 1, since });
       if (!localChecks(root, head, { local })) { started.cleanup(); throw new Stop('Local checks failed. Nothing was pushed.'); }
       const result = await started.wait().catch((error) => {
         throw error instanceof CheckTimeout ? new Stop(`${error.message}\nNothing was pushed to main.`) : error;
@@ -205,7 +220,7 @@ async function main(args) {
       if (!result.ok && result.refused) {
         // GitHub would not start the jobs (billing or its spending limit): nothing is wrong with the commit, so every
         // check runs on this computer instead, as --local does (BW-6, 7 Dec 2026).
-        console.log(refusedFallback(head, result.url, 'ship.mjs'));
+        console.log(refusedFallback(head, result.url, 'ship.mjs', result.refusedWhy));
         if (!localChecks(root, head, { local: true })) throw new Stop('Checks on this computer failed. Nothing was pushed.');
         checked = `checks on this computer (verify.mjs), because GitHub Actions refused to run (${result.url})`;
       } else if (!result.ok) {

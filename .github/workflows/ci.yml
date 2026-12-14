@@ -170,6 +170,7 @@ jobs:
           CI_BEFORE: ${{ github.event.before }}
           CI_AFTER: ${{ github.sha }}
           CI_FORCED: ${{ github.event.forced }}
+          CI_SINCE: ${{ needs.choose.outputs.since }}
 
   # The rendered checks run in their own jobs (issue #23): about 2.5 hours one after another, and while one of them
   # fails, every step after it in the same job was skipped, so the unit tests, typecheck, build and database tests
@@ -182,6 +183,10 @@ jobs:
   # all. A check/ branch compares its commit with where it meets main. A push whose pending run a newer push replaced
   # (concurrency above) is covered by the next nightly run, and every ship already ran its diff's checks on its own
   # check/ branch before it reached main.
+  #
+  # A check/ branch that ship names after the same work's earlier passed commit (its suffix ends in s<commit>) compares
+  # with that commit instead of main, once skip-run.mjs has found that commit's passed run (output since): a rebase
+  # onto a newer main checks again only what main gained (owner, 14 Dec 2026). Its unit tests follow the same diff.
   #
   # It first asks whether the work is already done (scripts/ci/skip-run.mjs, coordinator 7 Dec 2026, BW-2): a push to
   # main of a commit whose check/ branch already passed, a push to main of documentation no check reads (the guard that
@@ -202,6 +207,7 @@ jobs:
       shards: ${{ steps.choose.outputs.shards || '[]' }}
       units: ${{ steps.units.outputs.units || 'none' }}
       unit_parts: ${{ steps.units.outputs.parts || '[]' }}
+      since: ${{ steps.skip.outputs.since }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -241,6 +247,7 @@ jobs:
           CI_BEFORE: ${{ github.event.before }}
           CI_AFTER: ${{ github.sha }}
           CI_FORCED: ${{ github.event.forced }}
+          CI_SINCE: ${{ steps.skip.outputs.since }}
           CI_PARTS: ${{ github.event.inputs.parts }}
       # Which unit tests run (job units): all on main and in a run started by hand, only the ones the change reaches on
       # a check/ branch or a pull request, none at night (the nightly run is for the screen checks).

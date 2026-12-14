@@ -27,7 +27,11 @@
  *     fetch the branch, and its result lands on the commit, where running the same command again uses it.
  *   - A failure is shown without Google Cloud's tools: each failed job and step, and the end of its log (for a screen
  *     check, its own failure report) from GitHub's API. When GitHub refused to start the jobs (billing or the account's
- *     spending limit) it says so plainly; ship and release-test then run the checks on this computer, as --local does.
+ *     spending limit, a run that never started, startup_failure, or one that ended with no job) it says so plainly; ship
+ *     and release-test then run the checks on this computer, as --local does (Saad, 14 Dec 2026). A run that never
+ *     started on a commit that changes the workflow is that commit's failure, not a refusal: it may be what broke it.
+ *   - `since` (ship): the same work's earlier commit whose checks passed, before a rebase onto a newer main. Its id ends
+ *     the branch's name, and the run checks only what changed since (scripts/ci/skip-run.mjs sinceOf).
  *
  * GitHub access is the token scripts/ci/github.mjs finds (GH_TOKEN, `gh auth token`, git's credential); it is sent to
  * api.github.com only, never printed and never put on a command line.
@@ -45,6 +49,12 @@ export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 export const CHECK_BRANCH = /^check\/(claude|codex)-[0-9a-f]{12}-[0-9a-z]+$/;
 /** GitHub's own words when it refuses to start a job over billing (seen on 6 Dec 2026, run 47627817499). */
 export const REFUSED = /recent account payments have failed|spending limit needs to be increased|billing & plans/i;
+/** Why GitHub refused (runFailure's `refusedWhy`); only BILLING is certain not to be the commit's own doing. */
+export const REFUSED_WHY = {
+  billing: "billing or the account's spending limit",
+  startup: 'GitHub could not start the run: startup_failure',
+  noJobs: 'GitHub ended the run without starting a job',
+};
 
 const ONGOING = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -198,12 +208,14 @@ async function jobLog({ slug, token, fetchFn, id }) {
  * and the end of its log; a job GitHub never started, with GitHub's own reason. A job GitHub stopped part-way (past its
  * time limit, timeout-minutes in ci.yml, or cancelled on GitHub) is a failure too and shows its log: this tool reads a
  * run only when it did not cancel it itself (it cancels a run only once nobody will read its result). Jobs a stopped run
- * never started are named on one line. `refused`: GitHub would not start the jobs (billing or the spending limit).
+ * never started are named on one line. `refused`: GitHub would not start the jobs, `refusedWhy` why (REFUSED_WHY:
+ * billing or the spending limit, a startup_failure run, or a run that ended with no job and was not cancelled).
  * Never throws: what cannot be read is named, with the run's address.
  */
 export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   const lines = [];
   let refused = false;
+  let refusedWhy = '';
   let failedJobs = 0;
   const notesOf = async (job) => {
     const checkRun = String(job.check_run_url ?? '').split('/check-runs/')[1] || job.id;
@@ -211,6 +223,8 @@ export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   };
   try {
     const { jobs = [] } = await api({ slug, token, fetchFn, path: `actions/runs/${run.id}/jobs?filter=latest&per_page=100` });
+    if (run.conclusion === 'startup_failure') { refused = true; refusedWhy = REFUSED_WHY.startup; }
+    else if (!jobs.length && run.conclusion !== 'cancelled') { refused = true; refusedWhy = REFUSED_WHY.noJobs; }
     const done = jobs.filter((job) => job.status === 'completed' && !['success', 'skipped', 'neutral'].includes(job.conclusion));
     // Cancelled before its first step: the run stopped before this job began, so it has no log to show.
     const unstarted = done.filter((job) => job.conclusion === 'cancelled' && !(job.steps ?? []).some((step) => step.conclusion && step.conclusion !== 'skipped'));
@@ -232,7 +246,7 @@ export async function runFailure({ slug, token, run, fetchFn = fetch }) {
       if (!job.steps?.length) {
         let messages = [];
         try { messages = await notesOf(job); } catch (error) { messages = [`(could not read why: ${error.message})`]; }
-        if (messages.some((message) => REFUSED.test(message))) refused = true;
+        if (messages.some((message) => REFUSED.test(message))) { refused = true; refusedWhy = REFUSED_WHY.billing; }
         lines.push(...(messages.length ? messages.map((message) => `    GitHub: ${message}`) : ['    GitHub started no step of this job.']));
         continue;
       }
@@ -246,7 +260,7 @@ export async function runFailure({ slug, token, run, fetchFn = fetch }) {
   } catch (error) {
     lines.push(`(could not read the failed jobs: ${error.message}; open ${run.html_url})`);
   }
-  return { refused, lines, failedJobs };
+  return { refused, refusedWhy, lines, failedJobs };
 }
 
 /**
@@ -294,8 +308,9 @@ export async function cancelOwnRuns({ slug, branch, attempts, token, fetchFn = f
  * was stopped before it finished, a failure); `cleanup()` cancels a run still going and deletes the temporary branch, and must
  * run once the result is in (wait does it; it also runs if the process is stopped).
  */
-export async function startGitHubChecks({ root, head, agent, recheck = false, log = console.log, deps = {} }) {
+export async function startGitHubChecks({ root, head, agent, recheck = false, since = null, log = console.log, deps = {} }) {
   if (!/^(claude|codex)$/.test(agent)) throw new Error('The check branch names a claude or codex session.');
+  if (since !== null && (!/^[0-9a-f]{40}$/.test(since) || since === head)) throw new Error('`since` is another full commit id.');
   const slug = deps.slug ?? repoSlug(root);
   const token = deps.token ?? githubToken(root);
   const fetchFn = deps.fetchFn ?? fetch;
@@ -304,12 +319,28 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
   const cancel = deps.cancel ?? ((branch, options) => cancelRuns(branch, { slug, token, ...options }));
   const now = deps.now ?? Date.now;
 
+  // Whether the commit changes the workflow itself (against where it meets main): then a run GitHub never started may
+  // be the commit's own doing, and is its failure.
+  const changesWorkflow = () => {
+    const base = git('merge-base', 'origin/main', head);
+    const from = String(base.stdout ?? '').trim();
+    if (base.status !== 0 || !/^[0-9a-f]{40}$/.test(from)) return true;
+    return git('diff', '--quiet', from, head, '--', '.github/workflows').status !== 0;
+  };
+
   async function report(run) {
     if (run.conclusion === 'success') return { ok: true, run, url: run.html_url, refused: false };
-    const { refused, lines, failedJobs } = await runFailure({ slug, token, run, fetchFn });
+    const failure = await runFailure({ slug, token, run, fetchFn });
+    const { lines, failedJobs } = failure;
+    let { refused, refusedWhy } = failure;
     log(`GitHub's checks ended "${run.conclusion}" on ${short(head)}: ${run.html_url}\n${lines.join('\n')}`);
-    if (refused) log('GitHub would not start the jobs (billing or the account\'s spending limit). Nothing is wrong with the commit; ship and release-test run the checks on this computer instead (as --local) until GitHub Actions runs again.');
-    return { ok: false, run, url: run.html_url, refused, cancelled: run.conclusion === 'cancelled', failedJobs };
+    if (refused && refusedWhy !== REFUSED_WHY.billing && changesWorkflow()) {
+      log(`${refusedWhy}, and ${short(head)} changes .github/workflows: that may be what stopped it, so it counts as this commit's failure, not a refusal.`);
+      refused = false;
+      refusedWhy = '';
+    }
+    if (refused) log(`GitHub would not start the jobs (${refusedWhy}). Nothing is wrong with the commit; ship and release-test run the checks on this computer instead (as --local) until GitHub Actions runs again.`);
+    return { ok: false, run, url: run.html_url, refused, refusedWhy, cancelled: run.conclusion === 'cancelled', failedJobs };
   }
 
   let existing = await latestWorkflowRun({ slug, sha: head, token, fetchFn });
@@ -358,13 +389,16 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
     dropBranch();
   };
   if (needRun) {
-    const branch = `check/${agent}-${short(head)}-${suffix}`;
+    // With `since`, the branch's name ends in s<since>: its run checks only what changed since that commit.
+    const branch = `check/${agent}-${short(head)}-${suffix}${since ? `s${since}` : ''}`;
     forget = onInterrupt(dropBranch);
     const push = git('push', '--no-progress', 'origin', `${head}:refs/heads/${branch}`);
     if (push.status !== 0) { forget(); throw new Error(`Could not push ${branch} for GitHub's checks:\n${(push.stderr || push.stdout).trim()}`); }
     pushed = branch;
     pushedAt = now();
-    log(`Pushed ${branch}; GitHub runs every check of verify.mjs --full on it (the unit tests this commit reaches), with the screen checks for the screens this commit edits.`);
+    log(since
+      ? `Pushed ${branch}; GitHub runs every check of verify.mjs --full on it, with the unit tests and screen checks of what changed since ${short(since)}, whose checks passed (as long as GitHub still finds that run).`
+      : `Pushed ${branch}; GitHub runs every check of verify.mjs --full on it (the unit tests this commit reaches), with the screen checks for the screens this commit edits.`);
   }
 
   return {
@@ -385,6 +419,28 @@ export async function startGitHubChecks({ root, head, agent, recheck = false, lo
       } finally { cleanup(); }
     },
   };
+}
+
+/**
+ * A passing GitHub result of another commit with exactly the files of `head`, on a parent with exactly the files of
+ * `head`'s ({ head, url }: that commit), or null (also when GitHub cannot be asked): the same diff, so the same checks
+ * and results (scripts/ci/skip-run.mjs sameFilesPassed; owner, 14 Dec 2026).
+ */
+export async function sameFilesPassOf({ root, head, deps = {} }) {
+  try {
+    const slug = deps.slug ?? repoSlug(root);
+    const token = deps.token ?? githubToken(root);
+    const fetchFn = deps.fetchFn ?? fetch;
+    const git = deps.git ?? ((...args) => {
+      const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+      return { ok: result.status === 0, out: result.stdout ?? '' };
+    });
+    const { sameFilesPassed } = await import('./skip-run.mjs');
+    const run = await sameFilesPassed({ sha: head, api: (path) => api({ slug, token, fetchFn, path }), git });
+    return run ? { head: run.head_sha, url: run.html_url } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The passing GitHub result of exactly commit `head` ({ head, url }), or null (also when GitHub cannot be asked). */

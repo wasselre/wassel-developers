@@ -182,7 +182,7 @@ async function checkedHead(ctx, opts) {
       });
       if (!result.ok && result.refused) {
         // GitHub would not start the jobs (billing or its spending limit): every full check runs here instead (BW-6).
-        console.log(refusedFallback(head, result.url, 'release-test.mjs'));
+        console.log(refusedFallback(head, result.url, 'release-test.mjs', result.refusedWhy));
         if (!localChecks(root, head, { full: true })) throw new Stop('The full checks failed on this computer. Nothing was applied or pushed.');
         checked = `full checks on this computer on ${head.slice(0, 12)}, because GitHub Actions refused to run (${result.url})`;
       } else if (!result.ok) {

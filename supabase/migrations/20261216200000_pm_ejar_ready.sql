@@ -54,6 +54,18 @@ BEGIN
            ORDER BY l.created_at DESC LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)) s);
 END $$;
 
+-- The workspace's active staff who hold a key (any scope), for naming who can complete a part; the caller left out.
+CREATE OR REPLACE FUNCTION app_private.pm_key_holders(p_key text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  RETURN coalesce((SELECT jsonb_agg(app_private.pm_user_name(x.id) ORDER BY x.name, x.id) FROM (
+    SELECT u.id, coalesce(nullif(u.name_ar, ''), u.name_en) AS name FROM public.users u
+     WHERE u.is_active AND u.id IS DISTINCT FROM app_private.pm_actor()
+       AND EXISTS (SELECT 1 FROM public.app_workspace_members m WHERE m.workspace_id = app_private.pm_ws() AND m.user_id = u.id AND m.status = 'active')
+       AND app_private.pm_is_staff(u.id) AND app_private.user_scope(app_private.pm_ws(), u.id, p_key) <> 'none'
+     ORDER BY 2, 1 LIMIT 5) x), '[]'::jsonb);
+END $$;
+
 -- What the one task needs: the lease's readiness, which unit, building and people it involves, and which parts the caller
 -- may fill in (each by that part's own key). Names only; identity numbers and IBANs are read through the existing details read.
 CREATE OR REPLACE FUNCTION public.app_pm_ejar_ready(p_lease uuid) RETURNS jsonb
@@ -71,14 +83,21 @@ BEGIN
     'readiness', app_private.pm_ejar_readiness(l),
     'lease', jsonb_build_object('id', l.id, 'number', l.number, 'status', l.status, 'ejar_number', l.ejar_number),
     'unit', jsonb_build_object('id', u.id, 'label', u.label, 'building_id', u.building_id),
-    'owners', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'name', app_private.pm_party_name(x), 'kind', x.kind) ORDER BY o.share DESC)
+    -- A person the caller may not see keeps their place without their name (visible false).
+    'owners', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'name', CASE WHEN app_private.pm_party_visible(x) THEN app_private.pm_party_name(x) END,
+      'kind', x.kind, 'visible', app_private.pm_party_visible(x)) ORDER BY o.share DESC)
        FROM public.app_pm_ownership o JOIN public.app_pm_parties x ON x.id = o.party_id
       WHERE o.pm_unit_id = u.id AND o.effective_from <= on_day AND (o.effective_to IS NULL OR o.effective_to >= on_day)), '[]'::jsonb),
-    'tenants', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'name', app_private.pm_party_name(x), 'kind', x.kind, 'role', lp.role))
+    'tenants', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'name', CASE WHEN app_private.pm_party_visible(x) THEN app_private.pm_party_name(x) END,
+      'kind', x.kind, 'role', lp.role, 'visible', app_private.pm_party_visible(x)))
        FROM public.app_pm_lease_parties lp JOIN public.app_pm_parties x ON x.id = lp.party_id WHERE lp.lease_id = l.id), '[]'::jsonb),
     'can', jsonb_build_object('properties', app_private.pm_holds('pm.properties.manage'), 'parties', app_private.pm_holds('pm.parties.manage'),
       'identity', app_private.pm_holds('pm.parties.identity'), 'ownership', app_private.pm_holds('pm.ownership.manage'),
-      'office', app_private.pm_holds('pm.ejar.office'), 'record', app_private.pm_holds('pm.ejar.record')));
+      'office', app_private.pm_holds('pm.ejar.office'), 'record', app_private.pm_holds('pm.ejar.record')),
+    -- Who can complete a part this person cannot (coordinator decision BW-1 (B), 14 Dec): the workspace's active staff
+    -- holding that part's key, the caller left out, at most five each.
+    'holders', jsonb_build_object('properties', app_private.pm_key_holders('pm.properties.manage'),
+      'parties', app_private.pm_key_holders('pm.parties.manage'), 'identity', app_private.pm_key_holders('pm.parties.identity')));
 END $$;
 
 -- The details a lease still needs for Ejar, saved together.
@@ -187,6 +206,9 @@ BEGIN
   IF o.operation <> 'register_contract' OR o.external_id IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO l FROM public.app_pm_leases WHERE id = o.lease_id;
   IF l.id IS NULL OR upper(coalesce(l.ejar_number, '')) <> upper(o.external_id) THEN RETURN NULL; END IF;
+  -- Typed on the lease page first (which wrote its own line): the step confirms the same number, so no second line.
+  IF upper(coalesce((SELECT g.details->>'ejar_number' FROM public.app_pm_log g WHERE g.entity = 'lease' AND g.entity_id = l.id
+      AND g.action = 'ejar_number_typed' ORDER BY g.at DESC, g.id DESC LIMIT 1), '')) = upper(o.external_id) THEN RETURN NULL; END IF;
   PERFORM app_private.pm_log('lease', l.id, 'ejar_number_typed', l.pm_unit_id,
     jsonb_build_object('ejar_number', o.external_id, 'via', 'ejar_step', 'operation_id', o.id));
   RETURN NULL;
@@ -196,7 +218,7 @@ DROP TRIGGER IF EXISTS app_pm_ejar_events_number_log ON public.app_pm_ejar_event
 CREATE TRIGGER app_pm_ejar_events_number_log AFTER INSERT ON public.app_pm_ejar_events
   FOR EACH ROW EXECUTE FUNCTION app_private.pm_ejar_event_number_log();
 
-REVOKE ALL ON FUNCTION app_private.pm_ejar_readiness_require(), app_private.pm_ejar_event_number_log() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_ejar_readiness_require(), app_private.pm_ejar_event_number_log(), app_private.pm_key_holders(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_ejar_readiness(uuid), public.app_pm_ejar_readiness_list(integer), public.app_pm_ejar_ready(uuid),
   public.app_pm_ejar_ready_save(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_readiness(uuid), public.app_pm_ejar_readiness_list(integer), public.app_pm_ejar_ready(uuid),

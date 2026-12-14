@@ -175,7 +175,9 @@ const ejarFake: Partial<EjarApi> = {
   ready: () => wait('ejar_ready', () => ({ readiness: ejarReadiness(), lease: { id: 'lp', number: 'L-SYN-3', status: 'approved', ejar_number: null },
     unit: { id: 'u2', label: 'برج تجريبي · 102', building_id: 'b1' }, owners: [{ id: 'po', name: 'مالك تجريبي SYNTHETIC', kind: 'person' }],
     tenants: [{ id: 'pt', name: tenants[0]!.name, kind: 'person', role: 'tenant' }],
-    can: { properties: true, parties: true, identity: !deny.has('pm.parties.identity'), ownership: true, office: false, record: true } })),
+    can: { properties: !deny.has('pm.properties.manage'), parties: true, identity: !deny.has('pm.parties.identity'), ownership: true, office: false, record: true },
+    holders: { properties: [{ id: 'h1', name: 'مدير المكتب (تجربة)', name_en: 'Office manager (QA)' }], parties: [],
+      identity: [{ id: 'h2', name: 'المحاسب (تجربة)', name_en: 'Accountant (QA)' }] } })),
   details: ((entity: string, id: string) => wait('ejar_details', () => entity === 'building'
     ? { id, version: 1, ejar_facilities: {}, on_ejar: false, can: { manage: true } }
     : entity === 'unit' ? { id, version: 1, ejar_amenities: {}, on_ejar: false, can: { manage: true } }

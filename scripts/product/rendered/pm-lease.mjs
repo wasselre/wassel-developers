@@ -1242,7 +1242,7 @@ async function checkEjarReady(page, origin, width, lang) {
   if (await page.getByRole('button', { name: title, exact: true }).count()) throw new Error(`${label}: the task is offered without pm.ejar.readiness`);
   await open(page, origin, width, `view=lease&id=lp&lang=${lang}&ejar=ready`);
   await ready(page);
-  await page.getByText(new RegExp(t('It lacks 4 for Ejar', 'ينقصه 4 لإيجار'))).waitFor({ timeout: 5000 });
+  await page.getByText(new RegExp(t('4 Ejar details missing', 'ينقص العقد 4 من بيانات إيجار'))).waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: title, exact: true }).filter({ visible: true }).click();
   await page.getByRole('heading', { name: new RegExp('^' + title) }).first().waitFor({ timeout: 5000 });
   await ready(page);
@@ -1254,7 +1254,13 @@ async function checkEjarReady(page, origin, width, lang) {
   await box(t('Account holder', 'اسم صاحب الحساب')).fill('SYNTHETIC Owner');
   await box(t('Date of birth', 'تاريخ الميلاد')).fill('1990-01-01');
   await main().click();
-  await page.getByRole('alert').filter({ hasText: t('Correct the following', 'صحّح ما يلي') }).waitFor({ timeout: 5000 });
+  // UI-1: a wrong IBAN is refused under its own box, which takes the focus, in view on a phone too.
+  const ibanBox = box(t('IBAN', 'رقم الآيبان'));
+  await page.waitForFunction(() => document.activeElement?.getAttribute('dir') === 'ltr' && document.activeElement?.getAttribute('maxlength') === '34', null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: the refused IBAN box did not take the focus`); });
+  if (!(await ibanBox.getAttribute('aria-invalid'))) throw new Error(`${label}: the IBAN box is not marked refused`);
+  if (!(await ibanBox.isVisible()) || !(await ibanBox.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })))
+    throw new Error(`${label}: the refused IBAN box is out of view`);
   if ((await calls(page, 'ejarReadySave')).length) throw new Error(`${label}: a wrong IBAN was sent`);
   await box(t('IBAN', 'رقم الآيبان')).fill(SAMPLE_IBAN);
   await main().click();
@@ -1267,6 +1273,16 @@ async function checkEjarReady(page, origin, width, lang) {
   await box(t('IBAN', 'رقم الآيبان')).waitFor({ state: 'detached', timeout: 5000 }).catch(() => { throw new Error(`${label}: the IBAN is still asked for after the save`); });
   await ready(page);
   await checkBasics(page, `${label}-saved`, width, 1);
+  // BW-1 (B): without a part's key, the task names who can complete it, and nothing of that part is offered.
+  await open(page, origin, width, `view=lease&id=lp&lang=${lang}&ejar=ready&deny=pm.properties.manage,pm.parties.identity`);
+  await ready(page);
+  await page.getByRole('button', { name: title, exact: true }).filter({ visible: true }).click();
+  await ready(page);
+  await page.getByText(t('Who can complete it: Office manager (QA).', 'يكمله: مدير المكتب (تجربة).'), { exact: true }).first().waitFor({ timeout: 5000 });
+  await page.getByText(t('Who can complete it: Accountant (QA).', 'يكمله: المحاسب (تجربة).'), { exact: true }).first().waitFor();
+  if (await box(t('Property number', 'رقم العقار')).count()) throw new Error(`${label}: the building is offered without the properties key`);
+  if (await box(t('IBAN', 'رقم الآيبان')).count()) throw new Error(`${label}: the IBAN is offered without the identity key`);
+  await checkBasics(page, `${label}-handoff`, width, 1);
 }
 
 async function main() {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EjarBuildingRead, EjarPartyRead, EjarReadyRead, EjarUnitRead, LeaseReadiness, ReadinessItem } from '@/lib/propertyManagement/ejar';
 import { buildingValues, partyValues, unitValues } from '../EjarDetailsLogic';
-import { elsewhereWords, idProblems, readyGroups, readyPayload } from './ejarReady';
+import { elsewhereWords, idProblems, personName, problemLines, readyGroups, readyPayload, whoCanWords } from './ejarReady';
 import { missingByArea } from './LeaseEjarReadiness';
 /** A sample IBAN built from parts, so the source holds no account number (check-neutral). */
 const SAMPLE_IBAN = ['SA03', '8000', '0000', '6080', '1016', '7519'].join('');
@@ -65,7 +65,8 @@ describe('Ejar-ready: what the task fills in', () => {
   });
 
   it('counts what is missing by area, blocking items only', () => {
-    expect(missingByArea(readiness(ALL), false)).toBe('Property and deed (1), Unit (1), Owner (lessor) (2), Tenant (1), Lease (1), Office (1)'.replace(/, /g, '، '));
+    expect(missingByArea(readiness(ALL), false)).toBe('Property and deed (1), Unit (1), Owner (lessor) (2), Tenant (1), Lease (1), Office (1)');
+    expect(missingByArea(readiness(ALL), true)).toContain('، ');
   });
 });
 
@@ -110,5 +111,26 @@ describe('Ejar-ready: the one save', () => {
     expect(idProblems({ id_type: 'iqama', id_number: '٢٠٩٨٧٦٥٤٣٢' }, false)).toEqual({});
     expect(Object.keys(idProblems({ id_type: 'other', id_number: '12345' }, false))).toEqual(['id_type']);
     expect(Object.keys(idProblems({ id_type: 'commercial_registration', id_number: '12345' }, false))).toEqual(['id_number']);
+  });
+});
+
+describe('Ejar-ready: who completes what the person cannot (BW-1 (B))', () => {
+  it('names the staff holding the key, or says no one holds it yet', () => {
+    expect(whoCanWords([{ id: '1', name: 'سارة', name_en: 'Sara' }, { id: '2', name: 'خالد', name_en: '' }], false)).toBe('Who can complete it: Sara, خالد.');
+    expect(whoCanWords([{ id: '1', name: 'سارة', name_en: 'Sara' }], true)).toBe('يكمله: سارة.');
+    expect(whoCanWords([], false)).toMatch(/No one in the workspace/);
+  });
+
+  it('a person the caller may not see is named by their role, and refusals say whose they are', () => {
+    expect(personName({ id: 'T', name: null, kind: 'person', role: 'tenant', visible: false }, true)).toBe('المستأجر');
+    expect(personName({ id: 'O', name: null, kind: 'person', visible: false }, false)).toBe('The owner');
+    expect(problemLines({ 'party.T.id_number': 'Bad', 'iban.iban_number': 'Wrong' }, [{ id: 'T', name: 'Tenant', kind: 'person' }], false))
+      .toEqual(['Tenant: Bad', 'Wrong']);
+  });
+
+  it('a date of birth is never sent without the identity key', () => {
+    const party = { id: 'T', version: 7, has_birth_date: false, verified_on_ejar: false, ibans: [], can: { manage: true, identity: false } } as unknown as EjarPartyRead;
+    const out = readyPayload('L', 'key-12345678', { people: [{ read: party, values: { ...partyValues(party), birth_date: '1990-01-01' } }] }, false, '2026-12-14');
+    expect(out).toEqual({ kind: 'unchanged' });
   });
 });

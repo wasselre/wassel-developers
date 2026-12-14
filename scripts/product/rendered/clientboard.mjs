@@ -197,9 +197,9 @@ async function checkBoardLook(page, label, lang, owner) {
       const name = card.querySelector('.client-board__open')?.textContent;
       if (owner === 'all' && !text.includes(words.owner)) problems.push(`${name}: no owner on a team board`);
       if (owner === 'none' && text.includes(words.owner)) problems.push(`${name}: the owner repeats what the screen says`);
-      // UI-BD-1: the owner's name is one line beside the actions, its whole name on hover.
+      // UI-BD-1 (L3.4): the owner leads the card's third line, whole: never cut, never broken across lines.
       const who = card.querySelector('.client-board__owner');
-      if (who && (who.getBoundingClientRect().height > 24 || who.title !== who.querySelector('bdi')?.textContent)) problems.push(`${name}: the owner is ${Math.round(who.getBoundingClientRect().height)} px tall or has no full name on hover`);
+      if (who && (new Set([...who.querySelector('bdi').getClientRects()].map((r) => Math.round(r.top))).size !== 1 || who !== card.querySelector('.client-board__fact')?.firstElementChild)) problems.push(`${name}: the owner is not whole at the start of the third line`);
       if (!card.querySelector('.client-board__open > bdi')) problems.push(`${name}: the name is not isolated in <bdi>`);
       const hasNext = text.includes(words.next) || text.includes(words.nothing);
       const quietColumn = card.closest('[data-column="upcoming"], [data-column="__closed__"], [data-column="searching"]');
@@ -211,11 +211,12 @@ async function checkBoardLook(page, label, lang, owner) {
       if (card.querySelector('.client-board__open .client-board__action, .client-board__open button, .client-board__open a')) problems.push(`${name}: an action sits inside the open button`);
     }
     // E2 with P13.S9.4 (Sales design move 3): three short lines, then the quick actions (cards were 211 to 236 px).
-    // Most cards are that (at most 150 px); a long value wraps rather than being cut, to at most 170 px.
+    // Half the cards are that (at most 165 px: English's longer words may wrap a team card's owner · project · stage
+    // line once); a long value wraps rather than being cut, to at most 190 px.
     const heights = cards.map((card) => Math.round(card.getBoundingClientRect().height)).sort((a, b) => a - b);
     const middle = heights[Math.floor(heights.length / 2)];
-    if (middle > 150) problems.push(`half the cards are taller than ${middle} px (three lines and the actions: at most 150 px)`);
-    if (heights.at(-1) > 170) problems.push(`a card is ${heights.at(-1)} px tall (at most 170 px)`);
+    if (middle > 165) problems.push(`half the cards are taller than ${middle} px (three lines and the actions: at most 165 px)`);
+    if (heights.at(-1) > 190) problems.push(`a card is ${heights.at(-1)} px tall (at most 190 px)`);
     if (board.querySelector('[role="button"]:not(button)')) problems.push('a clickable non-button is on the board');
     if (board.querySelector('[data-column="late"] .client-board__counters .standard-status-chip--danger')) problems.push('the late column repeats its count as a late chip');
     for (const chip of board.querySelectorAll('.client-board__counters .standard-status-chip')) {

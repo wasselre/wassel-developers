@@ -338,11 +338,7 @@
 .client-board__foot .client-board__actions { flex: none; }
 
 .client-board__owner {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--standard-text-14);
-  text-align: end;
-  text-overflow: ellipsis;
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-bold);
   white-space: nowrap;
 }

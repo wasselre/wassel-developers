@@ -377,8 +377,12 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
         )}
       </p>
 
-      {(project || stage) && (
+      {/* UI-BD-1 (L3.4): on a team board the owner leads this line, whole; the project and stage follow and wrap when
+          long, never the owner. Its label is said, not shown. */}
+      {(showOwner || project || stage) && (
         <p className="client-board__fact">
+          {showOwner && <span className="client-board__owner"><span className="standard-visually-hidden">{t.owner}: </span><bdi>{owner}</bdi></span>}
+          {showOwner && (project || stage) ? ' · ' : ''}
           {project && <bdi>{project}</bdi>}{project && stage ? ' · ' : ''}
           {stage && <span className="client-board__stage">{stage}</span>}
         </p>
@@ -411,8 +415,6 @@ function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEn
       )}
       {/* Who owns it (L3.4), where the screen does not already say so, in the room beside the quick actions. The label
           is said, not shown: on a team board the name alone reads as the owner. */}
-      {/* UI-BD-1: one line; a long name ends in «…» with the whole of it on hover (P13.S5.7). */}
-      {showOwner && <span className="client-board__owner" title={owner}><span className="standard-visually-hidden">{t.owner}: </span><bdi>{owner}</bdi></span>}
       </div>
     </article>
   );

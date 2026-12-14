@@ -151,8 +151,8 @@ await check('fixture: two owners 60/40 on one unit, an 8% fee with 15% VAT, mone
   S.o2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner Fee Two', phone: '0544800002' })).id;
   for (const n of [1, 2, 3]) S['t' + n] = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant Fee ' + n, phone: '054480001' + n })).id;
   S.b = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Fee Building', city: 'Jeddah', manager_user_id: U.mgr1 })).id;
-  for (const n of [1, 2, 3, 4]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
-  const units = [S.u1, S.u2, S.u3, S.u4];
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) S['u' + n] = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Fee U' + n, building_id: S.b, manager_user_id: U.mgr1 })).id;
+  const units = [S.u1, S.u2, S.u3, S.u4, S.u5, S.u6, S.u7];
   for (const unit of units) {
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o1, share: '60', effective_from: '2024-01-01' });
     await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.o2, share: '40', effective_from: '2024-01-01' });
@@ -315,6 +315,72 @@ await check('a lease ended early drops the rent after its end and cuts the due t
   assert.equal(await history(l4, 'lease_ended_dues'), 1);
   assert.equal((await q(`select app_private.pm_lease_end_dues($1) as r`, [l4]))[0].r.cancelled, 0, 'running it again changes nothing');
   assert.equal(await history(l4, 'lease_ended_dues'), 1);
+});
+
+// BW-EE-1..3 / RV-EE-1 (review of 14 Dec): money paid for after an early end goes to refund review with its after-end amount.
+const earlyLease = async (unit, number) => {
+  const res = await call(U.boss, 'app_pm_lease_create', { pm_unit_id: unit, party_id: S.t3, number, annual_rent: '36500',
+    payment_cycle: 'quarterly', starts_on: day(-100), ends_on: day(264) });
+  await db.query(`update app_pm_leases set status = 'active', moved_in_at = now() - interval '100 days' where id = $1`, [res.id]);
+  await call(U.boss, 'app_pm_rent_action', 'schedule', { lease_id: res.id }).catch(() => null);
+  return res.id;
+};
+const rentDues = (lease) => q(`select id, period_from::text, period_to::text, amount::numeric as amount, allocated::numeric as allocated,
+    refund_review_at is not null as review, refund_after_end::numeric as after_end, cancelled_at is not null as gone
+  from app_pm_dues where lease_id = $1 and kind = 'rent' order by period_from`, [lease]);
+const earnedOf = (d) => Math.round(Number(d.amount) * ((Date.parse(day(0)) - Date.parse(d.period_from)) / 864e5 + 1) / ((Date.parse(d.period_to) - Date.parse(d.period_from)) / 864e5 + 1) * 100) / 100;
+
+await check('paid in advance and ended early: each paid due after the end, and the spanning one\'s days after it, go to refund review (BW-EE-1, BW-EE-3)', async () => {
+  const lease = await earlyLease(S.u5, 'L-FEE-05');
+  const before = await rentDues(lease);
+  const total = before.reduce((a, d) => a + Number(d.amount), 0);
+  const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: lease, amount: String(total), received_on: day(-1), method: 'bank_transfer', reference: 'TRX-EE-5' })).id;
+  await call(U.boss, 'app_pm_rent_action', 'receipt_verify', { id: rec });
+  assert.ok((await rentDues(lease)).every((d) => Number(d.allocated) === Number(d.amount)), 'all four paid');
+  await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: lease, reason: 'SAMPLE: left early, paid ahead', ended_on: day(0) });
+  let after = 0;
+  for (const d of await rentDues(lease)) {
+    assert.equal(d.gone, false, 'a paid due is kept');
+    if (d.period_to < day(0)) { assert.equal(d.review, false, 'a due before the end is not reviewed'); continue; }
+    const earned = d.period_from > day(0) ? 0 : earnedOf(d);
+    assert.equal(d.review, true, 'paid for after the end is reviewed: ' + d.period_from);
+    near(d.after_end, Number(d.allocated) - earned, 'paid after the end ' + d.period_from);
+    near(d.amount, d.allocated, 'a paid due is not cut below what was paid');
+    after += Number(d.allocated) - earned;
+    const back = await call(U.boss, 'app_pm_due_fee_back', d.id);
+    near(back.after_end, Number(d.allocated) - earned, 'the decision reads the after-end amount');
+  }
+  const log = (await q(`select details from app_pm_log where entity = 'lease' and entity_id = $1 and action = 'lease_ended_dues'`, [lease]))[0].details;
+  near(log.paid_after_end, after, 'the lease history counts the money paid for after the end');
+});
+
+await check('a part-paid due wholly after the end is cut to what was paid and reviewed in full (BW-EE-1)', async () => {
+  const lease = await earlyLease(S.u6, 'L-FEE-06');
+  const dues_ = await rentDues(lease);
+  // Pay the first two dues and 1000 of the third (wholly after day 0).
+  const amount = Number(dues_[0].amount) + Number(dues_[1].amount) + 1000;
+  const rec = (await call(U.boss, 'app_pm_rent_action', 'receipt_record', { lease_id: lease, amount: String(amount), received_on: day(-1), method: 'bank_transfer', reference: 'TRX-EE-6' })).id;
+  await call(U.boss, 'app_pm_rent_action', 'receipt_verify', { id: rec });
+  await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: lease, reason: 'SAMPLE: left early, part paid', ended_on: day(0) });
+  const now = await rentDues(lease);
+  const third = now.find((d) => d.period_from > day(0) && Number(d.allocated) > 0), fourth = now.find((d) => d.period_from > day(0) && Number(d.allocated) === 0);
+  near(third.amount, 1000, 'cut to what was paid'); assert.equal(third.review, true); near(third.after_end, 1000, 'all of it was paid for after the end');
+  assert.equal(fourth.gone, true, 'an unpaid due after the end is dropped');
+});
+
+await check('a closed month keeps the spanning due whole and sends it to refund review (BW-EE-2)', async () => {
+  const lease = await earlyLease(S.u7, 'L-FEE-07');
+  const span = (await rentDues(lease)).find((d) => d.period_from <= day(0) && d.period_to >= day(0));
+  const ws_ = await scalar(`select workspace_id from app_pm_dues where id = $1`, [span.id]);
+  const due_on = await scalar(`select to_char(due_on, 'YYYY-MM') from app_pm_dues where id = $1`, [span.id]);
+  await db.query(`insert into app_pm_periods(workspace_id, period, status) values ($1, $2, 'closed') on conflict do nothing`, [ws_, due_on]);
+  try {
+    await call(U.boss, 'app_pm_leasing_action', 'terminate', { lease_id: lease, reason: 'SAMPLE: left early, closed month', ended_on: day(0) });
+  } finally { await db.query(`delete from app_pm_periods where workspace_id = $1 and period = $2`, [ws_, due_on]); }
+  const kept = (await rentDues(lease)).find((d) => d.id === span.id);
+  near(kept.amount, span.amount, 'a closed month leaves the spanning due whole (BW-EE-2)');
+  assert.equal(kept.review, true, 'and sends it to refund review');
+  near(kept.after_end, Math.max(Number(kept.allocated) - earnedOf(kept), 0), 'with what was paid for after the end');
 });
 
 console.log(`${passed} checks passed`);

@@ -231,7 +231,7 @@ export function LeaseRecord({
     return (
       <RenewLeaseTask
         leaseId={id}
-        onOpenLease={(other) => { setRenew(false); openLease(other); }}
+        onOpenLease={(other) => { setRenew(false); onChanged(); openLease(other); }}
         onClose={() => setRenew(false)}
         onDone={() => {
           setRenew(false);

@@ -48,9 +48,9 @@ const runner = join(root, 'scripts', 'product', 'check-design-screens.mjs');
  * checks count as 120. They decide only the order and which part a check runs in, never whether it runs.
  */
 export const SLOW = {
-  // legal.mjs: 820 s a width on GitHub; per language est., the Arabic part also runs the cases that set their own language.
-  'legal.mjs (phone_ar)': 450 /* est. */, 'legal.mjs (phone_en)': 370 /* est. */,
-  'legal.mjs (computer_ar)': 450 /* est. */, 'legal.mjs (computer_en)': 370 /* est. */, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
+  // legal.mjs's four parts, measured on GitHub (run 49262128832, 14 Dec 2026; 820 s a width before).
+  'legal.mjs (phone_ar)': 338, 'legal.mjs (phone_en)': 337,
+  'legal.mjs (computer_ar)': 345, 'legal.mjs (computer_en)': 326, 'marketing-controls.mjs': 710, 'shell.mjs': 336,
   'dashboards.mjs': 323, 'inventory-nested.mjs': 303, 'chats.mjs': 300, 'records.mjs': 300 /* est. */, 'setup.mjs': 276,
   // property.mjs's twelve parts, measured on GitHub (run 49248300159, 14 Dec 2026).
   'property.mjs (phone_ar_work)': 294, 'property.mjs (phone_ar_money)': 409, 'property.mjs (phone_ar_leasing)': 464,

@@ -83,7 +83,7 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
       <WhatsAppLineBanner className="border-x-0 border-t-0" />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left: list. Hidden when there is room for one pane and a chat is selected. */}
-        <div className={`chats-split__list shrink-0 flex-col ${onePane ? 'w-full' : 'w-[360px]'} ${onePane && recordId ? 'hidden' : 'flex'}`}>
+        <div className={`chats-split__list shrink-0 flex-col ${onePane ? 'w-full' : 'w-[400px]'} ${onePane && recordId ? 'hidden' : 'flex'}`}>
           <ChatList selectedRecordId={recordId ?? null} />
         </div>
 

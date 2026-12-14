@@ -27,7 +27,7 @@ import { matchesNameOrPhone } from './lib/salesClientFilters';
 import { ALL_KINDS, callKind, kindTabs, whatsappKind } from './lib/taskKinds';
 import { ALL_FOLLOWUP_FILTERS, AllFollowups } from './components/work/AllFollowups';
 import { matchingObligations, showsWaitingMessages, useResponseBoard, WaitingMessages } from './components/work/WaitingMessages';
-import { QualityCorrections, useDutyNote } from './components/work/WorkNotices';
+import { QualityCorrections, useDutyHeader } from './components/work/WorkNotices';
 import { AppointmentsList, TaskLaneList, WORK_PAGE } from './components/work/WorkLists';
 import { recordsFirst, WorkTaskCard } from './components/work/WorkTaskCard';
 import { lateCount, WORK_LANES, type WorkLane } from './components/work/workRules';
@@ -189,7 +189,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
         : nothing ? (responses.settled ? 'empty' : 'loading')
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
-  const dutyNote = useDutyNote(language);
+  const duty = useDutyHeader(language);
   // P13.S1.2: «عميل جديد» sits in the header row (in the bottom bar on a phone). It is the main button only while no card
   // holds the screen's one main action (P1.2); then it is the row's secondary button. Only with the work shown: the empty
   // state offers it itself, and loading, failure and no access offer nothing.
@@ -218,12 +218,13 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
 
   return (
     <div className="my-work sales-home" dir={standardDirection(language)}>
-      {/* P13.F1: one header row: the title, today's date, the duty roster's line as the quiet note (which duties I hold
-          right now; it says what the lists below hold) and «عميل جديد». */}
+      {/* P13.F1: one header row: the title, today's date, my duty as a tag (on duty and until when; the whole line,
+          which duties and the next one, behind the ⓘ) and «عميل جديد». */}
       <PageTop
         title={t.title}
         kind={formatDate(toDateValue(today), today, language)}
-        note={dutyNote ?? undefined}
+        tags={duty ? [duty.tag] : undefined}
+        help={duty?.help}
         primary={newClient && newClientIsMain ? newClient : undefined}
         secondaryButton={newClient && !newClientIsMain ? newClient : undefined}
         phone={narrow}

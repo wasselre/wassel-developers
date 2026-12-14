@@ -1,6 +1,6 @@
 /**
  * My Work's two notices: the duty line (which duties I hold right now and until when, from app_my_duty, refreshed
- * every minute while visible; PARITY B1), shown as the header's note, and the corrections from my own quality reviews
+ * every minute while visible; PARITY B1), shown as a header tag with the whole line behind the ⓘ, and the corrections from my own quality reviews
  * (Level Zero phase 5, acknowledged with «اطلعت عليها»; PARITY F1–F4). Both stay away when there is nothing to say or they cannot load.
  */
 import { useEffect, useState } from 'react';
@@ -9,17 +9,21 @@ import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { latinDigits } from '@/components/ui/standard/format';
 import type { StandardLanguage } from '@/components/ui/standard/language';
+import type { PageHelp, PageTag } from '@/components/ui/standard/PageTop';
 import type { MyDuty } from '@/lib/access/types';
 import { loadMyDuty, myDutyLine } from '@/lib/levelZero/duties';
 import { RUBRIC, acknowledgeReview, loadMyReviews, type MyReview } from '@/lib/levelZero/report';
 import { workText } from './workText';
 
+/** The duty as My Work's header shows it (P13.S1.1, S7.1; UI-SH-1, UI-SH-3): a short tag that says at a glance whether
+ *  I am on duty and until when, and the whole line (which duties, the next one) behind the title's ⓘ. */
+export interface DutyHeader { tag: PageTag; help: PageHelp }
+
 /**
- * The duty line's words (which duties I hold right now and until when, or the next duty), refreshed every minute while
- * visible; null while it loads or cannot. My Work shows them as its header's quiet note (P13.S1, the row's end): they
- * say what the page's lists hold, so they no longer take a row of their own. Times in Latin digits (B6.1).
+ * The duty line (which duties I hold right now and until when, or the next duty), refreshed every minute while visible;
+ * null while it loads or cannot. Times in Latin digits (B6.1).
  */
-export function useDutyNote(language: StandardLanguage): string | null {
+export function useDutyHeader(language: StandardLanguage): DutyHeader | null {
   const [duty, setDuty] = useState<MyDuty | null>(null);
   useEffect(() => {
     let live = true;
@@ -31,8 +35,17 @@ export function useDutyNote(language: StandardLanguage): string | null {
     return () => { live = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
   if (!duty) return null;
-  const line = myDutyLine(duty, language === 'ar');
-  return latinDigits([line.text, line.next].filter(Boolean).join(' · '));
+  const isAr = language === 'ar';
+  const line = myDutyLine(duty, isAr);
+  // The line ends in «حتى 10:00 م» / "until 10:00 pm" when the duty has an end: the tag keeps that end.
+  const until = line.onDuty ? line.text.match(isAr ? / (حتى .+)$/ : / (until .+)$/)?.[1] : undefined;
+  const label = line.onDuty
+    ? (isAr ? `في المناوبة${until ? ` ${until}` : ''}` : `On duty${until ? ` ${until}` : ''}`)
+    : (isAr ? 'لست في المناوبة' : 'Not on duty');
+  return {
+    tag: { key: 'duty', label: latinDigits(label), tone: line.onDuty ? 'success' : 'quiet' },
+    help: { topic: isAr ? 'المناوبة' : 'Duty', content: latinDigits([line.text, line.next].filter(Boolean).join(' · ')) },
+  };
 }
 
 export function QualityCorrections({ language }: { language: StandardLanguage }) {

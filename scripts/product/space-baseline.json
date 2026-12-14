@@ -24,6 +24,7 @@
     "pm/today",
     "pm/unit",
     "procurement/requests",
+    "sales/client",
     "sales/clients",
     "sales/mywork",
     "setup/start",
@@ -127,6 +128,7 @@
     }
   },
   "added": {
+    "sales/client": "Sales design move 2: the client page on the shared record layout, measured first here",
     "sales/clients": "Sales clients list on the design standard (owner order 14 Dec 2026), measured beside the side menu"
   }
 }

@@ -233,7 +233,8 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
 
   return (
     <>
-      <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />
+      {/* A phone's map keeps the screen for the map: the boxes stay with the list (UI-M2). */}
+      {!(phone && map) && <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />}
       <ListControls
         search={list.search}
         onSearchChange={list.setSearch}

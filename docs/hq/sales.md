@@ -91,11 +91,18 @@ out would fall back to its default (the referral day to today, the commission to
   levels above it, and refuses a level that does not match (`invalid_request`, detail `districtId`/`cityId`/`regionId`).
   The office's exact point comes from a pasted Google Maps link (read in the browser by `readMapsPoint` in
   `src/lib/urlUtils.ts`: the place pin, then the viewport, then `q`/`query`/`ll`), from «استخدام موقعي الحالي» (the
-  browser's location, for a walk-in), or typed as latitude and longitude. A short `maps.app.goo.gl` link hides its
-  point behind a redirect the browser cannot follow: the card says so and asks for the full link or the coordinates.
+  browser's location, for a walk-in), or typed as latitude and longitude. A short `maps.app.goo.gl` or `goo.gl/maps`
+  link hides its point behind redirects the browser cannot follow: the `hq-sales` function follows them (`/expand-link`:
+  only those two short hosts to start, only Google's maps hosts on the way, at most five steps of eight seconds, no
+  cookies) and the editor reads the point from the full address; when that fails (sample mode, Google not answering)
+  the card asks for the full link or the coordinates.
   The database keeps the pair whole or empty (detail `office`) and within range. «فتح في خرائط Google» is a plain link
   to `https://www.google.com/maps?q=<lat>,<lng>` (no map service, no key); «نسخ الإحداثيات» copies them. A company that
-  only has the research file's city text shows it as such.
+  only has the research file's city text shows it as «المدينة كما وردت في ملف البحث: …» (and only there: «التفاصيل»
+  no longer repeats it), and its editor starts with the region and city that text reads as
+  (`location.suggested`, from `control_private.hq_sales_text_place`). The pickers' empty choices read «بلا منطقة»,
+  «بلا مدينة», «بلا حي». On a phone, a card being edited puts its Save and Cancel in the bottom bar instead of the
+  page's own buttons.
 - **«القيمة»**: «القيمة التقديرية لمشاريعهم» and «قيمة الصفقة المتوقعة لوصل (سنويًا)», in riyals with the shared money
   format, both optional, never below zero.
 - **«الملفات»**: documents, pictures and audio up to 50 MB (`FileAdder`), five shown then «عرض الكل», each opened through
@@ -106,24 +113,40 @@ out would fall back to its default (the referral day to today, the commission to
   required. On save the recording is stored, the contact and its note are saved together (`hq_sales_activity_add` with
   `voice`), and transcription starts. The log shows «استماع» (the player loads on demand), «جارٍ تحويل الصوت إلى نص…»
   while waiting (the page asks every 15 seconds), the text when it is ready with «نسخ إلى «ماذا حدث»», and on failure
-  what to do («أعد المحاولة», or listen and write it). The contact window has no «إرفاق ملف»: files belong to the
-  company's «الملفات» card.
+  what to do («أعد المحاولة», or listen and write it). Someone who only views sees «بانتظار التحويل إلى نص.» (no time
+  promised: only those who manage ask the transcriber). A submission that never reached the transcriber is marked
+  failed at once; one asked more than five minutes ago with no job is marked failed when next checked. The contact
+  window has no «إرفاق ملف»: files belong to the company's «الملفات» card.
+- **«كتابة ما حدث» / «تعديل ما حدث»** on a logged contact (`hq.sales.manage`), where `hq_sales_activity_outcome` allows
+  it: a contact with no text yet, or one with a voice note (kept or deleted). A contact logged in words keeps its words.
+- **«حذف التسجيل»** on a contact's voice note (`hq.sales.manage`): the note leaves the contact at once with «تراجع»; after
+  the undo time the function deletes the file and its stored copy (`/file-delete`), and the contact keeps
+  «حُذف التسجيل الصوتي.» (`hq_sales_activities.voice_removed_at`).
+- Amounts: HQ's page now loads the app's own Tajawal (`Wassel Tajawal`, `control/app/index.html`) as the company app
+  does (`src/brand.css`), so «ر.س» beside an amount and in labels shows as the official riyal symbol (B6.2).
 
 ## الخريطة (the sales map, owner, 15 Dec 2026)
 
 - The same companies as the list: the map sits under the same boxes and filter row (`useListState('sales')`), so a
   filter, a box or a search narrows the map exactly as it narrows the list.
-- Each company stands at its office point; else at the centre of its district, else of its city (a city picked from
-  the geography, or the research file's city text matched to a geography city by its Arabic or English name), drawn as
-  an outlined pin, and its card says «الموقع تقريبي: مركز الحي» or «… مركز المدينة». Companies on one centre stand
-  around it on a small spiral (about 250 m apart) so that zooming in parts them. A company with none of these counts
-  under «بلا موقع»; that count opens the list of them, and each opens its company.
-- Above the map: «الكل · على الخريطة (منها … بموقع تقريبي) · بلا موقع», and the colour key. Pins are coloured by stage
+- Each company stands at its office point; else at the centre of its district, drawn as an outlined pin (its card
+  says «الموقع تقريبي: مركز الحي»; companies on one district centre stand around it on a small spiral, about 250 m
+  apart). Companies known only by their city (a city picked from the geography, or the research file's city text read
+  by `control_private.hq_sales_text_place`: the bracketed note dropped, a few spellings mapped, «الشرقية» a region only)
+  gather into **one marker at the city centre**, «الرياض · 673 بلا حي أو عنوان», whose card lists them, each opening
+  its company. «المواقع الدقيقة وما على مستوى الحي فقط» hides those markers. A company with none of these counts under
+  «بلا موقع»; that chip opens the list of them, and each opens its company.
+- The map fits every pin when it opens (once its box has its size), when the box changes size, and when the filter
+  changes, until the person moves it. «موقعي» brings the map to the person's own place with a «أنت هنا» dot.
+- Above the map on a computer: «الكل · على الخريطة (منها … بموقع تقريبي) · بلا موقع», the colour key, the switch and
+  «موقعي»; the map fills the rest of the window. On a phone the boxes are left out, the map takes the screen between
+  the top and bottom bars, and a chip on it («على الخريطة … · بلا موقع …») opens a sheet with the counts, the «بلا موقع»
+  list, the colour key and the switch. Pins are coloured by stage
   in Wassel's colours (عميل محتمل; تواصل أولي and اجتماع; عرض ببياناته and تجربة; تعاقد; لم تتم); a gathered pin keeps
   its colour when its companies share one, and is plain white when they differ.
 - The map is `src/components/map/PlacesMap.tsx` (docs/places-map.md): named pins that gather as «الاسم +N», numbered
   pins past 80 that zoom in when pressed, the card above the pin (a sheet at the bottom on a phone), zoom and full screen.
-  Its card: name, stage, district and city, owner, next step, expected deal value, and «فتح». Coming back from a
+  Its card: name, stage, district and city, owner, next step, expected deal value, and «فتح الشركة». Coming back from a
   company opened from the map returns to the map with that company's card open. «عرض على الخريطة» in a company's
   «الموقع» card opens the map on it (`#/sales?view=map&focus=<id>`).
 - On a phone the map is the full width, with no «إضافة شركة» bar over it. HQ draws no district names (it has no
@@ -140,17 +163,23 @@ out would fall back to its default (the referral day to today, the commission to
   (`country_id`, `region_id`, `city_id`, `district_id`, `office_lat`, `office_lng`, `office_maps_url`,
   `projects_value_sar`, `deal_value_sar`; the free-text `city` stays), `hq_sales_files` and `hq_sales_upload_slots`,
   the private `hq-sales` bucket (50 MB; documents, pictures, audio) with its storage policies
-  (`public.hq_sales_storage_ok`: read with `hq.sales.view` when the object is a company file, upload with
+  (`control_private.hq_sales_storage_ok`, which `authenticated` may execute: a policy keeps the function by its id, so
+  the operator needs no use of the schema; read with `hq.sales.view` when the object is a company file, upload with
   `hq.sales.manage` only into the operator's own slot reserved within the hour, delete only of an own upload no file
   uses; second factor as elsewhere). New functions: `hq_sales_geo`, `hq_sales_file_reserve/register/get/delete`,
-  `hq_sales_transcript_begin/job`, `hq_sales_activity_outcome` (only for a contact with a voice note), and
-  `hq_sales_transcript_result` for the service role only. `hq_sales_list`, `hq_sales_prospect`,
+  `hq_sales_transcript_begin/job`, `hq_sales_activity_outcome` (a contact with no text yet or with a voice note, kept
+  or deleted), and, for the service role only, `hq_sales_transcript_result` and `control_private.hq_sales_backfill_places`. `hq_sales_list`, `hq_sales_prospect`,
   `hq_sales_prospect_save` and `hq_sales_activity_add` are replaced with the same signatures and every earlier rule.
   Audits carry numbers, kinds and the keys sent, never a name, a place, a value, a file name or a transcript.
-- Function `control/supabase/functions/hq-sales` (`/file-url`, `/file-delete`, `/transcribe`), called by HQ with the
-  operator's session; every call runs in the database as that operator. Transcription is fal's wizper through the
-  queue (`control/supabase/functions/_shared/wizper.mjs`, the same rules as the development space: detected language
-  first, Arabic forced when the answer is empty or neither Arabic nor English). Without `FAL_KEY` it answers 503
+- Function `control/supabase/functions/hq-sales` (`/file-url`, `/file-delete`, `/transcribe`, `/expand-link`), called by
+  HQ with the operator's session; every call runs in the database as that operator. Transcription is fal's wizper
+  through the queue (`control/supabase/functions/_shared/wizper.mjs`; hq-dev keeps its own copy of the same rules for now:
+  detected language first, Arabic forced when the answer is empty or neither Arabic nor English).
+- **Known follow-up: leftover stored objects.** `/file-delete` lets the database row go first, then removes the stored
+  object, trying twice; if storage still refuses, it logs «a deleted file's stored object could not be removed» with the
+  file's id (never its path or name) and the object stays in the private bucket, unreadable through HQ (no file row
+  points at it). A periodic sweep of `hq-sales` objects with no `hq_sales_files` row and no open upload slot is the
+  follow-up; until then such objects can be listed and removed by hand with the service role. Without `FAL_KEY` it answers 503
   `transcription_not_set_up` and HQ says transcription is not set up yet.
 - Geography: `control/scripts/load-geography.mjs` writes idempotent upsert SQL from `data/geography/*.ndjson.gz` and
   never connects (2 countries, 20 regions, 190 cities, 5,129 districts; about 0.9 MB of SQL). A second run changes
@@ -166,7 +195,11 @@ out would fall back to its default (the referral day to today, the commission to
 2. Geography: `node control/scripts/load-geography.mjs --out /tmp/hq-geography.sql`, then run that file against
    Control with `node scripts/db.mjs --write --step <release>:geography ... --file /tmp/hq-geography.sql` (its header
    names the target flags; the same way the research file was imported). Until then the pickers are empty and the add-company
-   window keeps its city text box.
+   window keeps its city text box. The file ends with `SELECT control_private.hq_sales_backfill_places()`, run once the
+   cities are in: companies whose four place ids are all empty take the country, region and city their research city
+   text reads as (ids already set are never touched; a rerun changes nothing). Its answer is
+   `{cities, regionsOnly, unmatched: [{text, count}]}`: the spellings left unmatched (city texts only, no company names)
+   are for the owner to map by hand or to add to the alias list in the migration.
 3. Function: `node scripts/fleet/stack-functions.mjs --out <dir> --control` and the stack's install step, as for hq-dev.
 4. Map keys for the HQ build: `cloudbuild/hq.yaml` takes `_ARCGIS_API_KEY_SECRET` and `_GOOGLE_MAPS_API_KEY_SECRET`
    (Secret Manager versions), reads them like `cloudbuild/app.yaml`, and passes them through `hq.Dockerfile` to
@@ -174,7 +207,9 @@ out would fall back to its default (the referral day to today, the commission to
    `HQ_ARCGIS_KEY_SECRET` and `HQ_MAPS_KEY_SECRET`). Neither value is ever printed. Secrets that exist today (15 Dec
    2026): Esri `projects/wassel-ksa-shared/secrets/arcgis-api-key`; Google only the test company's
    `projects/wassel-wd-test/secrets/wd-test-app-vite-google-maps-api-key` (the production app's Google key was not found
-   in a project this account can list). The HQ build's service account needs secretAccessor on each, and
+   in a project this account can list). **Production HQ leaves `_GOOGLE_MAPS_API_KEY_SECRET` empty** (never the test
+   company's key) until a production Google key is chosen; the map then uses Esri alone, and only falls back to
+   saying it could not load if Esri does not answer. The HQ build's service account needs secretAccessor on each, and
    **`hq.wassel.re` must be added to the allowed sites (HTTP referrers) of both keys** in the Esri and Google consoles,
    or the map is refused and HQ falls back or says it could not load. HQ sends no Content-Security-Policy and has no
    network guard (`server/hq.ts`, `src/lib/isolation` is the company app's), so nothing else needs opening for Esri's

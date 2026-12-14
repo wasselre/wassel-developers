@@ -115,7 +115,10 @@ export function geographySql(bundle) {
   const { rows, skipped } = mapBundle(bundle);
   const parts = ['-- HQ geography (control/scripts/load-geography.mjs). Rerunning it changes nothing.', 'BEGIN;'];
   for (const level of LEVELS) parts.push(...upsertSql(level, rows[level]));
-  parts.push('COMMIT;', '');
+  // Then, once the cities are there, the companies whose location is empty take the place their research city text
+  // reads as (control_private.hq_sales_backfill_places: ids already set are never touched; a rerun changes nothing).
+  // Its answer lists how many got a city, a region only, and the spellings left unmatched.
+  parts.push('COMMIT;', 'SELECT control_private.hq_sales_backfill_places() AS backfill;', '');
   return { sql: parts.join('\n'), counts: Object.fromEntries(LEVELS.map((level) => [level, rows[level].length])), skipped };
 }
 

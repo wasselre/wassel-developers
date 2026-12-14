@@ -44,6 +44,8 @@ describe('load-geography', () => {
     const report = execFileSync(process.execPath, [SCRIPT, '--out', out], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     expect(report).toBe('');
     const sql = readFileSync(out, 'utf8');
+    // The companies' places from their research city text, once the cities are in.
+    expect(sql.trimEnd().endsWith('SELECT control_private.hq_sales_backfill_places() AS backfill;')).toBe(true);
     await db.exec(sql);
     expect(await counts()).toEqual({ countries: 2, regions: 20, cities: 190, districts: 5129 });
     const [riyadh] = (await db.query(`SELECT c.center_lat, c.center_lng, r.name_ar FROM public.hq_geo_cities c

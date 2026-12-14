@@ -26,10 +26,10 @@ import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { emailProblem, phoneProblem } from './AddRecords';
 import { lastOpenedFromMap } from './salesMapPins';
-import { FilesCard, LocationCard, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
+import { FilesCard, LocationCard, OutcomeInLog, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
-  Card, Pairs, SalesState, Terms, dayWords, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+  Card, EditActions, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
 } from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
@@ -49,6 +49,7 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   const [open, setOpen] = useState<Window | null>(null);
   const failure = useSaveFailure();
   const { run } = useUndoableAction();
+  const cards = useEditingCards();
   // Opened from the map: back to the map, where this company's pin opens again.
   const back = () => navigate(lastOpenedFromMap() === id ? { name: 'sales', view: 'map' } : { name: 'sales' });
   const ready = state.kind === 'ready' ? state.data : null;
@@ -133,10 +134,12 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   );
 
   return (
+    <EditingCards.Provider value={cards.mark}>
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
+      {/* m3: while a card is edited on a phone, its Save and Cancel hold the bottom bar instead of these. */}
       <PageTop title={prospect.name} kind={w.company} tags={tags} breadcrumb={[{ label: w.title, onClick: back }]} phone={phone}
-        primary={canManage ? { label: w.logContact, onClick: () => setOpen({ kind: 'log' }) } : undefined}
-        menu={menu.length ? menu : undefined} />
+        primary={canManage && !(phone && cards.editing) ? { label: w.logContact, onClick: () => setOpen({ kind: 'log' }) } : undefined}
+        menu={menu.length && !(phone && cards.editing) ? menu : undefined} />
       {failure.banner}
       <RecordLayout
         above={<StageCard detail={detail} canManage={canManage} items={stageItems} />}
@@ -155,6 +158,7 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
           taken={(referrals ?? []).map((referral) => referral.brokerId)} open={open?.kind === 'referral'} onClose={() => setOpen(null)} onSaved={saved} />
       )}
     </div>
+    </EditingCards.Provider>
   );
 }
 
@@ -217,10 +221,9 @@ function LogCard({ source, detail, canManage, onChanged, onFailure }: {
                 {activity.withWhom && <span className="text-base font-bold text-brand-shade">{w.withWhom('')}<bdi>{activity.withWhom}</bdi></span>}
                 <span className="text-sm text-brand-earth">{whenWords(activity.at, language)}</span>
               </div>
-              {activity.outcome
-                ? <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade"><bdi>{activity.outcome}</bdi></p>
-                : <p className="text-base text-brand-earth">{w.voiceOnly}</p>}
+              <OutcomeInLog source={source} activity={activity} canManage={canManage} onChanged={onChanged} onFailure={onFailure} />
               {activity.voice && <VoiceInLog source={source} activity={activity} canManage={canManage} onChanged={onChanged} onFailure={onFailure} />}
+              {!activity.voice && activity.voiceRemoved && <p className="text-sm text-brand-earth">{w.voiceRemoved}</p>}
               {activity.byName !== null && <p className="text-sm text-brand-earth">{w.by('')}<bdi>{personWords(activity.byName, w.noName)}</bdi></p>}
             </li>
           ))}
@@ -231,7 +234,7 @@ function LogCard({ source, detail, canManage, onChanged, onFailure }: {
 }
 
 type DetailsDraft = {
-  name: string; city: string; ownerId: string; source: string; checked: Checked; phone: string; email: string; website: string;
+  name: string; ownerId: string; source: string; checked: Checked; phone: string; email: string; website: string;
   projects: string; units: string; notes: string;
 };
 
@@ -247,7 +250,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
   const startEdit = () => {
     setTried(false);
     setDraft({
-      name: prospect.name, city: prospect.city ?? '', ownerId: prospect.ownerId ?? '', source: prospect.source ?? '', checked: prospect.checked,
+      name: prospect.name, ownerId: prospect.ownerId ?? '', source: prospect.source ?? '', checked: prospect.checked,
       phone: prospect.phone ?? '', email: prospect.email ?? '', website: prospect.website ?? '',
       projects: prospect.projects === null ? '' : String(prospect.projects), units: prospect.units ?? '', notes: prospect.notes ?? '',
     });
@@ -266,7 +269,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
     const text = (value: string) => value.trim() || null;
     try {
       await saveProspect(source, prospect.id, {
-        name: draft.name.trim(), city: text(draft.city), ownerId: draft.ownerId || null, source: (draft.source || null) as LeadSource | null,
+        name: draft.name.trim(), ownerId: draft.ownerId || null, source: (draft.source || null) as LeadSource | null,
         checked: draft.checked, phone: text(draft.phone), email: text(draft.email), website: text(draft.website),
         projects: draft.projects.trim() ? Number(draft.projects) : null, units: text(draft.units), notes: text(draft.notes),
       });
@@ -291,7 +294,6 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
         // F2: edited in place, saved together.
         <div className="flex flex-col gap-4">
           <TextField label={w.name} value={draft.name} onChange={(value) => set('name', value)} required error={tried ? problems.name : undefined} />
-          <TextField label={w.city} value={draft.city} onChange={(value) => set('city', value)} optional />
           <SelectField label={w.owner} value={draft.ownerId} onChange={(value) => set('ownerId', value)}
             options={[{ value: '', label: w.noOwner }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' }))]} />
           <SelectField label={w.sourceLabel} value={draft.source} onChange={(value) => set('source', value)}
@@ -304,14 +306,13 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
           <TextField label={w.projects} value={draft.projects} onChange={(value) => set('projects', value)} optional dir="ltr" inputMode="numeric" error={tried ? problems.projects : undefined} />
           <TextField label={w.units} value={draft.units} onChange={(value) => set('units', value)} optional />
           <TextField label={w.notes} value={draft.notes} onChange={(value) => set('notes', value)} optional textarea rows={3} />
-          <div className="flex flex-wrap gap-2">
+          <EditActions>
             <Button tone="main" busy={busy} onClick={save}>{w.saveDetails}</Button>
             <Button tone="quiet" onClick={() => setDraft(null)} disabled={busy}>{w.cancel}</Button>
-          </div>
+          </EditActions>
         </div>
       ) : (
         <Pairs items={[
-          { label: w.city, value: prospect.city && <bdi>{prospect.city}</bdi> },
           { label: w.owner, value: ownerName(owners, prospect.ownerId, w.noName) },
           { label: w.sourceLabel, value: prospect.source ? w.source[prospect.source] : null },
           { label: w.checkedLabel, value: w.checked[prospect.checked] },

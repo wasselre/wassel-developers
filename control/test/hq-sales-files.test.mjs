@@ -59,7 +59,7 @@ beforeAll(async () => {
     CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     GRANT USAGE ON SCHEMA storage TO authenticated,anon,service_role;
-    GRANT SELECT ON storage.objects TO authenticated;
+    GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
     CREATE SCHEMA auth;
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
@@ -176,6 +176,34 @@ describe('location and values', () => {
     expect(items[district]).toMatchObject({ approxLat: 26.45, approxLng: 50.12, approxOf: 'district' });
     expect(items[typed]).toMatchObject({ cityId: null, approxLat: 24.7, approxLng: 46.7, approxOf: 'city' });
     expect(items[nowhere]).toMatchObject({ approxLat: null, approxOf: null });
+    expect(items[typed]).toMatchObject({ approxCityId: RIYADH, approxCityAr: 'الرياض' });
+    expect(items[district]).toMatchObject({ approxCityId: null });
+  });
+
+  it('reads the research city text as a place, suggests it to the editor, and backfills it once', async () => {
+    const id = async (name, city) => (await call(SELLER, 'hq_sales_prospect_save', null, { name, city })).id;
+    const noted = await id('Noted', 'الرياض (المقر)');
+    const unsure = await id('Unsure', 'الدمام (محتمل)');
+    const east = await id('East', 'الشرقية (الخبر) - غير مؤكد');
+    const nowhere = await id('Nowhere', 'Atlantis');
+    const chosen = (await call(SELLER, 'hq_sales_prospect_save', null, { name: 'Chosen', city: 'الدمام', cityId: RIYADH })).id;
+    const items = Object.fromEntries((await call(VIEWER, 'hq_sales_list')).items.map((item) => [item.id, item]));
+    expect(items[noted]).toMatchObject({ approxOf: 'city', approxCityId: RIYADH });
+    expect((await call(VIEWER, 'hq_sales_prospect', unsure)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: DAMMAM });
+    expect((await call(VIEWER, 'hq_sales_prospect', east)).location.suggested).toEqual({ countryId: SA, regionId: EAST_REGION, cityId: null });
+    expect((await call(VIEWER, 'hq_sales_prospect', chosen)).location.suggested).toBeNull();
+
+    // Only the service role runs it; ids already set are never overwritten; a second run changes nothing.
+    await refusal(as(SELLER, 'SELECT control_private.hq_sales_backfill_places()'), '42501', 'permission denied for schema control_private');
+    const first = (await as(null, 'SELECT control_private.hq_sales_backfill_places() AS r'))[0].r;
+    expect(first).toEqual({ cities: 2, regionsOnly: 1, unmatched: [{ text: 'Atlantis', count: 1 }] });
+    const rows = Object.fromEntries((await db.query('SELECT id, country_id, region_id, city_id FROM public.hq_sales_prospects')).rows.map((row) => [row.id, row]));
+    expect(rows[noted]).toMatchObject({ country_id: SA, region_id: RIYADH_REGION, city_id: RIYADH });
+    expect(rows[east]).toMatchObject({ region_id: EAST_REGION, city_id: null });
+    expect(rows[chosen]).toMatchObject({ city_id: RIYADH });
+    expect(rows[nowhere]).toMatchObject({ city_id: null, region_id: null });
+    expect((await as(null, 'SELECT control_private.hq_sales_backfill_places() AS r'))[0].r).toEqual(
+      { cities: 0, regionsOnly: 0, unmatched: [{ text: 'Atlantis', count: 1 }] });
   });
 
   it('audits the keys sent, never a place, a value or a name', async () => {
@@ -229,14 +257,32 @@ describe('voice notes', () => {
     expect(detail.activities[0]).toMatchObject({ outcome: null,
       voice: { id: added.voiceId, kind: 'voice', durationS: 42, transcriptStatus: 'none', activityId: added.id } });
 
-    // Only a contact with a voice note takes its outcome afterwards.
+    // A contact logged in words keeps its words; one with a voice note (or no text) takes its text afterwards.
     const plain = await call(SELLER, 'hq_sales_activity_add', id, { kind: 'call', outcome: 'Called' });
     await refusal(call(SELLER, 'hq_sales_activity_outcome', plain.id, 'x'), 'P0002', 'activity_not_found');
+    await refusal(call(VIEWER, 'hq_sales_activity_outcome', added.id, 'x'), '42501', 'permission_required');
     await call(SELLER, 'hq_sales_activity_outcome', added.id, 'اتفقنا على عرض تجريبي');
     detail = await call(VIEWER, 'hq_sales_prospect', id);
     expect(detail.activities.find((a) => a.id === added.id).outcome).toBe('اتفقنا على عرض تجريبي');
     const audit = (await db.query(`SELECT detail::text AS d FROM public.fleet_audit WHERE action = 'sales_activity_added' ORDER BY id`)).rows;
     expect(audit.some((row) => row.d.includes('"voice": true'))).toBe(true);
+
+    // Deleting the voice note leaves a line on the contact, and its text can still be changed.
+    const gone = await call(SELLER, 'hq_sales_file_delete', added.voiceId);
+    expect(gone.path).toBe(voice.path);
+    detail = await call(VIEWER, 'hq_sales_prospect', id);
+    expect(detail.activities.find((a) => a.id === added.id)).toMatchObject({ voice: null, voiceRemoved: true });
+    await call(SELLER, 'hq_sales_activity_outcome', added.id, 'كتبتها بعد حذف التسجيل');
+  });
+
+  it('gives the function the time a transcript was asked, so a lost request can be marked failed', async () => {
+    const { id } = await call(SELLER, 'hq_sales_prospect_save', null, { name: 'Lost Example' });
+    const voice = { ...(await stored(SELLER, id, 'v.webm', 'audio/webm')), durationS: 3 };
+    const added = await call(SELLER, 'hq_sales_activity_add', id, { kind: 'call', voice });
+    await call(SELLER, 'hq_sales_transcript_begin', added.voiceId);
+    const job = await call(SELLER, 'hq_sales_transcript_job', added.voiceId);
+    expect(job).toMatchObject({ status: 'pending', job: null });
+    expect(Date.now() - new Date(job.at).getTime()).toBeLessThan(60_000);
   });
 
   it('lets only the service role write a transcript, and only for the current job', async () => {
@@ -264,23 +310,31 @@ describe('voice notes', () => {
 });
 
 describe('storage rule', () => {
-  const ok = (user, name, action, aal = 'aal2') => as(user, 'SELECT public.hq_sales_storage_ok($1, $2) AS ok', [name, action], aal).then(([row]) => row.ok);
+  // Through storage's own row rules, as the signed-in operator: the policies call control_private.hq_sales_storage_ok,
+  // which the operator may execute without any use of the schema.
+  const reads = async (user, name, aal = 'aal2') => (await as(user, 'SELECT count(*)::int AS n FROM storage.objects WHERE name = $1', [name], aal))[0].n > 0;
+  const puts = (user, name) => as(user, `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-sales', $1)`, [name]).then(() => true, () => false);
+  const removes = async (user, name) => (await as(user, 'DELETE FROM storage.objects WHERE name = $1 RETURNING 1', [name])).length > 0;
 
   it('lets an operator upload into their own fresh slot, read company files, and remove only an unregistered upload', async () => {
     const { id } = await call(SELLER, 'hq_sales_prospect_save', null, { name: 'Storage Example' });
     const { path } = await call(SELLER, 'hq_sales_file_reserve', id, 'plan.pdf');
-    expect(await ok(SELLER, path, 'insert')).toBe(true);
-    expect(await ok(VIEWER, path, 'insert')).toBe(false);
-    expect(await ok(VIEWER, path, 'read')).toBe(false);
-    expect(await ok(SELLER, path, 'delete')).toBe(true);
-    await db.query(`INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-sales', $1)`, [path]);
+    expect(await puts(VIEWER, path)).toBe(false);
+    expect(await puts(SELLER, path)).toBe(true);
+    expect(await reads(SELLER, path)).toBe(true);
+    expect(await reads(VIEWER, path)).toBe(false);
+    expect(await removes(VIEWER, path)).toBe(false);
+    expect(await removes(SELLER, path)).toBe(true);
+    expect(await puts(SELLER, path)).toBe(true);
     await call(SELLER, 'hq_sales_file_register', id, { path, name: 'plan.pdf', mime: 'application/pdf', size: 10 });
-    expect(await ok(VIEWER, path, 'read')).toBe(true);
-    expect(await ok(OUTSIDER, path, 'read')).toBe(false);
-    expect(await ok(SELLER, path, 'delete')).toBe(false);
-    expect(await ok(SELLER, path, 'insert')).toBe(false);
+    expect(await reads(VIEWER, path)).toBe(true);
+    expect(await reads(OUTSIDER, path)).toBe(false);
+    expect(await removes(SELLER, path)).toBe(false);
+    expect(await puts(SELLER, path)).toBe(false);
     await db.query(`INSERT INTO public.control_settings(key, value) VALUES ('hq_require_aal2', 'on') ON CONFLICT (key) DO UPDATE SET value = 'on'`);
-    expect(await ok(VIEWER, path, 'read', 'aal1')).toBe(false);
+    expect(await reads(VIEWER, path, 'aal1')).toBe(false);
+    // The rule itself stays out of reach by name: no use of control_private.
+    await refusal(as(VIEWER, 'SELECT control_private.hq_sales_storage_ok($1, $2)', [path, 'read']), '42501', 'permission denied for schema control_private');
     const [bucket] = (await db.query(`SELECT public, file_size_limit FROM storage.buckets WHERE id = 'hq-sales'`)).rows;
     expect(bucket).toEqual({ public: false, file_size_limit: 52428800 });
   });

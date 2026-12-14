@@ -184,7 +184,7 @@ describe('sales screens', () => {
     await settle(renderer, 'لماذا لم تتم؟');
     // Saving without a reason asks for one and changes nothing.
     await click(renderer, /^نقل إلى «لم تتم»$/);
-    await settle(renderer, 'اختر السبب أولاً');
+    await settle(renderer, 'اختر السبب أولًا');
     expect((await loadSales(source) as SalesList).items.find((row) => row.id === company.id)!.stage).toBe('meeting');
     await click(renderer, 'لديهم نظام آخر');
     await click(renderer, /^نقل إلى «لم تتم»$/);
@@ -307,6 +307,48 @@ describe('sales screens', () => {
     await settle(renderer, 'Turning voice into text is not set up in HQ yet');
   }, 60000);
 
+  it('writes what happened on a voice contact, and deletes its recording after the undo time', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const company = data.items.find((row) => row.stage === 'lead')!;
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'voice-note.webm', { type: 'audio/webm' });
+    await addActivityWithVoice(source, company.id, { kind: 'visit' }, { file, durationS: 42 });
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'Logged as a voice note only.');
+    await click(renderer, /^Write what happened$/);
+    await settle(renderer, 'What happened?');
+    const box = renderer.root.findAll((node) => node.type === 'textarea');
+    expect(box).toHaveLength(1);
+    await act(async () => { box[0]!.props.onChange({ target: { value: 'Agreed on a second visit' } }); });
+    await click(renderer, /^Save$/);
+    await settle(renderer, 'Agreed on a second visit');
+    expect(shown(renderer)).toContain('Edit what happened');
+    // «Delete the recording»: gone from the contact at once, deleted after the undo time; the contact says so.
+    await click(renderer, /^Delete the recording$/);
+    await settle(renderer, 'The voice note was deleted.');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5_800)); });
+    const activity = (await loadProspect(source, company.id)).activities[0]!;
+    expect(activity).toMatchObject({ voice: null, voiceRemoved: true, outcome: 'Agreed on a second visit' });
+  }, 60000);
+
+  it('starts the location editor from the research city text when the company has no place yet', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const typed = data.items.find((row) => row.cityId === null && row.regionId === null && row.city === 'الرياض')!;
+    expect((await loadProspect(source, typed.id)).location.suggested).toMatchObject({ cityId: expect.any(String), regionId: expect.any(String) });
+    const renderer = await render({ name: 'salesCompany', id: typed.id }, source);
+    await settle(renderer, 'The city as the research file has it: الرياض');
+    // m2: the research city is not repeated in «Details».
+    const details = renderer.root.find((node) => node.type === 'section' && node.props['aria-labelledby'] === 'sales-details');
+    expect(textOf(details)).not.toContain('الرياض');
+    const card = renderer.root.find((node) => node.type === 'section' && node.props['aria-labelledby'] === 'sales-location');
+    await act(async () => { card.findAll((node) => node.type === 'button' && textOf(node) === 'Edit')[0]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    await settle(renderer, () => renderer.root.findAll((node) => node.props.label === 'City' && node.props.value).length > 0);
+    const suggested = (await loadProspect(source, typed.id)).location.suggested!;
+    expect(renderer.root.findAll((node) => node.props.label === 'City' && 'value' in node.props)[0]!.props.value).toBe(suggested.cityId);
+    expect(renderer.root.findAll((node) => node.props.label === 'Region' && 'value' in node.props)[0]!.props.value).toBe(suggested.regionId);
+  }, 60000);
+
   it('lists a company’s files and takes one away only after the undo time', async () => {
     const source = createFakeHqSource();
     const company = (await loadSales(source) as SalesList).items[3]!;
@@ -328,16 +370,29 @@ describe('sales map', () => {
     const data = await loadSales(source) as SalesList;
     const exact = data.items.filter((row) => row.officeLat !== null);
     const approx = data.items.filter((row) => row.officeLat === null && row.approxLat !== null);
+    const byDistrict = approx.filter((row) => row.approxOf === 'district');
+    const byCity = approx.filter((row) => row.approxOf === 'city');
     const missing = data.items.filter((row) => row.officeLat === null && row.approxLat === null);
     expect(exact.length).toBeGreaterThan(0);
-    expect(approx.length).toBeGreaterThan(0);
+    expect(byCity.length).toBeGreaterThan(0);
     expect(missing.length).toBeGreaterThan(0);
     const renderer = await render({ name: 'sales', view: 'map' }, source);
     await settle(renderer, () => pinsOf(renderer).length > 0);
     const pins = pinsOf(renderer);
-    expect(pins.length).toBe(exact.length + approx.length);
-    expect(new Set(pins.filter((pin) => pin.props['data-approx'] === 'yes').map((pin) => pin.props['data-pin']))).toEqual(new Set(approx.map((row) => row.id)));
+    const cityIds = [...new Set(byCity.map((row) => row.approxCityId))];
+    // One marker per city for the companies known only by their city (BW-2), none of them a pin of its own.
+    expect(pins.length).toBe(exact.length + byDistrict.length + cityIds.length);
     expect(new Set(pins.filter((pin) => pin.props['data-approx'] === 'no').map((pin) => pin.props['data-pin']))).toEqual(new Set(exact.map((row) => row.id)));
+    expect(new Set(pins.filter((pin) => String(pin.props['data-pin']).startsWith('city:')).map((pin) => pin.props['data-pin'])))
+      .toEqual(new Set(cityIds.map((id) => `city:${id}`)));
+    const riyadh = byCity.filter((row) => row.approxCityId === byCity[0]!.approxCityId);
+    expect(textOf(pins.find((pin) => pin.props['data-pin'] === `city:${riyadh[0]!.approxCityId}`)!))
+      .toBe(`${riyadh[0]!.approxCityEn ?? riyadh[0]!.approxCityAr} · ${riyadh.length} with no district or address`);
+    // «Exact and district-level places only»: the city markers step aside, the rest stay.
+    await act(async () => { renderer.root.find((node) => node.props.role === 'switch').props.onClick(); });
+    await settle(renderer, () => !pinsOf(renderer).some((pin) => String(pin.props['data-pin']).startsWith('city:')));
+    expect(pinsOf(renderer).length).toBe(exact.length + byDistrict.length);
+    await act(async () => { renderer.root.find((node) => node.props.role === 'switch').props.onClick(); });
     // The counts strip: all · on the map · no location, which opens the list of the companies without one.
     const strip = textOf(renderer.root.find((node) => node.props.role === 'status' && textOf(node).startsWith('All')));
     expect(strip).toContain(`All ${data.items.length}`);
@@ -355,9 +410,11 @@ describe('sales map', () => {
     expect(won.length).toBeGreaterThan(0);
     const renderer = await render({ name: 'sales', view: 'map' }, source, ALL, 'en', '?sales-x-stage=won');
     await settle(renderer, () => pinsOf(renderer).length > 0);
-    expect(new Set(pinsOf(renderer).map((pin) => pin.props['data-pin']))).toEqual(new Set(won.map((row) => row.id)));
+    const own = pinsOf(renderer).filter((pin) => !String(pin.props['data-pin']).startsWith('city:'));
+    const cityRows = won.filter((row) => row.officeLat === null && row.approxOf === 'city');
+    expect(new Set(own.map((pin) => pin.props['data-pin']))).toEqual(new Set(won.filter((row) => !cityRows.includes(row)).map((row) => row.id)));
     // Every pin of one stage has that stage's colour.
-    expect(new Set(pinsOf(renderer).map((pin) => pin.props['data-color'])).size).toBe(1);
+    expect(new Set(own.map((pin) => pin.props['data-color'])).size).toBeLessThanOrEqual(1);
   }, 60000);
 
   it('says the map is not available in a build without map keys', async () => {
@@ -365,7 +422,7 @@ describe('sales map', () => {
     await loadSales(source);
     const renderer = await render({ name: 'sales', view: 'map' }, source);
     await settle(renderer, 'The map is not available');
-    expect(shown(renderer)).toContain('This copy of HQ has no map keys');
+    expect(shown(renderer)).toContain('The map is not switched on in this copy of HQ yet');
     expect(renderer.root.findAll((node) => node.props['data-map'] === 'stand-in')).toHaveLength(0);
   }, 60000);
 
@@ -373,15 +430,20 @@ describe('sales map', () => {
     mapKeys.esri = true;
     const source = createFakeHqSource();
     const data = await loadSales(source) as SalesList;
+    const exact = data.items.find((row) => row.officeLat !== null)!;
     const rough = data.items.find((row) => row.officeLat === null && row.approxOf === 'city')!;
     const renderer = await render({ name: 'sales', view: 'map' }, source);
     await settle(renderer, () => pinsOf(renderer).length > 0);
-    const pin = pinsOf(renderer).find((node) => node.props['data-pin'] === rough.id)!;
-    await act(async () => { pin.props.onClick(); });
-    await settle(renderer, 'Approximate location: the city centre');
-    const card = renderer.root.find((node) => node.props['data-card'] === rough.id);
+    // A company's own pin: its card and «Open the company».
+    await act(async () => { pinsOf(renderer).find((node) => node.props['data-pin'] === exact.id)!.props.onClick(); });
+    await settle(renderer, 'Open the company');
+    expect(textOf(renderer.root.find((node) => node.props['data-card'] === exact.id))).toContain(exact.name);
+    // A city's marker: the list of its companies with no district or address, each one opening.
+    await act(async () => { pinsOf(renderer).find((node) => node.props['data-pin'] === `city:${rough.approxCityId}`)!.props.onClick(); });
+    await settle(renderer, 'They stand at the city centre');
+    const card = renderer.root.find((node) => node.props['data-card'] === `city:${rough.approxCityId}`);
     expect(textOf(card)).toContain(rough.name);
-    await act(async () => { card.findAll((node) => node.type === 'button' && textOf(node) === 'Open')[0]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    await act(async () => { card.findAll((node) => node.type === 'button' && textOf(node).startsWith(rough.name))[0]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
     await settle(renderer, 'Log a contact');
     expect(shown(renderer)).toContain(rough.name);
   }, 60000);

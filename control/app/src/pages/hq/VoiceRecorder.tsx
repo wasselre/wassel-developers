@@ -126,7 +126,8 @@ export function VoiceRecorder({ value, onChange, keep = true, busy = false, labe
       ) : kept ? (
         <div className="flex flex-col gap-2">
           {url && <audio controls src={url} aria-label={T.player} className="w-full max-w-md" />}
-          <p className="text-sm text-brand-earth"><bdi dir="ltr">{clock(value.durationS)}</bdi></p>
+          {/* The player shows the length itself; the time alone only while it is not there yet. */}
+          {!url && <p className="text-sm text-brand-earth"><bdi dir="ltr">{clock(value.durationS)}</bdi></p>}
           <div className="flex flex-wrap gap-2">
             <Button tone="secondary" icon={<RotateCcw aria-hidden="true" />} disabledReason={busy ? T.busy : undefined}
               onClick={() => { onChange(null); void start(); }}>{T.again}</Button>

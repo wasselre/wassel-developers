@@ -25,6 +25,9 @@ and controls. Saad approved the look on 13 December 2026.
   (`PlacePin.color`), outlined pins for a place known only roughly (`PlacePin.approx`), its own words (`words`), its own
   count line (`showCount={false}`), and no district names (`districtNames` is optional; the company app's are loaded
   only when a map asks for a city's names).
+- Every map: the first view fits all pins once the map's box has its size (a box still laid out at nothing is waited
+  for), fits again when the box changes size and when the pins change, and stops refitting once the person moves the
+  map (drag, zoom, a pin, a group, a focus). `here` draws the person's own place as a dot and brings the map to it.
 
 ## District names
 

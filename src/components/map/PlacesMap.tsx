@@ -16,8 +16,11 @@ import { groupPins, nameHidden, nameWidth, within } from './pinGroups';
 import { placePinCard, SHEET_BELOW, type PinCardBox } from './pinCardPlace';
 import './placesMap.css';
 
-/** color: the pin's own colour (a CSS colour); approx: drawn outlined, for a place known only roughly (HQ sales). */
-export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean }
+/**
+ * color: the pin's own colour (a CSS colour); approx: drawn outlined, for a place known only roughly (HQ sales);
+ * alone: never gathered with other pins (a marker that already stands for many, such as a city's companies).
+ */
+export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean; alone?: boolean }
 /** The district names a map writes for some cities. */
 export type DistrictNames = (cityIds: string[], isAr: boolean) => Promise<LabelCandidate[]>;
 /** The company app's names, read only when a map asks for a city's names: HQ, which has none, never loads them. */
@@ -45,7 +48,7 @@ function Streets({ use: useEngine, isAr, onChange }: { use: UseMapEngine; isAr: 
   return <div ref={box} />;
 }
 
-export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing = 0, renderCard, districtNames = appDistrictNames, words, showCount = true }: {
+export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing = 0, renderCard, districtNames = appDistrictNames, words, showCount = true, here = null }: {
   pins: PlacePin[]; isAr: boolean;
   /** «Show on map» from a list: open this pin. A new nonce asks again. */
   focus?: { id: string; nonce: number } | null;
@@ -59,6 +62,8 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   words?: PlacesMapWords;
   /** False when the page says how many are on the map itself. */
   showCount?: boolean;
+  /** «موقعي»: the person's own place, drawn as a dot and brought to the middle; a new nonce asks again. */
+  here?: { lat: number; lng: number; label: string; nonce: number } | null;
 }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const wrap = useRef<HTMLDivElement>(null), cardRef = useRef<HTMLDivElement>(null);
@@ -95,11 +100,13 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   const backToPin = useCallback((id: string) => { quiet.current = true; pinNodes.current.get(id)?.button.focus({ preventScroll: true }); quiet.current = false; }, []);
   const focusCard = () => requestAnimationFrame(() => cardRef.current?.focus({ preventScroll: true }));
 
-  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}`).join('|');
+  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}:${pin.alone ? 1 : 0}`).join('|');
   const selected = pins.find((pin) => pin.id === selectedId) ?? null;
   useEffect(() => { if (selectedId && !pins.some((pin) => pin.id === selectedId)) closeCard(); }, [pinsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- The pins ----
+  /** The person moved the map (dragged, zoomed, a pin or «موقعي»): a new size no longer fits it to the pins. */
+  const moved = useRef(false);
   useEffect(() => {
     if (!engine) return;
     let off: Array<() => void> = [];
@@ -127,8 +134,10 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
       // A name by the side is drawn further in (keepInside), so that is where it can cover another.
       const wide = wrap.current?.clientWidth ?? 0;
       const where = (pin: PlacePin) => { const { x, y } = at.get(pin.id)!, half = Math.min(nameWidth(pin.name), wide) / 2; return { x: many || x < 0 || x > wide ? x : Math.max(half, Math.min(wide - half, x)), y }; };
-      const rest = pins.filter((pin) => pin.id !== shownRef.current);
-      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, where, many ? within(72) : nameHidden)), ...alone.map((pin) => ({ key: pin.id, pins: [pin] }))];
+      const rest = pins.filter((pin) => pin.id !== shownRef.current && !pin.alone);
+      const apart = pins.filter((pin) => pin.id !== shownRef.current && pin.alone);
+      const groups = [...(engine.zoom() >= ALONE_ZOOM ? rest.map((pin) => ({ key: pin.id, pins: [pin] })) : groupPins(rest, where, many ? within(72) : nameHidden)),
+        ...[...apart, ...alone].map((pin) => ({ key: pin.id, pins: [pin] }))];
       for (const group of groups) {
         const pin = group.pins[0]!, holder = document.createElement('div'), button = document.createElement('button');
         holder.className = 'place-pin'; button.type = 'button'; holder.append(button); shown.push({ pin, button });
@@ -141,6 +150,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           const first = document.createElement('span'); first.dir = 'auto'; first.textContent = many ? String(group.pins.length) : `${pin.name} +${group.pins.length - 1}`; button.append(first);
           button.setAttribute('aria-label', words?.group?.(group.pins.length) ?? L(`${group.pins.length} مشاريع هنا، اضغط للتقريب`, `${group.pins.length} projects here, zoom in`));
           button.addEventListener('click', () => {
+            moved.current = true;
             const before = engine.zoom();
             gatheredAt = null;
             const side = (wrap.current?.clientWidth ?? 0) < SHEET_BELOW ? 50 : 130;
@@ -166,7 +176,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           openTimer.current = window.setTimeout(() => openCard(pin.id, false), OPEN_MS);
         });
         button.addEventListener('mouseleave', () => { if (holder.parentElement && !holder.classList.contains('place-pin--open')) holder.parentElement.style.zIndex = '2'; leaveCard(); });
-        button.addEventListener('click', (event) => { openCard(pin.id, true); if (event.detail === 0) focusCard(); });
+        button.addEventListener('click', (event) => { moved.current = true; openCard(pin.id, true); if (event.detail === 0) focusCard(); });
         button.addEventListener('focus', () => { if (!quiet.current && button.matches(':focus-visible') && !pinnedRef.current) openCard(pin.id, false); });
         button.addEventListener('blur', (event) => { if (!cardRef.current?.contains(event.relatedTarget as Node | null)) leaveCard(); });
         nodes.set(pin.id, { holder, button });
@@ -182,13 +192,26 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
       engine.on('settled', () => { if (engine.zoom() !== gatheredAt) draw(); else keepInside(); }),
       engine.on('grabbed', () => { if (!pinnedRef.current) closeCard(); }),
     ];
-    if (pins.length) {
-      const small = (wrap.current?.clientWidth ?? 0) < SHEET_BELOW;
+    // Every pin in sight: now, or once the map's box has its size (a map drawn before its box is laid out would fit
+    // into nothing and stay where it started), and again whenever the box changes size until the person moves the map.
+    moved.current = false;
+    let sized = '';
+    const fitAll = () => {
+      const area = wrap.current;
+      if (!pins.length || !area || area.clientWidth < 80 || area.clientHeight < 80 || moved.current) return;
+      const size = `${area.clientWidth}x${area.clientHeight}`;
+      if (size === sized) return;
+      sized = size;
+      const small = area.clientWidth < SHEET_BELOW;
       // The service may give the new zoom before it has drawn it: the pins above were gathered for the old view.
       gatheredAt = null;
       engine.fit(pins, small ? { top: 100, bottom: 90, left: 44, right: 44 } : { top: 90, bottom: 60, left: 110, right: 110 }, 15);
-    }
-    return () => { window.clearTimeout(nearer); listeners.forEach((remove) => remove()); off.forEach((remove) => remove()); nodes.clear(); };
+    };
+    fitAll();
+    const resized = typeof ResizeObserver === 'undefined' || !wrap.current ? null : new ResizeObserver(() => fitAll());
+    if (resized && wrap.current) resized.observe(wrap.current);
+    listeners.push(engine.on('grabbed', () => { moved.current = true; }));
+    return () => { resized?.disconnect(); window.clearTimeout(nearer); listeners.forEach((remove) => remove()); off.forEach((remove) => remove()); nodes.clear(); };
     // Keyed on the pins' content, not on the array a parent makes anew on every render.
   }, [engine, pinsKey, isAr, openCard, closeCard, leaveCard, stopTimers]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drawn, setDrawn] = useState(0);
@@ -210,9 +233,21 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     const pin = pins.find((one) => one.id === focus.id);
     if (!pin) return;
     asked.current = focus.nonce;
+    moved.current = true;
     engine.look(pin, 14);
     openCard(pin.id, true);
   }, [focus, engine, pinsKey, openCard]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- «موقعي»: the person's own place ----
+  useEffect(() => {
+    if (!engine || !here) return undefined;
+    const dot = document.createElement('div');
+    dot.className = 'place-here'; dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', here.label); dot.title = here.label;
+    const remove = engine.attach(dot, here, 'center', 3);
+    moved.current = true;
+    engine.look(here, 13);
+    return remove;
+  }, [engine, here?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Where the card goes ----
   const place = useCallback(() => {
@@ -313,8 +348,8 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
         {state === 'ready' && <>
           {names.length > 0 && <MapDataAttribution className="places-map__credit" />}
           <span className="places-map__zoom">
-            <IconButton label={L('تقريب', 'Zoom in')} icon={<Plus aria-hidden="true" />} onClick={() => engine?.zoomBy(1)} />
-            <IconButton label={L('إبعاد', 'Zoom out')} icon={<Minus aria-hidden="true" />} onClick={() => engine?.zoomBy(-1)} />
+            <IconButton label={L('تقريب', 'Zoom in')} icon={<Plus aria-hidden="true" />} onClick={() => { moved.current = true; engine?.zoomBy(1); }} />
+            <IconButton label={L('إبعاد', 'Zoom out')} icon={<Minus aria-hidden="true" />} onClick={() => { moved.current = true; engine?.zoomBy(-1); }} />
           </span>
           {showCount && <p className="places-map__count"><MapPin aria-hidden="true" />{L(`${pins.length} على الخريطة`, `${pins.length} on the map`)}{missing > 0 && <span> · {L(`${missing} بدون إحداثيات`, `${missing} without coordinates`)}</span>}</p>}
           <span className="places-map__full"><IconButton label={fullLabel} title={fullLabel} icon={full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}

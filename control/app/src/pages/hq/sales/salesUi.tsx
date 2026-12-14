@@ -1,5 +1,7 @@
 // Shared pieces of the sales section: words for dates, owners and commission terms, the five screen states, and a card.
-import { useCallback, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ShieldX } from 'lucide-react';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState, type LoadingVariant } from '@/components/ui/standard/States';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
@@ -163,5 +165,46 @@ export function Choices(props: ChoiceButtonsProps) {
       <span aria-hidden="true" className="standard-field__label">{props.label}</span>
       <ChoiceButtons {...props} />
     </div>
+  );
+}
+
+/** The company page's cards being edited (by id): on a phone their Save and Cancel take the page's bottom bar. */
+export const EditingCards = createContext<((id: string, on: boolean) => void) | null>(null);
+
+/** The cards being edited on the page, for the page to step its own bottom bar aside while one is. */
+export function useEditingCards() {
+  const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
+  const mark = useCallback((id: string, on: boolean) => setEditing((current) => {
+    if (current.has(id) === on) return current;
+    const next = new Set(current);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  }), []);
+  return { editing: editing.size > 0, mark };
+}
+
+/**
+ * A card's Save and Cancel while it is edited (m3, P13.S9.2): beside the form on a computer; on a phone, the fixed
+ * bottom bar in place of the page's own, which steps aside while a card is edited (EditingCards).
+ */
+export function EditActions({ children }: { children: ReactNode }) {
+  const phone = useNarrowScreen();
+  const { language } = useSalesWords();
+  const mark = useContext(EditingCards);
+  const id = useId();
+  useEffect(() => {
+    if (!mark) return undefined;
+    mark(id, true);
+    return () => mark(id, false);
+  }, [mark, id]);
+  if (!phone || !mark || typeof document === 'undefined') return <div className="flex flex-wrap gap-2">{children}</div>;
+  return createPortal(
+    <div className="standard-page-top__phone-bar" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+      <div className="standard-page-top__bottom-space" aria-hidden="true" />
+      <div className="standard-frame__bottom">
+        <div className="standard-frame__phone-action flex items-center gap-2">{children}</div>
+      </div>
+    </div>,
+    document.body,
   );
 }

@@ -13,13 +13,14 @@ import { money } from '@/components/ui/standard/format';
 import { readMapsPoint } from '@/lib/urlUtils';
 import { HqRefusal, type HqSource } from '../../../data/hq';
 import {
-  deleteSalesFile, loadGeo, salesFileUrl, saveProspect, setActivityOutcome, transcribeVoice, uploadSalesFile,
+  deleteSalesFile, expandMapsLink, loadGeo, salesFileUrl, saveProspect, setActivityOutcome, transcribeVoice, uploadSalesFile,
   type GeoLevel, type GeoPlace, type SalesActivity, type SalesDetail, type SalesFile,
 } from '../../../data/sales';
 import type { Language } from '../../../i18n';
 import { refusalMessage } from '../ui';
 import { clock } from '../VoiceRecorder';
-import { Card, Pairs, linkClass, personWords, useSalesWords, whenWords } from './salesUi';
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { Card, EditActions, Pairs, linkClass, personWords, useSalesWords, whenWords } from './salesUi';
 import type { SalesWords } from './salesText';
 
 type Failure = (error: unknown) => void;
@@ -71,8 +72,10 @@ export function LocationCard({ source, detail, canManage, onSaved, onFailure, on
   const hasOffice = prospect.officeLat !== null && prospect.officeLng !== null;
   const hasPlace = Boolean(location.countryId || location.cityId);
 
+  // BW-3: a company with no place yet starts from what its research city text reads as (region and city).
+  const start = location.countryId || location.regionId || location.cityId || location.districtId ? location : { ...location, ...(location.suggested ?? {}) };
   const startEdit = () => setDraft({
-    countryId: location.countryId ?? '', regionId: location.regionId ?? '', cityId: location.cityId ?? '', districtId: location.districtId ?? '',
+    countryId: start.countryId ?? '', regionId: start.regionId ?? '', cityId: start.cityId ?? '', districtId: location.districtId ?? '',
     link: prospect.officeMapsUrl ?? '', lat: prospect.officeLat === null ? '' : String(prospect.officeLat), lng: prospect.officeLng === null ? '' : String(prospect.officeLng),
   });
 
@@ -166,7 +169,28 @@ function PlaceForm({ source, draft, onChange, busy, onSave, onCancel, w }: {
   }, [countries.items]);
 
   const point = readMapsPoint(draft.link);
-  const linkMessage = !draft.link.trim() ? undefined : point.kind === 'short' ? w.mapsShort : point.kind === 'none' ? w.mapsNone : undefined;
+  // BW-5: a short Google Maps link is followed by the hq-sales function; its full address carries the point.
+  const [expanding, setExpanding] = useState<string | null>(null);
+  const [notFollowed, setNotFollowed] = useState<string | null>(null);
+  const latest = useRef(draft);
+  latest.current = draft;
+  const shortLink = point.kind === 'short' ? draft.link.trim() : null;
+  useEffect(() => {
+    if (!shortLink || notFollowed === shortLink) return undefined;
+    let live = true;
+    setExpanding(shortLink);
+    expandMapsLink(source, shortLink).then((found) => {
+      if (!live) return;
+      setExpanding(null);
+      const read = readMapsPoint(found.url);
+      if (read.kind !== 'point') { setNotFollowed(shortLink); return; }
+      onChange({ ...latest.current, link: found.url, lat: String(read.lat), lng: String(read.lng) });
+    }, () => { if (live) { setExpanding(null); setNotFollowed(shortLink); } });
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shortLink, source]);
+  const linkMessage = !draft.link.trim() || expanding ? undefined
+    : point.kind === 'short' ? w.mapsShort : point.kind === 'none' ? w.mapsNone : undefined;
   const pasteLink = (link: string) => {
     const read = readMapsPoint(link);
     onChange({ ...draft, link, ...(read.kind === 'point' ? { lat: String(read.lat), lng: String(read.lng) } : {}) });
@@ -216,6 +240,7 @@ function PlaceForm({ source, draft, onChange, busy, onSave, onCancel, w }: {
           <TextField label={w.mapsLink} value={draft.link} onChange={pasteLink} optional dir="ltr" inputMode="url"
             hint={point.kind === 'point' ? w.mapsRead : w.mapsLinkHint} />
           {/* Said as soon as the link is pasted, not after leaving the box: the next step depends on it. */}
+          {expanding && <p role="status" className="text-base text-brand-earth">{w.expandingLink}</p>}
           {linkMessage && <p role="alert" className="text-base text-[#8E2F22]">{linkMessage}</p>}
         </div>
         <div>
@@ -233,10 +258,10 @@ function PlaceForm({ source, draft, onChange, busy, onSave, onCancel, w }: {
         </div>
         {tried && problems.pair && <p role="alert" className="text-base text-[#8E2F22]">{problems.pair}</p>}
       </fieldset>
-      <div className="flex flex-wrap gap-2">
+      <EditActions>
         <Button tone="main" busy={busy} onClick={save}>{w.saveLocation}</Button>
         <Button tone="quiet" onClick={onCancel} disabled={busy}>{w.cancel}</Button>
-      </div>
+      </EditActions>
     </div>
   );
 }
@@ -278,10 +303,10 @@ export function ValueCard({ source, detail, canManage, onSaved, onFailure }: {
         <div className="flex flex-col gap-4">
           <MoneyField label={w.projectsValue} value={draft.projects} onChange={(projects) => setDraft({ ...draft, projects })} optional />
           <MoneyField label={w.dealValue} value={draft.deal} onChange={(deal) => setDraft({ ...draft, deal })} optional />
-          <div className="flex flex-wrap gap-2">
+          <EditActions>
             <Button tone="main" busy={busy} onClick={save}>{w.saveValues}</Button>
             <Button tone="quiet" onClick={() => setDraft(null)} disabled={busy}>{w.cancel}</Button>
-          </div>
+          </EditActions>
         </div>
       ) : has ? (
         <Pairs items={[
@@ -392,6 +417,28 @@ export function VoiceInLog({ source, activity, canManage, onChanged, onFailure }
 }) {
   const { w } = useSalesWords();
   const voice = activity.voice as SalesFile;
+  const undo = useOptionalUndo();
+  const [removing, setRemoving] = useState(false);
+  const removal = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Leaving the page carries out a removal still waiting for its undo time.
+  useEffect(() => () => {
+    if (removal.current) { clearTimeout(removal.current); void deleteSalesFile(source, voice.id).catch(() => undefined); }
+  }, [source, voice.id]);
+  // BW-4: «حذف التسجيل» waits for «تراجع»; then the function lets the file go with its stored copy, and the contact
+  // keeps «حُذف التسجيل الصوتي».
+  const remove = () => {
+    setRemoving(true);
+    setUrl(null);
+    removal.current = setTimeout(() => {
+      removal.current = null;
+      deleteSalesFile(source, voice.id).then(onChanged, (error) => { setRemoving(false); onFailure(error); });
+    }, REMOVE_AFTER_MS);
+    undo?.show({ message: w.voiceDeleted, duration: REMOVE_AFTER_MS - 500, undo: () => {
+      if (removal.current) clearTimeout(removal.current);
+      removal.current = null;
+      setRemoving(false);
+    } });
+  };
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -437,16 +484,19 @@ export function VoiceInLog({ source, activity, canManage, onChanged, onFailure }
   };
   const status = voice.transcriptStatus;
   const already = Boolean(voice.transcript && activity.outcome?.includes(voice.transcript.trim()));
+  if (removing) return <p className="text-sm text-brand-earth">{w.voiceRemoved}</p>;
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-brand-earth/15 bg-brand-sand/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-bold text-brand-earth">{w.voiceNote}{voice.durationS !== null && <> · <bdi dir="ltr">{clock(voice.durationS)}</bdi></>}</span>
         {!url && <Button tone="quiet" busy={loading} onClick={() => void listen()}>{w.listen}</Button>}
+        {canManage && <Button tone="quiet" onClick={remove}>{w.deleteVoice}</Button>}
       </div>
       {url && <audio controls autoPlay src={url} aria-label={w.voiceNote} className="w-full max-w-md" />}
-      {status === 'pending' && (
+      {/* Those who only view never ask the transcriber, so no time is promised to them. */}
+      {status === 'pending' && (canManage ? (
         <p role="status" className="text-base text-brand-shade">{w.transcribing} <span className="block text-sm text-brand-earth">{w.transcribingHint}</span></p>
-      )}
+      ) : <p className="text-base text-brand-earth">{w.transcribingViewer}</p>)}
       {status === 'done' && voice.transcript && (
         <div className="flex flex-col gap-1">
           <p className="text-sm font-bold text-brand-earth">{w.transcriptLabel}</p>
@@ -473,4 +523,56 @@ export function VoiceInLog({ source, activity, canManage, onChanged, onFailure }
 export function usePendingVoices(detail: SalesDetail | null): string[] {
   return useMemo(() => (detail?.activities ?? []).map((activity) => activity.voice)
     .filter((voice): voice is SalesFile => Boolean(voice) && voice!.transcriptStatus === 'pending').map((voice) => voice.id), [detail]);
+}
+
+/**
+ * What happened in a contact, and (BW-1) «كتابة ما حدث» / «تعديل ما حدث» for those who manage, where the database lets
+ * it be written afterwards (hq_sales_activity_outcome): a contact with no text yet, or one with a voice note (kept or
+ * deleted). A contact logged in words keeps its words.
+ */
+export function OutcomeInLog({ source, activity, canManage, onChanged, onFailure }: {
+  source: HqSource; activity: SalesActivity; canManage: boolean; onChanged: () => void; onFailure: Failure;
+}) {
+  const { w } = useSalesWords();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const writable = canManage && (activity.outcome === null || Boolean(activity.voice) || Boolean(activity.voiceRemoved));
+  const save = async () => {
+    if (draft === null) return;
+    setTried(true);
+    if (!draft.trim()) return;
+    setBusy(true);
+    try {
+      await setActivityOutcome(source, activity.id, draft.trim().slice(0, 2000));
+      setDraft(null);
+      onChanged();
+    } catch (error) {
+      onFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (draft !== null) {
+    return (
+      <div className="flex flex-col gap-2">
+        <TextField label={w.outcomeField} value={draft} onChange={setDraft} textarea rows={3} required
+          error={tried && !draft.trim() ? w.writeHappened : undefined} />
+        <EditActions>
+          <Button tone="main" busy={busy} onClick={() => void save()}>{w.saveOutcome}</Button>
+          <Button tone="quiet" onClick={() => { setDraft(null); setTried(false); }} disabled={busy}>{w.cancel}</Button>
+        </EditActions>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {activity.outcome
+        ? <p className="whitespace-pre-line break-words text-base leading-7 text-brand-shade"><bdi>{activity.outcome}</bdi></p>
+        : <p className="text-base text-brand-earth">{activity.voice ? w.voiceOnly : w.noOutcome}</p>}
+      {writable && (
+        <Button tone="quiet" onClick={() => setDraft(activity.outcome ?? '')}>{activity.outcome ? w.editOutcome : w.writeOutcome}</Button>
+      )}
+    </div>
+  );
 }

@@ -1,5 +1,5 @@
-// fal's wizper transcriber through its queue, shared by Control's functions (hq-dev for interview recordings, hq-sales
-// for voice notes). No Deno here: the caller hands in fetch and the FAL_KEY, so the logic is tested with a fake fetch.
+// fal's wizper transcriber through its queue, for Control's functions: hq-sales uses it for voice notes. hq-dev keeps
+// its own copy of the same rules in its core.mjs for now (moving it here is a follow-up). No Deno here: the caller hands in fetch and the FAL_KEY, so the logic is tested with a fake fetch.
 // Rule (the same as the AI worker's transcription lane): ask with the language detected; when the answer comes back
 // empty, or the detected language is neither Arabic nor English (a short Najdi clip can be heard as another language),
 // ask again with Arabic forced.

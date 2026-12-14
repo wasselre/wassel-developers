@@ -16,9 +16,11 @@ function fakeFetch(answers) {
   return { fetch, calls };
 }
 
-function harness({ falKey = 'test-key', answers = [], job = { status: 'pending', job: 'auto:req-12345678', path: 'up/a/voice.webm' }, refuse } = {}) {
-  const log = { rpc: [], saved: [], removed: [], signed: [] };
-  const { fetch, calls } = fakeFetch(answers);
+function harness({ falKey = 'test-key', answers = [], job = { status: 'pending', job: 'auto:req-12345678', path: 'up/a/voice.webm' }, refuse,
+  fetch: givenFetch, remove, now } = {}) {
+  const log = { rpc: [], saved: [], removed: [], signed: [], logged: [] };
+  const fake = fakeFetch(answers);
+  const fetch = givenFetch ?? fake.fetch, calls = fake.calls;
   const sales = createSales({
     rpc: async (name, args) => {
       log.rpc.push({ name, args });
@@ -27,13 +29,16 @@ function harness({ falKey = 'test-key', answers = [], job = { status: 'pending',
       if (name === 'hq_sales_file_delete') return { ok: true, deleted: args.p_id, path: 'up/a/offer.pdf' };
       if (name === 'hq_sales_transcript_begin') return { path: 'up/a/voice.webm' };
       if (name === 'hq_sales_transcript_job') return job;
+      if (name === 'hq_sales_geo') return [];
       throw new Error(name);
     },
     saveResult: async (args) => { log.saved.push(args); },
     signed: async (path, seconds) => { log.signed.push({ path, seconds }); return `https://signed/${path}`; },
-    remove: async (paths) => { log.removed.push(...paths); },
+    remove: remove ?? (async (paths) => { log.removed.push(...paths); }),
     fetch,
     falKey,
+    now,
+    log: (message) => log.logged.push(message),
   });
   return { sales, log, calls };
 }
@@ -140,9 +145,77 @@ describe('hq-sales function', () => {
     expect(failed.log.saved[0].p_error).toBeTruthy();
   });
 
+  it('marks a note failed at once when it could not be sent, so it can be tried again', async () => {
+    const { sales, log } = harness({ fetch: async () => { throw new Error('network down'); } });
+    expect(await sales.handle('/transcribe', { fileId: FILE })).toEqual({ status: 502, body: { error: 'transcription_failed' } });
+    expect(log.saved).toEqual([{ p_file: FILE, p_job: null, p_text: null, p_lang: null, p_error: 'The recording could not be sent to the transcriber.' }]);
+  });
+
+  it('marks a note the transcriber never took as failed after five minutes', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    const job = { status: 'pending', job: null, path: 'p', at };
+    const early = harness({ job, now: () => Date.parse(at) + 4 * 60_000 });
+    expect((await early.sales.handle('/transcribe', { fileId: FILE, check: true })).body).toEqual({ result: { status: 'pending' } });
+    expect(early.log.saved).toEqual([]);
+    const late = harness({ job, now: () => Date.parse(at) + 6 * 60_000 });
+    expect((await late.sales.handle('/transcribe', { fileId: FILE, check: true })).body).toEqual({ result: { status: 'failed' } });
+    expect(late.log.saved[0]).toMatchObject({ p_file: FILE, p_job: null, p_error: 'The transcriber never took the recording.' });
+    expect(late.calls).toEqual([]);
+  });
+
+  it('tries a failed object removal twice and reports it without its path', async () => {
+    let tries = 0;
+    const { sales, log } = harness({ remove: async () => { tries += 1; throw new Error('storage down'); } });
+    expect((await sales.handle('/file-delete', { id: FILE })).body).toEqual({ result: { deleted: FILE } });
+    expect(tries).toBe(2);
+    expect(log.logged).toHaveLength(1);
+    expect(log.logged[0]).not.toContain('offer.pdf');
+  });
+
   it('does not ask the transcriber about a finished note', async () => {
     const { sales, calls } = harness({ job: { status: 'done', job: 'auto:req-12345678', path: 'p' } });
     expect((await sales.handle('/transcribe', { fileId: FILE, check: true })).body).toEqual({ result: { status: 'done' } });
     expect(calls).toEqual([]);
+  });
+});
+
+describe('Google Maps short links', () => {
+  const redirects = (hops) => {
+    const asked = [];
+    const fetch = async (url, init) => {
+      asked.push({ url: String(url), redirect: init.redirect });
+      const next = hops.shift();
+      if (!next) throw new Error(`unexpected fetch ${url}`);
+      return { status: next.status ?? 302, headers: { get: (name) => (name.toLowerCase() === 'location' ? next.location ?? null : null) } };
+    };
+    return { fetch, asked };
+  };
+  const FULL = 'https://www.google.com/maps/place/Office/@24.7741,46.7385,17z/data=!3d24.77421!4d46.73862';
+
+  it('follows maps.app.goo.gl and goo.gl/maps to the full address, by hand and without cookies', async () => {
+    const { fetch, asked } = redirects([{ location: FULL }]);
+    const { sales, log } = harness({ fetch });
+    expect((await sales.handle('/expand-link', { url: 'https://maps.app.goo.gl/AbCd123' })).body).toEqual({ result: { url: FULL } });
+    expect(asked).toEqual([{ url: 'https://maps.app.goo.gl/AbCd123', redirect: 'manual' }]);
+    expect(log.rpc.map((call) => call.name)).toEqual(['hq_sales_geo']);
+    const old = redirects([{ location: 'https://maps.app.goo.gl/Xy9' }, { location: `https://consent.google.com/m?continue=${encodeURIComponent(FULL)}` }]);
+    expect((await harness({ fetch: old.fetch }).sales.handle('/expand-link', { url: 'https://goo.gl/maps/Zz12' })).body).toEqual({ result: { url: FULL } });
+  });
+
+  it('follows nothing else: other addresses, other hosts on the way, too many steps, no answer', async () => {
+    const quiet = redirects([]);
+    for (const url of ['https://example.com/x', 'http://maps.app.goo.gl/AbCd123', 'https://goo.gl/other', 'https://maps.app.goo.gl.evil.test/a']) {
+      expect(await harness({ fetch: quiet.fetch }).sales.handle('/expand-link', { url })).toEqual({ status: 400, body: { error: 'invalid_request' } });
+    }
+    expect(quiet.asked).toEqual([]);
+    const away = redirects([{ location: 'https://evil.example/maps' }]);
+    expect((await harness({ fetch: away.fetch }).sales.handle('/expand-link', { url: 'https://maps.app.goo.gl/A1' })).status).toBe(422);
+    const loop = redirects(Array.from({ length: 6 }, () => ({ location: 'https://maps.app.goo.gl/A1' })));
+    expect((await harness({ fetch: loop.fetch }).sales.handle('/expand-link', { url: 'https://maps.app.goo.gl/A1' })).status).toBe(422);
+    expect(loop.asked).toHaveLength(5);
+    const down = harness({ fetch: async () => { throw new Error('timeout'); } });
+    expect((await down.sales.handle('/expand-link', { url: 'https://maps.app.goo.gl/A1' })).status).toBe(502);
+    const refused = harness({ refuse: 'permission_required', fetch: quiet.fetch });
+    expect((await refused.sales.handle('/expand-link', { url: 'https://maps.app.goo.gl/A1' })).status).toBe(403);
   });
 });

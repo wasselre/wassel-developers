@@ -39,6 +39,8 @@ export type SalesRow = {
   officeLat: number | null; officeLng: number | null;
   /** Where the map may put a company without office coordinates: its district's or city's centre. */
   approxLat: number | null; approxLng: number | null; approxOf: 'district' | 'city' | null;
+  /** For a city-level position: the city it stands for, so the map gathers those companies into one marker. */
+  approxCityId?: string | null; approxCityAr?: string | null; approxCityEn?: string | null;
   projectsValueSar: number | null; dealValueSar: number | null;
 };
 
@@ -63,6 +65,8 @@ export type SalesLocation = {
   regionId: string | null; regionAr: string | null; regionEn: string | null;
   cityId: string | null; cityAr: string | null; cityEn: string | null;
   districtId: string | null; districtAr: string | null; districtEn: string | null;
+  /** With no location yet: the place the research city text reads as, for the editor to start from. */
+  suggested?: { countryId: string | null; regionId: string | null; cityId: string | null } | null;
 };
 
 export type TranscriptStatus = 'none' | 'pending' | 'done' | 'failed';
@@ -86,6 +90,8 @@ export type SalesActivity = {
   id: number; at: string; kind: ActivityKind; withWhom: string | null;
   /** Empty when the contact was logged with only a voice note. */
   outcome: string | null; byName: string | null; voice: SalesFile | null;
+  /** Its voice note was deleted: the contact says so. */
+  voiceRemoved?: boolean;
 };
 export type SalesStageMove = { from: SalesStage | null; to: SalesStage; at: string; byName: string | null };
 
@@ -268,6 +274,8 @@ export const salesFileUrl = (source: HqSource, id: string) =>
   salesFunction<{ url: string; name: string; mime: string; size: number }>(source, 'file-url', { id });
 /** Lets a file go; the function removes its stored copy. */
 export const deleteSalesFile = (source: HqSource, id: string) => salesFunction<{ deleted: string | null }>(source, 'file-delete', { id });
+/** A Google Maps short link's full address (followed by the function; only Google's own short links). */
+export const expandMapsLink = (source: HqSource, url: string) => salesFunction<{ url: string }>(source, 'expand-link', { url });
 /** Starts turning a voice note into text, or (check) collects a finished transcript. */
 export const transcribeVoice = (source: HqSource, fileId: string, check = false) =>
   salesFunction<{ status: TranscriptStatus }>(source, 'transcribe', check ? { fileId, check: true } : { fileId });

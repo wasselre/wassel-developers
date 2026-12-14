@@ -5,6 +5,7 @@
 //   /file-delete  {id}               → {deleted}                 the database lets the file go, then its object goes
 //   /transcribe   {fileId}           → {status: 'pending'}       sends a voice note to fal's wizper (hq.sales.manage)
 //   /transcribe   {fileId, check}    → {status}                  asks wizper once; saves the text when it is ready
+//   /expand-link  {url}              → {url}                     a Google Maps short link's full address (hq.sales.view)
 //
 // Permission, the second factor and every rule are the database's (hq_sales_* functions, control migration
 // 20261215100000); this file only moves objects and talks to the transcriber.
@@ -29,8 +30,16 @@ export function refusalStatus(code) {
   if (code === 'permission_required' || code === 'second_factor_required') return 403;
   if (/_not_found$/.test(code)) return 404;
   if (code === 'transcript_pending') return 409;
+  if (code === 'link_not_followed') return 422;
   return 400;
 }
+
+/** Short Google Maps links, and the only addresses /expand-link follows. */
+const SHORT_LINK = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+|goo\.gl\/maps\/[A-Za-z0-9_-]+)\/?(\?.*)?$/;
+const MAPS_HOSTS = new Set(['www.google.com', 'google.com', 'maps.google.com', 'www.google.com.sa', 'google.com.sa', 'maps.app.goo.gl', 'goo.gl', 'consent.google.com']);
+const MAX_REDIRECTS = 5;
+/** A request the transcriber never got an answer for (no job) counts as lost after this. */
+const LOST_MS = 5 * 60 * 1000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOf = (value, key = 'id') => {
@@ -44,10 +53,14 @@ const idOf = (value, key = 'id') => {
  * @param deps.signed(path, secs)   a signed link to an object in the hq-sales bucket
  * @param deps.remove(paths)        removes objects from the hq-sales bucket
  * @param deps.fetch, deps.falKey   the transcriber (no key: transcription answers 503 transcription_not_set_up)
+ * @param deps.now()                the time (tests pass their own)
+ * @param deps.log(message)         where a leftover object is reported (never its path or a name)
  */
 export function createSales(deps) {
   const wizper = wizperClient({ fetch: deps.fetch, key: deps.falKey ?? '' });
   const notSetUp = () => new SalesFunctionError('transcription_not_set_up', 503);
+  const now = deps.now ?? (() => Date.now());
+  const log = deps.log ?? ((message) => console.error(message));
 
   async function fileUrl(body) {
     const file = await deps.rpc('hq_sales_file_get', { p_id: idOf(body) });
@@ -57,17 +70,29 @@ export function createSales(deps) {
   async function deleteFile(body) {
     const done = await deps.rpc('hq_sales_file_delete', { p_id: idOf(body) });
     if (typeof done?.path === 'string') {
-      try {
-        await deps.remove([done.path]);
-      } catch {
-        // The row is gone and the object can no longer be read through HQ; a leftover object is not a failure here.
+      // The row is gone and the object can no longer be read through HQ; a leftover object is not a failure here.
+      // Tried twice, then reported for the follow-up sweep (docs/hq/sales.md).
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          await deps.remove([done.path]);
+          break;
+        } catch {
+          if (attempt === 2) log(`[hq-sales] a deleted file's stored object could not be removed (file ${done.deleted})`);
+        }
       }
     }
     return { deleted: done?.deleted ?? null };
   }
 
   async function send(fileId, path, language) {
-    const sent = await wizper.submit(await deps.signed(path, 3 * 3600), language);
+    let sent;
+    try {
+      sent = await wizper.submit(await deps.signed(path, 3 * 3600), language);
+    } catch {
+      // Not sent (the network, a timeout): marked failed now, so «أعد المحاولة» works at once.
+      await deps.saveResult({ p_file: fileId, p_job: null, p_text: null, p_lang: null, p_error: 'The recording could not be sent to the transcriber.' });
+      throw new SalesFunctionError('transcription_failed', 502);
+    }
     if (sent.notSetUp) throw notSetUp();
     if (!sent.ok) {
       await deps.saveResult({ p_file: fileId, p_job: null, p_text: null, p_lang: null, p_error: `The transcriber refused the recording (HTTP ${sent.status}).` });
@@ -78,7 +103,15 @@ export function createSales(deps) {
 
   async function check(fileId) {
     const job = await deps.rpc('hq_sales_transcript_job', { p_file: fileId });
-    if (job?.status !== 'pending' || !job?.job) return { status: job?.status ?? 'none' };
+    if (job?.status === 'pending' && !job?.job) {
+      // Asked, but the transcriber never took it (the request was lost): failed after five minutes.
+      if (job.at && now() - new Date(job.at).getTime() > LOST_MS) {
+        await deps.saveResult({ p_file: fileId, p_job: null, p_text: null, p_lang: null, p_error: 'The transcriber never took the recording.' });
+        return { status: 'failed' };
+      }
+      return { status: 'pending' };
+    }
+    if (job?.status !== 'pending') return { status: job?.status ?? 'none' };
     if (!deps.falKey) throw notSetUp();
     const answer = await wizper.check(job.job);
     if (answer.state === 'pending') return { status: 'pending' };
@@ -103,7 +136,42 @@ export function createSales(deps) {
     return { status: 'pending' };
   }
 
-  const routes = { '/file-url': fileUrl, '/file-delete': deleteFile, '/transcribe': transcribe };
+  /**
+   * A Google Maps short link (maps.app.goo.gl, goo.gl/maps) hides its point behind redirects the browser cannot follow
+   * across origins. Followed here by hand, only through Google's maps addresses, at most five steps, eight seconds each.
+   */
+  async function expandLink(body) {
+    const start = typeof body?.url === 'string' ? body.url.trim() : '';
+    if (!SHORT_LINK.test(start)) throw new SalesFunctionError('invalid_request');
+    // Only someone who may see the companies (and has the second factor) may use it.
+    await deps.rpc('hq_sales_geo', { p_level: 'countries', p_parent: null });
+    let at = start;
+    for (let step = 0; step <= MAX_REDIRECTS; step += 1) {
+      const url = new URL(at);
+      if (url.protocol !== 'https:' || !MAPS_HOSTS.has(url.hostname) || url.username || url.password) throw new SalesFunctionError('link_not_followed', 422);
+      // Google's cookie page carries the real address in «continue».
+      if (url.hostname === 'consent.google.com' && url.searchParams.get('continue')) { at = url.searchParams.get('continue'); continue; }
+      const shortHost = url.hostname === 'maps.app.goo.gl' || url.hostname === 'goo.gl';
+      if (!shortHost) return { url: at };
+      if (step === MAX_REDIRECTS) break;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      let answer;
+      try {
+        answer = await deps.fetch(at, { method: 'GET', redirect: 'manual', signal: controller.signal });
+      } catch {
+        throw new SalesFunctionError('link_not_followed', 502);
+      } finally {
+        clearTimeout(timer);
+      }
+      const next = answer.status >= 300 && answer.status < 400 ? answer.headers.get('location') : null;
+      if (!next) throw new SalesFunctionError('link_not_followed', 422);
+      at = new URL(next, at).toString();
+    }
+    throw new SalesFunctionError('link_not_followed', 422);
+  }
+
+  const routes = { '/file-url': fileUrl, '/file-delete': deleteFile, '/transcribe': transcribe, '/expand-link': expandLink };
 
   /** One request: { status, body }. */
   async function handle(path, body) {
@@ -117,5 +185,5 @@ export function createSales(deps) {
     }
   }
 
-  return { handle, fileUrl, deleteFile, transcribe };
+  return { handle, fileUrl, deleteFile, transcribe, expandLink };
 }

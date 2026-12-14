@@ -78,8 +78,10 @@ CREATE INDEX hq_sales_prospects_region ON public.hq_sales_prospects(region_id);
 CREATE INDEX hq_sales_prospects_city ON public.hq_sales_prospects(city_id);
 CREATE INDEX hq_sales_prospects_district ON public.hq_sales_prospects(district_id);
 
--- A contact may be logged with only a voice note; the note is then what happened.
+-- A contact may be logged with only a voice note; the note is then what happened. When that note is deleted the contact
+-- says so (voice_removed_at), and its text can still be written.
 ALTER TABLE public.hq_sales_activities ALTER COLUMN outcome DROP NOT NULL;
+ALTER TABLE public.hq_sales_activities ADD COLUMN voice_removed_at timestamptz;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Files: documents, pictures and voice notes kept on a company. A voice note may belong to one logged contact.
@@ -174,6 +176,58 @@ BEGIN
   RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'level';
 END $$;
 
+-- The research file's city text read as a place of the geography: a bracketed note and anything after " - " dropped,
+-- a few spellings mapped to the geography's («مكة» → «مكة المكرمة», «الأحساء» → «الهفوف», «أبها» → «ابها», «المدينة»
+-- → «المدينة المنورة»), and «الشرقية» read as the Eastern Province alone (no city). A city is taken only when exactly one
+-- active city has that Arabic or English name. Null when nothing matches.
+CREATE FUNCTION control_private.hq_sales_text_place(p_text text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v text; v_city public.hq_geo_cities; v_region public.hq_geo_regions; v_count integer;
+BEGIN
+  v := regexp_replace(coalesce(p_text, ''), '\([^)]*\)|（[^）]*）|\[[^]]*\]', '', 'g');
+  v := btrim(regexp_replace(split_part(v, ' - ', 1), '\s+', ' ', 'g'));
+  IF v = '' THEN RETURN NULL; END IF;
+  v := CASE v WHEN 'مكة' THEN 'مكة المكرمة' WHEN 'الأحساء' THEN 'الهفوف' WHEN 'الاحساء' THEN 'الهفوف' WHEN 'الحسا' THEN 'الهفوف'
+    WHEN 'أبها' THEN 'ابها' WHEN 'جده' THEN 'جدة' WHEN 'المدينة' THEN 'المدينة المنورة' ELSE v END;
+  IF v IN ('الشرقية', 'المنطقة الشرقية') THEN
+    SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.name_ar = 'المنطقة الشرقية' AND r.active ORDER BY r.id LIMIT 1;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', NULL);
+  END IF;
+  SELECT count(*) INTO v_count FROM public.hq_geo_cities c WHERE c.active AND (c.name_ar = v OR lower(c.name_en) = lower(v));
+  IF v_count <> 1 THEN RETURN NULL; END IF;
+  SELECT * INTO v_city FROM public.hq_geo_cities c WHERE c.active AND (c.name_ar = v OR lower(c.name_en) = lower(v));
+  SELECT * INTO v_region FROM public.hq_geo_regions r WHERE r.id = v_city.region_id;
+  RETURN jsonb_build_object('countryId', v_region.country_id, 'regionId', v_region.id, 'cityId', v_city.id);
+END $$;
+
+-- Once, in the release, after the geography is loaded (it is empty when this migration runs): every company whose
+-- location is still empty and whose research city text reads as a place (hq_sales_text_place) gets that country,
+-- region and city. A company with any location id already set is never touched. Returns how many got a city, how many
+-- only a region, and the city spellings left unmatched with their counts (no company names). Service role only; a
+-- second run changes nothing.
+CREATE FUNCTION control_private.hq_sales_backfill_places() RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE r record; v jsonb; v_cities integer := 0; v_regions integer := 0; v_unmatched jsonb;
+BEGIN
+  FOR r IN SELECT p.id, p.city FROM public.hq_sales_prospects p
+    WHERE nullif(btrim(p.city), '') IS NOT NULL AND p.country_id IS NULL AND p.region_id IS NULL AND p.city_id IS NULL
+      AND p.district_id IS NULL
+    FOR UPDATE
+  LOOP
+    v := control_private.hq_sales_text_place(r.city);
+    CONTINUE WHEN v IS NULL;
+    UPDATE public.hq_sales_prospects SET country_id = (v ->> 'countryId')::uuid, region_id = (v ->> 'regionId')::uuid,
+      city_id = (v ->> 'cityId')::uuid WHERE id = r.id;
+    IF v ->> 'cityId' IS NULL THEN v_regions := v_regions + 1; ELSE v_cities := v_cities + 1; END IF;
+  END LOOP;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('text', x.t, 'count', x.n) ORDER BY x.n DESC, x.t), '[]'::jsonb) INTO v_unmatched
+  FROM (SELECT btrim(p.city) AS t, count(*) AS n FROM public.hq_sales_prospects p
+    WHERE nullif(btrim(p.city), '') IS NOT NULL AND p.country_id IS NULL AND p.region_id IS NULL AND p.city_id IS NULL
+      AND p.district_id IS NULL GROUP BY 1) x;
+  RETURN jsonb_build_object('cities', v_cities, 'regionsOnly', v_regions, 'unmatched', v_unmatched);
+END $$;
+
 -- One file as HQ shows it.
 CREATE FUNCTION control_private.hq_sales_file_json(f public.hq_sales_files) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -218,6 +272,10 @@ BEGIN
         'approxLng', CASE WHEN p.office_lat IS NULL THEN coalesce(gd.center_lng, gc.center_lng, tc.center_lng) END,
         'approxOf', CASE WHEN p.office_lat IS NOT NULL THEN NULL WHEN gd.center_lat IS NOT NULL THEN 'district'
           WHEN coalesce(gc.center_lat, tc.center_lat) IS NOT NULL THEN 'city' END,
+        -- The city a city-level pin stands for, so the map can gather those companies into one marker per city.
+        'approxCityId', CASE WHEN p.office_lat IS NULL AND gd.center_lat IS NULL THEN coalesce(gc.id, tc.id) END,
+        'approxCityAr', CASE WHEN p.office_lat IS NULL AND gd.center_lat IS NULL THEN coalesce(gc.name_ar, tc.name_ar) END,
+        'approxCityEn', CASE WHEN p.office_lat IS NULL AND gd.center_lat IS NULL THEN coalesce(gc.name_en, tc.name_en) END,
         'projectsValueSar', p.projects_value_sar, 'dealValueSar', p.deal_value_sar,
         'brokers', CASE WHEN v_brokers THEN (
           SELECT coalesce(jsonb_agg(b.name ORDER BY r.referred_on), '[]'::jsonb)
@@ -229,11 +287,10 @@ BEGIN
       LEFT JOIN public.hq_geo_cities gc ON gc.id = p.city_id
       LEFT JOIN public.hq_geo_districts gd ON gd.id = p.district_id
       LEFT JOIN LATERAL (
-        SELECT t.center_lat, t.center_lng FROM public.hq_geo_cities t
-        WHERE p.city_id IS NULL AND p.city IS NOT NULL AND t.active AND t.center_lat IS NOT NULL
-          AND (t.name_ar = btrim(p.city) OR lower(t.name_en) = lower(btrim(p.city)))
-        ORDER BY t.id LIMIT 1
-      ) tc ON true
+        SELECT (control_private.hq_sales_text_place(p.city) ->> 'cityId')::uuid AS id
+        WHERE p.city_id IS NULL AND p.district_id IS NULL AND p.city IS NOT NULL
+      ) tx ON true
+      LEFT JOIN public.hq_geo_cities tc ON tc.id = tx.id AND tc.center_lat IS NOT NULL
       LEFT JOIN LATERAL (
         SELECT max(x.happened_at) AS last_at, count(*) AS n FROM public.hq_sales_activities x WHERE x.prospect_id = p.id
       ) a ON true
@@ -275,7 +332,10 @@ BEGIN
       'cityId', p.city_id, 'cityAr', (SELECT g.name_ar FROM public.hq_geo_cities g WHERE g.id = p.city_id),
       'cityEn', (SELECT g.name_en FROM public.hq_geo_cities g WHERE g.id = p.city_id),
       'districtId', p.district_id, 'districtAr', (SELECT g.name_ar FROM public.hq_geo_districts g WHERE g.id = p.district_id),
-      'districtEn', (SELECT g.name_en FROM public.hq_geo_districts g WHERE g.id = p.district_id)),
+      'districtEn', (SELECT g.name_en FROM public.hq_geo_districts g WHERE g.id = p.district_id),
+      -- With no location yet, the place the research city text reads as, for the editor to start from.
+      'suggested', CASE WHEN p.country_id IS NULL AND p.region_id IS NULL AND p.city_id IS NULL AND p.district_id IS NULL
+        THEN control_private.hq_sales_text_place(p.city) END),
     'contacts', (
       SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'role', c.role, 'phone', c.phone,
         'email', c.email, 'main', c.main) ORDER BY c.main DESC, c.created_at), '[]'::jsonb)
@@ -283,7 +343,8 @@ BEGIN
     'activities', (
       SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'at', a.happened_at, 'kind', a.kind,
         'withWhom', a.with_whom, 'outcome', a.outcome, 'byName', CASE WHEN o.user_id IS NULL THEN NULL ELSE coalesce(o.full_name, '') END,
-        'voice', (SELECT control_private.hq_sales_file_json(f) FROM public.hq_sales_files f WHERE f.activity_id = a.id))
+        'voice', (SELECT control_private.hq_sales_file_json(f) FROM public.hq_sales_files f WHERE f.activity_id = a.id),
+        'voiceRemoved', a.voice_removed_at IS NOT NULL)
         ORDER BY a.happened_at DESC, a.id DESC), '[]'::jsonb)
       FROM public.hq_sales_activities a LEFT JOIN public.fleet_operators o ON o.user_id = a.by_user
       WHERE a.prospect_id = p.id),
@@ -584,6 +645,10 @@ BEGIN
   PERFORM control_private.hq_guard('hq.sales.manage');
   DELETE FROM public.hq_sales_files WHERE id = p_id RETURNING * INTO f;
   IF NOT FOUND THEN RAISE EXCEPTION 'file_not_found' USING ERRCODE = 'P0002'; END IF;
+  -- A contact's voice note: the contact keeps «حُذف التسجيل الصوتي».
+  IF f.activity_id IS NOT NULL THEN
+    UPDATE public.hq_sales_activities SET voice_removed_at = now() WHERE id = f.activity_id;
+  END IF;
   SELECT number INTO v_number FROM public.hq_sales_prospects WHERE id = f.prospect_id;
   PERFORM control_private.hq_audit('sales_file_deleted', NULL, jsonb_build_object('number', v_number, 'kind', f.kind));
   RETURN jsonb_build_object('ok', true, 'deleted', f.id, 'path', f.path);
@@ -629,7 +694,7 @@ BEGIN
   PERFORM control_private.hq_guard('hq.sales.manage');
   SELECT * INTO f FROM public.hq_sales_files WHERE id = p_file AND kind = 'voice';
   IF NOT FOUND THEN RAISE EXCEPTION 'file_not_found' USING ERRCODE = 'P0002'; END IF;
-  RETURN jsonb_build_object('status', f.transcript_status, 'job', f.transcript_job, 'path', f.path);
+  RETURN jsonb_build_object('status', f.transcript_status, 'job', f.transcript_job, 'path', f.path, 'at', f.transcript_at);
 END $$;
 
 -- The transcriber's answer, written only by the hq-sales function's service role: a job id (accepted), an error, or the
@@ -700,7 +765,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id, 'voiceId', v_voice.id);
 END $$;
 
--- Writes what happened on a contact logged with a voice note (for example its transcript, copied in).
+-- Writes what happened on a contact that has (or had) a voice note, or has no text yet: «كتابة ما حدث», or the
+-- transcript copied in. A contact logged in words keeps its words.
 CREATE FUNCTION public.hq_sales_activity_outcome(p_id bigint, p_outcome text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE v_number bigint; v_outcome text := nullif(btrim(coalesce(p_outcome, '')), '');
@@ -710,7 +776,8 @@ BEGIN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'outcome';
   END IF;
   SELECT p.number INTO v_number FROM public.hq_sales_activities a JOIN public.hq_sales_prospects p ON p.id = a.prospect_id
-  WHERE a.id = p_id AND EXISTS (SELECT 1 FROM public.hq_sales_files f WHERE f.activity_id = a.id)
+  WHERE a.id = p_id AND (a.outcome IS NULL OR a.voice_removed_at IS NOT NULL
+    OR EXISTS (SELECT 1 FROM public.hq_sales_files f WHERE f.activity_id = a.id))
   FOR UPDATE OF a;
   IF NOT FOUND THEN RAISE EXCEPTION 'activity_not_found' USING ERRCODE = 'P0002'; END IF;
   UPDATE public.hq_sales_activities SET outcome = v_outcome WHERE id = p_id;
@@ -722,10 +789,10 @@ END $$;
 -- Storage: the private 'hq-sales' bucket. HQ uploads under up/<uuid>/ into a slot it reserved for a company, reads any
 -- object that is one of the companies' files, and removes only its own upload no file row uses (a refused register).
 -- Every other removal happens in the hq-sales function after the database let the file go.
--- The rule lives in public: storage evaluates these policies as the signed-in operator, who has no use of
--- control_private. It answers only yes or no for the caller's own access.
+-- The rule sits in control_private beside hq_dev_storage_ok. A policy stores the function by its id, so the operator
+-- needs only EXECUTE on it, not the use of the schema; it answers only yes or no for the caller's own access.
 
-CREATE FUNCTION public.hq_sales_storage_ok(p_name text, p_action text) RETURNS boolean
+CREATE FUNCTION control_private.hq_sales_storage_ok(p_name text, p_action text) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
   IF NOT control_private.can(CASE WHEN p_action = 'read' THEN 'hq.sales.view' ELSE 'hq.sales.manage' END) THEN RETURN false; END IF;
@@ -750,11 +817,11 @@ INSERT INTO storage.buckets(id, name, public, file_size_limit, allowed_mime_type
 ON CONFLICT (id) DO NOTHING;
 
 CREATE POLICY hq_sales_read ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'hq-sales' AND public.hq_sales_storage_ok(name, 'read'));
+  USING (bucket_id = 'hq-sales' AND control_private.hq_sales_storage_ok(name, 'read'));
 CREATE POLICY hq_sales_insert ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (bucket_id = 'hq-sales' AND public.hq_sales_storage_ok(name, 'insert'));
+  WITH CHECK (bucket_id = 'hq-sales' AND control_private.hq_sales_storage_ok(name, 'insert'));
 CREATE POLICY hq_sales_delete ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'hq-sales' AND public.hq_sales_storage_ok(name, 'delete'));
+  USING (bucket_id = 'hq-sales' AND control_private.hq_sales_storage_ok(name, 'delete'));
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Grants
@@ -762,9 +829,13 @@ CREATE POLICY hq_sales_delete ON storage.objects FOR DELETE TO authenticated
 REVOKE ALL ON FUNCTION control_private.hq_sales_coord(jsonb, text, numeric), control_private.hq_sales_uuid(jsonb, text),
   control_private.hq_sales_file_json(public.hq_sales_files), control_private.hq_sales_file_take(uuid, bigint, text, jsonb)
   FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_sales_text_place(text) FROM PUBLIC, anon, authenticated;
+-- Run once by the release, as the service role (docs/hq/sales.md).
+REVOKE ALL ON FUNCTION control_private.hq_sales_backfill_places() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION control_private.hq_sales_backfill_places() TO service_role;
 -- The storage policies run as the signed-in operator.
-REVOKE ALL ON FUNCTION public.hq_sales_storage_ok(text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.hq_sales_storage_ok(text, text) TO authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_sales_storage_ok(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION control_private.hq_sales_storage_ok(text, text) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.hq_sales_geo(text, uuid), public.hq_sales_file_reserve(uuid, text),
   public.hq_sales_file_register(uuid, jsonb), public.hq_sales_file_delete(uuid), public.hq_sales_file_get(uuid),

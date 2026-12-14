@@ -16,6 +16,8 @@ import './components/chats.css';
  * languages. Below it the page shows one of them, as a phone does. A 1280 px laptop with the side menu open has 936.
  */
 const BOTH_PANES_WIDTH = 920;
+/** UI-CH-1: from here the list is 400 px, so its header's search has room to read; the conversation keeps its 560. */
+const WIDE_LIST_WIDTH = 960;
 
 /**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
@@ -51,8 +53,10 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
   }, [setSearchParams, state]);
   const language = useStandardLanguage();
   const phone = useNarrowScreen();
-  const [pageRef, squeezed] = useNarrowPage(BOTH_PANES_WIDTH);
-  const onePane = phone || squeezed > 0;
+  // Counts the limits the page is under: 0 from 960 px, 1 from 920, 2 below.
+  const [pageRef, squeezed] = useNarrowPage(WIDE_LIST_WIDTH, BOTH_PANES_WIDTH);
+  const onePane = phone || squeezed > 1;
+  const wideList = squeezed === 0;
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
   const unsubscribeFromAllChats = useAppStore((s) => s.unsubscribeFromAllChats);
 
@@ -83,7 +87,7 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
       <WhatsAppLineBanner className="border-x-0 border-t-0" />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left: list. Hidden when there is room for one pane and a chat is selected. */}
-        <div className={`chats-split__list shrink-0 flex-col ${onePane ? 'w-full' : 'w-[400px]'} ${onePane && recordId ? 'hidden' : 'flex'}`}>
+        <div className={`chats-split__list shrink-0 flex-col ${onePane ? 'w-full' : wideList ? 'w-[400px]' : 'w-[360px]'} ${onePane && recordId ? 'hidden' : 'flex'}`}>
           <ChatList selectedRecordId={recordId ?? null} />
         </div>
 

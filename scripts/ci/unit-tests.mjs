@@ -205,6 +205,16 @@ async function changedForEvent() {
   return changedFiles({ event: process.env.CI_EVENT, ref: process.env.CI_REF, before: process.env.CI_BEFORE, after: process.env.CI_AFTER, forced: process.env.CI_FORCED, since: process.env.CI_SINCE, git });
 }
 
+/**
+ * The retried files' results from Vitest's answer to the retry, which lists every file the session ran (each with its
+ * latest result): one per retried file, or null when one of them is missing (the retry did not finish).
+ */
+export function retriedModules(modules, files, fileOf) {
+  const latest = new Map();
+  for (const module of modules) if (files.includes(fileOf(module))) latest.set(fileOf(module), module);
+  return files.every((file) => latest.has(file)) ? files.map((file) => latest.get(file)) : null;
+}
+
 /** The first error of a failed test file, in one line, for the unreliable-checks log. */
 function firstError(module) {
   try {
@@ -268,11 +278,13 @@ async function main(args) {
       const again = mine.filter((spec) => first.has(relative(root, spec.moduleId)));
       console.log(`Unit tests${part}: ${again.length} file${again.length === 1 ? '' : 's'} failed, so ${again.length === 1 ? 'it runs' : 'they run'} once more (--retry): ${[...first.keys()].join(', ')}`);
       const second = await vitest.runTestSpecifications(again, false);
-      if (second.unhandledErrors.length || second.testModules.length !== again.length) {
+      // Vitest answers with every file of the session; the retry's are those it ran again.
+      const rerun = retriedModules(second.testModules, [...first.keys()], (module) => relative(root, module.moduleId));
+      if (second.unhandledErrors.length || !rerun) {
         console.error(`FAIL unit tests${part}: the retry of the failed files did not finish cleanly${second.unhandledErrors.length ? ` (${second.unhandledErrors.length} unhandled errors)` : ''}.`);
         return 1;
       }
-      const still = second.testModules.filter((module) => module.state() === 'failed').map((module) => relative(root, module.moduleId));
+      const still = rerun.filter((module) => module.state() === 'failed').map((module) => relative(root, module.moduleId));
       const unreliable = [...first].filter(([file]) => !still.includes(file)).map(([file, error]) => unreliableLine('units', file, error));
       recordUnreliable(unreliable);
       if (unreliable.length) console.log(`Unreliable (failed, then passed on the one retry): ${unreliable.length}\n${unreliable.join('\n')}`);

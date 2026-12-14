@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORCE_ALL, parseArgs, readsAtRunTime, shardPaths } from './unit-tests.mjs';
+import { FORCE_ALL, parseArgs, readsAtRunTime, retriedModules, shardPaths } from './unit-tests.mjs';
 
 describe('unit test parts', () => {
   it('reads the mode, the part and the workers, and refuses anything else', () => {
@@ -44,5 +44,22 @@ describe('unit test parts', () => {
 
   it('runs every test when the change edits what the tests read without importing it', () => {
     for (const trigger of ['**/package.json', '**/package-lock.json', '**/supabase/migrations/**', '**/config/**', '**/tsconfig*.json']) expect(FORCE_ALL).toContain(trigger);
+  });
+});
+
+describe('the one retry of failed test files', () => {
+  const module = (file, state) => ({ file, state: () => state });
+  const fileOf = (m) => m.file;
+
+  it("takes the retried files' latest results out of every file the session ran", () => {
+    // As Vitest answered on GitHub (run 49237639611): the 48 files that passed the first time, and the one run again.
+    const session = [module('a.test.mjs', 'passed'), module('flaky.test.mjs', 'failed'), module('b.test.mjs', 'passed'), module('flaky.test.mjs', 'passed')];
+    expect(retriedModules(session, ['flaky.test.mjs'], fileOf).map((m) => m.state())).toEqual(['passed']);
+    expect(retriedModules([module('x.test.mjs', 'failed'), module('y.test.mjs', 'failed')], ['x.test.mjs', 'y.test.mjs'], fileOf).map((m) => m.state())).toEqual(['failed', 'failed']);
+  });
+
+  it('is null when a retried file is missing from the answer', () => {
+    expect(retriedModules([module('a.test.mjs', 'passed')], ['flaky.test.mjs'], fileOf)).toBeNull();
+    expect(retriedModules([module('x.test.mjs', 'passed')], ['x.test.mjs', 'y.test.mjs'], fileOf)).toBeNull();
   });
 });

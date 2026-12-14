@@ -192,6 +192,7 @@ describe('the documents the checks read', () => {
     { file: 'scripts/fleet/lib/controlBinding.mjs', text: "filesUnder(join(root, 'docs'))", why: 'the Control deploy-line scan, run by audit-isolation in guards' },
   ];
   const NOT_READS = [
+    { file: '.github/workflows/ci.yml', text: 'evidence/SUMMARY.md', why: "the screen checks' evidence summary in the run's own folder" },
     { file: 'api/_lib/site/owners.ts', text: 'class="docs"', why: 'a CSS class' },
     { file: 'api/_lib/site/sections.ts', text: 'class="docs"', why: 'a CSS class' },
     { file: 'scripts/ai-evals/report.mjs', text: 'owner-report-', why: 'writes a report in its output folder' },
@@ -200,6 +201,7 @@ describe('the documents the checks read', () => {
     { file: 'scripts/fleet/inventory.mjs', text: '<path.md>', why: 'help text' },
     { file: 'scripts/fleet/onboarding.node-test.mjs', text: "'summary.md'", why: 'a file in a temporary folder' },
     { file: 'scripts/marketing/snapchat-test-account.mjs', text: 'snapchat.md', why: 'a message naming the document' },
+    { file: 'scripts/ci/screens.mjs', text: "'SUMMARY.md'", why: 'writes the evidence summary in its output folder' },
     { file: 'scripts/session.mjs', text: 'SESSIONS.md', why: 'the session board beside the main checkout' },
   ];
   const NAME = String.raw`[^\s'"\`/\\#)(,;:]+`;

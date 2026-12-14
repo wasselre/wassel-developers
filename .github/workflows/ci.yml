@@ -331,18 +331,33 @@ jobs:
       # build, or the builder failing, only means those checks run on Vite, which reports any real error itself. Built
       # here rather than in a job of its own, which would hold every part back by its own start-up (about 1.5 minutes
       # against the half minute a part takes to start).
+      # Evidence for reviewers (owner, 14 Dec 2026; ~/Coding/Docs/FEATURE-REVIEW.md: reviewers read the branch check's
+      # results and screenshots instead of running checks): pictures of each screen a check reports passed and its
+      # output, a folder per check (scripts/ci/screen-evidence.mjs), and SUMMARY.md. Not on the nightly run of every check.
       - name: The screen checks of this part, in the browser image
         env:
           JOBS: ${{ matrix.shard.jobs }}
+          EVIDENCE: ${{ github.event_name != 'schedule' && 'evidence' || '' }}
         run: >-
           docker run --rm --init -v "$GITHUB_WORKSPACE:/w" -w /w
-          -e JOBS -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
+          -e JOBS -e EVIDENCE -e CI -e GITHUB_ACTIONS -e APP_PROJECT_REF -e VITE_APP_PROJECT_REF -e APP_ORIGIN -e SUPABASE_URL -e VITE_SUPABASE_URL
           -e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }} -e UNRELIABLE_LOG=/w/unreliable.txt
           "$PLAYWRIGHT_IMAGE"
-          bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry --only "$JOBS"'
+          bash -ceu 'npm ci --no-audit --no-fund && { node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry ${EVIDENCE:+--evidence "$EVIDENCE"} --only "$JOBS"'
       - name: What came from the pages built once
         if: always()
         run: node scripts/ci/preview-builds.mjs --report previews | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The evidence of this part, for reviewers
+        if: always() && github.event_name != 'schedule'
+        run: test ! -f evidence/SUMMARY.md || cat evidence/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - name: The pictures and output of this part's checks
+        if: always() && github.event_name != 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ strategy.job-index }}
+          path: evidence
+          retention-days: 14
+          if-no-files-found: ignore
       # One retry of a failed check (owner, 14 Dec 2026): a check that failed and then passed is written here, kept for
       # the weekly summary (scripts/ci/weekly-usage.mjs, .github/workflows/weekly-usage.yml) and warned about on the run.
       - name: The unreliable checks of this part, if any

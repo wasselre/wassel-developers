@@ -252,10 +252,14 @@ describe('what GitHub is given', () => {
     expect(screens).toMatch(/needs: choose\n\s+if: needs\.choose\.outputs\.screens != 'none'/);
     expect(screens).toMatch(/fail-fast: false\n\s+matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.choose\.outputs\.shards\) \}\}/);
     // Build once: the part builds its checks' pages first; a builder that fails leaves every check to Vite, never stops it.
-    inImage(screens, '{ node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry --only "$JOBS"');
+    inImage(screens, '{ node scripts/ci/preview-builds.mjs --only "$JOBS" --out previews || echo "The pages were not built: every check runs on Vite."; } && node scripts/ci/screens.mjs --jobs 1 --retry ${EVIDENCE:+--evidence "$EVIDENCE"} --only "$JOBS"');
     expect(screens).toContain('-e DESIGN_PREVIEW_BUILDS=/w/previews -e DESIGN_PREVIEW_HEAD=${{ github.sha }}');
     expect(screens).toMatch(/JOBS: \$\{\{ matrix\.shard\.jobs \}\}\n/);
     expect(screens).toMatch(/-e JOBS\s/);
+    // Evidence for reviewers on branch and main runs, not on the nightly run.
+    expect(screens).toContain("EVIDENCE: ${{ github.event_name != 'schedule' && 'evidence' || '' }}");
+    expect(screens).toMatch(/-e EVIDENCE\s/);
+    expect(screens).toContain('name: evidence-${{ strategy.job-index }}');
     // The fake project, for every job (CI is no company).
     expect(ci).toMatch(/\nenv:\n  APP_PROJECT_REF: fakelocalproject0000\n  VITE_APP_PROJECT_REF: fakelocalproject0000\n/);
     // The static job runs on every push and pull request as before (but work already done, scripts/ci/skip-run.mjs), and

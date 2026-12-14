@@ -30,7 +30,7 @@
  * ends close to the slowest single check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -319,6 +319,47 @@ export function leftOver(stopped) {
   return `; stopped ${stopped.length} process${stopped.length === 1 ? '' : 'es'} it left running (${names})`;
 }
 
+/**
+ * --evidence <folder> (GitHub's branch checks; owner, 14 Dec 2026: "The branch check saves screenshots per checked
+ * screen as an artifact and writes a short evidence summary, so reviewers read evidence instead of running tests"):
+ * each check's pictures (scripts/ci/screen-evidence.mjs) and its output in a folder of its own, and SUMMARY.md.
+ */
+let evidenceRoot = '';
+export const evidenceFolder = (name) => name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'check';
+
+/** The short summary reviewers read: each check's result, the screens it reported passed, its pictures and time. */
+export function evidenceSummary(results, { head = '', pictures = () => 0 } = {}) {
+  const rows = [...results].sort((a, b) => a.name.localeCompare(b.name)).map((r) => {
+    const screens = (r.output.match(/^ok\s+[^:\n]{1,120}:/gm) ?? []).length;
+    const result = r.ok ? (r.first ? 'passed on its retry (unreliable)' : 'passed') : 'FAILED';
+    return `| ${r.name} | ${result} | ${screens} | ${pictures(r.name)} | ${Math.round(r.seconds)} s |`;
+  });
+  return [
+    `### Screen check evidence${head ? ` for ${head.slice(0, 12)}` : ''}`,
+    '',
+    '| Check | Result | Screens reported passed | Pictures | Time |',
+    '|---|---|---:|---:|---:|',
+    ...rows,
+    '',
+    "Pictures and each check's full output are in this run's `evidence-*` artifacts, a folder per check. A picture is named after the screen its \"ok\" line names, or `closing-<page>` for how a page ended.",
+    '',
+  ].join('\n');
+}
+
+function writeEvidence(results) {
+  if (!evidenceRoot) return;
+  mkdirSync(evidenceRoot, { recursive: true });
+  const pictures = (name) => {
+    try { return readdirSync(join(evidenceRoot, evidenceFolder(name))).filter((file) => file.endsWith('.jpg')).length; } catch { return 0; }
+  };
+  for (const r of results) {
+    const dir = join(evidenceRoot, evidenceFolder(r.name));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'output.txt'), `${r.first ? `----- first run (failed) -----\n${r.first.output}\n----- the retry -----\n` : ''}${r.output}`);
+  }
+  writeFileSync(join(evidenceRoot, 'SUMMARY.md'), evidenceSummary(results, { head: process.env.DESIGN_PREVIEW_HEAD ?? '', pictures }));
+}
+
 function runOne(name) {
   const cacheDir = cacheFor(name);
   const { file, env: part } = jobOf(name);
@@ -328,7 +369,10 @@ function runOne(name) {
   return new Promise((resolve) => {
     const started = Date.now();
     const mark = `${process.pid}-${(checkRuns += 1)}`;
-    const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir, [CHECK_MARK]: mark };
+    const evidenceDir = evidenceRoot ? join(evidenceRoot, evidenceFolder(name)) : '';
+    // A retry's pictures replace the first run's.
+    if (evidenceDir) rmSync(evidenceDir, { recursive: true, force: true });
+    const env = { ...process.env, ...part, DESIGN_SCREEN_CHECKS: file, DESIGN_VITE_CACHE_DIR: cacheDir, [CHECK_MARK]: mark, ...(evidenceDir ? { DESIGN_EVIDENCE_DIR: evidenceDir } : {}) };
     const disk = watchDisk();
     const child = spawn(process.execPath, [runner], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
@@ -354,6 +398,11 @@ async function main(args) {
   // parts pass --retry). Twice failed is a failure; passed the second time is a pass written to the unreliable-checks
   // log (scripts/ci/unreliable.mjs), which the weekly summary counts. Nothing in the check changes between the runs.
   const retry = args.includes('--retry');
+  const e = args.indexOf('--evidence');
+  if (e >= 0) {
+    evidenceRoot = args[e + 1] && !args[e + 1].startsWith('--') ? args[e + 1] : '';
+    if (!evidenceRoot) throw new Error('--evidence takes the folder for the pictures and the summary.');
+  }
   const shard = shardFrom(args);
   const files = readdirSync(folder).filter((name) => name.endsWith('.mjs'));
   if (!files.length) throw new Error('No checks found in scripts/product/rendered.');
@@ -405,6 +454,7 @@ async function main(args) {
   const unreliable = results.filter((r) => r.ok && r.first).map((r) => unreliableLine('screens', r.name, r.first.output));
   recordUnreliable(unreliable);
   if (unreliable.length) console.log(`Unreliable (failed, then passed on the one retry): ${unreliable.length}\n${unreliable.join('\n')}`);
+  writeEvidence(results);
   console.log(`Seconds per check: ${JSON.stringify(Object.fromEntries(results.map((r) => [r.name, Math.round(r.seconds)]).sort((a, b) => b[1] - a[1])))}`);
   const failed = results.filter((r) => !r.ok).map((r) => r.name);
   const total = ((Date.now() - started) / 60_000).toFixed(1);

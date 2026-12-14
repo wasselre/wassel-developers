@@ -20,7 +20,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
 import { freemem, loadavg, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const folder = join(root, 'scripts', 'product', 'rendered');
@@ -42,8 +42,11 @@ function stopTree(pid) {
  * Resolves { status, signal, timedOut, error }.
  */
 export function runCheck(file, { env = process.env, timeoutMs = CHECK_TIMEOUT_MS, cwd = root } = {}) {
+  // With DESIGN_EVIDENCE_DIR (scripts/ci/screens.mjs --evidence): pictures of the screens the check passes, taken by
+  // scripts/ci/screen-evidence.mjs, which changes nothing the check does.
+  const evidence = env.DESIGN_EVIDENCE_DIR ? ['--import', pathToFileURL(join(root, 'scripts', 'ci', 'screen-evidence.mjs')).href] : [];
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [file], { cwd, env, stdio: 'inherit', detached: process.platform !== 'win32' });
+    const child = spawn(process.execPath, [...evidence, file], { cwd, env, stdio: 'inherit', detached: process.platform !== 'win32' });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; stopTree(child.pid); }, timeoutMs);
     child.once('error', (error) => { clearTimeout(timer); resolve({ status: null, signal: null, timedOut, error }); });

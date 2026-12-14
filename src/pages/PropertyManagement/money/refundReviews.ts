@@ -66,6 +66,9 @@ export interface RefundFeeBack {
   rent_vat: number;
   /** Paid for days after an early end (20261216190100), or null when the due was not flagged by one. */
   after_end: number | null;
+  /** The first day the refund can be dated, as the database decides it (20261216210000): the cancellation or early end,
+   * and never before the money came in. Null when the read does not give it. */
+  refund_floor: string | null;
   owners: Array<{ party_id: string; name: string; rent: number; fee: number }>;
 }
 
@@ -76,6 +79,7 @@ export function refundFeeBack(data: Row | null | undefined): RefundFeeBack | nul
   return {
     paid: n(data.paid), fee: n(data.fee), vat: n(data.vat), total: n(data.total), rent_vat: n(data.rent_vat),
     after_end: data.after_end == null || !Number.isFinite(Number(data.after_end)) ? null : Number(data.after_end),
+    refund_floor: /^\d{4}-\d{2}-\d{2}/.test(String(data.refund_floor ?? '')) ? String(data.refund_floor).slice(0, 10) : null,
     owners: ((Array.isArray(data.owners) ? data.owners : []) as Row[]).filter((o) => o && typeof o === 'object')
       .map((o) => ({ party_id: String(o.party_id ?? ''), name: String(o.name ?? ''), rent: n(o.rent), fee: n(o.fee) })),
   };
@@ -121,6 +125,12 @@ export function refundFloor(flaggedAt: unknown): string {
   const at = new Date(String(flaggedAt ?? ''));
   if (Number.isNaN(at.getTime())) return '';
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+
+/** The refund picker's earliest day: the database's floor when the decision's read gives it (an early end's own day, a
+ * receipt that came in later: M1 and the TEST check of 14 Dec), else the day the due was flagged. */
+export function refundMin(back: RefundFeeBack | null, flaggedAt: unknown): string {
+  return back?.refund_floor || refundFloor(flaggedAt);
 }
 
 /** The database's refusal code ("credit_note_required: …" → "credit_note_required"). */

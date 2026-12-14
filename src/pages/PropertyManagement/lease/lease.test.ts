@@ -89,6 +89,20 @@ describe('lease stages (change 3)', () => {
   });
 });
 
+describe('an approved renewal keeps its move-in steps in view (M5, owner UI rule 3)', () => {
+  it('shows move-in inspection and move-in greyed with why, never the main command', () => {
+    const renewal = lease({ status: 'approved', ejar: 'E-1', renewal_of: { number: 'L-1' } });
+    const actions = leaseStages(renewal)[2].actions;
+    for (const kind of ['inspection_in', 'move_in']) {
+      const a = actions.find((x) => x.kind === kind);
+      expect(a?.available).toBe(false);
+      expect(a?.waiting?.[1]).toMatch(/renewal continues the tenant/);
+    }
+    expect(leaseMainAction(renewal)).not.toBe('inspection_in');
+    expect(leaseMainAction(renewal)).not.toBe('move_in');
+  });
+});
+
 describe('rent schedule rows (change 5)', () => {
   it('reads paid, part paid, late with days and upcoming from the server figures', () => {
     expect(dueState({ amount: 100, left: 0, due_on: '2026-11-01' }, '2026-12-06').label[1]).toBe('Paid');

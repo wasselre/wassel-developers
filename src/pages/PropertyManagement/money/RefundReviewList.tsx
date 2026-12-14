@@ -26,7 +26,7 @@ import { riyadhToday, useAct, usePmLoad } from '../parts';
 import { pmDay, usePmText } from '../standardPm';
 import { PmLink } from './links';
 import {
-  REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundFloor,
+  REFUND_DECISIONS, REFUND_DECISION_WORDS, REFUND_WHO, refundAmount, refundCode, refundDecisionWaits, refundedWaits, refundFeeBack, refundMin,
   refundPreview, refundRecorded, refundRefusal, type RefundDecision, type RefundFeeBack, type RefundReview,
 } from './refundReviews';
 
@@ -93,7 +93,6 @@ function RefundDecide({ row, leaseTo, money: amount, onClose, onDone }: { row: R
     form = useStandardForm(),
     send = useAct(),
     today = riyadhToday(),
-    from = refundFloor(row.flagged_at),
     // What «refunded» does with this money; read once, for the whole paid amount (a part refund takes its share).
     read = usePmLoad(() => (api.refundFeeBack ? api.refundFeeBack(row.id) : Promise.resolve(null)), [row.id]),
     [decision, setDecision] = useState(''),
@@ -122,6 +121,7 @@ function RefundDecide({ row, leaseTo, money: amount, onClose, onDone }: { row: R
     if (afterEnd != null && afterEnd > 0 && afterEnd < row.paid && !refundTouched) setRefund(String(afterEnd));
   }, [afterEnd]); // eslint-disable-line react-hooks/exhaustive-deps
   const back = refundFeeBack(read.data),
+    from = refundMin(back, row.flagged_at),
     typed = refundAmount(refund),
     shown = typed !== null && typed > 0 && typed <= row.paid ? typed : row.paid,
     preview = back ? refundPreview(back, shown, row.paid) : null,

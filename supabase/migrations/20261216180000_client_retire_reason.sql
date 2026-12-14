@@ -7,7 +7,7 @@
 --    still retires, and the system's own retiring (caller_...) asks nobody.
 -- 2. While the client is retired, only coming back changes these three. Coming back, whichever way (they write, they call,
 --    by hand, by the date), takes them off the client. The change history keeps them, and app_client_retirements reads them.
--- 3. The minute clock brings a client back on their day (or later, if it stood still): active again, with one follow-up for
+-- 3. The minute clock brings a client back on their day from 9:00 (or later, if it stood still): active again, with one follow-up for
 --    their owner, or for a manager when the owner cannot take it; none if one is open already. Nothing is sent to the
 --    client. A client somebody is working on is left for the next minute.
 --
@@ -80,7 +80,7 @@ BEGIN
   IF who IS NOT NULL AND NOT app_private.sales_can_take(who) THEN who := app_private.sales_role_pick(ws, 'manager', p_now); rule := 'client_return:manager'; END IF;
   -- The call they were last waiting for: after a visit, or to book one.
   visited := app_private.sales_stage_order(c->>'client_stage') >= app_private.sales_stage_order('زيارة') OR coalesce(c->'sales_milestones', '{}'::jsonb) ? 'زيارة';
-  -- The day begins at midnight; the call is for when that person works.
+  -- They return at 9:00; the call is for when that person works.
   due := coalesce(app_private.sales_next_open(ws, who, NULL, p_now), p_now);
   SELECT f.id INTO last_ FROM public.records f JOIN public.models m ON m.id = f.model_id AND m.name = 'followups'
    WHERE app_private.sales_id(f.data->'client_id') = p_client::text ORDER BY f.created_at DESC, f.id LIMIT 1;
@@ -100,8 +100,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE cm uuid := (SELECT id FROM public.models WHERE name = 'clients'); today text := (p_now AT TIME ZONE app_private.ws_tz(app_private.workspace_of_kind('sales')))::date::text;
   c uuid; n integer := 0; busy integer := 0; failed integer := 0; started constant timestamptz := clock_timestamp();
 BEGIN
+  -- From 9:00 in the workspace's time. The reminder of a visit on this same day waited while they were retired and goes out
+  -- with the next round once they are active: at 9:00, not just after midnight.
+  IF (p_now AT TIME ZONE app_private.ws_tz(app_private.workspace_of_kind('sales')))::time < '09:00' THEN RETURN jsonb_build_object('returned', 0, 'busy', 0, 'failed', 0); END IF;
   -- The clock keeps the sales lock for its whole round, and every save in Sales waits for it. So this step stops after a
-  -- third of a second, and the rest come in the next minutes: many may return on the same day, and nobody works at midnight.
+  -- third of a second, and the rest come in the next minutes: many may return on the same day.
   FOR c IN SELECT r.id FROM public.records r WHERE r.data->>'retired_return_on' IS NOT NULL AND r.data->>'retired_return_on' <= today AND r.model_id = cm AND r.data->>'is_retired' = 'true'
             -- Those that failed before are tried again last, so they never use up the time of the others.
             ORDER BY r.id::text IN (SELECT a.detail->>'client_id' FROM public.system_alerts a WHERE a.kind = 'client_return_failed' AND a.resolved_at IS NULL),

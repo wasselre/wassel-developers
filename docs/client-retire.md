@@ -24,7 +24,7 @@ still retires, and the system's own retiring asks nobody. Clients retired before
 ## The day comes
 
 `client_return_tick`, a step of the minute clock (`app_ops_tick`, `client_returns` in its result), brings back each client
-whose day is today or has passed:
+whose day is today or has passed, from 9:00 in the workspace's time:
 
 - The client is active again (`reactivation_source` `return_date`); stage and status stay.
 - One follow-up: the call after a visit if they ever visited, otherwise the call to book one. It is due when its person next
@@ -33,12 +33,13 @@ whose day is today or has passed:
   client's owner stays. A client without an owner is given out as any other.
 - No second one if the client called meanwhile and a follow-up is open.
 - The client gets no message. What retiring cancelled stays cancelled. The booked visit stayed all along, and its reminder goes
-  out if the visit is still ahead (20261213120000).
+  out if the visit is still ahead (20261213120000). For a visit on the day of return that is after 9:00, which is why nobody
+  returns at midnight.
 
 A client somebody is working on is left for the next minute, so the step never makes a person wait and one client stops nobody
-else; one that failed is tried last. The step stops after a third of a second, because every save in Sales waits for the clock's round; when many return on
-one day, the rest come in the next minutes. A client that fails is in `system_alerts` once (`client_return_failed`) and tried again. A clock that stood still for
-days brings each client back once.
+else; one that failed is tried last. The step stops after a third of a second, because every save in Sales waits for the
+clock's round; when many return on one day, the rest come in the next minutes. A client that fails is in `system_alerts`
+once (`client_return_failed`) and tried again. A clock that stood still for days brings each client back once.
 
 If the client writes first, or a call brings them back (a missed call, or its result recorded), they come back as before this,
 and the day is gone with the rest. A call that leaves them retired leaves the day too, so they are never forgotten.

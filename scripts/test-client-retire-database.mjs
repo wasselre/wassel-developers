@@ -125,59 +125,62 @@ await test('a client retired before this is untouched by the clock and by other 
 });
 await test('on the day: nothing the evening before, then active again with one follow-up for the owner at the start of their work, and nothing is sent to the client', async () => {
   const c = await client(); await retire(c, { retired_note: 'Buying after the school year', retired_return_on: '2027-01-06' });
-  assert.deepEqual(await tick('2027-01-05T23:59'), { returned: 0, busy: 0, failed: 0 });
-  const sent = await outside(); assert.deepEqual(await tick('2027-01-06T00:00'), { returned: 1, busy: 0, failed: 0 }); // midnight in Riyadh
+  for (const early of ['2027-01-05T23:59', '2027-01-06T00:00', '2027-01-06T08:59']) assert.deepEqual(await tick(early), { returned: 0, busy: 0, failed: 0 }, early);
+  assert.equal((await data(c)).is_retired, true); assert.equal((await followups(c)).length, 0);
+  const sent = await outside(); assert.deepEqual(await tick('2027-01-06T09:00'), { returned: 1, busy: 0, failed: 0 }); // 9:00 in Riyadh
   const d = await data(c); assert.deepEqual(await fields(c), [false, null, null, null]); assert.equal(d.reactivation_source, 'return_date'); assert.equal(d.client_stage, STAGE.visited);
   const [t, ...more] = await open(c); assert.equal(more.length, 0);
   assert.deepEqual([t.followup_type, name(t.sales_rep), t.next_action_rule, t.client_return_note, name(t.client_return_by)], [['follow_up_call_after_visit'], 'sara', 'client_return', 'Buying after the school year', 'sara']);
   console.log('   the call is due', local(t.scheduled_datetime)); const hour = Number(local(t.scheduled_datetime).slice(-5, -3)); assert.ok(hour >= 7 && hour < 23, local(t.scheduled_datetime));
   assert.equal(await outside(), sent);
   // Again, and through the whole clock: still one.
-  assert.deepEqual(await tick(), { returned: 0, busy: 0, failed: 0 }); for (let i = 0; i < 3; i += 1) { const out = await clock(); assert.equal(out.client_returns.returned, 0); at('2027-01-06T0' + (i + 2) + ':00'); }
+  assert.deepEqual(await tick(), { returned: 0, busy: 0, failed: 0 }); for (let i = 0; i < 3; i += 1) { const out = await clock(); assert.equal(out.client_returns.returned, 0); at('2027-01-06T1' + (i + 2) + ':00'); }
   assert.equal((await followups(c)).length, 1); assert.equal(await outside(), sent);
 });
 await test('the call fits the client: after a visit also when they were lost since; before one, the call to book it; one with no work at all is no new-client alarm', async () => {
   const cases = [[STAGE.new, {}, 'appointment_booking_call'], [STAGE.interested, {}, 'appointment_booking_call'], [STAGE.booked, {}, 'appointment_booking_call'], [STAGE.visited, {}, 'follow_up_call_after_visit'],
     [STAGE.lost, { sales_milestones: { [STAGE.visited]: '2026-11-01T08:00:00Z' } }, 'follow_up_call_after_visit'], [STAGE.lost, {}, 'appointment_booking_call']];
   const made = []; for (const [stage, more] of cases) { const c = await client(stage, more); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); made.push(c); }
-  const sent = await outside(); assert.equal((await tick('2027-01-06T00:01')).returned, cases.length);
+  const sent = await outside(); assert.equal((await tick('2027-01-06T09:00')).returned, cases.length);
   for (const [i, [stage, , type]] of cases.entries()) { const list = await open(made[i]); assert.equal(list.length, 1, stage); assert.deepEqual([list[0].followup_type, name(list[0].sales_rep)], [[type], 'sara'], stage); assert.equal((await data(made[i])).client_stage, stage); }
   assert.equal(await outside(), sent);
 });
 await test('the owner has left: the follow-up goes to the manager, and the client keeps their owner', async () => {
   const c = await client(); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); await leaves('sara', false);
-  try { assert.equal((await tick('2027-01-06T08:00')).returned, 1); const list = await open(c); assert.equal(list.length, 1); assert.equal(name(list[0].sales_rep), 'manager'); assert.equal(name((await data(c)).client_owner), 'sara'); } finally { await leaves('sara', true); }
+  try { assert.equal((await tick('2027-01-06T10:00')).returned, 1); const list = await open(c); assert.equal(list.length, 1); assert.equal(name(list[0].sales_rep), 'manager'); assert.equal(name((await data(c)).client_owner), 'sara'); } finally { await leaves('sara', true); }
 });
 await test('a client without an owner: the follow-up is given out as any other new work', async () => {
   const c = await client(STAGE.visited, { client_owner: null }); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }, 'manager');
-  assert.equal((await tick('2027-01-06T08:00')).returned, 1); const list = await open(c); assert.equal(list.length, 1); assert.ok(['sara', 'nora', 'omar'].includes(name(list[0].sales_rep)), String(name(list[0].sales_rep)));
+  assert.equal((await tick('2027-01-06T10:00')).returned, 1); const list = await open(c); assert.equal(list.length, 1); assert.ok(['sara', 'nora', 'omar'].includes(name(list[0].sales_rep)), String(name(list[0].sales_rep)));
 });
 await test('retired again later with another day: only the new day counts, and it makes its own follow-up', async () => {
   const c = await client(); await retire(c, { retired_note: 'First', retired_return_on: '2027-01-06' }); at('2026-12-16T10:00'); await unretire(c); at('2026-12-17T10:00'); await retire(c, { retired_note: 'Second', retired_return_on: '2027-01-20' });
-  assert.equal((await tick('2027-01-06T08:00')).returned, 0); assert.equal((await followups(c)).length, 0); assert.deepEqual(await fields(c), [true, 'Second', '2027-01-20', 'sara']);
-  assert.equal((await tick('2027-01-20T08:00')).returned, 1); assert.deepEqual((await open(c)).map((t) => t.client_return_note), ['Second']);
+  assert.equal((await tick('2027-01-06T10:00')).returned, 0); assert.equal((await followups(c)).length, 0); assert.deepEqual(await fields(c), [true, 'Second', '2027-01-20', 'sara']);
+  assert.equal((await tick('2027-01-20T10:00')).returned, 1); assert.deepEqual((await open(c)).map((t) => t.client_return_note), ['Second']);
   // And once more after they returned.
-  at('2027-01-21T10:00'); await retire(c, { retired_note: 'Third', retired_return_on: '2027-02-01' }); assert.equal((await tick('2027-02-01T08:00')).returned, 1); assert.deepEqual((await open(c)).map((t) => t.client_return_note), ['Third']);
+  at('2027-01-21T10:00'); await retire(c, { retired_note: 'Third', retired_return_on: '2027-02-01' }); assert.equal((await tick('2027-02-01T10:00')).returned, 1); assert.deepEqual((await open(c)).map((t) => t.client_return_note), ['Third']);
   assert.equal((await followups(c)).length, 2);
 });
 await test('the client calls before the day: a missed call brings them back and the day is gone; a call that leaves them retired leaves the day, and there is no second follow-up', async () => {
   const c = await client(); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); at('2026-12-20T12:00');
   await q("insert into records(id,model_id,data) select $1,id,$2 from models where name='phone_calls'", [id(), JSON.stringify({ direction: 'inbound', status: 'missed', customer_phone: (await data(c)).phone_number, call_time: iso(Date.now()) })]);
   assert.deepEqual(await fields(c), [false, null, null, null]); assert.equal((await open(c)).length, 1);
-  assert.equal((await tick('2027-01-06T08:00')).returned, 0); assert.equal((await open(c)).length, 1);
+  assert.equal((await tick('2027-01-06T10:00')).returned, 0); assert.equal((await open(c)).length, 1);
   // As the call capture of Level Zero: the call back is made, and the client stays retired until its result says otherwise.
   at('2026-12-14T10:00'); const d = await client(); await retire(d, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); at('2026-12-20T12:00');
   await scalar("select app_private.sales_intake($1,'inbound_call',$2)", ['synthetic:' + d, JSON.stringify({ phone: (await data(d)).phone_number, call_id: id(), at: iso(Date.now()), status: 'no_answer' })]);
   await task(d, 'missed_call_callback'); assert.equal((await data(d)).is_retired, true);
-  assert.equal((await tick('2027-01-06T08:00')).returned, 1); assert.deepEqual((await open(d)).map((t) => t.followup_type), [['missed_call_callback']]); assert.deepEqual(await fields(d), [false, null, null, null]);
+  assert.equal((await tick('2027-01-06T10:00')).returned, 1); assert.deepEqual((await open(d)).map((t) => t.followup_type), [['missed_call_callback']]); assert.deepEqual(await fields(d), [false, null, null, null]);
 });
 await test('a client moved to another employee while retired: the follow-up goes to the one they have now', async () => {
   const c = await client(); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); await q("update records set data=data||jsonb_build_object('client_owner',$2::text) where id=$1", [c, U.nora]).catch(() => null);
   if (name((await data(c)).client_owner) !== 'nora') await save('manager', c, { client_owner: U.nora });
-  await tick('2027-01-06T08:00'); assert.deepEqual((await open(c)).map((t) => name(t.sales_rep)), ['nora']);
+  await tick('2027-01-06T10:00'); assert.deepEqual((await open(c)).map((t) => name(t.sales_rep)), ['nora']);
 });
 await test('a clock that stood still for days brings each client back once, with one follow-up', async () => {
   const list = []; for (const day of ['2027-01-03', '2027-01-04', '2027-01-06']) { const c = await client(); await retire(c, { retired_note: 'Synthetic', retired_return_on: day }); list.push(c); }
+  // It starts again in the night: they return from 9:00 of that day.
+  assert.equal((await tick('2027-01-09T03:00')).returned, 0); assert.equal((await tick('2027-01-09T08:59')).returned, 0);
   assert.deepEqual(await tick('2027-01-09T11:00'), { returned: 3, busy: 0, failed: 0 }); await tick('2027-01-09T11:01'); await tick('2027-01-10T11:01');
   for (const c of list) { const [t, ...more] = await open(c); assert.equal(more.length, 0); assert.ok(RealDate.parse(t.scheduled_datetime) >= RealDate.parse(riyadh('2027-01-09T11:00'))); }
 });
@@ -188,13 +191,13 @@ await test('the client writes before the day: they come back as today, the retur
     else { await db.exec('ALTER TABLE chat_messages DISABLE TRIGGER USER; ALTER TABLE chat_messages ENABLE TRIGGER chat_messages_auto_unretire'); const chat = id(); await db.exec('SET session_replication_role = replica'); await q("insert into records(id,model_id,data) select $1,id,'{}' from models where name='chats'", [chat]); await db.exec('SET session_replication_role = origin');
       await q("insert into chat_messages(id,chat_wid,conversation_record_id,device_id,flow,kind,date,from_phone) values($1,$2,$3,'synthetic','in','text',now(),$4)", ['synthetic:' + c, phone + '@c.us', chat, phone]); }
     assert.deepEqual(await fields(c), [false, null, null, null], way); const had = (await followups(c)).length;
-    assert.equal((await tick('2027-01-06T08:00')).returned, 0); assert.equal((await followups(c)).length, had);
+    assert.equal((await tick('2027-01-06T10:00')).returned, 0); assert.equal((await followups(c)).length, had);
     const [h] = await retirements(c); assert.deepEqual([h.note, h.return_on, name(h.by), h.back_source], ['Buying after the school year', '2027-01-06', 'sara', way === 'intake' ? 'whatsapp' : null]);
   }
 });
 await test('the history keeps every retirement: why, who, the day, and how they came back; only for people who may see the client', async () => {
-  const c = await client(); await retire(c, { retired_note: 'First', retired_return_on: '2027-01-06' }); await tick('2027-01-06T08:00');
-  at('2027-01-10T09:00'); await retire(c, { retired_note: 'Second' }, 'manager'); at('2027-01-11T09:00'); await unretire(c, 'manager'); at('2027-01-12T09:00'); await retire(c, { retired_note: 'Third', retired_return_on: '2027-01-14' }); await tick('2027-01-14T08:00');
+  const c = await client(); await retire(c, { retired_note: 'First', retired_return_on: '2027-01-06' }); await tick('2027-01-06T10:00');
+  at('2027-01-10T09:00'); await retire(c, { retired_note: 'Second' }, 'manager'); at('2027-01-11T09:00'); await unretire(c, 'manager'); at('2027-01-12T09:00'); await retire(c, { retired_note: 'Third', retired_return_on: '2027-01-14' }); await tick('2027-01-14T10:00');
   const h = await retirements(c); assert.deepEqual(h.map((x) => [x.note, name(x.by), x.return_on, x.back_source, name(x.back_by), x.reason]), [['Third', 'sara', '2027-01-14', 'return_date', null, 'manual'], ['Second', 'manager', null, null, 'manager', 'manual'], ['First', 'sara', '2027-01-06', 'return_date', null, 'manual']]);
   assert.ok(h.every((x) => x.at && x.back_at > x.at));
   await refused(() => retirements(c, 'outsider'), /Permission required/);
@@ -203,7 +206,7 @@ await test('undo after bringing a client back puts the same retirement back, wit
   const c = await client(); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' }); const was = await data(c); at('2026-12-15T10:00'); await unretire(c, 'manager');
   const back = Object.fromEntries(Object.entries(was).filter(([k]) => k === 'is_retired' || k.startsWith('retired_'))); await save('manager', c, back);
   assert.deepEqual(await fields(c), [true, 'Synthetic', '2027-01-06', 'sara']); assert.equal((await data(c)).retired_at, was.retired_at);
-  assert.equal((await tick('2027-01-06T08:00')).returned, 1); assert.equal((await open(c)).length, 1);
+  assert.equal((await tick('2027-01-06T10:00')).returned, 1); assert.equal((await open(c)).length, 1);
 });
 await test("retiring as decided before: waiting messages stop, the booked visit stays and only its reminder waits; by the date the visit's reminder is the one thing that comes back", async () => {
   const c = await client(STAGE.interested); const visit = await make('appointments', { client_id: c, appointment_date: riyadh('2027-01-20T17:00'), appointment_status: 'scheduled', sales_rep: U.sara, project_id: uuid(77) });
@@ -214,23 +217,33 @@ await test("retiring as decided before: waiting messages stop, the booked visit 
   const messages = async () => Object.fromEntries((await q("select left(dedupe_key,1) k, status, cancel_reason from app_customer_outbox where client_id=$1 and dedupe_key in ('a'||$1::text,'b'||$1::text)", [c])).map((r) => [r.k, r.status + (r.cancel_reason ? ' ' + r.cancel_reason : '')]));
   const held = { a: 'cancelled client_retired', b: 'held_capability_off' }; assert.deepEqual(await messages(), held);
   assert.equal((await open(c)).length, 0); assert.equal((await data(visit)).appointment_status, 'scheduled'); assert.equal(await scalar("select count(*)::int from app_sales_sequence_runs where client_id=$1 and status='active'", [c]), 0);
-  assert.equal((await tick('2027-01-06T08:00')).returned, 1);
+  assert.equal((await tick('2027-01-06T10:00')).returned, 1);
   assert.deepEqual(await messages(), held); assert.equal((await open(c)).length, 1); assert.equal((await data(visit)).appointment_status, 'scheduled'); assert.equal(await scalar("select count(*)::int from app_sales_sequence_runs where client_id=$1 and status='active'", [c]), 0);
+});
+await test("the day of return is the day of their visit: its reminder, overdue since yesterday, is not sent at night; from 9:00 it may go", async () => {
+  const c = await client(STAGE.interested); await make('appointments', { client_id: c, appointment_date: riyadh('2027-01-06T17:00'), appointment_status: 'scheduled', sales_rep: U.sara, project_id: uuid(77) });
+  await q("insert into app_customer_outbox(workspace_id,kind,channel,company_number,customer_phone,template,payload,dedupe_key,client_id,scheduled_for) values($1,'appointment_reminder','whatsapp','synthetic',$2,'t',$3,$4,$5,$6)", [SALES, (await data(c)).phone_number, JSON.stringify({ appointment_date: riyadh('2027-01-06T17:00') }), 'visit' + c, c, riyadh('2027-01-05T17:00')]);
+  await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' });
+  // What the assistant's round would take now: its own rule, a retired client's reminder for a visit still ahead stays (20261213120000).
+  const due = () => scalar("select count(*)::int from app_customer_outbox o where o.client_id=$1 and o.dedupe_key=$2 and o.status='held_capability_off' and o.scheduled_for<=now() and not (o.kind='appointment_reminder' and app_private.client_is_retired(o.client_id) and (o.payload->>'appointment_date')::timestamptz>now())", [c, 'visit' + c]);
+  const sent = () => scalar('select count(*)::int from app_wa_agent_outbox where client_id=$1', [c]);
+  for (const night of ['2027-01-06T00:00', '2027-01-06T00:01', '2027-01-06T03:30', '2027-01-06T08:59']) { at(night); const out = await clock(); assert.equal(out.client_returns.returned, 0, night); assert.equal(await due(), 0, night); await scalar('select app_private.wa_agent_followup_tick(50)'); assert.equal(await sent(), 0, night); assert.equal((await data(c)).is_retired, true, night); }
+  at('2027-01-06T09:00'); assert.equal((await clock()).client_returns.returned, 1); assert.equal(await due(), 1); assert.equal((await followups(c)).filter((t) => t.next_action_rule === 'client_return').length, 1);
 });
 await test('one client that fails is told once and stops nobody else', async () => {
   const bad = await client(), good = await client(); for (const c of [bad, good]) await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' });
   await db.exec("CREATE FUNCTION public.synthetic_stop() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.id = '" + bad + "' THEN RAISE EXCEPTION 'synthetic'; END IF; RETURN NEW; END $f$; CREATE TRIGGER aaa_synthetic BEFORE UPDATE ON records FOR EACH ROW EXECUTE FUNCTION public.synthetic_stop()");
-  try { assert.deepEqual(await tick('2027-01-06T08:00'), { returned: 1, busy: 0, failed: 1 }); assert.deepEqual(await tick(), { returned: 0, busy: 0, failed: 1 }); } finally { await db.exec('DROP TRIGGER aaa_synthetic ON records; DROP FUNCTION public.synthetic_stop()'); }
+  try { assert.deepEqual(await tick('2027-01-06T10:00'), { returned: 1, busy: 0, failed: 1 }); assert.deepEqual(await tick(), { returned: 0, busy: 0, failed: 1 }); } finally { await db.exec('DROP TRIGGER aaa_synthetic ON records; DROP FUNCTION public.synthetic_stop()'); }
   assert.equal(await scalar("select count(*)::int from system_alerts where kind='client_return_failed' and detail->>'client_id'=$1", [bad]), 1);
   assert.equal((await data(bad)).is_retired, true); assert.equal((await followups(bad)).length, 0); assert.equal((await open(good)).length, 1);
-  assert.equal((await tick('2027-01-06T08:05')).returned, 1); assert.equal((await open(bad)).length, 1);
+  assert.equal((await tick('2027-01-06T10:05')).returned, 1); assert.equal((await open(bad)).length, 1);
 });
 await test('enough failing clients in front to fill the time of a round: they are tried last from then on, and the one behind them returns', async () => {
   const bad = []; for (let i = 0; i < 12; i += 1) { const c = await client(STAGE.visited, { client_code: 'synthetic-stop' }); await retire(c, { retired_note: 'Synthetic', retired_return_on: '2027-01-04' }); bad.push(c); }
   const good = await client(); await retire(good, { retired_note: 'Synthetic', retired_return_on: '2027-01-06' });
   await db.exec("CREATE FUNCTION public.synthetic_slow() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.data->>'client_code' = 'synthetic-stop' THEN PERFORM pg_sleep(0.06); RAISE EXCEPTION 'synthetic'; END IF; RETURN NEW; END $f$; CREATE TRIGGER aaa_synthetic BEFORE UPDATE ON records FOR EACH ROW EXECUTE FUNCTION public.synthetic_slow()");
   try {
-    at('2027-01-06T08:00'); const once = () => scalar('select app_private.client_return_tick(now())'), first = await once(); assert.equal(first.returned, 0); assert.ok(first.failed > 1 && first.failed < 12, JSON.stringify(first));
+    at('2027-01-06T10:00'); const once = () => scalar('select app_private.client_return_tick(now())'), first = await once(); assert.equal(first.returned, 0); assert.ok(first.failed > 1 && first.failed < 12, JSON.stringify(first));
     let rounds = 1, out = first; while (!out.returned && rounds < 12) { out = await once(); rounds += 1; } assert.equal(out.returned, 1, 'the good one waits for ever'); assert.equal((await open(good)).length, 1); console.log('   returned in round', rounds);
     // Still tried again, and told once.
     assert.ok((await once()).failed > 0); assert.equal(await scalar("select count(*)::int = count(distinct detail->>'client_id')::int from system_alerts where kind='client_return_failed' and detail->>'client_id' = any($1)", [bad]), true);

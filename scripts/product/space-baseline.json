@@ -36,9 +36,7 @@
       "alone-rows": 1
     },
     "chats/list": {
-      "frame-px": 258,
-      "content-share": 29,
-      "alone-rows": 1
+      "content-share": 35.2
     },
     "files/library": {
       "frame-px": 192,

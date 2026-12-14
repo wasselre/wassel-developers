@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStat
 const SCROLL_KEY = 'standardScrollY';
 const KEPT_KEY = 'standardKept';
 const RETURN_KEY = 'standardCanReturn';
+const ENTRY_KEY = 'standardEntry';
 
 type EntryState = Record<string, unknown>;
 
@@ -27,6 +28,16 @@ function patchEntry(patch: EntryState) {
 function keptValues(): Record<string, unknown> {
   const kept = entryState()[KEPT_KEY];
   return kept && typeof kept === 'object' ? kept as Record<string, unknown> : {};
+}
+
+/**
+ * Which history entry is current: React Router's index (kept when the router replaces an entry, new on each push), or
+ * an id of our own on an entry the router did not make. Null when the entry carries neither.
+ */
+function entryId(): string | null {
+  const state = entryState();
+  if (typeof state.idx === 'number') return `idx:${state.idx}`;
+  return typeof state[ENTRY_KEY] === 'string' ? state[ENTRY_KEY] as string : null;
 }
 
 /** Whether this entry was reached from inside the app, so history.back() stays in the app. */
@@ -88,12 +99,28 @@ export interface BackWithStateOptions {
 export function useBackWithState({ fallbackHref, navigate, ready = true }: BackWithStateOptions) {
   const savedScroll = useRef<number | null>(null);
   const restored = useRef(false);
+  const entry = useRef<string | null>(null);
   const [returnable] = useState(canReturn);
 
   useLayoutEffect(() => {
     const saved = entryState()[SCROLL_KEY];
     savedScroll.current = typeof saved === 'number' ? saved : null;
+    let id = entryId();
+    if (!id) {
+      id = `entry-${Math.random().toString(36).slice(2)}`;
+      patchEntry({ [ENTRY_KEY]: id });
+    }
+    entry.current = id;
   }, []);
+
+  // A page reads, restores and saves only the history entry it was opened on. After back (or forward) the page that is
+  // left can stay on screen for a moment, while its data still arrives: its own first scroll to the top, and the save
+  // that follows, must not land on the entry the person came back to (run 49333202686: a building still loading
+  // scrolled to 0 after back and saved 0 over the list's 1501).
+  const ours = () => {
+    const id = entryId();
+    return id === null || id === entry.current;
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -101,15 +128,15 @@ export function useBackWithState({ fallbackHref, navigate, ready = true }: BackW
     window.history.scrollRestoration = 'manual';
     let frame = 0;
     const save = () => {
-      if (!restored.current) return;
+      if (!restored.current || !ours()) return;
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        patchEntry({ [SCROLL_KEY]: window.scrollY });
+        if (ours()) patchEntry({ [SCROLL_KEY]: window.scrollY });
       });
     };
     const leave = () => {
-      if (restored.current) patchEntry({ [SCROLL_KEY]: window.scrollY });
+      if (restored.current && ours()) patchEntry({ [SCROLL_KEY]: window.scrollY });
     };
     window.addEventListener('scroll', save, { passive: true });
     window.addEventListener('pagehide', leave);
@@ -122,7 +149,7 @@ export function useBackWithState({ fallbackHref, navigate, ready = true }: BackW
   }, []);
 
   useEffect(() => {
-    if (!ready || restored.current || typeof window === 'undefined') return;
+    if (!ready || restored.current || typeof window === 'undefined' || !ours()) return;
     const target = savedScroll.current;
     if (target === null) {
       window.scrollTo(0, 0);
@@ -132,6 +159,7 @@ export function useBackWithState({ fallbackHref, navigate, ready = true }: BackW
     let frame = 0;
     const deadline = Date.now() + 1500;
     const attempt = () => {
+      if (!ours()) return;
       const reachable = document.documentElement.scrollHeight - window.innerHeight;
       window.scrollTo(0, Math.min(target, Math.max(0, reachable)));
       if (reachable >= target || Date.now() > deadline) {

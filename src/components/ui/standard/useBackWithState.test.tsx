@@ -109,6 +109,35 @@ describe('useBackWithState', () => {
     expect(win.scrollY).toBe(900);
   });
 
+  it('a page left by back neither scrolls nor saves onto the entry the person came back to (run 49333202686)', () => {
+    const win = fakeWindow({ state: { idx: 0, standardScrollY: 1501 }, href: '/properties' });
+    win.history.pushState({ idx: 1 }, '', '/properties?building=b7');
+    win.scrollY = 1501;
+    // The building is still loading when the person goes back: its page stays on screen a moment longer.
+    act(() => { renderer = create(<Page ready={false} />); });
+    act(() => win.history.back());
+    act(() => renderer!.update(<Page ready />));
+    expect(win.scrollTo).not.toHaveBeenCalled();
+    win.scrollY = 0;
+    act(() => win.emit('scroll'));
+    act(() => win.emit('pagehide'));
+    expect(win.current().state).toMatchObject({ idx: 0, standardScrollY: 1501 });
+    act(() => renderer!.unmount());
+    // The list then mounts on its own entry and finds its place.
+    win.scrollY = 0;
+    act(() => { renderer = create(<Page />); });
+    expect(win.scrollY).toBe(1501);
+  });
+
+  it('keeps saving after the router replaces its own entry (a filter written to the address)', () => {
+    const win = fakeWindow({ state: { idx: 2 }, href: '/clients' });
+    act(() => { renderer = create(<Page />); });
+    win.history.replaceState({ idx: 2, key: 'b' }, '');
+    win.scrollY = 420;
+    act(() => win.emit('scroll'));
+    expect(win.current().state).toMatchObject({ idx: 2, standardScrollY: 420 });
+  });
+
   it('goes to the fallback page when the person arrived from outside the app', () => {
     const win = fakeWindow({ state: null, href: '/clients/sara' });
     const navigate = vi.fn();

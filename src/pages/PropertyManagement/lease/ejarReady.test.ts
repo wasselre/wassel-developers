@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EjarBuildingRead, EjarPartyRead, EjarReadyRead, EjarUnitRead, LeaseReadiness, ReadinessItem } from '@/lib/propertyManagement/ejar';
 import { buildingValues, partyValues, unitValues } from '../EjarDetailsLogic';
-import { elsewhereWords, idProblems, personName, problemLines, readyGroups, readyPayload, whoCanWords } from './ejarReady';
+import { elsewhereWords, idProblems, personEditable, personHolders, personName, readyTitle, problemLines, readyGroups, readyPayload, whoCanWords } from './ejarReady';
 import { missingByArea } from './LeaseEjarReadiness';
 /** A sample IBAN built from parts, so the source holds no account number (check-neutral). */
 const SAMPLE_IBAN = ['SA03', '8000', '0000', '6080', '1016', '7519'].join('');
@@ -132,5 +132,37 @@ describe('Ejar-ready: who completes what the person cannot (BW-1 (B))', () => {
     const party = { id: 'T', version: 7, has_birth_date: false, verified_on_ejar: false, ibans: [], can: { manage: true, identity: false } } as unknown as EjarPartyRead;
     const out = readyPayload('L', 'key-12345678', { people: [{ read: party, values: { ...partyValues(party), birth_date: '1990-01-01' } }] }, false, '2026-12-14');
     expect(out).toEqual({ kind: 'unchanged' });
+  });
+});
+
+describe('Ejar-ready: a person card the viewer cannot read names who can complete it (RV-1)', () => {
+  const holders = { properties: [], parties: [{ id: 'p', name: 'Parties holder', name_en: 'Parties holder' }], identity: [{ id: 'i', name: 'Identity holder', name_en: 'Identity holder' }] };
+  const group = (codes: string[]) => ({ person: { id: 'x', name: 'X', kind: 'tenant' }, id: false, dates: false, codes }) as never;
+  it('names the identity holders for a date of birth or an identity Ejar refuses', () => {
+    expect(personHolders(group(['birth_date_missing']), holders)).toBe(holders.identity);
+    expect(personHolders(group(['party_id_type_unsupported']), holders)).toBe(holders.identity);
+    expect(personHolders(group(['party_id_missing', 'birth_date_missing']), holders)).toBe(holders.identity);
+  });
+  it('names the parties holders for what the parties key alone completes', () => {
+    expect(personHolders(group(['party_id_missing']), holders)).toBe(holders.parties);
+    expect(personHolders(group(['org_registration_date_missing']), holders)).toBe(holders.parties);
+    expect(personHolders(group(['birth_date_missing']), undefined)).toBeUndefined();
+  });
+});
+
+describe('Ejar-ready: the save shows only when something can be filled in; the title keeps the number whole', () => {
+  const group = (codes: string[], id = false) => ({ person: { id: 'x', name: 'X', kind: 'tenant' }, id, dates: !id, codes }) as never;
+  it('a person is editable only with what their missing items need', () => {
+    expect(personEditable(group(['birth_date_missing']), { parties: true, identity: false, readable: true })).toBe(false);
+    expect(personEditable(group(['birth_date_missing']), { parties: true, identity: true, readable: true })).toBe(true);
+    expect(personEditable(group(['org_registration_date_missing']), { parties: true, identity: false, readable: true })).toBe(true);
+    expect(personEditable(group(['party_id_missing'], true), { parties: true, identity: false, readable: true })).toBe(true);
+    expect(personEditable(group(['party_id_type_unsupported'], true), { parties: true, identity: false, readable: true })).toBe(false);
+    expect(personEditable(group(['birth_date_missing']), { parties: true, identity: true, readable: false })).toBe(false);
+    expect(personEditable(group(['org_registration_date_missing']), { parties: false, identity: true, readable: true })).toBe(false);
+  });
+  it('isolates the lease number in the title so a phone keeps it in one piece', () => {
+    expect(readyTitle('تجهيز العقد لإيجار', 'L-T1126-0028')).toBe('تجهيز العقد لإيجار · \u2068L-T1126-0028\u2069');
+    expect(readyTitle('Make the lease Ejar-ready', undefined)).toBe('Make the lease Ejar-ready');
   });
 });

@@ -26,6 +26,7 @@ import {EjarApiContext, type EjarApi, type LeaseReadiness, type ReadinessItem} f
 import {PmPapersContext, type PmPapersApi} from '@/pages/PropertyManagement/papersDesign';
 import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 import {LeaseRecord} from '@/pages/PropertyManagement/LeaseRecord';
+import LeasingPage from '@/pages/PropertyManagement/LeasingPage';
 import PeoplePage from '@/pages/PropertyManagement/PeoplePage';
 import {VacantLeaseTask} from '@/pages/PropertyManagement/lease/VacantLeaseTask';
 import {CreateLeaseTask} from '@/pages/PropertyManagement/lease/CreateLeaseTask';
@@ -128,6 +129,14 @@ const register = (): Row => {
     balance: { due_now: 13000, overdue: 13000, credit: 0, pending_receipts: 3000 } }], dues, receipts: [...receipts], promises: [], disputes: [],
     can: { record: KEYS.includes('pm.rent.record'), verify: KEYS.includes('pm.rent.verify') } };
 };
+// ?view=leasing (UI-PL-5): the Leasing page itself opens L-SYN-1, which was renewed by L-SYN-10; opening one lease from the
+// other changes the lease shown, and Close goes back to the lease it was opened from, then to the list.
+if (view === 'leasing') {
+  Object.assign(LEASES.la, { renewal: { id: 'lr', number: 'L-SYN-10' } });
+  (LEASES as Record<string, Row>).lr = { ...structuredClone(LEASES.lp), id: 'lr', number: 'L-SYN-10', pm_unit_id: 'u1', unit: 'برج تجريبي · 101', starts_on: day(331), ends_on: day(695),
+    ejar: { number: 'EJ-SYN-78', source: 'typed', entered_by: { id: ME, name: 'QA' }, entered_at: day(-1) }, renewal_of: { id: 'la', number: 'L-SYN-1' } };
+}
+
 const PEOPLE = {
   pt: { id: 'pt', name: 'مستأجر تجريبي SYNTHETIC', name_ar: 'مستأجر تجريبي', name_en: 'SYNTHETIC tenant', phone: '0500000101', roles: ['tenant'], ownership: [], kind: 'person', can: { manage: true } },
   po: { id: 'po', name: 'مالك تجريبي SYNTHETIC', name_ar: 'مالك تجريبي', name_en: 'SYNTHETIC owner', phone: '0500000102', roles: ['owner'], ownership: [], kind: 'person', can: { manage: true } },
@@ -138,6 +147,8 @@ const building = { id: 'b1', name: 'برج تجريبي', name_en: 'SYNTHETIC To
 const pmApi = new Proxy({} as PmApi, { get: (_target, name: string) => {
   const known: Partial<Record<string, (...args: never[]) => Promise<unknown>>> = {
     lease: (id: string) => wait('lease', () => { const l = (LEASES as Record<string, Row | undefined>)[id]; if (!l) throw new Error('lease_not_found'); return structuredClone(l); }),
+    leasing: () => wait('leasing', () => ({ leases: (Object.values(LEASES) as Row[]).filter((l) => ['la', 'lr'].includes(String(l.id))).map((l) => ({ id: l.id, number: l.number, status: l.status, unit: l.unit, ends_on: l.ends_on, tenants })),
+      enquiries: [], viewings: [], applications: [], can: { manage: true } })),
     history: () => wait('history', () => [{ id: 'h1', action: 'lease_started', at: day(-35) + 'T09:00:00Z', actor: { id: ME, name: 'QA' }, reason: null }]),
     party: (id: string) => wait('party', () => structuredClone((PEOPLE as Record<string, Row | undefined>)[id] ?? null)),
     parties: (filters: Row) => wait('parties', () => { const q = String(filters?.q ?? '').toLowerCase(); const list = (Object.values(PEOPLE) as Row[]).filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.name_en).toLowerCase().includes(q)); return { total: list.length, parties: structuredClone(list), can: { manage: true } }; }),
@@ -450,6 +461,12 @@ function Screen() {
       window.history.replaceState(null, '', url);
     }
     return <PeoplePage />;
+  }
+  if (view === 'leasing') {
+    if (!new URLSearchParams(window.location.search).get('pm-leasing-x-record')) {
+      const url = new URL(window.location.href); url.searchParams.set('pm-leasing-x-record', 'leases:la'); window.history.replaceState(null, '', url);
+    }
+    return <LeasingPage />;
   }
   if (view === 'create') return <CreateLeaseTask unit={params.get('unit') ?? ''} onClose={() => calls.push({ name: 'close', args: [] })} onOpenLease={(id) => calls.push({ name: 'openLease', args: [id] })} />;
   if (view === 'ceiling') return <section className="pm-standard pm-places" style={{ maxWidth: 480, margin: 16 }}><RentCeilingSetting /></section>;

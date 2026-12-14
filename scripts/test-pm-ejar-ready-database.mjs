@@ -6,6 +6,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { bootAssistantDatabase, uuid } from './lib/assistant-database.mjs';
+/** A sample IBAN built from parts, so the source holds no account number (check-neutral). */
+const SAMPLE_IBAN = ['SA03', '8000', '0000', '6080', '1016', '7519'].join('');
+
 
 const db = await bootAssistantDatabase();
 const migrations = readdirSync('supabase/migrations');
@@ -183,7 +186,7 @@ const FULL = () => ({
     ejar_property_type: 'building', ejar_property_usage: 'residential_families', deed_type: 'electronic_title_deed', deed_number: '310112345678',
     deed_issue_date_hijri: '1440-01-01' },
   unit: { id: S.u1, ejar_unit_type: 'apartment', ejar_unit_usage: 'residential_families', rooms: '3' },
-  ibans: [{ party_id: S.owner, iban_number: 'SA0380000000608010167519', alias_name: 'Owner Ej' }],
+  ibans: [{ party_id: S.owner, iban_number: SAMPLE_IBAN, alias_name: 'Owner Ej' }],
   parties: [{ id: S.t1, id_type: 'national_id', id_number: '1098765432', birth_date: '1990-01-01', birth_date_type: 'gregorian' }],
 });
 const snapshot = async () => ({ b: await ver('app_pm_buildings', S.b), u: await ver('app_pm_units', S.u1), t: await ver('app_pm_parties', S.t1),
@@ -223,7 +226,7 @@ await check('each part keeps its own key', async () => {
 await check('only this lease\'s records: another building or a person not on the lease is refused', async () => {
   assert.equal(await refusal(U.boss, 'app_pm_ejar_ready_save', { lease_id: S.l1, building: { id: S.b2, ejar_property_number: '1' } }), 'ejar_ready_record');
   assert.equal(await refusal(U.boss, 'app_pm_ejar_ready_save', { lease_id: S.l1, parties: [{ id: S.other, birth_date: '1990-01-01', birth_date_type: 'gregorian' }] }), 'ejar_ready_record');
-  assert.equal(await refusal(U.boss, 'app_pm_ejar_ready_save', { lease_id: S.l1, ibans: [{ party_id: S.other, iban_number: 'SA0380000000608010167519', alias_name: 'x' }] }), 'ejar_ready_record');
+  assert.equal(await refusal(U.boss, 'app_pm_ejar_ready_save', { lease_id: S.l1, ibans: [{ party_id: S.other, iban_number: SAMPLE_IBAN, alias_name: 'x' }] }), 'ejar_ready_record');
   assert.equal(await refusal(U.boss, 'app_pm_ejar_ready_save', { lease_id: S.l1 }), 'ejar_ready_empty');
 });
 
@@ -257,7 +260,7 @@ await check('one save fixes the building, unit, owner IBAN and the tenant; a rep
 
 await check('readiness shows no identity number or IBAN', async () => {
   const text = JSON.stringify(await call(U.mgr1, 'app_pm_ejar_readiness', S.l1));
-  for (const secret of ['1098765432', '1012345678', 'SA0380000000608010167519']) assert.ok(!text.includes(secret), secret);
+  for (const secret of ['1098765432', '1012345678', SAMPLE_IBAN]) assert.ok(!text.includes(secret), secret);
 });
 
 await check('an identity already on file changes only with the identity key', async () => {

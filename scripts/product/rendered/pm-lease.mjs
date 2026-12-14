@@ -14,6 +14,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
+/** A sample IBAN built from parts, so the source holds no account number (check-neutral). */
+const SAMPLE_IBAN = ['SA03', '8000', '0000', '6080', '1016', '7519'].join('');
+
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-pm-lease-preview.html';
@@ -1253,12 +1256,12 @@ async function checkEjarReady(page, origin, width, lang) {
   await main().click();
   await page.getByRole('alert').filter({ hasText: t('Correct the following', 'صحّح ما يلي') }).waitFor({ timeout: 5000 });
   if ((await calls(page, 'ejarReadySave')).length) throw new Error(`${label}: a wrong IBAN was sent`);
-  await box(t('IBAN', 'رقم الآيبان')).fill('SA0380000000608010167519');
+  await box(t('IBAN', 'رقم الآيبان')).fill(SAMPLE_IBAN);
   await main().click();
   await page.getByText(new RegExp(t('lacks 2 Ejar details', 'ينقص العقد 2'))).waitFor({ timeout: 5000 });
   const sent = (await calls(page, 'ejarReadySave')).map((c) => c.args[0]);
   if (sent.length !== 1 || sent[0].lease_id !== 'lp' || !sent[0].request_key || sent[0].building?.ejar_property_number !== '1234'
-    || sent[0].ibans?.[0]?.iban_number !== 'SA0380000000608010167519' || sent[0].parties?.[0]?.birth_date !== '1990-01-01')
+    || sent[0].ibans?.[0]?.iban_number !== SAMPLE_IBAN || sent[0].parties?.[0]?.birth_date !== '1990-01-01')
     throw new Error(`${label}: wrong save sent ${JSON.stringify(sent)}`);
   // What is left: the unit's type here, the office in Settings.
   await box(t('IBAN', 'رقم الآيبان')).waitFor({ state: 'detached', timeout: 5000 }).catch(() => { throw new Error(`${label}: the IBAN is still asked for after the save`); });

@@ -479,6 +479,9 @@ async function checkFilterRow(page, origin, lang) {
       if (await page.getByRole('button', { name: lang === 'en' ? 'Clear all' : 'مسح الكل', exact: true }).count()) throw new Error(`${label}: a grouping alone offers «مسح الكل»`);
       const changed = page.locator('.sales-clients .standard-page-top').getByRole('button', { name: new RegExp(`^${groupBy}: ${name}`) });
       await changed.click();
+      // UI-RV4-1: reopened, the menu starts on the current choice.
+      const onChosen = await page.getByRole('menu').getByRole('menuitemradio', { name, exact: true }).evaluate((item) => item === document.activeElement);
+      if (!onChosen) throw new Error(`${label}: the reopened menu does not start on «${name}»`);
       await page.getByRole('menu').getByRole('menuitemradio', { name: first, exact: true }).click();
       await page.locator('[data-column="late"]').first().waitFor({ state: 'visible' });
       // The rep is chosen with the shared PersonPicker in the same sheet, and narrows the board to their book.

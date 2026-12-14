@@ -111,8 +111,8 @@
   gap: 0;
 }
 
-/* A choice menu (a board's grouping): the current choice carries a check at the row's end. */
-.standard-actions-menu__item--checked {
+/* A choice menu (a board's grouping): the current choice carries a check at the row's end; every choice keeps its room. */
+.standard-actions-menu__item--choice {
   position: relative;
   padding-inline-end: calc(var(--standard-space-16) + 20px);
 }

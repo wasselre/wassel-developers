@@ -116,6 +116,8 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
     itemRefs.current[index]?.focus({ preventScroll: true });
   }, []);
 
+  // UI-RV4-1: a choice menu opens on the current choice, so it is the first one heard; a menu of actions on its first.
+  const start = Math.max(0, items.findIndex((item) => item.checked));
   const openAt = (index: number) => {
     setActive(Math.max(0, Math.min(index, items.length - 1)));
     setOpen(true);
@@ -199,7 +201,7 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
     if (phone) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      openAt(0);
+      openAt(start);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       openAt(items.length - 1);
@@ -262,7 +264,7 @@ export function ActionsMenu({ items, label, ariaLabel, className = '', compact =
         aria-label={ariaLabel}
         title={compact ? name : undefined}
         className={`standard-actions-menu__trigger${compact ? ' standard-icon-button standard-actions-menu__trigger--compact' : ''}`}
-        onClick={() => (open ? close(false) : openAt(0))}
+        onClick={() => (open ? close(false) : openAt(start))}
         onKeyDown={onTriggerKeyDown}
       >
         {compact ? <span className="standard-visually-hidden">{name}</span> : name}
@@ -294,7 +296,7 @@ function MenuItem({ item, tabIndex, initialFocus, buttonRef, onFocus, onRun }: {
       role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={item.checked === undefined ? undefined : item.checked}
       tabIndex={tabIndex}
-      className={`standard-actions-menu__item${reason ? ' standard-actions-menu__item--disabled' : ''}${item.checked ? ' standard-actions-menu__item--checked' : ''}`}
+      className={`standard-actions-menu__item${reason ? ' standard-actions-menu__item--disabled' : ''}${item.checked === undefined ? '' : ' standard-actions-menu__item--choice'}`}
       aria-disabled={reason ? true : undefined}
       aria-labelledby={labelId}
       aria-describedby={reason ? reasonId : undefined}

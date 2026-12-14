@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, MapPin, MapPinned, Maximize2, Minimize2, Minus, Plus, X } from 'lucide-react';
 import { isArcgisKeyConfigured } from '@/lib/map/arcgisKey';
-import { districtNames } from '@/lib/geo/districtShapes';
 import { pickVisibleLabels, type LabelCandidate } from '@/lib/geo/labelDeclutter';
 import { IconButton } from '@/components/ui/standard/Button';
 import { useGoogleEngine } from './googleEngine';
@@ -17,7 +16,14 @@ import { groupPins, nameHidden, nameWidth, within } from './pinGroups';
 import { placePinCard, SHEET_BELOW, type PinCardBox } from './pinCardPlace';
 import './placesMap.css';
 
-export interface PlacePin { id: string; lat: number; lng: number; name: string }
+/** color: the pin's own colour (a CSS colour); approx: drawn outlined, for a place known only roughly (HQ sales). */
+export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean }
+/** The district names a map writes for some cities. */
+export type DistrictNames = (cityIds: string[], isAr: boolean) => Promise<LabelCandidate[]>;
+/** The company app's names, read only when a map asks for a city's names: HQ, which has none, never loads them. */
+const appDistrictNames: DistrictNames = (cityIds, isAr) => import('@/lib/geo/districtShapes').then((shapes) => shapes.districtNames(cityIds, isAr));
+/** What the map says, for a map of something other than projects. */
+export interface PlacesMapWords { region?: string; group?: (count: number) => string }
 
 /** Past this many places, pins that lie on each other become one numbered pin. */
 const NAMED_PINS = 80;
@@ -39,7 +45,7 @@ function Streets({ use: useEngine, isAr, onChange }: { use: UseMapEngine; isAr: 
   return <div ref={box} />;
 }
 
-export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing = 0, renderCard }: {
+export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing = 0, renderCard, districtNames = appDistrictNames, words, showCount = true }: {
   pins: PlacePin[]; isAr: boolean;
   /** «Show on map» from a list: open this pin. A new nonce asks again. */
   focus?: { id: string; nonce: number } | null;
@@ -48,6 +54,11 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   /** Places without coordinates, said under the map. */
   missing?: number;
   renderCard: (id: string) => ReactNode;
+  /** Where the district names come from; the company app's by default. */
+  districtNames?: DistrictNames;
+  words?: PlacesMapWords;
+  /** False when the page says how many are on the map itself. */
+  showCount?: boolean;
 }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const wrap = useRef<HTMLDivElement>(null), cardRef = useRef<HTMLDivElement>(null);
@@ -84,7 +95,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   const backToPin = useCallback((id: string) => { quiet.current = true; pinNodes.current.get(id)?.button.focus({ preventScroll: true }); quiet.current = false; }, []);
   const focusCard = () => requestAnimationFrame(() => cardRef.current?.focus({ preventScroll: true }));
 
-  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}`).join('|');
+  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}`).join('|');
   const selected = pins.find((pin) => pin.id === selectedId) ?? null;
   useEffect(() => { if (selectedId && !pins.some((pin) => pin.id === selectedId)) closeCard(); }, [pinsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -123,8 +134,12 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
         holder.className = 'place-pin'; button.type = 'button'; holder.append(button); shown.push({ pin, button });
         if (group.pins.length > 1) {
           holder.classList.add(many ? 'place-pin--count' : 'place-pin--group');
+          // Coloured places gathered: their colour when they share one, else a plain pin that claims none.
+          const colours = new Set(group.pins.map((one) => one.color ?? ''));
+          if (colours.size === 1 && pin.color) button.style.setProperty('--pin', pin.color);
+          else if (colours.size > 1) holder.classList.add('place-pin--mixed');
           const first = document.createElement('span'); first.dir = 'auto'; first.textContent = many ? String(group.pins.length) : `${pin.name} +${group.pins.length - 1}`; button.append(first);
-          button.setAttribute('aria-label', L(`${group.pins.length} مشاريع هنا، اضغط للتقريب`, `${group.pins.length} projects here, zoom in`));
+          button.setAttribute('aria-label', words?.group?.(group.pins.length) ?? L(`${group.pins.length} مشاريع هنا، اضغط للتقريب`, `${group.pins.length} projects here, zoom in`));
           button.addEventListener('click', () => {
             const before = engine.zoom();
             gatheredAt = null;
@@ -140,6 +155,8 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
           continue;
         }
         const name = document.createElement('span'); name.dir = 'auto'; name.textContent = pin.name; button.append(name);
+        if (pin.color) button.style.setProperty('--pin', pin.color);
+        if (pin.approx) holder.classList.add('place-pin--approx');
         button.setAttribute('aria-label', pin.name);
         button.addEventListener('mouseenter', () => {
           if (!canHover()) return;
@@ -247,7 +264,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     setNames([]);
     if (cityKey) districtNames(cityKey.split(','), isAr).then((list) => { if (!cancelled) setNames(list); }, (error: unknown) => console.error('[places-map] district names could not load:', error));
     return () => { cancelled = true; };
-  }, [cityKey, isAr]);
+  }, [cityKey, isAr, districtNames]);
   useEffect(() => {
     if (!engine || !names.length) return;
     let off: Array<() => void> = [];
@@ -286,7 +303,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   return (
     <div className="places-map">
       <div ref={wrap} className="places-map__area" data-sheet={box?.side === 'sheet' ? '' : undefined}>
-        <div className="places-map__canvas" role="region" aria-label={L('خريطة المشاريع', 'Projects map')} data-map={onEsri ? 'esri' : 'google'} dir="ltr">
+        <div className="places-map__canvas" role="region" aria-label={words?.region ?? L('خريطة المشاريع', 'Projects map')} data-map={onEsri ? 'esri' : 'google'} dir="ltr">
           {onEsri ? <Streets key="esri" use={useEsriEngine} isAr={isAr} onChange={onStreets} /> : <Streets key="google" use={useGoogleEngine} isAr={isAr} onChange={onStreets} />}
         </div>
         {state !== 'ready' && <div className="places-map__state" role="status">
@@ -299,7 +316,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
             <IconButton label={L('تقريب', 'Zoom in')} icon={<Plus aria-hidden="true" />} onClick={() => engine?.zoomBy(1)} />
             <IconButton label={L('إبعاد', 'Zoom out')} icon={<Minus aria-hidden="true" />} onClick={() => engine?.zoomBy(-1)} />
           </span>
-          <p className="places-map__count"><MapPin aria-hidden="true" />{L(`${pins.length} على الخريطة`, `${pins.length} on the map`)}{missing > 0 && <span> · {L(`${missing} بدون إحداثيات`, `${missing} without coordinates`)}</span>}</p>
+          {showCount && <p className="places-map__count"><MapPin aria-hidden="true" />{L(`${pins.length} على الخريطة`, `${pins.length} on the map`)}{missing > 0 && <span> · {L(`${missing} بدون إحداثيات`, `${missing} without coordinates`)}</span>}</p>}
           <span className="places-map__full"><IconButton label={fullLabel} title={fullLabel} icon={full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
             onClick={() => { if (full) void document.exitFullscreen(); else void wrap.current?.requestFullscreen?.(); }} /></span>
         </>}

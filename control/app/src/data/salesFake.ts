@@ -19,12 +19,12 @@ const COMPANIES: Company[] = [
   ['شركة النخبة العمرانية (مثال)', 'جدة', 'confirmed_web', 'lead', 'colleague', 'event', 'إرسال تعريف قصير بوصل على واتساب', 1, null],
   ['بيوت الرمال الذهبية (مثال)', 'الدمام', 'unverified', 'lead', null, null, null, null, null],
   ['مساكن الريادة (مثال)', 'الرياض', 'wafi', 'lead', null, null, null, null, null],
-  ['أبراج المرسى (مثال)', 'جدة', 'maybe_not_residential', 'lead', null, null, null, null, null],
+  ['أبراج المرسى (مثال)', 'ينبع', 'maybe_not_residential', 'lead', null, null, null, null, null],
   ['عمران الشمال (مثال)', 'الرياض', 'wafi', 'lead', 'colleague', 'cold_call', 'معرفة من يقرر في المبيعات', 4, null],
   ['شركة الديار المتحدة (مثال)', 'الدمام', 'confirmed', 'lead', null, null, null, null, null],
   ['روابي نجد للتطوير (مثال)', 'الرياض', 'wafi', 'lead', 'me', 'personal', 'طلب موعد عبر صديق مشترك', 6, null],
-  ['مجموعة السنابل العقارية (مثال)', 'الرياض', 'unverified', 'lead', null, null, null, null, null],
-  ['أركان الساحل (مثال)', 'جدة', 'wafi', 'lead', null, 'website', null, null, null],
+  ['مجموعة السنابل العقارية (مثال)', 'بريدة', 'unverified', 'lead', null, null, null, null, null],
+  ['أركان الساحل (مثال)', 'الخبر', 'wafi', 'lead', null, 'website', null, null, null],
   ['منازل الضاحية (مثال)', 'الرياض', 'confirmed', 'lead', null, null, null, null, null],
   ['شركة البيان للتطوير (مثال)', 'الرياض', 'confirmed', 'contacted', 'me', 'linkedin', 'الاتصال لتحديد موعد اجتماع', -3, 9],
   ['تلال الشرقية (مثال)', 'الدمام', 'wafi', 'lead', 'colleague', 'referral', 'التعريف بوصل بعد ترشيح الوسيط', 3, null],
@@ -164,9 +164,9 @@ export async function seedSales(db: Db, owner: string) {
 
     // Where they are and what they are worth, for most companies past the first contact: the city from the picker,
     // a district for some, the office's exact point for some; the others keep only the imported city text, so the map
-    // shows exact, approximate and missing places.
-    if (stage !== 'lead' || index % 4 === 0) {
-      const place = CITIES[cityIndex[city] ?? 0]!;
+    // shows exact, approximate and missing places (a city outside the sample geography has no centre: no place).
+    if (cityIndex[city] !== undefined && (stage !== 'lead' || index % 4 === 0)) {
+      const place = CITIES[cityIndex[city]!]!;
       const districts = DISTRICTS.filter(([, c]) => CITIES[c]![0] === place[0]);
       const district = index % 3 === 2 ? null : districts[index % districts.length]!;
       const exact = district && index % 2 === 0;

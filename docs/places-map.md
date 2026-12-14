@@ -19,6 +19,13 @@ and controls. Saad approved the look on 13 December 2026.
 - A map request carries only the place being viewed, never a client's name or number.
 - `maplibre-gl` (BSD-3, about 440 KB compressed) loads only when the map opens with a key.
 
+## Other maps that use it
+
+- HQ's sales map (`control/app/src/pages/hq/sales/SalesMap.tsx`, docs/hq/sales.md): pins coloured by stage
+  (`PlacePin.color`), outlined pins for a place known only roughly (`PlacePin.approx`), its own words (`words`), its own
+  count line (`showCount={false}`), and no district names (`districtNames` is optional; the company app's are loaded
+  only when a map asks for a city's names).
+
 ## District names
 
 Both services' own names are off. The names come from `wassell_city_district_shapes`, for people with `geo.view`. Without

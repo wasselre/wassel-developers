@@ -16,6 +16,23 @@ import { parseRoute, routeHref, type HqRoute } from '../app/src/pages/hq/routes'
 
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false, useNarrowPage: () => false }));
 vi.mock('react-dom', async (original) => ({ ...await original<typeof import('react-dom')>(), createPortal: (children: unknown) => children }));
+// The map's streets need a browser: a stand-in draws each pin as a button and the open pin's card, as PlacesMap does.
+const mapKeys = vi.hoisted(() => ({ esri: false }));
+vi.mock('@/lib/map/arcgisKey', () => ({ isArcgisKeyConfigured: () => mapKeys.esri }));
+vi.mock('@/lib/mapsLoader', async (original) => ({ ...await original<typeof import('@/lib/mapsLoader')>(), isMapsKeyConfigured: () => false }));
+vi.mock('@/components/map/PlacesMap', async () => {
+  const { useEffect, useState, createElement: h } = await import('react');
+  type Pin = { id: string; name: string; color?: string; approx?: boolean };
+  return {
+    default: function StandInMap({ pins, focus, renderCard }: { pins: Pin[]; focus: { id: string } | null; renderCard: (id: string) => unknown }) {
+      const [open, setOpen] = useState<string | null>(null);
+      useEffect(() => { if (focus) setOpen(focus.id); }, [focus]);
+      return h('div', { 'data-map': 'stand-in' },
+        ...pins.map((pin) => h('button', { key: pin.id, type: 'button', 'data-pin': pin.id, 'data-approx': pin.approx ? 'yes' : 'no', 'data-color': pin.color, onClick: () => setOpen(pin.id) }, pin.name)),
+        open ? h('div', { 'data-card': open }, renderCard(open) as never) : null);
+    },
+  };
+});
 
 const ALL = ['hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage'];
 const mounted: ReactTestRenderer[] = [];
@@ -64,8 +81,9 @@ function Screen({ source, keys, start, language }: { source: HqSource; keys: str
   );
 }
 
-async function render(start: HqRoute, source: HqSource, keys = ALL, language: Language = 'en') {
+async function render(start: HqRoute, source: HqSource, keys = ALL, language: Language = 'en', search = '') {
   stubBrowser();
+  window.location.search = search;
   let renderer: ReactTestRenderer | undefined;
   await act(async () => {
     renderer = create(<ControlI18nProvider initialLanguage={language}><Screen source={source} keys={keys} start={start} language={language} /></ControlI18nProvider>);
@@ -108,7 +126,8 @@ const rowNames = (renderer: ReactTestRenderer) => renderer.root
 
 describe('sales routes', () => {
   it('round-trips every sales address', () => {
-    const routes: HqRoute[] = [{ name: 'sales' }, { name: 'sales', view: 'brokers' }, { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
+    const routes: HqRoute[] = [{ name: 'sales' }, { name: 'sales', view: 'brokers' }, { name: 'sales', view: 'map' },
+      { name: 'sales', view: 'map', focus: 'd15a0003-0000-4000-8000-000000000001' }, { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });
 });
@@ -296,6 +315,75 @@ describe('sales screens', () => {
     await settle(renderer, 'offer.pdf');
     expect(shown(renderer)).toContain('Add a file');
     expect((await loadProspect(source, company.id)).files).toHaveLength(1);
+  }, 60000);
+});
+
+describe('sales map', () => {
+  const pinsOf = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.type === 'button' && typeof node.props['data-pin'] === 'string');
+  afterEach(() => { mapKeys.esri = false; });
+
+  it('puts each company at its office, else at its district or city centre (outlined), else counts it without a location', async () => {
+    mapKeys.esri = true;
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const exact = data.items.filter((row) => row.officeLat !== null);
+    const approx = data.items.filter((row) => row.officeLat === null && row.approxLat !== null);
+    const missing = data.items.filter((row) => row.officeLat === null && row.approxLat === null);
+    expect(exact.length).toBeGreaterThan(0);
+    expect(approx.length).toBeGreaterThan(0);
+    expect(missing.length).toBeGreaterThan(0);
+    const renderer = await render({ name: 'sales', view: 'map' }, source);
+    await settle(renderer, () => pinsOf(renderer).length > 0);
+    const pins = pinsOf(renderer);
+    expect(pins.length).toBe(exact.length + approx.length);
+    expect(new Set(pins.filter((pin) => pin.props['data-approx'] === 'yes').map((pin) => pin.props['data-pin']))).toEqual(new Set(approx.map((row) => row.id)));
+    expect(new Set(pins.filter((pin) => pin.props['data-approx'] === 'no').map((pin) => pin.props['data-pin']))).toEqual(new Set(exact.map((row) => row.id)));
+    // The counts strip: all · on the map · no location, which opens the list of the companies without one.
+    const strip = textOf(renderer.root.find((node) => node.props.role === 'status' && textOf(node).startsWith('All')));
+    expect(strip).toContain(`All ${data.items.length}`);
+    expect(strip).toContain(`On the map ${exact.length + approx.length} (${approx.length} of them approximate)`);
+    await click(renderer, `No location ${missing.length}`);
+    await settle(renderer, 'Companies with no location');
+    for (const row of missing) expect(shown(renderer)).toContain(row.name);
+  }, 60000);
+
+  it('shows only the filtered companies, the same as the list', async () => {
+    mapKeys.esri = true;
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const won = data.items.filter((row) => row.stage === 'won' && (row.officeLat !== null || row.approxLat !== null));
+    expect(won.length).toBeGreaterThan(0);
+    const renderer = await render({ name: 'sales', view: 'map' }, source, ALL, 'en', '?sales-x-stage=won');
+    await settle(renderer, () => pinsOf(renderer).length > 0);
+    expect(new Set(pinsOf(renderer).map((pin) => pin.props['data-pin']))).toEqual(new Set(won.map((row) => row.id)));
+    // Every pin of one stage has that stage's colour.
+    expect(new Set(pinsOf(renderer).map((pin) => pin.props['data-color'])).size).toBe(1);
+  }, 60000);
+
+  it('says the map is not available in a build without map keys', async () => {
+    const source = createFakeHqSource();
+    await loadSales(source);
+    const renderer = await render({ name: 'sales', view: 'map' }, source);
+    await settle(renderer, 'The map is not available');
+    expect(shown(renderer)).toContain('This copy of HQ has no map keys');
+    expect(renderer.root.findAll((node) => node.props['data-map'] === 'stand-in')).toHaveLength(0);
+  }, 60000);
+
+  it('opens a pin’s card, says when its place is approximate, and opens the company', async () => {
+    mapKeys.esri = true;
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const rough = data.items.find((row) => row.officeLat === null && row.approxOf === 'city')!;
+    const renderer = await render({ name: 'sales', view: 'map' }, source);
+    await settle(renderer, () => pinsOf(renderer).length > 0);
+    const pin = pinsOf(renderer).find((node) => node.props['data-pin'] === rough.id)!;
+    await act(async () => { pin.props.onClick(); });
+    await settle(renderer, 'Approximate location: the city centre');
+    const card = renderer.root.find((node) => node.props['data-card'] === rough.id);
+    expect(textOf(card)).toContain(rough.name);
+    await act(async () => { card.findAll((node) => node.type === 'button' && textOf(node) === 'Open')[0]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    await settle(renderer, 'Log a contact');
+    expect(shown(renderer)).toContain(rough.name);
   }, 60000);
 });
 

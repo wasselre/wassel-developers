@@ -23,7 +23,7 @@ export default function SalesSection({ source, route, navigate }: { source: HqSo
         <NoAccessState message={w.noAccess} grantedBy={w.grantedBy} />
       ) : (
         <UndoProvider>
-          {route.name === 'sales' && <SalesListPage source={source} view={route.view === 'brokers' ? 'brokers' : 'companies'} navigate={navigate} />}
+          {route.name === 'sales' && <SalesListPage source={source} view={route.view ?? 'companies'} focus={route.view === 'map' ? route.focus : undefined} navigate={navigate} />}
           {route.name === 'salesCompany' && <CompanyPage key={route.id} source={source} id={route.id} navigate={navigate} />}
           {route.name === 'salesBroker' && <BrokerPage key={route.id} source={source} id={route.id} navigate={navigate} />}
         </UndoProvider>

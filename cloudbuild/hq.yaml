@@ -12,12 +12,20 @@
 #     --substitutions=_TAG=<commit>,_HQ_PROJECT=<Control's project>,_HQ_SERVICE_ACCOUNT=<HQ's runtime account>
 #
 # _HQ_PROJECT set: deployed there as hq, reachable only through the load balancer.
+#
+# The sales map's public keys (docs/hq/sales.md, the map), as in app.yaml: _ARCGIS_API_KEY_SECRET and
+# _GOOGLE_MAPS_API_KEY_SECRET each name a Secret Manager version (projects/<project>/secrets/<name>/versions/latest).
+# Both are optional; a key not named is built empty and HQ says the map is not available. A named secret that can't be
+# read, or is empty, fails the build. The build's service account needs secretAccessor on each one named, and
+# hq.wassel.re must be on each key's allowed sites.
 substitutions:
   _REGION: me-central2
   _REPOSITORY: apps
   _TAG: $SHORT_SHA
   _HQ_PROJECT: ''
   _HQ_SERVICE_ACCOUNT: ''
+  _ARCGIS_API_KEY_SECRET: ''
+  _GOOGLE_MAPS_API_KEY_SECRET: ''
   # As in app.yaml: only through the load balancer, with no invoker check (the organisation forbids allUsers).
   # A sandbox project outside the Dammam folder may use _INGRESS=all with _ACCESS=--invoker-iam-check.
   _INGRESS: internal-and-cloud-load-balancing
@@ -46,6 +54,16 @@ steps:
         gcloud secrets versions access "$$secret" > /keys/anon || { echo "The public key can't be read from $$secret"; exit 1; }
         [ -s /keys/anon ] || { echo "The public key in $$secret is empty"; exit 1; }
         echo "public key read from $$secret: $$(wc -c < /keys/anon) bytes"
+        # map <file> <label> <secret version or ''>: the sales map's optional keys, never printed.
+        map() {
+          if [ -z "$$3" ]; then printf '' > "/keys/$$1"; echo "$$2 not set: HQ shows the map as not available"; return; fi
+          [[ "$$3" =~ ^projects/[a-z0-9-]+/secrets/[A-Za-z0-9_-]+/versions/(latest|[0-9]+)$$ ]] || { echo "$$2: $$3 is not a secret version"; exit 1; }
+          gcloud secrets versions access "$$3" > "/keys/$$1" || { echo "$$2: the secret $$3 can't be read"; exit 1; }
+          [ -s "/keys/$$1" ] || { echo "$$2: the secret $$3 is empty"; exit 1; }
+          echo "$$2 read from Secret Manager: $$(wc -c < "/keys/$$1") bytes"
+        }
+        map arcgis _ARCGIS_API_KEY "${_ARCGIS_API_KEY_SECRET}"
+        map maps _GOOGLE_MAPS_API_KEY "${_GOOGLE_MAPS_API_KEY_SECRET}"
 
   - id: settings
     name: gcr.io/cloud-builders/docker
@@ -62,7 +80,7 @@ steps:
     volumes: [{ name: keys, path: /keys }]
     args:
       - -ceu
-      - docker build --build-arg=CONTROL_ANON_KEY="$$(cat /keys/anon)" "$$@"
+      - docker build --build-arg=CONTROL_ANON_KEY="$$(cat /keys/anon)" --build-arg=ARCGIS_API_KEY="$$(cat /keys/arcgis)" --build-arg=GOOGLE_MAPS_API_KEY="$$(cat /keys/maps)" "$$@"
       - build-with-key
       - --file=cloudbuild/hq.Dockerfile
       - --build-arg=APP_COMMIT_SHA=${_TAG}

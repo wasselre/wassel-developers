@@ -1,7 +1,7 @@
 // The company page's second part (owner, 14 Dec 2026): where the company is (country → region → city → district and
 // the office's exact point), what it is worth, its files, and the voice notes in its contacts log.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ExternalLink, LocateFixed } from 'lucide-react';
+import { Copy, ExternalLink, LocateFixed, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { MoneyField, TextField } from '@/components/ui/standard/Field';
@@ -57,8 +57,10 @@ function coordProblem(value: string, limit: number): boolean {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-export function LocationCard({ source, detail, canManage, onSaved, onFailure }: {
+export function LocationCard({ source, detail, canManage, onSaved, onFailure, onShowOnMap }: {
   source: HqSource; detail: SalesDetail; canManage: boolean; onSaved: () => void; onFailure: Failure;
+  /** «عرض على الخريطة»: the sales map with this company's pin open. */
+  onShowOnMap?: () => void;
 }) {
   const { language, w } = useSalesWords();
   const { prospect, location } = detail;
@@ -129,6 +131,9 @@ export function LocationCard({ source, detail, canManage, onSaved, onFailure }: 
           </>
         ) : <p className="text-base text-brand-earth">{w.noOffice}</p>}
       </div>
+      {onShowOnMap && (hasOffice || location.cityId || location.districtId) && (
+        <div><Button tone="quiet" icon={<MapPin aria-hidden="true" />} onClick={onShowOnMap}>{w.showOnMap}</Button></div>
+      )}
     </div>
   );
 

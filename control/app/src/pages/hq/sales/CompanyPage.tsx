@@ -25,6 +25,7 @@ import { useCan } from '../access';
 import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { emailProblem, phoneProblem } from './AddRecords';
+import { lastOpenedFromMap } from './salesMapPins';
 import { FilesCard, LocationCard, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
@@ -48,7 +49,8 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   const [open, setOpen] = useState<Window | null>(null);
   const failure = useSaveFailure();
   const { run } = useUndoableAction();
-  const back = () => navigate({ name: 'sales' });
+  // Opened from the map: back to the map, where this company's pin opens again.
+  const back = () => navigate(lastOpenedFromMap() === id ? { name: 'sales', view: 'map' } : { name: 'sales' });
   const ready = state.kind === 'ready' ? state.data : null;
 
   // Voice notes being turned into text are asked about every 15 seconds while the page is open (by those who manage,
@@ -115,7 +117,8 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
   const side = (
     <>
       <DetailsCard source={source} detail={detail} owners={owners} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
-      <LocationCard source={source} detail={detail} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
+      <LocationCard source={source} detail={detail} canManage={canManage} onSaved={refresh} onFailure={failure.report}
+        onShowOnMap={() => navigate({ name: 'sales', view: 'map', focus: id })} />
       <ValueCard source={source} detail={detail} canManage={canManage} onSaved={refresh} onFailure={failure.report} />
       <FilesCard source={source} detail={detail} canManage={canManage} onChanged={refresh} onFailure={failure.report} />
       <PeopleCard source={source} prospectId={prospect.id} contacts={contacts} canManage={canManage} onOpen={(person) => setOpen({ kind: 'person', person })}

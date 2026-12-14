@@ -30,12 +30,17 @@
 
 /* ---- Pins ---- */
 .place-pin { padding-bottom: 8px; }
-.place-pin button { position: relative; display: block; max-width: 240px; padding: 5px 14px; border: 2px solid var(--standard-white); border-radius: var(--standard-radius-chip); background: var(--standard-success); color: var(--standard-white); box-shadow: 0 2px 8px color-mix(in srgb, var(--standard-shade) 22%, transparent); cursor: pointer; font: var(--standard-weight-bold) 13px/1.5 var(--standard-font-family); left: var(--shift, 0px); transition: background-color 120ms ease-out, box-shadow 120ms ease-out; }
+.place-pin button { position: relative; display: block; max-width: 240px; padding: 5px 14px; border: 2px solid var(--standard-white); border-radius: var(--standard-radius-chip); background: var(--pin, var(--standard-success)); color: var(--standard-white); box-shadow: 0 2px 8px color-mix(in srgb, var(--standard-shade) 22%, transparent); cursor: pointer; font: var(--standard-weight-bold) 13px/1.5 var(--standard-font-family); left: var(--shift, 0px); transition: background-color 120ms ease-out, box-shadow 120ms ease-out; }
 .place-pin button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The tip: a small turned square with a round corner, half under the pin. */
 .place-pin button::after { content: ''; position: absolute; z-index: -1; bottom: -6px; left: 50%; width: 12px; height: 12px; margin-left: calc(-6px - var(--shift, 0px)); border-radius: 4px; background: inherit; transform: rotate(45deg); }
 .place-pin--open button { background: var(--standard-earth); box-shadow: 0 0 0 3px color-mix(in srgb, var(--standard-copper) 55%, transparent), 0 4px 12px color-mix(in srgb, var(--standard-shade) 28%, transparent); }
 .place-pin button:focus-visible { outline: 3px solid var(--standard-earth); outline-offset: 3px; }
+/* A place known only roughly (a city's or district's centre): outlined in its colour, never a solid pin. */
+.place-pin--approx button { border: 2px dashed var(--pin, var(--standard-success)); background: var(--standard-white); color: var(--standard-shade); }
+.place-pin--approx button::after { background: var(--pin, var(--standard-success)); }
+.place-pin--open.place-pin--approx button { border-style: solid; background: var(--standard-earth); color: var(--standard-white); }
+.place-pin--mixed:not(.place-pin--count) button { border-color: var(--standard-earth); background: var(--standard-white); color: var(--standard-shade); }
 .place-pin--count button { min-width: 40px; padding: 8px; background: var(--standard-copper); text-align: center; }
 .place-name { color: var(--standard-earth); pointer-events: none; font: var(--standard-weight-bold) 12px/1.3 var(--standard-font-family); opacity: 0.85; text-shadow: 0 0 3px var(--standard-cream), 0 0 3px var(--standard-cream), 0 0 6px var(--standard-cream); white-space: nowrap; }
 

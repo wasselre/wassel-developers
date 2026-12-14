@@ -1,5 +1,5 @@
 // The sales list (P13.K2): the companies with their key-figure boxes as filters, one filter row, the table on a computer
-// and compact cards on a phone; the brokers are the page's second view.
+// and compact cards on a phone; the same filtered companies on a map (SalesMap.tsx); the brokers are the page's third view.
 import { useEffect, useMemo, useState } from 'react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
@@ -23,6 +23,8 @@ import { useCan } from '../access';
 import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { AddBroker, AddCompany } from './AddRecords';
+import SalesMap from './SalesMap';
+import { rememberOpenedFromMap } from './salesMapPins';
 import { SalesState, dayWords, lateBy, ownerName, stageTone, termsText, useSalesWords, whenWords } from './salesUi';
 
 const PAGE_SIZE = 50;
@@ -41,7 +43,9 @@ type CompanyRow = DataRow & {
 export const cityKey = (row: Pick<SalesRow, 'cityAr' | 'city'>) => (row.cityAr ?? row.city?.trim()) || '';
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
 
-export default function SalesListPage({ source, view, navigate }: { source: HqSource; view: 'companies' | 'brokers'; navigate: Navigate }) {
+export default function SalesListPage({ source, view, focus, navigate }: {
+  source: HqSource; view: 'companies' | 'map' | 'brokers'; focus?: string; navigate: Navigate;
+}) {
   const { w } = useSalesWords();
   const phone = useNarrowScreen();
   const seeBrokers = useCan(BROKERS_VIEW);
@@ -50,23 +54,24 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
   const [state, reload] = useLoad(() => loadSales(source), [source]);
   const [adding, setAdding] = useState(false);
   const [brokerCount, setBrokerCount] = useState<number | undefined>(undefined);
-  const shown = view === 'brokers' && seeBrokers ? 'brokers' : 'companies';
+  const shown = view === 'brokers' ? (seeBrokers ? 'brokers' : 'companies') : view;
   const ready = state.kind === 'ready' ? state.data : null;
-  // P13.S1.6: the page's two views sit in the header row; brokers only for those who may see them.
-  const views = seeBrokers ? (
+  // P13.S1.6: the page's views sit in the header row; brokers only for those who may see them.
+  const views = (
     <ViewSwitch id="sales-views" panelId="sales-panel" label={w.viewsLabel}
-      items={[{ key: 'companies', label: w.companies }, { key: 'brokers', label: w.brokers }]}
-      value={shown} onChange={(key) => navigate(key === 'brokers' ? { name: 'sales', view: 'brokers' } : { name: 'sales' })} />
-  ) : undefined;
-  const primary = shown === 'companies'
-    ? (canAddCompany && ready ? { label: w.addCompany, onClick: () => setAdding(true) } : undefined)
+      items={[{ key: 'companies', label: w.companies }, { key: 'map', label: w.map }, ...(seeBrokers ? [{ key: 'brokers', label: w.brokers }] : [])]}
+      value={shown} onChange={(key) => navigate(key === 'brokers' || key === 'map' ? { name: 'sales', view: key } : { name: 'sales' })} />
+  );
+  // A phone's map is the whole screen with its card at the bottom: no bar over it.
+  const primary = shown !== 'brokers'
+    ? (canAddCompany && ready && !(phone && shown === 'map') ? { label: w.addCompany, onClick: () => setAdding(true) } : undefined)
     : (canAddBroker ? { label: w.addBroker, onClick: () => setAdding(true) } : undefined);
 
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {/* L1.1: the count sits beside the title, so the filter row does not repeat it (P13.S5.6). */}
-      <PageTop title={w.title} count={shown === 'companies' ? ready?.items.length : brokerCount} views={views} primary={primary} phone={phone} />
-      <div id="sales-panel" role={views ? 'tabpanel' : undefined} aria-labelledby={views ? viewSwitchTabId('sales-views', shown) : undefined}
+      <PageTop title={w.title} count={shown !== 'brokers' ? ready?.items.length : brokerCount} views={views} primary={primary} phone={phone} />
+      <div id="sales-panel" role="tabpanel" aria-labelledby={viewSwitchTabId('sales-views', shown)}
         className="flex flex-col gap-4">
         {shown === 'brokers' ? (
           <BrokersView source={source} navigate={navigate} adding={adding} onAddingEnd={() => setAdding(false)} onAdd={() => setAdding(true)}
@@ -76,7 +81,7 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
             <SalesState state={state} onRetry={reload} loading={w.loadingCompanies} failed={w.listFailed} denied={w.noAccess} />
             {ready && (ready.items.length === 0
               ? <EmptyState message={w.companiesEmpty} action={canAddCompany ? { label: w.addCompany, icon: <icons.plus />, onClick: () => setAdding(true) } : undefined} />
-              : <Companies data={ready} navigate={navigate} phone={phone} />)}
+              : <Companies data={ready} navigate={navigate} phone={phone} map={shown === 'map'} focus={focus} />)}
             {ready && (
               <AddCompany source={source} open={adding} onClose={() => setAdding(false)} existing={ready.items}
                 onAdded={(id) => navigate({ name: 'salesCompany', id })} />
@@ -88,7 +93,7 @@ export default function SalesListPage({ source, view, navigate }: { source: HqSo
   );
 }
 
-function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navigate; phone: boolean }) {
+function Companies({ data, navigate, phone, map, focus }: { data: SalesList; navigate: Navigate; phone: boolean; map: boolean; focus?: string }) {
   const { language, w } = useSalesWords();
   const list = useListState('sales', { extras: [...EXTRAS], pageSize: PAGE_SIZE });
   const { today, items, owners, brokersVisible } = data;
@@ -244,10 +249,10 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
         onClearFilters={list.clear}
         totalShownElsewhere
       />
-      <DataList
+      {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone} /> : <DataList
         rows={rows}
         columns={columns}
-        onOpen={(row) => navigate({ name: 'salesCompany', id: row.id })}
+        onOpen={(row) => { rememberOpenedFromMap(null); navigate({ name: 'salesCompany', id: row.id }); }}
         lateReason={(row) => row.late || undefined}
         lateReasonLine={phone}
         quietRow={(row) => row.closed}
@@ -259,7 +264,7 @@ function Companies({ data, navigate, phone }: { data: SalesList; navigate: Navig
         limit={list.limit}
         onLimitChange={list.setLimit}
         empty={{ text: w.viewEmpty }}
-      />
+      />}
     </>
   );
 }

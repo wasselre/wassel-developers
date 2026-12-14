@@ -62,6 +62,8 @@ would refuse. Without `hq.sales.brokers.view` the list returns no broker names a
   broker; the city is a searchable picker of the geography's cities with their region once the geography is loaded,
   and a text box before that) and then the new company; while the name is typed it lists companies already in the list with that name
   («موجودة: افتحها»).
+- **Map** (`#/sales?view=map`, with `hq.sales.view`): see «الخريطة» below. The header's switch is «الشركات | الخريطة |
+  الوسطاء» (the last only with `hq.sales.brokers.view`).
 - **Brokers** (`#/sales?view=brokers`, only with `hq.sales.brokers.view`): boxes for commissions due (a count; its hint
   says how much is fixed money and how many are percentages, since a percentage has no amount until the subscription is
   known), the amount paid, and stopped brokers; «إضافة وسيط».
@@ -107,6 +109,30 @@ out would fall back to its default (the referral day to today, the commission to
   what to do («أعد المحاولة», or listen and write it). The contact window has no «إرفاق ملف»: files belong to the
   company's «الملفات» card.
 
+## الخريطة (the sales map, owner, 15 Dec 2026)
+
+- The same companies as the list: the map sits under the same boxes and filter row (`useListState('sales')`), so a
+  filter, a box or a search narrows the map exactly as it narrows the list.
+- Each company stands at its office point; else at the centre of its district, else of its city (a city picked from
+  the geography, or the research file's city text matched to a geography city by its Arabic or English name), drawn as
+  an outlined pin, and its card says «الموقع تقريبي: مركز الحي» or «… مركز المدينة». Companies on one centre stand
+  around it on a small spiral (about 250 m apart) so that zooming in parts them. A company with none of these counts
+  under «بلا موقع»; that count opens the list of them, and each opens its company.
+- Above the map: «الكل · على الخريطة (منها … بموقع تقريبي) · بلا موقع», and the colour key. Pins are coloured by stage
+  in Wassel's colours (عميل محتمل; تواصل أولي and اجتماع; عرض ببياناته and تجربة; تعاقد; لم تتم); a gathered pin keeps
+  its colour when its companies share one, and is plain white when they differ.
+- The map is `src/components/map/PlacesMap.tsx` (docs/places-map.md): named pins that gather as «الاسم +N», numbered
+  pins past 80 that zoom in when pressed, the card above the pin (a sheet at the bottom on a phone), zoom and full screen.
+  Its card: name, stage, district and city, owner, next step, expected deal value, and «فتح». Coming back from a
+  company opened from the map returns to the map with that company's card open. «عرض على الخريطة» in a company's
+  «الموقع» card opens the map on it (`#/sales?view=map&focus=<id>`).
+- On a phone the map is the full width, with no «إضافة شركة» bar over it. HQ draws no district names (it has no
+  district shapes); `PlacesMap` now takes them as an optional `districtNames` and loads the company app's only when a
+  map asks for a city's names.
+- Streets: Esri with HQ's key, else Google, as in the company app. A build with neither key says «الخريطة غير متاحة»
+  and that the list works as usual (sample mode included; `?map=esri` shows Esri's public style on a developer's own
+  machine only).
+
 ### How it is built
 
 - Control migration `20261215100000_hq_sales_files_location.sql` (additive): `hq_geo_countries/regions/cities/districts`
@@ -142,7 +168,19 @@ out would fall back to its default (the referral day to today, the commission to
    names the target flags; the same way the research file was imported). Until then the pickers are empty and the add-company
    window keeps its city text box.
 3. Function: `node scripts/fleet/stack-functions.mjs --out <dir> --control` and the stack's install step, as for hq-dev.
-4. `FAL_KEY` on Control's functions (the same fal key as the development space). Without it everything works except
+4. Map keys for the HQ build: `cloudbuild/hq.yaml` takes `_ARCGIS_API_KEY_SECRET` and `_GOOGLE_MAPS_API_KEY_SECRET`
+   (Secret Manager versions), reads them like `cloudbuild/app.yaml`, and passes them through `hq.Dockerfile` to
+   `scripts/jobs/build-hq.mjs` (`scripts/jobs/hqMapKeys.mjs`; a build on a person's machine names them in
+   `HQ_ARCGIS_KEY_SECRET` and `HQ_MAPS_KEY_SECRET`). Neither value is ever printed. Secrets that exist today (15 Dec
+   2026): Esri `projects/wassel-ksa-shared/secrets/arcgis-api-key`; Google only the test company's
+   `projects/wassel-wd-test/secrets/wd-test-app-vite-google-maps-api-key` (the production app's Google key was not found
+   in a project this account can list). The HQ build's service account needs secretAccessor on each, and
+   **`hq.wassel.re` must be added to the allowed sites (HTTP referrers) of both keys** in the Esri and Google consoles,
+   or the map is refused and HQ falls back or says it could not load. HQ sends no Content-Security-Policy and has no
+   network guard (`server/hq.ts`, `src/lib/isolation` is the company app's), so nothing else needs opening for Esri's
+   two addresses or Google's maps hosts.
+5. `FAL_KEY` on Control's functions (the same fal key as the development space; Control's Secret Manager holds
+   `wd-control-fal-key`, and whether the functions' environment carries it was not checked). Without it everything works except
    transcription, which answers 503 `transcription_not_set_up`.
 
 ## Sample mode
@@ -151,7 +189,8 @@ out would fall back to its default (the referral day to today, the commission to
 PGlite; `control/app/src/data/salesFake.ts` seeds 40 sample companies («(مثال)»), five of them late, and three
 brokers with referrals in every commission status. It also seeds a small part of the geography (Saudi Arabia, the
 Riyadh, Makkah and Eastern regions, Riyadh, Jeddah and Dammam, and four to six districts each, with the bundle's ids)
-and gives most companies past the first contact a city, many a district and some an office point and values. Files are
+and gives most companies past the first contact a city, many a district and some an office point and values; three
+leads are in cities outside that sample, so the map shows exact, approximate and missing places. Files are
 kept in the page's memory; transcription is refused as «not set up», as the real function does without its key.
 
 ## Importing the research file

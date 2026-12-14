@@ -11,11 +11,14 @@
 //   HQ_BUILD_COMMIT    the commit being built (Cloud Build's _TAG), instead of asking git;
 //   HQ_BUILD_ANON_KEY  the public key, already read from control-binding.json's anonKeySecret (claims still checked);
 //   HQ_BUILD_OUT       where to write the artifact (default control/app/dist).
+//   HQ_BUILD_ARCGIS_KEY, HQ_BUILD_MAPS_KEY  the sales map's public keys, already read from Secret Manager (may be empty).
+// On a person's machine the map keys come from HQ_ARCGIS_KEY_SECRET and HQ_MAPS_KEY_SECRET instead (hqMapKeys.mjs).
 import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { controlMoved, keyClaims, readControlBinding, stackOrigin } from '../fleet/lib/controlBinding.mjs';
 import { hostedRefusal } from '../fleet/lib/supabase.mjs';
+import { hqMapKeys } from './hqMapKeys.mjs';
 
 const ref = process.env.FLEET_CONTROL_REF;
 const binding = JSON.parse(readFileSync(new URL('./review-binding.json', import.meta.url)));
@@ -60,8 +63,12 @@ if (moved) {
 }
 if (!anon) throw Error('Public control key unavailable');
 
+// The sales map's keys: optional, public, and never printed (only whether each is set).
+const maps = hqMapKeys(process.env, (secret) => execFileSync('gcloud', ['secrets', 'versions', 'access', secret, '--quiet'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' }));
+for (const line of maps.said) console.log(line);
+
 const dir = resolve(process.env.HQ_BUILD_OUT || 'control/app/dist');
-execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', 'control/app/vite.config.ts', '--outDir', dir], { stdio: 'inherit', env: { ...process.env, VITE_CONTROL_FAKE: '0', VITE_CONTROL_SUPABASE_URL: origin, VITE_CONTROL_SUPABASE_ANON_KEY: anon } });
+execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', 'control/app/vite.config.ts', '--outDir', dir], { stdio: 'inherit', env: { ...process.env, ...maps.keys, VITE_CONTROL_FAKE: '0', VITE_CONTROL_SUPABASE_URL: origin, VITE_CONTROL_SUPABASE_ANON_KEY: anon } });
 // The bundle must name the address it was built for and, once Control has moved, never the hosted one. Checked before
 // anything else is written; on a failure the build is removed, so nothing deployable is left behind.
 const bundle = readdirSync(dir + '/assets').filter((file) => file.endsWith('.js')).map((file) => readFileSync(`${dir}/assets/${file}`, 'utf8')).join('\n');

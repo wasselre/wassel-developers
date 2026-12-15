@@ -38,8 +38,8 @@ client and project narrow it, and its count since yesterday follows the same fil
 The newest four open opportunities from Market (`docs/marketing/market.md`), read with Market's own reader
 `app_mkt_market_opportunities(client, 'open')`: what it is, the action it proposes (content request, draft campaign,
 plan change), why, the competitor and project, and when. The chosen client narrows the read; the chosen project keeps
-that project's opportunities and those about no project. Deciding one happens on Market's page; the card only links
-there. It is hidden without the Market permission or the Market module, and adds no permission of its own.
+that project's opportunities only, as Market's page does with `?project=`, and the links carry it. Deciding one happens
+on Market's page; the card only links there. It is hidden without the Market permission or the Market module, and adds no permission of its own.
 
 ## Permissions
 

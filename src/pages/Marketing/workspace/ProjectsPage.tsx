@@ -11,6 +11,7 @@ import { platformName } from '../social/SocialPage';
 import { bookedOf, explain, needsReload, type Freshness, type ProjectFile, type ProjectSummary } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { FRESHNESS, blocksRelease, counted, factLabel, factValue, orderFacts, WORDS } from './facts';
+import { useFactNames } from './useFactNames';
 import { ConfirmedLine, FreshnessNote } from './FreshnessBanner';
 import { createRequestOwner, type RequestTicket } from './requestIdentity';
 import { displayNumber } from '../lib/displayNumber';
@@ -72,6 +73,7 @@ export function ProjectPage() {
   const s = useStudio();
   const w = useWorkspace();
   const canApprove = useHas('marketing', 'facts.approve');
+  const names = useFactNames();
   const canInventory = useHas('inventory', 'projects.view');
   // The project's «التسويق» tab in Projects & Inventory, for whoever may open it from either workspace (docs/marketing/results.md).
   const canProjectTab = useHas('marketing', 'performance.project_tab_view') || useHas('inventory', 'projects.marketing_view');
@@ -197,8 +199,8 @@ export function ProjectPage() {
                 return (
                   <tr key={k} className={differs ? 'mw-differs' : undefined}>
                     <th scope="row">{factLabel(k, ar)}</th>
-                    <td data-label={text('الآن في المخزون', 'Now in inventory')}>{nowMissing ? <span className="app-muted">{text('غير موجود في المخزون', 'Not in inventory')}</span> : factValue(k, now, ar)}</td>
-                    {latest && <td data-label={text('المعتمد', 'Approved')}>{factValue(k, was, ar)}{differs && <> <Status tone="warning">{text('تغيّر', 'Changed')}</Status></>}</td>}
+                    <td data-label={text('الآن في المخزون', 'Now in inventory')}>{nowMissing ? <span className="app-muted">{text('غير موجود في المخزون', 'Not in inventory')}</span> : factValue(k, now, ar, names)}</td>
+                    {latest && <td data-label={text('المعتمد', 'Approved')}>{factValue(k, was, ar, names)}{differs && <> <Status tone="warning">{text('تغيّر', 'Changed')}</Status></>}</td>}
                   </tr>
                 );
               })}

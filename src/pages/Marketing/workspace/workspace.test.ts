@@ -163,6 +163,24 @@ describe('facts as a developer reads them', () => {
     expect(factValue('sold_out', true, true)).toBe('نعم');
     expect(factValue('unit_types', ['شقة', 'فيلا'], true)).toBe('شقة، فيلا');
   });
+  it('names places, statuses and unit types as the project does, never by a key or an id', () => {
+    const CITY = '44254a38-ce40-938f-17b7-55814a44e45c', DISTRICT = '97931c92-9993-a625-b14d-05da3488efa0';
+    const names = {
+      option: (key: string, value: string, ar: boolean) => ({ 'unit_types:villa': ['فيلا فاخرة', 'Luxury villa'], 'project_status:available': ['متاح', 'Available'] } as Record<string, string[]>)[`${key}:${value}`]?.[ar ? 0 : 1] ?? null,
+      place: (model: 'cities' | 'districts', id: string, ar: boolean) => (id === CITY ? (ar ? 'الرياض' : 'Riyadh') : id === DISTRICT ? (ar ? 'النرجس' : 'Al Narjis') : null),
+    };
+    expect(factValue('location', { city: CITY, district: DISTRICT }, true, names)).toBe('النرجس، الرياض');
+    expect(factValue('location', { city: CITY, district: DISTRICT }, false, names)).toBe('Al Narjis, Riyadh');
+    expect(factValue('unit_types', ['villa', 'townhouse'], true, names)).toBe('فيلا فاخرة، تاون هاوس');
+    expect(factValue('project_status', 'available', false, names)).toBe('Available');
+    expect(factValue('construction_status', 'under_construction', true, names)).toBe('تحت الإنشاء');
+    // Without the app's names: words where known, never the ids.
+    expect(factValue('location', { city: CITY, district: DISTRICT }, true)).toBe('—');
+    expect(factValue('unit_types', ['villa'], false)).toBe('Villa');
+    expect(factValue('city_name', CITY, true)).toBe('—');
+    expect(changeLines([{ key: 'unit_types', before: ['villa'], after: ['villa', 'apartment'] }], true, names))
+      .toEqual(['أنواع الوحدات: فيلا فاخرة ← فيلا فاخرة، شقة']);
+  });
   it('says what changed, from before to after', () => {
     expect(changeLines([{ key: 'price', before: { min: 850000, max: 1200000 }, after: { min: 900000, max: 1200000 } }], false))
       .toEqual(['Available unit prices: SAR\u00a0850,000 – 1,200,000 → SAR\u00a0900,000 – 1,200,000']);

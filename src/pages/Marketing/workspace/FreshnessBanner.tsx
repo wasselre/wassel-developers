@@ -9,6 +9,7 @@ import { platformName } from '../social/SocialPage';
 import { bookedOf, explain, needsReload, type Freshness, type Person } from './api';
 import { useCanOpen, useOptionalWorkspace } from './context';
 import { FRESHNESS, changeLines } from './facts';
+import { useFactNames } from './useFactNames';
 
 const nameOf = (p: Person, ar: boolean) => (ar ? p.name_ar || p.name_en : p.name_en || p.name_ar) || p.email || '';
 
@@ -35,6 +36,7 @@ export function FreshnessNote({ contentId, freshness, onDone, projectId, title }
   const w = useOptionalWorkspace();
   const canOpen = useCanOpen();
   const canConfirm = useHas('marketing', 'content.recheck');
+  const names = useFactNames();
   const doneRef = useRef<HTMLParagraphElement>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export function FreshnessNote({ contentId, freshness, onDone, projectId, title }
     } finally { setBusy(false); }
   }
   if (done?.state === 'confirmed') return <div className="mw-fresh-note" role="status"><ConfirmedLine f={done} focusRef={doneRef} /></div>;
-  const lines = freshness.state === 'stale' ? changeLines(freshness.changes, ar) : [];
+  const lines = freshness.state === 'stale' ? changeLines(freshness.changes, ar, names) : [];
   const id = `mw-why-${contentId}`;
   return (
     <div className="mw-fresh-note">

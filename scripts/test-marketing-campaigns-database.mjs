@@ -446,6 +446,39 @@ await check('with Plans and Home\'s own approvals list, a budget request waits f
   assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 2000);
 });
 
+await check('the proposal and the client\'s approval say the project\'s facts in words, never ids or raw ranges', async () => {
+  // As a company keeps them: location as the ids of a city and a district, prices and areas as {min, max}.
+  await db.exec(`CREATE TABLE IF NOT EXISTS public.cities(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text);
+    CREATE TABLE IF NOT EXISTS public.districts(id uuid PRIMARY KEY, name_ar text, name_en text, display_name text);`);
+  const CITY = uuid(901), DISTRICT = uuid(902);
+  await q(`insert into public.cities(id,name_ar,name_en) values($1,'الرياض','Riyadh') on conflict do nothing`, [CITY]);
+  await q(`insert into public.districts(id,name_ar,name_en) values($1,'النرجس','Al Narjis') on conflict do nothing`, [DISTRICT]);
+  const PW = await replica(() => record('all_projects', { project_name: 'نخيل', available_units: '8', location: { city: CITY, district: DISTRICT },
+    available_price_range: { min: 1610000, max: 2615000 }, available_area_range: { min: 317, max: 480 }, unit_types: ['villa'] }));
+  const id = (await rpc('manager', 'app_mkt_campaign_propose', { project_id: PW, budget: 60000, goal_kind: 'sell_units', goal_count: 3,
+    starts_on: '2026-12-20', ends_on: '2026-12-31' })).campaign_id;
+  const plan = (await rpc('manager', 'app_mkt_campaign', id)).proposal.plan;
+  const line = (angle, lang) => plan.messages.find((m) => m.angle === angle)?.[`line_${lang}`];
+  assert.equal(line('price', 'ar'), 'الأسعار من 1,610,000 إلى 2,615,000 ريال');
+  assert.equal(line('price', 'en'), 'Prices from SAR 1,610,000 to 2,615,000');
+  assert.equal(line('space', 'ar'), 'مساحات من 317 إلى 480 م²');
+  assert.equal(line('location', 'ar'), 'في النرجس، الرياض');
+  assert.equal(line('location', 'en'), 'In Al Narjis, Riyadh');
+  assert.equal(plan.audiences[0].ar, 'المهتمون بالسكن في الرياض');
+  const said = JSON.stringify(plan.messages) + JSON.stringify(plan.audiences);
+  assert.ok(!said.includes(CITY) && !said.includes(DISTRICT) && !said.includes('"min"'), said);
+  // The figures are those of the builder before: the budget split and limits are unchanged.
+  assert.equal(Number(plan.limits.max_total), 60000);
+  // What the client is asked to approve reads as words too.
+  const asked = (await q(`select summary, scope from app_mkt_approval_requests where subject='spend' and subject_id=$1 and status='waiting'`, [id]))[0];
+  assert.match(asked.summary, /^ميزانية 60,000 ريال /);
+  assert.ok(asked.scope.includes('من 20 ديسمبر 2026 إلى 31 ديسمبر 2026'), JSON.stringify(asked.scope));
+  assert.ok(!JSON.stringify(asked.scope).includes('_'), JSON.stringify(asked.scope));
+  // Amounts carry separators and days are named.
+  assert.equal(await scalar(`select app_private.mkt_amount_words(1234567.5)`), '1,234,567.5');
+  assert.deepEqual(await scalar(`select app_private.mkt_day_words('2027-01-03')`), { ar: '3 يناير 2027', en: '3 January 2027' });
+});
+
 await check('spend may be asked for with any key that opens a budget request or a proposal', async () => {
   const { readFileSync } = await import('node:fs');
   const file = readFileSync(new URL('../supabase/migrations/20261220950000_marketing_campaigns_spend_keys.sql', import.meta.url), 'utf8');

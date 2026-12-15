@@ -16,6 +16,8 @@ import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import type { ProposalPlan, ProposalPlatform } from '@/lib/marketingCampaigns/api';
 import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
+import { factValue } from '../workspace/facts';
+import { useFactNames } from '../workspace/useFactNames';
 import { GOAL_WORDS, arabicCount, clientApprovalWait, errorText, numberOrNull, platformWord, say } from './words';
 
 type F = TabProps['f'];
@@ -39,6 +41,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
   const { ar, text: t } = s;
   const proposal = data.proposal;
   const [editing, setEditing] = useState(false);
+  const names = useFactNames();
   if (!proposal) return null;
   const plan = proposal.plan;
   const c = data.campaign;
@@ -46,7 +49,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
   const noHistory = plan.history.cost_per_visit == null;
   const chosen = plan.tiers.find((x) => x.chosen) ?? null;
   const goal = `${say(ar, GOAL_WORDS[plan.goal_kind], plan.goal_kind)}${plan.goal_count ? ` · ${f.n(plan.goal_count)}` : ''}`;
-  const unitTypes = Array.isArray(plan.inventory.unit_types) ? (plan.inventory.unit_types as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  const unitTypes = Array.isArray(plan.inventory.unit_types) && plan.inventory.unit_types.length > 0 ? factValue('unit_types', plan.inventory.unit_types, ar, names) : null;
   const price = rangeText(plan.inventory.price, (n) => f.money(n));
   const area = rangeText(plan.inventory.area, (n) => f.n(n));
   const approveBlocked = !data.can.agent_approve ? t('اعتماد المقترح يحتاج صلاحية اعتماد عمل الوكيل.', 'Approving the proposal needs the agent approval permission.') : clientApprovalWait(ar, proposal, 'proposal');
@@ -131,7 +134,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
                 <div><dt>{t('الوحدات المتاحة', 'Available units')}</dt><dd>{plan.inventory.sold_out ? t('نفدت', 'Sold out') : <bdi>{f.n(plan.inventory.available_units)}</bdi>}</dd></div>
                 {price && <div><dt>{t('السعر', 'Price')}</dt><dd><bdi>{price}</bdi></dd></div>}
                 {area && <div><dt>{t('المساحة (م²)', 'Area (m²)')}</dt><dd><bdi>{area}</bdi></dd></div>}
-                {unitTypes.length > 0 && <div><dt>{t('أنواع الوحدات', 'Unit types')}</dt><dd>{unitTypes.join('، ')}</dd></div>}
+                {unitTypes && unitTypes !== '—' && <div><dt>{t('أنواع الوحدات', 'Unit types')}</dt><dd>{unitTypes}</dd></div>}
                 <div><dt>{t('حملات سابقة', 'Past campaigns')}</dt><dd><bdi>{f.n(plan.history.campaigns)}</bdi></dd></div>
                 {!noHistory && <div><dt>{t('تكلفة الزيارة سابقاً', 'Past cost per visit')}</dt><dd><bdi>{f.money(plan.history.cost_per_visit)}</bdi></dd></div>}
                 {!noHistory && plan.history.visit_to_sale != null && <div><dt>{t('من الزيارة إلى البيع', 'Visit to sale')}</dt><dd><bdi>{f.n(Math.round(plan.history.visit_to_sale * 100))}%</bdi></dd></div>}

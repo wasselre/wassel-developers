@@ -77,15 +77,56 @@ export const FACT_LABELS: Record<string, [string, string]> = {
 export const factLabel = (key: string, ar: boolean) => FACT_LABELS[key]?.[ar ? 0 : 1] ?? key;
 
 const PERCENT_KEYS = new Set(['down_payment_percent', 'during_construction_percent', 'on_handover_percent']);
+// Used only when the project's own field has no label for a value (useFactNames reads those first).
 const STATUS_WORDS: Record<string, [string, string]> = {
   off_plan: ['على الخارطة', 'Off-plan'], ready: ['جاهز', 'Ready'], under_construction: ['تحت الإنشاء', 'Under construction'],
   completed: ['مكتمل', 'Completed'], planned: ['مخطط', 'Planned'], sold_out: ['مباع بالكامل', 'Sold out'],
+  available: ['متاح للبيع', 'For sale'], available_on_map: ['متاح على الخارطة', 'For sale off-plan'], upcoming: ['قريبًا', 'Coming soon'],
+  excavation: ['الحفر', 'Excavation'], foundations: ['القواعد', 'Foundations'], structure: ['الهيكل الإنشائي', 'Structure'],
+  finishing: ['التشطيبات', 'Finishing'], facade_installation: ['تركيب الواجهات', 'Facades'],
 };
+const UNIT_WORDS: Record<string, [string, string]> = {
+  apartment: ['شقة', 'Apartment'], villa: ['فيلا', 'Villa'], townhouse: ['تاون هاوس', 'Townhouse'], floor: ['دور', 'Floor'],
+  duplex: ['دوبلكس', 'Duplex'], penthouse: ['بنتهاوس', 'Penthouse'], studio: ['استوديو', 'Studio'],
+};
+const OPTION_KEYS = new Set(['project_status', 'construction_status', 'unit_types']);
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A fact as it reads on screen. Ranges keep their unit; nothing missing turns into a zero. */
-export function factValue(key: string, value: unknown, ar: boolean): string {
+/**
+ * How a screen names what the project stores as a key or an id: the project's own option labels (its field's
+ * options in the company's model) and the names of its city and district. `useFactNames()` gives the app's.
+ */
+export interface FactNames {
+  option: (key: string, value: string, ar: boolean) => string | null;
+  place: (model: 'cities' | 'districts', id: string, ar: boolean) => string | null;
+}
+
+/** One stored option value in words: the project's label, else a known word, else the value tidied; never an id. */
+function optionWord(key: string, value: unknown, ar: boolean, names?: FactNames): string | null {
+  if (typeof value !== 'string' || !value.trim() || ID.test(value)) return null;
+  const own = names?.option(key, value, ar);
+  if (own) return own;
+  const known = (key === 'unit_types' ? UNIT_WORDS : STATUS_WORDS)[value];
+  return known ? known[ar ? 0 : 1] : value.replace(/[_-]+/g, ' ');
+}
+
+/** A fact as it reads on screen. Ranges keep their unit; nothing missing turns into a zero; a key or an id is never shown. */
+export function factValue(key: string, value: unknown, ar: boolean, names?: FactNames): string {
   if (value === null || value === undefined || value === '') return '—';
-  if ((key === 'project_status' || key === 'construction_status') && typeof value === 'string' && STATUS_WORDS[value]) return STATUS_WORDS[value][ar ? 0 : 1];
+  const sep = ar ? '، ' : ', ';
+  if (OPTION_KEYS.has(key)) {
+    const words = (Array.isArray(value) ? value : [value]).map((v) => optionWord(key, v, ar, names)).filter((w): w is string => !!w);
+    return words.length ? words.join(sep) : '—';
+  }
+  if (key === 'location' && typeof value === 'object' && !Array.isArray(value)) {
+    const loc = value as Record<string, unknown>;
+    const place = (model: 'cities' | 'districts', id: unknown) => (typeof id === 'string' && id ? names?.place(model, id, ar) ?? null : null);
+    const parts = [place('districts', loc.district), place('cities', loc.city)].filter(Boolean);
+    return parts.length ? parts.join(sep) : '—';
+  }
+  if (typeof value === 'string' && ID.test(value)) {
+    return (key === 'city_name' || key === 'location' ? names?.place('cities', value, ar) : null) ?? '—';
+  }
   if (key === 'handover_date' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
     try { return formatDate(value.slice(0, 10), new Date(), ar ? 'ar' : 'en'); } catch { return value.slice(0, 10); }
   }
@@ -107,8 +148,8 @@ export function factValue(key: string, value: unknown, ar: boolean): string {
 }
 
 /** One line per changed fact: "Available unit prices: 850,000 – 1,200,000 SAR → 900,000 – 1,200,000 SAR". */
-export const changeLines = (changes: FactChange[] | null | undefined, ar: boolean) =>
-  (changes ?? []).map((c) => `${factLabel(c.key, ar)}: ${factValue(c.key, c.before, ar)}${ar ? ' ← ' : ' → '}${factValue(c.key, c.after, ar)}`);
+export const changeLines = (changes: FactChange[] | null | undefined, ar: boolean, names?: FactNames) =>
+  (changes ?? []).map((c) => `${factLabel(c.key, ar)}: ${factValue(c.key, c.before, ar, names)}${ar ? ' ← ' : ' → '}${factValue(c.key, c.after, ar, names)}`);
 
 export const FRESHNESS: Record<FreshnessState, { ar: string; en: string; tone: 'good' | 'warning' | 'danger' | 'neutral' }> = {
   current: { ar: 'يطابق حقائق المشروع', en: 'Matches the project’s facts', tone: 'good' },

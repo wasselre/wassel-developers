@@ -76,6 +76,11 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    numbers, and says so.
 3. The proposal holds budget tiers, the split per platform with a 5% reserve, audiences, messages per angle, the
    landing, the agent's limits and the sales-capacity question. A person may edit it (a new version).
+   Its messages, its first audience and what the client is asked to approve say the facts in words
+   (`20261222900000`): places by the names of their city and district (`public.cities`, `public.districts`), ranges
+   with their unit («من 317 إلى 480 م²»), amounts with separators, days by name and platforms by name. A project keeps
+   its location as ids and its prices as `{min, max}`; neither is ever shown as stored. Screens word facts through
+   `factValue` with `useFactNames()` (the project field's own option labels, and place names).
 4. Approving it (`campaigns.agent_approve`) sets the approved budget and adds one «launch» step per platform, waiting
    for a person (`launch_by_person`). Nothing is created or turned on at a platform by approval.
 5. With the agent on, its changes stay within the approved budget (`agent_limits.max_total` is always clamped to it).

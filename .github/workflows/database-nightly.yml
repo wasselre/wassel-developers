@@ -8,7 +8,7 @@ name: Nightly database tests
 # (scripts/ci/githubChecks.mjs nightlyWarning). Nothing waits for this run, and a failure holds no release.
 on:
   schedule:
-    # 1:41 am Riyadh (22:41 UTC); GitHub often starts it hours later. Not on the hour, when most scheduled runs start, and
+    # 1:41 am Riyadh (22:41 UTC). GitHub starts it much later: 11 and 17 hours on 14 and 15 Dec 2026, so the issue says so. Not on the hour, when most scheduled runs start, and
     # not at the screens' minute (ci.yml).
     - cron: '41 22 * * *'
   workflow_dispatch:
@@ -60,4 +60,4 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT_TITLE: Nightly database tests failed
           REPORT_RUN: nightly run of the database tests
-          REPORT_NEXT: ${{ needs.database.outputs.failed || 'The run stopped before it could name a test; open it.' }} It holds no release. Every test runs as if it were Monday 14 December 2026, 10:30 in Riyadh, so a fault that shows only at another hour or date is not found here. Fix the test or the database change, then the next nightly run closes this issue.
+          REPORT_NEXT: ${{ needs.database.outputs.failed || 'The run stopped before it could name a test; open it.' }} It holds no release. Every test runs as if it were Monday 14 December 2026, 10:30 in Riyadh, so a fault that shows only at another hour or date is not found here. GitHub starts this run hours after its 1:41 am Riyadh slot (11 to 17 hours in December 2026), so do not wait for it at night and start it by hand when a result is needed. Fix the test or the database change, then the next nightly run closes this issue.

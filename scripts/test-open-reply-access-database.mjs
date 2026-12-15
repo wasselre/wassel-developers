@@ -128,6 +128,19 @@ await test('older messages come fifty at a time, each once', async () => {
   assert.equal(seen.length, 122); assert.equal(new Set(seen).size, 122);
 });
 
+/** The WhatsApp workspace's role that follows a Sales role (20261218400000), with that role's members; made when missing. */
+const agentTwin = async (salesRole) => {
+  const wa = await scalar("select id from app_workspaces where kind='whatsapp'");
+  let twin = await scalar('select id from app_workspace_roles where workspace_id=$1 and follows_role_id=$2', [wa, salesRole]);
+  if (!twin) twin = await scalar("insert into app_workspace_roles(workspace_id, key, name_en, name_ar, follows_role_id) values($1,'agent','Agent','مندوب',$2) returning id", [wa, salesRole]);
+  await q(`insert into app_workspace_members(workspace_id, user_id, status) select $1, m.user_id, m.status from app_workspace_members m
+    join app_workspace_member_roles mr on mr.member_id = m.id where mr.role_id = $2 on conflict (workspace_id, user_id) do nothing`, [wa, salesRole]);
+  await q(`insert into app_workspace_member_roles(member_id, role_id) select w.id, $3 from app_workspace_members w
+    join app_workspace_members m on m.user_id = w.user_id join app_workspace_member_roles mr on mr.member_id = m.id and mr.role_id = $2
+    where w.workspace_id = $1 on conflict do nothing`, [wa, salesRole, twin]);
+  return twin;
+};
+
 await test('every door that asks for the conversation’s record stays shut: stop, undo, tags, flow, broadcast, files, status, link, the client', async () => {
   for (const linked of [true, false]) {
     const c = await known(); const wid = `${c.phone}@c.us`;
@@ -139,10 +152,15 @@ await test('every door that asks for the conversation’s record stays shut: sto
     await quietly(`insert into app_whatsapp_flows(id,name_ar,name_en,status,sessions,triggers,graph) values($1,'مسار','Flow','active','{}','[]','{}')`, [flow]);
     await quietly(`insert into app_whatsapp_flow_runs(id,flow_id,flow_version,session_name,chat_wid,chat_record_id,trigger,status,state) values($1,$2,1,$3,$4,$5,'keyword','running','{}')`, [run, flow, SHARED, wid, c.chat]);
     await quietly(`insert into app_whatsapp_broadcasts(id,name,session_name,template_name,template_language,params,audience,status) values($1,'x',$2,'x','ar','[]','{}','draft')`, [cast, SHARED]);
-    // Every key a salesperson may ever be given, so only the conversation itself is in question.
-    const agent = await role('agent');
-    const keys = ['conversations.tag', 'broadcasts.send', 'broadcasts.view', 'automations.view', 'conversations.send'];
-    const added = await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select $1, k, 'all' from unnest($2::text[]) k where not exists (select 1 from app_workspace_role_permissions x where x.role_id=$1 and x.permission_key=k) returning permission_key`, [agent, keys]);
+    // Every key a salesperson may ever be given, so only the conversation itself is in question. Since 20261218400000
+    // the broadcast and flow keys are the WhatsApp workspace's, on the twin that follows the Sales agent role there.
+    const agent = await role('agent'), twin = await agentTwin(agent);
+    const give = (id, keys) => q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select $1, k, 'all' from unnest($2::text[]) k where not exists (select 1 from app_workspace_role_permissions x where x.role_id=$1 and x.permission_key=k) returning role_id, permission_key`, [id, keys]);
+    const added = [...await give(agent, ['conversations.tag', 'conversations.send']),
+      ...await give(twin, ['whatsapp.broadcasts.send', 'whatsapp.broadcasts.view', 'whatsapp.automations.view'])];
+    // The functions still ask for the old names; they must reach Yusuf, or the doors below would prove nothing.
+    await db.exec(`SELECT set_config('test.auth_uid','${U.yusuf}',false)`);
+    try { for (const old of ['broadcasts.send', 'broadcasts.view', 'automations.view']) assert.equal(await scalar(`select app_private.has('sales',$1)`, [old]), true, `Yusuf holds ${old} through the WhatsApp workspace`); } finally { await reset(); }
     const zero = (sql, args) => as('yusuf', async () => { const r = await q(sql, args); assert.equal(r.length, 0, sql.slice(0, 80)); });
     const shut = (sql, args) => assert.rejects(as('yusuf', () => q(sql, args)), undefined, sql.slice(0, 80));
     const stop = `insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source, recorded_by) values($1,$2,'person',$3)`;
@@ -169,7 +187,7 @@ await test('every door that asks for the conversation’s record stays shut: sto
       await as('nora', async () => { await q('select public.app_whatsapp_chat_tag_set($1,$2,false)', [c.chat, tag]); await q('select public.app_whatsapp_flow_run_stop($1)', [run]); await q('select public.app_wa_opt_back_staff($1)', [wid]); });
       assert.equal((await q('select status from app_whatsapp_flow_runs where id=$1', [run]))[0].status, 'stopped');
     }
-    for (const a of added) await q('delete from app_workspace_role_permissions where role_id=$1 and permission_key=$2', [agent, a.permission_key]);
+    for (const a of added) await q('delete from app_workspace_role_permissions where role_id=$1 and permission_key=$2', [a.role_id, a.permission_key]);
   }
 });
 

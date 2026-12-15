@@ -104,6 +104,24 @@ client, the PM person, the developer and the broker. No existing list is rewritt
 - The staff route needs `clients.view` to buy and `pm.leasing.manage` to rent.
 - The WhatsApp agent uses `app_inquiry_route_agent` (service role only), with the same rules.
 
+### «تحويل لفريق التأجير» (staff, by hand)
+
+Someone in Sales sends a person looking to rent to «التأجير والعقود», with
+`app_inquiry_route_to_leasing(from, ref, name, note)` (migration `20261218500000`, `src/components/units/RouteToLeasing.tsx`).
+
+- **Where:** in a chat, the fourth tool in «أدوات» when the chat has a client, or its own action beside «إضافة كعميل» when
+  it has none (never in an internal operations chat); on a client's record, in «الأدوات».
+- **Who:** Sales `clients.route_rent`, in the `property` module, so the action shows only in a company that has
+  Property Management. The database also refuses with `no_property_workspace` when the module is off or there is no
+  Property Management workspace.
+- **Which person:** from a chat, one the person can open (the chats' own grant); its number and its linked client
+  (when the person sees that client) go along, and a chat with no client asks for the name. From a client, one the
+  person sees (`clients.view`, own / team / all).
+- **What happens:** the same routing as the assistant: the same person record, the PM person found or added, and one
+  open enquiry per person, reused while it is open (the note of a repeat is not added to it).
+- Coordinator decision, owner may reverse: the key is seeded to the Sales roles that hold `conversations.send` or
+  `clients.edit`.
+
 ## Permissions
 
 The migration seeds each new key to the roles that already had the access it replaces, so nobody's access changes.
@@ -116,6 +134,7 @@ The migration seeds each new key to the roles that already had the access it rep
 | `deals.unit_parts_view` | Sales | the strip in Sales | holders of `deals.view` |
 | `deals.management_offer` | Sales | the buyer's management answer | holders of `deals.view` |
 | `pm.unit_parts.view` (scoped) | Property Management | the strip in PM | holders of `pm.properties.view`, same scope |
+| `clients.route_rent` | Sales (module `property`) | «تحويل لفريق التأجير» | holders of `conversations.send` or `clients.edit` (new action) |
 
 The database checks every key. The browser only hides what the person cannot use.
 

@@ -636,4 +636,77 @@ await test('6 the PM line reads only the unit whose access it checked', async ()
   assert.equal(await code(asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3)', ['buy', JSON.stringify({ name: 'x' }), crypto.randomUUID()]))), 'unit_not_found');
 });
 
+// ---------------------------------------------------------------- «تحويل لفريق التأجير» (20261218500000)
+const routeGrantsBefore = await q(`select role_id, permission_key, scope from app_workspace_role_permissions order by 1, 2`);
+// The module switch is from the plans chain, not loaded here: a stand-in that the property check can turn off.
+const hasModuleOn = await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='module_on'`);
+if (!hasModuleOn) await db.exec(`CREATE FUNCTION app_private.module_on(p text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT coalesce(current_setting('test.module_off', true), '') <> p $f$;`);
+// The record grants are from the model-grants chain, not loaded here: the same rule for chats (Sales
+// conversations.view: all, or the linked client in scope), as 20261102100100 has it.
+if (!(await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='record_allowed'`)))
+  await db.exec(`CREATE FUNCTION app_private.record_allowed(p_action text, p_model text, p_id uuid, p_data jsonb, p_creator uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $f$
+    DECLARE s text := app_private.can('sales', 'conversations.view'); cid uuid := app_private.lz_uuid(p_data->>'client_link');
+    BEGIN
+      IF app_private.is_system_owner() OR s = 'all' THEN RETURN true; END IF;
+      RETURN p_model = 'chats' AND s <> 'none' AND cid IS NOT NULL AND app_private.sales_client_scope(cid, 'conversations.view');
+    END $f$;`);
+await load(db, '20261218500000_route_to_leasing.sql');
+const toLeasing = (user, from, ref, name = null, note = null) =>
+  asUser(user, () => scalar('select public.app_inquiry_route_to_leasing($1,$2,$3,$4)', [from, ref, name, note]));
+
+await test('5 the leasing key goes only to the Sales roles that answer chats or edit clients; nobody else changes', async () => {
+  const after = await q(`select role_id, permission_key, scope from app_workspace_role_permissions order by 1, 2`);
+  const key = (r) => r.role_id + '|' + r.permission_key;
+  const added = after.filter((r) => !routeGrantsBefore.some((b) => key(b) === key(r)));
+  for (const r of added) assert.equal(r.permission_key, 'clients.route_rent');
+  assert.equal(after.length - added.length, routeGrantsBefore.length, 'no grant removed');
+  const holders = new Set((await q(`select p.role_id from app_workspace_role_permissions p join app_workspace_roles r on r.id=p.role_id
+     join app_workspaces w on w.id=r.workspace_id and w.kind='sales' where p.permission_key in ('conversations.send','clients.edit')`, [])).map((r) => r.role_id));
+  assert.deepEqual([...new Set(added.map((r) => r.role_id))].sort(), [...holders].sort());
+  assert.ok(await scalar(`select label_ar from app_permission_catalog where key='clients.route_rent'`));
+});
+
+await test('5 a Sales agent sends their own client to «التأجير والعقود»: one enquiry, reused, on the same person', async () => {
+  const c = await client(U.yusuf);
+  const first = await toLeasing(U.yusuf, 'client', c, null, 'Two-bedroom flat to rent');
+  assert.equal(first.route, 'property');
+  assert.ok(first.enquiry_id && first.party_id && first.person_id);
+  assert.equal(await scalar(`select client_id from app_pm_enquiries where id=$1`, [first.enquiry_id]), c);
+  assert.equal(await scalar(`select source from app_pm_enquiries where id=$1`, [first.enquiry_id]), 'sales');
+  const again = await toLeasing(U.yusuf, 'client', c);
+  assert.equal(again.enquiry_id, first.enquiry_id, 'an open enquiry is reused');
+  assert.equal(await scalar(`select person_id from app_person_links where kind='client' and ref_id=$1`, [c]), first.person_id);
+});
+
+await test('5 refused: another agent\'s client, a person without the key, a company without Property Management', async () => {
+  const c = await client(U.yusuf);
+  assert.equal(await code(toLeasing(U.nora, 'client', c)), 'client_out_of_scope');
+  assert.equal(await code(toLeasing(U.lead, 'client', c)), 'permission_required', 'the PM leasing agent has no Sales key');
+  assert.equal(await code(toLeasing(U.yusuf, 'client', crypto.randomUUID())), 'client_out_of_scope');
+  assert.equal(await code(toLeasing(U.yusuf, 'nowhere', c)), 'from_invalid');
+  if (!hasModuleOn) {
+    await db.exec(`select set_config('test.module_off','property',false)`);
+    try { assert.equal(await code(toLeasing(U.yusuf, 'client', c)), 'no_property_workspace'); }
+    finally { await db.exec(`select set_config('test.module_off','',false)`); }
+  }
+  assert.equal(await scalar(`select count(*)::int from app_pm_enquiries where client_id=$1`, [c]), 0, 'nothing was opened');
+});
+
+await test('5 from a chat with no client: the chat\'s number and the name given; a chat the person cannot open is refused', async () => {
+  const mine = await client(U.yusuf);
+  const phone = nextPhone();
+  const chat = await insert('chats', { wid: '966' + phone.slice(1) + '@c.us', phone, name: 'Synthetic chat renter', client_link: null });
+  assert.equal(await code(toLeasing(U.yusuf, 'chat', chat, '')), 'chat_not_found', 'an unlinked chat is the manager\'s, not the agent\'s');
+  const routed = await toLeasing(U.manager, 'chat', chat, 'Synthetic renter', 'Looking for a villa');
+  assert.equal(routed.route, 'property');
+  assert.equal(await scalar(`select source from app_pm_enquiries where id=$1`, [routed.enquiry_id]), 'whatsapp');
+  assert.equal(await scalar(`select phone from app_pm_parties where id=$1`, [routed.party_id]), await scalar(`select app_private.pm_phone_of($1)`, [phone]));
+  // The agent's own client's chat: the client goes along.
+  const own = await insert('chats', { wid: '9665' + String(Date.now()).slice(-8) + '@c.us', client_link: mine });
+  const viaChat = await toLeasing(U.yusuf, 'chat', own);
+  assert.equal(await scalar(`select client_id from app_pm_enquiries where id=$1`, [viaChat.enquiry_id]), mine);
+  assert.equal(await code(toLeasing(U.nora, 'chat', own)), 'chat_not_found');
+});
+
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

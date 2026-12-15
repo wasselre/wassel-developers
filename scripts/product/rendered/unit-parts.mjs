@@ -226,6 +226,37 @@ async function checkStrip(browser, width, height, lang) {
   if (answers.length !== 1 || answers[0].answer !== 'yes') throw new Error(`${label}: the management answer sent ${JSON.stringify(answers)}`);
   if (await scenario('transferred').getByRole('button', { name: words.yes }).count()) throw new Error(`${label}: the question stays after its answer`);
   console.log(`ok ${label}: the buyer's management answer is confirmed, sent once, and gives way to the pending agreement`);
+
+  // «تحويل لفريق التأجير»: a chat with no client asks for the name; a refusal is said in words and the retry goes.
+  const L = lang === 'ar'
+    ? { title: 'تحويل لفريق التأجير', send: 'أرسل الطلب لفريق التأجير', name: 'اسم الشخص', note: 'ما الذي يبحث عنه؟ (اختياري)', refused: 'لا توجد لدى الشركة مساحة عمل إدارة الأملاك' }
+    : { title: 'Send to the leasing team', send: 'Send to the leasing team', name: 'Person’s name', note: 'What are they looking for? (optional)', refused: 'The company has no Property Management workspace' };
+  await scenario('leasing').locator('[data-open="chat"]').click();
+  const chatDialog = page.getByRole('dialog', { name: L.title });
+  await chatDialog.waitFor({ timeout: 10000 });
+  const nameField = chatDialog.getByLabel(L.name);
+  for (let i = 0; i < 50 && !(await nameField.inputValue()).trim(); i += 1) await page.waitForTimeout(100);
+  if (!(await nameField.inputValue()).trim()) throw new Error(`${label}: the chat's name is not filled in`);
+  const sendChat = chatDialog.getByRole('button', { name: L.send });
+  await nameField.fill('');
+  if (await sendChat.isEnabled() && await sendChat.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: the leasing send goes with no name`);
+  await nameField.fill(lang === 'ar' ? 'عبدالله القحطاني' : 'Abdullah Alqahtani');
+  await chatDialog.getByLabel(L.note).fill(lang === 'ar' ? 'شقة غرفتين للإيجار' : 'A two-bedroom flat to rent');
+  await sendChat.click();
+  await chatDialog.waitFor({ state: 'detached', timeout: 15000 });
+  await scenario('leasing').locator('[data-open="client"]').click();
+  const clientDialog = page.getByRole('dialog', { name: L.title });
+  await clientDialog.waitFor({ timeout: 10000 });
+  if (await clientDialog.getByLabel(L.name).count()) throw new Error(`${label}: a client's send asks for a name it already has`);
+  await clientDialog.getByRole('button', { name: L.send }).click();
+  await clientDialog.getByText(L.refused).first().waitFor({ timeout: 10000 });
+  await clientDialog.getByRole('button', { name: L.send }).click();
+  await clientDialog.waitFor({ state: 'detached', timeout: 15000 });
+  const routed = await page.evaluate(() => window.unitPartsSent.filter((entry) => entry.kind === 'leasing'));
+  if (routed.length !== 2 || routed[0].from !== 'chat' || !routed[0].name || !routed[0].note || routed[1].from !== 'client' || routed[1].name !== null) {
+    throw new Error(`${label}: the leasing sends were ${JSON.stringify(routed)}`);
+  }
+  console.log(`ok ${label}: «تحويل لفريق التأجير» asks a chat for the name, says a refusal in words, and sends each once`);
   await close(opened, label);
 }
 

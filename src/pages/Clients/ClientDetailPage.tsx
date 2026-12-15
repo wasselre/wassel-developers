@@ -3,7 +3,8 @@ import './ClientDetailPage.css';
 import './clientRecord.css';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
-import { Archive, ArchiveRestore, Calculator, Compass, MapPin, UserRoundCog } from 'lucide-react';
+import { Archive, ArchiveRestore, Calculator, Compass, KeyRound, MapPin, UserRoundCog } from 'lucide-react';
+import { RouteToLeasingOverlay, routeToLeasingLabel, useCanRouteToLeasing } from '@/components/units/RouteToLeasing';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, useCanViewRecord, useCanEditRecord, usePermission } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
@@ -260,6 +261,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const canChangeOwner = useHas('sales', 'clients.reassign');
   const refreshRecord = useAppStore((s) => s.refreshRecordById);
   const [showOwner, setShowOwner] = useState(false);
+  const [showLeasing, setShowLeasing] = useState(false);
+  const canRouteToLeasing = useCanRouteToLeasing();
 
   const translationVersion = useRecordTranslationVersion();
   const ctx: ClientViewCtx = useMemo(
@@ -598,6 +601,10 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             {canChangeOwner && (
               <Button tone="secondary" fullWidth icon={<UserRoundCog aria-hidden="true" />} aria-haspopup="dialog" onClick={fromTools(() => setShowOwner(true))}>{t.changeOwner}</Button>
             )}
+            {/* A client looking to rent goes to Property Management «التأجير والعقود» (docs/shared-unit.md). */}
+            {canRouteToLeasing && (
+              <Button tone="secondary" fullWidth icon={<KeyRound aria-hidden="true" />} aria-haspopup="dialog" onClick={fromTools(() => setShowLeasing(true))}>{routeToLeasingLabel(lang)}</Button>
+            )}
             <Button tone="secondary" fullWidth icon={<icons.fileText />} title={t.advancedHint} onClick={fromTools(openFullForm)}>{t.advanced}</Button>
             <Button tone="secondary" fullWidth icon={view.isRetired ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => (view.isRetired ? unretire() : setConfirmRetire(true)))}>
               {view.isRetired ? t.unretire : t.retire}
@@ -605,6 +612,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           </div>
         </Overlay>
       )}
+
+      {ready && <RouteToLeasingOverlay open={showLeasing} from="client" refId={client.id} name={view.name} onClose={() => setShowLeasing(false)} />}
 
       {/* Retire cannot be undone (its open follow-ups are cancelled), so it asks first and says what is lost (P3.2). */}
       {ready && confirmRetire && <RetireWindow clientId={client.id} onClose={() => setConfirmRetire(false)} onRetired={retired} />}

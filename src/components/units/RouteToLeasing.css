@@ -1,0 +1,12 @@
+/* «تحويل لفريق التأجير» pop-up (RouteToLeasing.tsx): the standard form rhythm, as the unit strip's forms. */
+.route-leasing {
+  display: grid;
+  gap: var(--standard-space-16);
+}
+
+.route-leasing__hint {
+  margin: 0;
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-paragraph);
+  color: var(--standard-earth);
+}

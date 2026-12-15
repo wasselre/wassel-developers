@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useNavigate } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
 import { useChatsBasePath } from '../chatsBasePath';
-import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
+import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw, KeyRound } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
 import type { AppRecord } from '@/types';
@@ -74,6 +74,7 @@ import { afterOverlayClose } from './afterClose';
 import { appointmentFollowupId, dueTime, otherOpenTasks as otherOpenTasksOf } from './chatTasks';
 import { failureWords } from './failureWords';
 import { saveConflictText } from '@/lib/parties/errors';
+import { RouteToLeasingOverlay, routeToLeasingHint, routeToLeasingLabel, useCanRouteToLeasing } from '@/components/units/RouteToLeasing';
 import './chats.css';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
@@ -459,6 +460,8 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   const [showContactIntake, setShowContactIntake] = useState(false);
   // Project-officer capture (unlinked chat → save a developer/marketer officer).
   const [showOfficerIntake, setShowOfficerIntake] = useState(false);
+  const [showRouteToLeasing, setShowRouteToLeasing] = useState(false);
+  const canRouteToLeasing = useCanRouteToLeasing();
   // "Log an interaction" — record an off-task call/visit result.
   const [showLogInteraction, setShowLogInteraction] = useState(false);
   // Book an appointment / record a visit straight from the conversation — the
@@ -689,6 +692,8 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     onLeadIntake: operationsChat ? null : () => setShowLeadIntake(true),
     onContactIntake: () => setShowContactIntake(true),
     onOfficerIntake: () => setShowOfficerIntake(true),
+    // A renter goes to Property Management «التأجير والعقود»; never from an internal operations conversation.
+    onRouteToLeasing: canRouteToLeasing && !operationsChat ? () => setShowRouteToLeasing(true) : null,
   };
 
   // The header-collapse only takes effect on desktop (the mobile header is
@@ -1000,6 +1005,14 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
 
       {/* Project-officer capture — save this number as a developer/marketer
           officer we coordinate visits with. Coverage is linked later. */}
+      <RouteToLeasingOverlay
+        open={showRouteToLeasing}
+        from="chat"
+        refId={recordId}
+        name={linkedClientName ?? (name !== '—' ? name : '')}
+        askName={!clientLinkId}
+        onClose={() => setShowRouteToLeasing(false)}
+      />
       {showOfficerIntake && !matchedOfficer && (
         <OfficerIntakeModal
           phone={phone ?? ''}
@@ -1223,6 +1236,7 @@ function CrmActions({
   onLeadIntake,
   onContactIntake,
   onOfficerIntake,
+  onRouteToLeasing,
   layout,
   close,
   compact = false,
@@ -1249,6 +1263,8 @@ function CrmActions({
   onLeadIntake: (() => void) | null;
   onContactIntake: () => void;
   onOfficerIntake: () => void;
+  /** «تحويل لفريق التأجير»: null when the person may not, the company does not rent, or it is an operations chat. */
+  onRouteToLeasing: (() => void) | null;
   layout: 'inline' | 'sheet';
   clientId?: string | null;
   close?: () => void;
@@ -1311,6 +1327,7 @@ function CrmActions({
             onLogInteraction={run(onLogInteraction)}
             onBookAppointment={run(onBookAppointment)}
             onRecordVisit={run(onRecordVisit)}
+            onRouteToLeasing={onRouteToLeasing ? run(onRouteToLeasing) : undefined}
           />
           {action('agent', <Sparkles />, isAr ? 'مراجعة المساعد' : 'Agent review', onAgentReview)}
         </>
@@ -1322,6 +1339,7 @@ function CrmActions({
             isAr ? 'حفظ الاسم والرقم فقط — بدون إنشاء عميل أو مهمة متابعة' : 'Save just the name and number — no client, no follow-up task')}
           {!matchedOfficer && action('add-officer', <UserCheck />, isAr ? 'إضافة كمسؤول مشروع' : 'Add as project officer', onOfficerIntake,
             isAr ? 'حفظ الرقم كمسؤول مشروع (من مطوّر أو مسوّق) ننسّق معه الزيارات' : 'Save this number as a developer/marketer project officer we coordinate visits with')}
+          {onRouteToLeasing && action('leasing', <KeyRound />, routeToLeasingLabel(isAr ? 'ar' : 'en'), onRouteToLeasing, routeToLeasingHint(isAr ? 'ar' : 'en'))}
         </>
       )}
     </div>

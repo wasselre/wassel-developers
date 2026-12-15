@@ -8,9 +8,11 @@
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Wrench, NotebookPen, CalendarPlus, MapPin, type LucideIcon } from 'lucide-react';
+import { Wrench, NotebookPen, CalendarPlus, MapPin, KeyRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { routeToLeasingHint, routeToLeasingLabel } from '@/components/units/RouteToLeasing';
 import { afterOverlayClose } from './afterClose';
 import './chats.css';
 
@@ -18,6 +20,8 @@ export interface ChatToolsMenuProps {
   onLogInteraction: () => void;
   onBookAppointment: () => void;
   onRecordVisit: () => void;
+  /** «تحويل لفريق التأجير» (shared unit, docs/shared-unit.md): only for a holder of the key in a company that rents. */
+  onRouteToLeasing?: () => void;
   /** List the three tools in place (inside the phone's actions sheet) instead of a button that opens them. */
   inline?: boolean;
 }
@@ -30,14 +34,16 @@ interface Item {
   onSelect: () => void;
 }
 
-export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, inline = false }: ChatToolsMenuProps) {
+export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, onRouteToLeasing, inline = false }: ChatToolsMenuProps) {
   const { t } = useTranslation();
+  const language = useStandardLanguage();
   const [open, setOpen] = useState(false);
 
   const items: Item[] = [
     { key: 'log', icon: NotebookPen, label: t('chats.tools.log_interaction'), hint: t('chats.tools.log_interaction_hint'), onSelect: onLogInteraction },
     { key: 'appt', icon: CalendarPlus, label: t('chats.tools.book_appointment'), hint: t('chats.tools.book_appointment_hint'), onSelect: onBookAppointment },
     { key: 'visit', icon: MapPin, label: t('chats.tools.record_visit'), hint: t('chats.tools.record_visit_hint'), onSelect: onRecordVisit },
+    ...(onRouteToLeasing ? [{ key: 'leasing', icon: KeyRound, label: routeToLeasingLabel(language), hint: routeToLeasingHint(language), onSelect: onRouteToLeasing }] : []),
   ];
 
   const list = (

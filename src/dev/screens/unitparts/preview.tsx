@@ -2,6 +2,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { StandardLanguageProvider, standardDirection } from '@/components/ui/standard/language';
 import { UnitPartsStrip } from '@/components/units/UnitPartsStrip';
+import { RouteToLeasingOverlay } from '@/components/units/RouteToLeasing';
+import { Button } from '@/components/ui/standard/Button';
+import { RouteToLeasingApiContext, type RouteFrom, type RouteToLeasingApi } from '@/lib/units/routeToLeasing';
 import { UnitPartsApiContext, type UnitParts, type UnitPartsApi } from '@/lib/units/unitParts';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
@@ -21,6 +24,8 @@ if (!import.meta.env.DEV) throw new Error('The unit strip preview is development
  *   failed       the read fails (S3); the retry then succeeds
  *   noaccess     the person may not see the parts: the strip is left out
  *   salesonly    the unit window opened by someone with Sales but not Inventory: the Sales view answers
+ *   leasing      «تحويل لفريق التأجير»: from a chat with no client (asks for the name) and from a client, whose
+ *                first send is refused (a company without Property Management) and whose second goes
  *   ?lang=en     English
  */
 const params = new URLSearchParams(window.location.search);
@@ -127,6 +132,31 @@ function apiFor(name: string): UnitPartsApi {
   };
 }
 
+let leasingTries = 0;
+const leasingApi: RouteToLeasingApi = {
+  route: async (from, ref, name, note) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (from === 'client' && ++leasingTries === 1) throw new Error('no_property_workspace: Renting needs the Property Management workspace');
+    sent.push({ scenario: 'leasing', kind: 'leasing', from, ref, name, note });
+    return { enquiry_id: 'e-1' };
+  },
+};
+
+function LeasingPreview() {
+  const [open, setOpen] = React.useState<RouteFrom | null>(null);
+  const t = (ar: string, en: string) => (language === 'ar' ? ar : en);
+  return (
+    <RouteToLeasingApiContext.Provider value={leasingApi}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Button tone="secondary" data-open="chat" onClick={() => setOpen('chat')}>{t('من محادثة بلا عميل', 'From a chat with no client')}</Button>
+        <Button tone="secondary" data-open="client" onClick={() => setOpen('client')}>{t('من ملف عميل', 'From a client')}</Button>
+      </div>
+      <RouteToLeasingOverlay open={open === 'chat'} from="chat" refId="chat-1" name={t('عبدالله القحطاني', 'Abdullah Alqahtani')} askName onClose={() => setOpen(null)} />
+      <RouteToLeasingOverlay open={open === 'client'} from="client" refId="client-1" name={t('سارة العتيبي', 'Sara Alotaibi')} onClose={() => setOpen(null)} />
+    </RouteToLeasingApiContext.Provider>
+  );
+}
+
 function Preview() {
   const t = (ar: string, en: string) => (language === 'ar' ? ar : en);
   const apis = React.useMemo(() => Object.fromEntries(Object.keys(SCENARIOS).map((name) => [name, apiFor(name)])) as Record<string, UnitPartsApi>, []);
@@ -142,6 +172,10 @@ function Preview() {
             </UnitPartsApiContext.Provider>
           </section>
         ))}
+        <section data-scenario="leasing" style={{ display: 'grid', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 14, color: '#6B4226' }}>leasing</h2>
+          <LeasingPreview />
+        </section>
       </main>
     </StandardLanguageProvider>
   );

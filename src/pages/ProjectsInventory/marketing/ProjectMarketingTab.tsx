@@ -7,6 +7,8 @@
  */
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useAppStore } from '@/stores/appStore';
+import { rowById } from '@/lib/records/largeCollections';
 import { BarList, ColumnChart } from '@/components/ui/standard/Charts';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
@@ -80,6 +82,15 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
 /** The facts marketing quotes, as they stand in the project now, and whether a person approved them as they stand. */
 function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; aside: ReactNode }) {
   const t = (a: string, e: string) => (ar ? a : e);
+  const models = useAppStore((st) => st.models);
+  const records = useAppStore((st) => st.records);
+  const placeName = (id: unknown, model: 'cities' | 'districts') => {
+    const m = models.find((x) => x.name === model);
+    const row = m ? rowById(records[m.id], id) : undefined;
+    const d = row?.data as Record<string, unknown> | undefined;
+    const name = d && (ar ? d.name_ar ?? d.display_name ?? d.name_en : d.name_en ?? d.display_name ?? d.name_ar);
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  };
   const keys = orderFacts(Object.keys(facts.quotable ?? {})).filter((k) => k !== 'project_name');
   const units = facts.counts?.available_units != null && facts.counts?.unit_count != null
     ? t(`${num(Number(facts.counts.available_units))} متاحة من ${num(Number(facts.counts.unit_count))}`, `${num(Number(facts.counts.available_units))} available of ${num(Number(facts.counts.unit_count))}`) : null;
@@ -90,10 +101,37 @@ function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; 
     <p className="mr-quiet">{approval}</p>
     {keys.length === 0 && !units ? <p className="mr-quiet">{t('لا معلومات في المشروع بعد.', 'The project has no facts yet.')}</p>
       : <dl className="pm-marketing__facts">
-        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{factValue(k, facts.quotable[k], ar)}</dd></div>)}
+        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, facts.quotable[k], ar, placeName)}</dd></div>)}
         {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
       </dl>}
   </Section>;
+}
+
+const STATUS_WORDS: Record<string, [string, string]> = {
+  available: ['متاح للبيع', 'For sale'], available_on_map: ['متاح على الخارطة', 'For sale off-plan'], upcoming: ['قريبًا', 'Coming soon'],
+  under_construction: ['تحت الإنشاء', 'Under construction'], ready: ['جاهز', 'Ready'], sold_out: ['مباع بالكامل', 'Sold out'],
+  excavation: ['أعمال الحفر', 'Excavation'], foundations: ['أعمال الأساسات', 'Foundations'], structure: ['الهيكل الإنشائي', 'Structure'],
+  finishing: ['التشطيبات', 'Finishing'], facade_installation: ['تركيب الواجهات', 'Facades'],
+};
+const UNIT_WORDS: Record<string, [string, string]> = {
+  apartment: ['شقق', 'Apartments'], villa: ['فلل', 'Villas'], townhouse: ['تاون هاوس', 'Townhouses'], floor: ['أدوار', 'Floors'],
+  duplex: ['دوبلكس', 'Duplexes'], penthouse: ['بنتهاوس', 'Penthouses'], studio: ['استوديوهات', 'Studios'],
+};
+
+/** The tab's wording of a fact: places by their names, statuses and unit kinds as words; a record id is never shown. */
+function tabFactValue(key: string, value: unknown, ar: boolean, placeName: (id: unknown, model: 'cities' | 'districts') => string | null): string {
+  const word = (map: Record<string, [string, string]>, v: unknown) => (typeof v === 'string' && map[v] ? map[v][ar ? 0 : 1] : typeof v === 'string' ? v : null);
+  if (key === 'location' && value && typeof value === 'object' && !Array.isArray(value)) {
+    const loc = value as Record<string, unknown>;
+    const parts = [placeName(loc.district, 'districts'), placeName(loc.city, 'cities')].filter(Boolean);
+    return parts.length ? parts.join(ar ? '، ' : ', ') : '—';
+  }
+  if ((key === 'project_status' || key === 'construction_status') && typeof value === 'string') return word(STATUS_WORDS, value) ?? '—';
+  if (key === 'unit_types' && Array.isArray(value)) {
+    const words = value.map((v) => word(UNIT_WORDS, v)).filter(Boolean);
+    return words.length ? words.join(ar ? '، ' : ', ') : '—';
+  }
+  return factValue(key, value, ar);
 }
 
 /** A brief's value as its kind says (never guessed from the label); not recorded reads «—», never 0. */

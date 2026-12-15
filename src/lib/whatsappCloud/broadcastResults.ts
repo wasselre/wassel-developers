@@ -57,7 +57,7 @@ type Words = [string, string];
 const META: Record<number, Words> = {
   131026: ["This number can't receive it: it is not on WhatsApp, or the customer hasn't updated WhatsApp or accepted its terms.", 'لا يستقبل هذا الرقم الرسالة: ليس على واتساب، أو لم يحدّث العميل التطبيق أو يقبل شروطه.'],
   131049: ['Meta held back this marketing message to keep the customer from getting too many. A broadcast a day or more later can reach them.', 'لم ترسلها ميتا كي لا تكثر الرسائل التسويقية على هذا العميل، وقد تصله رسالة جماعية بعد يوم أو أكثر.'],
-  131050: ['The customer turned off marketing messages in WhatsApp. Do not send them marketing again.', 'أوقف العميل الرسائل التسويقية من واتساب، فلا ترسل إليه رسائل تسويقية مرة أخرى.'],
+  131050: ['The customer turned off marketing messages in WhatsApp. Marketing broadcasts now leave them out until they turn them back on.', 'أوقف العميل الرسائل التسويقية من واتساب، فلن تصله الرسائل الجماعية التسويقية حتى يعيد تفعيلها.'],
   130472: ["Meta left this customer out as part of its marketing experiment. It isn't a fault in the line.", 'استبعدت ميتا هذا العميل ضمن تجربة لها على الرسائل التسويقية، وليس في الخط خلل.'],
   131048: ['Meta limited this line because customers blocked or reported it. Check the line\'s quality in Lines.', 'قيّدت ميتا هذا الخط لأن عملاء حظروه أو أبلغوا عنه. راجع جودة الخط في «الخطوط».'],
   131056: ['Too many messages to this customer in a short time. A later broadcast can reach them.', 'رسائل كثيرة إلى هذا العميل في وقت قصير، وقد تصله رسالة جماعية لاحقة.'],
@@ -113,6 +113,7 @@ const SKIPPED: Record<string, Words> = {
   cancelled: ['Left out: the broadcast was stopped before their turn.', 'لم تُرسل: أُوقفت الرسالة الجماعية قبل دوره.'],
   broadcast_stopped: ['Left out: the broadcast was stopped before their turn.', 'لم تُرسل: أُوقفت الرسالة الجماعية قبل دوره.'],
   template_changed: ['Left out: the template changed before their turn.', 'لم تُرسل: تغيّر القالب قبل دوره.'],
+  marketing_off: ['Left out: the customer turned off marketing messages in WhatsApp.', 'لم تُرسل: أوقف العميل الرسائل التسويقية من واتساب.'],
 };
 
 /** Failures that can pass (Meta held it back, too many in a short time, the sending speed, Meta down or in

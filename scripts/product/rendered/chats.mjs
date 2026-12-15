@@ -943,6 +943,39 @@ async function checkLineKinds(page, origin, width, lang) {
 }
 
 /**
+ * A customer who turned off marketing messages in WhatsApp (Meta's 131050): the same quiet line with its own words and
+ * «إعادة التسويق», which asks in the standard window and takes the line away when it goes through.
+ */
+async function checkMarketingLine(page, origin, [width, height], lang) {
+  const label = `chats-marketing-line-${width}-${lang}`;
+  const en = lang === 'en';
+  const words = en ? { line: 'Customer turned off marketing messages in WhatsApp', undo: 'Marketing back on', confirm: 'Send marketing again' }
+    : { line: 'أوقف العميل الرسائل التسويقية من واتساب', undo: 'إعادة التسويق', confirm: 'إعادة الرسائل التسويقية' };
+  const line = page.locator('[data-stop-line]');
+  await open(page, origin, width, `?open=client&stop=marketing${en ? '&lang=en' : ''}`, height);
+  await line.waitFor({ state: 'visible' });
+  if (!(await line.innerText()).includes(words.line)) throw new Error(`${label}: the line says «${await line.innerText()}»`);
+  const boxes = await page.evaluate(() => {
+    const rect = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
+    return { line: rect('[data-stop-line]'), text: rect('.chats-stop-line__text'), button: rect('[data-stop-line] button'), composer: rect('.chats-detail__composer .chats-composer'), screen: window.innerHeight };
+  });
+  for (const part of ['text', 'button']) {
+    if (boxes[part].left < boxes.line.left - 0.5 || boxes[part].right > boxes.line.right + 0.5) throw new Error(`${label}: the ${part} leaves the line ${JSON.stringify(boxes)}`);
+  }
+  const apart = boxes.text.right <= boxes.button.left + 0.5 || boxes.button.right <= boxes.text.left + 0.5 || boxes.text.bottom <= boxes.button.top + 0.5;
+  if (!apart) throw new Error(`${label}: the button covers the words ${JSON.stringify(boxes)}`);
+  if (boxes.composer.bottom > boxes.screen + 0.5 || boxes.composer.top < boxes.line.bottom - 0.5) throw new Error(`${label}: the message box is off the screen or covered ${JSON.stringify(boxes)}`);
+  await checkBasics(page, label, width, 1);
+  await line.getByRole('button', { name: words.undo }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-ask`, width, 1);
+  await dialog.getByRole('button', { name: words.confirm }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  if (await line.count()) throw new Error(`${label}: the line is still there after marketing came back`);
+}
+
+/**
  * A customer who stopped automatic messages: one quiet line above the message box, whole and inside its column, with
  * the message box still on the screen; «تراجع» asks in the standard window, keeps it open in words when refused, and
  * takes the line away when it goes through. A person who may not send sees the line without the button.
@@ -1344,6 +1377,7 @@ async function main() {
     for (const width of [360, 390, 1366]) for (const lang of ['ar', 'en']) await checkLineKinds(page, server.origin, width, lang);
     for (const lang of ['ar', 'en']) {
       for (const size of [[390, 844], [1366, 900]]) await checkStopLine(page, server.origin, size, lang);
+      for (const size of [[390, 844], [1366, 900]]) await checkMarketingLine(page, server.origin, size, lang);
       await checkStopLine(page, server.origin, [820, 1180], lang, true);
     }
     for (const newest of ['wassel', 'official']) for (const lang of ['ar', 'en']) {

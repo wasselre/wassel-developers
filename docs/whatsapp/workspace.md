@@ -364,6 +364,22 @@ turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_priv
   unsaved changes.
 - A failure that will not pass (not on WhatsApp, turned off marketing, template or account problems) is never sent again.
 
+### Marketing turned off at WhatsApp (migration `20261221200000`)
+
+Meta answers 131050 when a customer turned off marketing messages in WhatsApp. That answer on a broadcast recipient,
+from the send or a later receipt, records the chat in `app_whatsapp_marketing_off` (trigger `wa_marketing_off_record`).
+
+- A broadcast whose template is MARKETING skips them at their turn, as it skips those who asked to stop: the results
+  show «لم تُرسل: أوقف العميل الرسائل التسويقية من واتساب.» A utility template still reaches them. The audience count
+  and the cost estimate still include them (they are taken out at their turn, and Meta charges only what it delivers).
+- The conversation shows one quiet line above the message box (in `StopLine`, under a full stop, which covers it):
+  «أوقف العميل الرسائل التسويقية من واتساب · <time>».
+- Back in: the customer's START (a keyword row in `app_whatsapp_opt_backs`), or a person through «إعادة التسويق» and
+  its confirmation (`app_wa_marketing_back`): the same access that undoes a stop, Sales `conversations.send` on a
+  conversation they can open (coordinator decision, owner may reverse: no key of its own, because it is the same act as
+  undoing a stop). Their name and the time are kept. A later 131050 turns it off again.
+- Read under row security: broadcasts holders, or a conversations holder who can open the conversation.
+
 Next piece of this step: consent.
 
 Meta's alerts as in-app notices come with «usage and alerts».

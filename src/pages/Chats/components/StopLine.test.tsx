@@ -1,10 +1,10 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ language: 'en', canSend: true, asked: [] as string[], load: vi.fn(), start: vi.fn() }));
+const f = vi.hoisted(() => ({ language: 'en', canSend: true, asked: [] as string[], load: vi.fn(), start: vi.fn(), marketing: vi.fn(), marketingBack: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (kind: string, key: string) => { f.asked.push(`${kind}/${key}`); return f.canSend; } }));
-vi.mock('@/lib/whatsappCloud/stopList', () => ({ loadStopEntry: f.load, startAutomaticMessages: f.start }));
+vi.mock('@/lib/whatsappCloud/stopList', () => ({ loadStopEntry: f.load, startAutomaticMessages: f.start, loadMarketingOff: f.marketing, startMarketingMessages: f.marketingBack }));
 // The window's frame only (it needs a real page); its buttons are the shared ones, wired as the real footer does.
 vi.mock('@/components/ui/standard/Overlay', async () => {
   const { Button } = await import('@/components/ui/standard/Button');
@@ -41,6 +41,8 @@ beforeEach(() => {
   f.language = 'en'; f.canSend = true; f.asked = [];
   f.load.mockReset().mockResolvedValue(row);
   f.start.mockReset().mockResolvedValue(true);
+  f.marketing.mockReset().mockResolvedValue(null);
+  f.marketingBack.mockReset().mockResolvedValue(true);
   undone.mockReset();
 });
 afterEach(() => {
@@ -212,5 +214,66 @@ describe('Undo', () => {
     await press('Start automatic messages');
     await act(async () => { late(row); });
     expect(lines()).toHaveLength(0);
+  });
+});
+
+describe('marketing turned off at WhatsApp', () => {
+  const off = { chat_wid: WID, off_at: '2026-11-16T13:30:00.000Z' };
+
+  it('says so, and when, while no stop covers it', async () => {
+    f.load.mockResolvedValue(null);
+    f.marketing.mockResolvedValue(off);
+    await mount();
+    expect(f.marketing).toHaveBeenCalledWith(WID);
+    expect(all()).toContain('Customer turned off marketing messages in WhatsApp');
+    expect(all()).toMatch(/4:30/);
+    act(() => view!.unmount());
+    f.language = 'ar';
+    await mount();
+    expect(all()).toContain('أوقف العميل الرسائل التسويقية من واتساب');
+    expect(button('إعادة التسويق')).toBeTruthy();
+  });
+
+  it('shows only the stop when both are there: the stop covers marketing', async () => {
+    f.marketing.mockResolvedValue(off);
+    await mount();
+    expect(lines()).toHaveLength(1);
+    expect(all()).toContain('Customer stopped automatic messages');
+    expect(all()).not.toContain('marketing');
+  });
+
+  it('brings marketing back after asking, and the line goes', async () => {
+    f.load.mockResolvedValue(null);
+    f.marketing.mockResolvedValue(off);
+    await mount();
+    await press('Marketing back on');
+    expect(dialogs()).toHaveLength(1);
+    expect(overlay().title).toBe('Send marketing messages again?');
+    expect(all()).toContain('Only if the customer turned them back on in WhatsApp');
+    await press('Send marketing again');
+    expect(f.marketingBack).toHaveBeenCalledWith(WID);
+    expect(f.start).not.toHaveBeenCalled();
+    expect(lines()).toHaveLength(0);
+    expect(dialogs()).toHaveLength(0);
+  });
+
+  it('keeps the window open and says nothing changed when it fails', async () => {
+    f.load.mockResolvedValue(null);
+    f.marketing.mockResolvedValue(off);
+    f.marketingBack.mockResolvedValue(false);
+    await mount();
+    await press('Marketing back on');
+    await press('Send marketing again');
+    expect(all()).toContain('Nothing changed: marketing messages are still off. Try again.');
+    expect(lines()).toHaveLength(1);
+  });
+
+  it('offers no way back without the access that undoes a stop', async () => {
+    f.canSend = false;
+    f.load.mockResolvedValue(null);
+    f.marketing.mockResolvedValue(off);
+    await mount();
+    expect(lines()).toHaveLength(1);
+    expect(button('Marketing back on')).toBeUndefined();
   });
 });

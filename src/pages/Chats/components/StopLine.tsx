@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BellOff } from 'lucide-react';
+import { BellOff, MegaphoneOff } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { standardText, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useHas } from '@/lib/access/useAccess';
-import { loadStopEntry, startAutomaticMessages, type StopEntry } from '@/lib/whatsappCloud/stopList';
+import { loadMarketingOff, loadStopEntry, startAutomaticMessages, startMarketingMessages, type MarketingOffEntry, type StopEntry } from '@/lib/whatsappCloud/stopList';
 import { whenText } from './chatFormat';
 import { failureWords } from './failureWords';
 
@@ -18,6 +18,12 @@ const TEXT = {
     consequence: 'فقط إذا كان العميل يريدها وأُوقفت بالخطأ. يُحفظ اسمك والوقت.',
     action: 'إعادة الرسائل التلقائية',
     still: 'لم يتغيّر شيء: ما زالت الرسائل التلقائية متوقفة. أعد المحاولة.',
+    marketingOff: 'أوقف العميل الرسائل التسويقية من واتساب',
+    marketingUndo: 'إعادة التسويق',
+    marketingTitle: 'إعادة الرسائل التسويقية؟',
+    marketingConsequence: 'فقط إذا أعاد العميل تفعيلها في واتساب أو طلبها منك. إن بقيت موقوفة لدى واتساب يُسجَّل ذلك من جديد مع أول رسالة تسويقية. يُحفظ اسمك والوقت.',
+    marketingAction: 'إعادة الرسائل التسويقية',
+    marketingStill: 'لم يتغيّر شيء: ما زالت الرسائل التسويقية متوقفة. أعد المحاولة.',
   },
   en: {
     stopped: 'Customer stopped automatic messages',
@@ -27,6 +33,12 @@ const TEXT = {
     consequence: 'Only if the customer wants them and they were stopped by mistake. Your name and the time are kept.',
     action: 'Start automatic messages',
     still: 'Nothing changed: automatic messages are still stopped. Try again.',
+    marketingOff: 'Customer turned off marketing messages in WhatsApp',
+    marketingUndo: 'Marketing back on',
+    marketingTitle: 'Send marketing messages again?',
+    marketingConsequence: 'Only if the customer turned them back on in WhatsApp or asked you for them. If they are still off at WhatsApp, that is recorded again with the first marketing message. Your name and the time are kept.',
+    marketingAction: 'Send marketing again',
+    marketingStill: 'Nothing changed: marketing messages are still off. Try again.',
   },
 } as const;
 
@@ -36,7 +48,9 @@ const AFTER_MESSAGE_MS = 3000;
 /**
  * One quiet line above the message box when this customer is on the stop list: every automatic message has ended,
  * since when, and «Undo» for a mistake (Saad, 13 Dec 2026). Writing to the customer by hand still works, so nothing
- * here touches the message box. Render it with `key={chatWid}`.
+ * here touches the message box. Without a stop, the same kind of line says the customer turned off marketing messages
+ * in WhatsApp (Meta's 131050; marketing broadcasts skip them), with «Marketing back on» for when they want it again.
+ * Render it with `key={chatWid}`.
  * @param newest changes whenever the conversation moves; the list is read again then, with no polling of its own.
  * @param inbound the customer's newest message; a new one is followed by one later read.
  * @param onUndone takes focus to the message box once the line, and the button that had it, are gone.
@@ -52,7 +66,9 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
   const t = TEXT[language];
   const canUndo = useHas('sales', 'conversations.send');
   const [entry, setEntry] = useState<StopEntry | null>(null);
-  const [asking, setAsking] = useState(false);
+  // Marketing turned off at WhatsApp (Meta's 131050): shown only while no full stop is, which covers it.
+  const [marketing, setMarketing] = useState<MarketingOffEntry | null>(null);
+  const [asking, setAsking] = useState<false | 'stop' | 'marketing'>(false);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [failure, setFailure] = useState<{ attempt: number; message: string } | null>(null);
@@ -64,6 +80,9 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
     void loadStopEntry(chatWid)
       .then((row) => { if (turn.current === mine) setEntry(row); })
       .catch((err: unknown) => console.error('[stop-line] stop list:', err));
+    void loadMarketingOff(chatWid)
+      .then((row) => { if (turn.current === mine) setMarketing(row); })
+      .catch((err: unknown) => console.error('[stop-line] marketing off:', err));
   }, [chatWid]);
 
   useEffect(() => {
@@ -85,7 +104,7 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
     return () => clearTimeout(timer);
   }, [read, inbound]);
 
-  const ask = () => { setFailure(null); setAsking(true); };
+  const ask = (kind: 'stop' | 'marketing') => { setFailure(null); setAsking(kind); };
   const close = () => { if (!running.current) setAsking(false); };
   const undo = async () => {
     if (running.current) return;
@@ -94,8 +113,10 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
     let problem: string | null;
     try {
       // Not taken off by this press: a colleague may have done it first, so the list itself decides.
-      const back = (await startAutomaticMessages(chatWid)) || (await loadStopEntry(chatWid)) === null;
-      problem = back ? null : t.still;
+      const back = asking === 'marketing'
+        ? (await startMarketingMessages(chatWid)) || (await loadMarketingOff(chatWid)) === null
+        : (await startAutomaticMessages(chatWid)) || (await loadStopEntry(chatWid)) === null;
+      problem = back ? null : asking === 'marketing' ? t.marketingStill : t.still;
     } catch (err) {
       problem = failureWords(err, isAr);
     }
@@ -108,7 +129,7 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
       return;
     }
     turn.current += 1;
-    setEntry(null);
+    if (asking === 'marketing') setMarketing(null); else setEntry(null);
     setAsking(false);
     // After the window has closed and tried to give focus back to «Undo», which is gone.
     setTimeout(() => onUndone?.(), 0);
@@ -123,21 +144,32 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
             <p className="chats-stop-line__text">
               {entry.source === 'person' ? t.stoppedByPerson : t.stopped} <span aria-hidden="true">·</span> <bdi>{whenText(entry.opted_out_at, language)}</bdi>
             </p>
-            {canUndo && <Button tone="quiet" onClick={ask} aria-haspopup="dialog">{t.undo}</Button>}
+            {canUndo && <Button tone="quiet" onClick={() => ask('stop')} aria-haspopup="dialog">{t.undo}</Button>}
+          </div>
+        </div>
+      )}
+      {!entry && marketing && (
+        <div className="chats-stop-line" data-stop-line="marketing">
+          <div className="chats-stop-line__row">
+            <MegaphoneOff className="chats-stop-line__icon" aria-hidden="true" />
+            <p className="chats-stop-line__text">
+              {t.marketingOff} <span aria-hidden="true">·</span> <bdi>{whenText(marketing.off_at, language)}</bdi>
+            </p>
+            {canUndo && <Button tone="quiet" onClick={() => ask('marketing')} aria-haspopup="dialog">{t.marketingUndo}</Button>}
           </div>
         </div>
       )}
       {/* Not ConfirmAction: its red button is for what cannot be undone (P1.3), and a stop can be recorded again. */}
       <Overlay
-        open={asking}
+        open={!!asking}
         onClose={close}
-        title={t.title}
+        title={asking === 'marketing' ? t.marketingTitle : t.title}
         closeBlocked={busy}
         closeDisabledReason={busy ? runningText : undefined}
-        primary={{ label: t.action, onClick: undo, busy }}
+        primary={{ label: asking === 'marketing' ? t.marketingAction : t.action, onClick: undo, busy }}
         secondary={{ label: standardText[language].cancel, onClick: close, disabledReason: busy ? runningText : undefined, initialFocus: true }}
       >
-        <p className="chats-stop-line__ask">{t.consequence}</p>
+        <p className="chats-stop-line__ask">{asking === 'marketing' ? t.marketingConsequence : t.consequence}</p>
         {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       </Overlay>
     </>

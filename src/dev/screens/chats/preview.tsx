@@ -53,7 +53,8 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
- *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo
+ *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo; ?stop=marketing: the
+ *                         customer turned off marketing messages in WhatsApp instead (Meta's 131050), with «إعادة التسويق»
  *   ?late=1               the records and messages arrive a moment after the page, as on a slow connection
  *   ?linked=one|two      with ?open=: the open chat is a person's linked to one client, or to two
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
@@ -116,6 +117,7 @@ installAccessPreviewRpc(async (name) => {
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
 // The stop list (?stop): every sample chat is on it, answered in the page; any other read here finds nothing.
 if (params.has('stop')) {
+  const marketing = params.get('stop') === 'marketing';
   const stopped = new Set(Object.values(fixture.records).flat().map((r) => String(r.data.wid ?? '')));
   const stoppedAt = new Date(Date.now() - 24 * 3_600_000).toISOString();
   const read = (table: string) => {
@@ -123,15 +125,19 @@ if (params.has('stop')) {
     const query = {
       select: () => query,
       eq: (_column: string, value: string) => { wid = value; return query; },
+      is: () => query,
       limit: async () => ({
-        data: table === 'app_whatsapp_opt_outs' && stopped.has(wid) ? [{ chat_wid: wid, source: 'keyword', opted_out_at: stoppedAt }] : [], error: null,
+        data: !stopped.has(wid) ? []
+          : table === 'app_whatsapp_opt_outs' && !marketing ? [{ chat_wid: wid, source: 'keyword', opted_out_at: stoppedAt }]
+            : table === 'app_whatsapp_marketing_off' && marketing ? [{ chat_wid: wid, off_at: stoppedAt }] : [],
+        error: null,
       }),
     };
     return query;
   };
   const rpc = async (name: string, args: { p_chat_wid: string }) => {
     await new Promise((resolve) => setTimeout(resolve, 400));
-    if (name !== 'app_wa_opt_back_staff' || fail === 'undo') return { data: null, error: { message: 'sample refusal' } };
+    if (name !== (marketing ? 'app_wa_marketing_back' : 'app_wa_opt_back_staff') || fail === 'undo') return { data: null, error: { message: 'sample refusal' } };
     stopped.delete(args.p_chat_wid);
     return { data: { back: true, chat_count: 1 }, error: null };
   };

@@ -26,3 +26,27 @@ export async function startAutomaticMessages(chatWid: string): Promise<boolean> 
   if (error) throw new Error(error.message);
   return (data as { back?: boolean } | null)?.back === true;
 }
+
+/** Marketing turned off by the customer in WhatsApp (Meta's 131050): marketing broadcasts skip them until they come back. */
+export interface MarketingOffEntry {
+  chat_wid: string;
+  off_at: string;
+}
+
+/** This chat's marketing-off row while marketing stays off; null when it is on, or this person may not read it. */
+export async function loadMarketingOff(chatWid: string): Promise<MarketingOffEntry | null> {
+  const client = cloudDatabase();
+  if (!client) return null;
+  const { data, error } = await client.from('app_whatsapp_marketing_off').select('chat_wid, off_at').eq('chat_wid', chatWid).is('back_at', null).limit(1);
+  if (error) throw new Error(error.message);
+  return (data as MarketingOffEntry[])[0] ?? null;
+}
+
+/** Marketing broadcasts reach this customer again. True when marketing is now on for the chat. */
+export async function startMarketingMessages(chatWid: string): Promise<boolean> {
+  const client = cloudDatabase();
+  if (!client) throw new TypeError('Failed to fetch');
+  const { data, error } = await client.rpc('app_wa_marketing_back', { p_chat_wid: chatWid });
+  if (error) throw new Error(error.message);
+  return (data as { back?: boolean } | null)?.back === true;
+}

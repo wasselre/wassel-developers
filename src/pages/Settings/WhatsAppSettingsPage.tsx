@@ -125,7 +125,7 @@ export function realPanel(id: WhatsAppPanel, addLineShown = false): ReactNode {
 }
 
 /**
- * What this person may open, each flag its own WhatsApp workspace key (migration 20261217300000); connecting and
+ * What this person may open, each flag its own WhatsApp workspace key (migration 20261217900000); connecting and
  * pairing lines stays Technical `connections.manage`. The products' modules decide which parts exist at all.
  */
 export function useWhatsAppAccess(): WhatsAppAccess {

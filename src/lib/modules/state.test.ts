@@ -43,6 +43,14 @@ describe('browser module state', () => {
     expect(moduleClosed('marketing_management')).toBe(false);
   });
 
+  it('opens the WhatsApp workspace only with one of the two WhatsApp products', () => {
+    setModuleState([row('whatsapp_line', { entitled: false, on: false }), row('whatsapp_official', { entitled: false, on: false })]);
+    expect(moduleClosed('whatsapp_workspace')).toBe(true);
+    expect(moduleClosed('whatsapp_lines')).toBe(false);
+    setModuleState([row('whatsapp_line', { entitled: false, on: false }), row('whatsapp_official')]);
+    expect(moduleClosed('whatsapp_workspace')).toBe(false);
+  });
+
   it('closes a non-entitled module\'s pages and filters its Roles keys', () => {
     setModuleState([
       row('sales', { entitled: false, on: true }),

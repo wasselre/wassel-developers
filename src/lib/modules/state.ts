@@ -69,7 +69,18 @@ export function moduleOn(key: string): boolean {
   return row.always_on || (row.entitled && !expired);
 }
 
+/**
+ * A page that holds several products' sections belongs to one module (config/modules.json) but opens only when the
+ * company has at least one of these: the WhatsApp workspace without either WhatsApp product would be an empty menu
+ * entry for everyone (review BW-2, 15 Dec 2026). Its sections check their own products.
+ */
+const PAGE_NEEDS_ANY_MODULE: Readonly<Record<string, readonly string[]>> = {
+  whatsapp_workspace: ['whatsapp_line', 'whatsapp_official'],
+};
+
 export function moduleClosed(pageId: string): boolean {
+  const any = PAGE_NEEDS_ANY_MODULE[pageId];
+  if (any && !any.some(moduleOn)) return true;
   const key = moduleForPage(pageId);
   return key !== null && !moduleOn(key);
 }

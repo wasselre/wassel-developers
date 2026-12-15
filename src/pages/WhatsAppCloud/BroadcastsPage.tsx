@@ -56,7 +56,7 @@ export function languageName(code: string, ar: boolean): string {
 
 /** Up to 7 templates show at once; more get a search box above them (P4.2). */
 const SEARCH_FROM = 8;
-const TEMPLATES_TAB = '/settings/whatsapp?tab=templates';
+const TEMPLATES_TAB = '/whatsapp-workspace/templates';
 
 type Draft = Partial<CloudBroadcast> & { name: string; session_name: string; template_name: string; template_language: string; params: string[]; audience: CloudBroadcast['audience'] };
 type Review = { broadcast: CloudBroadcast; estimate: CloudBroadcastEstimate };
@@ -222,7 +222,7 @@ export default function BroadcastsPage() {
               'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع المستلمين والتكلفة قبل الجدولة.')}</p></HelpButton>
           </h3>
           {canSend && !draft && <div className="broadcasts-card__actions">
-            <Button tone="main" icon={<Plus />} disabledReason={lines.length === 0 ? t('Add an official line first (Lines tab).', 'أضف خطاً رسمياً أولاً (تبويب الخطوط).') : undefined}
+            <Button tone="main" icon={<Plus />} disabledReason={lines.length === 0 ? t('Add an official line first (WhatsApp workspace → Lines).', 'أضف رقماً رسمياً أولاً من مساحة واتساب ← الخطوط.') : undefined}
               onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}>
               {t('New broadcast', 'رسالة جماعية جديدة')}
             </Button>

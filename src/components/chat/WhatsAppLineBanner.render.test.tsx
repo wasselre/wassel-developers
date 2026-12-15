@@ -26,17 +26,17 @@ describe('the banner', () => {
     expect(out).toContain('dir="rtl"');
     expect(out).toContain('خط واتساب «خط المبيعات» مقطوع منذ');
     expect(out).toContain('11:00');
-    expect(out).toContain('أعد تشغيله من إعدادات واتساب');
+    expect(out).toContain('أعد تشغيله من مساحة واتساب ← الخطوط');
   });
   it('says the same in English, on the left', () => {
     const out = html(<LineDownAlert lines={[down]} isAr={false} canFix />);
     expect(out).toContain('dir="ltr"');
     expect(out).toContain('Sales line');
     expect(out).toContain('11:00');
-    expect(out).toContain('Restart it from the WhatsApp settings');
+    expect(out).toContain('Restart it from WhatsApp workspace → Lines');
   });
   it('sends only someone who can fix the line to its settings', () => {
-    expect(html(<LineDownAlert lines={[down]} isAr canFix />)).toContain('/settings/whatsapp?tab=numbers');
+    expect(html(<LineDownAlert lines={[down]} isAr canFix />)).toContain('/whatsapp-workspace/lines?view=wassel');
     const rep = html(<LineDownAlert lines={[down]} isAr canFix={false} />);
     expect(rep).not.toContain('/settings/whatsapp');
     expect(rep).toContain('بلّغ المسؤول عن واتساب');

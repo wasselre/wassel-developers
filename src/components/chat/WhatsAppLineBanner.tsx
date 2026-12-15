@@ -23,8 +23,8 @@ export function LineDownAlert({ lines, isAr, canFix, className = '' }: { lines: 
               </div>
             </div>
             {canFix && (
-              <Link to="/settings/whatsapp?tab=numbers" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-[rgba(107,66,38,0.30)] bg-[#FFFFFF] px-4 py-2 text-sm font-bold text-[#6B4226] sm:min-h-10">
-                {isAr ? 'إعدادات واتساب' : 'WhatsApp settings'}
+              <Link to="/whatsapp-workspace/lines?view=wassel" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-[rgba(107,66,38,0.30)] bg-[#FFFFFF] px-4 py-2 text-sm font-bold text-[#6B4226] sm:min-h-10">
+                {isAr ? 'الخطوط' : 'Lines'}
               </Link>
             )}
           </div>

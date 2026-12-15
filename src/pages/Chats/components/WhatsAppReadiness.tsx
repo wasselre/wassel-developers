@@ -21,8 +21,8 @@ export function readinessOf(lines: WhatsAppDraft[] | null | 'error'): { state: R
 function sentence(r: ReturnType<typeof readinessOf>, isAr: boolean): string {
   switch (r.state) {
     case 'checking': return isAr ? 'جارٍ التحقق من خطوط واتساب…' : 'Checking the WhatsApp lines…';
-    case 'unknown': return isAr ? 'تعذّر معرفة حالة خطوط واتساب الآن. راجعها من الإعدادات ← واتساب.' : 'The WhatsApp lines could not be checked right now. See Settings → WhatsApp.';
-    case 'none': return isAr ? 'لا يوجد خط واتساب للمبيعات بعد. يُضاف من الإعدادات ← واتساب ← إضافة خط.' : 'There is no sales WhatsApp line yet. Add one in Settings → WhatsApp → Add a line.';
+    case 'unknown': return isAr ? 'تعذّر معرفة حالة خطوط واتساب الآن. راجعها من مساحة واتساب ← الخطوط.' : 'The WhatsApp lines could not be checked right now. See WhatsApp workspace → Lines.';
+    case 'none': return isAr ? 'لا يوجد خط واتساب للمبيعات بعد. يُضاف من مساحة واتساب ← الخطوط.' : 'There is no sales WhatsApp line yet. Add one in WhatsApp workspace → Lines.';
     case 'waiting': return isAr ? 'خط المبيعات محفوظ وينتظر ربط الهاتف قبل أن يستقبل الرسائل ويرسلها.' : 'The sales line is saved and waits for its phone to be linked before it receives and sends messages.';
     default: {
       const total = isAr ? (r.working === 1 ? 'خط مبيعات واحد يعمل' : r.working === 2 ? 'خطا مبيعات يعملان' : `${r.working} خطوط مبيعات تعمل`) : `${r.working} sales ${r.working === 1 ? 'line works' : 'lines work'}`;
@@ -51,7 +51,7 @@ export default function WhatsAppReadiness({ isAr, canManage = false, lines }: { 
       <MessageCircle size={20} aria-hidden="true" className="text-copper" />
       <strong>{isAr ? 'واتساب المبيعات' : 'Sales WhatsApp'}</strong>
       <span className="text-brand-earth">{sentence(r, isAr)}</span>
-      {canManage && <Link to="/settings/whatsapp" className="ms-auto text-brand-earth standard-link">{isAr ? 'إعداد الاتصال' : 'Connection settings'}</Link>}
+      {canManage && <Link to="/whatsapp-workspace/lines" className="ms-auto text-brand-earth standard-link">{isAr ? 'الخطوط' : 'Lines'}</Link>}
     </div>
   </aside>;
 }

@@ -29,11 +29,11 @@ import '@/pages/Settings/settings.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
 
 /** The inbox fills the screen under the bar; its title is only for screen readers. */
-function InboxFrame({ isAr, children }: { isAr: boolean; children: ReactNode }) {
+function InboxFrame({ isAr, notice, children }: { isAr: boolean; notice?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
-  // An open conversation hides the header on a phone; back at the list it returns.
-  useInboxPlacement(ref, pathname);
+  // An open conversation hides the header on a phone; back at the list it returns. A notice changes the height too.
+  useInboxPlacement(ref, `${pathname}|${notice ?? ''}`);
   return <div ref={ref} className="app-sales-whatsapp flex flex-col min-h-0" dir={isAr ? 'rtl' : 'ltr'}>{children}</div>;
 }
 
@@ -54,6 +54,7 @@ export default function WhatsAppWorkspace() {
     lines: useCanAccessPage('whatsapp_lines'),
     settings: useCanAccessPage('whatsapp_settings'),
   };
+  const canTeam = useCanAccessPage('settings_team');
   const configures = useAccessStore((s) => !!s.me && (s.me.is_owner || s.me.workspaces.some((w) => w.kind === 'whatsapp' && w.can_configure)));
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
@@ -85,8 +86,11 @@ export default function WhatsAppWorkspace() {
   const tabs = visible.map((s) => ({ key: s.id, label: isAr ? s.label_ar : s.label_en, href: `${WHATSAPP_BASE}/${s.id}`, icon: s.icon }));
   const label = isAr ? 'أقسام واتساب' : 'WhatsApp sections';
 
-  if (active === 'inbox') return <InboxFrame isAr={isAr}>
+  const refusedText = notice ? (isAr ? `لا تملك صلاحية «${notice.label_ar}».` : `You do not have access to “${notice.label_en}”.`) : undefined;
+
+  if (active === 'inbox') return <InboxFrame isAr={isAr} notice={notice?.id}>
     <WorkspaceFrame label={label} tabs={tabs} active={active} title="hidden">
+      {refusedText && <div className="shell-view-notice wa-inbox-notice" role="status"><p>{refusedText}</p></div>}
       <ChatsBasePathContext.Provider value={WHATSAPP_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider>
     </WorkspaceFrame>
   </InboxFrame>;
@@ -94,7 +98,7 @@ export default function WhatsAppWorkspace() {
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
     <WorkspaceFrame label={label} tabs={tabs} active={active}>
       <div className="min-w-0 app-settings">
-        {notice && <div className="shell-view-notice" role="status"><p>{isAr ? `لا تملك صلاحية «${notice.label_ar}».` : `You do not have access to “${notice.label_en}”.`}</p></div>}
+        {refusedText && <div className="shell-view-notice" role="status"><p>{refusedText}</p></div>}
         {active && <WhatsAppLineBanner className="rounded-xl my-3" />}
         {active === 'campaigns' && realPanel('broadcasts')}
         {active === 'templates' && realPanel('templates')}
@@ -105,10 +109,10 @@ export default function WhatsAppWorkspace() {
           {configures && <WorkspacesSettings only="whatsapp" />}
           {!configures && <p className="settings-std__desc">
             {isAr ? 'أعضاء المساحة وأدوارها يضبطها من يدير مساحة واتساب.' : 'The workspace’s members and roles are set by whoever manages the WhatsApp workspace.'}
-            {' '}<Link className="settings-std__link" to="/settings/team">{isAr ? 'الفريق والصلاحيات' : 'Team & access'}</Link>
+            {canTeam && <>{' '}<Link className="settings-std__link" to="/settings/team">{isAr ? 'الفريق والصلاحيات' : 'Team & access'}</Link></>}
           </p>}
         </>}
-        {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب في واتساب.' : 'No WhatsApp sections are available for this account.'}</p>}
+        {!active && !waiting && <p className="settings-std__empty">{isAr ? 'لا توجد أقسام متاحة لهذا الحساب في واتساب.' : 'No WhatsApp sections are available for this account.'}</p>}
       </div>
     </WorkspaceFrame>
   </div>;

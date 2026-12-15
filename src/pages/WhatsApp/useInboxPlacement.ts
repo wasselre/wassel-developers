@@ -15,13 +15,18 @@ export function useInboxPlacement(frameRef: RefObject<HTMLDivElement | null>, ke
       const bar = el.querySelector<HTMLElement>('.shell-tabs');
       if (bar) {
         const gap = parseFloat(getComputedStyle(bar).marginBottom) || 0;
-        el.style.setProperty('--app-wa-bar', `${Math.round(bar.getBoundingClientRect().height + gap)}px`);
+        // A notice above the chats (a refused section) takes its height from the inbox too.
+        const notice = el.querySelector<HTMLElement>('.wa-inbox-notice');
+        const noticeHeight = notice ? notice.getBoundingClientRect().height + (parseFloat(getComputedStyle(notice).marginBottom) || 0) : 0;
+        el.style.setProperty('--app-wa-bar', `${Math.round(bar.getBoundingClientRect().height + gap + noticeHeight)}px`);
       }
     };
     place();
     const bar = el.querySelector<HTMLElement>('.shell-tabs');
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     if (bar) observer?.observe(bar);
+    const notice = el.querySelector<HTMLElement>('.wa-inbox-notice');
+    if (notice) observer?.observe(notice);
     observer?.observe(document.body);
     const header = document.querySelector<HTMLElement>('header.shell-bar');
     if (header) observer?.observe(header);

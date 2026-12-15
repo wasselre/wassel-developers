@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261217300000_whatsapp_workspace.sql (owner, 2026-12-15: WhatsApp is its own workspace).
+// Local PGlite checks for 20261217900000_whatsapp_workspace.sql (owner, 2026-12-15: WhatsApp is its own workspace).
 // Before and after the migration, every person's answer for every moved key, asked under its old workspace, is read
 // and must not change; the new keys in the WhatsApp workspace answer the same; the chats section opens for whoever
 // had the Sales chats; the conversation keys stay in Sales; Sales twins follow their Sales role from then on; a
@@ -204,25 +204,27 @@ await check('old names leave the catalogue and the old roles; kept names change 
   const labels = await q(`select label_ar from app_permission_catalog where key = 'whatsapp.alerts.manage'`);
   assert.equal(labels[0].label_ar, 'اختيار من يُبلَّغ عند انقطاع خط واتساب');
 });
-await check('twins: Sales twins follow their role; Technical twins are their own roles with Technical names', async () => {
+await check('twins: Sales twins follow their role; a chats-only role has none; Technical twins are their own roles', async () => {
   const roles = await q(`select r.key, r.name_ar, s.key follows from app_workspace_roles r left join app_workspace_roles s on s.id = r.follows_role_id
     where r.workspace_id = $1 order by r.sort, r.key`, [WA]);
   const byKey = Object.fromEntries(roles.map((r) => [r.key, r]));
   assert.equal(byKey.manager.follows, 'manager');
-  assert.equal(byKey.agent.follows, 'agent');
+  // The agent role held only the chats keys, which stay in Sales: no second inbox (review BW-3).
+  assert.equal(byKey.agent, undefined);
   assert.equal(byKey.member.follows, null);
   assert.equal(byKey.technical_admin.follows, null);
   assert.equal(byKey.technical_admin.name_ar, 'المسؤول التقني');
   assert.equal(byKey.technical_usage_reader.follows, null);
-  // Administration: what the source role held, never teams.
+  // Administration: what the Sales role held, never teams; Technical twins administer nothing here (review BW-4).
   const adminKeys = await q(`select r.key, rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
     where r.workspace_id = $1 and rp.permission_key like 'workspace.%' order by 1, 2`, [WA]);
   const sourceAdmin = await q(`select case when w.kind = 'technical' then 'technical_' || r.key else r.key end as key, rp.permission_key
     from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id join app_workspaces w on w.id = r.workspace_id
-    where ((w.kind = 'sales' and r.key = 'manager') or (w.kind = 'technical' and r.key = 'admin'))
+    where w.kind = 'sales' and r.key = 'manager'
       and rp.permission_key in ('workspace.members.manage','workspace.roles.manage','workspace.settings.manage','workspace.settings.view') order by 1, 2`);
   assert.deepEqual(adminKeys.map((r) => `${r.key}:${r.permission_key}`), sourceAdmin.map((r) => `${r.key}:${r.permission_key}`));
   assert.ok(sourceAdmin.length >= 2);
+  assert.ok(!adminKeys.some((r) => r.key.startsWith('technical_')));
 });
 await check('statuses: removed and invited Sales people stay so here; a Technical admin outside Sales is active', async () => {
   const rows = Object.fromEntries((await q(`select user_id, status from app_workspace_members where workspace_id = $1`, [WA])).map((r) => [r.user_id, r.status]));
@@ -233,14 +235,37 @@ await check('statuses: removed and invited Sales people stay so here; a Technica
   assert.equal(Number(await scalar(`select count(*) from app_workspace_member_roles mr join app_workspace_members m on m.id = mr.member_id
     join app_workspace_roles r on r.id = mr.role_id where m.workspace_id = $1 and m.user_id = $2 and r.key = 'technical_usage_reader'`, [WA, P.manager])), 0);
 });
+await check('the access record names the Technical holders left inactive (review BW-5)', async () => {
+  const listed = await scalar(`select payload->'technical_holders_not_active_in_sales' from app_access_audit where workspace_id = $1 and action = 'workspace_split'`, [WA]);
+  assert.deepEqual(listed, [P.techOnly]);
+});
 await check('after the release a Sales role change reaches its twin (follow), a Technical one does not', async () => {
-  await member(SALES, P.lateAgent, [salesAgent]);
-  assert.equal(await asNew(P.lateAgent, 'whatsapp.inbox.view'), 'all');
-  await db.query(`delete from app_workspace_member_roles where role_id = $1 and member_id = (select id from app_workspace_members where workspace_id = $2 and user_id = $3)`, [salesAgent, SALES, P.lateAgent]);
+  await member(SALES, P.lateAgent, [salesManager]);
+  assert.equal(await asNew(P.lateAgent, 'whatsapp.broadcasts.send'), 'all');
+  await db.query(`delete from app_workspace_member_roles where role_id = $1 and member_id = (select id from app_workspace_members where workspace_id = $2 and user_id = $3)`, [salesManager, SALES, P.lateAgent]);
   assert.equal(Number(await scalar(`select count(*) from app_workspace_member_roles mr join app_workspace_members m on m.id = mr.member_id
     where m.workspace_id = $1 and m.user_id = $2`, [WA, P.lateAgent])), 0);
   await member(TECH, P.lateAgent, [techAdmin]);
   assert.equal(await asNew(P.lateAgent, 'whatsapp.lines.order'), 'none');
+});
+await check('after the release, removing or inviting someone in Sales reaches the default role here too (review BW-1)', async () => {
+  // A default-only person with no row here: the default twin gave them the assistant view.
+  assert.equal(await asNew(P.defaultOnly, 'whatsapp.assistant.view'), 'all');
+  await member(SALES, P.defaultOnly, [], 'removed');
+  assert.equal(await scalar('select status from app_workspace_members where workspace_id = $1 and user_id = $2', [WA, P.defaultOnly]), 'removed');
+  assert.equal(await asNew(P.defaultOnly, 'whatsapp.assistant.view'), 'none');
+  await member(SALES, P.defaultOnly, [], 'active');
+  assert.equal(await asNew(P.defaultOnly, 'whatsapp.assistant.view'), 'all');
+  // Someone newly invited to Sales is invited here too, and an active new member gets no row of their own.
+  const fresh = uuid(12), active = uuid(13);
+  for (const [name, id] of [['fresh', fresh], ['freshActive', active]]) {
+    await db.query(`insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)`, [id, name, `${name}@example.test`, uuid(100)]);
+  }
+  await member(SALES, fresh, [], 'invited');
+  await member(SALES, active, []);
+  assert.equal(await scalar('select status from app_workspace_members where workspace_id = $1 and user_id = $2', [WA, fresh]), 'invited');
+  assert.equal(await asNew(fresh, 'whatsapp.assistant.view'), 'none');
+  assert.equal(await scalar('select count(*)::int from app_workspace_members where workspace_id = $1 and user_id = $2', [WA, active]), 0);
 });
 await check('a replay changes nothing', async () => {
   const snapshot = async () => JSON.stringify(await q(`select r.key, rp.permission_key, rp.scope from app_workspace_role_permissions rp

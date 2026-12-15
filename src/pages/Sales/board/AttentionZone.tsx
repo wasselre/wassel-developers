@@ -88,7 +88,7 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
   };
   const channel = (h: Attention['faults']['channels'][number]) => {
       const words = channelWords(h.status, isAr, canConnect);
-      const settings = canConnect && /wa|whatsapp/i.test(h.channel_key) ? '/settings/whatsapp' : null;
+      const settings = canConnect && /wa|whatsapp/i.test(h.channel_key) ? '/whatsapp-workspace/lines' : null;
       return <BoardItem key={`ch-${h.channel_key}`}
         chips={<StatusChip tone="danger">{HEALTH_LABELS[h.status][isAr ? 1 : 0]}</StatusChip>}
         title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{isAr ? h.label_ar : h.label_en}</span>}
@@ -97,7 +97,7 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
         )}</>}
         ownerLabel={t('Owner', 'المسؤول')}
         facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : [])]}
-        actions={settings ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(settings)}>{t('Open WhatsApp settings', 'افتح إعدادات واتساب')}</Button> : undefined} />;
+        actions={settings ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(settings)}>{t('Open WhatsApp lines', 'افتح خطوط واتساب')}</Button> : undefined} />;
   };
     // UI-SI-07 / BW-FS-4: the alert in plain words, what to do and where; never its code.
   const alert = (a: Attention['faults']['alerts'][number]) => { const words = alertWords(a.kind, isAr, a.detail); return <BoardItem key={`al-${a.id}`}

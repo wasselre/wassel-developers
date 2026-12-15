@@ -66,7 +66,7 @@ export function lineDownAction(line: LineInfo, isAr: boolean, canFix: boolean): 
     if (canFix) return isAr ? 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة.' : 'A restart cannot bring it back: re-link it from the company phone.';
     return isAr ? 'يحتاج إعادة ربط من جوال الشركة، بلّغ المسؤول عن واتساب.' : 'It needs re-linking from the company phone. Tell whoever manages WhatsApp.';
   }
-  if (canFix) return isAr ? 'أعد تشغيله من إعدادات واتساب، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' : 'Restart it from the WhatsApp settings. If it asks for a code, re-link it from the company phone.';
+  if (canFix) return isAr ? 'أعد تشغيله من مساحة واتساب ← الخطوط، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' : 'Restart it from WhatsApp workspace → Lines. If it asks for a code, re-link it from the company phone.';
   return isAr ? 'بلّغ المسؤول عن واتساب.' : 'Tell whoever manages WhatsApp.';
 }
 

@@ -50,7 +50,7 @@ The Settings home card «خطوط واتساب» opens the lines section.
 
 ## Permissions
 
-Migration `20261217300000_whatsapp_workspace.sql` changes no one's access.
+Migration `20261217900000_whatsapp_workspace.sql` changes no one's access.
 
 Seventeen keys moved, and `app_private.permission_moves` records each move.
 - Twelve Sales keys moved to new names:
@@ -70,20 +70,34 @@ key. In the database that is `app_private.can` and `public.app_user_holds`. In t
 `src/lib/access/movedKeys.ts`. `scripts/product/check-access.mjs` accepts such a use when a move covers it.
 
 Twin roles:
-- Every Sales role that held a moved key, or `conversations.view`, has a twin here.
+- Every Sales role that held a moved key has a twin here. A role that held only the chats keys has none: those
+  people keep their chats in Sales, so an agent has one inbox, not two (review BW-3; coordinator decision, owner may
+  reverse).
   - The twin follows its Sales role, as the Brokers twins do: same names, keys at the same scopes, same members.
   - The twin's members keep their Sales status.
   - The Sales default role's twin is this workspace's default role.
 - Every Technical role that held a moved Technical key has a twin with its active members.
   - This twin does not follow the Technical role. From now on these keys are given in this workspace's Roles.
+  - It gets only the moved keys, not workspace administration: Technical could not change Sales people's access
+    before (review BW-4). The Sales twins (the manager's) and system owners administer this workspace.
+
+Membership follows Sales. Each person's status here is their Sales status, also for someone who joined, was invited or
+was removed after the split and has no row here yet (trigger `app_role_follow_members`, now on insert as well; the same
+for Brokers, review BW-1). Removing someone from Sales takes away what this workspace gave them, the Technical keys
+included.
 
 The conversation keys (`conversations.*`) stay in Sales, because `conversations.view` also opens calls and decides
 which clients a person sees.
-- The chats section's own key, `whatsapp.inbox.view`, went to everyone who held `conversations.view`.
+- The chats section's own key, `whatsapp.inbox.view`, went to the twins of roles that held `conversations.view` and
+  a moved key.
 - The chats it shows are still the ones Sales `conversations.view` lets the person see.
 
 Known edge case: a person who is not active in Sales but held a moved Technical key through Technical loses those keys.
-This fails closed; the migration raises a NOTICE for each such person. The test company has none.
+This fails closed. The migration lists them in the `workspace_split` access record
+(`technical_holders_not_active_in_sales`) so they can be granted again. The test company has none.
+
+The workspace shows only in a company with at least one WhatsApp product (`whatsapp_line` or `whatsapp_official`,
+`PAGE_NEEDS_ANY_MODULE` in `src/lib/modules/state.ts`, review BW-2); its sections check their own products.
 
 The workspace has no teams (`NO_TEAMS_KINDS`). No module has `workspaceKind: 'whatsapp'`, so the kind itself is always
 entitled. Each moved key keeps its old module, so a plan opens exactly what it opened before.

@@ -101,8 +101,8 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
   const lineChip = line?.ready
     ? <p className="fu-text fu-row"><Smartphone aria-hidden="true" className="fu-small-icon" />{t('From your line: ', 'من رقمك: ')}{lineName}{line.phone ? <> · <Num>{formatPhone(line.phone)}</Num></> : null}</p>
     : <FuNotice tone="sand"><TriangleAlert aria-hidden="true" />{line
-      ? t('Your WhatsApp line is not linked yet. Whoever manages connections (Settings → WhatsApp → Numbers) finishes linking it.', 'رقم واتساب الخاص بك لم يُربط بعد. يكمل ربطه من يملك صلاحية «الربط وفك الربط وتجديد بيانات الاعتماد» من الإعدادات ← واتساب ← الأرقام.')
-      : t('No WhatsApp line is yours yet. Someone with «See WhatsApp lines and choose who owns each» makes a line yours in Settings → WhatsApp → Numbers.', 'لا يوجد خط واتساب باسمك بعد. يجعله باسمك من يملك صلاحية «عرض خطوط واتساب وتحديد مسؤول كل خط» من الإعدادات ← واتساب ← الأرقام.')}</FuNotice>;
+      ? t('Your WhatsApp line is not linked yet. Whoever manages connections (WhatsApp workspace → Lines) finishes linking it.', 'رقم واتساب الخاص بك لم يُربط بعد. يكمل ربطه من يملك صلاحية «الربط وفك الربط وتجديد بيانات الاعتماد» من مساحة واتساب ← الخطوط.')
+      : t('No WhatsApp line is yours yet. Someone with «See WhatsApp lines and choose who owns each» makes a line yours in WhatsApp workspace → Lines.', 'لا يوجد خط واتساب باسمك بعد. يجعله باسمك من يملك صلاحية «عرض خطوط واتساب وتحديد مسؤول كل خط» من مساحة واتساب ← الخطوط.')}</FuNotice>;
 
   return <FuCard title={title} icon={<Send />} label={title} className="fu-send">
     {lineChip}

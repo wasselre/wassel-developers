@@ -198,7 +198,7 @@ function TemplateSender({ chat, ar, onClose }: { chat: OfficialChat; ar: boolean
     <Modal open onClose={onClose} title={t('Send an approved template', 'إرسال قالب معتمد')} maxWidth="max-w-lg"
       footer={chosen ? <button type="button" disabled={busy} onClick={() => void send()} className="rounded-xl bg-copper px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t('Send', 'إرسال')}</button> : undefined}>
       {!chosen ? (
-        templates.length === 0 ? <p className="text-sm text-charcoal/60">{t('No approved template for this line yet. Add one in Settings → WhatsApp → Templates.', 'لا يوجد قالب معتمد لهذا الخط بعد. أضفه من الإعدادات ← واتساب ← قوالب الرسائل.')}</p> : (
+        templates.length === 0 ? <p className="text-sm text-charcoal/60">{t('No approved template for this line yet. Add one in WhatsApp workspace → Templates.', 'لا يوجد قالب معتمد لهذا الخط بعد. أضفه من مساحة واتساب ← القوالب.')}</p> : (
           <ul className="space-y-2">
             {templates.map((tpl) => (
               <li key={tpl.template_id}>

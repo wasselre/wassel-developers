@@ -1,6 +1,6 @@
 /**
  * Permissions that moved to another workspace, as in the database's app_private.permission_moves
- * (migrations 20261117800000_brokers_workspace.sql, 20261217300000_whatsapp_workspace.sql). The database answers an old key asked under its
+ * (migrations 20261117800000_brokers_workspace.sql, 20261217900000_whatsapp_workspace.sql). The database answers an old key asked under its
  * old workspace from the new key; scopeFor does the same, so code or a screen that still names an
  * old key keeps working, and a preview that grants an old key still opens the new one.
  */
@@ -30,7 +30,7 @@ export const BROKER_KEY_MOVES: Readonly<Record<string, string>> = {
 
 /**
  * WhatsApp setup and campaign work left Sales and Technical for the WhatsApp workspace (owner, 2026-12-15;
- * migration 20261217300000_whatsapp_workspace.sql). The conversation keys stay in Sales.
+ * migration 20261217900000_whatsapp_workspace.sql). The conversation keys stay in Sales.
  */
 export const WHATSAPP_KEY_MOVES: readonly (readonly [WorkspaceKind, string, string])[] = [
   ['sales', 'lines.assign', 'whatsapp.lines.assign'],

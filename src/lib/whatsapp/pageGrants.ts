@@ -3,7 +3,7 @@ import type { PageGrant } from '@/lib/access/pages';
 /**
  * The WhatsApp workspace's pages in PAGE_GRANTS (src/lib/access/pages.ts spreads this object). One entry per line in
  * the pages.ts format, with page ids starting `whatsapp`: check-access parses it. The keys are the ones migration
- * 20261217300000_whatsapp_workspace.sql moved here; connecting and pairing lines stays Technical `connections.manage`.
+ * 20261217900000_whatsapp_workspace.sql moved here; connecting and pairing lines stays Technical `connections.manage`.
  * The workspace opens for whoever holds one of its sections' keys (docs/whatsapp/workspace.md).
  */
 export const WHATSAPP_PAGE_GRANTS: Record<string, PageGrant> = {

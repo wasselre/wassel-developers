@@ -93,7 +93,7 @@ export async function sendCloudMessage(
   reference: string | null,
   token?: string,
 ): Promise<CloudSent> {
-  if (!line.active) throw new HaberchatError(409, 'This official line is not active yet. Check it in Settings → WhatsApp.');
+  if (!line.active) throw new HaberchatError(409, 'This official line is not active yet. Check it in the WhatsApp workspace → Lines.');
   const lineToken = await tokenForLine(line, token);
   if (!lineToken) throw new HaberchatError(503, 'This official line has no token.');
   let request: GraphRequest;

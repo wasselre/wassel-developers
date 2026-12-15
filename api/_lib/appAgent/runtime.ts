@@ -419,6 +419,8 @@ export async function runAssistantTry(svc: SupabaseClient, id: string, generate?
             messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
             calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
             projects: claim.projects, units: claim.units, unavailable_units: claim.unavailable_units ?? [], company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,
+            // Try shows the renting line where the company rents; it never routes anything (review RV-O1).
+            renting: await companyRents(svc),
         };
         const live = generate ?? (modelActive() ? createAgentGenerator('assistant_try', { kind: 'assistant_try', id }) : null);
         let modelOff = false;

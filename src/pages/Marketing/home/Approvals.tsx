@@ -60,8 +60,8 @@ export function decisionNote(note: string | null, ar: boolean): string | null {
 const TURN_DOWN: Record<ApprovalRequest['subject'], [string, string]> = {
   plan: ['الرفض ينهي الطلب ويعيد الخطة مسودة.', 'Turning it down ends the request and returns the plan to a draft.'],
   content: ['الرفض ينهي الطلب ويبقى المحتوى دون اعتماد.', 'Turning it down ends the request, and the content stays unapproved.'],
-  publishing: ['الرفض ينهي الطلب ويبقى النشر دون اعتماد.', 'Turning it down ends the request, and the publishing stays unapproved.'],
-  spend: ['الرفض ينهي الطلب ولا يُعتمد المبلغ.', 'Turning it down ends the request, and the amount is not approved.'],
+  publishing: ['الرفض ينهي الطلب ولا يُعتمد نشر المنشور.', 'Turning it down ends the request, and the post is not approved for publishing.'],
+  spend: ['الرفض ينهي الطلب ولا تُعتمد الميزانية ولا الحملة المقترحة.', 'Turning it down ends the request, and neither the budget nor the proposed campaign is approved.'],
   report: ['الرفض ينهي الطلب ويبقى التقرير دون اعتماد.', 'Turning it down ends the request, and the report stays unapproved.'],
 };
 

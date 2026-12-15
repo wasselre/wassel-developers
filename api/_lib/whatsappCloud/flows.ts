@@ -40,6 +40,9 @@ interface RunRow {
   status: string;
   state: FlowRunState;
   lease_token: string | null;
+  last_error?: string | null;
+  /** A customer's answer kept while the line was paused (migration 20261218700000). */
+  held_input?: FlowInput | null;
 }
 
 export interface FlowInbound {
@@ -241,8 +244,10 @@ async function stillMine(run: RunRow, leaseToken: string, now: Date): Promise<bo
 }
 
 async function release(runId: string, leaseToken: string, patch: Record<string, unknown>): Promise<void> {
+  // A kept answer is spent by whatever moves the run on; only a hold says to keep one (review M1). A run whose walk
+  // failed before releasing keeps it, and the timer tries again once the lease lapses.
   const { error } = await db().from('app_whatsapp_flow_runs')
-    .update({ ...patch, lease_until: null, lease_token: null, updated_at: new Date().toISOString() })
+    .update({ held_input: null, ...patch, lease_until: null, lease_token: null, updated_at: new Date().toISOString() })
     .eq('id', runId).eq('lease_token', leaseToken);
   if (error) throw new Error(`Flow runs: ${error.message}`);
 }
@@ -254,7 +259,7 @@ async function release(runId: string, leaseToken: string, patch: Record<string, 
  */
 export async function advanceRun(runId: string, leaseToken: string, input: FlowInput, now: Date = new Date()): Promise<void> {
   const { data, error } = await db().from('app_whatsapp_flow_runs')
-    .select('id, flow_id, session_name, chat_wid, chat_record_id, contact_name, status, state, lease_token')
+    .select('id, flow_id, session_name, chat_wid, chat_record_id, contact_name, status, state, lease_token, last_error, held_input')
     .eq('id', runId).eq('lease_token', leaseToken).maybeSingle();
   if (error) throw new Error(`Flow runs: ${error.message}`);
   const run = data as RunRow | null;
@@ -273,9 +278,10 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
   if (line && !line.active) {
     // Paused or not yet checked: the run keeps its place, and a customer's answer is kept for when the line is
     // active again (app_whatsapp_flow_runs_due holds the run until then). A started run waits to be taken.
+    // The first answer is kept: for a question with choices it is the one that counts (review M2).
     await release(run.id, leaseToken, {
       last_error: 'line_paused',
-      ...(input.type === 'reply' ? { held_input: input } : {}),
+      held_input: run.held_input ?? (input.type === 'reply' ? input : null),
       ...(run.status === 'running' ? { wake_at: now.toISOString() } : {}),
     });
     return;
@@ -286,7 +292,15 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
   }
 
   const tags = await tagKeys(run.chat_record_id);
-  const open = input.type === 'reply' ? true : await windowOpen(run.session_name, run.chat_wid, now);
+  // A live answer opens Meta's 24-hour window; one kept through a pause is judged by when the customer really wrote.
+  const resumed = run.last_error === 'line_paused';
+  const open = input.type === 'reply' && !resumed ? true : await windowOpen(run.session_name, run.chat_wid, now);
+  if (resumed && !open) {
+    // After a pause longer than Meta's window the flow cannot write freely: a person takes the conversation, where it
+    // shows as waiting for a reply, rather than the run failing unseen (review BW-H2).
+    await release(run.id, leaseToken, { status: 'handed_off', last_error: 'line_paused_window_closed', ended_at: now.toISOString(), wake_at: null });
+    return;
+  }
   let state = run.state;
   let next: FlowInput = input;
   for (let i = 0; i < STEPS_PER_TURN; i += 1) {
@@ -335,6 +349,15 @@ async function lease(runId: string): Promise<string | null> {
 export async function flowsOnInbound(message: FlowInbound, now: Date = new Date()): Promise<void> {
   if (!flowsOn()) return;
   const session = message.line.session;
+  // A paused line starts and replaces nothing, as the assistant does not answer then (review BW-H1): only an answer
+  // to a question already asked is kept for when the line is active again.
+  if (!message.line.active) {
+    const waiting = await liveRun(session, message.chatWid);
+    if (waiting?.status !== 'waiting_reply') return;
+    const token = await lease(waiting.id);
+    if (token) await advanceRun(waiting.id, token, { type: 'reply', text: message.text, choiceId: message.choiceId }, now);
+    return;
+  }
   const [flows, run] = await Promise.all([activeFlows(session), liveRun(session, message.chatWid)]);
   const trigger: TriggerMessage = {
     text: message.text,
@@ -403,11 +426,7 @@ export async function runDueFlows(limit = 50, now: Date = new Date()): Promise<n
     try {
       const { data: row } = await db().from('app_whatsapp_flow_runs').select('status, held_input').eq('id', run.id).maybeSingle();
       const found = row as { status: string; held_input: FlowInput | null } | null;
-      // A customer's answer kept while the line was paused comes first; it is taken off the run before it is used.
-      if (found?.held_input) {
-        const { error: clearError } = await db().from('app_whatsapp_flow_runs').update({ held_input: null }).eq('id', run.id).eq('lease_token', run.lease_token);
-        if (clearError) throw new Error(`Flow runs: ${clearError.message}`);
-      }
+      // A customer's answer kept while the line was paused comes first; the release that moves the run on spends it.
       await advanceRun(run.id, run.lease_token, found?.held_input ?? (found?.status === 'running' ? { type: 'none' } : { type: 'timer' }), now);
     } catch (err) {
       // One run's failure must not hold up the others; its lease lapses and it is tried again.

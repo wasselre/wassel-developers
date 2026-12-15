@@ -129,7 +129,14 @@ describe('broadcast cost review and scheduling', () => {
     const view = await mount();
     const page = JSON.stringify(view.toJSON());
     expect(page).toContain('Waiting for the line');
-    expect(page).toContain('sending carries on once it is opened and checked with Meta');
+    expect(page).toContain('sending resumes once you open it and check it with Meta');
+  });
+
+  it('keeps «Scheduled» for a future broadcast on a paused line', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'scheduled', scheduled_at: new Date(Date.now() + 86_400_000).toISOString() }]);
+    f.loadHeldLines.mockResolvedValue([draft.session_name]);
+    const view = await mount();
+    expect(JSON.stringify(view.toJSON())).not.toContain('Waiting for the line');
   });
 
   it('uses inline confirmation for stopping a scheduled broadcast', async () => {

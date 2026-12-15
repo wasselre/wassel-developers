@@ -24,7 +24,7 @@ await db.exec(`
   CREATE TABLE public.app_whatsapp_broadcasts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), session_name text, template_name text, template_language text,
     params jsonb DEFAULT '[]', status text, scheduled_at timestamptz, finished_at timestamptz, updated_at timestamptz);
   CREATE TABLE public.app_whatsapp_broadcast_recipients (broadcast_id uuid, chat_wid text, chat_record_id uuid, name text, status text DEFAULT 'pending',
-    message_id text, error jsonb, claimed_at timestamptz, updated_at timestamptz, PRIMARY KEY (broadcast_id, chat_wid));
+    message_id text, error jsonb, sent_at timestamptz, claimed_at timestamptz, updated_at timestamptz, PRIMARY KEY (broadcast_id, chat_wid));
   CREATE TABLE public.app_whatsapp_flow_runs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), session_name text, chat_wid text, chat_record_id uuid,
     status text, wake_at timestamptz, lease_until timestamptz, lease_token uuid, last_error text, ended_at timestamptz, started_at timestamptz DEFAULT now(), updated_at timestamptz);
   INSERT INTO public.app_whatsapp_connections VALUES ('app_paused', false, false), ('app_live', true, true);
@@ -110,6 +110,14 @@ await check('a replay changes nothing', async () => {
   await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   assert.equal(await due(), true); // the run with a kept answer is still due
   assert.equal(await one(`SELECT held_input->>'text' FROM public.app_whatsapp_flow_runs WHERE id = '00000000-0000-0000-0000-0000000000a2'`), 'نعم');
+});
+
+await check('a recipient handed back after its broadcast was stopped is skipped, not left waiting', async () => {
+  await db.exec(`INSERT INTO public.app_whatsapp_broadcasts(id, session_name, template_name, template_language, status, scheduled_at)
+      VALUES ('00000000-0000-0000-0000-0000000000c1', 'app_live', 'offer', 'ar', 'cancelled', now());
+    INSERT INTO public.app_whatsapp_broadcast_recipients(broadcast_id, chat_wid, status) VALUES ('00000000-0000-0000-0000-0000000000c1', '966512222222@c.us', 'sending');
+    SELECT public.app_whatsapp_broadcast_sent('00000000-0000-0000-0000-0000000000c1', '966512222222@c.us', NULL, NULL, true);`);
+  assert.equal(await one(`SELECT status FROM public.app_whatsapp_broadcast_recipients WHERE broadcast_id = '00000000-0000-0000-0000-0000000000c1'`), 'skipped');
 });
 
 if (failed) { console.error(`${failed} pause hold check(s) failed`); process.exit(1); }

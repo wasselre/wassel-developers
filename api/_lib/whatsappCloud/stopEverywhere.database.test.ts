@@ -138,6 +138,8 @@ beforeAll(async () => {
   f.client = supabaseOver(() => db, f.broken);
   await q(`insert into app_whatsapp_opt_outs(chat_wid, source) values ($1, 'keyword')`, [OLD_STOP]);
   await db.exec(STOP_MIGRATION());
+  // The runner reads the answer a paused line keeps (20261218700000); this chain stops before that migration.
+  await db.exec('ALTER TABLE app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS held_input jsonb');
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled) VALUES ('${LINE}','+12025550190','sales',true,'+12025550190',true);
     INSERT INTO whatsapp_numbers(device_id, phone, session_name, is_operations) VALUES ('${LINE}','+12025550190','${LINE}',false),('app_ops','+12025550191','app_ops',true);
     CREATE TABLE IF NOT EXISTS office_outreach_settings(id int, device_id text); INSERT INTO office_outreach_settings VALUES (1,'app_outreach');`);

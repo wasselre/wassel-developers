@@ -119,7 +119,14 @@ function permitsProfileUpload(url: URL, method: string, binding: CloudBinding): 
       && /^[0-9]{1,8}$/.test(url.searchParams.get('file_length') ?? '')
       && /^image\/(jpeg|png)$/.test(url.searchParams.get('file_type') ?? '');
   }
-  return url.search === '' && new RegExp(`^/${version}/upload:[A-Za-z0-9_=-]{1,300}$`).test(url.pathname);
+  // Meta's session id may carry its signature as `?sig=` (the id is returned whole and posted back as it came).
+  return (url.search === '' || (onlyKeys(url, ['sig']) && /^[A-Za-z0-9_-]{1,300}$/.test(url.searchParams.get('sig') ?? '')))
+    && new RegExp(`^/${version}/upload:[A-Za-z0-9_=-]{1,300}$`).test(url.pathname);
+}
+
+/** A profile picture upload this deployment may send: it names no number, so the line registry cannot bind it. */
+export function cloudProfileUpload(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
+  return url.origin === 'https://graph.facebook.com' && permitsProfileUpload(url, method, binding);
 }
 
 export function cloudRegisterPhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {

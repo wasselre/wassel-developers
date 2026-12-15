@@ -200,10 +200,16 @@
 /* Beside the phone the four facts sit two by two, so none is cut (KeyFigures' own column setting). */
 .wa-official__overview { --standard-key-figures-columns: 2; }
 
-/* The business profile card (src/pages/WhatsAppCloud/BusinessProfileCard.tsx): the picture beside the fields on wide screens. */
+/* The business profile card (src/pages/WhatsAppCloud/BusinessProfileCard.tsx): the picture beside the fields when the
+   card itself is wide (its own container, not the window, so the side menu never squeezes the fields; review UI-2). */
+.wa-profile { container: wa-profile / inline-size; }
 .wa-profile__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
-@media (min-width: 900px) {
+@container wa-profile (min-width: 760px) {
   .wa-profile__body { grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); }
 }
+/* A wide field spans the columns there are, never adding one. */
+.wa-profile .wa-fields > .wa-fields__wide { grid-column: 1 / -1; }
+.wa-profile__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
+.wa-profile__error { margin: 0; color: var(--standard-danger); font-size: var(--standard-text-14); text-align: center; overflow-wrap: anywhere; }
 .wa-profile__picture { display: grid; gap: var(--standard-space-12); justify-items: center; min-width: 0; }
 .wa-profile__image { width: 6rem; height: 6rem; border-radius: 50%; object-fit: cover; background: var(--standard-shade); display: block; }

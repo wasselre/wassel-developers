@@ -316,10 +316,11 @@ export default function BroadcastsPage() {
                   <span className="broadcasts-quiet"><bdi dir="ltr">{broadcast.template_name}</bdi></span>
                 </div>
                 <div className="broadcasts-row__facts">
-                  {/* A paused line holds its broadcast: nothing is lost, it carries on once the line is active again. */}
-                  {['scheduled', 'sending'].includes(broadcast.status) && heldLines.includes(broadcast.session_name)
+                  {/* A line that is not active holds its due broadcast: nothing is lost, it resumes once the line is active. */}
+                  {(broadcast.status === 'sending' || (broadcast.status === 'scheduled' && !!broadcast.scheduled_at && Date.parse(broadcast.scheduled_at) <= Date.now()))
+                    && heldLines.includes(broadcast.session_name)
                     ? <><StatusChip tone="sand">{t('Waiting for the line', 'بانتظار الخط')}</StatusChip>
-                      <span>{t('The line is paused; sending carries on once it is opened and checked with Meta.', 'الخط متوقف، ويكمل الإرسال حين يُفتح ويُتحقق منه مع ميتا.')}</span></>
+                      <span>{t('The line is not active; sending resumes once you open it and check it with Meta.', 'الخط غير مفعّل، ويُستأنف الإرسال حين تفتحه وتتحقق منه مع ميتا.')}</span></>
                     : <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>}
                   {broadcast.total > 0 && <span>{t('Customers', 'العملاء')}: <bdi>{count(broadcast.total, ar)}</bdi></span>}
                   {broadcast.scheduled_at && <span><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}

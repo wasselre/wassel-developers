@@ -43,6 +43,8 @@ const params = new URLSearchParams(location.search);
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ar = language === 'ar';
 const originalFetch = window.fetch.bind(window);
+let businessProfile = { about: ar ? 'شقق وفلل في الرياض' : 'Homes in Riyadh', description: '', address: '', email: 'sales@example.invalid',
+  websites: ['https://example.invalid'], vertical: 'PROF_SERVICES', profile_picture_url: null as string | null };
 // A stand-in for the line gateway (/api/whatsapp/session): connected lines answer WORKING, others STOPPED; linking
 // moves a line to SCAN_QR_CODE, gives a sample code and a drawn QR, and stopping returns it to STOPPED. Nothing leaves.
 const gateway = new Map<string, string>();
@@ -65,6 +67,14 @@ window.fetch = async (input, init) => {
     return answer({ name: session, status: gatewayState(session), me: null });
   }
   if (url.origin === location.origin && url.pathname === '/api/whatsapp/cloud-line' && url.searchParams.get('view') === 'readiness') return answer(readiness);
+  // The business profile of an official number: ?profile=readfail refuses the read, ?profile=savefail refuses a save.
+  if (url.origin === location.origin && url.pathname === '/api/whatsapp/cloud-profile') {
+    const refuse = (code: string) => new Response(JSON.stringify({ error: 'Meta did not answer in time.', code }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    if ((init?.method ?? 'GET') === 'GET') return params.get('profile') === 'readfail' ? refuse('META_UNAVAILABLE') : answer({ profile: businessProfile });
+    if (params.get('profile') === 'savefail') return refuse('META_UNAVAILABLE');
+    businessProfile = { ...businessProfile, ...(JSON.parse(String(init?.body ?? '{}')) as { profile: typeof businessProfile }).profile };
+    return answer({ profile: businessProfile });
+  }
   if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) throw new Error('The preview makes no network requests.');
   return originalFetch(input, init);
 };

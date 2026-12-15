@@ -150,10 +150,17 @@ exists and does not take messages: paused, or opened and not yet checked).
 
 - **Broadcasts:** a held line's waiting recipients are neither taken nor failed (`app_whatsapp_broadcast_claim`), and
   one taken just before the pause goes back to wait (`api/_lib/whatsappCloud/broadcasts.ts`). Once the line is active
-  the same broadcast carries on. The broadcasts page shows «بانتظار الخط» and why (`app_whatsapp_held_lines`, for
-  people who see lines or broadcasts). A broadcast whose line row is gone still ends with its recipients failed.
+  the same broadcast resumes; each batch of a turn reads its line again, so a pause mid-turn holds the rest. The
+  broadcasts page shows «بانتظار الخط» and why on a broadcast that is due (`app_whatsapp_held_lines`, for people who
+  see lines or broadcasts). A broadcast whose line row is gone still ends with its recipients failed; a recipient
+  handed back after its broadcast was stopped is skipped (`app_whatsapp_broadcast_sent`).
 - **Flows:** a held line's run keeps its status, state and wait (`app_whatsapp_flow_runs_due` skips it). A customer's
-  answer meanwhile is kept in `held_input` and taken first when the line is active again, before a timeout.
+  answer to a question already asked is kept in `held_input` (the first one, as a choice counts once) and taken
+  first when the line is active again, before a timeout; the release that moves the run on spends it. A message
+  during the pause starts and replaces no flow, as the assistant does not answer it.
+- **After a long pause:** Meta allows free-form replies only within 24 hours of the customer's last message. A held
+  run resumed after that is handed to a person (`handed_off`, `line_paused_window_closed`), so the chat shows as
+  waiting for a reply instead of the run failing unseen. The pause confirmation says so.
 - **Customers' messages** are filed in the chats as on an active line (`api/webhook/whatsapp-cloud.ts`); stop and
   start words still count. The assistant is not asked to answer them, and the line is not marked working by them.
   Coordinator decision, owner may reverse: a reply hours later to a message from the pause would read as out of place.
@@ -172,21 +179,28 @@ observed live.
   active. Fields are edited in place; «حفظ لدى ميتا» saves only a change, then shows the profile as Meta now holds it.
 - **Who:** WhatsApp `whatsapp.lines.profile` (migration `20261218600000_whatsapp_business_profile.sql`), given when
   the key is added to the roles that connect official numbers (`whatsapp.official.connect`); a replay never gives back
-  a grant the owner removed. It also opens the official lines page.
+  a grant the owner removed. On its own it opens the official lines page read-only (`app_private.whatsapp_setup` and
+  the `app_whatsapp_cloud_lines_profile_read` policy); saving, opening, checking and pausing keep their own checks.
 - **The route:** `GET/POST /api/whatsapp/cloud-profile` (`api/_lib/whatsappCloud/profile.ts`), served while the switch
   `businessProfileEnabled` (`src/lib/isolation/whatsappCloud.ts`, on) and an official line route are on.
   - Meta's limits are checked before anything is sent: about 1–139 characters, description 512, address 256, email
     128, two `http(s)` websites, one of Meta's categories. The alcohol, gambling and medicine categories are not
-    offered (coordinator decision, owner may reverse); one already set stays shown.
+    offered (coordinator decision, owner may reverse); one already set shows by its name and cannot be chosen.
+  - The browser checks a picture is a square JPEG or PNG of at least 640 px and up to 3 MB before sending it. A
+    refusal says what to do by its code (`profileFailure`, `src/pages/WhatsAppCloud/format.ts`): Meta busy → try
+    again; picture refused → choose another, shown under the picture; no connection or no app id → reconnect or ask
+    Wassel support, with no retry. What was typed is kept.
   - A new picture (JPEG or PNG, up to 3 MB) is uploaded through Meta's Resumable Upload API on this deployment's own
     app (`VITE_WA_CLOUD_APP_ID`) for a handle, then saved with the fields.
 - **Egress:** `permitsWhatsAppCloud` admits `GET ?fields=…` and `POST` on `/{number}/whatsapp_business_profile`, a
   `POST` starting an upload on this deployment's app (JPEG or PNG, named `profile.*`) and the `POST` of its bytes to
-  the `upload:` session Meta returned. `permitsWhatsAppCloudLine` and the global Meta transport guard pass a profile
-  call only for the number of this company's open line.
+  the `upload:` session Meta returned (with its `sig` only). `permitsWhatsAppCloudLine` and the global Meta transport
+  guard pass a profile call only for the number of this company's open line; the transport passes an upload, which
+  names no number, only on this deployment's app (`cloudProfileUpload`).
 - Tests: `api/_lib/whatsappCloud/profile.test.ts`, `api/_lib/whatsappCloud/profileEgress.test.ts`,
   `src/lib/isolation/whatsappCloudProfile.test.ts`, `src/pages/WhatsAppCloud/BusinessProfileCard.render.test.tsx`,
-  `scripts/test-whatsapp-business-profile-database.mjs`.
+  `scripts/test-whatsapp-business-profile-database.mjs`, `api/_lib/meta/transportProfileUpload.test.ts`, and the
+  rendered check `scripts/product/rendered/whatsapp-lines.mjs` (read, saved, refused, unread at 360/390/1366).
 
 Next piece of this step: the add-a-line checklist.
 

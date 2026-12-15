@@ -37,6 +37,8 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
   const started = Date.now();
 
   while (Date.now() - started < budgetMs) {
+    // Each batch reads its lines again, so a pause during a long turn holds the rest (review M3).
+    lines.clear();
     const { data, error } = await db.rpc('app_whatsapp_broadcast_claim', { p_limit: batch });
     if (error) throw new Error(`Broadcast claim: ${error.message}`);
     const claimed = (data ?? []) as Claimed[];

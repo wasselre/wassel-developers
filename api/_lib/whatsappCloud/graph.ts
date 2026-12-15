@@ -425,7 +425,7 @@ export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number
 }
 
 export function uploadBytesRequest(auth: GraphAuth, session: string, body: Uint8Array): GraphRequest {
-  if (!/^upload:[A-Za-z0-9_=-]{1,300}$/.test(session)) throw new GraphInputError('Meta did not start the upload.');
+  if (!/^upload:[A-Za-z0-9_=-]{1,300}(\?sig=[A-Za-z0-9_-]{1,300})?$/.test(session)) throw new GraphInputError('Meta did not start the upload.');
   return {
     url: graphUrl(session, auth.version),
     init: { method: 'POST', headers: { Authorization: `OAuth ${auth.token}`, file_offset: '0' }, body },

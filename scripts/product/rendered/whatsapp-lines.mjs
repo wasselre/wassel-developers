@@ -7,7 +7,8 @@
  * first screen, every line step on screen at once with the greyed ones giving their reason (owner rule 3), the next
  * step beside the lines on a computer, a line moved through open and confirm to «Working», and the line alerts card
  * (who is told when nobody is chosen, removing a person, saving); the official page with its line picker (one line at a
- * time, checked with Meta). Exits 1 on failure.
+ * time, checked with Meta) and the business profile under an active one (read, saved, a refused save, an unread profile).
+ * Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -104,6 +105,8 @@ async function checkBasics(page, label, width) {
       for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
       let opacity = 1;
       for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      // Text drawn fully transparent is not on screen (a button's reserved «تم الحفظ» between saves): nothing to read.
+      if (opacity === 0) continue;
       const fg = parse(style.color); fg.a *= opacity;
       const a = lum(over(fg, background)); const b = lum(background);
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -181,6 +184,32 @@ async function checkLines(page, origin, width, lang) {
   const cardBox = await page.locator('.wa-official__line').boundingBox();
   if (!pickBox || !cardBox || pickBox.y > cardBox.y) throw new Error(`${label}: the official picker is not at the top of its card`);
   results.push(await checkBasics(page, `${label}-official`, width));
+
+  // The business profile (15 Dec 2026): read from Meta under the active line, saved in place, refusals in plain words.
+  const profile = page.locator('.wa-profile');
+  const about = profile.getByLabel(ar ? 'النبذة' : 'About');
+  await about.waitFor({ state: 'visible' });
+  await profile.scrollIntoViewIfNeeded();
+  results.push(await checkBasics(page, `${label}-profile`, width));
+  await about.fill(ar ? 'شقق وفلل جاهزة في الرياض' : 'Ready homes in Riyadh');
+  await profile.getByRole('button', { name: ar ? 'حفظ لدى ميتا' : 'Save at Meta' }).click();
+  await profile.getByText(ar ? 'يرى العملاء التغيير على واتساب خلال دقائق.' : 'Customers see the change on WhatsApp within minutes.', { exact: true }).waitFor({ state: 'visible' });
+  // The button shows «تم الحفظ» over its own words for two seconds; it is measured once it is itself again.
+  await page.locator('.wa-profile button[data-result="saved"]').waitFor({ state: 'detached', timeout: 5000 });
+  results.push(await checkBasics(page, `${label}-profile-saved`, width));
+  await open(page, origin, width, `lang=${lang}&official=two&profile=savefail`);
+  await page.locator('#wa-lines-view-tab-official').click();
+  await page.locator('.wa-profile').getByLabel(ar ? 'النبذة' : 'About').fill(ar ? 'نبذة جديدة' : 'A new line');
+  await page.locator('.wa-profile').getByRole('button', { name: ar ? 'حفظ لدى ميتا' : 'Save at Meta' }).click();
+  await page.locator('.wa-profile [role="alert"]').getByText(ar ? 'ما كتبته باقٍ' : 'Your entries are kept', { exact: false }).waitFor({ state: 'visible' });
+  results.push(await checkBasics(page, `${label}-profile-refused`, width));
+  await open(page, origin, width, `lang=${lang}&official=two&profile=readfail`);
+  await page.locator('#wa-lines-view-tab-official').click();
+  await page.locator('.wa-profile').getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Try again' }).waitFor({ state: 'visible' });
+  results.push(await checkBasics(page, `${label}-profile-unread`, width));
+  await open(page, origin, width, `lang=${lang}&official=two`);
+  await page.locator('#wa-lines-view-tab-official').click();
+  await page.locator('#wa-official-pick-tab-0[aria-selected="true"]').waitFor({ state: 'visible' });
   await page.locator('#wa-official-pick-tab-1').click();
   await page.getByText(ar ? 'خدمة العملاء' : 'Customer care', { exact: true }).first().waitFor({ state: 'visible' });
   await must(page, `${label}-official-2`, [ar ? 'مفتوح وبانتظار التحقق' : 'Open, not checked']);

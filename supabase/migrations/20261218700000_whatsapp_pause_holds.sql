@@ -100,6 +100,25 @@ BEGIN
 END $$;
 
 
+-- As 20261103210200, plus: a recipient handed back to wait on a broadcast stopped meanwhile is skipped, never left
+-- waiting on a stopped broadcast (review M4).
+CREATE OR REPLACE FUNCTION public.app_whatsapp_broadcast_sent(p_broadcast uuid, p_chat_wid text, p_message_id text, p_error jsonb, p_retry boolean DEFAULT false)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v_stopped boolean;
+BEGIN
+  SELECT b.status = 'cancelled' INTO v_stopped FROM public.app_whatsapp_broadcasts b WHERE b.id = p_broadcast;
+  UPDATE public.app_whatsapp_broadcast_recipients
+     SET status = CASE WHEN p_message_id IS NOT NULL THEN 'sent' WHEN p_retry AND coalesce(v_stopped, false) THEN 'skipped' WHEN p_retry THEN 'pending' ELSE 'failed' END,
+         message_id = p_message_id,
+         error = CASE WHEN p_message_id IS NULL AND p_retry AND coalesce(v_stopped, false) THEN '{"reason":"broadcast_stopped"}'::jsonb ELSE p_error END,
+         sent_at = CASE WHEN p_message_id IS NOT NULL THEN now() END,
+         claimed_at = CASE WHEN p_retry THEN NULL ELSE claimed_at END, updated_at = now()
+   WHERE broadcast_id = p_broadcast AND chat_wid = p_chat_wid AND status = 'sending';
+  UPDATE public.app_whatsapp_broadcasts b SET status = 'done', finished_at = now(), updated_at = now()
+   WHERE b.id = p_broadcast AND b.status = 'sending'
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_broadcast_recipients r WHERE r.broadcast_id = b.id AND r.status IN ('pending', 'sending'));
+END $$;
+
 -- As 20261214100100, plus: a held line's runs wait, and a run with a kept answer is due once its line is active.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_flow_runs_due(p_limit integer) RETURNS TABLE (id uuid, lease_token uuid)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$

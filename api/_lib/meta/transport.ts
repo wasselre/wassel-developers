@@ -1,5 +1,5 @@
 import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudProfileUpload, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from '../whatsappCloud/lines.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
@@ -20,7 +20,9 @@ async function permitsOfficialLine(url: URL, method: string): Promise<boolean> {
   if (account !== null) return cloudAccountApproved(account);
   // A number's messages, registration or business profile: only an open line's number.
   const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url) ?? cloudProfilePhoneNumberId(url);
-  return number !== null && cloudNumberApproved(number);
+  if (number !== null) return cloudNumberApproved(number);
+  // A profile picture's upload names no number: only this deployment's own app and the session Meta gave it.
+  return cloudProfileUpload(url, method);
 }
 
 /** Defense at the global server transport, including raw fetch and legacy callers. */

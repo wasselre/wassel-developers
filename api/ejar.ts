@@ -4,6 +4,7 @@
  *   { action: 'activate' }                         send the office's activation request (pm.ejar.office)
  *   { action: 'check_link' }                       ask Ejar whether the manager approved it (pm.ejar.office)
  *   { action: 'contract_status', operationId }     read a registered contract's status on Ejar (pm.ejar.send)
+ *   { action: 'send_lease', leaseId, feesPaidBy }   send one lease to Ejar as one job, or continue it (pm.ejar.send)
  *
  * Served only while config/ejar.json `enabled` is true (ejarPathEnabled); it reaches Ejar only while the
  * deployment sets APP_EJAR_ENABLED=true and Ejar's hosts and credentials (src/lib/isolation/ejar.ts), and only
@@ -20,7 +21,7 @@ import { EjarDbRefusal, runEjarAction, type EjarRouteDb } from '../src/lib/ejar/
 
 export const config = { runtime: 'nodejs', maxDuration: 60, regions: ['bom1'] };
 
-const KEYS: Record<string, string> = { activate: 'pm.ejar.office', check_link: 'pm.ejar.office', contract_status: 'pm.ejar.send' };
+const KEYS: Record<string, string> = { activate: 'pm.ejar.office', check_link: 'pm.ejar.office', contract_status: 'pm.ejar.send', send_lease: 'pm.ejar.send' };
 
 /** `code: text` with SQLSTATE WS4xx, as every property management function refuses. */
 function refusal(error: { message?: string; code?: string }): EjarDbRefusal {
@@ -49,7 +50,12 @@ async function handler(req: Request): Promise<Response> {
       caller: async (fn, args) => { const { data, error } = await caller.rpc(fn, args ?? {}); if (error) throw refusal(error); return data; },
       service: async (fn, args) => { const { data, error } = await service.rpc(fn, args ?? {}); if (error) throw refusal(error); return data; },
     };
-    const result = await runEjarAction(action, body, { db, connection: () => ejarConnectionFromEnv(), fetchImpl: globalThis.fetch });
+    // The registered contract's PDF stays in this company's own storage (Dammam), never anywhere else.
+    const storeFile = async (path: string, bytes: Uint8Array, contentType: string) => {
+      const { error } = await service.storage.from('wassel-files').upload(path, bytes, { contentType, upsert: true });
+      if (error) throw new Error('storage_upload_failed');
+    };
+    const result = await runEjarAction(action, body, { db, connection: () => ejarConnectionFromEnv(), fetchImpl: globalThis.fetch, storeFile });
     return jsonOk(result.body, result.status);
   });
 }

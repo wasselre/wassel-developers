@@ -40,6 +40,8 @@ export interface LeaseJourneyRefusal {
   step?: LeaseJourneyStep;
   /** The owners without a brokerage agreement, by name (A11). */
   owners?: string[];
+  /** The same owners as the lease's people, so readiness can name them to whoever may see them. */
+  ownerPartyIds?: string[];
   ejar?: { ar: string | null; en: string | null; code: string | null };
 }
 
@@ -199,7 +201,7 @@ export async function runLeaseJourney(run: LeaseJourneyRun): Promise<LeaseJourne
           const { missing } = await findBrokerageAgreements(office, pkg.owners);
           if (missing.length) {
             s.status = 'refused';
-            s.refusal = { code: 'ejar_brokerage_missing', step: 'brokerage', owners: missing.map((o) => o.name) };
+            s.refusal = { code: 'ejar_brokerage_missing', step: 'brokerage', owners: missing.map((o) => o.name), ownerPartyIds: missing.map((o) => o.partyId) };
             await save();
             return result();
           }

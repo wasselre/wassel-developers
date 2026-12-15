@@ -1,9 +1,10 @@
 /**
- * «أدوات» — the chat header's Tools: log an interaction, book an appointment, record a visit. These three used to be
- * separate header pills; they are grouped so the header keeps only the actions reps reach for every time.
+ * «أدوات» — the chat header's Tools: log an interaction, book an appointment, record a visit, and «تحويل لفريق التأجير»
+ * where the person may and the company rents. The first three used to be separate header pills; they are grouped so the
+ * header keeps only the actions reps reach for every time.
  *
- * Design standard (P3.5, P3.6): on a computer the button opens a pop-up with the three tools; inside the phone's
- * actions sheet (`inline`) the three tools are listed in place, so no second pop-up opens on top of the sheet.
+ * Design standard (P3.5, P3.6): on a computer the button opens a pop-up with the tools; inside the phone's
+ * actions sheet (`inline`) the tools are listed in place, so no second pop-up opens on top of the sheet.
  * Choosing a tool closes the pop-up first, then opens that tool's own pop-up.
  */
 import { useState } from 'react';
@@ -22,7 +23,7 @@ export interface ChatToolsMenuProps {
   onRecordVisit: () => void;
   /** «تحويل لفريق التأجير» (shared unit, docs/shared-unit.md): only for a holder of the key in a company that rents. */
   onRouteToLeasing?: () => void;
-  /** List the three tools in place (inside the phone's actions sheet) instead of a button that opens them. */
+  /** List the tools in place (inside the phone's actions sheet) instead of a button that opens them. */
   inline?: boolean;
 }
 

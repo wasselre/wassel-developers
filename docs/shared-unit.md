@@ -118,7 +118,14 @@ Someone in Sales sends a person looking to rent to «التأجير والعقو
   (when the person sees that client) go along, and a chat with no client asks for the name. From a client, one the
   person sees (`clients.view`, own / team / all).
 - **What happens:** the same routing as the assistant: the same person record, the PM person found or added, and one
-  open enquiry per person, reused while it is open (the note of a repeat is not added to it).
+  open enquiry per person. A new enquiry is due now, so it shows in Property Management's «استفسارات حان موعدها». A
+  repeat while it is open adds the new note to it, makes it due again, is logged (`enquiry_routed_again`) and is told
+  to the person who sent it. These two apply to the assistant's routing as well.
+- **Refused before anything opens:** a chat with no number and no client (the action is hidden there), a client with no
+  phone (`no_phone`). The answer holds only the route, the enquiry and whether it was reused, never a client or
+  person id.
+- **Who works it:** an enquiry nobody owns yet is for the Property Management roles with leasing scope "all", who see
+  and assign it, as before (coordinator decision, owner may reverse).
 - Coordinator decision, owner may reverse: the key is seeded to the Sales roles that hold `conversations.send` or
   `clients.edit`.
 

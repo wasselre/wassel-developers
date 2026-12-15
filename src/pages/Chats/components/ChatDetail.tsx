@@ -693,7 +693,8 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     onContactIntake: () => setShowContactIntake(true),
     onOfficerIntake: () => setShowOfficerIntake(true),
     // A renter goes to Property Management «التأجير والعقود»; never from an internal operations conversation.
-    onRouteToLeasing: canRouteToLeasing && !operationsChat ? () => setShowRouteToLeasing(true) : null,
+    // A chat with no number and no client has nobody for the leasing team to reach (review BW m3).
+    onRouteToLeasing: canRouteToLeasing && !operationsChat && (phone || clientLinkId) ? () => setShowRouteToLeasing(true) : null,
   };
 
   // The header-collapse only takes effect on desktop (the mobile header is
@@ -1003,16 +1004,17 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         />
       )}
 
-      {/* Project-officer capture — save this number as a developer/marketer
-          officer we coordinate visits with. Coverage is linked later. */}
+      {/* «تحويل لفريق التأجير»: a real name only, never the number the chat shows in its place (review UI-RTL-1). */}
       <RouteToLeasingOverlay
         open={showRouteToLeasing}
         from="chat"
         refId={recordId}
-        name={linkedClientName ?? (name !== '—' ? name : '')}
+        name={linkedClientName ?? (name !== '—' && !/^[+\d][\d\s()-]*$/.test(name) ? name : '')}
         askName={!clientLinkId}
         onClose={() => setShowRouteToLeasing(false)}
       />
+      {/* Project-officer capture — save this number as a developer/marketer
+          officer we coordinate visits with. Coverage is linked later. */}
       {showOfficerIntake && !matchedOfficer && (
         <OfficerIntakeModal
           phone={phone ?? ''}

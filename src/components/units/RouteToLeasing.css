@@ -10,3 +10,10 @@
   line-height: var(--standard-line-paragraph);
   color: var(--standard-earth);
 }
+
+.route-leasing__sent {
+  margin: 0;
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-paragraph);
+  color: var(--standard-success);
+}

@@ -11,7 +11,7 @@ import type { StandardLanguage } from '@/components/ui/standard/language';
 export type RouteFrom = 'chat' | 'client';
 
 export interface RouteToLeasingApi {
-  route: (from: RouteFrom, ref: string, name: string | null, note: string | null) => Promise<{ enquiry_id: string | null }>;
+  route: (from: RouteFrom, ref: string, name: string | null, note: string | null) => Promise<{ enquiry_id: string | null; reused?: boolean }>;
 }
 
 export const routeToLeasingApi: RouteToLeasingApi = {
@@ -21,7 +21,7 @@ export const routeToLeasingApi: RouteToLeasingApi = {
       p_from: from, p_ref: ref, p_name: name?.trim() || null, p_note: note?.trim() || null,
     });
     if (error) throw new Error(error.message);
-    return (data ?? { enquiry_id: null }) as { enquiry_id: string | null };
+    return (data ?? { enquiry_id: null }) as { enquiry_id: string | null; reused?: boolean };
   },
 };
 
@@ -38,7 +38,7 @@ export function routeRefusalWords(error: unknown, language: StandardLanguage): s
     no_property_workspace: ['لا توجد لدى الشركة مساحة عمل إدارة الأملاك، فلا يوجد فريق تأجير يستلم الطلب.', 'The company has no Property Management workspace, so there is no leasing team to receive it.'],
     chat_not_found: ['لم نجد هذه المحادثة، أو أنها ليست ضمن ما تراه.', 'This conversation was not found, or it is outside what you can see.'],
     client_out_of_scope: ['هذا العميل ليس ضمن عملائك.', 'This client is not one of yours.'],
-    no_phone: ['ليس في المحادثة رقم يتواصل عليه فريق التأجير.', 'The conversation has no number the leasing team can reach.'],
+    no_phone: ['لا يوجد رقم جوال يتواصل عليه فريق التأجير. أضف الرقم أولاً.', 'There is no phone number the leasing team can reach. Add the number first.'],
     name_required: ['اكتب اسم الشخص ليعرف فريق التأجير بمن يتواصل.', 'Write the person’s name so the leasing team knows who to contact.'],
   };
   const hit = words[code];

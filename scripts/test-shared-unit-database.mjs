@@ -671,12 +671,23 @@ await test('5 a Sales agent sends their own client to «التأجير والع�
   const c = await client(U.yusuf);
   const first = await toLeasing(U.yusuf, 'client', c, null, 'Two-bedroom flat to rent');
   assert.equal(first.route, 'property');
-  assert.ok(first.enquiry_id && first.party_id && first.person_id);
+  assert.ok(first.enquiry_id);
+  assert.equal(first.reused, false);
+  assert.deepEqual(Object.keys(first).sort(), ['enquiry_id', 'reused', 'route'], 'no client or person id goes back');
+  assert.ok(await scalar(`select next_step_at <= now() from app_pm_enquiries where id=$1`, [first.enquiry_id]), 'due now: it shows in «استفسارات حان موعدها»');
+  const person = await scalar(`select person_id from app_person_links where kind='client' and ref_id=$1`, [c]);
+  assert.ok(person);
   assert.equal(await scalar(`select client_id from app_pm_enquiries where id=$1`, [first.enquiry_id]), c);
   assert.equal(await scalar(`select source from app_pm_enquiries where id=$1`, [first.enquiry_id]), 'sales');
-  const again = await toLeasing(U.yusuf, 'client', c);
+  await q(`update app_pm_enquiries set next_step_at = now() + interval '3 days' where id=$1`, [first.enquiry_id]);
+  const again = await toLeasing(U.yusuf, 'client', c, null, 'Now wants three bedrooms');
   assert.equal(again.enquiry_id, first.enquiry_id, 'an open enquiry is reused');
-  assert.equal(await scalar(`select person_id from app_person_links where kind='client' and ref_id=$1`, [c]), first.person_id);
+  assert.equal(again.reused, true);
+  const notes = await scalar(`select notes from app_pm_enquiries where id=$1`, [first.enquiry_id]);
+  assert.ok(notes.includes('Two-bedroom flat to rent') && notes.includes('Now wants three bedrooms'), 'the new note is added');
+  assert.ok(await scalar(`select next_step_at <= now() from app_pm_enquiries where id=$1`, [first.enquiry_id]), 'due again');
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id=$1 and action='enquiry_routed_again'`, [first.enquiry_id]), 1);
+  assert.equal(await scalar(`select person_id from app_person_links where kind='client' and ref_id=$1`, [c]), person);
 });
 
 await test('5 refused: another agent\'s client, a person without the key, a company without Property Management', async () => {
@@ -685,6 +696,8 @@ await test('5 refused: another agent\'s client, a person without the key, a comp
   assert.equal(await code(toLeasing(U.lead, 'client', c)), 'permission_required', 'the PM leasing agent has no Sales key');
   assert.equal(await code(toLeasing(U.yusuf, 'client', crypto.randomUUID())), 'client_out_of_scope');
   assert.equal(await code(toLeasing(U.yusuf, 'nowhere', c)), 'from_invalid');
+  const noPhone = await insert('clients', { client_name: 'Synthetic client without phone', initial_action: 'none', client_owner: U.yusuf });
+  assert.equal(await code(toLeasing(U.yusuf, 'client', noPhone)), 'no_phone');
   if (!hasModuleOn) {
     await db.exec(`select set_config('test.module_off','property',false)`);
     try { assert.equal(await code(toLeasing(U.yusuf, 'client', c)), 'no_property_workspace'); }
@@ -701,7 +714,7 @@ await test('5 from a chat with no client: the chat\'s number and the name given;
   const routed = await toLeasing(U.manager, 'chat', chat, 'Synthetic renter', 'Looking for a villa');
   assert.equal(routed.route, 'property');
   assert.equal(await scalar(`select source from app_pm_enquiries where id=$1`, [routed.enquiry_id]), 'whatsapp');
-  assert.equal(await scalar(`select phone from app_pm_parties where id=$1`, [routed.party_id]), await scalar(`select app_private.pm_phone_of($1)`, [phone]));
+  assert.equal(await scalar(`select p.phone from app_pm_parties p join app_pm_enquiries e on e.party_id=p.id where e.id=$1`, [routed.enquiry_id]), await scalar(`select app_private.pm_phone_of($1)`, [phone]));
   // The agent's own client's chat: the client goes along.
   const own = await insert('chats', { wid: '9665' + String(Date.now()).slice(-8) + '@c.us', client_link: mine });
   const viaChat = await toLeasing(U.yusuf, 'chat', own);

@@ -1,0 +1,119 @@
+# Marketing «الحملات» (Campaigns)
+
+The Campaigns section of the Marketing workspace: every campaign the company runs, paid or offline, with its
+budget, its results to the sale, the agent's work and the rules that watch it. Built on the section bar
+(mkt-frame) and the marketing client layer (`docs/marketing/clients.md`).
+
+Migration `20261220100000_marketing_campaigns.sql`. Database test `scripts/test-marketing-campaigns-database.mjs`.
+
+## Screens
+
+| Address | What it is | Page permission |
+| --- | --- | --- |
+| `/m/campaigns` | The list: figures for the period, «يحتاج قرارك», every campaign with spend, interested, visits, bookings, sales, value and return. The «المنصات» view is the per-platform screen (Meta, Google, TikTok, Snapchat, LinkedIn, X) as before. | `campaigns.view` |
+| `/m/campaigns/new` | A new campaign: prepared by the agent, paid, or offline. | `campaigns.view` (each type needs its own key below) |
+| `/m/campaigns/:id` | One campaign: performance, ads, links and codes, costs, the agent's work, the proposal, content. | `content.view` or `campaigns.view` |
+| `/m/rules` | Rules, now also over our campaigns on every platform, with the alert / suggest / act modes. | `rules.view` |
+| `/m/spend` | Ad spend, and above it the budget by campaign, project, platform and plan, with the requests waiting for a decision. | `ads.spend_view` |
+
+Every reader takes the marketing client chosen in the picker (`?client=`) and returns only campaigns of clients the
+person sees (`app_private.mkt_visible_clients()`).
+
+## Permissions (Marketing workspace)
+
+| Key | Opens | Seeded from |
+| --- | --- | --- |
+| `campaigns.offline` | Offline campaigns, their links and codes | `campaigns.manage` |
+| `campaigns.agent_request` | Asking the agent for a proposal, editing it | `campaigns.manage` |
+| `campaigns.agent_approve` | Approving a proposal, turning the agent on or off, its limits | `campaigns.activate` and `campaigns.budget` |
+| `campaigns.actions_decide` | Accepting or refusing a change the agent or a rule suggested | `campaigns.push` |
+| `campaigns.budget_plan` | Recording costs, approving or refusing a budget request | `campaigns.budget` and `campaigns.activate` |
+| `campaigns.spend_export` | Downloading the budget table | `ads.spend_view` |
+| `rules.act` | A rule whose mode is suggest or act | `rules.manage` |
+
+## Money
+
+- **Spend** is per platform: the imported Meta numbers (`app_meta_insights_daily`), the other platforms' imported
+  daily numbers (`app_ad_insights_daily` through `app_ad_platform_objects`), and costs a person recorded (`app_mkt_campaign_costs`, offline and production). A platform
+  that has not reported the whole period makes the total **unknown**, never zero; the screens show the known part
+  with «على الأقل».
+- **Approved budget** (`mos_campaigns.budget_approved`) only moves through an approved budget request
+  (`app_mkt_campaign_budget_request` / `_decide`) or an approved proposal. Approving needs `campaigns.budget_plan`
+  and, when the Plans and Home section's approval list exists, the client's spend approval for that campaign
+  (`app_mkt_approval_state`, read through `to_regprocedure`; absent, nothing waits).
+- Return (`roas`) is sales value over spend. It is not profit. A sale without a price makes the value partial.
+
+## Results to the sale
+
+`app_private.mkt_campaign_funnel(campaigns, from, to)` counts, for each campaign: interested people (attributed
+clients, `client_attributions`), visits and bookings (last touch, `app_private.attribution_effective(record, 'last')`, the
+stamped attribution the Results section reads), sales and their value. Visits and bookings follow the same attribution the Results
+section uses, so both agree.
+
+## Offline: links and codes
+
+A link (`app_mkt_campaign_links`) has an 8-character code. Its public address is `/c/<code>` (rewritten in
+`vercel.json` to `/api/campaign-link`, capability `src/lib/isolation/campaignLinks.ts`):
+
+- **website**: a redirect to the https page with `utm_source=<placement>`, `utm_medium=offline`, `utm_id=wsl-<code>`;
+  the website's lead attribution reads `wsl-` and credits the campaign (channel `offline`).
+- **whatsapp**: a redirect to `wa.me/<company line>` with the opening text and `(WSL-<code>)`. When the message
+  arrives, trigger `zz_mkt_campaign_code` on `chat_messages` records the arrival and credits the client once their
+  phone matches.
+- **url**: a redirect to any https address.
+
+Each scan is counted per day (`app_mkt_campaign_link_days`); a HEAD request is never counted. The redirect reads
+only the link row through `app_mkt_campaign_link_hit` (service role) and makes no outbound request.
+
+## The agent's campaign
+
+1. A person with `campaigns.agent_request` gives a project, a goal, a budget and dates.
+2. `app_mkt_campaign_propose` builds the proposal with the deterministic engine `wassel-campaign-1`, from the
+   company's own data only: the project's quotable facts and units left (`mw_facts_live`), the company's past
+   campaign results (cost per visit, visit to sale, per platform), the connected platforms, the website, and the
+   sales team's weekly visits. It writes no model call and spends nothing. Without past results it shows no expected
+   numbers, and says so.
+3. The proposal holds budget tiers, the split per platform with a 5% reserve, audiences, messages per angle, the
+   landing, the agent's limits and the sales-capacity question. A person may edit it (a new version).
+4. Approving it (`campaigns.agent_approve`) sets the approved budget and adds one «launch» step per platform, waiting
+   for a person (`launch_by_person`). Nothing is created or turned on at a platform by approval.
+5. With the agent on, its changes stay within the approved budget (`agent_limits.max_total` is always clamped to it).
+
+## Changes (`app_mkt_campaign_actions`)
+
+A change comes from the agent, a rule or a person: pause, resume, shift budget, raise budget, stop campaign, launch,
+note. Its mode is act, suggest or log, and its status proposed → approved → done, or waiting with a reason:
+
+| Waiting for | Means |
+| --- | --- |
+| `platform_changes_off` | Meta management is off for this company (`APP_META_MANAGE_ENABLED`) |
+| `spending_off` | The change would spend more; spending capabilities stay off |
+| `launch_by_person` | A person launches from the platform's page and marks it done |
+| `not_supported_on_platform` | The platform has no change route in the product |
+| `budget_approval` | A raise opens a budget request instead |
+| `no_platform_object` | The campaign has no object at the platform to change |
+
+`runDueCampaignActions` (`api/_lib/marketingCampaigns/actions.ts`) runs after each Meta import in
+`/api/meta-insights`. It only pauses Meta objects through the existing management path, and only while that
+capability is on. **It never turns an ad on, raises a budget or writes an ad.** No spending or ad-writing
+capability is switched by this section.
+
+## Rules
+
+`app_marketing_rules` gains the level `app_campaign` (our campaigns on every platform, with cost per visit, cost per
+booking, cost per interested person, budget used, pace against the plan and units left) and a mode:
+
+- **alert**: tells the chosen people (as before);
+- **suggest** (`rules.act`): also adds a proposed change on the campaign page;
+- **act** (`rules.act`): the change is approved at once, but only in a campaign whose budget is approved and whose
+  agent is on; otherwise it stays a suggestion. A raise is always a suggestion.
+
+Meta-level rules also read visits and cost per visit. Reads and writes go through `app_mkt_rules_view` /
+`app_mkt_rules_act`, which filter by marketing client.
+
+## Decisions (coordinator decision, owner may reverse)
+
+- The proposal engine is deterministic and reads only the company's own data; no AI provider call, so no AI budget.
+- Platform launches stay with a person; the agent pauses, suggests and asks, and never spends more by itself.
+- Unknown spend stays unknown; partial totals are labelled.
+- A campaign's plan is `mkt_plan_id` (Plans and Home); the legacy `plan_id` is untouched.

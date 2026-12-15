@@ -480,6 +480,41 @@ await check('the proposal and the client\'s approval say the project\'s facts in
   assert.deepEqual(await scalar(`select app_private.mkt_day_words('2027-01-03')`), { ar: '3 يناير 2027', en: '3 January 2027' });
 });
 
+await check('the client\'s approval carries English wording; a request without it still opens and shows the Arabic', async () => {
+  // Campaigns' openers pass the English: the agent's proposal, and a person's budget request.
+  const CITY = uuid(901), DISTRICT = uuid(902);
+  const PE = await replica(() => record('all_projects', { project_name: 'English check', available_units: '4', location: { city: CITY, district: DISTRICT },
+    available_price_range: { min: 900000, max: 1200000 }, unit_types: ['villa'] }));
+  const id = (await rpc('manager', 'app_mkt_campaign_propose', { project_id: PE, budget: 40000, goal_kind: 'sell_units', goal_count: 2,
+    starts_on: '2027-01-03', ends_on: '2027-01-31' })).campaign_id;
+  const asked = (await q(`select title, title_en, summary_en, scope, scope_en from app_mkt_approval_requests where subject='spend' and subject_id=$1 and status='waiting'`, [id]))[0];
+  assert.match(asked.title, /^حملة يقترحها الوكيل: /);
+  assert.match(asked.title_en, /^Campaign proposed by the agent: /);
+  assert.match(asked.summary_en, /^A budget of SAR 40,000 across the connected platforms/);
+  assert.equal(asked.scope_en.length, asked.scope.length);
+  assert.ok(asked.scope_en.includes('From 3 January 2027 to 31 January 2027'), JSON.stringify(asked.scope_en));
+  assert.ok(asked.scope_en.every((x) => !/[\u0600-\u06FF]/.test(x) && !x.includes('_')), JSON.stringify(asked.scope_en));
+  const C = (await rpc('manager', 'app_mkt_campaign_save', { name: 'Budget in English', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 12500, reason: 'إطلاق' });
+  const br = (await q(`select r.title_en, r.scope_en from app_mkt_campaign_budget_requests b join app_mkt_approval_requests r on r.id = b.approval_request_id
+     where b.campaign_id=$1 and b.status='pending'`, [C]))[0];
+  assert.equal(br.title_en, 'Campaign budget: Budget in English');
+  assert.deepEqual(br.scope_en, ['Approved budget of SAR 12,500']);
+  // The list itself: English is stored when given and read back; empty English is missing; none at all still opens.
+  const C2 = (await rpc('manager', 'app_mkt_campaign_save', { name: 'طلب مباشر', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
+  const opened = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب', scope: ['سطر'],
+    title_en: 'A request', summary_en: '   ', scope_en: ['A line'], excludes_en: ['Not this'] });
+  assert.equal(opened.title_en, 'A request'); assert.equal(opened.summary_en, null);
+  assert.deepEqual(opened.scope_en, ['A line']); assert.deepEqual(opened.excludes_en, ['Not this']);
+  const read = (await rpc('owner', 'app_mkt_approvals_inbox', null)).waiting.find((r) => r.id === opened.id);
+  assert.equal(read?.title_en, 'A request');
+  const plain = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب بلا إنجليزي' });
+  assert.equal(plain.status, 'waiting'); assert.equal(plain.title_en, null); assert.deepEqual(plain.scope_en, []);
+  // The seven-argument opener stays for any caller of it.
+  assert.ok(await scalar(`select to_regprocedure('app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean)') is not null`));
+  assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean,jsonb)', 'execute')`), false);
+});
+
 await check('spend may be asked for with any key that opens a budget request or a proposal', async () => {
   const { readFileSync } = await import('node:fs');
   const file = readFileSync(new URL('../supabase/migrations/20261220950000_marketing_campaigns_spend_keys.sql', import.meta.url), 'utf8');

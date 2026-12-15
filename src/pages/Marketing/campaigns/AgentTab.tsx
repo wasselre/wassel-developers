@@ -15,7 +15,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import type { AgentLimits, BudgetRequest, CampaignAction } from '@/lib/marketingCampaigns/api';
 import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
-import { ACTION_STATUS_WORDS, ACTION_WORDS, MODE_WORDS, SOURCE_WORDS, WAITING_WORDS, approveBudgetConsequence, clientApprovalWait, errorText, numberOrNull, retryWords, say } from './words';
+import { ACTION_STATUS_WORDS, MODE_WORDS, actionTitle, SOURCE_WORDS, WAITING_WORDS, approveBudgetConsequence, clientApprovalWait, errorText, numberOrNull, platformWord, retryWords, say } from './words';
 
 export function AgentTab(props: TabProps) {
   return (
@@ -200,7 +200,7 @@ function ActionsLog({ data, api, ask }: TabProps) {
     const words = {
       approve: { title: t('اعتماد الإجراء', 'Approve the action'), action: t('اعتمد الإجراء', 'Approve the action'), consequence: a.kind === 'raise_budget' ? t('تصبح الزيادة طلب ميزانية ينتظر قرار من يعتمد الميزانيات.', 'The increase becomes a budget request for the people who approve budgets.') : t(`يُنفَّذ على «${c.name}»: ${reason}`, `It is carried out on “${c.name}”: ${reason}`) },
       refuse: { title: t('رفض الإجراء', 'Refuse the action'), action: t('ارفض الإجراء', 'Refuse the action'), consequence: t('لا يُنفَّذ الإجراء، ويُسجَّل رفضه هنا.', 'The action is not carried out, and the refusal is recorded here.') },
-      done: { title: t('تأكيد الإطلاق', 'Confirm the launch'), action: t('تم الإطلاق', 'It is launched'), consequence: t('يُسجَّل أن الحملة أُطلقت لدى المنصة، ويبدأ الوكيل متابعتها ضمن حدوده.', 'The campaign is recorded as launched at the platform, and the agent starts following it within its limits.') },
+      done: { title: actionTitle(ar, a.kind, a.platform), action: t('تم الإطلاق', 'It is launched'), consequence: a.platform ? t(`يُسجَّل أن الحملة أُطلقت على ${platformWord(true, a.platform)}، ويبدأ الوكيل متابعتها ضمن حدوده.`, `The campaign is recorded as launched on ${platformWord(false, a.platform)}, and the agent starts following it within its limits.`) : t('يُسجَّل أن الحملة أُطلقت لدى المنصة، ويبدأ الوكيل متابعتها ضمن حدوده.', 'The campaign is recorded as launched at the platform, and the agent starts following it within its limits.') },
     }[decision];
     ask({ title: words.title, actionLabel: words.action, consequence: words.consequence, run: () => api.decideAction(a.id, decision) });
   };
@@ -217,7 +217,7 @@ function ActionsLog({ data, api, ask }: TabProps) {
             const canRetry = a.kind !== 'launch' && a.status === 'waiting' && data.can.actions_decide;
             return (
               <li key={a.id}>
-                <div className="cmp-log__top"><strong>{say(ar, ACTION_WORDS[a.kind], a.kind)}</strong><StatusChip tone={st[2]}>{ar ? st[0] : st[1]}</StatusChip></div>
+                <div className="cmp-log__top"><strong>{actionTitle(ar, a.kind, a.platform)}</strong><StatusChip tone={st[2]}>{ar ? st[0] : st[1]}</StatusChip></div>
                 <p className="cmp-quiet">{dateText(a.created_at, ar, true)} · {say(ar, SOURCE_WORDS[a.source])}{a.rule ? ` (${a.rule})` : ''} · {say(ar, MODE_WORDS[a.mode])}</p>
                 <p>{t('السبب', 'Reason')}: {ar ? a.reason_ar : a.reason_en}</p>
                 {a.waiting_for && a.status !== 'done' && <p className="cmp-reason">{t('ينتظر', 'Waiting')}: {say(ar, WAITING_WORDS[a.waiting_for], a.waiting_for)}</p>}

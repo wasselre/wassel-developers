@@ -178,10 +178,10 @@ describe('facts as a developer reads them', () => {
     expect(factValue('construction_status', 'under_construction', true, names)).toBe('تحت الإنشاء');
     // Without the app's names: words where known, never the ids.
     expect(factValue('location', { city: CITY, district: DISTRICT }, true)).toBe('—');
-    expect(factValue('unit_types', ['villa'], false)).toBe('Villa');
+    expect(factValue('unit_types', ['villa', 'villas'], false)).toBe('Villas');
     expect(factValue('city_name', CITY, true)).toBe('—');
     expect(changeLines([{ key: 'unit_types', before: ['villa'], after: ['villa', 'apartment'] }], true, names))
-      .toEqual(['أنواع الوحدات: فيلا فاخرة ← فيلا فاخرة، شقة']);
+      .toEqual(['أنواع الوحدات: فيلا فاخرة ← فيلا فاخرة، شقق']);
   });
   it('takes the names from the company\'s own models and places, Arabic when English is missing', () => {
     const CITY = '44254a38-ce40-938f-17b7-55814a44e45c', DISTRICT = '97931c92-9993-a625-b14d-05da3488efa0';
@@ -200,8 +200,9 @@ describe('facts as a developer reads them', () => {
     expect(factValue('location', { city: CITY, district: DISTRICT }, true, names)).toBe('النرجس، الرياض');
     expect(factValue('location', { city: CITY, district: DISTRICT }, false, names)).toBe('النرجس, Riyadh');
     expect(factValue('unit_types', ['villa'], true, names)).toBe('فيلا');
-    // A key nothing names is never shown; a value typed by hand is.
-    expect(factValue('construction_status', 'roof_works', true, names)).toBe('—');
+    // A key nothing names is said plainly, never shown; a value typed by hand is shown as typed.
+    expect(factValue('construction_status', 'roof_works', true, names)).toBe('قيمة غير مدرجة');
+    expect(factValue('construction_status', 'roof_works', false, names)).toBe('Unlisted value');
     expect(factValue('unit_types', ['شاليه'], true, names)).toBe('شاليه');
   });
   it('says what changed, from before to after', () => {

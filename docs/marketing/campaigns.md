@@ -80,7 +80,8 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    (`20261222900000`): places by the names of their city and district (`public.cities`, `public.districts`), ranges
    with their unit («من 317 إلى 480 م²»), amounts with separators, days by name and platforms by name. A project keeps
    its location as ids and its prices as `{min, max}`; neither is ever shown as stored. Screens word facts through
-   `factValue` with `useFactNames()` (the project field's own option labels, and place names). The figures (split,
+   `factValue` with `useFactNames()` (the project field's own option labels, and place names), over the wording shared
+   with the project's Marketing tab in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
    reserve, tiers, limits) live in `app_private.mkt_campaign_proposal_figures`; `mkt_campaign_proposal_build` is only
    the wording over them. A change to the figures goes in the first, never by copying the original builder back.
    Proposals made before `20261222900000` keep their text until proposed again or edited.
@@ -121,6 +122,11 @@ Meta-level rules also read visits and cost per visit. Reads and writes go throug
 `app_mkt_rules_act`, which filter by marketing client.
 
 ## The client's spend approval
+
+Since `20261223100000` a request in the list may carry its wording in English as well (`title_en`, `summary_en`,
+`scope_en`, `excludes_en`). Campaigns' openers pass it through `mkt_spend_approval_open(…, p_en)`, the eight-argument
+form; a request without English, or with empty English, shows its Arabic on the English screen (`requestWords` in
+`src/pages/Marketing/home/Approvals.tsx`). Agreed with Plans and Home, who own the list.
 
 When the Plans and Home section's approval list exists (`public.app_mkt_approval_request_open`, found through
 `to_regprocedure`), every new budget request and every agent proposal opens a «spend» request for the campaign there.

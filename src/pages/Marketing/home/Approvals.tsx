@@ -27,6 +27,22 @@ import { whenText } from '../plans/PlansPage';
 
 type Decision = 'approved' | 'changes' | 'rejected';
 
+/** A request may carry its wording in English as well (20261223100000); without it, the English screen shows the Arabic. */
+type Worded = ApprovalRequest & { title_en?: string | null; summary_en?: string | null; scope_en?: string[] | null; excludes_en?: string[] | null };
+
+/** A request's title, summary, scope and what it leaves out, in the screen's language where the request has it. */
+export function requestWords(request: ApprovalRequest, ar: boolean) {
+  const r = request as Worded;
+  const en = (own: string | null | undefined, arabic: string | null) => (!ar && own?.trim() ? own.trim() : arabic);
+  const list = (own: string[] | null | undefined, arabic: string[]) => (!ar && own?.length ? own : arabic);
+  return {
+    title: r.plan ? planName(r.plan, ar) : en(r.title_en, r.title) ?? r.title,
+    summary: en(r.summary_en, r.summary),
+    scope: list(r.scope_en, r.scope),
+    excludes: list(r.excludes_en, r.excludes),
+  };
+}
+
 /** Where a request opens: its plan, post or campaign. */
 function requestLink(r: ApprovalRequest): string | null {
   if (r.link) return r.link;
@@ -54,7 +70,8 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
   };
   const label = decision === 'approved' ? text('اعتمد', 'Approve') : decision === 'changes' ? text('اطلب التعديلات', 'Ask for changes') : text('ارفض', 'Turn down');
   const link = requestLink(r);
-  const title = r.plan ? planName(r.plan, ar) : r.title;
+  const words = requestWords(r, ar);
+  const title = words.title;
   return (
     <Overlay open onClose={() => { if (!busy) onClose(); }} title={text(`${SUBJECT[r.subject][0]}: ${title}`, `${SUBJECT[r.subject][1]}: ${title}`)} size="wide"
       primary={{ label, busy, onClick: submit }} secondary={{ label: text('إلغاء', 'Cancel'), onClick: onClose }}>
@@ -66,12 +83,12 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
           {r.by_agent ? text('أرسله الوكيل', 'Sent by the agent') : text(`أرسله ${r.requested_by_name ?? ''}`, `Sent by ${r.requested_by_name_en ?? r.requested_by_name ?? ''}`)} · {whenText(r.requested_at, ar)}
         </p>
         {/* A plan's request carries its kind as its summary, already said in the title. */}
-        {r.summary && !r.plan && <p dir="auto">{r.summary}</p>}
+        {words.summary && !r.plan && <p dir="auto">{words.summary}</p>}
         <div className="mp-decide">
           <div><h3 className="mp-form__group">{text('ما يشمله الاعتماد', 'What this approves')}</h3>
-            {r.scope.length ? <ul className="mp-decide__list">{r.scope.map((x) => <li key={x} dir="auto">{x}</li>)}</ul> : <p className="mp-form__hint">{text('الخطة كما هي في نسختها المرسلة.', 'The plan as it is in the version sent.')}</p>}</div>
-          {r.excludes.length > 0 && <div><h3 className="mp-form__group">{text('ما لا يشمله', 'What it does not approve')}</h3>
-            <ul className="mp-decide__list">{r.excludes.map((x) => <li key={x} dir="auto">{x}</li>)}</ul></div>}
+            {words.scope.length ? <ul className="mp-decide__list">{words.scope.map((x) => <li key={x} dir="auto">{x}</li>)}</ul> : <p className="mp-form__hint">{text('الخطة كما هي في نسختها المرسلة.', 'The plan as it is in the version sent.')}</p>}</div>
+          {words.excludes.length > 0 && <div><h3 className="mp-form__group">{text('ما لا يشمله', 'What it does not approve')}</h3>
+            <ul className="mp-decide__list">{words.excludes.map((x) => <li key={x} dir="auto">{x}</li>)}</ul></div>}
         </div>
         {r.reason && <p className="mp-form__hint"><strong>{text('السبب: ', 'Why: ')}</strong><span dir="auto">{r.reason}</span></p>}
         {r.state.path && r.state.steps.length > 0 && (
@@ -134,7 +151,7 @@ export function ApprovalsCard() {
       meta: [ar ? step.label_ar : step.label_en, c.project_id ? s.projectName(c.project_id) : ''].filter(Boolean).join(' · ') }];
   });
   const requestRows: Row[] = (inbox?.waiting ?? []).filter((r) => !s.project || !r.project_id || r.project_id === s.project).map((r) => ({
-    key: r.id, title: r.plan ? planName(r.plan, ar) : r.title, kind: text(...SUBJECT[r.subject]), to: requestLink(r), request: r, mine: r.state.can_decide,
+    key: r.id, title: requestWords(r, ar).title, kind: text(...SUBJECT[r.subject]), to: requestLink(r), request: r, mine: r.state.can_decide,
     meta: [r.amount != null ? amount(r.amount, ar) : '', r.project_name ?? '', r.by_agent ? text('من الوكيل', 'From the agent') : (ar ? r.requested_by_name : r.requested_by_name_en ?? r.requested_by_name) ?? '', whenText(r.requested_at, ar)].filter(Boolean).join(' · '),
   }));
   const rows = [...requestRows.filter((r) => r.mine), ...contentRows.filter((r) => r.mine), ...requestRows.filter((r) => !r.mine), ...contentRows.filter((r) => !r.mine)];
@@ -176,7 +193,7 @@ export function ApprovalsCard() {
               <ul className="mp-approvals">{decided.map((r) => {
                 const [la, le, tone] = REQUEST_STATUS[r.status];
                 return <li key={r.id} className="mp-approval"><span className="mp-approval__text">
-                  <span className="mp-approval__title"><bdi>{r.plan ? planName(r.plan, ar) : r.title}</bdi> <StatusChip tone={tone}>{ar ? la : le}</StatusChip></span>
+                  <span className="mp-approval__title"><bdi>{requestWords(r, ar).title}</bdi> <StatusChip tone={tone}>{ar ? la : le}</StatusChip></span>
                   <span className="mp-approval__meta">{[(ar ? r.decided_by_name : r.decided_by_name_en ?? r.decided_by_name) ?? '', r.decided_at ? whenText(r.decided_at, ar) : '', r.decision_note ?? ''].filter(Boolean).join(' · ')}</span>
                 </span></li>;
               })}</ul>

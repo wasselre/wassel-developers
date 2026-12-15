@@ -50,6 +50,14 @@ export const ACTION_WORDS: Record<ActionKind, Pair> = {
   pause: ['إيقاف إعلان', 'Pause an ad'], resume: ['إعادة تشغيل', 'Turn back on'], shift_budget: ['نقل ميزانية', 'Move budget'], raise_budget: ['زيادة الميزانية', 'Raise the budget'],
   stop_campaign: ['إيقاف الحملة', 'Stop the campaign'], launch: ['إطلاق الحملة', 'Launch the campaign'], note: ['ملاحظة', 'Note'],
 };
+/** An action's heading: a launch says where it launches, any other change names its platform. */
+export function actionTitle(ar: boolean, kind: ActionKind, platform: string | null): string {
+  const what = say(ar, ACTION_WORDS[kind], kind);
+  if (!platform || platform === 'offline') return what;
+  const where = platformWord(ar, platform);
+  if (kind === 'launch') return ar ? `إطلاق الحملة على ${where}` : `Launch the campaign on ${where}`;
+  return `${what} · ${where}`;
+}
 export const ACTION_STATUS_WORDS: Record<ActionStatus, [string, string, StatusTone]> = {
   proposed: ['يحتاج قرارك', 'Needs your decision', 'sand'], approved: ['اعتُمد', 'Approved', 'quiet'], waiting: ['ينتظر', 'Waiting', 'sand'],
   done: ['نُفّذ', 'Done', 'success'], failed: ['تعذّر', 'Failed', 'danger'], refused: ['رُفض', 'Refused', 'quiet'], cancelled: ['أُلغي', 'Cancelled', 'quiet'],

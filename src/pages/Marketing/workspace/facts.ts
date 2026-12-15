@@ -1,5 +1,6 @@
 import { riyalFirst, withRiyal } from '@/components/ui/standard/format';
 import { formatDate } from '@/components/ui/standard/dates';
+import { OPTION_FACT_KEYS, RECORD_ID, optionValueWord } from '@/lib/projects/factWords';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
 import { displayNumber } from '../lib/displayNumber';
 
@@ -77,21 +78,6 @@ export const FACT_LABELS: Record<string, [string, string]> = {
 export const factLabel = (key: string, ar: boolean) => FACT_LABELS[key]?.[ar ? 0 : 1] ?? key;
 
 const PERCENT_KEYS = new Set(['down_payment_percent', 'during_construction_percent', 'on_handover_percent']);
-// Used only when the project's own field has no label for a value (useFactNames reads those first).
-const STATUS_WORDS: Record<string, [string, string]> = {
-  off_plan: ['على الخارطة', 'Off-plan'], ready: ['جاهز', 'Ready'], under_construction: ['تحت الإنشاء', 'Under construction'],
-  completed: ['مكتمل', 'Completed'], planned: ['مخطط', 'Planned'], sold_out: ['مباع بالكامل', 'Sold out'],
-  available: ['متاح للبيع', 'For sale'], available_on_map: ['متاح على الخارطة', 'For sale off-plan'], upcoming: ['قريبًا', 'Coming soon'],
-  excavation: ['الحفر', 'Excavation'], foundations: ['القواعد', 'Foundations'], structure: ['الهيكل الإنشائي', 'Structure'],
-  finishing: ['التشطيبات', 'Finishing'], facade_installation: ['تركيب الواجهات', 'Facades'],
-};
-const UNIT_WORDS: Record<string, [string, string]> = {
-  apartment: ['شقة', 'Apartment'], villa: ['فيلا', 'Villa'], townhouse: ['تاون هاوس', 'Townhouse'], floor: ['دور', 'Floor'],
-  duplex: ['دوبلكس', 'Duplex'], penthouse: ['بنتهاوس', 'Penthouse'], studio: ['استوديو', 'Studio'],
-};
-const OPTION_KEYS = new Set(['project_status', 'construction_status', 'unit_types']);
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * How a screen names what the project stores as a key or an id: the project's own option labels (its field's
  * options in the company's model) and the names of its city and district. `useFactNames()` gives the app's.
@@ -101,24 +87,18 @@ export interface FactNames {
   place: (model: 'cities' | 'districts', id: string, ar: boolean) => string | null;
 }
 
-/** One stored option value in words: the project's label, else a known word; a key or an id is never shown. */
+/** One stored option value in words (the shared wording in src/lib/projects/factWords.ts). */
 function optionWord(key: string, value: unknown, ar: boolean, names?: FactNames): string | null {
-  if (typeof value !== 'string' || !value.trim() || ID.test(value)) return null;
-  const own = names?.option(key, value, ar);
-  if (own) return own;
-  const known = (key === 'unit_types' ? UNIT_WORDS : STATUS_WORDS)[value];
-  if (known) return known[ar ? 0 : 1];
-  // Typed by hand (not a key): shown as typed.
-  return /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/.test(value) ? null : value;
+  return optionValueWord(key, value, ar, typeof value === 'string' ? names?.option(key, value.trim(), ar) : null);
 }
 
 /** A fact as it reads on screen. Ranges keep their unit; nothing missing turns into a zero; a key or an id is never shown. */
 export function factValue(key: string, value: unknown, ar: boolean, names?: FactNames): string {
   if (value === null || value === undefined || value === '') return '—';
   const sep = ar ? '، ' : ', ';
-  if (OPTION_KEYS.has(key)) {
+  if (OPTION_FACT_KEYS.has(key)) {
     const words = (Array.isArray(value) ? value : [value]).map((v) => optionWord(key, v, ar, names)).filter((w): w is string => !!w);
-    return words.length ? words.join(sep) : '—';
+    return words.length ? [...new Set(words)].join(sep) : '—';
   }
   if (key === 'location' && typeof value === 'object' && !Array.isArray(value)) {
     const loc = value as Record<string, unknown>;
@@ -126,7 +106,7 @@ export function factValue(key: string, value: unknown, ar: boolean, names?: Fact
     const parts = [place('districts', loc.district), place('cities', loc.city)].filter(Boolean);
     return parts.length ? parts.join(sep) : '—';
   }
-  if (typeof value === 'string' && ID.test(value)) {
+  if (typeof value === 'string' && RECORD_ID.test(value)) {
     return (key === 'city_name' || key === 'location' ? names?.place('cities', value, ar) : null) ?? '—';
   }
   if (key === 'handover_date' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {

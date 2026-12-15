@@ -132,6 +132,18 @@ describe('a package never opens a part to someone without its own key', () => {
   });
 });
 
+describe('choosing a style', () => {
+  it('saves the style and starts no AI work: that waits for the person\'s own press, after the cost', async () => {
+    const svc = fakeDb({ app_mkt_packages: { id: ID(7), project_id: PROJECT, parts: ['text', 'design'], goals: ['price'], title: 'Launch', purpose: 'paid', card_id: null, attention: null },
+      mos_design_profiles: { status: 'approved' }, mos_writing_settings: { is_enabled: true, default_profile_id: null } });
+    const user = fakeDb({}, { app_authorize: true }).client;
+    const r = await CONTENT_ACTIONS.package_advance!.run(ctx(svc.client, user, { package_id: ID(7), design_profile_id: STYLE }));
+    expect(r.status).toBe(200);
+    expect(svc.writes).toContainEqual(['update', 'app_mkt_packages', expect.objectContaining({ design_profile_id: STYLE })]);
+    expect(svc.writes.some(([op, t]) => op === 'insert')).toBe(false);
+  });
+});
+
 describe('an outdated material', () => {
   it('"still holds" on a post goes through the post\'s own facts check', async () => {
     const svc = fakeDb({ app_mkt_material_flags: { id: ID(5), project_id: PROJECT, material_kind: 'post', material_id: ID(6), reason: 'price_changed', unit_type: '', state: 'open', changes: [] } });

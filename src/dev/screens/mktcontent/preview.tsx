@@ -13,6 +13,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { aiUsageApi } from '@/lib/aiUsage/client';
 import { useMarketingClientsStore, type MarketingClient } from '@/lib/marketingClients';
+import { WriterError } from '@/lib/studioWriter/client';
 import { contentApi, type MaterialFlag, type PackageRow, type StylesOverview } from '@/lib/marketingContent/api';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
 import { Studio } from '@/pages/Marketing/StudioWorkspace';
@@ -42,7 +43,7 @@ export const calls: Array<{ method: string; args: unknown[] }> = [];
 
 const keys = role === 'none' ? [] : role === 'viewer'
   ? ['content.packages_view', 'content.outdated_view', 'content.styles_view', 'assets.usage_view']
-  : ['content.packages_view', 'content.package_make', 'content.outdated_view', 'content.outdated_update', 'content.styles_view', 'content.styles_default', 'assets.usage_view', 'assets.edit_image'];
+  : ['content.packages_view', 'content.package_make', 'content.outdated_view', 'content.outdated_update', 'content.recheck', 'content.styles_view', 'content.styles_default', 'assets.usage_view', 'assets.edit_image'];
 useAccessStore.setState({
   me: { user_id: uuid(90), is_owner: false, kinds: [], model_grants: [],
     workspaces: [{ id: uuid(30), kind: 'marketing', name_en: 'Marketing', name_ar: 'التسويق', member: true, can_configure: false, permissions: Object.fromEntries(keys.map((k) => [k, 'all'])) }] },
@@ -64,7 +65,7 @@ useMarketingClientsStore.setState({ status: 'ready', error: null, load: async ()
 
 const pkg = (n: number, over: Partial<PackageRow>): PackageRow => ({
   id: uuid(100 + n), client_id: COMPANY, project_id: P1, project_name: 'مشروع النخيل', campaign_id: null, title: `حزمة ${n}`, idea: null,
-  goals: ['leads'], cta: null, purpose: 'paid', parts: ['text', 'design'], formats: [], brochure_orientation: 'portrait', brochure_language: 'ar',
+  goals: ['introduce'], cta: null, purpose: 'paid', parts: ['text', 'design'], formats: [], brochure_orientation: 'portrait', brochure_language: 'ar',
   writing_profile_id: null, design_profile_id: null, brochure_profile_id: null, replaces: null, attention: null, content_id: null,
   created_by: uuid(90), created_at: ago(30 + n), updated_at: ago(n), card: null, design: null, brochure: null, flags: 0, ...over,
 });
@@ -132,7 +133,11 @@ Object.assign(contentApi, {
     packages = packages.map((p) => (p.id === id ? { ...p, ...picked } : p)); return { id };
   }),
   archivePackage: (id: string) => step('archivePackage', [id], () => { packages = packages.filter((p) => p.id !== id); return null; }),
-  prepareUpdate: (id: string) => step('prepareUpdate', [id], () => {
+  prepareUpdate: (id: string, goals?: string[]) => step('prepareUpdate', [id, goals], () => {
+    // A design has no saved goal of its own: the person is asked for the goal of the new words.
+    if (flags.find((f) => f.id === id)?.material_kind === 'design' && !goals?.length) {
+      throw new WriterError('no_goal', 'لا هدف محفوظًا لهذه المادة؛ اختر هدف الكلمات الجديدة.', 'no_goal');
+    }
     const made = pkg(packages.length + 20, { title: 'تحديث على الأسعار الحالية', replaces: { kind: 'post', id: uuid(900), flag_id: id } });
     packages = [made, ...packages];
     flags = flags.map((f) => (f.id === id ? { ...f, state: 'preparing', update_package_id: made.id } : f)); return { package_id: made.id };

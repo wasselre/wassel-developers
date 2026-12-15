@@ -249,6 +249,11 @@ await check('«still holds» on a post is the post\'s own facts check, from eith
   assert.ok(flag, 'the post is flagged');
   await refused(() => rpc('plain', 'app_mkt_flag_post_confirm', flag, 'no price in it'), /permission_required/);
   await refused(() => rpc('manager', 'app_mkt_flag_post_confirm', flag, 'no'), /note_required/);
+  // The post's own page gives its facts check to content.recheck alone: a writer who may prepare updates may not.
+  const writerRole = await role('content_writer');
+  await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values($1,'content.outdated_update','all') on conflict do nothing`, [writerRole]);
+  await q(`delete from app_workspace_role_permissions where role_id=$1 and permission_key='content.recheck'`, [writerRole]);
+  await refused(() => rpc('writer', 'app_mkt_flag_post_confirm', flag, 'The post does not mention the price'), /permission_required: content.recheck/);
   await rpc('manager', 'app_mkt_flag_post_confirm', flag, 'The post does not mention the price');
   assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [POST_A]), 0);
   assert.equal(await scalar(`select count(*)::int from mos_content_events where content_id=$1 and kind='facts_confirmed'`, [POST_A]), 1, 'recorded on the post');

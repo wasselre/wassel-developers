@@ -46,8 +46,9 @@ A part that cannot start says why in plain words on the package (`attention`): i
 the AI budget is closed, or the person lacks that part's own key (`needs_maker`). Each part starts only with the key that
 starts it on its own page (`studio.make`, `designer.make`, `studio.brochure_make`), held by whoever moves the package on:
 the package key never opens the writer, designer or brochure designer by itself. Approving the words (`card_approve`)
-starts the package's design at once, with the approver's keys. «متابعة الحزمة» is a visible button that starts whatever
-can start now. A style can be chosen on the package until its part exists; only approved styles are offered. Archiving a package keeps its parts; a warning it was answering waits for a decision again.
+starts the package's design at once (the design only), with the approver's keys. «أكمل الحزمة» is a visible button that
+starts whatever can start now, after the likely cost. A style can be chosen on the package until its part exists; only
+approved styles are offered, and choosing one only saves it: no AI work starts until «أكمل الحزمة». Archiving a package keeps its parts; a warning it was answering waits for a decision again.
 
 Requesting a package and preparing an update start AI work, so the likely cost is shown first (`useAiCostConfirm`,
 `docs/ai-billing.md`).
@@ -82,7 +83,8 @@ For each warning a person with `content.outdated_update` either:
   the new brochure is released for sending (`released_at`), not when it is made. A material with no saved goal (a
   campaign, an imported post) asks for the goal of the new words first (`no_goal`);
 - records that it **still holds** («ما زالت صحيحة», with the reason, 3 to 300 characters). For a post this is the
-  post's own facts check: `app_mkt_flag_post_confirm` records the same `facts_confirmed` event as «ما زالت صحيحة» on the
+  post's own facts check, so it also needs `content.recheck` (the key the post's page asks for) and a post the person
+  sees: `app_mkt_flag_post_confirm` records the same `facts_confirmed` event as «ما زالت صحيحة» on the
   post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`); or
 - records that it is **no longer used** («لم تعد مستخدمة»): it is not warned about again.
 

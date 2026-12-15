@@ -74,8 +74,8 @@ export function partState(p: PackageRow, part: PackagePart, lang: Lang): PartSta
 export function packageState(p: PackageRow, lang: Lang): { label: string; tone: Tone; stage: PartStage } {
   const stages = p.parts.map((part) => partState(p, part, lang).stage);
   const pick = (stage: PartStage, a: string, e: string) => ({ label: say(lang, a, e), tone: TONE[stage], stage });
-  if ((p.attention?.length ?? 0) > 0 || stages.includes('attention')) return pick('attention', 'يحتاج انتباهك', 'Needs you');
-  if (stages.length && stages.every((s) => s === 'done')) return pick('done', 'اكتمل', 'Complete');
+  if ((p.attention?.length ?? 0) > 0 || stages.includes('attention')) return pick('attention', 'تحتاج انتباهك', 'Needs you');
+  if (stages.length && stages.every((s) => s === 'done')) return pick('done', 'اكتملت', 'Complete');
   if (stages.includes('review')) return pick('review', 'بانتظار المراجعة', 'Waiting for review');
   return pick('working', 'قيد العمل', 'In progress');
 }

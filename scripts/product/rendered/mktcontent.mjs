@@ -112,6 +112,36 @@ async function main() {
       assert(await page.getByRole('button', { name: new RegExp(t('Spring launch', 'إطلاق الربيع')) }).getAttribute('aria-expanded') === 'true', 'The new package does not open.');
       await layout('package-open');
 
+      // A package that waits moves on by its own button, after the likely cost.
+      await open('/m/packages');
+      await page.getByRole('button', { name: /عرض نهاية السنة/ }).first().click();
+      await page.getByRole('button', { name: t('Move the package on', 'أكمل الحزمة') }).click();
+      await page.getByRole('dialog').last().getByRole('button').filter({ hasText: /متابعة|Continue|موافق|نعم|Go ahead|ابدأ|Start/ }).first().click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      assert((await page.evaluate(() => window.__calls?.map((c) => c.method) ?? [])).includes('advancePackage'), 'Moving the package on sent nothing.');
+      await page.getByRole('button', { name: t('Move the package on', 'أكمل الحزمة') }).waitFor();
+      await page.waitForTimeout(300);
+      await layout('package-advanced');
+
+      // A material with no saved goal asks for one before its update is prepared.
+      await open('/m/outdated');
+      await page.locator('li', { hasText: t('تصميم واجهة النوع (أ)', 'تصميم واجهة النوع (أ)') }).getByRole('button', { name: t('Prepare the update', 'جهّز التحديث') }).first().click();
+      await page.getByRole('dialog').last().getByRole('button').filter({ hasText: /متابعة|Continue|موافق|نعم|Go ahead|ابدأ|Start/ }).first().click();
+      await dialog().getByRole('heading', { name: t('Goal of the new words', 'هدف الكلمات الجديدة') }).waitFor();
+      await layout('update-goal');
+      const goalDialogs = await page.getByRole('dialog').count();
+      await dialog().getByRole('button', { name: new RegExp(t('Goals', 'الأهداف')) }).first().click();
+      await page.waitForTimeout(300);
+      await page.getByRole('dialog').last().getByRole('option').first().click().catch(async () => { await page.getByRole('dialog').last().getByRole('checkbox').first().click(); });
+      await page.waitForTimeout(200);
+      if (await page.getByRole('dialog').count() > goalDialogs) {
+        const done = page.getByRole('dialog').last().getByRole('button', { name: /^(تم|Done|اعتماد|Apply|حفظ|Save)$/ });
+        if (await done.count()) await done.first().click(); else await page.keyboard.press('Escape');
+      }
+      await page.waitForTimeout(200);
+      await dialog().getByRole('button', { name: t('Prepare the update', 'جهّز التحديث') }).click();
+      await page.waitForURL(/\/m\/packages\?.*open=/);
+
       // Preparing an update opens its package.
       await open('/m/outdated');
       await page.getByRole('button', { name: t('Prepare the update', 'جهّز التحديث') }).first().click();

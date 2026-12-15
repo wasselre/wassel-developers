@@ -44,6 +44,8 @@ export function OutdatedPage() {
   const { clientId } = useMarketingClient();
   const canView = useHas('marketing', 'content.outdated_view');
   const canUpdate = useHas('marketing', 'content.outdated_update');
+  // A post's «still holds» is its facts check, which its own page gives to content.recheck alone.
+  const canRecheck = useHas('marketing', 'content.recheck');
   const read = useLoad(() => (canView ? contentApi.flags(clientId, s.project || null, false) : Promise.resolve(null)), [canView, clientId, s.project]);
   const [box, setBox] = useState<Box>('open');
   const [busy, setBusy] = useState<string | null>(null);
@@ -136,7 +138,8 @@ export function OutdatedPage() {
                                     {t('جهّز التحديث', 'Prepare the update')}
                                   </Button>
                                   <ActionsMenu compact ariaLabel={t(`إجراءات أخرى: ${name}`, `More actions: ${name}`)} items={[
-                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setHolding(f); }, disabledReason: reasonBusy },
+                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setHolding(f); },
+                                      disabledReason: reasonBusy ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
                                     { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy },
                                   ]} />
                                 </>}

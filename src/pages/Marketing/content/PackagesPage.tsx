@@ -12,7 +12,6 @@ import { useMarketingClient } from '@/lib/marketingClients';
 import { contentApi, type NewPackage, type PackagePart, type PackageRow, type StylesOverview } from '@/lib/marketingContent/api';
 import { failureText, packageState, partState, PART_NAMES, when, type PartStage } from '@/lib/marketingContent/words';
 import { POST_GOALS } from '@/lib/studioWriter/core';
-import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -156,8 +155,10 @@ export function PackagesPage() {
                           styles={styles.data} canMake={canMake} busy={busy} search={location.search}
                           onAdvance={(stylesPicked) => void (async () => {
                             if (!stylesPicked && !await confirmCost({ feature: p.parts.includes('design') ? 'image_design' : p.parts.includes('brochure') ? 'brochure_design' : 'studio_writer', units: 1,
-                              what: { ar: `متابعة حزمة «${p.title}».`, en: `Moving the package "${p.title}" on.` } })) return;
-                            await act(() => contentApi.advancePackage(p.id, stylesPicked), ['لم يُتابَع الطلب. أعد المحاولة.', 'The package did not move on. Try again.']);
+                              what: { ar: `إكمال حزمة «${p.title}».`, en: `Moving the package "${p.title}" on.` } })) return;
+                            await act(() => contentApi.advancePackage(p.id, stylesPicked), stylesPicked
+                              ? ['لم يُحفظ النمط. أعد المحاولة.', 'The style was not saved. Try again.']
+                              : ['لم تكتمل الحزمة. أعد المحاولة.', 'The package did not move on. Try again.']);
                           })()}
                           onArchive={() => setArchiving(p)} />
                       ))}
@@ -194,8 +195,8 @@ export function PackagesPage() {
             </Choice>
           </FormRow>
         )}
-        <p className="mk-note">{t('تُكتب بنمط العميل المعتاد وتبدأ فور الإرسال. يُرسم التصميم تلقائيًا بعد اعتماد الكلمات، ويمكنك تغيير نمطه ونمط البروشور من الحزمة ما دام الجزء لم يبدأ.',
-          'The words are written in the client’s default style as soon as you send. The design is drawn by itself once the words are approved; you can change its style and the brochure’s on the package until that part starts.')}</p>
+        <p className="mk-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «أكمل الحزمة».',
+          'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Move the package on".')}</p>
         {error && <p className="mk-error" role="alert">{error}</p>}
       </Overlay>
 
@@ -292,11 +293,11 @@ function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvan
               {canMake && <Button tone="secondary" busy={busy && stuck} onClick={() => onAdvance()}
                 disabledReason={busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.')
                   : !stuck ? t('لا جزء متوقف الآن؛ كل جزء يتقدم وحده.', 'Nothing is held now; each part moves on by itself.') : undefined}>
-                {t('متابعة الحزمة', 'Move the package on')}
+                {t('أكمل الحزمة', 'Move the package on')}
               </Button>}
-              {canMake && <ActionsMenu label={t('إجراءات أخرى', 'More actions')} items={[
-                { key: 'archive', label: t('أرشفة الحزمة', 'Archive the package'), onClick: onArchive },
-              ]} />}
+              {canMake && <Button tone="quiet" onClick={onArchive} disabledReason={busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.') : undefined}>
+                {t('أرشفة الحزمة', 'Archive the package')}
+              </Button>}
               {p.content_id && <StandardLink to={`/m/content/${p.content_id}${search}`} tap>{t('فتح المادة', 'Open the post')}</StandardLink>}
             </div>
           )}

@@ -40,7 +40,7 @@ ON CONFLICT (key) DO NOTHING;
 WITH follows(held, added) AS (VALUES
   ('content.view', 'content.packages_view'), ('studio.view', 'content.packages_view'), ('designer.view', 'content.packages_view'), ('studio.brochure_make', 'content.packages_view'),
   ('studio.make', 'content.package_make'), ('designer.make', 'content.package_make'), ('studio.brochure_make', 'content.package_make'),
-  ('content.view', 'content.outdated_view'), ('campaigns.view', 'content.outdated_view'), ('studio.view', 'content.outdated_view'),
+  ('content.view', 'content.outdated_view'), ('studio.view', 'content.outdated_view'),
   ('designer.view', 'content.outdated_view'), ('studio.brochure_make', 'content.outdated_view'),
   ('content.recheck', 'content.outdated_update'), ('studio.make', 'content.outdated_update'), ('designer.make', 'content.outdated_update'),
   ('assets.library', 'assets.usage_view'),
@@ -645,8 +645,8 @@ END $$;
 
 -- «ما زالت صحيحة» for a post, from «مواد قديمة»: recorded as the post's own facts check (the event confirm_content
 -- writes, with the facts as they are now), which also settles its warnings here (mkt_flag_post_confirmed_trg). Holders
--- of content.outdated_update, for a post of a client they see. A post whose facts check is not stale or unchecked only
--- settles the warning.
+-- of content.outdated_update who also hold content.recheck (the key the post's own page asks for), for a post they
+-- see. A post whose facts check is not stale or unchecked only settles the warning.
 CREATE FUNCTION public.app_mkt_flag_post_confirm(p_flag uuid, p_note text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.mw_require('content.outdated_update'); f public.app_mkt_material_flags; c public.mos_content;
@@ -654,7 +654,9 @@ DECLARE me uuid := app_private.mw_require('content.outdated_update'); f public.a
 BEGIN
   IF char_length(why) < 3 OR char_length(why) > 300 THEN RAISE EXCEPTION 'note_required: Say why it still holds' USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO f FROM public.app_mkt_material_flags x WHERE x.id = p_flag FOR UPDATE;
-  IF f.id IS NULL OR f.material_kind <> 'post' OR NOT (f.mkt_client_id = ANY (app_private.mkt_visible_clients())) THEN
+  PERFORM app_private.mw_require('content.recheck');
+  IF f.id IS NULL OR f.material_kind <> 'post' OR NOT (f.mkt_client_id = ANY (app_private.mkt_visible_clients()))
+     OR NOT app_private.mk_content_visible(f.material_id) THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'WS404';
   END IF;
   IF f.state NOT IN ('open', 'preparing', 'ready') THEN RAISE EXCEPTION 'flag_closed' USING ERRCODE = 'WS409'; END IF;

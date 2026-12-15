@@ -90,9 +90,11 @@ const PART_WHO: Record<PackagePart, [string, string]> = {
  * Starts or moves on every part that can go now, and records why the others wait. Safe to run again: a part that has
  * started is left to its own page.
  */
-async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: Attention[] }> {
+async function advance(ctx: StudioCtx, pkg: PackageRow, only?: PackagePart[]): Promise<{ attention: Attention[] }> {
   const { svc, actor } = ctx;
-  const waits: Attention[] = [];
+  // Moving on only some parts keeps what the others last said.
+  const kept = pkg.attention ?? [];
+  const waits: Attention[] = only ? kept.filter((a) => !only.includes(a.part)) : [];
   const patch: Record<string, unknown> = {};
   // Called right before a part starts work: a part already under way is left to its own page and needs no key here.
   const allowed = async (part: PackagePart) => {
@@ -101,6 +103,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
     throw new Refused(403, 'needs_maker', `يبدأ هذا الجزء ${ar} لديه صلاحيته؛ اطلب منه متابعة الحزمة.`, `This part is started by ${en} who holds its permission; ask them to move the package on.`);
   };
   const run = async (part: PackagePart, step: () => Promise<void>) => {
+    if (only && !only.includes(part)) return;
     try { await step(); } catch (e) {
       if (!(e instanceof Refused)) console.error(`[content] package ${pkg.id} ${part}: ${e instanceof Error ? e.message : String(e)}`);
       waits.push(asAttention(part, e));
@@ -259,6 +262,8 @@ async function packageAdvance(ctx: StudioCtx): Promise<StudioReply> {
         if (u2.error) throw fail('card style', u2.error);
       }
     }
+    // Choosing a style starts nothing: AI work starts on the person's own «أكمل الحزمة», after its likely cost.
+    return ok({ id: pkg.id, attention: pkg.attention ?? [] });
   }
   const { attention } = await advance(ctx, pkg);
   return ok({ id: pkg.id, attention });
@@ -406,7 +411,7 @@ async function flagDecide({ svc, user, body, actor }: StudioCtx): Promise<Studio
 afterCardApproved.push(async (ctx, cardId) => {
   const r = await ctx.svc.from('app_mkt_packages').select(PACKAGE_COLS).eq('card_id', cardId).is('archived_at', null).is('design_id', null);
   if (r.error) throw fail('package read', r.error);
-  for (const pkg of (r.data ?? []) as PackageRow[]) if (pkg.parts.includes('design')) await advance(ctx, pkg);
+  for (const pkg of (r.data ?? []) as PackageRow[]) if (pkg.parts.includes('design')) await advance(ctx, pkg, ['design']);
 });
 
 const MAKE: Need = ['marketing', 'content.package_make'];

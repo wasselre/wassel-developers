@@ -32,6 +32,7 @@
 .mk-actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; }
 .mk-line { display: flex; align-items: center; gap: var(--standard-space-12); min-height: var(--standard-tap-computer); padding: var(--standard-space-8) var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); background: var(--standard-danger-surface); color: var(--standard-danger); font-size: var(--standard-text-16); }
 .mk-line > span { flex: 1 1 auto; min-width: 0; }
+.mk-line > :not(span) { flex: none; white-space: nowrap; }
 .mk-line--quiet { background: var(--standard-white); color: var(--standard-earth); }
 .mk-note { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); line-height: var(--standard-line-paragraph); }
 .mk-error { margin: 0; font-size: var(--standard-text-14); color: var(--standard-danger); }
@@ -65,4 +66,9 @@
   .mk-row--still .mk-row__side { flex: 1 0 100%; justify-content: flex-end; flex-wrap: wrap; }
   .mk-parts, .mk-styles, .mk-facts, .mk-editor { grid-template-columns: minmax(0, 1fr); }
   .mk-editor__stage { min-height: 220px; }
+}
+
+/* On the phone a package row's parts wrap rather than hide which part waits. */
+@media (max-width: 767px) {
+  .mk-row__sub { white-space: normal; }
 }

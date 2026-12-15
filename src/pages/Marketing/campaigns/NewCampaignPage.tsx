@@ -3,6 +3,7 @@
  * agent prepares it from a project, a goal and a budget (a proposal that spends nothing until approved); an ad
  * campaign the person sets up; a field campaign (billboard, exhibition…) that gets its counted links and QR codes next.
  */
+import { MarketingPageHead } from '../MarketingPageHead';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Bot } from 'lucide-react';
@@ -49,7 +50,7 @@ export function NewCampaignPage({ api = campaignsApi }: { api?: CampaignsApi }) 
   const back = () => navigate(s.href('/m/campaigns'));
 
   if (!kind) {
-    return <div className="mw-page cmp-page"><NoAccessState message={t('لا يسمح دورك بإنشاء حملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not allow creating a campaign. A marketing manager can grant it in Roles settings.')} /></div>;
+    return <div className="mw-page cmp-page"><MarketingPageHead title={t('حملة جديدة', 'New campaign')} /><NoAccessState message={t('لا يسمح دورك بإنشاء حملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not allow creating a campaign. A marketing manager can grant it in Roles settings.')} /></div>;
   }
 
   const budget = numberOrNull(typed.budget);

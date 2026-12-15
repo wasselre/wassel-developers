@@ -1,5 +1,5 @@
 /* Marketing «الحملات» (/m/campaigns, /m/campaigns/new, /m/campaigns/:id). Every rule sits under .cmp-page or .cmp-*. */
-.mw-page.cmp-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
+.mw-page.cmp-page { font-family: var(--standard-font-family); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; padding-bottom: var(--standard-space-16); }
 .cmp-page > *, .cmp-stack > *, .cmp-columns > * { min-width: 0; }
 .cmp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); min-width: 0; }
 .cmp-page .cmp-figures { gap: var(--standard-space-12); margin: 0; }
@@ -8,7 +8,7 @@
 /* A warning that applies now: one compact line (P13.S7.3, S7.4). */
 .cmp-line { margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12);
   background: var(--standard-white); color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-interface); }
-.cmp-back { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-height: var(--standard-tap-computer); padding-inline: var(--standard-space-8);
+.cmp-back { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-height: var(--standard-tap-phone); padding-inline: var(--standard-space-8);
   border-radius: var(--standard-radius-12); color: var(--standard-earth); font-weight: var(--standard-weight-bold); text-decoration: none; }
 .cmp-back:is(:hover, :focus-visible) { background: var(--standard-divider-10); }
 
@@ -105,3 +105,4 @@
 
 /* The content tab: CampaignDetail without its own page head (campaigns/CampaignPage.tsx). */
 .campaign-embedded-actions { display: flex; justify-content: flex-end; margin-block-end: var(--standard-space-12); }
+@media (min-width: 768px) { .cmp-back { min-height: var(--standard-tap-computer); } }

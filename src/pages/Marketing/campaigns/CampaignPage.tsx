@@ -76,7 +76,7 @@ export function CampaignPage({ api = campaignsApi, content }: { api?: CampaignsA
   const back = <Link className="app-back cmp-back" to={s.href('/m/campaigns')}><Back size={16} aria-hidden="true" /> {t('الحملات', 'Campaigns')}</Link>;
 
   if (failure && !data) {
-    if (isAccessDenied(failure.error)) return <div className="mw-page cmp-page"><NoAccessState message={t('لا يسمح دورك بفتح هذه الحملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not open this campaign. A marketing manager can grant it in Roles settings.')} /></div>;
+    if (isAccessDenied(failure.error)) return <div className="mw-page cmp-page"><MarketingPageHead title={t('الحملة', 'Campaign')} back={back} /><NoAccessState message={t('لا يسمح دورك بفتح هذه الحملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not open this campaign. A marketing manager can grant it in Roles settings.')} /></div>;
     return (
       <div className="mw-page cmp-page">
         <MarketingPageHead title={t('الحملة', 'Campaign')} back={back} />
@@ -84,7 +84,7 @@ export function CampaignPage({ api = campaignsApi, content }: { api?: CampaignsA
       </div>
     );
   }
-  if (!data) return <div className="mw-page cmp-page"><LoadingShapes variant="record" label={t('جارٍ تحميل الحملة…', 'Loading the campaign…')} /></div>;
+  if (!data) return <div className="mw-page cmp-page"><MarketingPageHead title={t('الحملة', 'Campaign')} back={back} /><LoadingShapes variant="record" label={t('جارٍ تحميل الحملة…', 'Loading the campaign…')} /></div>;
 
   const c = data.campaign;
   const f = formats(ar, data.currency);

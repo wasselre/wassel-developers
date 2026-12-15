@@ -125,6 +125,8 @@ function CampaignList({ api, views }: { api: CampaignsApi; views: React.ReactNod
   const totals = list?.totals;
   const spendKnown = totals ? (totals.spend_complete ? f.money(totals.spend) : f.money(totals.spend_known_part)) : undefined;
   const coverage = list?.coverage.state;
+  // «يحتاج قرارك» lists only what this person may decide: a proposal (agent_approve), a budget request (budget_plan), a change (actions_decide).
+  const mine = (list?.attention ?? []).filter((a) => a.kind === 'proposal' ? list!.can.agent_approve : a.kind === 'budget_request' ? list!.can.budget_plan : list!.can.actions_decide);
   return (
     <div className="mw-page cmp-page">
       <MarketingPageHead title={t('الحملات', 'Campaigns')} help={help} views={views} primary={primary} refresh={{ onClick: () => { load().catch(() => undefined); } }} />
@@ -147,7 +149,7 @@ function CampaignList({ api, views }: { api: CampaignsApi; views: React.ReactNod
               ? t('الإنفاق ناقص: لم تُستورد أرقام ميتا بعد، فالرقم هو الجزء المعروف فقط.', 'Spend is incomplete: Meta’s numbers have not been imported yet, so the figure is only the known part.')
               : t('الإنفاق ناقص: بعض أرقام المنصات لا تغطي الفترة كلها، فالرقم هو الجزء المعروف فقط.', 'Spend is incomplete: some platform numbers do not cover the whole period, so the figure is only the known part.')}</p>}
             {(totals.value_missing ?? 0) > 0 && <p className="cmp-line" role="note">{t(`${f.n(totals.value_missing)} من المبيعات بلا سعر مسجّل، فقيمة المبيعات المعروضة جزء منها.`, `${f.n(totals.value_missing)} sales have no price recorded, so the sales value shown is part of it.`)}</p>}
-            {list.attention.length > 0 && <AttentionCards items={list.attention} can={list.can} f={f} api={api} ask={decision.ask} />}
+            {mine.length > 0 && <AttentionCards items={mine} can={list.can} f={f} api={api} ask={decision.ask} />}
             <MarketingFilterRow label={t('تصفية الحملات', 'Filter the campaigns')} filters={filters} onClear={clear} resultCount={list.campaigns.length} />
             {list.campaigns.length === 0 && !filtered
               ? <EmptyLine message={t('لا حملات بعد. تظهر هنا كل حملة إعلانية أو ميدانية مع نتائجها حتى البيع.', 'No campaigns yet. Each ad or field campaign appears here with its results through to sales.')}

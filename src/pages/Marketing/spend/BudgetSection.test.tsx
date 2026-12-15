@@ -41,7 +41,8 @@ describe('BudgetSection', () => {
   });
   it('hides the decision buttons without the budget permission', async () => {
     const { words, buttons } = await shown(view());
-    expect(words).toContain('يحتاج قرارك');
+    expect(words).toContain('طلبات بانتظار القرار');
+    expect(words).not.toContain('يحتاج قرارك');
     expect(buttons.some((b) => b.includes('اعتمد'))).toBe(false);
   });
   it('offers the decision to the person who may decide', async () => {

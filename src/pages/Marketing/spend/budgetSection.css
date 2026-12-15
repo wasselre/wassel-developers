@@ -11,3 +11,7 @@
   padding: var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); }
 .budget-request > div:first-child { min-width: 0; flex: 1 1 16rem; }
 .budget-request__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.budget-section { font-family: var(--standard-font-family); }
+/* The campaign name opens it: a full tap target (B3.2). */
+.budget-link { display: inline-flex; align-items: center; min-height: var(--standard-tap-phone); }
+@media (min-width: 768px) { .budget-link { min-height: var(--standard-tap-computer); } }

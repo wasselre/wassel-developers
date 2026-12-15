@@ -87,7 +87,7 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
 
   const campaignColumns: DataColumn<Row & Record<string, unknown>>[] = [
     { key: 'name', label: text('الحملة', 'Campaign'), kind: 'text', primary: true, phone: 'title', render: (r) =>
-      <Link className="standard-link" to={`/m/campaigns/${r.id}?tab=agent`}><bdi>{r.name}</bdi></Link> },
+      <Link className="standard-link budget-link" to={`/m/campaigns/${r.id}?tab=agent`}><bdi>{r.name}</bdi></Link> },
     { key: 'project_name', label: text('المشروع', 'Project'), kind: 'text', phone: 'fact', render: (r) => <bdi>{r.project_name ?? '—'}</bdi> },
     { key: 'platforms', label: text('أين', 'Where'), kind: 'text', phone: 'fact', render: (r) =>
       <span>{r.kind === 'offline' ? text('ميدانية', 'Offline') : r.platforms.map((p) => platformLabel(p, ar)).join(' · ') || '—'}</span> },
@@ -131,17 +131,17 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
     <KeyFigures className="spend-figures spend-figures--four" label={text('أرقام الميزانية', 'Budget figures')} items={figures} />
 
     {data.requests.length > 0 && <div className="budget-requests">
-      <h3>{text('يحتاج قرارك', 'Needs your decision')}</h3>
+      <h3>{data.can.budget_plan ? text('يحتاج قرارك', 'Needs your decision') : text('طلبات بانتظار القرار', 'Requests awaiting a decision')}</h3>
       <ul>{data.requests.map((q) => <li key={q.id} className="budget-request">
         <div>
-          <Link className="standard-link" to={`/m/campaigns/${q.campaign_id}?tab=agent`}><bdi>{q.campaign}</bdi></Link>
+          <Link className="standard-link budget-link" to={`/m/campaigns/${q.campaign_id}?tab=agent`}><bdi>{q.campaign}</bdi></Link>
           <span> · {q.kind === 'initial' ? text('ميزانية أولى', 'First budget') : text('زيادة', 'Increase')} <Money value={q.amount} ar={ar} /></span>
           {(q.reason_ar || q.reason_en) && <p className="budget-quiet">{ar ? q.reason_ar ?? q.reason_en : q.reason_en ?? q.reason_ar}</p>}
           {!q.path_done && <p className="budget-quiet">{text('موافقة العميل على الصرف لم تكتمل بعد.', 'The client’s spend approval is not complete yet.')}</p>}
         </div>
         {data.can.budget_plan && <div className="budget-request__actions">
           <Button tone="secondary" onClick={() => setDeciding({ request: q, decision: 'refuse' })}>{text('ارفض', 'Refuse')}</Button>
-          <Button disabledReason={!q.path_done ? text('بانتظار موافقة العميل على الصرف', 'Waiting for the client’s spend approval') : undefined}
+          <Button tone="secondary" disabledReason={!q.path_done ? text('بانتظار موافقة العميل على الصرف', 'Waiting for the client’s spend approval') : undefined}
             onClick={() => setDeciding({ request: q, decision: 'approve' })}>{text('اعتمد', 'Approve')}</Button>
         </div>}
       </li>)}</ul>

@@ -76,7 +76,7 @@ export function AnalysisPage() {
     try { await api.summarise(query); await analysis.reload(); } catch (e) { fail(e); } finally { setWorking(null); }
   };
   const n = (count: number, ar: [string, string, string, string], en: [string, string]) => counted(count, ar, en, language);
-  const negativeHint = (k: number) => text(k === 1 ? 'منها واحدة سلبية' : k === 2 ? 'منها اثنتان سلبيتان' : `منها ${k} آراء سلبية`, `${k} negative`);
+  const negativeHint = (k: number) => text(`السلبية: ${k}`, `${k} negative`);
   const offReason = !can.analysis_run ? text('يحتاج صلاحية «قراءة الآراء بالذكاء الاصطناعي».', 'Needs the "Read opinions with AI" permission.')
     : !on ? text('قراءة الآراء بالذكاء الاصطناعي متوقفة لشركتك.', 'Reading opinions with AI is off for your company.') : undefined;
   const readReason = offReason ?? (a && a.unread === 0 ? text('قُرئ كل ما كُتب في هذه الفترة.', 'Everything written in this period is read.') : undefined);

@@ -6,7 +6,7 @@ import { Switch } from '@/components/ui/standard/Field';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { marketingEngagementCapability, type EngagementAction } from '@/lib/isolation/marketingEngagement';
-import { counted, ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
+import { ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
 import { useEngagementApi, useEngagementMe, useRead } from './shared';
 import './engagement.css';
 
@@ -83,7 +83,7 @@ export function EngagementSettings() {
                 : text('تُقرأ التعليقات والرسائل الجديدة خلال دقائق من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. وإن أوقفته تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
                   'New comments and messages are read within minutes of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
-        {timerSwitch && Boolean(timerReady.error) && (!timerHidden || !timerOn) && (
+        {timerSwitch && Boolean(timerReady.error) && !timerHidden && (
           <FailureBanner message={reasonText(timerReady.error, language)} attempt={timerAttempt}
             onRetry={() => { setTimerHidden(false); setTimerAttempt((n) => n + 1); void timerReady.reload(); }} onClose={() => setTimerHidden(true)} />)}
       </section>
@@ -103,10 +103,10 @@ export function EngagementSettings() {
             attempt={syncAttempt} onRetry={() => { setSyncAttempt((n) => n + 1); void syncStatus.reload(); }} onClose={() => setSyncHidden(true)} />)}
         {unmatched.map(([p, r]) => (
           <p key={p} className="eng-line">{text(
-            `${platformWord(p, 'ar')}: لم تُقرأ في آخر قراءة تعليقات ${counted(r.no_account ?? 0, ['منشور واحد', 'منشورين', 'منشورات', 'منشورًا'], ['', ''], 'ar')} لأنها نُشرت من حساب غير مربوط. ${canConnect ? 'اربط الحساب الذي نُشرت منه من «حسابات النشر».' : 'اطلب ربط الحساب ممن يدير حسابات النشر.'}`,
-            `${platformWord(p, 'en')}: ${r.no_account} ${r.no_account === 1 ? 'post was' : 'posts were'} not matched to a connected account, so their comments were not read on the last read. ${canConnect ? 'Connect the account they were posted from in Publishing accounts.' : 'Ask whoever manages publishing accounts to connect it.'}`)}</p>))}
+            `${platformWord(p, 'ar')} — منشورات لا يُعرف حسابها المربوط: ${r.no_account ?? 0}. ${canConnect ? 'اربط حسابها من «حسابات النشر» لتُجلب تعليقاتها.' : 'اطلب ربط حسابها ممن يدير حسابات النشر.'}`,
+            `${platformWord(p, 'en')} — posts with no connected account: ${r.no_account ?? 0}. ${canConnect ? 'Connect their account in Publishing accounts so their comments are fetched.' : 'Ask whoever manages publishing accounts to connect it.'}`)}</p>))}
         {unread.map((p) => (
-          <p key={`x-${p}`} className="eng-line">{text(`${platformWord(p, 'ar')}: تعذّرت قراءة تعليقاتها في آخر قراءة، وتُعاد المحاولة تلقائيًا.`,
+          <p key={`x-${p}`} className="eng-line">{text(`${platformWord(p, 'ar')}: تعذّر جلب تعليقاتها في المرة الأخيرة، وتُعاد المحاولة تلقائيًا.`,
             `${platformWord(p, 'en')}: its comments could not be read on the last read; it tries again by itself.`)}</p>))}
       </section>
     </div>

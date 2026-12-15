@@ -24,7 +24,7 @@ The Management API commands above need `SUPABASE_ACCESS_TOKEN`. The rollout also
 The official WhatsApp lines' timer (`app-whatsapp-cloud-tick`) runs at a company only when its vault holds
 `whatsapp_cloud_tick_secret` and its deployment holds the same value as `APP_WA_CLOUD_TICK_SECRET`. It drives flows,
 broadcasts and the template and line-health reads that raise Meta alerts at every company (migration
-`20261222400000`, `docs/whatsapp/workspace.md` "Meta alerts"). So both are a standard step, with no person
+`20261223200000`, `docs/whatsapp/workspace.md` "Meta alerts"). So both are a standard step, with no person
 (`scripts/fleet/lib/cloudTick.mjs`):
 
 - **A new company:** `new-company.mjs`'s hosting step creates the vault secret once and gives the deployment the same value.

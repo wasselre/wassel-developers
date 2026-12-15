@@ -485,7 +485,7 @@ are in the sales agreement); the estimate uses the recorded list rate and says s
 
 **Every company, from its own reads (review BW-3; coordinator decision 15 Dec, owner may reverse).** Meta sends
 account and template changes only to the app's one default webhook, the test company's. So migration
-`20261222400000_whatsapp_meta_alerts_from_reads.sql` also raises the alerts from the reads each company already makes
+`20261223200000_whatsapp_meta_alerts_from_reads.sql` also raises the alerts from the reads each company already makes
 on the official lines' timer: its templates and its numbers' health (every six hours). Templates are read per
 account (`app_whatsapp_templates_due_accounts`): every 15 minutes while a scheduled broadcast or an active flow uses
 one, again in the 5 minutes before a scheduled broadcast sends, every 10 minutes while one is in Meta's review, and

@@ -119,7 +119,7 @@ export async function syncTemplates(wabaId?: string, given?: string): Promise<nu
 }
 
 /**
- * The timer's template reads (Meta alerts, migration 20261222400000): each account the database says is due (in use by
+ * The timer's template reads (Meta alerts, migration 20261223200000): each account the database says is due (in use by
  * a scheduled broadcast or an active flow, about to send, in review, or six hours old) is read on its own, so one failing
  * account neither stops the others nor is called again for an hour.
  */

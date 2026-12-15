@@ -116,7 +116,7 @@ The sign-up, Vault, control-plane, metering, wallet and hidden-number additions 
 
 ### The timer
 
-`app-whatsapp-cloud-tick` calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages, template reads (`app_whatsapp_templates_due_accounts`, migration `20261222400000`) or line-health reads are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. New companies and each fleet rollout set that secret and the deployment's matching variable as a standard step (`scripts/fleet/lib/cloudTick.mjs`, `docs/fleet/releases.md`). The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`. The W5 migrations do not replace `app_whatsapp_cloud_due`.
+`app-whatsapp-cloud-tick` calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages, template reads (`app_whatsapp_templates_due_accounts`, migration `20261223200000`) or line-health reads are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. New companies and each fleet rollout set that secret and the deployment's matching variable as a standard step (`scripts/fleet/lib/cloudTick.mjs`, `docs/fleet/releases.md`). The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`. The W5 migrations do not replace `app_whatsapp_cloud_due`.
 
 ### Seeing the screens without a database
 

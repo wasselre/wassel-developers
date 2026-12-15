@@ -1,5 +1,5 @@
 /**
- * Migration 20261222400000_whatsapp_meta_alerts_from_reads on the real migrations, in a throwaway database: the
+ * Migration 20261223200000_whatsapp_meta_alerts_from_reads on the real migrations, in a throwaway database: the
  * template and number reads every company makes raise the same Meta alerts as the webhook, and a change seen by both
  * sources is told once. Synthetic data only; nothing is sent.
  */
@@ -33,7 +33,7 @@ beforeAll(async () => {
     CREATE OR REPLACE FUNCTION app_private.whatsapp_line_held(p text) RETURNS boolean LANGUAGE sql AS $f$ SELECT false $f$;
     CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_health_due() RETURNS SETOF text LANGUAGE sql AS $f$ SELECT NULL::text WHERE false $f$;
     CREATE OR REPLACE FUNCTION app_private.module_on(p text) RETURNS boolean LANGUAGE sql AS $f$ SELECT true $f$;`);
-  await db.exec(readFileSync('supabase/migrations/20261222400000_whatsapp_meta_alerts_from_reads.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261223200000_whatsapp_meta_alerts_from_reads.sql', 'utf8'));
   await q('update app_whatsapp_line_alert_settings set recipient_user_ids = $1', [[PEOPLE.manager]]);
   await q(`update app_whatsapp_connections set paired_phone = expected_phone, pairing_enabled = true where session_name = 'app_cloud_a'`);
   await q(`insert into app_whatsapp_templates(template_id, waba_id, name, language, category, status, quality_score, synced_at)
@@ -46,7 +46,7 @@ beforeEach(async () => {
   await db.exec("DELETE FROM app_whatsapp_meta_events; DELETE FROM notifications WHERE kind = 'whatsapp_meta_alert';");
 });
 
-describe('Meta alerts from each company\'s own reads (migration 20261222400000)', () => {
+describe('Meta alerts from each company\'s own reads (migration 20261223200000)', () => {
   it('a template read that finds it paused tells the line-alert people, once; back to approved says so', async () => {
     await readTemplate({ status: 'PAUSED' });
     await readTemplate({ status: 'PAUSED' });

@@ -7,7 +7,7 @@ import { nodeRoute } from '../_lib/whatsappCloud/nodeRoute.js';
  * (app-whatsapp-cloud-tick, migration 20261103210200) and this company's vault holds the same
  * secret. One round: flow steps that are due, then broadcast messages, then the templates of
  * each account that is due (in use by a scheduled broadcast or an active flow every 15 minutes, just before a broadcast
- * sends, in Meta's review, or six hours old; their changes raise Meta alerts, migration 20261222400000; a failing account
+ * sends, in Meta's review, or six hours old; their changes raise Meta alerts, migration 20261223200000; a failing account
  * waits an hour), then official lines whose health is six hours old. Each part stops at its own time budget and leaves the rest for the
  * next minute.
  */

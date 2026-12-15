@@ -80,7 +80,9 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   const ar = language === 'ar';
   const t = TEXT[language];
   // The WhatsApp key, or the Sales key a salesperson holds for chats they can open (the database checks the chat).
-  const canManage = useHas('whatsapp', 'whatsapp.consent.manage') || useHas('sales', 'conversations.consent_record');
+  const hasManage = useHas('whatsapp', 'whatsapp.consent.manage');
+  const hasRecord = useHas('sales', 'conversations.consent_record');
+  const canManage = hasManage || hasRecord;
   const [saved, setSaved] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);

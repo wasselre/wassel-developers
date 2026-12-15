@@ -6,7 +6,11 @@ const f = vi.hoisted(() => ({
   consent: vi.fn(), record: vi.fn(), withdraw: vi.fn(), stop: vi.fn(), off: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: f.language }) }));
-vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'whatsapp.consent.manage' && f.canManage }));
+// A real hook, as useHas is, so a hook called only on some renders fails here as it would in the app.
+vi.mock('@/lib/access/useAccess', async () => {
+  const { useState } = await import('react');
+  return { useHas: (_kind: string, key: string) => { useState(0); return key === 'whatsapp.consent.manage' && f.canManage; } };
+});
 vi.mock('@/lib/whatsappCloud/stopList', () => ({ loadStopEntry: f.stop, loadMarketingOff: f.off }));
 vi.mock('@/lib/whatsappCloud/consent', async (original) => ({
   ...(await original<typeof import('@/lib/whatsappCloud/consent')>()),
@@ -79,6 +83,14 @@ describe('MarketingConsent', () => {
     await mount();
     expect(all()).toContain('turned marketing messages off in WhatsApp');
     expect(button('Record the agreement')).toBeUndefined();
+  });
+
+  it('keeps working when the access answer arrives after it opened', async () => {
+    f.canManage = false;
+    await mount();
+    f.canManage = true;
+    await act(async () => { view!.update(<MarketingConsent open chatWid={WID} onClose={() => undefined} />); });
+    expect(button('Record the agreement')).toBeTruthy();
   });
 
   it('says marketing still reaches them while the company does not require an agreement', async () => {

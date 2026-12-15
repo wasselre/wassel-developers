@@ -54,7 +54,8 @@ section uses, so both agree.
 
 A link (`app_mkt_campaign_links`) has an 8-character code. Its public address is `/c/<code>` (rewritten in
 `middleware.ts` to `/api/campaign-link?code=<code>` on the app's address, under the same capability checks as any
-`/api` path, and never passing the query on; capability `src/lib/isolation/campaignLinks.ts`):
+`/api` path, and never passing the query on; capability `src/lib/isolation/campaignLinks.ts`). Any other address in
+`/c/` (a mistyped or made-up code) goes there with no code and is answered 404, never with the app's page:
 
 - **website**: a redirect to the https page with `utm_source=<placement>`, `utm_medium=offline`, `utm_id=wsl-<code>`;
   the website's lead attribution reads `wsl-` and credits the campaign (channel `offline`).
@@ -127,8 +128,9 @@ Since `20261224100000` a request in the list may carry its wording in English as
 `scope_en`, `excludes_en`). Campaigns' openers pass it through `mkt_spend_approval_open(…, p_en)`, the eight-argument
 form; a request without English, or with empty English, shows its Arabic on the English screen (`requestWords` in
 `src/pages/Marketing/home/Approvals.tsx`). Agreed with Plans and Home, who own the list. The summary is cut to the
-list's 300 characters, so a long budget reason still opens the request (it used to fail and stay 'unopened'); the
-whole reason shows under «السبب».
+list's 300 characters and ends with «…» (`mkt_cut`, `20261225500000`), so a long budget reason still opens the
+request (it used to fail and stay 'unopened'); the whole reason shows under «السبب». A person types a budget reason
+once, so no English reason is kept for it and the English screen shows it as typed.
 
 When the Plans and Home section's approval list exists (`public.app_mkt_approval_request_open`, found through
 `to_regprocedure`), every new budget request and every agent proposal opens a «spend» request for the campaign there.

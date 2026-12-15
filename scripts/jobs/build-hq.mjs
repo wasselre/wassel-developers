@@ -79,7 +79,7 @@ if (bundleProblem) {
   throw Error(`${bundleProblem}; the build was removed.`);
 }
 writeFileSync(dir + '/version.json', JSON.stringify({ commit: sha, application: 'wassel-hq', controlProjectRef: ref, dataOrigin: origin }) + '\n');
-writeFileSync(dir + '/vercel.json', JSON.stringify({ version: 2, headers: [{ source: '/(.*)', headers: [{ key: 'X-Frame-Options', value: 'DENY' }, { key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }, { source: '/version.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] }] }, null, 2) + '\n');
+writeFileSync(dir + '/vercel.json', JSON.stringify({ version: 2, headers: [{ source: '/(.*)', headers: [{ key: 'X-Frame-Options', value: 'DENY' }, { key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }, { source: '/version.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] }] }, null, 2) + '\n');
 const html = readFileSync(dir + '/index.html', 'utf8').replace('</head>', `<meta name="source-commit" content="${sha}" /></head>`);
 writeFileSync(dir + '/index.html', html);
 console.log(JSON.stringify({ artifact: dir, source: sha, controlRef: ref, dataOrigin: origin }));

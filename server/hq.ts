@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { createApp, settlePending } from './app';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SECURITY = { 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
+const SECURITY = { 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin', 'X-Robots-Tag': 'noindex, nofollow' };
 
 export const hqFileHeaders = (path: string): Record<string, string> =>
   path === '/version.json' ? { ...SECURITY, 'Cache-Control': 'no-store' } : SECURITY;

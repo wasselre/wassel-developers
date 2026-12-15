@@ -104,7 +104,7 @@ steps:
           const page = await fetch('http://hq:8080/'); const html = await page.text();
           const version = await (await fetch('http://hq:8080/version.json')).json();
           const ok = page.status === 200 && html.includes('source-commit') && page.headers.get('x-frame-options') === 'DENY'
-            && page.headers.get('x-content-type-options') === 'nosniff' && page.headers.get('referrer-policy') === 'no-referrer'
+            && page.headers.get('x-content-type-options') === 'nosniff' && page.headers.get('referrer-policy') === 'strict-origin'
             && version.commit === '${_TAG}' && version.application === 'wassel-hq' && !!process.env.ORIGIN && version.dataOrigin === process.env.ORIGIN;
           console.log(ok ? 'ok   HQ page, headers and version.json (' + version.dataOrigin + ')' : 'FAIL HQ page, headers or version.json'); process.exit(ok ? 0 : 1);"
         docker rm --force hq

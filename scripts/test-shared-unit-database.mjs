@@ -241,6 +241,7 @@ await test('3.3 at transfer the buyer becomes the owner, the unit leaves the dev
   assert.equal(ev[0].before.kind, 'developer');
   assert.equal(ev[0].after.since, '2026-12-01');
   assert.equal(await code(offers(U.owner, unit, true, false)), 'unit_transferred');
+  assert.equal(await code(offers(U.owner, unit, false, false)), 'unit_transferred', 'after the transfer renting is the owner\'s, through PM');
   T = { unit, r };
 });
 
@@ -525,6 +526,48 @@ await test('3.3 the seller\'s management of the unit ends the day before the tra
   assert.equal(p.management.agreement.id, out.agreement_id, 'the strip shows the buyer\'s agreement, not the seller\'s');
   assert.equal(p.management.pending, true);
   assert.ok(r.c);
+});
+
+await test('3.3 the transfer ends only the seller\'s agreement, never one PM already made with the new owner', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const seller = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'organisation','Synthetic seller two') returning id`, [PM]);
+  const owner = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'person','Synthetic new owner') returning id`, [PM]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from, effective_to) values($1,$2,$3,100,'2026-01-01','2026-12-05')`, [PM, pmu, seller]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-12-06')`, [PM, pmu, owner]);
+  const sellerMa = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, status, starts_on) values($1,'MA-SU-S2',$2,'active','2026-01-01') returning id`, [PM, seller]);
+  const ownerMa = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, status, starts_on) values($1,'MA-SU-O2',$2,'active','2026-12-06') returning id`, [PM, owner]);
+  // Two units each, so the seller's would be flagged; the owner's must not be touched at all.
+  await q(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values($1,$2)`, [sellerMa, pmu]);
+  await q(`update app_pm_agreements set ends_on = '2026-12-05' where id=$1`, [sellerMa]);
+  await q(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values($1,$2)`, [ownerMa, pmu]);
+  await sellAndTransfer(unit, 'D-SU-R6', '2026-12-06');
+  assert.equal(await scalar(`select status from app_pm_agreements where id=$1`, [ownerMa]), 'active', 'the new owner\'s agreement stays');
+  assert.equal(await scalar(`select count(*)::int from app_unit_events where unit_id=$1 and kind in ('agreement_ended_at_sale','agreement_needs_split') and details->>'agreement_id'=$2`, [unit, ownerMa]), 0);
+});
+
+await test('3.3 while PM confirms who the buyer is, the seller\'s shared agreement does not offer the sold unit for rent', async () => {
+  const unit = await mkUnit(); const other = await mkUnit();
+  await offers(U.owner, unit, true, true); await offers(U.owner, other, true, true);
+  const pmu = await pmUnitOf(unit), pmo = await pmUnitOf(other);
+  const seller = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'organisation','Synthetic seller three') returning id`, [PM]);
+  for (const u of [pmu, pmo]) await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-01-01')`, [PM, u, seller]);
+  const ma = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, status, starts_on) values($1,'MA-SU-S3',$2,'active','2026-01-01') returning id`, [PM, seller]);
+  await q(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values($1,$2), ($1,$3)`, [ma, pmu, pmo]);
+  const c = await client(U.yusuf); const c2 = await client(U.yusuf);
+  const phone = await scalar(`select data->>'phone_number' from records where id=$1`, [c]);
+  await q(`insert into app_pm_parties(workspace_id, kind, name_en, phone, client_id) values($1,'person','Synthetic other client',app_private.pm_phone_of($2),$3)`, [PM, phone, c2]);
+  const tx = (await generate(U.yusuf, unit, c)).transaction_id;
+  await inv(U.yusuf, 'mark_reservation_sent', unit, tx, { channel: 'other' });
+  await inv(U.yusuf, 'attach_reservation_file', unit, tx, { kind: 'signed_document', file_id: await file(tx, U.yusuf) });
+  await inv(U.yusuf, 'attach_reservation_file', unit, tx, { kind: 'payment_evidence', file_id: await file(tx, U.yusuf, 'image/jpeg') });
+  await inv(U.yusuf, 'confirm_reservation', unit, tx);
+  await deal(U.yusuf, 'set_method', tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', tx, { status: 'completed', deed_number: 'D-SU-R7', date: '2026-12-03' });
+  assert.equal(await scalar(`select details->>'pm_ownership' from app_unit_events where unit_id=$1 and kind='owner_changed'`, [unit]), 'needs_pm_confirmation');
+  assert.equal(await scalar(`select status from app_pm_agreements where id=$1`, [ma]), 'active', 'shared: flagged, not ended');
+  assert.equal(await code(lease(pmu, 'approved')), 'unit_not_for_rent', 'the seller\'s agreement is not the buyer\'s authority');
 });
 
 await test('4 the buyer\'s phone already in PM is the same person: no second record at the transfer', async () => {

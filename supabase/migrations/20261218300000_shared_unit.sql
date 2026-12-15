@@ -230,8 +230,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                          -- Sales client rather than the developer's organisation.
                          AND CASE WHEN sr.id IS NOT NULL
                            THEN y.client_id = app_private.inventory_id(sr.data->'client_id')
-                             OR o.effective_from >= coalesce((sr.data->>'sold_at')::timestamptz, sr.updated_at)::date
+                             OR o.effective_from >= app_private.ts_or(sr.data->>'sold_at', sr.updated_at)::date
                            ELSE y.client_id IS NOT NULL OR y.kind = 'person' END)) $$;
+
+-- The day the buyer owns the unit: the transfer date, else the sale date of older data.
+CREATE FUNCTION app_private.unit_handover_on(p_unit uuid) RETURNS date
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT coalesce(
+    (SELECT coalesce(app_private.pm_date(t.data->>'transfer_date'), app_private.pm_date(t.data->>'last_step_date'), t.updated_at::date)
+       FROM (SELECT (app_private.unit_transfer(p_unit)).*) t WHERE t.id IS NOT NULL),
+    (SELECT app_private.ts_or(r.data->>'sold_at', r.updated_at)::date FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
+      WHERE app_private.inventory_id(r.data->'unit_id') = p_unit AND r.data->>'reservation_status' = 'sold' ORDER BY r.updated_at DESC LIMIT 1),
+    '-infinity'::date) $$;
 
 -- After a finished sale the rent offer is the new owner's, decided in PM: an active or draft management
 -- agreement signed by today's owner offers the unit for rent, whatever the buyer said at the deed.
@@ -245,6 +255,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       SELECT 1 FROM public.app_pm_agreements a JOIN public.app_pm_agreement_units au ON au.agreement_id = a.id
         JOIN public.app_pm_ownership o ON o.pm_unit_id = au.pm_unit_id AND o.party_id = a.owner_party_id
        WHERE au.pm_unit_id = (app_private.unit_pm(p_unit)).id AND a.status IN ('active', 'draft')
+         -- The new owner only: an owner from the handover on, never the seller still listed.
+         AND o.effective_from >= app_private.unit_handover_on(p_unit)
          AND o.effective_from <= app_private.pm_today() AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today()))
     THEN v || jsonb_build_object('for_rent', true) ELSE v END FROM base $$;
 
@@ -665,7 +677,12 @@ BEGIN
     -- confirms who the buyer is. An agreement that also covers other units stays, and PM is told to take
     -- this unit out of it (spec 3.3, 3.4).
     FOR a IN SELECT g.* FROM public.app_pm_agreements g JOIN public.app_pm_agreement_units gu ON gu.agreement_id = g.id AND gu.pm_unit_id = pmu.id
-          WHERE g.status = 'active' AND g.owner_party_id IS DISTINCT FROM x.id AND coalesce(g.ends_on, 'infinity'::date) >= since FOR UPDATE OF g LOOP
+          WHERE g.status = 'active' AND g.owner_party_id IS DISTINCT FROM x.id
+            -- Only the seller's: its signer owned the unit before the transfer and owns nothing from then on.
+            AND EXISTS (SELECT 1 FROM public.app_pm_ownership w WHERE w.pm_unit_id = pmu.id AND w.party_id = g.owner_party_id AND w.effective_from < since)
+            AND NOT EXISTS (SELECT 1 FROM public.app_pm_ownership w WHERE w.pm_unit_id = pmu.id AND w.party_id = g.owner_party_id
+                              AND w.effective_from >= since)
+            AND coalesce(g.ends_on, 'infinity'::date) >= since FOR UPDATE OF g LOOP
         IF (SELECT count(*) FROM public.app_pm_agreement_units gu WHERE gu.agreement_id = a.id) = 1 THEN
           UPDATE public.app_pm_agreements SET status = 'ended', ends_on = greatest(a.starts_on, since - 1), ended_at = now(),
             end_reason = 'Sold: the buyer owns the unit from ' || since::text, version = version + 1, updated_at = now() WHERE id = a.id;
@@ -778,7 +795,7 @@ BEGIN
   IF p_version IS NOT NULL AND p_version <> (before->>'version')::int THEN
     RAISE EXCEPTION 'stale: Someone changed this unit''s offers; reopen it' USING ERRCODE = 'WS409';
   END IF;
-  IF (app_private.unit_transfer(p_unit)).id IS NOT NULL AND (p_for_sale OR p_for_rent) THEN
+  IF (app_private.unit_transfer(p_unit)).id IS NOT NULL THEN
     RAISE EXCEPTION 'unit_transferred: The buyer owns this unit now; their choices are recorded in Property Management' USING ERRCODE = 'WS409';
   END IF;
   IF p_sale_with_tenant AND NOT p_for_sale THEN RAISE EXCEPTION 'offers_invalid: A sale with the tenant needs the unit for sale' USING ERRCODE = 'WS422'; END IF;
@@ -1032,7 +1049,7 @@ END $people$;
 SET LOCAL app.shared_unit_backfill = 'off';
 
 REVOKE ALL ON FUNCTION app_private.unit_model_is(uuid, text), app_private.unit_project(jsonb), app_private.unit_pm(uuid), app_private.unit_offers_of(uuid),
-  app_private.unit_transfer(uuid), app_private.unit_lease(uuid), app_private.unit_sale_finished(uuid), app_private.unit_sale_firm(uuid), app_private.unit_rent_firm(uuid),
+  app_private.unit_transfer(uuid), app_private.unit_lease(uuid), app_private.unit_sale_finished(uuid), app_private.unit_handover_on(uuid), app_private.unit_sale_firm(uuid), app_private.unit_rent_firm(uuid),
   app_private.unit_condition(uuid, uuid), app_private.unit_client_name(uuid), app_private.unit_developer(uuid), app_private.unit_parts(uuid, uuid),
   app_private.unit_commit_lock(uuid), app_private.unit_sale_gate(uuid, text), app_private.unit_rent_gate(uuid),
   app_private.person_of(text, uuid, text, text, boolean), app_private.person_link(uuid, text, uuid), app_private.person_roles(uuid),

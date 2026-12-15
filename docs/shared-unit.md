@@ -44,7 +44,11 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
     reservation's client or an owner who took over on or after the sale; the seller still listed as owner does not
     count. The buyer's own unit can then be let.
   - After a finished sale, renting is the new owner's choice through PM: a yes at the deed offers it, and so does a
-    later active or draft management agreement signed by today's owner, even after a no.
+    later active or draft management agreement signed by an owner from the handover date on, even after a no. The
+    seller's agreement never offers it. To stop renting, PM ends or cancels that agreement; Inventory no longer
+    changes the offers of a transferred unit (`unit_transferred`).
+  - At the transfer only the seller's agreements end: those whose signer owned the unit before and owns nothing from
+    the transfer on. An agreement PM already made with the new owner stays.
   - A reservation whose receipt already made it firm is not asked again when it is confirmed, even if a repair or an
     untick came in between.
   - An open sale commitment closes renting: `zz_unit_lease_gate` refuses `unit_committed_to_sale`. A signed lease

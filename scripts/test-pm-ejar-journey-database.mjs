@@ -182,6 +182,7 @@ await check('a send is refused until the office is linked, Ejar\'s fee has a pay
 
 await check('a claim gives the server what to send and locks the lease; a second at once is refused', async () => {
   const c = await svc('app_pm_ejar_journey_claim', { lease_id: S.one.lease, actor: U.boss, fees_paid_by: 'brokerage_office' });
+  assert.match(c.pdf_path, /^pm-ejar\/[0-9a-f-]{36}\.pdf$/);
   assert.equal(c.bo_uuid, uuid(9001));
   assert.equal(c.journey.step, 'brokerage'); assert.equal(c.journey.status, 'running');
   assert.equal(c.package.contract.contract_start_date, day(30));
@@ -241,7 +242,8 @@ await check('registration writes the lease\'s Ejar number once, from the connect
 
 await check('A12: the contract PDF is kept exactly once as a lease paper', async () => {
   const j = (await q(`select * from app_pm_ejar_journeys where id = $1`, [S.claim.journey.id]))[0];
-  const path = `pm-ejar/${j.pdf_file_id}.pdf`;
+  const path = S.claim.pdf_path;
+  assert.equal(path, `pm-ejar/${j.pdf_file_id}.pdf`);
   const sha = 'a'.repeat(64);
   assert.equal(await svcRefusal('app_pm_ejar_journey_pdf', { id: j.id, token: S.claim.token, path: 'pm-ejar/other.pdf', size: 1000, sha256: sha }), 'ejar_pdf');
   assert.equal(await svcRefusal('app_pm_ejar_journey_pdf', { id: j.id, token: S.claim.token, path, size: 0, sha256: sha }), 'ejar_pdf');

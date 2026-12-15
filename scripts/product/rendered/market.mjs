@@ -133,6 +133,8 @@ async function main() {
         // The workspace bar's project narrows both lists: the figures follow it, and a project with nothing says so by name.
         await open('/m/market?project=p1'); await page.locator('[data-row-key="k1"]').first().waitFor();
         assert(await page.locator('[data-row-key="k2"]').count() === 0, 'Competitors not narrowed to the chosen project.');
+        // The figures count the project's competitors too: one, not the client's two.
+        assert(/(^|\D)1(\D|$)/.test(await page.locator('.standard-key-figures button, [class*="key-figure"] button').first().innerText()), 'Figures do not follow the chosen project.');
         await layout('competitors-on-project');
         await open('/m/market?project=p3');
         await page.getByText(t(/No competitors recorded on “مساكن المثال الجديدة”/, /لا منافسين مسجّلين على «مساكن المثال الجديدة»/)).first().waitFor();

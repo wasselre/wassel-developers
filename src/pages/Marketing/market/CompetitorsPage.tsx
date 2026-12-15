@@ -133,10 +133,10 @@ export function CompetitorsPage() {
         outsideFiltersOn={(box === 'all' ? 0 : 1) + (ourProject && !projectEmpty ? 1 : 0)} outsideFigureIsCount={!archived}
         onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); if (ourProject) allProjects(); }} />
       <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
-        filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
+        filtered={!projectEmpty && (filtersOn || box !== 'all')} keepPlace="market-competitors"
         empty={projectEmpty
-          ? { text: t(`لا منافسين مسجّلين على «${projectName}» بعد: لا أحد مربوط به ولا في حيّه. لرؤية الجميع اختر «كل المشاريع» من شريط التسويق.`,
-              `No competitors recorded on “${projectName}” yet: none linked to it or in its district. To see everyone, choose All projects in the Marketing bar.`) }
+          ? { text: t(`لا منافسين مسجّلين على «${projectName}» بعد: لا أحد مربوط به ولا في حيّه. لرؤية الجميع اختر «كل المشاريع» من قائمة المشروع أعلى الصفحة.`,
+              `No competitors recorded on “${projectName}” yet: none linked to it or in its district. To see everyone, choose All projects in the project list at the top of the page.`) }
           : archived
           ? { text: t('لا منافسين في الأرشيف.', 'No archived competitors.') }
           : { text: t('لا منافسين بعد. أضف أول منافس، ثم سجّل ما تراه من أسعاره وإعلاناته.', 'No competitors yet. Add the first one, then record the prices and ads you see.') }} />

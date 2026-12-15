@@ -169,14 +169,14 @@ export function OpportunitiesPage() {
       )}
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث في الفرص', 'Search opportunities')}
         quickFilters={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((k) => ({ key: k, label: say(ACTIONS[k], ar) }))}
-        activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed}
+        activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed || projectEmpty}
         // The figures count every project, so with one chosen the list shows its own count.
         outsideFiltersOn={ourProject && !projectEmpty ? 1 : 0} outsideFigureIsCount={false}
         onClearFilters={() => { setSearch(''); setMakes([]); if (ourProject) allProjects(); }} />
       {rows.length === 0
         ? (projectEmpty
-          ? <EmptyState message={t(`لا فرص ${boxName} على «${projectName}». لرؤية الجميع اختر «كل المشاريع» من شريط التسويق.`,
-              `No ${boxName} opportunities on “${projectName}”. To see them all, choose All projects in the Marketing bar.`)} />
+          ? <EmptyState message={t(`لا فرص ${boxName} على «${projectName}». لرؤية الجميع اختر «كل المشاريع» من قائمة المشروع أعلى الصفحة.`,
+              `No ${boxName} opportunities on “${projectName}”. To see them all, choose All projects in the project list at the top of the page.`)} />
           : narrowed ? null : <EmptyState message={emptyText} />)
         : <ul className="mk-cards" aria-label={t('الفرص', 'Opportunities')}>{rows.map((o) => {
             const needs = approvalNeeds(o, data.can, ar);

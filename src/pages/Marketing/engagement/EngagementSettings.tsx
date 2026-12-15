@@ -103,8 +103,8 @@ export function EngagementSettings() {
             attempt={syncAttempt} onRetry={() => { setSyncAttempt((n) => n + 1); void syncStatus.reload(); }} onClose={() => setSyncHidden(true)} />)}
         {unmatched.map(([p, r]) => (
           <p key={p} className="eng-line">{text(
-            `${platformWord(p, 'ar')} — منشورات لا يُعرف حسابها المربوط: ${r.no_account ?? 0}. ${canConnect ? 'اربط حسابها من «حسابات النشر» لتُجلب تعليقاتها.' : 'اطلب ربط حسابها ممن يدير حسابات النشر.'}`,
-            `${platformWord(p, 'en')} — posts with no connected account: ${r.no_account ?? 0}. ${canConnect ? 'Connect their account in Publishing accounts so their comments are fetched.' : 'Ask whoever manages publishing accounts to connect it.'}`)}</p>))}
+            `${platformWord(p, 'ar')} — منشورات من حساب غير مربوط: ${r.no_account ?? 0}. ${canConnect ? 'اربط حسابها من «حسابات النشر» لتُجلب تعليقاتها.' : 'اطلب ربط حسابها ممن يدير حسابات النشر.'}`,
+            `${platformWord(p, 'en')} — posts with no connected account: ${r.no_account ?? 0}. ${canConnect ? 'Connect their account in Publishing accounts so their comments are fetched.' : 'Ask whoever manages publishing accounts to connect their account.'}`)}</p>))}
         {unread.map((p) => (
           <p key={`x-${p}`} className="eng-line">{text(`${platformWord(p, 'ar')}: تعذّر جلب تعليقاتها في المرة الأخيرة، وتُعاد المحاولة تلقائيًا.`,
             `${platformWord(p, 'en')}: its comments could not be read on the last read; it tries again by itself.`)}</p>))}

@@ -88,20 +88,31 @@ async function reply(req: Request, body: Body): Promise<Response> {
   };
   try {
     const acct = await account(db, p.connection_id);
-    if (!acct) { await record('failed', null, 'The account is no longer connected'); return refuse(409, 'reconnect', 'The account this arrived on is no longer connected. Reconnect it, then try again.'); }
+    if (!acct) { await record('failed', null, 'not_connected'); return refuse(409, 'reconnect', 'The account this arrived on is no longer connected. Reconnect it, then try again.'); }
     const token = await freshConnectionToken(db, p.connection_id);
     const request = replyRequest({ platform: p.platform, kind: p.kind, replyTo: p.reply_to, threadExternalId: p.thread_external_id, postExternalId: p.post_external_id,
       personExternalId: p.person_external_id, accountExternalId: acct.external_id, text: p.body }, token);
     const { outcome } = await send(request);
-    await record(outcome.state, outcome.externalId ?? null, outcome.error ?? null);
-    return jsonOk({ state: outcome.state, error: outcome.error ?? null });
+    const reason = outcome.state === 'sent' ? null : failReason('reply', outcome.state === 'unclear' ? 'no_answer' : 'refused', outcome.error);
+    await record(outcome.state, outcome.externalId ?? null, reason);
+    return jsonOk({ state: outcome.state, error: reason });
   } catch (err) {
     const off = err instanceof EngagementOff;
-    await record('failed', null, off ? 'Switched off' : err instanceof Error ? err.message.slice(0, 200) : 'not sent');
-    if (off) return refuse(503, 'not_enabled', 'Replying on this platform is not switched on for this company.');
     const reconnect = err instanceof Error && err.name === 'RefreshConnectionError';
+    await record('failed', null, off ? 'switched_off' : failReason('reply', reconnect ? 'reconnect' : 'failed', err instanceof Error ? err.message : String(err)));
+    if (off) return refuse(503, 'not_enabled', 'Replying on this platform is not switched on for this company.');
     return refuse(reconnect ? 409 : 502, reconnect ? 'reconnect' : 'not_sent', reconnect ? 'The account needs reconnecting before Wassel can reply from it.' : 'The reply was not sent. Try again.');
   }
+}
+
+/**
+ * The reason a reply or hide keeps when it did not go through: a fixed word people may read, never the platform's or
+ * the server's own text (that is logged here). The database also turns anything else into 'failed'.
+ */
+type FailReason = 'switched_off' | 'not_connected' | 'reconnect' | 'refused' | 'no_answer' | 'failed';
+function failReason(what: string, reason: FailReason, detail?: string | null): FailReason {
+  if (detail) console.error(`[marketing-engagement] ${what} ${reason}`, detail);
+  return reason;
 }
 
 async function hide(req: Request, body: Body): Promise<Response> {
@@ -119,18 +130,21 @@ async function hide(req: Request, body: Body): Promise<Response> {
     const { error: e } = await db.rpc('app_mkt_eng_hide_result', { p_item: itemId, p_hidden: want, p_error: errText });
     if (e) console.error('[marketing-engagement] hide result not saved', e.message);
   };
-  if (!engagementPlatformOn(p.platform, 'hide')) { await record('Switched off'); return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.'); }
+  if (!engagementPlatformOn(p.platform, 'hide')) { await record('switched_off'); return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.'); }
   try {
     const acct = await account(db, p.connection_id);
-    if (!acct) { await record('The account is no longer connected'); return refuse(409, 'reconnect', 'The account is no longer connected.'); }
+    if (!acct) { await record('not_connected'); return refuse(409, 'reconnect', 'The account is no longer connected.'); }
     const token = await freshConnectionToken(db, p.connection_id);
     const { outcome } = await send(hideRequest(p.platform, p.comment_external_id, want, acct.external_id, p.post_external_id, token));
     // Unclear: the comment may have changed; the next sync or webhook says what it is.
-    await record(outcome.state === 'sent' ? null : outcome.error ?? 'No clear answer');
-    return jsonOk({ state: outcome.state, error: outcome.error ?? null });
+    const reason = outcome.state === 'sent' ? null : failReason('hide', outcome.state === 'unclear' ? 'no_answer' : 'refused', outcome.error);
+    await record(reason);
+    return jsonOk({ state: outcome.state, error: reason });
   } catch (err) {
-    await record(err instanceof Error ? err.message.slice(0, 200) : 'not changed');
-    if (err instanceof EngagementOff) return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.');
+    const off = err instanceof EngagementOff;
+    const reconnect = err instanceof Error && err.name === 'RefreshConnectionError';
+    await record(off ? 'switched_off' : failReason('hide', reconnect ? 'reconnect' : 'failed', err instanceof Error ? err.message : String(err)));
+    if (off) return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.');
     return refuse(502, 'not_sent', 'The comment was not changed. Try again.');
   }
 }

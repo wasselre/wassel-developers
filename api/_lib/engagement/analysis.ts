@@ -55,7 +55,8 @@ The report is read by the whole team, so it speaks about people only in general.
 
 /**
  * Takes out what tells who wrote a comment before it goes to the model: emails, handles and Saudi mobile numbers (in
- * Latin, Arabic-Indic or Persian digits, as the phone hint reads them), and as a fallback any run of 10 or more digits.
+ * Latin, Arabic-Indic or Persian digits, as the phone hint reads them, never the tail of a longer number), and as a
+ * fallback any unbroken run of 10 or more digits.
  * Prices, dates and unit numbers stay, so the summary can still speak of them.
  */
 export function scrub(text: string): string {
@@ -63,8 +64,8 @@ export function scrub(text: string): string {
   return latin
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
     .replace(/@[\p{L}\p{N}_.]{2,}/gu, '[handle]')
-    .replace(/(?:\+?966|00966|0)?5[0-9][ -]?[0-9]{3}[ -]?[0-9]{4}/g, '[number]')
-    .replace(/[0-9](?:[ -]?[0-9]){9,}/g, '[number]');
+    .replace(/(?<![0-9])(?:\+?966[ -]?|00966[ -]?|0)?5[0-9][ -]?[0-9]{3}[ -]?[0-9]{4}(?![0-9])/g, '[number]')
+    .replace(/[0-9]{10,}/g, '[number]');
 }
 
 export interface DigestInput {

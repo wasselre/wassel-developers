@@ -369,4 +369,43 @@ await check('polish: the number is the person\'s own by platform id; the last po
   assert.equal(plainSync === 'allowed', plainMe === 'allowed', `sync status follows the section: me ${plainMe}, sync ${plainSync}`);
 });
 
+await check('leftovers: a reply or hide keeps a fixed reason; older threads name the first commenter again', async () => {
+  const ingest = (thread, items, person) => service('app_mkt_eng_ingest', { platform: 'facebook', kind: 'comment', connection_id: COMPANY_PAGE,
+    external_thread_id: thread, person_external_id: person.person_external_id, person_name: person.person_name, items });
+  const t = await ingest('c-left', [{ external_id: 'c-left', direction: 'in', body: 'سؤال', author_name: 'هند', author_external_id: 'h', sent_at: at(1) }],
+    { person_external_id: 'h', person_name: 'هند' });
+  await reset();
+  const out = await scalar(`insert into app_mkt_eng_items(thread_id,direction,body,send_state) values($1,'out','رد','queued') returning id`, [t.thread_id]);
+  const top = await scalar(`select id from app_mkt_eng_items where thread_id=$1 and external_id='c-left'`, [t.thread_id]);
+  await service('app_mkt_eng_send_result', out, 'failed', null, '(#200) Permissions error from graph.facebook.com token=abc');
+  assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'failed', 'free text is never kept');
+  await service('app_mkt_eng_send_result', out, 'unclear', null, 'no_answer');
+  assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer');
+  await service('app_mkt_eng_hide_result', top, true, 'ECONNRESET 10.0.0.1:443');
+  assert.equal(await scalar('select hide_error from app_mkt_eng_items where id=$1', [top]), 'failed');
+  await service('app_mkt_eng_hide_result', top, true, 'reconnect');
+  assert.equal(await scalar('select hide_error from app_mkt_eng_items where id=$1', [top]), 'reconnect');
+  // Rows as an older release left them, then the migration's one-time repair.
+  await reset();
+  await q(`update app_mkt_eng_items set send_error='Request failed: secret detail' where id=$1`, [out]);
+  await q(`update app_mkt_eng_items set hide_error='Switched off' where id=$1`, [top]);
+  await q(`update app_mkt_eng_threads set person_external_id='replier', person_name='سعد' where id=$1`, [t.thread_id]);
+  const old = await ingest('c-old', [{ external_id: 'c-old', direction: 'in', body: 'كم؟', author_name: 'ريم', sent_at: at(2) }],
+    { person_external_id: 'r', person_name: 'ريم' });
+  await reset();
+  await q(`update app_mkt_eng_threads set person_external_id='replier2', person_name='فهد' where id=$1`, [old.thread_id]);
+  const { readFileSync } = await import('node:fs');
+  const file = readFileSync(new URL('../supabase/migrations/20261222200000_marketing_engagement_leftovers.sql', import.meta.url), 'utf8');
+  await db.exec(file.slice(file.indexOf('-- Repair 1'), file.lastIndexOf('COMMIT;')));
+  assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer', 'an unclear reply keeps no_answer');
+  assert.equal(await scalar('select hide_error from app_mkt_eng_items where id=$1', [top]), 'switched_off');
+  const fixed = await q('select person_external_id, person_name from app_mkt_eng_threads where id=$1', [t.thread_id]);
+  assert.deepEqual(fixed[0], { person_external_id: 'h', person_name: 'هند' }, 'by the first comment\'s id');
+  const byName = await q('select person_external_id, person_name from app_mkt_eng_threads where id=$1', [old.thread_id]);
+  assert.deepEqual(byName[0], { person_external_id: null, person_name: 'ريم' }, 'no id on the first comment: its name, the id forgotten');
+  await ingest('c-old', [{ external_id: 'c-old', direction: 'in', body: 'كم؟', author_name: 'ريم', author_external_id: 'r', sent_at: at(2) }],
+    { person_external_id: 'r', person_name: 'ريم' });
+  assert.equal(await scalar('select person_external_id from app_mkt_eng_threads where id=$1', [old.thread_id]), 'r', 'the next event sets the id again');
+});
+
 console.log(`${passed} marketing engagement checks passed`);

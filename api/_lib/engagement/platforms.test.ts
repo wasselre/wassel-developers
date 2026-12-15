@@ -240,6 +240,13 @@ describe('the digest speaks of people only in general', () => {
     expect(scrub('السعر 950 ألف للدور الثاني')).toBe('السعر 950 ألف للدور الثاني');
     expect(scrub('السعر 12000000 ريال والتسليم 2026-12-15 وقطعة 1204')).toBe('السعر 12000000 ريال والتسليم 2026-12-15 وقطعة 1204');
     expect(scrub('جوالي ۰۵۵۱۲۳۴۵۶۷')).toBe('جوالي [number]');
+    expect(scrub('الوحدات 1204 1205 1206 والتسليم 2026-12-15 2027-01-10')).toBe('الوحدات 1204 1205 1206 والتسليم 2026-12-15 2027-01-10');
+    // A bare 9-digit amount starting with 5 is written exactly like a mobile without its 0: privacy first.
+    expect(scrub('السعر 550000000 ريال')).toBe('السعر [number] ريال');
+    // Never the tail of a longer number: the whole run goes, not a leftover prefix.
+    expect(scrub('الصك 19551234567')).toBe('الصك [number]');
+    expect(scrub('كلمني +966 55 123 4567 أو 0551234567')).toBe('كلمني [number] أو [number]');
+    expect(scrub('رقم الطلب 12345678901')).toBe('رقم الطلب [number]');
     expect(DIGEST_SYSTEM).toMatch(/Never quote anyone word for word/);
     const prompt = digestPrompt({ from: '2026-12-01', to: '2026-12-15', total: 1, read: 1, unread: 0, sentiment: { positive: 0, neutral: 1, negative: 0 }, topics: [],
       questions: 0, buying: 0, sample: [{ platform: 'instagram', sentiment: 'neutral', topics: [], body: 'رقمي +966 55 123 4567' }] } as never);

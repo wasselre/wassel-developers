@@ -116,7 +116,7 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
     <p className="mr-quiet">{approval}</p>
     {keys.length === 0 && !units ? <p className="mr-quiet">{t('لا معلومات في المشروع بعد.', 'The project has no facts yet.')}</p>
       : <dl className="pm-marketing__facts">
-        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, k === 'sold_out' && counted && counted.total > 0 ? counted.open === 0 : facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
+        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
         {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
       </dl>}
   </Section>;

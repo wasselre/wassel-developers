@@ -94,7 +94,7 @@ await check('access is seeded from the keys that did the work, so nobody loses o
   }
 });
 
-let CARD_A; let POST_A; let CARD_B; let U1;
+let CARD_A; let POST_A; let CARD_B; let U1; let U3;
 await check('a unit price change flags every approved material of its project, under that material\'s client', async () => {
   CARD_A = await approvedCard(PA); POST_A = await approvedPost(PA); CARD_B = await approvedCard(PB);
   const draft = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
@@ -200,9 +200,76 @@ await check('preparing and approving an update closes the warnings it answers', 
   assert.deepEqual((await q(`select distinct state from app_mkt_material_flags where material_id=$1`, [CARD_A])).map((r) => r.state), ['ready']);
   await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);
   assert.deepEqual((await q(`select distinct state from app_mkt_material_flags where material_id=$1`, [CARD_A])).map((r) => r.state), ['updated']);
-  // A later change opens a new warning: the old one stays as history.
-  await q(`update records set data = data || '{"total_price": 1380000}' where id=$1`, [U1]);
-  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [CARD_A]), 1);
+  // The replaced words are retired: a later change flags the new words, never the old ones again.
+  U3 = await unit(1003, PA, 'flat', 900000);
+  await q(`update records set data = data || '{"total_price": 880000}' where id=$1`, [U3]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [CARD_A]), 0, 'retired');
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [card]), 1, 'its replacement');
+});
+
+await check('a change that lands while the update is made reopens its warning instead of closing it', async () => {
+  const old = await approvedCard(PA);
+  await q(`update records set data = data || '{"total_price": 870000}' where id=$1`, [U3]);
+  const card = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
+  const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
+    [PA, card, JSON.stringify({ kind: 'words', id: old })]);
+  await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where material_id=$2 and state='open'`, [update, old]);
+  await q(`update records set data = data || '{"total_price": 860000}' where id=$1`, [U3]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1`, [card]), 0, 'the update being made is not flagged itself');
+  await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);
+  assert.deepEqual((await q(`select state, update_package_id from app_mkt_material_flags where material_id=$1`, [old])), [{ state: 'open', update_package_id: null }]);
+});
+
+await check('one ad gives one warning, work being made is warned too, and dismissed work is not warned again', async () => {
+  const post = await approvedPost(PA);
+  const words = await scalar(`insert into mos_writing_cards(project_id,step,content_id) values($1,'approved',$2) returning id`, [PA, post]);
+  const writing = await scalar(`insert into mos_writing_cards(project_id,step) values($1,'words') returning id`, [PA]);
+  const dropped = await approvedCard(PA);
+  await q(`update records set data = data || '{"total_price": 850000}' where id=$1`, [U3]);
+  const kinds = async (id) => scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [id]);
+  assert.equal(await kinds(post), 1);
+  assert.equal(await kinds(words), 0, 'the post covers the words it was made from');
+  assert.equal(await kinds(writing), 1, 'words waiting for approval would carry the old price');
+  await q(`update app_mkt_material_flags set state='dismissed' where material_id=$1`, [dropped]);
+  await q(`update records set data = data || '{"total_price": 840000}' where id=$1`, [U3]);
+  assert.equal(await kinds(dropped), 0, 'no longer used');
+});
+
+await check('a sold unit\'s final price is not a marketing change, and a type on offer again closes its sold-out warnings', async () => {
+  const before = await scalar(`select coalesce(sum(jsonb_array_length(changes)),0)::int from app_mkt_material_flags where state='open'`);
+  await q(`update records set data = data || '{"total_price": 1300000}' where id=$1`, [U1]);
+  assert.equal(await scalar(`select coalesce(sum(jsonb_array_length(changes)),0)::int from app_mkt_material_flags where state='open'`), before, 'U1 is reserved');
+  assert.ok(await scalar(`select count(*)::int from app_mkt_material_flags where reason='type_sold_out' and unit_type='villa' and state='open'`) > 0);
+  await q(`update records set data = data || '{"unit_status": "available"}' where id=$1`, [uuid(1002)]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where reason='type_sold_out' and unit_type='villa' and state='open'`), 0);
+});
+
+await check('«still holds» on a post is the post\'s own facts check, from either place', async () => {
+  const flag = await scalar(`select id from app_mkt_material_flags where material_kind='post' and material_id=$1 and state='open' limit 1`, [POST_A]);
+  assert.ok(flag, 'the post is flagged');
+  await refused(() => rpc('plain', 'app_mkt_flag_post_confirm', flag, 'no price in it'), /permission_required/);
+  await refused(() => rpc('manager', 'app_mkt_flag_post_confirm', flag, 'no'), /note_required/);
+  await rpc('manager', 'app_mkt_flag_post_confirm', flag, 'The post does not mention the price');
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [POST_A]), 0);
+  assert.equal(await scalar(`select count(*)::int from mos_content_events where content_id=$1 and kind='facts_confirmed'`, [POST_A]), 1, 'recorded on the post');
+  // The other way: confirming on the post's own page settles its warnings here.
+  const post = await approvedPost(PA);
+  await q(`update records set data = data || '{"total_price": 830000}' where id=$1`, [U3]);
+  await q(`insert into mos_content_events(content_id, kind, detail) values($1, 'facts_confirmed', '{"note":"Prices are not shown"}')`, [post]);
+  assert.deepEqual(await q(`select state, note from app_mkt_material_flags where material_id=$1`, [post]), [{ state: 'still_true', note: 'Prices are not shown' }]);
+});
+
+await check('a brochure update is done when the new brochure is released, not when it is made', async () => {
+  const old = await scalar(`insert into mos_brochures(project_id,status,finished_at) values($1,'ready',now()) returning id`, [PA]);
+  await q(`update records set data = data || '{"total_price": 820000}' where id=$1`, [U3]);
+  const made = await scalar(`insert into mos_brochures(project_id) values($1) returning id`, [PA]);
+  const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,brochure_id,replaces) values($1,'Update','{brochure}',$2,$3) returning id`,
+    [PA, made, JSON.stringify({ kind: 'brochure', id: old })]);
+  await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where material_id=$2 and state='open'`, [update, old]);
+  await q(`update mos_brochures set status='ready' where id=$1`, [made]);
+  assert.equal(await scalar(`select state from app_mkt_material_flags where material_id=$1`, [old]), 'ready', 'made, waiting to be released');
+  await q(`update mos_brochures set released_at=now() where id=$1`, [made]);
+  assert.equal(await scalar(`select state from app_mkt_material_flags where material_id=$1`, [old]), 'updated');
 });
 
 await check('an edited picture is a new version of the same picture, and its uses are listed', async () => {

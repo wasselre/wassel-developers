@@ -95,7 +95,7 @@ describe('the writer writes in the project\'s client\'s own style', () => {
 });
 
 describe('one request gives a package', () => {
-  const target = { app_mkt_content_target: { client_id: CLIENT, project_name: 'P', writing: STYLE, design: null, brochure: null } };
+  const target = { app_mkt_content_target: { client_id: CLIENT, project_name: 'P', writing: STYLE, design: null, brochure: null }, app_authorize: true };
 
   it('needs a title, a part and, for words, a goal', async () => {
     const user = fakeDb({}, target).client;
@@ -119,7 +119,38 @@ describe('one request gives a package', () => {
   });
 });
 
+describe('a package never opens a part to someone without its own key', () => {
+  it('the words wait for a writer when the caller holds only the package key, and nothing is written', async () => {
+    const svc = fakeDb({ app_mkt_packages: { project_id: PROJECT, parts: ['text'], goals: ['price'], title: 'Launch', purpose: 'paid', writing_profile_id: STYLE },
+      mos_writing_settings: { is_enabled: true, default_profile_id: null }, mos_writing_profiles: { status: 'approved' } });
+    const user = fakeDb({}, { app_mkt_content_target: { client_id: CLIENT, project_name: 'P', writing: STYLE, design: null, brochure: null }, app_authorize: false }).client;
+    const r = await CONTENT_ACTIONS.package_create!.run(ctx(svc.client, user, { project_id: PROJECT, title: 'Launch', parts: ['text'], goals: ['price'] }));
+    const attention = (r.body as { attention: { part: string; code: string; ar: string }[] }).attention;
+    expect(attention.map((a) => `${a.part}:${a.code}`)).toEqual(['text:needs_maker']);
+    expect(attention[0]!.ar).toMatch(/كاتب/);
+    expect(svc.writes.some(([op, t]) => op === 'insert' && (t === 'mos_writing_cards' || t === 'mos_writing_jobs'))).toBe(false);
+  });
+});
+
 describe('an outdated material', () => {
+  it('"still holds" on a post goes through the post\'s own facts check', async () => {
+    const svc = fakeDb({ app_mkt_material_flags: { id: ID(5), project_id: PROJECT, material_kind: 'post', material_id: ID(6), reason: 'price_changed', unit_type: '', state: 'open', changes: [] } });
+    const user = fakeDb({}, { app_mkt_flag_post_confirm: 'still_true' });
+    const r = await CONTENT_ACTIONS.flag_decide!.run(ctx(svc.client, user.client, { flag_id: ID(5), decision: 'still_true', note: 'السعر لا يظهر' }));
+    expect(r.body).toEqual({ state: 'still_true' });
+    expect(user.client.rpc).toHaveBeenCalledWith('app_mkt_flag_post_confirm', { p_flag: ID(5), p_note: 'السعر لا يظهر' });
+    expect(svc.writes.some(([op, t]) => op === 'update' && t === 'app_mkt_material_flags')).toBe(false);
+  });
+
+  it('an update of a material with no saved goal asks for one', async () => {
+    const svc = fakeDb({
+      app_mkt_material_flags: { id: ID(5), project_id: PROJECT, material_kind: 'campaign', material_id: ID(6), reason: 'price_changed', unit_type: '', state: 'open', changes: [] },
+      mos_campaigns: { name: 'Summer', project_id: PROJECT, purpose: 'paid' },
+    });
+    const user = fakeDb({}, { app_mkt_content_target: { client_id: CLIENT, writing: STYLE, design: null, brochure: null }, app_authorize: true }).client;
+    expect((await refusal(CONTENT_ACTIONS.flag_prepare!.run(ctx(svc.client, user, { flag_id: ID(5) })))).code).toBe('no_goal');
+  });
+
   it('a warning someone already answered is not prepared twice', async () => {
     const svc = fakeDb({ app_mkt_material_flags: { id: ID(5), project_id: PROJECT, material_kind: 'words', material_id: ID(6), reason: 'price_changed', unit_type: '', state: 'preparing', changes: [] } });
     expect((await refusal(CONTENT_ACTIONS.flag_prepare!.run(ctx(svc.client, fakeDb().client, { flag_id: ID(5) })))).code).toBe('flag_closed');
@@ -140,7 +171,7 @@ describe('an outdated material', () => {
       app_mkt_packages: { project_id: PROJECT, parts: ['text'], goals: ['price'], title: 'x', purpose: 'organic' },
       mos_writing_settings: { is_enabled: false, default_profile_id: null },
     });
-    const r = await CONTENT_ACTIONS.flag_prepare!.run(ctx(svc.client, fakeDb({}, { app_mkt_content_target: { client_id: CLIENT, writing: null, design: null, brochure: null } }).client, { flag_id: ID(5) }));
+    const r = await CONTENT_ACTIONS.flag_prepare!.run(ctx(svc.client, fakeDb({}, { app_mkt_content_target: { client_id: CLIENT, writing: null, design: null, brochure: null }, app_authorize: true }).client, { flag_id: ID(5) }));
     expect(r.status).toBe(201);
     const pkg = svc.writes.find(([op, t]) => op === 'insert' && t === 'app_mkt_packages')![2] as Record<string, unknown>;
     expect(pkg).toMatchObject({ parts: ['text'], purpose: 'organic', writing_profile_id: STYLE, title: 'تحديث: Garden villas' });

@@ -43,19 +43,33 @@ a brochure — so it keeps its own approval, permission and worker:
 - the brochure starts beside them, in the client's default brochure style.
 
 A part that cannot start says why in plain words on the package (`attention`): its worker is off, its style is missing,
-the AI budget is closed. «متابعة الحزمة» starts whatever can start now. A style can be changed on the package until its
-part has started. Archiving a package keeps its parts; a warning it was answering waits for a decision again.
+the AI budget is closed, or the person lacks that part's own key (`needs_maker`). Each part starts only with the key that
+starts it on its own page (`studio.make`, `designer.make`, `studio.brochure_make`), held by whoever moves the package on:
+the package key never opens the writer, designer or brochure designer by itself. Approving the words (`card_approve`)
+starts the package's design at once, with the approver's keys. «متابعة الحزمة» is a visible button that starts whatever
+can start now. A style can be chosen on the package until its part exists; only approved styles are offered. Archiving a package keeps its parts; a warning it was answering waits for a decision again.
 
 Requesting a package and preparing an update start AI work, so the likely cost is shown first (`useAiCostConfirm`,
 `docs/ai-billing.md`).
 
 ## Outdated materials
 
-Two triggers watch the project's facts and flag every approved material of that project — posts, words, designs,
-brochures and campaigns — in `app_mkt_material_flags`:
+Two triggers watch the project's facts and flag the project's material in `app_mkt_material_flags`
+(`app_private.mkt_project_materials`):
 
-- `zz_mkt_flag_price` on `app_unit_events`: a unit's `total_price` (sale) or `asking_rent` (rent) changed;
-- `zz_mkt_flag_sold_out` on `records`: the last available unit of a type in a project stopped being available.
+- `zz_mkt_flag_price` on `app_unit_events`: the `total_price` (sale) or `asking_rent` (rent) of a unit **on offer**
+  changed (a sold or reserved unit's final price is not a marketing change);
+- `zz_mkt_flag_sold_out` on `records`: the last available unit of a type in a project stopped being available. When a
+  unit of that type is on offer again, its open sold-out warnings close by themselves.
+
+What is flagged, one warning per piece of work:
+
+- approved work and work being made (words being written or waiting for approval, a design being drawn or in review, a
+  brochure queued or made), so nothing approved after the change carries the old facts;
+- a post covers the words and the design it was made from; a campaign is flagged only while it has no approved post;
+- never retired material: what an approved update replaced («حُدِّثت») or what was marked no longer used;
+- never the parts of an update still being made: a change that lands meanwhile reopens the warning it answers when that
+  update is approved, instead of closing it.
 
 One open warning per material and reason gathers every later change of the same kind (`changes`, `change_count`), so
 ten price edits are one warning. A trigger failure is logged as a warning and never stops the unit's own save.
@@ -64,9 +78,13 @@ For each warning a person with `content.outdated_update` either:
 
 - **prepares the update** (`flag_prepare`): a package that remakes the material on the project's facts as they are
   now, in its client's styles, marked as replacing it. The update is approved like any work; once its part is approved
-  the warning closes as «حُدِّثت» by itself (`zz_mkt_flag_answered`, `zz_mkt_flag_ready`);
-- records that it **still holds** («ما زالت صحيحة», with the reason, 3 to 300 characters); or
-- records that it is **no longer used** («لم تعد مستخدمة»).
+  the warning closes as «حُدِّثت» by itself (`zz_mkt_flag_answered`, `zz_mkt_flag_ready`); a brochure update closes when
+  the new brochure is released for sending (`released_at`), not when it is made. A material with no saved goal (a
+  campaign, an imported post) asks for the goal of the new words first (`no_goal`);
+- records that it **still holds** («ما زالت صحيحة», with the reason, 3 to 300 characters). For a post this is the
+  post's own facts check: `app_mkt_flag_post_confirm` records the same `facts_confirmed` event as «ما زالت صحيحة» on the
+  post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`); or
+- records that it is **no longer used** («لم تعد مستخدمة»): it is not warned about again.
 
 A compact line on «الحزم» says how many materials wait for a decision.
 

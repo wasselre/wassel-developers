@@ -452,9 +452,19 @@ async function cardWords({ svc, body }: StudioCtx): Promise<StudioReply> {
   return ok({ saved: true });
 }
 
-async function cardApprove({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
+/**
+ * What else moves when words are approved: a package's design starts on them (contentActions.ts registers it, so this
+ * file does not import the Content actions). It never undoes the approval: a failure is the package's to show.
+ */
+export const afterCardApproved: Array<(ctx: StudioCtx, cardId: string) => Promise<void>> = [];
+
+async function cardApprove(ctx: StudioCtx): Promise<StudioReply> {
+  const { svc, body, actor } = ctx;
   const id = need(body.card_id, 'card_id');
   await moveCard(svc, id, 'words', { step: 'approved', approved_by_user_id: actor, approved_at: new Date().toISOString(), attention: null });
+  for (const next of afterCardApproved) {
+    try { await next(ctx, id); } catch (e) { console.error(`[studio] after approving card ${id}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
   return ok({ step: 'approved' });
 }
 

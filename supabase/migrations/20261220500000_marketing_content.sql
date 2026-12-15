@@ -154,26 +154,53 @@ GRANT ALL ON public.app_mkt_material_flags TO service_role;
 CREATE POLICY app_mkt_client_boundary ON public.app_mkt_material_flags AS RESTRICTIVE FOR ALL TO authenticated
   USING (mkt_client_id = ANY ((SELECT app_private.mkt_visible_clients())::uuid[]));
 
--- Every approved material of a project, with its client: what a change to the project can make outdated.
+-- The material a change to the project can make outdated, with its client: one row per piece of work.
+--  * Approved work, and work being made (a card being written or waiting for approval, a design being drawn or in
+--    review, a brochure queued or made): work approved after the change would otherwise carry the old facts.
+--  * A post covers the words and the design it was made from, and a campaign is flagged only while it has no approved
+--    post of its own: one ad gives one warning, so its update is prepared once.
+--  * Retired material is left out: what an approved update replaced, and what a person said is no longer used.
+--  * The parts of an update being made are left out: the warning it answers reopens instead (mkt_flag_answered_trg).
 CREATE FUNCTION app_private.mkt_project_materials(p_project uuid)
 RETURNS TABLE (kind text, id uuid, client_id uuid, identity_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT 'post', c.id, c.mkt_client_id, c.mkt_identity_id FROM public.mos_content c
-   WHERE c.archived_at IS NULL AND c.rejected_at IS NULL AND c.data ? 'app_approval'
-     AND (c.project_id = p_project OR c.project_ids @> to_jsonb(ARRAY[p_project::text]))
-  UNION ALL
-  SELECT 'words', w.id, w.mkt_client_id, w.mkt_identity_id FROM public.mos_writing_cards w
-   WHERE w.project_id = p_project AND w.archived_at IS NULL AND w.step = 'approved'
-  UNION ALL
-  SELECT 'design', d.id, d.mkt_client_id, d.mkt_identity_id FROM public.mos_designs d
-   WHERE d.project_id = p_project AND d.archived_at IS NULL AND d.step = 'approved'
-  UNION ALL
-  SELECT 'brochure', b.id, b.mkt_client_id, b.mkt_identity_id FROM public.mos_brochures b
-   WHERE b.project_id = p_project AND b.status = 'ready' AND NOT b.is_sample
-  UNION ALL
-  SELECT 'campaign', m.id, m.mkt_client_id, m.mkt_identity_id FROM public.mos_campaigns m
-   WHERE m.status IN ('planning', 'active', 'paused')
-     AND (m.project_id = p_project OR m.project_ids @> to_jsonb(ARRAY[p_project::text]))
+  WITH posts AS (
+    SELECT c.id, c.campaign_id, c.mkt_client_id, c.mkt_identity_id FROM public.mos_content c
+     WHERE c.archived_at IS NULL AND c.rejected_at IS NULL AND c.data ? 'app_approval'
+       AND (c.project_id = p_project OR c.project_ids @> to_jsonb(ARRAY[p_project::text]))),
+  -- Parts of an update still being made: a warning waits on it (preparing or ready).
+  live_updates AS (
+    SELECT p.card_id, p.design_id, p.brochure_id FROM public.app_mkt_packages p
+     WHERE p.replaces IS NOT NULL AND p.archived_at IS NULL
+       AND EXISTS (SELECT 1 FROM public.app_mkt_material_flags f WHERE f.update_package_id = p.id AND f.state IN ('preparing', 'ready'))),
+  updating AS (
+    SELECT card_id AS part FROM live_updates WHERE card_id IS NOT NULL
+    UNION ALL SELECT design_id FROM live_updates WHERE design_id IS NOT NULL
+    UNION ALL SELECT brochure_id FROM live_updates WHERE brochure_id IS NOT NULL),
+  found AS (
+    SELECT 'post' AS kind, x.id, x.mkt_client_id AS client_id, x.mkt_identity_id AS identity_id FROM posts x
+    UNION ALL
+    SELECT 'words', w.id, w.mkt_client_id, w.mkt_identity_id FROM public.mos_writing_cards w
+     WHERE w.project_id = p_project AND w.archived_at IS NULL AND w.step IN ('writing', 'words', 'approved')
+       AND NOT EXISTS (SELECT 1 FROM posts x WHERE x.id = w.content_id)
+       AND NOT EXISTS (SELECT 1 FROM updating u WHERE u.part = w.id)
+    UNION ALL
+    SELECT 'design', d.id, d.mkt_client_id, d.mkt_identity_id FROM public.mos_designs d
+     WHERE d.project_id = p_project AND d.archived_at IS NULL AND d.step IN ('drawing', 'review', 'approved')
+       AND NOT EXISTS (SELECT 1 FROM posts x WHERE x.id = d.content_id)
+       AND NOT EXISTS (SELECT 1 FROM updating u WHERE u.part = d.id)
+    UNION ALL
+    SELECT 'brochure', b.id, b.mkt_client_id, b.mkt_identity_id FROM public.mos_brochures b
+     WHERE b.project_id = p_project AND b.status IN ('queued', 'running', 'ready') AND NOT b.is_sample
+       AND NOT EXISTS (SELECT 1 FROM updating u WHERE u.part = b.id)
+    UNION ALL
+    SELECT 'campaign', m.id, m.mkt_client_id, m.mkt_identity_id FROM public.mos_campaigns m
+     WHERE m.status IN ('planning', 'active', 'paused')
+       AND (m.project_id = p_project OR m.project_ids @> to_jsonb(ARRAY[p_project::text]))
+       AND NOT EXISTS (SELECT 1 FROM posts x WHERE x.campaign_id = m.id))
+  SELECT f.kind, f.id, f.client_id, f.identity_id FROM found f
+   WHERE NOT EXISTS (SELECT 1 FROM public.app_mkt_material_flags r
+                      WHERE r.material_kind = f.kind AND r.material_id = f.id AND r.state IN ('updated', 'dismissed'))
 $$;
 
 -- Flag every approved material of a project. Never fails the change that caused it: a problem here is logged and the
@@ -202,6 +229,11 @@ END $$;
 CREATE FUNCTION app_private.mkt_flag_price_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
+  -- The final price of a sold, reserved or held unit is not what marketing offers: only a unit on offer counts.
+  IF NEW.unit_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = NEW.unit_id
+       AND coalesce(nullif(r.data->>'unit_status', ''), 'available') <> 'available') THEN
+    RETURN NULL;
+  END IF;
   PERFORM app_private.mkt_flag_project(NEW.project_id, NEW.kind, '',
     jsonb_build_object('event_id', NEW.id, 'at', NEW.at, 'unit_id', NEW.unit_id, 'before', NEW.before, 'after', NEW.after));
   RETURN NULL;
@@ -215,6 +247,17 @@ CREATE FUNCTION app_private.mkt_flag_sold_out_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p uuid; t text;
 BEGIN
+  -- A unit of the type is on offer again (a reservation fell through): its sold-out warnings no longer hold.
+  IF coalesce(NEW.data->>'unit_status', '') = 'available' AND coalesce(OLD.data->>'unit_status', 'available') <> 'available' THEN
+    t := nullif(btrim(NEW.data->>'unit_type'), '');
+    p := app_private.unit_project(NEW.data);
+    IF t IS NOT NULL AND p IS NOT NULL THEN
+      UPDATE public.app_mkt_material_flags SET state = 'still_true', decided_at = now(),
+             note = 'عادت وحدات من هذا النوع متاحة، فلم يعد التنبيه قائمًا.'
+       WHERE project_id = p AND reason = 'type_sold_out' AND unit_type = t AND state = 'open';
+    END IF;
+    RETURN NULL;
+  END IF;
   IF coalesce(OLD.data->>'unit_status', 'available') <> 'available' OR coalesce(NEW.data->>'unit_status', '') = 'available' THEN RETURN NULL; END IF;
   t := nullif(btrim(NEW.data->>'unit_type'), '');
   IF t IS NULL OR NOT app_private.unit_model_is(NEW.id, 'units') THEN RETURN NULL; END IF;
@@ -236,22 +279,25 @@ CREATE TRIGGER zz_mkt_flag_sold_out AFTER UPDATE OF data ON public.records
   FOR EACH ROW WHEN ((OLD.data->>'unit_status') IS DISTINCT FROM (NEW.data->>'unit_status'))
   EXECUTE FUNCTION app_private.mkt_flag_sold_out_trg();
 
--- An update the package made was approved: the flags it answered are done.
+-- An update the package made was approved (a brochure: released to be sent): the warnings it answered are done. A
+-- change that landed after the update was asked for is not in it, so that warning waits for a person again.
 CREATE FUNCTION app_private.mkt_flag_answered_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE pk uuid;
+DECLARE pk public.app_mkt_packages;
 BEGIN
   IF TG_TABLE_NAME = 'mos_writing_cards' THEN
-    SELECT p.id INTO pk FROM public.app_mkt_packages p WHERE p.card_id = NEW.id AND p.replaces IS NOT NULL
+    SELECT * INTO pk FROM public.app_mkt_packages p WHERE p.card_id = NEW.id AND p.replaces IS NOT NULL
        AND NOT ('design' = ANY (p.parts));
   ELSIF TG_TABLE_NAME = 'mos_designs' THEN
-    SELECT p.id INTO pk FROM public.app_mkt_packages p WHERE p.design_id = NEW.id AND p.replaces IS NOT NULL;
+    SELECT * INTO pk FROM public.app_mkt_packages p WHERE p.design_id = NEW.id AND p.replaces IS NOT NULL;
   ELSE
-    SELECT p.id INTO pk FROM public.app_mkt_packages p WHERE p.brochure_id = NEW.id AND p.replaces IS NOT NULL;
+    SELECT * INTO pk FROM public.app_mkt_packages p WHERE p.brochure_id = NEW.id AND p.replaces IS NOT NULL;
   END IF;
-  IF pk IS NOT NULL THEN
+  IF pk.id IS NOT NULL THEN
+    UPDATE public.app_mkt_material_flags SET state = 'open', update_package_id = NULL
+     WHERE update_package_id = pk.id AND state IN ('preparing', 'ready') AND last_at > pk.created_at;
     UPDATE public.app_mkt_material_flags SET state = 'updated', decided_at = now()
-     WHERE update_package_id = pk AND state IN ('preparing', 'ready');
+     WHERE update_package_id = pk.id AND state IN ('preparing', 'ready');
   END IF;
   RETURN NULL;
 END $$;
@@ -259,8 +305,8 @@ CREATE TRIGGER zz_mkt_flag_answered AFTER UPDATE OF step ON public.mos_writing_c
   FOR EACH ROW WHEN (NEW.step = 'approved' AND OLD.step IS DISTINCT FROM 'approved') EXECUTE FUNCTION app_private.mkt_flag_answered_trg();
 CREATE TRIGGER zz_mkt_flag_answered AFTER UPDATE OF step ON public.mos_designs
   FOR EACH ROW WHEN (NEW.step = 'approved' AND OLD.step IS DISTINCT FROM 'approved') EXECUTE FUNCTION app_private.mkt_flag_answered_trg();
-CREATE TRIGGER zz_mkt_flag_answered AFTER UPDATE OF status ON public.mos_brochures
-  FOR EACH ROW WHEN (NEW.status = 'ready' AND OLD.status IS DISTINCT FROM 'ready') EXECUTE FUNCTION app_private.mkt_flag_answered_trg();
+CREATE TRIGGER zz_mkt_flag_answered AFTER UPDATE OF released_at ON public.mos_brochures
+  FOR EACH ROW WHEN (NEW.released_at IS NOT NULL AND OLD.released_at IS NULL) EXECUTE FUNCTION app_private.mkt_flag_answered_trg();
 
 -- A prepared update whose words or design are being made is "preparing"; once its part waits for approval it is "ready".
 CREATE FUNCTION app_private.mkt_flag_ready_trg() RETURNS trigger
@@ -270,13 +316,32 @@ BEGIN
     FROM public.app_mkt_packages p
    WHERE f.update_package_id = p.id AND f.state = 'preparing'
      AND ((TG_TABLE_NAME = 'mos_writing_cards' AND p.card_id = NEW.id)
-       OR (TG_TABLE_NAME = 'mos_designs' AND p.design_id = NEW.id));
+       OR (TG_TABLE_NAME = 'mos_designs' AND p.design_id = NEW.id)
+       OR (TG_TABLE_NAME = 'mos_brochures' AND p.brochure_id = NEW.id));
   RETURN NULL;
 END $$;
 CREATE TRIGGER zz_mkt_flag_ready AFTER UPDATE OF step ON public.mos_writing_cards
   FOR EACH ROW WHEN (NEW.step = 'words' AND OLD.step IS DISTINCT FROM 'words') EXECUTE FUNCTION app_private.mkt_flag_ready_trg();
 CREATE TRIGGER zz_mkt_flag_ready AFTER UPDATE OF step ON public.mos_designs
   FOR EACH ROW WHEN (NEW.step = 'review' AND OLD.step IS DISTINCT FROM 'review') EXECUTE FUNCTION app_private.mkt_flag_ready_trg();
+CREATE TRIGGER zz_mkt_flag_ready AFTER UPDATE OF status ON public.mos_brochures
+  FOR EACH ROW WHEN (NEW.status = 'ready' AND OLD.status IS DISTINCT FROM 'ready') EXECUTE FUNCTION app_private.mkt_flag_ready_trg();
+
+-- A post has one facts check. «ما زالت صحيحة» on the post's own page (confirm_content records facts_confirmed)
+-- also settles its open warnings here, and the same decision here records it there (app_mkt_flag_post_confirm).
+CREATE FUNCTION app_private.mkt_flag_post_confirmed_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  UPDATE public.app_mkt_material_flags SET state = 'still_true', note = left(coalesce(NEW.detail->>'note', note), 300),
+         decided_by = NEW.actor_user_id, decided_at = now()
+   WHERE material_kind = 'post' AND material_id = NEW.content_id AND state = 'open';
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'mkt_flag_post_confirmed_trg(%): %', NEW.content_id, SQLERRM;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_mkt_flag_post_confirmed AFTER INSERT ON public.mos_content_events
+  FOR EACH ROW WHEN (NEW.kind = 'facts_confirmed') EXECUTE FUNCTION app_private.mkt_flag_post_confirmed_trg();
 
 -- ---------------------------------------------------------------- library: edits and versions
 -- The edit a new version was made with: {from, light, contrast, warmth, saturation, angle, crop}, all on the original
@@ -578,18 +643,51 @@ BEGIN
   RETURN n;
 END $$;
 
+-- «ما زالت صحيحة» for a post, from «مواد قديمة»: recorded as the post's own facts check (the event confirm_content
+-- writes, with the facts as they are now), which also settles its warnings here (mkt_flag_post_confirmed_trg). Holders
+-- of content.outdated_update, for a post of a client they see. A post whose facts check is not stale or unchecked only
+-- settles the warning.
+CREATE FUNCTION public.app_mkt_flag_post_confirm(p_flag uuid, p_note text) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE me uuid := app_private.mw_require('content.outdated_update'); f public.app_mkt_material_flags; c public.mos_content;
+        why text := btrim(coalesce(p_note, '')); fr jsonb; live jsonb;
+BEGIN
+  IF char_length(why) < 3 OR char_length(why) > 300 THEN RAISE EXCEPTION 'note_required: Say why it still holds' USING ERRCODE = 'WS422'; END IF;
+  SELECT * INTO f FROM public.app_mkt_material_flags x WHERE x.id = p_flag FOR UPDATE;
+  IF f.id IS NULL OR f.material_kind <> 'post' OR NOT (f.mkt_client_id = ANY (app_private.mkt_visible_clients())) THEN
+    RAISE EXCEPTION 'not_found' USING ERRCODE = 'WS404';
+  END IF;
+  IF f.state NOT IN ('open', 'preparing', 'ready') THEN RAISE EXCEPTION 'flag_closed' USING ERRCODE = 'WS409'; END IF;
+  SELECT * INTO c FROM public.mos_content mc WHERE mc.id = f.material_id AND mc.archived_at IS NULL;
+  IF c.id IS NOT NULL AND c.project_id IS NOT NULL THEN
+    fr := app_private.mw_freshness(c);
+    IF fr->>'state' IN ('stale', 'unchecked') THEN
+      live := app_private.mw_facts_live(c.project_id);
+      INSERT INTO public.mos_content_events(content_id, kind, actor_user_id, detail)
+      VALUES (c.id, 'facts_confirmed', me, jsonb_build_object('fingerprint', app_private.mw_fingerprint(live), 'quotable', live->'quotable',
+        'from_state', fr->>'state', 'round', c.data->'app_approval'->'round', 'changes', fr->'changes', 'note', why, 'from', 'outdated'));
+    END IF;
+  END IF;
+  UPDATE public.app_mkt_material_flags SET state = 'still_true', note = why, decided_by = me, decided_at = now()
+   WHERE material_kind = 'post' AND material_id = f.material_id AND state IN ('open', 'preparing', 'ready');
+  RETURN 'still_true';
+END $$;
+
 REVOKE ALL ON FUNCTION app_private.mkt_project_materials(uuid), app_private.mkt_flag_project(uuid, text, text, jsonb),
   app_private.mkt_flag_price_trg(), app_private.mkt_flag_sold_out_trg(), app_private.mkt_flag_answered_trg(), app_private.mkt_flag_ready_trg(),
+  app_private.mkt_flag_post_confirmed_trg(),
   app_private.mkt_title_of(text, uuid), app_private.mkt_project_name(uuid), app_private.mkt_reader_clients(uuid),
   app_private.mkt_package_json(public.app_mkt_packages) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_mkt_packages(uuid, uuid, uuid), public.app_mkt_material_flags(uuid, uuid, boolean),
   public.app_mkt_asset_usage(uuid), public.app_mkt_styles(uuid), public.app_mkt_style_default_set(uuid, text, uuid),
   public.app_mkt_content_target(uuid), public.app_mkt_refs_visible(jsonb), public.app_mkt_flags_rescan(timestamptz),
-  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients() FROM PUBLIC, anon;
+  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients(),
+  public.app_mkt_flag_post_confirm(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_mkt_packages(uuid, uuid, uuid), public.app_mkt_material_flags(uuid, uuid, boolean),
   public.app_mkt_asset_usage(uuid), public.app_mkt_styles(uuid), public.app_mkt_style_default_set(uuid, text, uuid),
   public.app_mkt_content_target(uuid), public.app_mkt_refs_visible(jsonb),
-  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients() TO authenticated;
+  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients(),
+  public.app_mkt_flag_post_confirm(uuid, text) TO authenticated;
 REVOKE ALL ON FUNCTION public.app_mkt_flags_rescan(timestamptz) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_flags_rescan(timestamptz) TO service_role;
 

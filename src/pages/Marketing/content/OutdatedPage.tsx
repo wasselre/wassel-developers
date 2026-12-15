@@ -19,6 +19,9 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { TextField } from '@/components/ui/standard/Field';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { POST_GOALS } from '@/lib/studioWriter/core';
+import { WriterError } from '@/lib/studioWriter/client';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { StandardLink } from '@/components/ui/standard/Link';
 import { useStandardLanguage } from '@/components/ui/standard/language';
@@ -50,6 +53,8 @@ export function OutdatedPage() {
   const [whyError, setWhyError] = useState('');
   const [dropping, setDropping] = useState<MaterialFlag | null>(null);
   const { confirmCost, costDialog } = useAiCostConfirm();
+  const [goalFor, setGoalFor] = useState<MaterialFlag | null>(null);
+  const [goals, setGoals] = useState<string[]>([]);
 
   const flags = useMemo(() => read.data?.flags ?? [], [read.data]);
   const counts = useMemo(() => ({
@@ -70,11 +75,18 @@ export function OutdatedPage() {
     const name = f.title?.trim() || t(...KIND_NAMES[f.material_kind]);
     const feature = f.material_kind === 'brochure' ? 'brochure_design' : f.material_kind === 'words' || f.material_kind === 'post' ? 'studio_writer' : 'image_design';
     if (!await confirmCost({ feature, units: 1, what: { ar: `تحديث «${name}» على أسعار المشروع ووحداته الحالية.`, en: `Updating "${name}" to the project's current prices and units.` } })) return;
-    let made: string | null = null;
-    const ok = await run(f.id, async () => { made = (await contentApi.prepareUpdate(f.id)).package_id; },
-      ['لم يُجهَّز التحديث. التنبيه ما زال هنا؛ أعد المحاولة.', 'The update was not prepared. The warning is still here; try again.']);
-    if (ok && made) navigate(`/m/packages${location.search}${location.search ? '&' : '?'}open=${made}`);
+    await make(f);
   })();
+  // An update is made from the material's saved goal; a material with none (a campaign, an imported post) asks for one.
+  async function make(f: MaterialFlag, goals?: string[]) {
+    let made: string | null = null, noGoal = false;
+    const ok = await run(f.id, async () => {
+      try { made = (await contentApi.prepareUpdate(f.id, goals)).package_id; }
+      catch (e) { if (e instanceof WriterError && e.code === 'no_goal' && !goals) { noGoal = true; return; } throw e; }
+    }, ['لم يُجهَّز التحديث. التنبيه ما زال هنا؛ أعد المحاولة.', 'The update was not prepared. The warning is still here; try again.']);
+    if (noGoal) { setGoals([]); setGoalFor(f); return; }
+    if (ok && made) navigate(`/m/packages${location.search}${location.search ? '&' : '?'}open=${made}`);
+  }
 
   const head = (
     <MarketingPageHead title={t('مواد قديمة', 'Outdated materials')}
@@ -157,14 +169,22 @@ export function OutdatedPage() {
       </Overlay>
 
       <ConfirmAction open={Boolean(dropping)} onClose={() => setDropping(null)} title={t('المادة لم تعد مستخدمة', 'The material is no longer used')}
-        consequence={t('يُغلق التنبيه دون تحديث. المادة نفسها لا تتغير، وإن تغيّر السعر مجددًا ظهر تنبيه جديد.',
-          'The warning closes without an update. The material itself does not change, and a new price change opens a new warning.')}
+        consequence={t('يُغلق التنبيه دون تحديث، ولن تُنبَّه عن هذه المادة بعد اليوم. المادة نفسها لا تتغير.',
+          'The warning closes without an update, and this material is not flagged again. The material itself does not change.')}
         actionLabel={t('إغلاق التنبيه', 'Close the warning')}
         onConfirm={async () => {
           const f = dropping; if (!f) return;
           await contentApi.decideFlag(f.id, 'dismissed');
           setDropping(null); await read.reload();
         }} />
+      <Overlay open={Boolean(goalFor)} onClose={() => { if (!busy) setGoalFor(null); }} title={t('هدف الكلمات الجديدة', 'Goal of the new words')}
+        primary={{ label: t('جهّز التحديث', 'Prepare the update'), busy: Boolean(busy), disabledReason: goals.length ? undefined : t('اختر هدفًا واحدًا على الأقل.', 'Choose at least one goal.'),
+          onClick: async () => { const f = goalFor; if (!f) return; setGoalFor(null); await make(f, goals); } }}
+        secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setGoalFor(null), initialFocus: true }}>
+        <p className="mk-note">{t('لا هدف محفوظًا لهذه المادة، فاختر ما تريده من الكلمات الجديدة.', 'This material has no saved goal; choose what the new words are for.')}</p>
+        <MultiSelectField label={t('الأهداف *', 'Goals *')} value={goals} onChange={setGoals}
+          options={POST_GOALS.map((g) => ({ value: g.key, label: ar ? g.label_ar : g.label_en }))} />
+      </Overlay>
       {costDialog}
     </div>
   );

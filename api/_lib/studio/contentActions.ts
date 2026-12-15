@@ -11,9 +11,9 @@
  * marketing client the caller sees (http.ts guardClients).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Need } from '../workspaceAccess.js';
+import { holdsAny, type Need } from '../workspaceAccess.js';
 import { EMPTY_BRIEF, cleanBrief, postGoal } from '../../../src/lib/studioWriter/core/index.js';
-import { Refused, STUDIO_ACTIONS, contentTarget, type StudioCtx, type StudioReply } from './actions.js';
+import { Refused, STUDIO_ACTIONS, afterCardApproved, contentTarget, type StudioCtx, type StudioReply } from './actions.js';
 import { DESIGN_ACTIONS } from './designActions.js';
 import { BROCHURE_ACTIONS } from './brochureActions.js';
 
@@ -76,6 +76,17 @@ async function profileStatus(svc: SupabaseClient, table: string, id: string | nu
 }
 
 /**
+ * Each part is started with the permission that starts it on its own page, held by the person moving the package on: a
+ * package key never opens the writer, the designer or the brochure designer to someone who does not hold their keys.
+ */
+const PART_KEY: Record<PackagePart, Need> = {
+  text: ['marketing', 'studio.make'], design: ['marketing', 'designer.make'], brochure: ['marketing', 'studio.brochure_make'],
+};
+const PART_WHO: Record<PackagePart, [string, string]> = {
+  text: ['كاتب', 'a writer'], design: ['مصمم', 'a designer'], brochure: ['صانع البروشورات', 'the brochure maker'],
+};
+
+/**
  * Starts or moves on every part that can go now, and records why the others wait. Safe to run again: a part that has
  * started is left to its own page.
  */
@@ -83,6 +94,12 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
   const { svc, actor } = ctx;
   const waits: Attention[] = [];
   const patch: Record<string, unknown> = {};
+  // Called right before a part starts work: a part already under way is left to its own page and needs no key here.
+  const allowed = async (part: PackagePart) => {
+    if (await holdsAny(ctx.user, [PART_KEY[part]])) return;
+    const [ar, en] = PART_WHO[part];
+    throw new Refused(403, 'needs_maker', `يبدأ هذا الجزء ${ar} لديه صلاحيته؛ اطلب منه متابعة الحزمة.`, `This part is started by ${en} who holds its permission; ask them to move the package on.`);
+  };
   const run = async (part: PackagePart, step: () => Promise<void>) => {
     try { await step(); } catch (e) {
       if (!(e instanceof Refused)) console.error(`[content] package ${pkg.id} ${part}: ${e instanceof Error ? e.message : String(e)}`);
@@ -94,6 +111,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
   if (pkg.parts.includes('text')) await run('text', async () => {
     let cardId = pkg.card_id;
     if (!cardId) {
+      await allowed('text');
       const brief = cleanBrief({ goals: pkg.goals, focus: pkg.idea ?? pkg.title, cta: pkg.cta, writer_note: replacingNote(pkg) }, { ...EMPTY_BRIEF, writing_profile_id: pkg.writing_profile_id });
       const c = await svc.from('mos_writing_cards').insert({ project_id: pkg.project_id, purpose: pkg.purpose, brief, created_by_user_id: actor }).select('id').single();
       if (c.error) throw fail('card create', c.error);
@@ -107,6 +125,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
     const brief = cleanBrief(row.brief);
     if (!brief.goals.some((g) => postGoal(g))) throw new Refused(422, 'no_goal', 'اختر هدفًا واحدًا على الأقل للكلمات.', 'Choose at least one goal for the words.');
     if (!brief.writing_profile_id) throw new Refused(422, 'no_profile', 'لا يوجد نمط كتابة افتراضي لهذا العميل؛ اختر نمطًا معتمدًا.', 'This client has no default writing style; choose an approved one.');
+    await allowed('text');
     await STUDIO_ACTIONS.card_write!.run({ ...ctx, body: { card_id: cardId } });
   });
 
@@ -121,6 +140,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
         return;
       }
       if (!pkg.design_profile_id) throw new Refused(422, 'no_profile', 'لا يوجد نمط تصميم افتراضي لهذا العميل؛ اختر نمطًا معتمدًا.', 'This client has no default design style; choose an approved one.');
+      await allowed('design');
       const made = await DESIGN_ACTIONS.design_create!.run({ ...ctx, body: { card_id: pkg.card_id, profile_id: pkg.design_profile_id, formats: pkg.formats, purpose: pkg.purpose } });
       const designId = (made.body as { id: string }).id;
       patch.design_id = designId; pkg.design_id = designId;
@@ -128,6 +148,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
     const d = await svc.from('mos_designs').select('step').eq('id', pkg.design_id).maybeSingle();
     if (d.error) throw fail('design read', d.error);
     if ((d.data as { step: string } | null)?.step !== 'brief') return;
+    await allowed('design');
     await DESIGN_ACTIONS.design_draw!.run({ ...ctx, body: { design_id: pkg.design_id } });
   });
 
@@ -138,6 +159,7 @@ async function advance(ctx: StudioCtx, pkg: PackageRow): Promise<{ attention: At
       if (b.error) throw fail('brochure read', b.error);
       if (!['failed', 'cancelled'].includes((b.data as { status: string } | null)?.status ?? 'failed')) return;
     }
+    await allowed('brochure');
     const made = await BROCHURE_ACTIONS.brochure_make!.run({ ...ctx, body: {
       project_id: pkg.project_id, profile_id: pkg.brochure_profile_id, orientation: pkg.brochure_orientation, language: pkg.brochure_language,
       note: [pkg.idea, replacingNote(pkg)].filter(Boolean).join('\n'),
@@ -329,6 +351,11 @@ async function flagPrepare(ctx: StudioCtx): Promise<StudioReply> {
   const remake = await remakeOf(svc, flag);
   const note = changeNote(flag);
   const brief = remake.brief ?? cleanBrief({ goals: [], focus: remake.title });
+  const asked = (Array.isArray(body.goals) ? body.goals : []).filter((g): g is string => typeof g === 'string' && Boolean(postGoal(g))).slice(0, 9);
+  if (asked.length) brief.goals = asked;
+  if (remake.parts.includes('text') && !brief.goals.some((g) => postGoal(g))) {
+    throw new Refused(422, 'no_goal', 'لا هدف محفوظًا لهذه المادة؛ اختر هدف الكلمات الجديدة.', 'This material has no saved goal; choose the goal of the new words.');
+  }
   const ins = await svc.from('app_mkt_packages').insert({
     project_id: flag.project_id, campaign_id: remake.campaign_id, title: `تحديث: ${remake.title}`.slice(0, 200), idea: brief.focus,
     goals: brief.goals, cta: brief.cta, purpose: remake.purpose === 'organic' ? 'organic' : 'paid', parts: remake.parts,
@@ -352,19 +379,35 @@ async function flagPrepare(ctx: StudioCtx): Promise<StudioReply> {
 }
 
 /** A person decides a warning needs no update: the material still holds (with why), or it is no longer used. */
-async function flagDecide({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
+async function flagDecide({ svc, user, body, actor }: StudioCtx): Promise<StudioReply> {
   const flag = await loadFlag(svc, need(body.flag_id, 'flag_id'));
   const decision = body.decision === 'still_true' ? 'still_true' : body.decision === 'dismissed' ? 'dismissed' : null;
   if (!decision) throw new Refused(400, 'bad_request', 'القرار غير معروف.', 'Unknown decision.');
   const note = text(body.note, 300);
   if (decision === 'still_true' && (!note || note.length < 3)) throw new Refused(422, 'note_required', 'اكتب لماذا ما زالت المادة صحيحة.', 'Say why the material still holds.');
   if (!['open', 'ready', 'preparing'].includes(flag.state)) throw flagClosed();
+  if (decision === 'still_true' && flag.material_kind === 'post') {
+    const r = await user.rpc('app_mkt_flag_post_confirm', { p_flag: flag.id, p_note: note });
+    if (r.error) {
+      if (/flag_closed/.test(r.error.message)) throw flagClosed();
+      throw fail('post confirm', r.error);
+    }
+    return ok({ state: 'still_true' });
+  }
   const u = await svc.from('app_mkt_material_flags').update({ state: decision, note, decided_by: actor, decided_at: now() })
     .eq('id', flag.id).eq('state', flag.state).select('id');
   if (u.error) throw fail('flag decide', u.error);
   if (!(u.data ?? []).length) throw flagClosed();
   return ok({ state: decision });
 }
+
+// Approved words of a package start its design at once, with the approver's own keys (a part they may not start says
+// who can, on the package).
+afterCardApproved.push(async (ctx, cardId) => {
+  const r = await ctx.svc.from('app_mkt_packages').select(PACKAGE_COLS).eq('card_id', cardId).is('archived_at', null).is('design_id', null);
+  if (r.error) throw fail('package read', r.error);
+  for (const pkg of (r.data ?? []) as PackageRow[]) if (pkg.parts.includes('design')) await advance(ctx, pkg);
+});
 
 const MAKE: Need = ['marketing', 'content.package_make'];
 const UPDATE: Need = ['marketing', 'content.outdated_update'];

@@ -84,7 +84,7 @@ export const contentApi = {
   advancePackage: (packageId: string, styles: Partial<Record<'writing_profile_id' | 'design_profile_id' | 'brochure_profile_id', string>> = {}) =>
     writerApi.act<{ id: string; attention: PackageAttention[] }>('package_advance', { package_id: packageId, ...styles }),
   archivePackage: (packageId: string) => writerApi.act('package_archive', { package_id: packageId }),
-  prepareUpdate: (flagId: string) => writerApi.act<{ package_id: string; attention: PackageAttention[] }>('flag_prepare', { flag_id: flagId }),
+  prepareUpdate: (flagId: string, goals?: string[]) => writerApi.act<{ package_id: string; attention: PackageAttention[] }>('flag_prepare', goals?.length ? { flag_id: flagId, goals } : { flag_id: flagId }),
   decideFlag: (flagId: string, decision: 'still_true' | 'dismissed', note?: string) =>
     writerApi.act('flag_decide', { flag_id: flagId, decision, note: note ?? null }),
   /** Calls back when a package's parts change (the packages themselves are read only through their reader). */

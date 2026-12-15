@@ -57,7 +57,11 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
     if (!range) return;
     setFailed(false);
     try {
-      setData(await api.budget(clientId, { from: range.from, to: range.to }));
+      const view = await api.budget(clientId, { from: range.from, to: range.to });
+      // An answer that is not a budget (a database or preview without this reader) leaves the section out rather than
+      // breaking the statement around it.
+      if (!view || typeof view !== 'object' || !view.totals || !Array.isArray(view.campaigns)) { setHidden(true); return; }
+      setData(view);
     } catch (e) {
       // Without the permission the section is simply not there; the page above it still shows the statement.
       if (e instanceof CampaignError && (e.code === 'access_denied' || e.code === 'backend_unavailable')) { setHidden(true); return; }

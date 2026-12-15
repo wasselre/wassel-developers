@@ -123,7 +123,7 @@ Someone in Sales sends a person looking to rent to «التأجير والعقو
   to the person who sent it. These two apply to the assistant's routing as well.
 - **In Sales:** the client's activity shows «حُوّل لفريق التأجير», with who sent it, when, from where (the client page,
   a chat, or the WhatsApp assistant), the note, and whether it went to the request already open
-  (`app_client_leasing_handoffs`, migration `20261218900000`). The routing writes it itself, so a chat found by its
+  (`app_client_leasing_handoffs`, migration `20261219200000`). The routing writes it itself, so a chat found by its
   number counts too. A person records it only on a client they see; the assistant always. Read by whoever can see the
   client; an open activity shows a new send at once.
 - **Late:** a routed enquiry is due now («استفسارات حان موعدها») and gets a reply deadline: the property setting

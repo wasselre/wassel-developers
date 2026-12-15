@@ -102,8 +102,7 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
     setActionError(null);
     try {
       await setFileReach(file.id, to);
-      setWaiting((list) => (list ?? []).filter((f) => f.id !== file.id));
-      setRows(await fetchProjectMaterial());
+      await load();
     } catch (e) {
       setActionError(refusalText(e));
     } finally {
@@ -126,7 +125,7 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
         <div className="max-w-2xl">
           <h2 className="flex items-center gap-2 text-lg font-bold text-charcoal">
             {txt('مواد المشاريع', 'Project material')}
-            {reading && rows && <Loader2 size={16} className="animate-spin text-charcoal/50" aria-label={txt('جارٍ التحديث', 'Refreshing')} />}
+            {reading && rows && <Loader2 size={16} className="animate-spin text-charcoal/50" aria-hidden />}
           </h2>
           <p className="text-sm text-charcoal/60">
             {txt(

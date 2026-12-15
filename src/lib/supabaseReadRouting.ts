@@ -93,6 +93,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_company_profile_public: [],
   // Retirements of one client (20261216180000_client_retire_reason.sql): STABLE, reads the change history.
   app_client_retirements: [],
+  app_client_leasing_handoffs: [],
   app_client_timeline: ['p_from', 'p_to'],
   app_collection_list: ['p_project', 'p_owner'],
   app_collection_rules: [],

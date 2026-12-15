@@ -78,7 +78,7 @@ export function OpportunitiesPage() {
   const rows = useMemo(() => (data?.opportunities ?? []).filter((o) => {
     if (makes.length && !makes.includes(o.action)) return false;
     if (ourProject && o.project_id !== ourProject) return false;
-    if (search.trim() && !searchMatches(search, opportunityHeadline(o, language), o.competitor_name ?? undefined, o.project_name ?? undefined, o.why ?? undefined)) return false;
+    if (search.trim() && !searchMatches(search, opportunityHeadline(o, language, { isolate: false }), o.competitor_name ?? undefined, o.project_name ?? undefined, o.why ?? undefined)) return false;
     return true;
   }), [data, makes, ourProject, search, language]);
 

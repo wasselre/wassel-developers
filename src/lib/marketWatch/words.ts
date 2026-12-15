@@ -124,44 +124,62 @@ const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
 const pct = (v: unknown) => { const n = num(v); return n == null ? '' : `${number(Math.abs(n), 1)}%`; };
 
-/** What an opportunity found, in one sentence in the reader's language. A person's own opportunity says its title. */
-export function opportunityHeadline(o: Pick<OpportunityBrief, 'kind' | 'facts' | 'title'>, language: StandardLanguage): string {
+/**
+ * What an opportunity found, in one sentence in the reader's language. A person's own opportunity says its title.
+ * Names and figures sit in their own isolates (U+2068 … U+2069), so a Latin name, a percent or an amount keeps its
+ * order inside an Arabic sentence («(4.9%)», never «(%4.9)»). Pass `{ isolate: false }` for text that is searched,
+ * not shown.
+ */
+export function opportunityHeadline(
+  o: Pick<OpportunityBrief, 'kind' | 'facts' | 'title'>,
+  language: StandardLanguage,
+  { isolate = true }: { isolate?: boolean } = {},
+): string {
+  const text = headline(o, language);
+  return isolate ? text : text.replace(/[\u2066-\u2069]/g, '');
+}
+
+function headline(o: Pick<OpportunityBrief, 'kind' | 'facts' | 'title'>, language: StandardLanguage): string {
   const ar = language === 'ar';
   const f = o.facts ?? {};
-  const competitor = str(f.competitor) ?? (ar ? 'منافس' : 'A competitor');
-  const theirs = str(f.competitor_project);
-  const ours = str(f.our_project);
+  const w = (v: string | null) => (v == null || v === '' ? v : `\u2068${v}\u2069`);
+  const competitor = w(str(f.competitor)) ?? (ar ? 'منافس' : 'A competitor');
+  const theirs = w(str(f.competitor_project));
+  const ours = w(str(f.our_project));
+  // moneyRounded already isolates the amount with its currency.
   const amount = (v: unknown) => { const n = num(v); return n == null ? '' : moneyRounded(n, language); };
+  const percent = (v: unknown) => w(pct(v))!;
   switch (o.kind) {
     case 'competitor_cheaper':
       return ar
-        ? `${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} يبدأ من ${amount(f.their_from)}، أقل من ${ours ?? 'مشروعنا'} بنسبة ${pct(f.gap_pct)}`
-        : `${theirs ?? 'A project'} by ${competitor} starts at ${amount(f.their_from)}, ${pct(f.gap_pct)} below ${ours ?? 'ours'}`;
+        ? `${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} يبدأ من ${amount(f.their_from)}، أقل من ${ours ?? 'مشروعنا'} بنسبة ${percent(f.gap_pct)}`
+        : `${theirs ?? 'A project'} by ${competitor} starts at ${amount(f.their_from)}, ${percent(f.gap_pct)} below ${ours ?? 'ours'}`;
     case 'we_are_cheaper':
       return ar
-        ? `${ours ?? 'مشروعنا'} يبدأ من ${amount(f.our_from)}، أقل من ${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} بنسبة ${pct(f.gap_pct)}`
-        : `${ours ?? 'Our project'} starts at ${amount(f.our_from)}, ${pct(f.gap_pct)} below ${theirs ?? 'a project'} by ${competitor}`;
+        ? `${ours ?? 'مشروعنا'} يبدأ من ${amount(f.our_from)}، أقل من ${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} بنسبة ${percent(f.gap_pct)}`
+        : `${ours ?? 'Our project'} starts at ${amount(f.our_from)}, ${percent(f.gap_pct)} below ${theirs ?? 'a project'} by ${competitor}`;
     case 'price_change': {
       const up = (num(f.change_pct) ?? 0) > 0;
       return ar
-        ? `${up ? 'رفعت' : 'خفّضت'} شركة ${competitor} سعر ${theirs ? `مشروع ${theirs}` : 'مشروعها'} من ${amount(f.old_from)} إلى ${amount(f.new_from)} (${pct(f.change_pct)})`
-        : `${competitor} ${up ? 'raised' : 'cut'} the price of ${theirs ?? 'a project'} from ${amount(f.old_from)} to ${amount(f.new_from)} (${pct(f.change_pct)})`;
+        ? `${up ? 'رفعت' : 'خفّضت'} شركة ${competitor} سعر ${theirs ? `مشروع ${theirs}` : 'مشروعها'} من ${amount(f.old_from)} إلى ${amount(f.new_from)} (${percent(f.change_pct)})`
+        : `${competitor} ${up ? 'raised' : 'cut'} the price of ${theirs ?? 'a project'} from ${amount(f.old_from)} to ${amount(f.new_from)} (${percent(f.change_pct)})`;
     }
     case 'competitor_launch': {
-      const place = str(f.district) ?? str(f.city);
+      const place = w(str(f.district) ?? str(f.city));
       return ar
         ? `أطلقت شركة ${competitor} ${theirs ? `مشروع ${theirs}` : 'مشروعًا جديدًا'}${place ? ` في ${place}` : ''}`
         : `${competitor} launched ${theirs ?? 'a new project'}${place ? ` in ${place}` : ''}`;
     }
     case 'competitor_offer':
       return ar
-        ? `عرض من شركة ${competitor}${theirs ? ` في مشروع ${theirs}` : ''}: ${str(f.offer) ?? ''}`
-        : `An offer by ${competitor}${theirs ? ` on ${theirs}` : ''}: ${str(f.offer) ?? ''}`;
+        ? `عرض من شركة ${competitor}${theirs ? ` في مشروع ${theirs}` : ''}: ${w(str(f.offer)) ?? ''}`
+        : `An offer by ${competitor}${theirs ? ` on ${theirs}` : ''}: ${w(str(f.offer)) ?? ''}`;
     case 'competitor_quiet': {
       const days = num(f.days);
+      const shown = days == null ? '' : w(number(days, 0))!;
       return ar
-        ? `لم نرَ إعلانًا لشركة ${competitor} منذ ${days ?? ''} ${days != null && days >= 3 && days <= 10 ? 'أيام' : 'يومًا'}`
-        : `No ad from ${competitor} seen for ${days ?? ''} days`;
+        ? `لم نرَ إعلانًا لشركة ${competitor} منذ ${shown} ${days != null && days >= 3 && days <= 10 ? 'أيام' : 'يومًا'}`
+        : `No ad from ${competitor} seen for ${shown} days`;
     }
     default:
       return o.title ?? '';

@@ -120,7 +120,7 @@ When the Plans and Home section's approval list exists (`public.app_mkt_approval
 - **Who sends it.** It is sent as the agent only when nobody is signed in (a rule's run). A person's request is the
   person's.
   Any of `campaigns.manage`, `campaigns.offline`, `campaigns.budget_plan` or `campaigns.agent_request` may ask
-  (`app_private.mkt_can_request`, widened for spend in `20261220950000`, after Plans and Home defines it).
+  (`app_private.mkt_can_request`, widened for spend in `20261220950000`, which stops if Plans and Home's `20261220400000` is not applied).
 - **Where it stands.** `approval_status` on the request or proposal records this: `waiting`, `approved`, `changes`,
   `rejected` or `withdrawn`.
 - **If the list refuses.** When the list exists but refuses to open the request, the request is `unopened`. Nothing

@@ -186,9 +186,19 @@ await check('the agent proposes from the project and the company\'s own results,
   assert.equal(Number(edited.limits.max_total), 80000);
 });
 
+// The client answers the waiting «spend» request in Plans and Home's approvals list (no path: a system owner decides).
+const clientApproves = async (campaign) => {
+  const req = await scalar(`select id from app_mkt_approval_requests where subject='spend' and subject_id=$1 and status='waiting'`, [campaign]);
+  assert.ok(req, 'the client\'s spend approval is waiting in the list');
+  await rpc('owner', 'app_mkt_approval_request_decide', req, 'approved', null);
+};
+
 await check('approving sets the budget and the agent\'s limits, and launching waits for a person', async () => {
   await refused(() => rpc('agency', 'app_mkt_campaign_proposal_decide', { campaign_id: AGENT, decision: 'approve' }), /access_denied/);
-  await rpc('manager', 'app_mkt_campaign_proposal_decide', { campaign_id: AGENT, decision: 'approve' });
+  // Nobody approves around the client: the client's approval in Plans and Home's list applies the proposal.
+  await refused(() => rpc('manager', 'app_mkt_campaign_proposal_decide', { campaign_id: AGENT, decision: 'approve' }), /approval_path_open/);
+  await clientApproves(AGENT);
+  assert.equal(await scalar(`select status from app_mkt_campaign_proposals where campaign_id=$1 order by created_at desc limit 1`, [AGENT]), 'approved');
   const c = await q(`select budget_approved::int b, agent_state, (agent_limits->>'max_total')::int m, platforms from mos_campaigns where id=$1`, [AGENT]);
   assert.deepEqual(c[0], { b: 80000, agent_state: 'on', m: 80000, platforms: ['google_ads', 'meta'] });
   const launches = await q(`select platform, status, waiting_for from app_mkt_campaign_actions where campaign_id=$1 and kind='launch' order by platform`, [AGENT]);
@@ -212,7 +222,9 @@ await check('budget requests are decided by budget holders and raise the approve
   await refused(() => rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: AGENT, amount: 1000 }), /budget_request_open/);
   const id = await scalar(`select id from app_mkt_campaign_budget_requests where campaign_id=$1 and status='pending'`, [AGENT]);
   await refused(() => rpc('agency', 'app_mkt_campaign_budget_decide', { id, decision: 'approve' }), /access_denied/);
-  await rpc('manager', 'app_mkt_campaign_budget_decide', { id, decision: 'approve' });
+  await refused(() => rpc('manager', 'app_mkt_campaign_budget_decide', { id, decision: 'approve' }), /approval_path_open/);
+  await clientApproves(AGENT);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [id]), 'approved');
   assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [AGENT]), 100000);
   assert.equal(await scalar(`select (agent_limits->>'max_total')::int from mos_campaigns where id=$1`, [AGENT]), 100000);
   const budget = await rpc('manager', 'app_mkt_budget', {});
@@ -307,9 +319,11 @@ await check('a stopped agent no longer acts on its own', async () => {
   assert.equal(latest, 'proposed');
 });
 
+const REAL_LIST = [['app_mkt_approval_request_open', 'jsonb'], ['app_mkt_agent_note', 'jsonb'], ['app_mkt_approval_request_withdraw', 'uuid']];
 await check('the client\'s spend approval in the shared list gates the budget, and its answer applies it', async () => {
   // Stand-ins for the Plans and Home section's functions (20261220400000), with its rules: a signed-in caller needs
-  // campaigns.manage and never sends as the agent.
+  // campaigns.manage and never sends as the agent. The real ones step aside for this check and come back after it.
+  await db.exec(REAL_LIST.map(([name, args]) => `ALTER FUNCTION public.${name}(${args}) RENAME TO ${name}_real;`).join(' '));
   await db.exec(`
     CREATE TABLE test_approvals(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), p jsonb);
     CREATE TABLE test_notes(p jsonb);
@@ -395,20 +409,48 @@ await check('the client\'s spend approval in the shared list gates the budget, a
   const note = (await q(`select p from test_notes`)).map((r) => r.p).find((p) => p.subject_id === C && p.outcome === 'proposed' && p.subject === 'campaign' && /إيقاف/.test(JSON.stringify(p)));
   assert.ok(note && note.area === 'campaigns', 'the agent\'s suggestion is logged for Home');
   await db.exec(`DROP FUNCTION public.app_mkt_approval_request_open(jsonb); DROP FUNCTION public.app_mkt_agent_note(jsonb); DROP FUNCTION public.app_mkt_approval_request_withdraw(uuid); DROP TABLE test_approvals; DROP TABLE test_notes; DROP TABLE test_withdrawn;`);
+  await db.exec(REAL_LIST.map(([name, args]) => `ALTER FUNCTION public.${name}_real(${args}) RENAME TO ${name};`).join(' '));
+});
+
+await check('with Plans and Home\'s own approvals list, a budget request waits for the client and its answer applies it', async () => {
+  const C = (await rpc('manager', 'app_mkt_campaign_save', { name: 'حملة في قائمة الموافقات', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
+  const pending = async () => (await q(`select id, approval_request_id, approval_status from app_mkt_campaign_budget_requests where campaign_id=$1 and status='pending'`, [C]))[0];
+  const listed = async (id) => (await q(`select status, subject, subject_id, amount, by_agent from app_mkt_approval_requests where id=$1`, [id]))[0];
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 2000, reason: 'إطلاق' });
+  let b = await pending();
+  assert.equal(b.approval_status, 'waiting');
+  const r = await listed(b.approval_request_id);
+  assert.equal(r.status, 'waiting'); assert.equal(r.subject, 'spend'); assert.equal(r.subject_id, C);
+  assert.equal(Number(r.amount), 2000); assert.equal(r.by_agent, false);
+  await refused(() => rpc('manager', 'app_mkt_campaign_budget_decide', { id: b.id, decision: 'approve' }), /approval_path_open/);
+  // Approved in Home's list: the budget is applied in the same step.
+  await rpc('owner', 'app_mkt_approval_request_decide', b.approval_request_id, 'approved', null);
+  assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 2000);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b.id]), 'approved');
+  // Withdrawn here: withdrawn in the list too.
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 300 });
+  b = await pending();
+  await rpc('manager', 'app_mkt_campaign_budget_withdraw', { id: b.id });
+  assert.equal((await listed(b.approval_request_id)).status, 'withdrawn');
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b.id]), 'withdrawn');
+  // Withdrawn in the list: withdrawn here, so it can be asked again.
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 500 });
+  b = await pending();
+  await rpc('manager', 'app_mkt_approval_request_withdraw', b.approval_request_id);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b.id]), 'withdrawn');
+  // Turned down in the list: refused here, and the approved budget stays.
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 800 });
+  b = await pending();
+  await rpc('owner', 'app_mkt_approval_request_decide', b.approval_request_id, 'rejected', 'ليس الآن');
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b.id]), 'refused');
+  assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 2000);
 });
 
 await check('spend may be asked for with any key that opens a budget request or a proposal', async () => {
   const { readFileSync } = await import('node:fs');
   const file = readFileSync(new URL('../supabase/migrations/20261220950000_marketing_campaigns_spend_keys.sql', import.meta.url), 'utf8');
-  // Without Plans and Home's function the migration changes nothing (it ran in the chain above).
-  assert.equal(await scalar(`select to_regprocedure('app_private.mkt_can_request(text)') is null`), true);
-  // With Plans and Home's functions (20261220400000), it widens spend only.
-  await db.exec(`
-    CREATE FUNCTION app_private.mkt_request_key(p_subject text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
-      SELECT CASE p_subject WHEN 'plan' THEN 'plans.manage' WHEN 'spend' THEN 'campaigns.manage' END $$;
-    CREATE FUNCTION app_private.mkt_can_request(p_subject text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
-      SELECT app_private.has('marketing', app_private.mkt_request_key(p_subject)) $$;`);
-  await db.exec(file);
+  // The chain ran it after Plans and Home (20261220400000): spend is widened, every other subject keeps its key.
+  assert.match(await scalar(`select pg_get_functiondef('app_private.mkt_can_request(text)'::regprocedure)`), /campaigns\.budget_plan/);
   const can = async (who, subject) => {
     await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false)`);
     try { return await scalar(`select app_private.mkt_can_request($1)`, [subject]); } finally { await reset(); }
@@ -421,7 +463,17 @@ await check('spend may be asked for with any key that opens a budget request or 
   assert.equal(await can('plain', 'plan'), false);
   if (keys) assert.equal(await can('agency', 'spend'), keys.length > 0);
   assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.mkt_can_request(text)', 'execute')`), false);
-  await db.exec(`DROP FUNCTION app_private.mkt_can_request(text); DROP FUNCTION app_private.mkt_request_key(text);`);
+  // Run again it changes nothing; without Plans and Home's function it stops instead of skipping.
+  await db.exec(file);
+  assert.equal(await can('manager', 'spend'), true);
+  await db.exec(`ALTER FUNCTION app_private.mkt_can_request(text) RENAME TO mkt_can_request_aside`);
+  try {
+    await refused(() => db.exec(file), /mkt_can_request is missing/);
+    await db.exec('ROLLBACK').catch(() => {});
+    assert.equal(await scalar(`select to_regprocedure('app_private.mkt_can_request(text)') is null`), true);
+  } finally {
+    await db.exec(`ALTER FUNCTION app_private.mkt_can_request_aside(text) RENAME TO mkt_can_request`);
+  }
 });
 
 console.log(`${passed} marketing campaign checks passed`);

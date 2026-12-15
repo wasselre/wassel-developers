@@ -597,7 +597,8 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'amount', b.amount, 'kind', b.kind, 'source', b.source, 'status', b.status,
       'reason_ar', b.reason_ar, 'reason_en', b.reason_en, 'requested_at', b.requested_at, 'decided_at', b.decided_at, 'decision_note', b.decision_note,
       'approval_status', b.approval_status, 'path_done', b.approval_status IS NULL OR b.approval_status = 'approved',
-      'can_withdraw', b.status = 'pending' AND (b.requested_by IS NOT DISTINCT FROM app_private.app_user_id() OR app_private.has('marketing', 'campaigns.budget_plan')),
+      'can_withdraw', b.status = 'pending' AND (b.requested_by IS NOT DISTINCT FROM app_private.app_user_id()
+        OR (app_private.has('marketing', 'campaigns.budget_plan') AND app_private.has('marketing', 'campaigns.manage'))),
       'requested_by', (SELECT coalesce(nullif(u.name_ar, ''), u.name_en) FROM public.users u WHERE u.id = b.requested_by),
       'decided_by', (SELECT coalesce(nullif(u.name_ar, ''), u.name_en) FROM public.users u WHERE u.id = b.decided_by)) ORDER BY b.requested_at DESC), '[]'::jsonb)
     INTO requests FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = c.id;
@@ -763,11 +764,14 @@ BEGIN
   SELECT * INTO b FROM public.app_mkt_campaign_budget_requests WHERE id = nullif(p->>'id', '')::uuid FOR UPDATE;
   IF b.id IS NULL THEN RAISE EXCEPTION 'budget_request_missing' USING ERRCODE = 'WS404'; END IF;
   PERFORM app_private.mkt_campaign_require(b.campaign_id);
-  IF NOT (b.requested_by IS NOT DISTINCT FROM me OR app_private.has('marketing', 'campaigns.budget_plan')) THEN
-    RAISE EXCEPTION 'access_denied: campaigns.budget_plan is needed' USING ERRCODE = 'WS403';
+  -- The person who asked, or a budget holder who also manages campaigns (the client's list withdraws another person's
+  -- request only for campaigns.manage, so nobody leaves a dead request there).
+  IF NOT (b.requested_by IS NOT DISTINCT FROM me
+          OR (app_private.has('marketing', 'campaigns.budget_plan') AND app_private.has('marketing', 'campaigns.manage'))) THEN
+    RAISE EXCEPTION 'access_denied: campaigns.manage is needed' USING ERRCODE = 'WS403';
   END IF;
   IF b.status <> 'pending' THEN RAISE EXCEPTION 'budget_request_decided: Someone already decided this request' USING ERRCODE = 'WS409'; END IF;
-  UPDATE public.app_mkt_campaign_budget_requests SET status = 'withdrawn', decided_by = me, decided_at = now(), decision_note = 'سحبه صاحب الطلب'
+  UPDATE public.app_mkt_campaign_budget_requests SET status = 'withdrawn', decided_by = me, decided_at = now(), decision_note = CASE WHEN b.requested_by IS NOT DISTINCT FROM me THEN 'سحبه صاحب الطلب' ELSE 'سُحب الطلب' END
    WHERE id = b.id;
   -- The client's waiting approval is withdrawn too, as the same person (Plans and Home checks them). This request is
   -- already closed, so the answer it sends back (mkt_on_request_decided, 'withdrawn') finds nothing pending here.
@@ -1364,12 +1368,17 @@ BEGIN
   IF a.status NOT IN ('proposed', 'waiting') THEN RAISE EXCEPTION 'action_decided: Someone already decided this' USING ERRCODE = 'WS409'; END IF;
   IF decision NOT IN ('approve', 'refuse', 'done') THEN RAISE EXCEPTION 'action_invalid: decision' USING ERRCODE = 'WS422'; END IF;
   -- A budget increase is a budget request: it goes to the people who decide budgets.
+  -- Refused, as a person's request is, while another budget request or a proposal waits: the raise never rides on
+  -- someone else's request.
   IF decision = 'approve' AND a.kind = 'raise_budget' THEN
-    IF NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = a.campaign_id AND b.status = 'pending')
-       AND NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_proposals x WHERE x.campaign_id = a.campaign_id AND x.status = 'proposed') THEN
-      INSERT INTO public.app_mkt_campaign_budget_requests(campaign_id, amount, kind, reason_ar, reason_en, source, requested_by)
-      VALUES (a.campaign_id, (a.target->>'amount')::numeric, 'increase', a.reason_ar, a.reason_en, a.source, me);
+    IF EXISTS (SELECT 1 FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = a.campaign_id AND b.status = 'pending') THEN
+      RAISE EXCEPTION 'budget_request_open: This campaign already has a budget request waiting' USING ERRCODE = 'WS409';
     END IF;
+    IF EXISTS (SELECT 1 FROM public.app_mkt_campaign_proposals x WHERE x.campaign_id = a.campaign_id AND x.status = 'proposed') THEN
+      RAISE EXCEPTION 'proposal_open: The agent''s proposal is waiting for approval' USING ERRCODE = 'WS409';
+    END IF;
+    INSERT INTO public.app_mkt_campaign_budget_requests(campaign_id, amount, kind, reason_ar, reason_en, source, requested_by)
+    VALUES (a.campaign_id, (a.target->>'amount')::numeric, 'increase', a.reason_ar, a.reason_en, a.source, me);
     UPDATE public.app_mkt_campaign_actions SET status = 'waiting', waiting_for = 'budget_approval', decided_by = me, decided_at = now() WHERE id = a.id;
     RETURN jsonb_build_object('status', 'waiting');
   END IF;

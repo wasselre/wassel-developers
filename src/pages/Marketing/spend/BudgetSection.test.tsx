@@ -75,7 +75,7 @@ describe('BudgetSection', () => {
     expect(approve).toHaveLength(2);
     expect(approve.every((b) => b.props.disabled === true)).toBe(true);
     expect(words).toContain('بانتظار موافقة العميل على الصرف');
-    expect(words).toContain('اسحب الطلب واطلبه من جديد');
+    expect(words).toContain('ارفضه أو اسحبه، ثم اطلبه من جديد');
     // Refuse first and quiet, Approve after it.
     const first = tree.root.findAll((n) => n.type === 'div' && n.props.className === 'budget-request__actions')[0]!.findAll((n) => n.type === 'button');
     expect(textOf(first[0])).toContain('ارفض');

@@ -126,7 +126,7 @@ function CampaignRecord({ api, content }: { api: CampaignsApi; content?: ReactNo
   ];
   const asked = params.get('tab') as TabKey | null;
   const tab = asked && items.some((i) => i.key === asked) ? asked : c.kind === 'offline' ? 'links' : 'performance';
-  const setTab = (key: string) => { const p = new URLSearchParams(params); p.set('tab', key); setParams(p, { replace: true }); };
+  const setTab = (key: string) => { const p = new URLSearchParams(params); p.set('tab', key); setParams(p, { replace: true, state: listState }); };
 
   async function archive(next: boolean) {
     try {

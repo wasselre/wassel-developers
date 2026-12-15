@@ -123,9 +123,12 @@ export const isStale = (e: unknown) => e instanceof CampaignError && (e.code ===
 export function clientApprovalWait(ar: boolean, item: { path_done?: boolean | null; approval_status?: ApprovalStatus | null }, kind: 'request' | 'proposal' = 'request'): string | undefined {
   if (item.approval_status === 'unopened') {
     return kind === 'proposal'
-      ? say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف. ضع المقترح جانباً واطلب مقترحاً جديداً.', 'The client’s spend approval could not be opened. Set the proposal aside and ask for a new one.'])
-      : say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف. اسحب الطلب واطلبه من جديد.', 'The client’s spend approval could not be opened. Withdraw the request and ask again.']);
+      ? say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف، فلا يُعتمد هذا المقترح حتى يوضع جانباً ويُطلب مقترح جديد.', 'The client’s spend approval could not be opened, so this proposal cannot be approved until it is set aside and a new one is asked for.'])
+      : say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف، فلا يُعتمد هذا الطلب. ارفضه أو اسحبه، ثم اطلبه من جديد.', 'The client’s spend approval could not be opened, so this request cannot be approved. Refuse or withdraw it, then ask again.']);
   }
+  if (item.approval_status === 'changes') return say(ar, ['طلب العميل تعديلات، فلا يُعتمد قبل تعديله وإرساله إليه من جديد.', 'The client asked for changes, so it cannot be approved until it is changed and sent again.']);
+  if (item.approval_status === 'rejected') return say(ar, ['رفض العميل الصرف عليه، فلا يُعتمد.', 'The client turned down this spend, so it cannot be approved.']);
+  if (item.approval_status === 'withdrawn') return say(ar, ['سُحب طلب موافقة العميل، فلا يُعتمد قبل أن يُطلب من جديد.', 'The client’s approval was withdrawn, so it cannot be approved until it is asked for again.']);
   if (item.path_done === false) return say(ar, ['بانتظار موافقة العميل على الصرف', 'Waiting for the client’s spend approval']);
   return undefined;
 }

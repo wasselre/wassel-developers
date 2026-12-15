@@ -103,6 +103,13 @@ describe('Campaign page', () => {
     expect(text()).toContain('Waiting for the client’s spend approval');
   });
 
+  it('says the client asked for changes, not that their answer is still awaited', async () => {
+    await open(detail({ proposal: { ...proposal(65, false), approval_status: 'changes' }, can: { ...allCan, push: false } }, { origin: 'agent' }), 'proposal');
+    expect(buttons('Approve the proposal')[0]!.props.disabled).toBe(true);
+    expect(text()).toContain('The client asked for changes');
+    expect(text()).not.toContain('Waiting for the client’s spend approval');
+  });
+
   const request = (over: Record<string, unknown> = {}) => ({ id: 'br-1', amount: 5000, kind: 'increase' as const, source: 'person' as const, status: 'pending' as const, reason_ar: null, reason_en: null,
     requested_at: '2026-12-14T09:00:00Z', decided_at: null, decision_note: null, requested_by: null, decided_by: null, approval_status: null, path_done: true, can_withdraw: false, ...over });
 
@@ -110,7 +117,7 @@ describe('Campaign page', () => {
     await open(detail({ budget_requests: [request({ approval_status: 'unopened', path_done: false })], can: { ...allCan, push: false } }), 'agent');
     const approve = buttons('Approve').filter((b) => words(b as unknown as { children: unknown[] }).trim().startsWith('Approve'));
     expect(approve[0]!.props.disabled).toBe(true);
-    expect(text()).toContain('could not be opened. Withdraw the request and ask again.');
+    expect(text()).toContain('could not be opened, so this request cannot be approved. Refuse or withdraw it, then ask again.');
   });
 
   it('withdraws a pending request through the confirmation, then reloads', async () => {
@@ -146,6 +153,18 @@ describe('Campaign page', () => {
     await act(async () => { buttons('Try again')[0]!.props.onClick(); });
     await confirm();
     expect(decideAction).toHaveBeenCalledWith('a-7', 'approve');
+  });
+
+  it('keeps the list’s filters on the back link after switching tabs', async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail()) });
+    await act(async () => {
+      view = create(<MemoryRouter initialEntries={[{ pathname: '/m/campaigns/c1', search: '?tab=performance', state: { list: '?status=active&q=sidr' } }]}><Routes><Route path="/m/campaigns/:campaignId" element={<CampaignPage api={api} />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await Promise.resolve(); });
+    const backHref = () => view!.root.findAll((n) => n.type === 'a' && String(n.props.href ?? '').startsWith('/m/campaigns?'))[0]?.props.href;
+    expect(backHref()).toBe('/m/campaigns?status=active&q=sidr');
+    await act(async () => { view!.root.findAll((n) => typeof n.props.onChange === 'function' && Array.isArray(n.props.items))[0]!.props.onChange('ads'); });
+    expect(backHref()).toBe('/m/campaigns?status=active&q=sidr');
   });
 
   it('reloads when someone else decided first, as the refusal says', async () => {

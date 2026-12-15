@@ -255,6 +255,12 @@ await check('a rule that suggests or acts needs rules.act, and its matches becom
   await rpc('manager', 'app_mkt_campaign_action_decide', { id: act, decision: 'approve' });
   assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [AGENT]), 100000);
   assert.equal(await scalar(`select amount::int from app_mkt_campaign_budget_requests where campaign_id=$1 and status='pending'`, [AGENT]), 15000);
+  // A second raise never rides on the waiting request: it is refused, as a person's request is.
+  const act2 = (await q(`insert into app_mkt_campaign_actions (campaign_id, rule_id, kind, status, mode, target, reason_ar, reason_en, source)
+     select campaign_id, rule_id, kind, 'proposed', mode, target, reason_ar, reason_en, source from app_mkt_campaign_actions where id=$1 returning id`, [act]))[0].id;
+  await refused(() => rpc('manager', 'app_mkt_campaign_action_decide', { id: act2, decision: 'approve' }), /budget_request_open/);
+  assert.equal(await scalar(`select status from app_mkt_campaign_actions where id=$1`, [act2]), 'proposed');
+  await q(`delete from app_mkt_campaign_actions where id=$1`, [act2]);
   // The agency (no rules.act) cannot turn an alert rule into one that acts.
   await db.exec(`SELECT set_config('test.auth_uid','${U.agency}',false)`);
   await refused(() => q(`update app_marketing_rules set definition = jsonb_set(definition,'{mode}','"act"') where id=$1`, [RULE]), /rules\.act/);

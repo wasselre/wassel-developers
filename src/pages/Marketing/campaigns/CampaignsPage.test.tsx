@@ -74,7 +74,7 @@ describe('Campaigns list', () => {
     expect(approve).toHaveLength(2);
     expect(approve.every((b) => b.props.disabled === true)).toBe(true);
     expect(text()).toContain('Waiting for the client’s spend approval');
-    expect(text()).toContain('could not be opened. Withdraw the request and ask again.');
+    expect(text()).toContain('could not be opened, so this request cannot be approved. Refuse or withdraw it, then ask again.');
     // Refuse comes first, quiet; Approve after it, secondary (one pattern everywhere).
     const row = view!.root.findAll((n) => n.type === 'div' && n.props.className === 'cmp-card__actions')[0]!;
     const order = row.findAll((n) => n.type === 'button').map((b) => words(b as unknown as { children: unknown[] }));

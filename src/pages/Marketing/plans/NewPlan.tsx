@@ -136,7 +136,7 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
           <MultiSelectField label={text('المشاريع المشمولة', 'Projects included')} value={projects} onChange={setProjects} options={projectOptions} />
         )}
         {lookupFailed && (kind === 'launch' || kind === 'seasonal' || kind === 'annual') && (
-          <p className="mp-note" role="status">{text('تعذّر حصر المشاريع في مشاريع هذا العميل، فالقائمة تعرض كل المشاريع. لا يُحفظ مشروع لعميل آخر.',
+          <p className="mp-note" role="status">{text('تعذّر معرفة مشاريع هذا العميل، فتظهر كل المشاريع. مشروع عميل آخر لن يُحفظ.',
             'The list could not be narrowed to this client’s projects, so it shows them all. A project of another client will not save.')}{' '}
             <Button tone="quiet" onClick={() => { setOwned(null); setLookup((n) => n + 1); }}>{text('إعادة المحاولة', 'Try again')}</Button></p>
         )}

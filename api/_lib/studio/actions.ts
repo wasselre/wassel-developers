@@ -372,10 +372,27 @@ async function moveCard(svc: SupabaseClient, id: string, from: string, patch: Re
   if (!(u.data ?? []).length) throw new Refused(409, 'card_moved', 'تغيّرت البطاقة للتو؛ أعد التحميل.', 'The card just changed; reload.');
 }
 
-async function cardCreate({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
+/**
+ * The project's marketing client and that client's default styles, read under the caller's own session: refused when the
+ * caller does not see the client (docs/marketing/clients.md). A new card starts in its client's own writing style
+ * (app_private.mkt_client_style), never the company-wide default for another client's project; a client with no
+ * default leaves the style for the person to choose.
+ */
+export interface ContentTarget { client_id: string; project_name: string | null; writing: string | null; design: string | null; brochure: string | null }
+export async function contentTarget(user: SupabaseClient, projectId: string): Promise<ContentTarget> {
+  const r = await user.rpc('app_mkt_content_target', { p_project: projectId });
+  if (r.error) {
+    if (/mkt_client_denied/.test(r.error.message)) throw clientDenied();
+    throw fail('content target read', r.error);
+  }
+  return r.data as ContentTarget;
+}
+export const clientDenied = () => new Refused(403, 'mkt_client_denied', 'لست مكلّفًا بهذا العميل.', 'You are not assigned to this client.');
+
+async function cardCreate({ svc, user, body, actor }: StudioCtx): Promise<StudioReply> {
   const projectId = need(body.project_id, 'project_id');
-  const settings = await writerSwitch(svc);
-  const brief = cleanBrief(body.brief, { ...EMPTY_BRIEF, writing_profile_id: settings.default_profile_id });
+  const target = await contentTarget(user, projectId);
+  const brief = cleanBrief(body.brief, { ...EMPTY_BRIEF, writing_profile_id: target.writing });
   const c = await svc.from('mos_writing_cards').insert({ project_id: projectId, purpose: body.purpose === 'organic' ? 'organic' : 'paid', brief, created_by_user_id: actor }).select('id').single();
   if (c.error) throw fail('card create', c.error);
   return ok({ card_id: (c.data as { id: string }).id });

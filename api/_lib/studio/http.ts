@@ -3,7 +3,8 @@
  *
  * The caller's session is verified, then the action's own permission is checked
  * with that session through app_authorize; only then does anything run. See
- * ./actions.ts, ./designActions.ts and ./brochureActions.ts. Nothing here calls a model: AI work is a job the writer's,
+ * ./actions.ts, ./designActions.ts, ./brochureActions.ts and ./contentActions.ts. Before any action runs, every record and
+ * project it names must belong to a marketing client the caller sees (guardClients). Nothing here calls a model: AI work is a job the writer's,
  * the designer's or the brochure designer's worker runs.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -13,9 +14,10 @@ import { makeServiceClient } from '../serviceClient.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from '../httpBody.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
-import { Refused, STUDIO_ACTIONS, type StudioCtx, type StudioReply } from './actions.js';
+import { Refused, STUDIO_ACTIONS, clientDenied, contentTarget, type StudioCtx, type StudioReply } from './actions.js';
 import { DESIGN_ACTIONS } from './designActions.js';
 import { BROCHURE_ACTIONS } from './brochureActions.js';
+import { CONTENT_ACTIONS } from './contentActions.js';
 
 const BODY_LIMIT = 512 * 1024;
 
@@ -24,6 +26,42 @@ export interface StudioDeps {
   service(): SupabaseClient | null;
   actorOf(svc: SupabaseClient, authUid: string): Promise<string | null>;
   actions: Record<string, { need: Need; run: (ctx: StudioCtx) => Promise<StudioReply> }>;
+  /** Refuses an action that names a record or project of a marketing client the caller does not see. */
+  guard(user: SupabaseClient, action: string, body: Record<string, unknown>): Promise<void>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REF_TABLES: Record<string, string> = {
+  card_id: 'mos_writing_cards', design_id: 'mos_designs', brochure_id: 'mos_brochures', content_id: 'mos_content',
+  package_id: 'app_mkt_packages', asset_id: 'mos_assets', flag_id: 'app_mkt_material_flags', campaign_id: 'mos_campaigns',
+  writing_profile_id: 'mos_writing_profiles', design_profile_id: 'mos_design_profiles', brochure_profile_id: 'mos_brochure_profiles',
+};
+/** A bare profile_id is the profile of the action's own kind. */
+const profileTable = (action: string) => (action.startsWith('design_') ? 'mos_design_profiles' : action.startsWith('brochure_') ? 'mos_brochure_profiles' : 'mos_writing_profiles');
+
+/**
+ * Every Marketing record an action names, by table, and its project. The actions write as the service role, where row
+ * security and the client write guard do not see the caller, so the endpoint checks the caller's clients first
+ * (docs/marketing/clients.md "Separation").
+ */
+export function clientRefs(action: string, body: Record<string, unknown>): { refs: Record<string, string[]>; project: string | null } {
+  const refs: Record<string, string[]> = {};
+  const add = (table: string, v: unknown) => { if (typeof v === 'string' && UUID.test(v)) (refs[table] ??= []).push(v); };
+  for (const [key, table] of Object.entries(REF_TABLES)) add(table, body[key]);
+  add(profileTable(action), body.profile_id);
+  const brief = body.brief && typeof body.brief === 'object' ? body.brief as Record<string, unknown> : null;
+  if (brief) add('mos_writing_profiles', brief.writing_profile_id);
+  const project = typeof body.project_id === 'string' && UUID.test(body.project_id) ? body.project_id : null;
+  return { refs, project };
+}
+
+async function guardClients(user: SupabaseClient, action: string, body: Record<string, unknown>): Promise<void> {
+  const { refs, project } = clientRefs(action, body);
+  if (project) await contentTarget(user, project);
+  if (!Object.keys(refs).length) return;
+  const r = await user.rpc('app_mkt_refs_visible', { p_refs: refs });
+  if (r.error) throw new Error(`client check failed: ${r.error.message}`);
+  if (r.data !== true) throw clientDenied();
 }
 
 function userDatabase(req: Request): SupabaseClient {
@@ -46,7 +84,8 @@ const defaults: StudioDeps = {
     if (r.error) throw new Error(`user read failed: ${r.error.message}`);
     return (r.data as { id: string } | null)?.id ?? null;
   },
-  actions: { ...STUDIO_ACTIONS, ...DESIGN_ACTIONS, ...BROCHURE_ACTIONS },
+  actions: { ...STUDIO_ACTIONS, ...DESIGN_ACTIONS, ...BROCHURE_ACTIONS, ...CONTENT_ACTIONS },
+  guard: guardClients,
 };
 
 export async function studioHttp(req: Request, dependencies: Partial<StudioDeps> = {}): Promise<Response> {
@@ -63,6 +102,7 @@ export async function studioHttp(req: Request, dependencies: Partial<StudioDeps>
     const { user, authUid } = await deps.authorize(req, action.need);
     const svc = deps.service();
     if (!svc) return reply({ error: 'Server database settings are missing.' }, 503);
+    await deps.guard(user, String(body.action), body);
     const actor = await deps.actorOf(svc, authUid);
     const out = await action.run({ svc, user, actor, body });
     return reply(out.body, out.status);

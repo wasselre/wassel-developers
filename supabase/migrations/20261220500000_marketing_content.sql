@@ -493,7 +493,7 @@ BEGIN
   seen := app_private.mkt_visible_clients();
   FOR tbl IN SELECT jsonb_object_keys(coalesce(p_refs, '{}'::jsonb)) LOOP
     IF tbl NOT IN ('mos_writing_cards', 'mos_designs', 'mos_brochures', 'mos_writing_profiles', 'mos_design_profiles',
-                   'mos_brochure_profiles', 'mos_content', 'mos_assets', 'app_mkt_packages', 'mos_campaigns') THEN
+                   'mos_brochure_profiles', 'mos_content', 'mos_assets', 'app_mkt_packages', 'mos_campaigns', 'app_mkt_material_flags') THEN
       RAISE EXCEPTION 'bad_request: %', tbl USING ERRCODE = 'WS400';
     END IF;
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I t WHERE t.id = ANY ($1) AND NOT (t.mkt_client_id = ANY ($2)))', tbl)
@@ -502,6 +502,15 @@ BEGIN
     IF bad THEN RETURN false; END IF;
   END LOOP;
   RETURN true;
+END $$;
+
+-- The clients the caller sees, for the Studio's endpoint when it lists rows as the service role (the brochure
+-- designer's overview): it then keeps only these, or the one chosen among them.
+CREATE FUNCTION public.app_mkt_my_clients() RETURNS uuid[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF app_private.app_user_id() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  RETURN app_private.mkt_visible_clients();
 END $$;
 
 -- The material record of a library file, for the library's side panel: NULL when the file is not marketing material
@@ -576,11 +585,11 @@ REVOKE ALL ON FUNCTION app_private.mkt_project_materials(uuid), app_private.mkt_
 REVOKE ALL ON FUNCTION public.app_mkt_packages(uuid, uuid, uuid), public.app_mkt_material_flags(uuid, uuid, boolean),
   public.app_mkt_asset_usage(uuid), public.app_mkt_styles(uuid), public.app_mkt_style_default_set(uuid, text, uuid),
   public.app_mkt_content_target(uuid), public.app_mkt_refs_visible(jsonb), public.app_mkt_flags_rescan(timestamptz),
-  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb) FROM PUBLIC, anon;
+  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_mkt_packages(uuid, uuid, uuid), public.app_mkt_material_flags(uuid, uuid, boolean),
   public.app_mkt_asset_usage(uuid), public.app_mkt_styles(uuid), public.app_mkt_style_default_set(uuid, text, uuid),
   public.app_mkt_content_target(uuid), public.app_mkt_refs_visible(jsonb),
-  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb) TO authenticated;
+  public.app_mkt_asset_of_file(uuid), public.app_mkt_asset_version_add(uuid, uuid, jsonb), public.app_mkt_my_clients() TO authenticated;
 REVOKE ALL ON FUNCTION public.app_mkt_flags_rescan(timestamptz) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_flags_rescan(timestamptz) TO service_role;
 

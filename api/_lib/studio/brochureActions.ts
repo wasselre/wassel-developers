@@ -17,7 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Need } from '../workspaceAccess.js';
 import { studioBrochures } from '../../../config/runtimeBindings.js';
 import { FILES_BUCKET } from '../filesBucket.js';
-import { Refused, type StudioCtx, type StudioReply } from './actions.js';
+import { Refused, contentTarget, type StudioCtx, type StudioReply } from './actions.js';
 import { notInPlan } from './designActions.js';
 
 const ok = (body: unknown, status = 200): StudioReply => ({ status, body });
@@ -142,19 +142,32 @@ async function status({ svc }: StudioCtx): Promise<StudioReply> {
   return ok({ enabled: true, in_plan: inPlan, switched_on: on });
 }
 
-async function overview({ svc }: StudioCtx): Promise<StudioReply> {
+async function overview({ svc, user, body }: StudioCtx): Promise<StudioReply> {
   if (!studioBrochures.activation.enabled) return ok({ enabled: false, in_plan: null, switched_on: false, has_contact: false, budget_max_sar: null, sources: [], runs: [], profiles: [], brochures: [], covers: {} });
+  // Styles and brochures belong to marketing clients: only those the caller sees, or the one chosen among them
+  // (docs/marketing/clients.md). The learning library is the company's own and stays whole.
+  const clients = await shownClients(user, body.client_id);
   const [inPlan, on, contact, budget, sources, runs, profiles, brochures] = await Promise.all([
     brochuresInPlan(svc), brochureSwitch(svc), hasContactLines(svc), budgetUsdOf(svc, 0),
     svc.from('mos_brochure_sources').select(SOURCE_COLS).neq('status', 'archived').order('created_at', { ascending: false }).limit(200),
     svc.from('mos_brochure_learn_runs').select(RUN_COLS).order('created_at', { ascending: false }).limit(10),
-    svc.from('mos_brochure_profiles').select(PROFILE_COLS).neq('status', 'archived').order('profile_no'),
-    svc.from('mos_brochures').select(BROCHURE_COLS).order('created_at', { ascending: false }).limit(60),
+    svc.from('mos_brochure_profiles').select(PROFILE_COLS).neq('status', 'archived').in('mkt_client_id', clients).order('profile_no'),
+    svc.from('mos_brochures').select(BROCHURE_COLS).in('mkt_client_id', clients).order('created_at', { ascending: false }).limit(60),
   ]);
   for (const [what, r] of [['library', sources], ['runs', runs], ['profiles', profiles], ['brochures', brochures]] as const) if (r.error) throw fail(`brochure ${what} read`, r.error);
   const rows = (brochures.data ?? []) as unknown as BrochureRow[];
   const covers = await signPaths(svc, FILES_BUCKET, rows.map((b) => (Array.isArray(b.pages) && b.pages[0]?.path) || ''));
   return ok({ enabled: true, in_plan: inPlan, switched_on: on, has_contact: contact, budget_max_sar: budget.maxSar, sources: sources.data, runs: runs.data, profiles: profiles.data, brochures: rows.map(view), covers });
+}
+
+/** The marketing clients whose rows the caller may be shown: those they see, narrowed to the chosen one. */
+export async function shownClients(user: SupabaseClient, chosen: unknown): Promise<string[]> {
+  const r = await user.rpc('app_mkt_my_clients');
+  if (r.error) throw fail('clients read', r.error);
+  const seen = (r.data ?? []) as string[];
+  if (typeof chosen !== 'string' || !chosen) return seen;
+  if (!seen.includes(chosen)) throw new Refused(403, 'mkt_client_denied', 'لست مكلّفًا بهذا العميل.', 'You are not assigned to this client.');
+  return [chosen];
 }
 
 /* ── the library ──────────────────────────────────────────────────────── */
@@ -342,11 +355,12 @@ async function brochureGet({ svc, body }: StudioCtx): Promise<StudioReply> {
   return ok({ brochure: view(b), previews, pdf_url: pdf });
 }
 
-async function brochureMake({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
+async function brochureMake({ svc, user, body, actor }: StudioCtx): Promise<StudioReply> {
   await requireQueueing(svc);
   if (!actor) throw new Refused(403, 'no_user', 'حسابك غير مرتبط بمستخدم في التطبيق.', 'Your account has no app user.');
   const project = need(body.project_id, 'project_id');
-  const profileId = uuid(body.profile_id);
+  // With none chosen, the project's client's own default style (app_private.mkt_client_style), never another client's.
+  const profileId = uuid(body.profile_id) ?? (await contentTarget(user, project))?.brochure ?? null;
   if (profileId) {
     const p = await svc.from('mos_brochure_profiles').select('status, current_version').eq('id', profileId).maybeSingle();
     if (p.error) throw fail('profile read', p.error);

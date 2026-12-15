@@ -8,7 +8,7 @@
 /* Text links are touch targets too: 44 px tall on a phone, 40 on a computer. */
 :is(.mp-page, .mp-approvals, .mp-agent, .mp-form) a:not([class]), .mp-rowline__name, .mp-table__name { display: inline-flex; align-items: center; min-block-size: 44px; }
 @media (min-width: 768px) { :is(.mp-page, .mp-approvals, .mp-agent, .mp-form) a:not([class]), .mp-rowline__name, .mp-table__name { min-block-size: 40px; } }
-.mp-page a:not(.standard-button):hover, .mp-approval a:not(.standard-button):hover, .mp-agent a:hover, .mp-form a:hover { color: var(--standard-earth); background: var(--standard-cream); border-radius: 6px; }
+.mp-page a:not(.standard-button):not(.mp-bar):hover, .mp-approval a:not(.standard-button):hover, .mp-agent a:hover, .mp-form a:hover { color: var(--standard-earth); background: var(--standard-cream); border-radius: 6px; }
 
 /* Cards */
 .mp-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--standard-space-12); min-width: 0; padding: var(--standard-space-16);

@@ -135,3 +135,12 @@ Coordinator decisions, owner may reverse:
 - `content.package_make` lets a package start writing and design work, as `studio.make` and `designer.make` do;
 - the request form has six boxes (project, title, idea, parts, goals, publishing); the call to action is left to the
   writing card, and formats and brochure options use their defaults.
+
+## Work sent back
+
+Turning work down at an approval step (`changes_requested`) reopens it at an earlier step for whoever did that step
+before, with the note kept (`data.revision.note`, the round's `rejected_note`). Since 20261226500000 that person also
+gets the shared Marketing notice «أُعيد إليك» on Home (Plans and Home's `app_private.mkt_notify_returned`), with the
+note, the content's title and a link to `/m/content/<id>`. The trigger `zz_mkt_content_return_notice` fires on the
+reopened task only when the previous round's task closed `changes_requested`; it calls the helper only once it exists,
+and a failing notice never fails the return. A manual revision or a normal later round sends nothing.

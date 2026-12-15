@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261220500000_marketing_content.sql and 20261221900000_marketing_content_reopen_order.sql (docs/marketing/content.md): the Content section's
+// Local PGlite checks for 20261220500000_marketing_content.sql, 20261221900000_marketing_content_reopen_order.sql and 20261226500000_marketing_content_return_notice.sql (docs/marketing/content.md): the Content section's
 // packages, outdated-materials warnings, picture versions and client styles, every reader filtered by client, and
 // nobody's access changed. On every migration of the repository. Synthetic data only: no environment files, remote
 // database or provider calls.
@@ -355,6 +355,39 @@ await check('an edited picture is a new version of the same picture, and its use
   assert.equal(usage.root_id, original);
   assert.equal(usage.versions.length, 2);
   assert.ok(usage.used_in.some((u) => u.kind === 'post' && u.id === POST_A));
+});
+
+await check('work the workflow sends back reaches its person as a notice with the note, and nothing else does', async () => {
+  // Plans and Home's shared helper records the call here; its own checks cover what it writes.
+  await db.exec(`create table if not exists pg_temp.return_calls(u uuid, subject text, subject_id uuid, note text, name text, link text);
+    create or replace function app_private.mkt_notify_returned(p_user uuid, p_subject text, p_subject_id uuid, p_note text, p_name text default null, p_link text default null)
+    returns boolean language sql as $f$ insert into pg_temp.return_calls values (p_user, p_subject, p_subject_id, p_note, p_name, p_link) returning true $f$;`);
+  const post = await scalar(`insert into mos_content(title,content_type_id,project_id) values('Villa launch',$1,$2) returning id`, [TYPE, PA]);
+  const task = (round, extra = {}) => scalar(`insert into workflow_role_tasks(subject_table,subject_id,step_key,role_key,round,assignee_user_id,status,result,note,closed_at)
+    values('mos_content',$1,$2,'writer',$3,$4,$5,$6,$7,$8) returning id`,
+    [post, extra.step ?? 'write', round, extra.who ?? U.writer, extra.status ?? 'open', extra.result ?? null, extra.note ?? null, extra.status === 'done' ? new Date().toISOString() : null]);
+  const opened = task;
+  // One open task per subject: each reopened task is done before the next round, as the engine does.
+  const reopen = async (round, extra) => { const id = await opened(round, extra); await q(`update workflow_role_tasks set status='done', result='approved', closed_at=now() where id=$1`, [id]); return id; };
+  const calls = () => q(`select * from pg_temp.return_calls order by note`);
+  await task(1, { step: 'write', status: 'done', result: 'approved' });
+  await task(1, { step: 'approve', who: U.manager, status: 'done', result: 'approved' });
+  await reopen(2);
+  assert.equal((await calls()).length, 0, 'a new round without a turn-down sends nothing');
+  await task(2, { step: 'approve', who: U.manager, status: 'done', result: 'changes_requested', note: 'Use the new price' });
+  await reopen(3);
+  const [call] = await calls();
+  assert.deepEqual([call.u, call.subject, call.subject_id, call.note, call.name, call.link], [U.writer, 'content', post, 'Use the new price', 'Villa launch', null]);
+  await reopen(4, { who: null });
+  assert.equal((await calls()).length, 1, 'no person, no notice');
+  await db.exec(`create or replace function app_private.mkt_notify_returned(p_user uuid, p_subject text, p_subject_id uuid, p_note text, p_name text default null, p_link text default null)
+    returns boolean language plpgsql as $f$ begin raise exception 'helper down'; end $f$;`);
+  await reopen(3, { step: 'design', who: U.agency });
+  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 7, 'a failing notice never fails the return');
+  assert.equal(await scalar(`select has_function_privilege('authenticated','app_private.mkt_content_return_notice_trg()','execute')`), false);
+  await db.exec(`drop function app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)`);
+  await reopen(3, { step: 'check' });
+  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 8, 'without the helper the return still runs');
 });
 
 await check('the older Content readers count and list only the clients one sees', async () => {

@@ -301,7 +301,10 @@ function loadNames(): Promise<void> {
   namesLoading ??= Promise.all([marketingClientsApi.roles(), marketingClientsApi.staffCandidates()])
     .then(([roles, people]) => {
       namesSet({ names: { roles: new Map(roles.map((r) => [r.id, r])), people: new Map(people.map((p) => [p.user_id, p])) }, failed: false, failures: namesStore.failures });
-    }, (e) => { namesSet({ names: null, failed: true, failures: namesStore.failures + 1 }); throw e; })
+    }, (e) => {
+      // A failed retry keeps the same count, so the banner itself says the retry failed and keeps the focus on Retry.
+      namesSet({ names: null, failed: true, failures: namesStore.failed ? namesStore.failures : namesStore.failures + 1 }); throw e;
+    })
     .finally(() => { namesLoading = null; });
   return namesLoading;
 }

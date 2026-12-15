@@ -10,6 +10,8 @@ import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { useAccessStore } from '@/lib/access/useAccess';
 import i18n from '@/lib/i18n';
 import { PmApiContext, type PmApi } from '@/lib/propertyManagement/api';
+import { UnitPartsApiContext } from '@/lib/units/unitParts';
+import { unitPartsFixture } from '../property/unitPartsFixture';
 import { EjarApiContext, type EjarApi } from '@/lib/propertyManagement/ejar';
 import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
 import { PmPapersContext } from '@/pages/PropertyManagement/papersDesign';
@@ -161,6 +163,7 @@ function noted<T extends object>(name: string, target: T): T {
   });
 }
 const api = noted('pm', page.api());
+const unitParts = unitPartsFixture(api as PmApi);
 
 /** «إنشاء عقد» opens its task on these choices (app_pm_lease_create_options); nothing here saves. */
 const notHere = () => Promise.reject(new Error('Not in the use-of-space preview.'));
@@ -217,9 +220,9 @@ function Shell() {
         <Header onMenuClick={() => setMenuOpen(true)} authAvailable />
         <main className={APP_MAIN_CLASS}>
           <div className="app-sales app-sales-workspace" dir={standardDirection(language)}>
-            <PmPapersContext.Provider value={papersApi}><BuildingsApiContext.Provider value={buildingsApi}><PmApiContext.Provider value={api}><LeasePagesApiContext.Provider value={leasePages}><EjarApiContext.Provider value={ejarApi}>
+            <PmPapersContext.Provider value={papersApi}><BuildingsApiContext.Provider value={buildingsApi}><PmApiContext.Provider value={api}><UnitPartsApiContext.Provider value={unitParts}><LeasePagesApiContext.Provider value={leasePages}><EjarApiContext.Provider value={ejarApi}>
               <Routes><Route path="/property-management/:section" element={<PropertyWorkspace />} /></Routes>
-            </EjarApiContext.Provider></LeasePagesApiContext.Provider></PmApiContext.Provider></BuildingsApiContext.Provider></PmPapersContext.Provider>
+            </EjarApiContext.Provider></LeasePagesApiContext.Provider></UnitPartsApiContext.Provider></PmApiContext.Provider></BuildingsApiContext.Provider></PmPapersContext.Provider>
           </div>
         </main>
         <p className="space-preview__note" data-space-ignore>

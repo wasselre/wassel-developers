@@ -43,6 +43,8 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { PmApiContext } from '@/lib/propertyManagement/api';
+import { UnitPartsApiContext } from '@/lib/units/unitParts';
+import { unitPartsFixture } from './unitPartsFixture';
 import PropertiesPage from '@/pages/PropertyManagement/PropertiesPage';
 import { useAppStore } from '@/stores/appStore';
 import { ME, buildPropertyApi, type PropertyStatus } from './fixture';
@@ -185,6 +187,8 @@ function PreviewPage({ narrow, lang, children }: { narrow: boolean; lang: 'ar' |
   );
 }
 
+const unitParts = unitPartsFixture(baseApi);
+
 function Preview() {
   const lang = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -195,11 +199,11 @@ function Preview() {
   return (
     <BrowserRouter basename={BASE}>
       <PreviewPage narrow={narrow} lang={lang}>
-          <PmPapersContext.Provider value={paperDepth.api}><EjarApiContext.Provider value={recordPapersApi}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
+          <PmPapersContext.Provider value={paperDepth.api}><EjarApiContext.Provider value={recordPapersApi}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><UnitPartsApiContext.Provider value={unitParts}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
               <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
-          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></BuildingsApiContext.Provider></EjarApiContext.Provider></PmPapersContext.Provider>
+          </PreviewTaskBoundary></PropertyAuthority></UnitPartsApiContext.Provider></PmApiContext.Provider></BuildingsApiContext.Provider></EjarApiContext.Provider></PmPapersContext.Provider>
       </PreviewPage>
     </BrowserRouter>
   );

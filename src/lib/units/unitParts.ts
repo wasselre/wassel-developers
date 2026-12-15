@@ -141,14 +141,16 @@ export function ownerWords(p: UnitParts, language: StandardLanguage): string {
   if (o.kind === 'buyer') return o.name || t('المشتري', 'The buyer');
   if (o.kind === 'managed_landlord') {
     const names = o.owners.map((x) => x.name).filter(Boolean) as string[];
-    if (!names.length) return t('المالك', 'The owner');
+    if (!names.length) return t('لم يُسجَّل بعد', 'Not recorded yet');
     if (names.length === 1) return names[0] as string;
     const more = names.length - 1;
     return language === 'ar'
       ? `${names[0] ?? ""} ${more === 1 ? 'وشريك' : more === 2 ? 'وشريكان' : `و${more} شركاء`}`
       : `${names[0]} and ${more} other${more === 1 ? '' : 's'}`;
   }
-  return o.developer?.name || t('المطور', 'The developer');
+  // A unit only in Property Management has no developer: its owner is simply not recorded yet.
+  if (!o.developer) return p.unit_id ? t('المطور', 'The developer') : t('لم يُسجَّل بعد', 'Not recorded yet');
+  return o.developer.name || t('المطور', 'The developer');
 }
 
 export function conditionWords(p: UnitParts, language: StandardLanguage): Words {

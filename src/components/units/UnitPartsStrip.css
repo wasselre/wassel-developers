@@ -1,9 +1,17 @@
 /* The unit strip: one line of parts under the page header (docs/shared-unit.md). On a computer it is one row; where
    the room ends it wraps by whole parts, never inside a chip (P11.1), and never scrolls the page sideways (A4). */
+/* The record's first content: a card, as the cards below it are, so the strip reads as the unit itself and not as
+   one more header row (P13.S1, P13.F1). */
 .unit-parts {
   display: grid;
   gap: var(--standard-space-12);
   min-width: 0;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
   font-family: var(--standard-font-family);
   color: var(--standard-shade);
 }
@@ -50,10 +58,8 @@
 .unit-parts__question {
   display: grid;
   gap: var(--standard-space-8);
-  padding: var(--standard-space-16);
-  border: 1px solid var(--standard-border-20);
-  border-radius: var(--standard-radius-16);
-  background: var(--standard-white);
+  padding-top: var(--standard-space-12);
+  border-top: 1px solid var(--standard-border-14);
 }
 
 .unit-parts__question-title {
@@ -89,7 +95,15 @@
 /* S2: grey shapes in the strip's own layout, after 300 ms. */
 .unit-parts--loading {
   display: flex;
+  align-items: center;
   gap: var(--standard-space-16);
+}
+
+/* The failure banner stands in the card's place (S3). */
+.unit-parts--failed {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .unit-parts--loading span {

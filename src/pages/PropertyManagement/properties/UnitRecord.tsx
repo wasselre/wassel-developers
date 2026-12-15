@@ -316,6 +316,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     ];
 
     body = <div className="pm-props__record-body">
+      {/* The one-line strip every unit page shares (for sale, for rent, owner, condition), then this workspace's detail. */}
+      <UnitPartsStrip unitId={d.inventory?.id ?? null} pmUnitId={d.id} view="property" refreshKey={d.version} onChanged={done} />
       <UnitFigures page={extra} repairs={extra?.can.repairs && extra.repairs ? extra.repairs.open.length : null} access={access} />
       <div className="pm-props__columns">
         <div className="pm-props__main">
@@ -398,8 +400,6 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       main={mainOnPhone}
       secondary={d && extra?.can.edit && onEdit ? { key: 'edit', label: t('تعديل الوحدة', 'Edit unit'), saved: savedShown, onClick: onEdit } : null}
       more={currentLease ? [{ key: 'lease', label: t('فتح العقد الحالي', 'Open current lease'), onClick: () => openRecord(pmLinks.lease(currentLease.id)) }] : []} />
-    {/* The one-line strip every unit page shares (for sale, for rent, owner, condition), then this workspace's detail. */}
-    {d && <UnitPartsStrip unitId={d.inventory?.id ?? null} pmUnitId={d.id} view="property" refreshKey={d.version} onChanged={done} />}
     {notice}
     <ScreenState
       status={status}

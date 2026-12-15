@@ -706,6 +706,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     onAgentReview: () => setShowAgentReview(true),
     onLeadIntake: operationsChat || clientUnread ? null : () => setShowLeadIntake(true),
     clientUnread,
+    clientUnreadConfirmed: inboxClient.status === 'found',
     onContactIntake: () => setShowContactIntake(true),
     onOfficerIntake: () => setShowOfficerIntake(true),
     // A renter goes to Property Management «التأجير والعقود»; never from an internal operations conversation.
@@ -1255,6 +1256,7 @@ function CrmActions({
   onAgentReview,
   onLeadIntake,
   clientUnread = false,
+  clientUnreadConfirmed = false,
   onContactIntake,
   onOfficerIntake,
   onRouteToLeasing,
@@ -1285,6 +1287,8 @@ function CrmActions({
   onLeadIntake: (() => void) | null;
   /** The chat is linked to a client this person cannot open: no client, contact or officer intake for it. */
   clientUnread?: boolean;
+  /** The server confirmed that linked client: only then does the note say so (nothing while it is asked). */
+  clientUnreadConfirmed?: boolean;
   onContactIntake: () => void;
   onOfficerIntake: () => void;
   /** «تحويل لفريق التأجير»: null when the person may not, the company does not rent, or it is an operations chat. */
@@ -1362,7 +1366,7 @@ function CrmActions({
         <>
           {onLeadIntake && action('lead', <UserPlus />, isAr ? 'إضافة كعميل' : 'Add as a client', onLeadIntake,
             isAr ? 'إنشاء عميل من هذا الرقم وبدء المتابعة' : 'Create a client from this phone and start the follow-up')}
-          {clientUnread && <StatusChip tone="quiet" className="chats-actions__note">{isAr ? 'عميل مرتبط، وملفه يحتاج صلاحية العملاء' : 'Linked client; their profile needs client access'}</StatusChip>}
+          {clientUnreadConfirmed && <StatusChip tone="quiet">{isAr ? 'مرتبط بعميل لا تملك صلاحية فتح ملفه' : 'Linked to a client whose profile you cannot open'}</StatusChip>}
           {!clientUnread && !matchedContact && action('add-contact', <Contact />, isAr ? 'إضافة جهة اتصال جديدة' : 'Add a new contact', onContactIntake,
             isAr ? 'حفظ الاسم والرقم فقط — بدون إنشاء عميل أو مهمة متابعة' : 'Save just the name and number — no client, no follow-up task')}
           {!clientUnread && !matchedOfficer && action('add-officer', <UserCheck />, isAr ? 'إضافة كمسؤول مشروع' : 'Add as project officer', onOfficerIntake,

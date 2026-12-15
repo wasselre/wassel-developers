@@ -636,8 +636,9 @@ chat itself stays in Sales); a company without Property Management never asks bu
   and a deleted client's chip appear once known.
 - The conversation view, for a chat linked to a client the browser does not hold, asks `app_whatsapp_chat_client(id)`
   (migration 20261228200000): the client's name, and nothing else, for a live client a chat links to within the
-  person's inbox or Sales chat scope. The header shows that name, and the actions say «عميل مرتبط، وملفه يحتاج صلاحية
-  العملاء» instead of offering to add the customer as a client, contact or project officer. The client's page,
+  person's inbox or Sales chat scope. The header shows that name, and once it is confirmed the actions say «مرتبط بعميل لا تملك
+  صلاحية فتح ملفه» instead of offering to add the customer as a client, contact or project officer (nothing shows
+  there while it is asked; a failed read is tried once more). The client's page,
   details, follow-ups and edits still follow Sales `clients.*` (coordinator decision, 16 Dec; the owner may reverse).
   While it loads or if it fails, the chat stays treated as linked. `app_whatsapp_chat_clients` and this function stay
   off the read replica list.

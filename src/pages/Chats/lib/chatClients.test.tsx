@@ -169,11 +169,15 @@ describe('useInboxChatClient', () => {
     await act(async () => { await Promise.resolve(); });
     expect(seen.at(-1)).toEqual({ status: 'none' });
   });
-  it('a failed read keeps the chat linked, never offering to add the customer again', async () => {
+  it('a failed read is tried once more, then keeps the chat linked, never offering to add the customer again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     f.rpc.mockResolvedValue({ data: null, error: { code: '500', message: 'down' } });
-    const seen = mount(A);
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(seen.at(-1)).toEqual({ status: 'failed' });
+    vi.useFakeTimers();
+    try {
+      const seen = mount(A);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+      expect(f.rpc).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)).toEqual({ status: 'failed' });
+    } finally { vi.useRealTimers(); }
   });
 });

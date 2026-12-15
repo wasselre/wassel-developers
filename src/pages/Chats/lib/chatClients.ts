@@ -135,11 +135,15 @@ export function useInboxChatClient(clientId: string | null): InboxChatClient {
       const row = ((data ?? []) as { client_id: string; client_name: string | null }[])[0];
       return row ? { status: 'found' as const, name: row.client_name } : { status: 'none' as const };
     };
-    read().then((value) => { if (live) setState({ id: clientId, value }); }, (err: unknown) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (tries: number) => read().then((value) => { if (live) setState({ id: clientId, value }); }, (err: unknown) => {
       console.error('[chats] linked client not read:', err);
-      if (live) setState({ id: clientId, value: { status: 'failed' } });
+      // Tried once more: a failure keeps the chat linked (no second client), so it should not last the visit.
+      if (live && tries > 0) retry = setTimeout(() => attempt(tries - 1), 3000);
+      else if (live) setState({ id: clientId, value: { status: 'failed' } });
     });
-    return () => { live = false; };
+    attempt(1);
+    return () => { live = false; clearTimeout(retry); };
   }, [clientId]);
   if (!clientId || !UUID.test(clientId)) return { status: 'none' };
   return state?.id === clientId ? state.value : { status: 'loading' };

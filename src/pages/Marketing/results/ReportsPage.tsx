@@ -27,7 +27,7 @@ export const ISSUE_STATUS: Record<IssueStatus, [string, string]> = {
   withdrawn: ['سُحب', 'Withdrawn'],
 };
 
-const RETURNED: [string, string] = ['أُعيد للتعديل', 'Returned for changes'];
+const RETURNED: [string, string] = ['أُعيد للتعديل', 'Sent back for changes'];
 
 /** An issue's state in words: a withdrawal the client's change request made reads as returned for changes. */
 export const issueStatusWords = (i: { status: IssueStatus; returned?: boolean }, ar: boolean) =>

@@ -305,7 +305,9 @@ await check('a change request returns the issue to whoever prepared it; a person
   const listed = (await rpc('manager', 'app_mkt_reports_list', A)).reports.find((r) => r.id === report.id);
   assert.equal(listed.issues[0].returned, true, 'the list says it was returned');
   // The notice goes to the preparer through Plans/Home's shared helper, once that helper is in the chain.
-  if (await scalar(`select to_regprocedure('app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)') is not null`)) {
+  const helper = await scalar(`select to_regprocedure('app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)') is not null`);
+  console.log(`  shared notice helper ${helper ? 'present: the preparer\'s notice is checked' : 'not in the chain yet: the notice is not checked'}`);
+  if (helper) {
     assert.equal(await scalar(`select count(*)::int from notifications where user_id=$1 and kind='marketing_returned'`, [U.manager]), 1, 'the preparer is told');
   }
   // A person's own withdrawal is not a return, and «returned» cannot be set or cleared afterwards.

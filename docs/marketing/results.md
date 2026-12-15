@@ -53,7 +53,8 @@ approvals, subject `report`) makes an issue wait until the path is done; while i
 be withdrawn. A request for changes returns it (`20261226700000`): the issue is withdrawn and marked `returned`, the
 lists say «أُعيد للتعديل», and whoever prepared it gets Plans/Home's «أُعيد إليك للتعديل» notice with the note
 (`app_private.mkt_notify_returned`, sent only once that helper exists), to change the report and issue it again. A
-person's own withdrawal is not a return. Print uses the browser's print (paper or PDF). A report of every client belongs to the company itself.
+person's own withdrawal is not a return. Known gap: when the preparer is gone (`made_by` empty) or is the one who asked for
+changes, nobody is told; the issue still reads «أُعيد للتعديل» on the list. Print uses the browser's print (paper or PDF). A report of every client belongs to the company itself.
 
 ## The source rule in Sales
 

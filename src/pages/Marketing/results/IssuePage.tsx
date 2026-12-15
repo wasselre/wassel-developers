@@ -56,7 +56,7 @@ export function IssuePage() {
   const waiting = i.status === 'waiting';
   const noManage = i.can_manage ? undefined : t('يحتاج صلاحية «إعداد تقارير النتائج وإصدارها».', 'Needs the Prepare and issue results reports permission.');
   const notDone = waiting && i.approval && !i.approval.done ? t('ينتظر اكتمال اعتماد العميل، ويصدر وحده عند آخر اعتماد.', 'Waiting for the client’s approval; it is issued by itself at the last approval.') : undefined;
-  const settled = i.status === 'issued' ? t('صدر هذا التقرير.', 'This report is issued.') : i.status === 'withdrawn' ? (i.returned ? t('أُعيد هذا الإصدار للتعديل.', 'This issue was returned for changes.') : t('سُحب هذا الإصدار.', 'This issue was withdrawn.')) : undefined;
+  const settled = i.status === 'issued' ? t('صدر هذا التقرير.', 'This report is issued.') : i.status === 'withdrawn' ? (i.returned ? t('أُعيد هذا الإصدار للتعديل.', 'This issue was sent back for changes.') : t('سُحب هذا الإصدار.', 'This issue was withdrawn.')) : undefined;
   const asked = i.changes_asked;
   return (
     <div className="mw-page mr-page mr-issue">
@@ -68,11 +68,13 @@ export function IssuePage() {
         menu={[{ key: 'withdraw', label: t('سحب هذا الإصدار', 'Withdraw this issue'), onClick: () => setWithdrawing(true),
           disabledReason: i.status === 'withdrawn' ? settled : noManage }]} />
       {error && <p className="mr-error" role="alert">{error}</p>}
-      {i.status === 'withdrawn' && i.returned && <p className="app-notice" role="status">{asked?.note
-        ? t(`طُلب تعديل: «${asked.note}». أُعيد هذا الإصدار إلى من أعدّه لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.`,
-          `Changes were asked for: “${asked.note}”. This issue was returned to whoever prepared it because its numbers are kept as prepared; change the report, then issue it again.`)
-        : t('طُلب تعديل دون ملاحظة. أُعيد هذا الإصدار إلى من أعدّه لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.',
-          'Changes were asked for without a note. This issue was returned to whoever prepared it because its numbers are kept as prepared; change the report, then issue it again.')}</p>}
+      {i.status === 'withdrawn' && (i.returned || asked) && <p className="app-notice" role="status">{[
+        asked?.by ? t(`طلب ${asked.by} تعديلًا`, `${asked.by} asked for changes`) : t('طُلب تعديل', 'Changes were asked for'),
+        asked?.note ? t(`: «${asked.note}».`, `: “${asked.note}”.`) : t(' دون ملاحظة.', ' without a note.'),
+        // Issues a change request withdrew before «returned» existed keep their note and still read «سُحب».
+        i.returned ? t(' أُعيد هذا الإصدار إلى من أعدّه، وتبقى أرقامه كما أُعدّت؛ فعدّل التقرير ثم أصدره من جديد.', ' This issue was sent back to whoever prepared it. Its numbers stay as prepared, so change the report, then issue it again.')
+          : t(' سُحب هذا الإصدار، وتبقى أرقامه كما أُعدّت؛ فعدّل التقرير ثم أصدره من جديد.', ' This issue was withdrawn. Its numbers stay as prepared, so change the report, then issue it again.'),
+      ].join('')}</p>}
       <IssueBody issue={i} lang={lang} />
       {waiting && (
         <Section title={t('الملاحظة', 'Note')}>
@@ -103,7 +105,7 @@ export function IssuePage() {
           onClick: async () => { if (await act('changes', () => marketingResultsApi.decide(i.id, 'changes', changes.trim()), ['تعذّر حفظ الطلب.', 'The request could not be saved.'])) setAsking(false); } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setAsking(false) }}>
         <TextField label={t('ما الذي يجب تغييره؟', 'What should change?')} textarea rows={4} maxLength={1000} value={changes} onChange={setChanges} />
-        <p className="mr-quiet">{t('يُسحب هذا الإصدار وتبقى ملاحظتك عليه، ليعدّل من أعدّ التقرير ويصدره من جديد.', 'This issue is withdrawn with your note on it, so whoever prepared the report changes it and issues it again.')}</p>
+        <p className="mr-quiet">{t('يُعاد هذا الإصدار مع ملاحظتك إلى من أعدّه، ليعدّل التقرير ويصدره من جديد.', 'This issue goes back to whoever prepared it with your note, to change the report and issue it again.')}</p>
       </Overlay>
       <ConfirmAction open={withdrawing} onClose={() => setWithdrawing(false)} title={t('سحب هذا الإصدار؟', 'Withdraw this issue?')}
         consequence={t('يبقى الإصدار محفوظًا بأرقامه، ويُعلَّم أنه سُحب فلا يُرسل بعد اليوم. لا يُلغى السحب؛ أصدر التقرير من جديد إن احتجت.', 'The issue is kept with its numbers and marked withdrawn, so it is not sent again. Withdrawing cannot be undone; issue the report again if you need to.')}

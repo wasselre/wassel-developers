@@ -368,7 +368,9 @@ turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_priv
 - Nobody twice (`app_private.wa_broadcast_resendable`, which the report's number uses too): a recipient that another
   send-again of the same broadcast has waiting, sending or reached is not taken again; one it failed again, or one a
   cancelled send-again never reached, may be. Meta's per-customer marketing limit (131049) is taken only a day after
-  it held the message back. A copy of a send-again draft does not keep «send again».
+  it held the message back (also after a send-again's own 131049). A copy of a send-again draft does not keep «send
+  again». Every send-again counts from the first broadcast: one named that is itself a send-again stands for its
+  origin, and a send-again's own results sheet offers none, so send-agains never chain.
 - The audience reads «retired» from the linked client row, as the ordinary branch does: `whatsapp_chat_client_retired`
   is not the caller's to run, and Postgres checks that when it plans the query, for every audience.
 - Known gap, from before this piece: the cost estimate (`app_whatsapp_broadcast_estimate`) runs with its owner's rights,

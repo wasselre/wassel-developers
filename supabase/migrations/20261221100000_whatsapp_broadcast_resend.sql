@@ -62,6 +62,11 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_pr
   SELECT p_status = 'failed' AND app_private.wa_broadcast_retryable(p_error)
      AND NOT (coalesce(p_error->>'meta_code', p_error->>'code') = '131049' AND p_at > now() - interval '24 hours')
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_wid)
+     -- Nor while a send-again's own 131049 for them is under a day old.
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_broadcast_recipients y
+       JOIN public.app_whatsapp_broadcasts b ON b.id = y.broadcast_id
+      WHERE y.chat_wid = p_wid AND b.audience->>'resend_of' = p_source::text AND y.status = 'failed'
+        AND coalesce(y.error->>'meta_code', y.error->>'code') = '131049' AND y.updated_at > now() - interval '24 hours')
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_broadcast_recipients y
        JOIN public.app_whatsapp_broadcasts b ON b.id = y.broadcast_id
       WHERE y.chat_wid = p_wid AND y.broadcast_id <> p_source AND b.audience->>'resend_of' = p_source::text
@@ -79,8 +84,12 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_p
     SELECT coalesce(ARRAY(SELECT jsonb_array_elements_text(coalesce(p_audience->'include_tags', '[]'::jsonb))::uuid), '{}'::uuid[]) AS inc,
            coalesce(ARRAY(SELECT jsonb_array_elements_text(coalesce(p_audience->'exclude_tags', '[]'::jsonb))::uuid), '{}'::uuid[]) AS exc,
            nullif(p_audience->>'wrote_within_days', '')::integer AS days,
-           CASE WHEN p_audience->>'resend_of' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN (p_audience->>'resend_of')::uuid END AS resend_of,
+           -- A send-again always counts from the first broadcast: one named that is itself a send-again stands for
+           -- its origin, so every send-again of one broadcast sees all the others and nobody is taken twice.
+           CASE WHEN p_audience->>'resend_of' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN coalesce(
+             (SELECT (o.audience->>'resend_of')::uuid FROM public.app_whatsapp_broadcasts o
+               WHERE o.id = (p_audience->>'resend_of')::uuid AND o.audience->>'resend_of' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+             (p_audience->>'resend_of')::uuid) END AS resend_of,
            p_audience ? 'resend_of' AS resend
   )
   SELECT r.id, r.data->>'wid', nullif(btrim(coalesce(cl.data->>'client_name', '')), '')
@@ -132,7 +141,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog,
     'read', count(*) FILTER (WHERE status = 'read'),
     'replied', count(*) FILTER (WHERE status IN ('sent', 'delivered', 'read') AND app_private.wa_broadcast_replied_at(chat_record_id, chat_wid, sent_at) IS NOT NULL),
     'failed', count(*) FILTER (WHERE status = 'failed'),
-    'retryable', count(*) FILTER (WHERE app_private.wa_broadcast_resendable(p_broadcast, chat_wid, status, error, updated_at)),
+    -- A send-again's own sheet offers none: sending again goes from the first broadcast, which sees them all.
+    'retryable', CASE WHEN EXISTS (SELECT 1 FROM public.app_whatsapp_broadcasts b WHERE b.id = p_broadcast AND b.audience ? 'resend_of') THEN 0
+      ELSE count(*) FILTER (WHERE app_private.wa_broadcast_resendable(p_broadcast, chat_wid, status, error, updated_at)) END,
     'skipped', count(*) FILTER (WHERE status = 'skipped'))
   FROM r;
 $$;

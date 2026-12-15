@@ -326,6 +326,13 @@ describe('sending again', () => {
     await q(`update app_whatsapp_broadcasts set status = 'done' where id = $1`, [again]);
     // Down failed again, so it may go once more; the others were reached.
     expect((await audience(PEOPLE.owner, { resend_of: b })).map((r) => r.name)).toEqual(['Down']);
+    // A send-again of the send-again counts from the first broadcast: nobody it already reached, and its own sheet offers none.
+    expect((await audience(PEOPLE.owner, { resend_of: again })).map((r) => r.name)).toEqual(['Down']);
+    expect(await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [again]))).toMatchObject({ retryable: 0 });
+    // A send-again's own 131049 waits a day too.
+    await q(`update app_whatsapp_broadcast_recipients set error = '{"code":131049}'::jsonb, updated_at = now() where broadcast_id = $1 and name = 'Down'`, [again]);
+    expect(await audience(PEOPLE.owner, { resend_of: b })).toEqual([]);
+    await q(`update app_whatsapp_broadcast_recipients set error = '{"code":"LINE_NOT_ACTIVE"}'::jsonb where broadcast_id = $1 and name = 'Down'`, [again]);
     // A cancelled send-again before their turn gives them back.
     await q(`update app_whatsapp_broadcasts set status = 'cancelled' where id = $1`, [again]);
     await q(`update app_whatsapp_broadcast_recipients set status = 'pending', error = null where broadcast_id = $1`, [again]);

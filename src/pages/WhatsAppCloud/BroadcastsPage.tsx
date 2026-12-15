@@ -456,7 +456,8 @@ export default function BroadcastsPage() {
       </section>
       {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} />}
       <BroadcastResults broadcast={resultsFor} onClose={() => setResultsFor(null)}
-        onResend={canResend && resultsFor ? () => resend(resultsFor) : undefined}
+        // A send-again's own results offer none: send again from the first broadcast, which sees every send-again of it.
+        onResend={canResend && resultsFor && !resultsFor.audience.resend_of ? () => resend(resultsFor) : undefined}
         resendBlocked={busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : changed ? t('Save or close the open draft first.', 'احفظ المسودة المفتوحة أو أغلقها أولاً.') : undefined} />
     </div>
   );

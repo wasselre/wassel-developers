@@ -138,7 +138,11 @@ function CompetitorFile({ id }: { id: string }) {
   const main = (
     <>
       <section className="mk-section" aria-labelledby="mk-projects">
-        <div className="mk-section__head"><h2 id="mk-projects">{t('مشاريعه', 'Its projects')}</h2></div>
+        <div className="mk-section__head"><h2 id="mk-projects">{t('مشاريعه', 'Its projects')}</h2>
+          {projects.length > 0 && can.competitors_manage && !archived && (
+            <Button tone="quiet" onClick={() => setDialog({ kind: 'project' })}>{t('إضافة مشروع', 'Add project')}</Button>
+          )}
+        </div>
         {projects.length === 0
           ? <EmptyLine message={t('لا مشاريع مسجّلة لهذا المنافس.', 'No projects recorded for this competitor.')}
               action={can.competitors_manage && !archived ? { label: t('إضافة مشروع', 'Add project'), onClick: () => setDialog({ kind: 'project' }) } : undefined} />

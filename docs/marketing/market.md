@@ -113,9 +113,18 @@ answers null. Its link opens «المنافسون» filtered to the project (`/m
 
 ## How our projects are read
 
-The agent, the brief and the «ينافس مشروعنا» filter read our projects as the records hold them (`mkt_market_our_projects`,
-replaced in `20261221300000` after the TEST check found the first version read fields records do not have): price from
-`available_price_range.min`, else `price_range.min`, else an older flat `min_price`; city and district from
-`location.city` / `location.district` ids in `cities` / `districts`; unit types from the `unit_types` keys, spoken in
-Arabic too (`apartment` meets «شقق»). A leading «حي» is dropped from district names on both sides, so «حي الملقا» meets
-«الملقا».
+The agent, the brief and the competitor list read our projects as the records hold them (`mkt_market_our_projects`,
+replaced in `20261221300000` after the TEST check found the first version read fields records do not have):
+- price from `available_price_range.min`, else `price_range.min`, else an older flat `min_price`; a project whose
+  available range is empty while its full range is known is sold out and is not compared;
+- city and district from the `location.city` / `location.district` ids in `cities` / `districts`;
+- unit kinds from the `unit_types` keys only (not `project_type`).
+
+Places meet by one spelling: a district or city typed for a competitor project or a district figure is kept as the
+app's own name for it (`_geo_norm_ar`: «الاندلس» → «الأندلس», «حي النرجس» → «النرجس»), and our projects take the
+same names. Unit kinds meet by whole words in groups, as the app's own matching does (`unitScore.ts`): «شقه» is an
+apartment, «فيلا دورين» is a villa and not a floor, «بنتهاوس» is not a townhouse; when either side names no kind we
+know, they are not kept apart.
+
+Both lists follow the workspace bar's project: Competitors' figures count the competitors on that project; a project
+with nothing says so by name.

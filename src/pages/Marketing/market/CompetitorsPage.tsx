@@ -60,9 +60,13 @@ export function CompetitorsPage() {
   }, [data, box, kinds, search, ourProject]);
 
   const can = data?.can;
-  const live = archived ? [] : (data?.competitors ?? []);
+  // With a project chosen in the workspace bar, the figures count the competitors on that project, as the list does.
+  const onProject = (c: { competes_with?: string[] }) => !ourProject || (c.competes_with ?? []).includes(ourProject);
+  const live = archived ? [] : (data?.competitors ?? []).filter(onProject);
+  const projectName = data?.our_project_options?.find((p) => p.id === ourProject)?.name ?? t('هذا المشروع', 'this project');
+  const allProjects = () => { const next = new URLSearchParams(params); next.delete('project'); setParams(next, { replace: true }); };
   const figures = data ? [
-    { key: 'all', label: t('المنافسون', 'Competitors'), value: data.figures.competitors },
+    { key: 'all', label: t('المنافسون', 'Competitors'), value: ourProject ? live.length : data.figures.competitors },
     { key: 'advertising', label: t('يعلنون الآن', 'Advertising now'), value: live.filter((c) => c.ads_30 > 0).length, hint: t('رُصد له إعلان في آخر 30 يومًا', 'An ad seen in 30 days') },
     { key: 'unwatched', label: t('بلا رصد حديث', 'Not looked at lately'), value: live.filter((c) => (daysSince(c.last_seen_on) ?? Infinity) > 30).length, hint: t('لا تسجيل منذ 30 يومًا', 'Nothing recorded in 30 days') },
     ...(data.figures.open_opportunities != null
@@ -111,7 +115,9 @@ export function CompetitorsPage() {
   }
   if (!data) return <div className="mw-page mk-page">{head}<LoadingShapes variant="list" label={t('جارٍ تحميل المنافسين…', 'Loading competitors…')} /></div>;
 
-  const filtersOn = Boolean(search) || chips.length > 0 || Boolean(ourProject);
+  // Nothing at all on the chosen project: say so by name, with the way back, instead of an unexplained empty list.
+  const projectEmpty = Boolean(ourProject) && !archived && data.competitors.filter(onProject).length === 0;
+  const filtersOn = Boolean(search) || chips.length > 0 || (Boolean(ourProject) && !projectEmpty);
   return (
     <div className="mw-page mk-page">
       {head}
@@ -124,10 +130,14 @@ export function CompetitorsPage() {
           { key: 'archived', label: data.figures.archived > 0 ? t(`المؤرشفون (${data.figures.archived})`, `Archived (${data.figures.archived})`) : t('المؤرشفون', 'Archived') }]}
         activeFilters={chips} onActiveFiltersChange={(next) => { setChips(next); if (next.includes('archived')) setBox('all'); }}
         resultCount={rows.length} totalShownElsewhere={!archived}
-        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); if (ourProject) { const next = new URLSearchParams(params); next.delete('project'); setParams(next, { replace: true }); } }} />
+        outsideFiltersOn={(box === 'all' ? 0 : 1) + (ourProject && !projectEmpty ? 1 : 0)} outsideFigureIsCount={!archived}
+        onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); if (ourProject) allProjects(); }} />
       <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
         filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
-        empty={archived
+        empty={projectEmpty
+          ? { text: t(`لا منافسين مسجّلين على «${projectName}» بعد: لا أحد مربوط به ولا في حيّه. لرؤية الجميع اختر «كل المشاريع» من شريط التسويق.`,
+              `No competitors recorded on “${projectName}” yet: none linked to it or in its district. To see everyone, choose All projects in the Marketing bar.`) }
+          : archived
           ? { text: t('لا منافسين في الأرشيف.', 'No archived competitors.') }
           : { text: t('لا منافسين بعد. أضف أول منافس، ثم سجّل ما تراه من أسعاره وإعلاناته.', 'No competitors yet. Add the first one, then record the prices and ads you see.') }} />
       {adding && (

@@ -130,7 +130,8 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
   const save = <T,>(value: () => T) => new Promise<T>((resolve, reject) => setTimeout(() => (options.saveFails
     ? reject(new Error('market_source_link: Add the link to where you saw it')) : resolve(value())), 250));
   const scope = (clientId: string | null) => (c: { client_id: string }) => !clientId || c.client_id === clientId;
-  const our = [{ id: 'p1', name: 'المثال هايتس', city: 'الرياض', district: 'النرجس', client_id: SELF }, { id: 'p2', name: 'حدائق المثال', city: 'الرياض', district: 'الملقا', client_id: SELF }];
+  const our = [{ id: 'p1', name: 'المثال هايتس', city: 'الرياض', district: 'النرجس', client_id: SELF }, { id: 'p2', name: 'حدائق المثال', city: 'الرياض', district: 'الملقا', client_id: SELF },
+    { id: 'p3', name: 'مساكن المثال الجديدة', city: 'جدة', district: 'الشاطئ', client_id: SELF }];
 
   Object.assign(marketApi, {
     competitors: (clientId: string | null, isArchived = false) => wait(() => {

@@ -6,79 +6,123 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- Our projects as real records hold them (TEST release check, RV-1): the price is price_range/available_price_range
--- {min,max} (the flat min_price/max_price of older records still counts), the place is location {city,district} ids
--- into public.cities / public.districts, and unit types are keys (villa, apartment, …). Replaced in place: same
--- signature and columns, so every reader of the earlier migration gets the corrected values.
-CREATE OR REPLACE FUNCTION app_private.mkt_market_place(p text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
-  -- A district or city name to compare: no leading «حي», no doubled spaces; NULL when empty.
-  SELECT nullif(btrim(regexp_replace(regexp_replace(btrim(coalesce(p, '')), '^حي[[:space:]]+', ''), '[[:space:]]+', ' ', 'g')), '')
+-- Our projects as real records hold them (TEST release check, RV-1): the price is available_price_range/price_range
+-- {min,max} (an older flat min_price/max_price still counts), the place is location {city,district} ids into
+-- public.cities / public.districts, and unit types are keys (villa, apartment, …). Replaced in place, same signature
+-- and columns, so every reader of the earlier migration gets the corrected values.
+--
+-- Places meet by one spelling: a typed district or city is kept as the app's own name for it when there is one
+-- («الاندلس» → «الأندلس», «حي النرجس» → «النرجس»), found through public._geo_norm_ar; our projects take the same
+-- names from the same tables. So the earlier migration's comparisons (lower = lower) hold without being rewritten.
+
+-- A place name compared loosely: no «حي», no tatweel, أإآ → ا, ة → ه, ى → ي, lower case.
+CREATE FUNCTION app_private.mkt_market_place_key(p text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT nullif(regexp_replace(translate(public._geo_norm_ar(p), 'ى', 'ي'), '[[:space:]]+', ' ', 'g'), '')
 $$;
 
-CREATE OR REPLACE FUNCTION app_private.mkt_market_first_id(p jsonb) RETURNS uuid
+-- The name to keep for a district or city: the app's own Arabic name without «حي», else what was typed, tidied.
+CREATE FUNCTION app_private.mkt_market_place_name(p text, p_district boolean) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE k text := app_private.mkt_market_place_key(p); found text;
+BEGIN
+  IF k IS NULL THEN RETURN NULL; END IF;
+  IF p_district THEN
+    SELECT min(d.name_ar) INTO found FROM public.districts d WHERE app_private.mkt_market_place_key(d.name_ar) = k;
+  ELSE
+    SELECT min(c.name_ar) INTO found FROM public.cities c WHERE app_private.mkt_market_place_key(c.name_ar) = k;
+  END IF;
+  RETURN nullif(btrim(regexp_replace(regexp_replace(btrim(coalesce(found, p)), '^حي[[:space:]]+', ''), '[[:space:]]+', ' ', 'g')), '');
+END $$;
+
+CREATE FUNCTION app_private.mkt_market_first_id(p jsonb) RETURNS uuid
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT CASE WHEN v ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN v::uuid END
     FROM (SELECT CASE jsonb_typeof(p) WHEN 'array' THEN p->>0 WHEN 'string' THEN p#>>'{}' END AS v) x
 $$;
 
--- Unit type keys spoken both ways, so «شقق» typed for a competitor meets our «apartment».
-CREATE OR REPLACE FUNCTION app_private.mkt_market_type_words(p jsonb) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
-  SELECT nullif(string_agg(t || ' ' || CASE lower(t)
-      WHEN 'villa' THEN 'فيلا فلل' WHEN 'apartment' THEN 'شقة شقق' WHEN 'townhouse' THEN 'تاون هاوس تاونهاوس'
-      WHEN 'duplex' THEN 'دوبلكس دبلكس' WHEN 'floor' THEN 'دور أدوار' WHEN 'penthouse' THEN 'بنتهاوس'
-      WHEN 'land' THEN 'أرض أراضي' WHEN 'office' THEN 'مكتب مكاتب' WHEN 'shop' THEN 'محل محلات' ELSE '' END, ' '), '')
-    FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p) = 'array' THEN p ELSE '[]'::jsonb END) t
+-- The kinds of unit a text names, by whole words in groups (as the app's own matching, src/lib/matching/unitScore.ts):
+-- «فيلا دورين» is a villa, not a floor; «بنتهاوس» is not a townhouse; «شقة أرضية» is not land.
+CREATE FUNCTION app_private.mkt_market_unit_kinds(p text) RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  WITH words AS (
+    SELECT DISTINCT CASE WHEN char_length(w) > 4 AND w LIKE 'ال%' THEN substr(w, 3) ELSE w END AS w
+      FROM regexp_split_to_table(
+             replace(translate(public._geo_norm_ar(regexp_replace(coalesce(p, ''), '[ًٌٍَُِّْ]', '', 'g')), 'ى', 'ي'), 'تاون هاوس', 'تاونهاوس'),
+             '[^[:alnum:]]+') w
+     WHERE w <> ''),
+  kinds(kind, word) AS (VALUES
+    ('apartment', 'شقه'), ('apartment', 'شقق'), ('apartment', 'apartment'), ('apartment', 'apartments'), ('apartment', 'flat'), ('apartment', 'flats'),
+    ('villa', 'فيلا'), ('villa', 'فيله'), ('villa', 'فله'), ('villa', 'فلل'), ('villa', 'villa'), ('villa', 'villas'),
+    ('floor', 'دور'), ('floor', 'ادوار'), ('floor', 'floor'), ('floor', 'floors'),
+    ('townhouse', 'تاونهاوس'), ('townhouse', 'townhouse'), ('townhouse', 'townhouses'),
+    ('duplex', 'دوبلكس'), ('duplex', 'دبلكس'), ('duplex', 'duplex'), ('duplex', 'duplexes'),
+    ('penthouse', 'بنتهاوس'), ('penthouse', 'penthouse'), ('penthouse', 'penthouses'),
+    ('studio', 'استوديو'), ('studio', 'ستوديو'), ('studio', 'studio'), ('studio', 'studios'),
+    ('land', 'ارض'), ('land', 'اراضي'), ('land', 'land'), ('land', 'lands'), ('land', 'plot'), ('land', 'plots'),
+    ('office', 'مكتب'), ('office', 'مكاتب'), ('office', 'office'), ('office', 'offices'),
+    ('shop', 'محل'), ('shop', 'محلات'), ('shop', 'معرض'), ('shop', 'معارض'), ('shop', 'shop'), ('shop', 'shops'),
+    ('building', 'عماره'), ('building', 'عمائر'), ('building', 'building'), ('building', 'buildings'),
+    ('chalet', 'شاليه'), ('chalet', 'شاليهات'), ('chalet', 'chalet'), ('chalet', 'chalets'))
+  SELECT coalesce(array_agg(DISTINCT k.kind ORDER BY k.kind), '{}') FROM words JOIN kinds k ON k.word = words.w
 $$;
 
 CREATE OR REPLACE FUNCTION app_private.mkt_market_our_projects(p_clients uuid[]) RETURNS TABLE(id uuid, client_id uuid, name text, city text, district text, min_price numeric, max_price numeric, types text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT r.id, coalesce(p.client_id, app_private.mkt_default_client()), coalesce(nullif(btrim(r.data->>'project_name'), ''), '—'),
-         app_private.mkt_market_place(coalesce(
-           (SELECT coalesce(nullif(btrim(c.display_name), ''), c.name_ar) FROM public.cities c
+         coalesce(
+           (SELECT app_private.mkt_market_place_name(coalesce(nullif(btrim(c.name_ar), ''), c.display_name), false) FROM public.cities c
              WHERE c.id = app_private.mkt_market_first_id(r.data->'location'->'city')),
-           CASE WHEN jsonb_typeof(r.data->'city') = 'string' THEN r.data->>'city' END)),
-         app_private.mkt_market_place(coalesce(
-           (SELECT coalesce(nullif(btrim(d.name_ar), ''), d.display_name) FROM public.districts d
+           CASE WHEN jsonb_typeof(r.data->'city') = 'string' THEN app_private.mkt_market_place_name(r.data->>'city', false) END),
+         coalesce(
+           (SELECT app_private.mkt_market_place_name(coalesce(nullif(btrim(d.name_ar), ''), d.display_name), true) FROM public.districts d
              WHERE d.id = app_private.mkt_market_first_id(r.data->'location'->'district')),
-           CASE WHEN jsonb_typeof(r.data->'district') = 'string' THEN r.data->>'district' END)),
-         coalesce(app_private.mkt_market_number(r.data->'available_price_range'->>'min'),
-                  app_private.mkt_market_number(r.data->'price_range'->>'min'),
-                  app_private.mkt_market_number(r.data->>'min_price')),
-         coalesce(app_private.mkt_market_number(r.data->'price_range'->>'max'),
-                  app_private.mkt_market_number(r.data->'available_price_range'->>'max'),
+           CASE WHEN jsonb_typeof(r.data->'district') = 'string' THEN app_private.mkt_market_place_name(r.data->>'district', true) END),
+         -- What a buyer can buy from now: the available range. A project whose available range is empty while its full
+         -- range is known has nothing left to sell, so it has no price to compare.
+         CASE WHEN r.data ? 'available_price_range' AND jsonb_typeof(r.data->'available_price_range') IS DISTINCT FROM 'object'
+                   AND jsonb_typeof(r.data->'price_range') = 'object' THEN NULL
+              ELSE coalesce(app_private.mkt_market_number(r.data->'available_price_range'->>'min'),
+                            app_private.mkt_market_number(r.data->'price_range'->>'min'),
+                            app_private.mkt_market_number(r.data->>'min_price')) END,
+         coalesce(app_private.mkt_market_number(r.data->'available_price_range'->>'max'),
+                  app_private.mkt_market_number(r.data->'price_range'->>'max'),
                   app_private.mkt_market_number(r.data->>'max_price')),
-         nullif(btrim(concat_ws(' ', app_private.mkt_market_type_words(r.data->'unit_types'),
+         -- The unit kinds only (not project_type, whose general words would pair unlike units).
+         nullif(array_to_string(app_private.mkt_market_unit_kinds(concat_ws(' ',
+           (SELECT string_agg(t, ' ') FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.data->'unit_types') = 'array' THEN r.data->'unit_types' ELSE '[]'::jsonb END) t),
            CASE WHEN jsonb_typeof(r.data->'unit_types') = 'string' THEN r.data->>'unit_types' END,
-           r.data->>'unit_type', nullif(r.data->>'project_type', 'general'))), '')
+           CASE WHEN jsonb_typeof(r.data->'unit_type') = 'string' THEN r.data->>'unit_type' END)), ' '), '')
     FROM public.records r
     JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects'
     LEFT JOIN public.app_mkt_projects p ON p.project_id = r.id
    WHERE coalesce(p.client_id, app_private.mkt_default_client()) = ANY (p_clients)
 $$;
 
--- Types meet when a word of theirs appears in ours, or one of ours (3+ letters) in theirs: «شقق سكنية» meets
--- «apartment شقة شقق», «فيلا» meets «villa فيلا فلل». Unknown on either side still meets.
+-- Types meet when both name a kind in common; when either side names no kind we know, they are not kept apart.
 CREATE OR REPLACE FUNCTION app_private.mkt_market_types_meet(p_theirs text[], p_ours text) RETURNS boolean
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
-  SELECT p_ours IS NULL OR cardinality(coalesce(p_theirs, '{}')) = 0
-      OR EXISTS (SELECT 1 FROM unnest(p_theirs) t, regexp_split_to_table(lower(p_ours), '[[:space:]،,]+') w
-                  WHERE btrim(t) <> '' AND w <> ''
-                    AND (strpos(lower(p_ours), lower(btrim(t))) > 0 OR (char_length(w) >= 3 AND strpos(lower(t), w) > 0)))
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT cardinality(o) = 0 OR cardinality(t) = 0 OR o && t
+    FROM (SELECT app_private.mkt_market_unit_kinds(p_ours) AS o,
+                 app_private.mkt_market_unit_kinds(array_to_string(coalesce(p_theirs, '{}'), ' ')) AS t) x
 $$;
 
--- A district typed as «حي النرجس» is kept as «النرجس», so it meets our project's and the district figures' names.
+-- A typed district or city is kept as the app's name for it, so it meets ours and the district figures'.
 CREATE FUNCTION app_private.mkt_market_place_tidy() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, app_private AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, app_private, pg_temp AS $$
 BEGIN
-  NEW.district := app_private.mkt_market_place(NEW.district);
+  NEW.district := app_private.mkt_market_place_name(NEW.district, true);
+  NEW.city := coalesce(app_private.mkt_market_place_name(NEW.city, false), NEW.city);
   RETURN NEW;
 END $$;
-CREATE TRIGGER a_mkt_market_place_tidy BEFORE INSERT OR UPDATE OF district ON public.app_mkt_competitor_projects
+CREATE TRIGGER a_mkt_market_place_tidy BEFORE INSERT OR UPDATE OF city, district ON public.app_mkt_competitor_projects
   FOR EACH ROW EXECUTE FUNCTION app_private.mkt_market_place_tidy();
-CREATE TRIGGER a_mkt_market_place_tidy BEFORE INSERT OR UPDATE OF district ON public.app_mkt_market_indicators
+CREATE TRIGGER a_mkt_market_place_tidy BEFORE INSERT OR UPDATE OF city, district ON public.app_mkt_market_indicators
   FOR EACH ROW EXECUTE FUNCTION app_private.mkt_market_place_tidy();
+-- Rows saved before this release take the same names (the trigger does the work).
+UPDATE public.app_mkt_competitor_projects SET district = district WHERE district IS NOT NULL OR city IS NOT NULL;
+UPDATE public.app_mkt_market_indicators SET district = district WHERE district IS NOT NULL OR city IS NOT NULL;
+REVOKE ALL ON FUNCTION app_private.mkt_market_place_name(text, boolean) FROM PUBLIC, anon, authenticated;
 
 CREATE FUNCTION public.app_mkt_project_competition_brief(p_project uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$

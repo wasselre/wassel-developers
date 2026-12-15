@@ -137,6 +137,14 @@ export function OpportunitiesPage() {
 
   const c = data.counts;
   const narrowed = Boolean(search.trim()) || makes.length > 0 || Boolean(ourProject);
+  // Nothing in this box on the project chosen in the workspace bar: say so by name, with the way back.
+  const projectName = data.our_project_options.find((p) => p.id === ourProject)?.name ?? t('هذا المشروع', 'this project');
+  const projectEmpty = Boolean(ourProject) && !search.trim() && makes.length === 0 && rows.length === 0;
+  const allProjects = () => {
+    const next = new URLSearchParams(location.search); next.delete('project');
+    navigate({ pathname: location.pathname, search: next.toString() ? `?${next}` : '' }, { replace: true });
+  };
+  const boxName = status === 'done' ? t('معتمدة', 'approved') : status === 'dismissed' ? t('مستبعدة', 'dismissed') : t('مفتوحة', 'open');
   const anyAtAll = c.open + c.done + c.dismissed > 0;
   const emptyText = status === 'done' ? t('لم تُعتمد فرصة بعد.', 'No opportunity has been approved yet.')
     : status === 'dismissed' ? t('لا فرص مستبعدة.', 'No dismissed opportunities.')
@@ -162,12 +170,14 @@ export function OpportunitiesPage() {
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث في الفرص', 'Search opportunities')}
         quickFilters={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((k) => ({ key: k, label: say(ACTIONS[k], ar) }))}
         activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed}
-        onClearFilters={() => {
-          setSearch(''); setMakes([]);
-          if (ourProject) { const next = new URLSearchParams(location.search); next.delete('project'); navigate({ pathname: location.pathname, search: next.toString() ? `?${next}` : '' }, { replace: true }); }
-        }} />
+        // The figures count every project, so with one chosen the list shows its own count.
+        outsideFiltersOn={ourProject && !projectEmpty ? 1 : 0} outsideFigureIsCount={false}
+        onClearFilters={() => { setSearch(''); setMakes([]); if (ourProject) allProjects(); }} />
       {rows.length === 0
-        ? (narrowed ? null : <EmptyState message={emptyText} />)
+        ? (projectEmpty
+          ? <EmptyState message={t(`لا فرص ${boxName} على «${projectName}». لرؤية الجميع اختر «كل المشاريع» من شريط التسويق.`,
+              `No ${boxName} opportunities on “${projectName}”. To see them all, choose All projects in the Marketing bar.`)} />
+          : narrowed ? null : <EmptyState message={emptyText} />)
         : <ul className="mk-cards" aria-label={t('الفرص', 'Opportunities')}>{rows.map((o) => {
             const needs = approvalNeeds(o, data.can, ar);
             return (

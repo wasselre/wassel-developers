@@ -130,6 +130,17 @@ async function main() {
         await page.getByRole('button', { name: t(/^Archived/, /^المؤرشفون/) }).first().click();
         await page.locator('[data-row-key="k9"]').first().waitFor(); await layout('competitors-archived-chip');
 
+        // The workspace bar's project narrows both lists: the figures follow it, and a project with nothing says so by name.
+        await open('/m/market?project=p1'); await page.locator('[data-row-key="k1"]').first().waitFor();
+        assert(await page.locator('[data-row-key="k2"]').count() === 0, 'Competitors not narrowed to the chosen project.');
+        await layout('competitors-on-project');
+        await open('/m/market?project=p3');
+        await page.getByText(t(/No competitors recorded on “مساكن المثال الجديدة”/, /لا منافسين مسجّلين على «مساكن المثال الجديدة»/)).first().waitFor();
+        await layout('competitors-project-empty');
+        await open('/m/market/opportunities?project=p3');
+        await page.getByText(t(/No open opportunities on “مساكن المثال الجديدة”/, /لا فرص مفتوحة على «مساكن المثال الجديدة»/)).first().waitFor();
+        await layout('opportunities-project-empty');
+
         // District figures: pasted rows with a bad line are refused per line, before anything is saved.
         await open('/m/market/indicators'); await page.locator('table, .standard-data-list').first().waitFor();
         // On a phone the secondary button moves into «إجراءات أخرى».

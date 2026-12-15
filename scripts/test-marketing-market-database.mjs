@@ -268,6 +268,24 @@ await check('a project\'s Marketing tab gets its competition brief, or nothing',
   assert.equal(await rpc('manager', 'app_mkt_project_competition_brief', uuid(999)), null, 'not one of our projects');
 });
 
+await check('unit kinds meet by whole words, and places by one spelling', async () => {
+  const meet = async (theirs, ours) => scalar(`select app_private.mkt_market_types_meet($1::text[], $2)`, [theirs, ours]);
+  assert.equal(await meet(['شقه'], 'apartment'), true, 'شقه is an apartment');
+  assert.equal(await meet(['فلة'], 'villa'), true);
+  assert.equal(await meet(['فيلا دورين'], 'floor'), false, 'a two-storey villa is not a floor');
+  assert.equal(await meet(['بنتهاوس'], 'townhouse'), false);
+  assert.equal(await meet(['شقة أرضية'], 'land'), false);
+  assert.equal(await meet(['تاون هاوس'], 'townhouse'), true);
+  assert.equal(await meet(['استوديو'], 'studio'), true);
+  assert.equal(await meet(['مشروع سكني'], 'apartment'), true, 'nothing we know on their side keeps nothing apart');
+  // Typed «الاندلس» or «حي الأندلس» is kept as the app's own «الأندلس», as our project reads it.
+  await q(`insert into districts(id,name_ar,name_en) values($1,'حي الأندلس','Al Andalus')`, [uuid(903)]);
+  const saved = await rpc('manager', 'app_mkt_market_project_save', { competitor_id: C1, name: 'مشروع الأندلس', city: 'الرياض', district: 'الاندلس' });
+  assert.equal(await scalar(`select district from app_mkt_competitor_projects where id=$1`, [saved.id]), 'الأندلس');
+  const sold = await project(503, { ...place, price_range: { min: 900000, max: 1200000 }, available_price_range: null, unit_types: ['apartment'] });
+  assert.equal(await scalar(`select min_price from app_private.mkt_market_our_projects(array[app_private.mkt_default_client()]) where id=$1`, [sold]), null, 'sold out: nothing to compare');
+});
+
 await check('the tables are read only through the functions', async () => {
   for (const t of ['app_mkt_competitors', 'app_mkt_market_observations', 'app_mkt_opportunities', 'app_mkt_market_indicators']) {
     await refused(() => asApi('manager', `select count(*) from ${t}`), /permission denied/, t);

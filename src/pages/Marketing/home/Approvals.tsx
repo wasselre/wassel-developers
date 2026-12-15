@@ -27,7 +27,7 @@ import { whenText } from '../plans/PlansPage';
 
 type Decision = 'approved' | 'changes' | 'rejected';
 
-/** A request may carry its wording in English as well (20261223700000); without it, the English screen shows the Arabic. */
+/** A request may carry its wording in English as well (20261224100000); without it, the English screen shows the Arabic. */
 type Worded = ApprovalRequest & { title_en?: string | null; summary_en?: string | null; scope_en?: string[] | null; excludes_en?: string[] | null };
 
 /** A request's title, summary, scope and what it leaves out, in the screen's language where the request has it. */

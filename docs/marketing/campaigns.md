@@ -123,7 +123,7 @@ Meta-level rules also read visits and cost per visit. Reads and writes go throug
 
 ## The client's spend approval
 
-Since `20261223700000` a request in the list may carry its wording in English as well (`title_en`, `summary_en`,
+Since `20261224100000` a request in the list may carry its wording in English as well (`title_en`, `summary_en`,
 `scope_en`, `excludes_en`). Campaigns' openers pass it through `mkt_spend_approval_open(…, p_en)`, the eight-argument
 form; a request without English, or with empty English, shows its Arabic on the English screen (`requestWords` in
 `src/pages/Marketing/home/Approvals.tsx`). Agreed with Plans and Home, who own the list.

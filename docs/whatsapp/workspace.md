@@ -339,9 +339,9 @@ can open (the recipients' row rule).
   - «نسخ» and «إعادة إلى المسودات» are greyed while an open draft has unsaved changes, and bring the form into view
     with the name field focused.
 - **Opted out:** the audience line says how many it leaves out because they asked to stop.
-- **Known limit:** `ListControls`' «المزيد» sheets cannot open over another sheet (the shared `Overlay` opens one at
-  a time unless the inner one replaces), so the results sheet keeps every group in the row on a phone (`phoneViews`).
-  Fixing it in the shared component is a follow-up.
+- `ListControls`' «المزيد» sheets open with `replace`: inside an open sheet they become a layer of it, with a way
+  back, instead of a second sheet the shared `Overlay` refuses; on a page they are the usual sheet. So the results
+  sheet folds groups into «المزيد» on a phone like any list (16 Dec, replaces the earlier `phoneViews` workaround).
 - Tests: `broadcastResults.test.ts`, `BroadcastResults.render.test.tsx`, `BroadcastsPage.render.test.tsx`,
   `broadcastResults.database.test.ts`, and the rendered check `scripts/product/rendered/whatsapp-official-s2.mjs`.
 

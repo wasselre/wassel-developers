@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextField } from './Field';
 import { Overlay } from './Overlay';
 import { PickerPanel } from './PickerPanel';
+import { ListControls } from './ListControls';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -29,6 +30,9 @@ class FakeElement {
   querySelector() { return null; }
   querySelectorAll() { return []; }
   closest() { return null; }
+  // What a filter row measures on a phone (ListControls).
+  classList = { remove() {}, toggle() {}, add() {}, contains: () => false };
+  scrollHeight = 0; scrollWidth = 0; clientWidth = 0; offsetHeight = 44;
 }
 
 let renderer: ReactTestRenderer | null = null;
@@ -269,5 +273,30 @@ describe('Overlay layers: a picker opened inside a picker\'s sheet (RV6-2 at 390
     await act(async () => { renderer!.update(sheet(true)); });
     expect(closeFirst).toHaveBeenCalledTimes(1);
     expect(title()).toBe('المصدر');
+  });
+});
+
+describe('a filter row inside a sheet', () => {
+  const views = Array.from({ length: 6 }, (_, index) => ({ key: `v${index}`, label: `عرض ${index}`, count: index }));
+  const sheet = (onViewChange: (key: string) => void) => (
+    <Overlay open onClose={() => undefined} title="النتائج">
+      <ListControls views={views} activeView="v0" onViewChange={onViewChange} search="" onSearchChange={() => undefined}
+        quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={6} onClearFilters={() => undefined} />
+    </Overlay>
+  );
+  const title = () => renderer!.root.find((node) => node.type === 'h2').props.children;
+  const more = () => renderer!.root.find((node) => node.type === 'button' && node.findAll((child) => child.children.includes('المزيد')).length > 0);
+
+  it('opens «المزيد» as a layer of the open sheet, and a view picked there closes it back to the sheet', async () => {
+    const onViewChange = vi.fn();
+    await act(async () => { renderer = create(sheet(onViewChange), { createNodeMock: nodeFor }); });
+    expect(title()).toBe('النتائج');
+    await act(async () => { more().props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    expect(title()).toBe('العروض الأخرى');
+    const inLayer = renderer!.root.findAll((node) => node.type === 'button' && node.props['data-view-key'] === 'v5');
+    expect(inLayer.length).toBeGreaterThan(0);
+    await act(async () => { inLayer[inLayer.length - 1]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
+    expect(onViewChange).toHaveBeenCalledWith('v5');
+    expect(title()).toBe('النتائج');
   });
 });

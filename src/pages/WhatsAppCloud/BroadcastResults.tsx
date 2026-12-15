@@ -189,10 +189,7 @@ export default function BroadcastResults({ broadcast, onClose, onResend, resendB
               <ListControls views={views} activeView={group} onViewChange={(key) => setGroup(key as ResultGroup)} viewsLabel={t('Result groups', 'مجموعات النتائج')}
                 search={search} onSearchChange={setSearch} searchLabel={t('Search recipients', 'البحث في المستلمين')} searchPlaceholder={t('Name or number', 'الاسم أو الرقم')}
                 quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={total} totalShownElsewhere
-                onClearFilters={() => { setGroup('all'); setSearch(''); setWords(''); }} stacked
-                // Every group stays in the row on a phone: ListControls' «المزيد» sheet cannot open over this sheet
-                // (the shared Overlay opens one sheet at a time unless the inner one replaces).
-                phoneViews={views.length} />
+                onClearFilters={() => { setGroup('all'); setSearch(''); setWords(''); }} stacked />
               {status === 'failed' && <FailedState message={t('The list could not be loaded. Nothing changed. Try again.', 'تعذّر تحميل القائمة. لم يتغيّر شيء. أعد المحاولة.')} attempt={attempt} onRetry={load} />}
               {status === 'loading' && rows.length === 0
                 ? <LoadingShapes variant="list" rows={4} delay={0} label={t('Loading recipients', 'جارٍ تحميل المستلمين')} />

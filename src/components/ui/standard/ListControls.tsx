@@ -563,7 +563,9 @@ export function ListControls({
         </div>
       )}
       {split.more.length > 0 && (
-        <Overlay open={viewsOpen} onClose={() => setViewsOpen(false)} title={moreViewsLabel ?? (ar ? 'العروض الأخرى' : 'Other views')}>
+        // `replace`: inside an open sheet (a results sheet, say) «المزيد» opens as a layer of it, with a way back, instead
+        // of a second sheet the shared Overlay refuses; on a page it is the usual sheet.
+        <Overlay replace open={viewsOpen} onClose={() => setViewsOpen(false)} title={moreViewsLabel ?? (ar ? 'العروض الأخرى' : 'Other views')}>
           <div className="standard-list-controls__views standard-list-controls__views--sheet" role="group" aria-label={moreViewsLabel ?? (ar ? 'العروض الأخرى' : 'Other views')}>
             {split.more.map((view) => viewButton(view, () => {
               onViewChange(view.key);
@@ -579,6 +581,7 @@ export function ListControls({
       )}
       {moreFilters && (
         <Overlay
+          replace
           open={moreOpen}
           onClose={() => setMoreOpen(false)}
           title={moreLabel}

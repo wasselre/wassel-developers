@@ -501,5 +501,8 @@ it('the private door of a person is out of reach: signed-in people only reach th
 });
 
 it('the migration runs twice', async () => {
-  await db.exec(readFileSync('supabase/migrations/20261214100000_wa_agent_opt_back.sql', 'utf8'));
-});
+  // On a database of its own: a later migration has changed the same functions again since.
+  const name = '20261214100000_wa_agent_opt_back.sql';
+  const alone = await bootAssistantLatestDatabase('./', name) as PGlite;
+  try { await alone.exec(readFileSync(`supabase/migrations/${name}`, 'utf8')); } finally { await alone.close(); }
+}, 120_000);

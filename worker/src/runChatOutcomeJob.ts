@@ -139,7 +139,7 @@ export function buildChatDialogue(rows: MessageRow[]): { text: string; clientTur
     const text = (m.body?.trim() || m.media_caption?.trim() || (m.transcript ? `[رسالة صوتية] ${m.transcript.trim()}` : '') || '').trim();
     const content = text || (m.kind ? `[${m.kind}]` : '');
     if (!content) continue;
-    const who = m.flow === 'in' ? 'العميل' : m.send_source === 'ai' ? 'المساعد الآلي' : 'المندوب';
+    const who = m.flow === 'in' ? 'العميل' : m.send_source === 'ai' || m.send_source === 'opt_out' ? 'المساعد الآلي' : 'المندوب';
     if (m.flow === 'in' && text) clientTurns += 1;
     lines.push(`[${riyadhStamp(m.date)}] ${who}: ${content}`);
   }

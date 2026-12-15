@@ -119,8 +119,8 @@ export async function bootAssistantDatabase(root = './') {
   return db;
 }
 
-/** The assistant's database as a company runs it today: the chain above, then the line rules and every later assistant migration. */
-export async function bootAssistantLatestDatabase(root = './') {
+/** The assistant's database as a company runs it today: the chain above, then the line rules and every later assistant migration, up to the file `upTo` when a test is about an earlier one. */
+export async function bootAssistantLatestDatabase(root = './', upTo = '9') {
   const db = await bootAssistantDatabase(root);
   // As the scenario lab boots it (scripts/ai-lab/scenarios.mjs): the shared chain, then the line rules and every v2 migration.
   await db.exec(`
@@ -142,9 +142,27 @@ export async function bootAssistantLatestDatabase(root = './') {
     CREATE OR REPLACE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 5000) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
     CREATE OR REPLACE FUNCTION app_private.pm_property_contact(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     ALTER TABLE app_whatsapp_connections ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'waha', ADD COLUMN IF NOT EXISTS owner_user_id uuid;`);
-  const EXTRA = ['_wa_agent_tick.sql', '_whatsapp_line_orders.sql', '_whatsapp_phone_reminder.sql', '_whatsapp_line_failure_kind.sql', '_whatsapp_line_restrictions.sql', '_whatsapp_agent_block_reasons.sql', '_reservation_requests.sql'];
+  // Who reads a record by a model grant: the list, its two functions and the policy, word for word from their migration,
+  // whose other half (the Builder, saving) this small database does not have.
+  const grants = readFileSync(root + MIGRATIONS + '20261102100100_model_grants.sql', 'utf8').replaceAll('\r\n', '\n');
+  const part = (from, to) => { const i = grants.indexOf(from), j = grants.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`model grants: ${from} not found`); return grants.slice(i, j + to.length); };
+  await db.exec(['SET check_function_bodies = off;',
+    "CREATE OR REPLACE FUNCTION app_private.as_uuid(v text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $f$ SELECT CASE WHEN v ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN v::uuid END $f$;", part('CREATE TABLE public.app_model_grants (', 'USING (true);').replace(' REFERENCES public.app_workspace_kinds(kind)', ''), part('CREATE FUNCTION app_private.record_allowed(', 'TO authenticated, service_role;'),
+    part('CREATE FUNCTION app_private.readable_models(', 'created_by_user_id)));'), "INSERT INTO public.app_model_grants(model_name, workspace_kind, view_key, edit_key, client_field, sales_flow) VALUES ('chats', 'sales', 'conversations.view', 'conversations.send', 'client_link', true);",
+    'RESET check_function_bodies;'].join('\n'));
+  const EXTRA = ['_wa_agent_tick.sql', '_whatsapp_line_orders.sql', '_whatsapp_phone_reminder.sql', '_whatsapp_line_failure_kind.sql', '_whatsapp_line_restrictions.sql', '_whatsapp_agent_block_reasons.sql', '_reservation_requests.sql', '_assistant_linked_people.sql'];
   for (const name of readdirSync(root + MIGRATIONS).sort()) {
+    if (name > upTo) break;
     if (!(EXTRA.some((s) => name.endsWith(s)) || (name >= '20261209300000' && /_wa_agent_/.test(name) && !name.endsWith('_wa_agent_settings_simple.sql')))) continue;
+    if (name.endsWith('_assistant_linked_people.sql')) {
+      // Its other half is Sales' (the client's page, who may read the chat): only the list and the two questions it asks.
+      const people = readFileSync(root + MIGRATIONS + '20261216125000_client_people.sql', 'utf8').replaceAll('\r\n', '\n');
+      const cut = (from, to) => { const i = people.indexOf(from), j = people.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`client people: ${from} not found`); return people.slice(i, j + to.length); };
+      await db.exec([cut('CREATE TABLE public.app_client_people (', '\n);'), cut('CREATE FUNCTION app_private.linked_person_only(', '\n$$;'), cut('CREATE FUNCTION app_private.chat_number(', '\n$$;'),
+        // Who may open a relative's chat is Sales' reading of lines and scopes: here nobody, so the other ways in are tested
+        // alone. scripts/test-assistant-linked-people-database.mjs checks it on every migration.
+        "CREATE FUNCTION app_private.linked_chats_visible() RETURNS text[] LANGUAGE sql STABLE AS $f$ SELECT '{}'::text[] $f$;"].join('\n'));
+    }
     await db.exec(readFileSync(root + MIGRATIONS + name, 'utf8'));
     // This one is older than three the chain above already ran, and writes wa_agent_block afresh: their changes to
     // that function go on again, in order, as a company got them. Without them a stopped customer is not blocked.

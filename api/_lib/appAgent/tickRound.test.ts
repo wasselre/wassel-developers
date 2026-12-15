@@ -11,7 +11,7 @@ vi.mock('../../../config/runtimeBindings.js', async (importOriginal) => ({
   whatsappAgent: { enabled: true, providerEnabled: true, get sendingEnabled() { return flags.sending; } },
   whatsapp: { aiRepliesEnabled: true, sendingEnabled: true },
 }));
-import { DELIVERY_MIN_MS, runAgentTick, TICK_DEADLINE_MS } from './runtime.js';
+import { DELIVERY_MIN_MS, runAgentTick, TASK_RETRY_MIN_MS, TICK_DEADLINE_MS } from './runtime.js';
 
 function database(jobs: Array<{ id: string; token: string }>) {
   const names: string[] = [];
@@ -103,9 +103,19 @@ describe('one tick', () => {
     expect(result).toEqual({ turns: 2, failed: 1, delivered: 2, stopped: 'line_down' });
     expect(db.names.filter((n) => n === 'app_wa_agent_claim')).toHaveLength(4);
     expect(db.names).toContain('app_wa_agent_fail');
-    // Follow-up rounds become deliveries before anything else is sent.
+    // Follow-up rounds become deliveries before anything else is sent; a task that could not be made is tried again
+    // last, after every turn, so a busy sales lock never holds a reply back (review R2).
     expect(db.names[0]).toBe('app_wa_agent_followup_tick');
+    expect(db.names.lastIndexOf('app_wa_agent_task_retry')).toBeGreaterThan(db.names.lastIndexOf('app_wa_agent_claim'));
     expect(deliver).toHaveBeenCalledTimes(6);
+  });
+  it('tries no task again when less of the round is left than one try may take', async () => {
+    const db = database([]);
+    const deliver = vi.fn().mockResolvedValue({ sent: false, reason: 'no_delivery' });
+    await runAgentTick(db.svc, { startedAt: 0, now: () => TICK_DEADLINE_MS - TASK_RETRY_MIN_MS + 1, deliver: deliver as never });
+    expect(db.names).not.toContain('app_wa_agent_task_retry');
+    await runAgentTick(db.svc, { startedAt: 0, now: () => 0, deliver: deliver as never });
+    expect(db.names).toContain('app_wa_agent_task_retry');
   });
   it('does nothing more than look when nothing is due', async () => {
     const db = database([]);

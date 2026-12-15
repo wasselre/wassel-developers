@@ -9,7 +9,7 @@ const db = await allMigrationsDatabase();
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const U = { owner: uuid(1), nora: uuid(5) };
+const U = { owner: uuid(1), nora: uuid(5), omar: uuid(6) };
 const reset = () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false)`);
 const as = async (user, run) => { await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false)`); try { return await run(); } finally { await reset(); } };
 const quietly = async (sql, args) => { await db.exec('SET session_replication_role = replica'); try { await q(sql, args); } finally { await db.exec('SET session_replication_role = origin'); } };
@@ -21,7 +21,7 @@ await q('insert into app_system_owners(user_id) values($1) on conflict do nothin
 const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
 const MODEL = Object.fromEntries((await q('select name, id from models')).map((m) => [m.name, m.id]));
 const agentRole = await scalar(`select id from app_workspace_roles where workspace_id=$1 and key='agent'`, [SALES]);
-await as(U.owner, () => scalar('select public.app_access_save($1,$2,$3)', [SALES, 'member_save', JSON.stringify({ user_id: U.nora, role_ids: [agentRole] })]));
+for (const who of [U.nora, U.omar]) await as(U.owner, () => scalar('select public.app_access_save($1,$2,$3)', [SALES, 'member_save', JSON.stringify({ user_id: who, role_ids: [agentRole] })]));
 const LINE = 'app_shared';
 await q(`insert into app_whatsapp_connections(session_name, expected_phone, purpose, pairing_enabled, paired_phone, inbound_enabled) values ($1,'+12025550100','sales',true,'+12025550100',true)`, [LINE]);
 await q(`update app_wa_agent_policy set runtime_enabled=true, config = config || '{"mode":"on","schedule_mode":"always","max_turns":40}'`);
@@ -165,6 +165,23 @@ await test('the questions are closed to people, and the migration can run twice'
   const before = await text();
   try { await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8')); } catch (e) { await db.exec('ROLLBACK'); throw e; }
   assert.equal(await text(), before);
+});
+
+await test('the undo of a stop in a relative\'s chat: whoever may open it through the client, for that chat only', async () => {
+  const c = await client(), wife = phone(), own = await chat(c.number, c.id);
+  const hers = { id: wid(wife), record: crypto.randomUUID() };
+  await q('insert into records(id,model_id,data) values($1,$2,$3)', [hers.record, MODEL.chats, JSON.stringify({ wid: hers.id, phone: `+${wife}`, client_link: c.id, device_id: LINE })]);
+  await link(c.id, wife);
+  await quietly('update records set data=data-$2 where id=$1', [hers.record, 'client_link']);
+  await q(`insert into app_whatsapp_opt_outs(chat_wid,chat_record_id,source,opted_out_at) values($1,$2,'keyword',now()-interval '1 hour'),($3,$4,'keyword',now()-interval '1 hour')`, [own.id, own.record, hers.id, hers.record]);
+  const stopped = async () => (await q('select chat_wid from app_whatsapp_opt_outs where chat_wid = any($1) order by 1', [[own.id, hers.id]])).map((r) => r.chat_wid);
+  assert.equal(await scalar('select app_private.wa_chat_client($1)', [hers.id]), null, 'a relative\'s chat belongs to no client');
+  assert.deepEqual(await as(U.nora, () => scalar('select app_private.linked_chats_visible()')), [hers.id], 'the client\'s salesperson may open it');
+  assert.deepEqual(await as(U.omar, () => scalar('select app_private.linked_chats_visible()')), [], 'another salesperson may not');
+  await assert.rejects(as(U.omar, () => scalar('select app_private.wa_opt_back_person($1)', [hers.id])), (e) => e.code === '42501');
+  assert.deepEqual(await stopped(), [own.id, hers.id].sort());
+  assert.deepEqual(await as(U.nora, () => scalar('select public.app_wa_opt_back_staff($1)', [hers.id])), { back: true, chat_count: 1 });
+  assert.deepEqual(await stopped(), [own.id], 'the client\'s own chat stays stopped');
 });
 
 console.log(`${passed} passed, ${failed} failed`);

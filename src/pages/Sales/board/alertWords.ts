@@ -96,6 +96,14 @@ const KINDS: Record<string, Kind> = {
     what: ['The assistant could not hand a conversation to a person.', 'تعذّر على المساعد تحويل محادثة إلى موظف.'],
     todo: ['Open the client and reply to them yourself.', 'افتح العميل ورد عليه بنفسك.'], link: 'client',
   },
+  assistant_followup_start_failed: {
+    what: ['The assistant answered a customer on WhatsApp, but their automatic follow-ups could not be started.', 'ردّ المساعد على عميل في واتساب، لكن تعذّر بدء متابعاته التلقائية.'],
+    todo: ['They start again with the assistant\'s next reply. If the customer goes quiet, follow them up yourself.', 'تبدأ مرة أخرى مع رد المساعد التالي. إن لم يرد العميل فتابعه بنفسك.'], link: 'client',
+  },
+  assistant_task_lost: {
+    what: ['The assistant promised a customer something on WhatsApp, and after many tries its task could not be made.', 'وعد المساعد عميلاً بشيء على واتساب، وبعد محاولات كثيرة تعذّر إنشاء مهمته.'],
+    todo: ['Open the client, read the conversation and follow them up yourself.', 'افتح العميل واقرأ المحادثة وتابعه بنفسك.'], link: 'client',
+  },
   assistant_handover_unassigned: {
     what: ['The assistant handed over a conversation, but nobody was free to take it.', 'حوّل المساعد محادثة، لكن لم يكن أحد متاحاً لاستلامها.'],
     todo: ['Give it to a free salesperson from WhatsApp.', 'أسندها إلى موظف متاح من واتساب.'], link: 'whatsapp',

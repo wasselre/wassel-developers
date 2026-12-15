@@ -61,11 +61,13 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const plan = await planAgentTurn(context, generate);
     // A renter goes to Property Management before the turn is saved, so the hand-over knows who owns them (review F3).
     await routeRentInquiry(svc, context, plan);
-    const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
-    // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
-    // confirmed to the customer. `stopped` is false when the customer had already come back after that message.
-    // It never fails the saved turn: confirmStop catches its own failures and takes fifteen seconds at most.
+    // The customer message this turn answered: a stop in the plan is dated by it, also when the turn itself is refused.
     const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
+    const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: asked ? { ...plan, answered_message_id: asked } : plan });
+    // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
+    // confirmed to the customer, also when the turn was refused and only its stop was saved. `stopped` is false when
+    // the customer had already come back after that message.
+    // It never fails the saved turn: confirmStop catches its own failures and takes fifteen seconds at most.
     if (result?.stopped && asked)
         await confirmStop(context.session, context.chat_wid, asked);
     if (result?.committed && context.messages.length > MEMORY_WINDOW) {
@@ -298,6 +300,10 @@ export const TURN_MARGIN_MS = 5_000;
 export const DELIVERY_MIN_MS = 30_000;
 /** While sending is switched off, the timer is told not to post for deliveries or follow-ups this long. */
 export const SENDING_REST_SECONDS = 300;
+/** How many sales tasks that could not be made one tick tries again. */
+const TASK_RETRIES_A_TICK = 10;
+/** A retry may wait three seconds for the sales lock: none starts with less than this left of the round. */
+export const TASK_RETRY_MIN_MS = 10_000;
 
 /**
  * One round of the database timer (app-wa-agent-tick, migration 20261112500004), which replaces the
@@ -369,6 +375,9 @@ export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: n
         if (sending)
             stopped = await deliveries();
     }
+    // Sales tasks that could not be made, one transaction each, after the replies: each may wait for the sales lock, so
+    // they never hold a delivery or a turn back, and stop when the round is nearly over. An older database has none.
+    for (let i = 0; i < TASK_RETRIES_A_TICK && left() >= TASK_RETRY_MIN_MS && await rpc<boolean>(svc, 'app_wa_agent_task_retry').catch(() => false); i++) { /* the next one */ }
     if (!sending) {
         // Older databases lack the rest: then the timer keeps posting, as before, and nothing else changes.
         await rpc(svc, 'app_wa_agent_tick_rest', { p_seconds: SENDING_REST_SECONDS }).catch(() => { });

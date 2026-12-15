@@ -241,18 +241,20 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
           ) : t('no runs', 'لم يعمل')}
         </div>
         {/* In the same 30 days, on its own row: marketing steps the flow did not send, by reason. A run counted before
-            migration 20261224500000 (or a stop) has no recorded reason and is said as such, not guessed (BW-P4). */}
+            the reason was kept (migrations 20261224500000, 20261225300000) is said as such, not guessed (BW-P4). */}
         {stats && (stats.marketing_skipped ?? 0) > 0 && (() => {
           const total = stats.marketing_skipped!;
           const noConsent = Math.min(stats.consent_skipped ?? 0, total);
           const off = Math.min(stats.off_skipped ?? 0, total - noConsent);
-          const other = total - noConsent - off;
+          const stopped = Math.min(stats.stop_skipped ?? 0, total - noConsent - off);
+          const other = total - noConsent - off - stopped;
           return (
             <div className="min-w-0" data-flow-marketing-skipped>
               <span className="font-bold">{t('Marketing not sent:', 'رسائل تسويقية لم تُرسل:')}</span>{' '}
               <Num>{[
                 noConsent > 0 ? t(`no recorded consent ${count(noConsent, false)}`, `بلا موافقة مسجّلة ${count(noConsent, true)}`) : null,
                 off > 0 ? t(`marketing off in WhatsApp ${count(off, false)}`, `التسويق موقوف في واتساب ${count(off, true)}`) : null,
+                stopped > 0 ? t(`asked to stop ${count(stopped, false)}`, `طلب الإيقاف ${count(stopped, true)}`) : null,
                 other > 0 ? t(`other reasons ${count(other, false)}`, `أسباب أخرى ${count(other, true)}`) : null,
               ].filter(Boolean).join(' · ')}</Num>
             </div>

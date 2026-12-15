@@ -15,7 +15,8 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { ListControls, type ListView } from '@/components/ui/standard/ListControls';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { formatFull } from '@/components/ui/standard/dates';
-import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import MarketingConsent from '@/pages/Chats/components/MarketingConsent';
@@ -151,8 +152,9 @@ function ConsentModeCard({ ar, onChanged }: { ar: boolean; onChanged: () => void
       onChange={(next) => setAsking(next)} />
     {!canManage && <p className="settings-std__desc">{t('Changing it needs its own permission, which you do not have.', 'تغييره يحتاج صلاحية خاصة لا تملكها.')}</p>}
     {!mode.require_opt_in && n > 0 && <p className="wa-banner wa-banner--sand" role="status" data-consent-without-record>
-      {t(`Customers with no agreement on record: ${count(n, false)}. Marketing messages reach them now, and would not once a recorded agreement is required.`,
-        `عملاء بلا موافقة مسجّلة: ${count(n, true)}. تصلهم الرسائل التسويقية الآن، ولن تصلهم إذا اشترطت الموافقة المسجّلة.`)}</p>}
+      {/* The whole company's figure: the «بلا موافقة مسجّلة» group below lists only the conversations this person may open (RV-Q1). */}
+      {t(`Customers with no agreement on record, across the company: ${count(n, false)}. Marketing messages reach them now, and would not once a recorded agreement is required.`,
+        `عملاء بلا موافقة مسجّلة في الشركة كلها: ${count(n, true)}. تصلهم الرسائل التسويقية الآن، ولن تصلهم إذا اشترطت الموافقة المسجّلة.`)}</p>}
     {problem && <FailureBanner message={problem.message} attempt={problem.attempt} onClose={() => setProblem(null)} />}
     <ConfirmAction open={asking !== null} onClose={() => setAsking(null)}
       title={asking ? t('Require a recorded agreement?', 'اشتراط موافقة مسجّلة؟') : t('Stop requiring a recorded agreement?', 'إيقاف اشتراط الموافقة المسجّلة؟')}
@@ -169,8 +171,8 @@ function ConsentModeCard({ ar, onChanged }: { ar: boolean; onChanged: () => void
 export default function ConsentSection({ ar }: { ar: boolean }) {
   const t = (en: string, arText: string) => (ar ? arText : en);
   const chatsModelId = useAppStore((state) => state.models.find((model) => model.name === 'chats')?.id ?? '');
-  const canViewChats = usePermission(chatsModelId, 'view');
-  const opensChats = useCanAccessPage('whatsapp_inbox') && !!chatsModelId && canViewChats;
+  // The inbox key opens chat rows itself (migration 20261225300000), as Sales conversations.view does.
+  const opensChats = useCanAccessPage('whatsapp_inbox') && !!chatsModelId;
 
   const [view, setView] = useState<ConsentView>('agreed');
   const [search, setSearch] = useState('');
@@ -230,6 +232,9 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
   const views: ListView[] = useMemo(() => CONSENT_VIEWS.map((key) => ({ key, label: ar ? VIEW_WORDS[key][1] : VIEW_WORDS[key][0], count: counts?.[key] })), [counts, ar]);
   const when = (value: string) => formatFull(new Date(value), new Date(), ar ? 'ar' : 'en');
   const name = (row: Row) => row.name ?? row.phone ?? number(row.chat_wid);
+  // On a phone the card's title is the name only: a customer with none would show the number twice (RV-Q2).
+  const phone = useNarrowScreen();
+  const title = (row: Row) => (phone ? row.name ?? t('No name saved', 'بلا اسم محفوظ') : name(row));
 
   return <div className="grid min-w-0 gap-6" dir={ar ? 'rtl' : 'ltr'} data-consent-section>
     {/* The page's own title already says «جهات الاتصال والموافقات»: the section does not say it again (RV-2). */}
@@ -255,7 +260,7 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
               text: t('Conversation', 'المحادثة'), icon: <MessageCircle size={20} aria-hidden="true" />, href: `/whatsapp-workspace/inbox/${row.chat_record_id}` }] : []),
           ]}
           columns={[
-            { key: 'name', primary: true, kind: 'text', phone: 'title', label: t('Customer', 'العميل'), value: name },
+            { key: 'name', primary: true, kind: 'text', phone: 'title', label: t('Customer', 'العميل'), value: title },
             { key: 'number', kind: 'text', phone: 'fact', label: t('Number', 'الرقم'), value: (row) => row.phone ?? number(row.chat_wid),
               render: (row) => <bdi dir="ltr">{row.phone ?? number(row.chat_wid)}</bdi> },
             // With no record there is no "how": the conversation's last activity stands in for "when".

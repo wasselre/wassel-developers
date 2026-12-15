@@ -20,7 +20,7 @@ Each section opens by its own key and shows only when the company has one of its
 | «الحملات» | `campaigns` | `whatsapp.broadcasts.view` or `.send` | official |
 | «القوالب» | `templates` | `whatsapp.templates.manage` | official |
 | «الردود الآلية والمساعد» | `automations` (`?view=flows` or `assistant`) | `whatsapp.automations.view` or `.manage`; `whatsapp.assistant.view` | official for flows, `ai_agent` for the assistant |
-| «الخطوط» | `lines` (`?view=wassel` «أرقام الموظفين» or `official` «الأرقام الرسمية») | Technical `connections.manage`, or `whatsapp.lines.*`, `whatsapp.usage.view`, `whatsapp.official.connect`, `whatsapp.alerts.manage` | each page its own product |
+| «الخطوط» | `lines` (`?view=wassel` «أرقام الموظفين» or `official` «الأرقام الرسمية») | Technical `connections.manage`, or `whatsapp.lines.*`, `whatsapp.usage.view`, `whatsapp.official.connect`, `whatsapp.alerts.recipients` | each page its own product |
 | «إعدادات المساحة» | `settings` | `whatsapp.tags.manage` or `workspace.settings.view` | either product |
 
 A section with nothing in it for this person is not shown. For example, «الردود الآلية والمساعد» is hidden when the
@@ -63,7 +63,7 @@ Seventeen keys moved, and `app_private.permission_moves` records each move.
   - `whatsapp.lines.order`, `whatsapp.lines.cancel`
   - `whatsapp.official.connect`
   - `whatsapp.usage.view`
-- `connections.alerts.manage` became `whatsapp.alerts.manage`.
+- `connections.alerts.manage` became `whatsapp.alerts.manage`, renamed `whatsapp.alerts.recipients` by `20261225300000` (both old names still answer through `app_private.permission_moves`).
 
 A function, row rule, endpoint or screen that still asks for an old key under its old kind gets the answer of the new
 key. In the database that is `app_private.can` and `public.app_user_holds`. In the browser it is `movedTwin` in
@@ -526,13 +526,15 @@ Migration `20261222300000_whatsapp_meta_alerts.sql`, `api/_lib/whatsappCloud/met
 changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` hands each one to
 `app_whatsapp_meta_event_record` (service role only), which keeps it once in `app_whatsapp_meta_events` (a retry the
 same day is ignored; an account the company does not hold is not kept) and, when it needs attention, tells the people
-chosen in «من يُبلَّغ عن الخطوط» (`whatsapp_line_recipients`, key `whatsapp.alerts.manage`) with an in-app
+chosen in «من يُبلَّغ عن الخطوط» (`whatsapp_line_recipients`, key `whatsapp.alerts.recipients`; news of a template also
+reaches everyone holding `whatsapp.templates.manage`, `wa_meta_recipients`, migration `20261225300000`, coordinator
+decision BW-4, owner may reverse) with an in-app
 notification of kind `whatsapp_meta_alert`, the way a line down is told. They see it in the header's WhatsApp list
 («تنبيهات واتساب», `WhatsAppLineNotices`, `app_whatsapp_line_notices`; migration `20261223600000`, release check RV-1),
 beside a line down, with a link to Templates or Lines, until they mark it read; a line down still closes by itself.
 Each notice shows when it came. Good news (approved, usable again, quality or daily limit back up; `good` from
 migration `20261224500000`) shows with a check mark and a success toast; when every notice is good the header button
-is green. «إخفاء الكل» marks every Meta notice read (said «إخفاء تنبيهات ميتا» while a line is down, which closes by itself). A template's name and a number keep their own direction in Arabic,
+is green. «إخفاء الكل» marks every Meta notice read in one call (`app_whatsapp_line_notices_read_meta`; said «إخفاء تنبيهات ميتا» while a line is down, which closes by itself). A template's name and a number keep their own direction in Arabic,
 and a language code is said as the language («العربية»).
 Nothing goes out over WhatsApp. A failure to
 keep one is logged; the line's health is still read from Meta as before.
@@ -580,3 +582,18 @@ chat itself stays in Sales); a company without Property Management never asks bu
 - Step 3, in order: lines and health, templates, per-recipient campaign results (done), consent, usage and alerts.
 - AGENTS.md (claimed by another session) still says lines are opened in "Settings → WhatsApp"; that address now opens
   the workspace's lines section. Update the two lines when the file is free.
+
+## Inbox rows and the alerts key (migration `20261225300000`, coordinator decisions RV-Q3 and BW-4, owner may reverse)
+
+- `whatsapp.inbox.view` is scoped (own / team / all) and opens chats by itself in the database, as Sales
+  `conversations.view` does: policy `app_whatsapp_inbox_read` on `records` (the chats model only;
+  `wa_inbox_client` decides own and team by the client's owner, an open follow-up or the latest result, as
+  `sales_client_scope`) and `app_whatsapp_inbox_messages_read` on `chat_messages` (every message at «all», otherwise
+  those of a chat the person can open). The screens no longer also ask for Sales `conversations.view`.
+- Seeding: a twin role takes its Sales role's `conversations.view` scope, and loses the key where its Sales role has
+  none, so no one gains a chat they could not open already. A role made in the WhatsApp workspace keeps its scope:
+  its people now open chats, which is the point (the WhatsApp manager role on TEST).
+- `whatsapp.alerts.manage` is renamed `whatsapp.alerts.recipients` with every grant; template news also reaches
+  template managers (above). A Meta number notice that names no line's phone falls back to the account's only line.
+- A flow's skipped marketing step for a stop is counted apart (`stop_skipped`, «طلب الإيقاف N» on the flow card),
+  and a late 131050 on any template that is not a broadcast's (a hand-sent one too) records marketing off.

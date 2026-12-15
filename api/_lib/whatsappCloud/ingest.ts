@@ -207,12 +207,13 @@ export async function ingestStatus(status: CloudStatus): Promise<void> {
     .update({ ack: 'failed', meta: { ...meta, send_error: { code: first?.code ?? null, title: first?.title ?? null, details: first?.details ?? first?.message ?? null, at: status.at } } })
     .eq('id', status.messageId);
   if (updateError) throw new Error(`WhatsApp failure update: ${updateError.message}`);
-  // Meta's 131050 can come on the receipt rather than the send. A broadcast's is recorded by its own trigger; a flow's
-  // is recorded here as the runner records one in the send answer, so later marketing skips this customer too.
+  // Meta's 131050 can come on the receipt rather than the send. A broadcast's is recorded by its own trigger; any other
+  // (a flow's, or a template sent by hand from the chat) is recorded here as the runner records one in the send
+  // answer, so later marketing skips this customer too. Meta sends 131050 only for a marketing template.
   const row = data as { chat_wid?: string | null; conversation_record_id?: string | null; send_source?: string | null };
   // Only on the message's first failure: a repeated or late copy of the same receipt must not turn marketing off again
   // for a customer the team has since restored.
-  if (current !== 'failed' && String(first?.code ?? '') === '131050' && row.send_source === 'flow' && row.chat_wid) {
+  if (current !== 'failed' && String(first?.code ?? '') === '131050' && row.send_source !== 'broadcast' && row.chat_wid) {
     const { error: offError } = await supa.rpc('app_whatsapp_marketing_off_flow', { p_chat_wid: row.chat_wid, p_chat_record_id: row.conversation_record_id ?? null });
     if (offError) throw new Error(`WhatsApp marketing off: ${offError.message}`);
   }

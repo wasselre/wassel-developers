@@ -221,6 +221,8 @@ export interface FlowStats {
   consent_skipped?: number;
   /** The part of `marketing_skipped` for marketing turned off in WhatsApp (migration 20261224500000). */
   off_skipped?: number;
+  /** The part of `marketing_skipped` for a customer who asked to stop (migration 20261225300000). */
+  stop_skipped?: number;
 }
 
 export interface FlowRun {

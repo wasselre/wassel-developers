@@ -37,7 +37,9 @@ export const WHATSAPP_KEY_MOVES: readonly (readonly [WorkspaceKind, string, stri
   ['technical', 'whatsapp.lines.order', 'whatsapp.lines.order'],
   ['technical', 'whatsapp.lines.cancel', 'whatsapp.lines.cancel'],
   ['technical', 'whatsapp.official.connect', 'whatsapp.official.connect'],
-  ['technical', 'connections.alerts.manage', 'whatsapp.alerts.manage'],
+  // Renamed again in 20261225300000: it chooses who hears of lines and of Meta's notices.
+  ['technical', 'connections.alerts.manage', 'whatsapp.alerts.recipients'],
+  ['whatsapp', 'whatsapp.alerts.manage', 'whatsapp.alerts.recipients'],
   ['technical', 'whatsapp.usage.view', 'whatsapp.usage.view'],
   ['sales', 'templates.manage', 'whatsapp.templates.manage'],
   ['sales', 'tags.manage', 'whatsapp.tags.manage'],

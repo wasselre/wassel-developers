@@ -39,6 +39,12 @@ describe('a failure receipt', () => {
     expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_marketing_off_flow', { p_chat_wid: '966500000001@c.us', p_chat_record_id: 'rec-1' });
   });
 
+  it('records a template sent by hand from the chat the same way', async () => {
+    f.row = { ...f.row, send_source: 'composer' };
+    await ingestStatus(failed(131050));
+    expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_marketing_off_flow', { p_chat_wid: '966500000001@c.us', p_chat_record_id: 'rec-1' });
+  });
+
   it('leaves a broadcast (its own trigger records it), another reason, a delivered message and a repeated failure alone', async () => {
     f.row = { ...f.row, send_source: 'broadcast' };
     await ingestStatus(failed(131050));

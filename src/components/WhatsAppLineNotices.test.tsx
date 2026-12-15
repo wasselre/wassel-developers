@@ -3,12 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = { id: string; kind?: string; good?: boolean; title_ar: string; title_en: string | null; body_ar: string | null; body_en: string | null; url: string | null; created_at: string };
-const state = vi.hoisted(() => ({ rows: null as Row[] | null, toasts: [] as Array<[string, string]>, user: 'u1', read: [] as string[] }));
+const state = vi.hoisted(() => ({ rows: null as Row[] | null, toasts: [] as Array<[string, string]>, user: 'u1', read: [] as string[], bulk: 0 }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: <T,>(selector: (s: { language: string; currentUserId: string; addToast: (m: string, t: string) => void }) => T) =>
     selector({ language: 'en', currentUserId: state.user, addToast: (m, t) => { state.toasts.push([m, t]); } }),
 }));
 vi.mock('@/lib/whatsappLine/client', () => ({ loadLineNotices: vi.fn(), markLineNoticeRead: async (id: string) => { state.read.push(id); } }));
+// One call marks every open Meta notice read; the line down stays (the database's rule, mirrored here).
+vi.mock('@/lib/whatsappLine/noticesRead', () => ({ markMetaNoticesRead: async () => { const ids = (state.rows ?? []).filter((r) => r.kind === 'whatsapp_meta_alert').map((r) => r.id); state.read.push(...ids); state.bulk += 1; return ids.length; } }));
 // The list opens in a portal on the page; here it renders in place.
 vi.mock('react-dom', async (actual) => ({ ...(await actual<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
 // null stands for "not read yet": the hook's own empty value.
@@ -22,7 +24,7 @@ const row = (id: string, kind: string, title: string): Row => ({
 const page = () => <MemoryRouter><WhatsAppLineNotices /></MemoryRouter>;
 
 beforeEach(() => {
-  state.rows = null; state.toasts = []; state.user = 'u1'; state.read = [];
+  state.rows = null; state.toasts = []; state.user = 'u1'; state.read = []; state.bulk = 0;
   vi.stubGlobal('document', { documentElement: { dir: 'ltr' }, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('window', { innerWidth: 390 });
 });
@@ -90,6 +92,7 @@ describe('the header\'s WhatsApp alerts', () => {
     const all = r.root.findAll((n) => n.type === 'button' && words(n.children).includes('Dismiss Meta alerts'))[0]!;
     await act(async () => { all.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
     expect(state.read).toEqual(['m1', 'm2']);
+    expect(state.bulk).toBe(1);
     state.rows = [row('d1', 'whatsapp_line_down', 'Down'), row('m1', 'whatsapp_meta_alert', 'a')];
     const one = await mountOpen();
     expect(one.root.findAll((n) => n.type === 'button' && /Dismiss (all|Meta alerts)/.test(words(n.children)))).toHaveLength(0);

@@ -123,7 +123,7 @@ The latest `app_private.health_tick` calls the sweep only when `app_private.modu
 
 | Key | Workspace | Opens | Seeded to |
 | --- | --- | --- | --- |
-| `connections.alerts.manage` | Technical | Who is told, and the grace period: Settings → WhatsApp → Line alerts, and Workspaces → Technical | every role holding `connections.manage` |
+| `whatsapp.alerts.recipients` (was Technical `connections.alerts.manage`, then `whatsapp.alerts.manage`; both still answer) | WhatsApp | Who is told, and the grace period: WhatsApp → Lines → alerts | every role holding `connections.manage`, carried over by `20261218400000` and `20261225300000` |
 | `conversations.line_status` | Sales | The banner, also open to `connections.view` | every Sales role, the default role included |
 
 Stored in `app_whatsapp_line_alert_settings`, through `app_whatsapp_line_alerts_save`, which logs to `app_access_audit`. With nobody chosen, or only people who left, it goes to the Sales supervisor (`ws_supervisor`), as other connections do.

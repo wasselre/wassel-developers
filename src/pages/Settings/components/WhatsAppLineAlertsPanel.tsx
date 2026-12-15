@@ -1,5 +1,5 @@
 /**
- * Technical settings: who is told when a WhatsApp line drops (connections.alerts.manage),
+ * Technical settings: who is told when a WhatsApp line drops (whatsapp.alerts.recipients; Meta's template news also reaches template managers),
  * and how long a drop may last before anyone is told. The database checks the permission
  * and every value. Details: docs/whatsapp/line-alerts.md.
  *
@@ -25,7 +25,7 @@ const NONE = '';
 
 export default function WhatsAppLineAlertsPanel({ api = lineAlertsApi }: { api?: LineAlertsApi }) {
   const isAr = useAppStore((s) => s.language === 'ar');
-  const allowed = useHas('technical', 'connections.alerts.manage');
+  const allowed = useHas('whatsapp', 'whatsapp.alerts.recipients');
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const [data, setData] = useState<LineAlertSettings | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);

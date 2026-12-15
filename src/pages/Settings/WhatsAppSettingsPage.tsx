@@ -139,7 +139,7 @@ export function useWhatsAppAccess(): WhatsAppAccess {
     connect: useHas('technical', 'connections.manage'),
     assignLines: useHas('whatsapp', 'whatsapp.lines.assign'),
     profile: useHas('whatsapp', 'whatsapp.lines.profile'),
-    alerts: useHas('whatsapp', 'whatsapp.alerts.manage'),
+    alerts: useHas('whatsapp', 'whatsapp.alerts.recipients'),
     assistant: useHas('whatsapp', 'whatsapp.assistant.view'),
     orderLines: useHas('whatsapp', 'whatsapp.lines.order'),
     cancelLines: useHas('whatsapp', 'whatsapp.lines.cancel'),

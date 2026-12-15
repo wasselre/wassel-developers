@@ -85,13 +85,13 @@ describe('FlowsPage cards', () => {
     let view = await mount();
     expect(text(view.root)).not.toContain('marketing');
     act(() => renderer?.unmount());
-    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 4, consent_skipped: 1, off_skipped: 2 } });
+    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 5, consent_skipped: 1, off_skipped: 2, stop_skipped: 1 } });
     view = await mount();
-    expect(text(view.root)).toContain('Marketing not sent: no recorded consent 1 · marketing off in WhatsApp 2 · other reasons 1');
+    expect(text(view.root)).toContain('Marketing not sent: no recorded consent 1 · marketing off in WhatsApp 2 · asked to stop 1 · other reasons 1');
     act(() => renderer?.unmount());
     f.language = 'ar';
     view = await mount();
-    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل: بلا موافقة مسجّلة 1 · التسويق موقوف في واتساب 2 · أسباب أخرى 1');
+    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل: بلا موافقة مسجّلة 1 · التسويق موقوف في واتساب 2 · طلب الإيقاف 1 · أسباب أخرى 1');
     act(() => renderer?.unmount());
     // A skip counted before the reason was kept is not guessed at; one reason alone shows alone.
     f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 2 } });

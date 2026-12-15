@@ -7,7 +7,7 @@
  */
 import { lazy, Suspense, useRef, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
-import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useModules } from '@/lib/modules/useModules';
 import { useAppStore } from '@/stores/appStore';
@@ -45,11 +45,11 @@ export default function WhatsAppWorkspace() {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const { on } = useModules();
   const can = useWhatsAppAccess();
-  // The chats also need the chats record type, as the Sales chat section does.
+  // The chats also need the chats record type. The inbox key opens their rows itself (own, team or all; migration
+  // 20261225300000), so a role made here sees chats without Sales conversations.view.
   const chatsModelId = useAppStore((s) => s.models.find((model) => model.name === 'chats')?.id ?? '');
-  const canViewChats = usePermission(chatsModelId, 'view');
   const pages: Record<string, boolean> = {
-    inbox: useCanAccessPage('whatsapp_inbox') && !!chatsModelId && canViewChats,
+    inbox: useCanAccessPage('whatsapp_inbox') && !!chatsModelId,
     campaigns: useCanAccessPage('whatsapp_campaigns'),
     templates: useCanAccessPage('whatsapp_templates'),
     automations: useCanAccessPage('whatsapp_automations'),

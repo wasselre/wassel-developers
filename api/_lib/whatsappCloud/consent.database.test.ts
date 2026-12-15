@@ -352,3 +352,168 @@ describe("the header's WhatsApp list says which Meta news is good (migration 202
     await q("delete from notifications where kind in ('whatsapp_line_down', 'whatsapp_meta_alert')");
   });
 });
+
+/** One function of a migration this chain does not load whole, from its head to the end of its body. */
+const statement = (name: string, head: string) => {
+  const text = migration(name);
+  const start = text.indexOf(head);
+  if (start < 0) throw new Error(`${head} not in ${name}`);
+  const close = text.indexOf('$$', text.indexOf('$$', start) + 2);
+  return text.slice(start, text.indexOf(';', close) + 1);
+};
+
+describe('the inbox key opens chat rows, and template news reaches template managers (migration 20261225300000)', () => {
+  let wa = '';
+  let twin = '';
+  let waManager = '';
+  const chats: Record<string, string> = {};
+  const seen = async (who: string) => (await as(who, () => q<{ id: string }>(
+    'select id from records where id = any($1::uuid[]) order by id', [Object.values(chats)]))).map((r) => r.id);
+  const messages = async (who: string) => (await as(who, () => q<{ id: string }>('select id from chat_messages where id like $1 order by id', ['inbox.%']))).map((r) => r.id);
+  const named = (...names: string[]) => names.map((n) => chats[n]!).sort();
+  const before: Record<string, [string[], string[]]> = {};
+
+  beforeAll(async () => {
+    // 20261222300000 and 20261224500000, unless the describes above loaded them.
+    if (!(await scalar('select to_regclass($1)', ['public.app_whatsapp_meta_events']))) await db.exec(migration('20261222300000_whatsapp_meta_alerts.sql'));
+    await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
+    // The pieces of 20261218400000 and 20261223200000 this chain leaves out stand in: the keys, the moves, a twin.
+    await db.exec(`CREATE TABLE IF NOT EXISTS app_private.permission_moves (from_kind text NOT NULL, from_key text NOT NULL, to_kind text NOT NULL,
+        to_key text NOT NULL REFERENCES public.app_permission_catalog(key), PRIMARY KEY (from_kind, from_key));
+      INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+        ('whatsapp.inbox.view', 'whatsapp', false, false, 'Open the chats in the WhatsApp workspace', 'فتح المحادثات في مساحة واتساب', 10),
+        ('whatsapp.alerts.manage', 'whatsapp', false, false, 'Choose who is told when a WhatsApp line drops', 'اختيار من يُبلَّغ عند انقطاع خط واتساب', 24),
+        ('whatsapp.templates.manage', 'whatsapp', false, false, 'Create and delete WhatsApp message templates', 'إنشاء قوالب رسائل واتساب وحذفها', 49)
+      ON CONFLICT (key) DO NOTHING;
+      INSERT INTO app_private.permission_moves VALUES ('technical', 'connections.alerts.manage', 'whatsapp', 'whatsapp.alerts.manage') ON CONFLICT DO NOTHING;
+      ${statement('20261206210000_access_speed.sql', 'CREATE OR REPLACE FUNCTION app_private.can_in(')}
+      ${statement('20261206210000_access_speed.sql', 'CREATE OR REPLACE FUNCTION app_private.can(p_kind text, p_key text)')}
+      ALTER TABLE app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS held_input jsonb;
+      CREATE OR REPLACE FUNCTION app_private.whatsapp_line_held(p text) RETURNS boolean LANGUAGE sql AS $f$ SELECT false $f$;
+      CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_health_due() RETURNS SETOF text LANGUAGE sql AS $f$ SELECT NULL::text WHERE false $f$;
+      CREATE OR REPLACE FUNCTION app_private.module_on(p text) RETURNS boolean LANGUAGE sql AS $f$ SELECT true $f$;
+      CREATE OR REPLACE FUNCTION app_private.sales_latest_result_by(p_client text, p_people text[]) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT false $f$;
+      ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;`);
+    await db.exec(migration('20261223200000_whatsapp_meta_alerts_from_reads.sql'));
+    await db.exec(migration('20261223600000_whatsapp_meta_alerts_in_app.sql'));
+    wa = await scalar<string>("select id from app_workspaces where kind='whatsapp'");
+    const sales = await scalar<string>("select id from app_workspaces where kind='sales'");
+    const agentRole = await scalar<string>('select id from app_workspace_roles where workspace_id=$1 and key=$2', [sales, 'agent']);
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'conversations.view', 'own')
+      on conflict (role_id, permission_key) do update set scope = 'own'`, [agentRole]);
+    // The twin of the Sales agent role was given the inbox at «all» (20261218400000); its Sales role sees its own chats.
+    twin = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en, follows_role_id) values ($1, 'agent', 'موظف', 'Agent', $2) returning id`, [wa, agentRole]);
+    // A role made in this workspace: its manager, with the inbox at «all» and templates; the reason for the change.
+    waManager = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'wa_manager', 'مدير واتساب', 'WhatsApp manager') returning id`, [wa]);
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.inbox.view', 'all'),
+      ($2, 'whatsapp.inbox.view', 'all'), ($2, 'whatsapp.templates.manage', 'all')`, [twin, waManager]);
+    const techAdmin = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'tech', 'تقني', 'Technical') returning id`, [wa]);
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.alerts.manage', 'all')`, [techAdmin]);
+    await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [wa, 'member_save', JSON.stringify({ user_id: PEOPLE.agent, role_ids: [twin] })]));
+    await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [wa, 'member_save', JSON.stringify({ user_id: PEOPLE.other, role_ids: [waManager, techAdmin] })]));
+    // Chats: one with a client the agent owns, one with someone else's client, one with no client.
+    const client = async (owner: string) => scalar<string>("insert into records(model_id, data) select id, $1::jsonb from models where name='clients' returning id",
+      [JSON.stringify({ client_owner: owner })]);
+    const [mine, theirs] = [await client(PEOPLE.agent), await client(PEOPLE.owner)];
+    for (const [name, link] of [['agents', mine], ['others', theirs], ['unlinked', null]] as const) {
+      chats[name] = await scalar<string>("insert into records(model_id, data) select id, $1::jsonb from models where name='chats' returning id",
+        [JSON.stringify({ wid: `9665${String(seq++).padStart(8, '0')}@c.us`, client_link: link, visible_to: [] })]);
+      await q(`insert into chat_messages(id, chat_wid, conversation_record_id, flow, body, date) values ($1, 'x', $2, 'in', 'hi', now())`, [`inbox.${name}`, chats[name]]);
+    }
+    before.agent = [await seen(PEOPLE.agent), await messages(PEOPLE.agent)];
+    before.other = [await seen(PEOPLE.other), await messages(PEOPLE.other)];
+    await db.exec(migration('20261225300000_whatsapp_inbox_rows_alert_keys.sql'));
+  }, 180_000);
+
+  it('a twin keeps its Sales role\'s chats; the WhatsApp manager now opens every chat and its messages', async () => {
+    expect(await scalar<string>("select scope from app_workspace_role_permissions where role_id=$1 and permission_key='whatsapp.inbox.view'", [twin])).toBe('own');
+    expect(await scalar<boolean>("select scoped from app_permission_catalog where key='whatsapp.inbox.view'")).toBe(true);
+    // The agent's twin follows their Sales «own»: what they saw before, their own client's chat among it, and no more.
+    expect(await seen(PEOPLE.agent)).toEqual(before.agent![0]);
+    // Their messages are those of the chats they can open (this chain has no other rule on messages).
+    const byChat = Object.fromEntries(Object.entries(chats).map(([name, id]) => [id, `inbox.${name}`]));
+    expect(await messages(PEOPLE.agent)).toEqual(before.agent![0].map((id) => byChat[id]).sort());
+    expect(before.agent![0]).toContain(chats.agents);
+    expect(before.agent![0]).not.toContain(chats.unlinked);
+    // The WhatsApp manager saw none of these chats before; now all.
+    expect(before.other).toEqual([[], []]);
+    expect(await seen(PEOPLE.other)).toEqual(named('agents', 'others', 'unlinked'));
+    expect(await messages(PEOPLE.other)).toEqual(['inbox.agents', 'inbox.others', 'inbox.unlinked']);
+    // Without the key: nothing more than before.
+    await q("delete from app_workspace_role_permissions where role_id=$1 and permission_key='whatsapp.inbox.view'", [waManager]);
+    expect(await seen(PEOPLE.other)).toEqual([]);
+    expect(await messages(PEOPLE.other)).toEqual([]);
+    await q("insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.inbox.view', 'team')", [waManager]);
+    // «team» with no Sales team is the person's own: no client of theirs here.
+    expect(await seen(PEOPLE.other)).toEqual([]);
+    await q("update app_workspace_role_permissions set scope='all' where role_id=$1 and permission_key='whatsapp.inbox.view'", [waManager]);
+  });
+
+  it('renames the alerts key with every grant, and the old names still answer', async () => {
+    expect(await scalar<number>("select count(*)::int from app_permission_catalog where key='whatsapp.alerts.manage'")).toBe(0);
+    expect(await scalar<string>("select label_ar from app_permission_catalog where key='whatsapp.alerts.recipients'")).toBe('اختيار من يُبلَّغ بتنبيهات واتساب');
+    const answers: Record<string, string> = {};
+    for (const [kind, key] of [['whatsapp', 'whatsapp.alerts.recipients'], ['whatsapp', 'whatsapp.alerts.manage'], ['technical', 'connections.alerts.manage']]) {
+      answers[`other ${kind}/${key}`] = await as(PEOPLE.other, () => scalar<string>('select app_private.can($1,$2)', [kind, key]));
+      answers[`agent ${kind}/${key}`] = await as(PEOPLE.agent, () => scalar<string>('select app_private.can($1,$2)', [kind, key]));
+    }
+    expect(answers).toEqual({
+      'other whatsapp/whatsapp.alerts.recipients': 'all', 'agent whatsapp/whatsapp.alerts.recipients': 'none',
+      'other whatsapp/whatsapp.alerts.manage': 'all', 'agent whatsapp/whatsapp.alerts.manage': 'none',
+      'other technical/connections.alerts.manage': 'all', 'agent technical/connections.alerts.manage': 'none',
+    });
+  });
+
+  it("tells a template's news to template managers as well as the chosen people; a number's only to the chosen", async () => {
+    await q('update app_whatsapp_line_alert_settings set recipient_user_ids = $1', [[PEOPLE.manager]]);
+    await q("delete from notifications where kind='whatsapp_meta_alert'");
+    await service(() => q('select public.app_whatsapp_meta_event_record($1,$2,$3,now())', [SIGNUP_WABA, 'message_template_status_update',
+      JSON.stringify({ event: 'APPROVED', message_template_id: '900001', message_template_name: 'launch', message_template_language: 'ar' })]));
+    await service(() => q('select public.app_whatsapp_meta_event_record($1,$2,$3,now())', [SIGNUP_WABA, 'phone_number_quality_update',
+      JSON.stringify({ event: 'FLAGGED', display_phone_number: '+966 50 000 0999', current_limit: 'TIER_1K' })]));
+    const told = await q<{ user_id: string; title_en: string }>("select user_id, title_en from notifications where kind='whatsapp_meta_alert' order by title_en, user_id");
+    const template = told.filter((n) => n.title_en.includes('launch')).map((n) => n.user_id).sort();
+    // The owner holds every key, so a template's news reaches them too.
+    expect(template).toEqual([PEOPLE.owner, PEOPLE.manager, PEOPLE.other].sort());
+    expect(told.filter((n) => !n.title_en.includes('launch')).map((n) => n.user_id)).toEqual([PEOPLE.manager]);
+  });
+
+  it('names a number on the account\'s only line even when no line carries its phone', async () => {
+    const lines = await q<{ phone_number_id: string }>('select phone_number_id from app_whatsapp_cloud_lines where waba_id = $1', [SIGNUP_WABA]);
+    // Two lines on the account: no guess.
+    expect(lines).toHaveLength(2);
+    expect(await scalar<string>('select app_private.wa_meta_number_subject($1, $2)', [SIGNUP_WABA, '+1 555 000 0000'])).toBe('phone:15550000000');
+    await q('update app_whatsapp_cloud_lines set waba_id = $1 where phone_number_id = $2', ['999000111222333', lines[1]!.phone_number_id]);
+    try {
+      expect(await scalar<string>('select app_private.wa_meta_number_subject($1, $2)', [SIGNUP_WABA, '+1 555 000 0000'])).toBe(`number:${lines[0]!.phone_number_id}`);
+    } finally {
+      await q('update app_whatsapp_cloud_lines set waba_id = $1 where phone_number_id = $2', [SIGNUP_WABA, lines[1]!.phone_number_id]);
+    }
+    expect(await scalar<string>('select app_private.wa_meta_number_subject($1, $2)', ['other-account', '+1 555 000 0000'])).toBe('phone:15550000000');
+  });
+
+  it('counts a skip for a stop on its own, and «إخفاء الكل» marks only the person\'s own Meta notices', async () => {
+    const flow = await scalar<string>(`insert into app_whatsapp_flows(name_ar, name_en) values ('تذكير', 'Reminder') returning id`);
+    const lease = crypto.randomUUID();
+    const c = await customer();
+    const run = await scalar<string>(`insert into app_whatsapp_flow_runs(flow_id, flow_version, session_name, chat_wid, chat_record_id, status, state, trigger, lease_token)
+      values ($1,1,$2,$3,$4,'running','{}','keyword',$5) returning id`, [flow, LINE, c.wid, c.chat, lease]);
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'stopped')`, [run, lease]));
+    const stats = await as(PEOPLE.owner, () => scalar<Record<string, Record<string, number>>>('select public.app_whatsapp_flow_stats()'));
+    expect([stats[flow]!.marketing_skipped, stats[flow]!.stop_skipped].map(Number)).toEqual([1, 1]);
+    await expect(q("update app_whatsapp_flow_runs set stop_skipped = marketing_skipped + 1 where id = $1", [run])).rejects.toThrow(/skip_parts_check/);
+
+    const open = async (who: string) => scalar<number>("select count(*)::int from notifications where user_id=$1 and kind in ('whatsapp_meta_alert','whatsapp_line_down') and read_at is null", [who]);
+    await q(`insert into notifications(user_id, kind, title_ar, title_en) values ($1,'whatsapp_line_down','خط','Line')`, [PEOPLE.manager]);
+    const before = await open(PEOPLE.manager);
+    const others = await open(PEOPLE.other);
+    expect(await as(PEOPLE.manager, () => scalar<number>('select public.app_whatsapp_line_notices_read_meta()'))).toBe(before - 1);
+    expect(await open(PEOPLE.manager)).toBe(1);
+    expect(await open(PEOPLE.other)).toBe(others);
+  });
+
+  it('replays', async () => {
+    await db.exec(migration('20261225300000_whatsapp_inbox_rows_alert_keys.sql'));
+    expect(await scalar<number>("select count(*)::int from app_workspace_role_permissions where permission_key='whatsapp.alerts.recipients'")).toBe(1);
+  });
+});

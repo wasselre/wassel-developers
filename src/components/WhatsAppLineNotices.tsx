@@ -8,6 +8,7 @@ import { Num } from '@/components/ui/standard/Num';
 import { useAppStore } from '@/stores/appStore';
 import { loadLineNotices, markLineNoticeRead, type LineNotice } from '@/lib/whatsappLine/client';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
+import { markMetaNoticesRead } from '@/lib/whatsappLine/noticesRead';
 
 /**
  * A line down, or Meta's news about a template or number (migration 20261223600000 adds the second kind;
@@ -124,16 +125,16 @@ export default function WhatsAppLineNotices() {
     }
     refresh();
   };
-  // «إخفاء الكل»: each is marked as one would mark it; a line down closes itself when the line is back, so it stays.
+  // «إخفاء الكل»: every Meta notice in one call; a line down closes itself when the line is back, so it stays.
   const readAll = async () => {
     if (clearing) return;
     setClearing(true);
-    let failed = 0;
-    for (const n of notices.filter((x) => !isDown(x))) {
-      try { await markLineNoticeRead(n.id); } catch { failed += 1; }
+    try {
+      await markMetaNoticesRead();
+    } catch {
+      addToast(isAr ? 'تعذّر إخفاء التنبيهات. أعد المحاولة.' : 'The alerts could not be dismissed. Try again.', 'error');
     }
     setClearing(false);
-    if (failed) addToast(isAr ? `تعذّر إخفاء ${failed} من التنبيهات. أعد المحاولة.` : `${failed} alerts could not be dismissed. Try again.`, 'error');
     refresh();
   };
   const news = notices.filter((n) => !isDown(n));

@@ -424,4 +424,126 @@ await test('6 the strip is read under each workspace\'s own key; a rent part sho
   assert.equal((await parts(unit, 'property', U.owner)).rent.state, 'available');
 });
 
+// ================================================================ after the round-1 reviews (15 Dec)
+const sellAndTransfer = async (unit, deed, date = '2026-12-01') => {
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  await deal(U.yusuf, 'set_method', r.tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', r.tx, { status: 'completed', deed_number: deed, date });
+  return r;
+};
+
+await test('3.3 after the buyer\'s yes the unit is theirs to let: PM signs a new lease and the strip shows it leased', async () => {
+  const unit = await mkUnit();
+  await sellAndTransfer(unit, 'D-SU-R1');
+  const transfer = await scalar(`select transfer_id from app_unit_management_offers where unit_id=$1`, [unit]);
+  const out = await asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'yes']));
+  let p = await parts(unit, 'property');
+  assert.equal(p.rent.state, 'available', 'the finished sale holds nothing back: ' + JSON.stringify(p.rent));
+  await lease(out.pm_unit_id, 'approved');
+  p = await parts(unit, 'property');
+  assert.equal(p.rent.state, 'leased');
+  assert.equal(p.sale.state, 'transferred');
+});
+
+await test('3.3 a unit sold before this change, its buyer already a PM owner, still takes a new tenant', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, false, true);
+  const pmu = await pmUnitOf(unit);
+  const buyer = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'person','Synthetic earlier buyer') returning id`, [PM]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2025-06-01')`, [PM, pmu, buyer]);
+  await setData(unit, { unit_status: 'sold' });
+  assert.ok(await lease(pmu, 'approved'), 'the lease is approved');
+  assert.equal((await parts(unit, 'property')).rent.state, 'leased');
+  const other = await mkUnit();
+  await offers(U.owner, other, true, true);
+  await setData(other, { unit_status: 'sold' });
+  assert.equal(await code(lease(await pmUnitOf(other), 'approved')), 'unit_committed_to_sale', 'sold with no owner handed over yet still holds');
+});
+
+await test('3.3 the seller\'s management of the unit ends the day before the transfer; the buyer\'s agreement can then start', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const seller = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'organisation','Synthetic seller') returning id`, [PM]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-01-01')`, [PM, pmu, seller]);
+  const ma = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, status, starts_on) values($1,'MA-SU-1',$2,'active','2026-01-01') returning id`, [PM, seller]);
+  await q(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values($1,$2)`, [ma, pmu]);
+  const r = await sellAndTransfer(unit, 'D-SU-R2', '2026-12-05');
+  const ended = await q(`select status, ends_on::text from app_pm_agreements where id=$1`, [ma]);
+  assert.deepEqual(ended[0], { status: 'ended', ends_on: '2026-12-04' });
+  assert.equal(await scalar(`select count(*)::int from app_unit_events where unit_id=$1 and kind='agreement_ended_at_sale'`, [unit]), 1);
+  const transfer = await scalar(`select transfer_id from app_unit_management_offers where unit_id=$1`, [unit]);
+  const out = await asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'yes']));
+  const p = await parts(unit, 'property');
+  assert.equal(p.management.agreement.id, out.agreement_id, 'the strip shows the buyer\'s agreement, not the seller\'s');
+  assert.equal(p.management.pending, true);
+  assert.ok(r.c);
+});
+
+await test('4 the buyer\'s phone already in PM is the same person: no second record at the transfer', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const c = await client(U.yusuf);
+  const phone = await scalar(`select data->>'phone_number' from records where id=$1`, [c]);
+  const existing = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en, phone) values($1,'person','Synthetic same person',app_private.pm_phone_of($2)) returning id`, [PM, phone]);
+  const tx = (await generate(U.yusuf, unit, c)).transaction_id;
+  await inv(U.yusuf, 'mark_reservation_sent', unit, tx, { channel: 'other' });
+  await inv(U.yusuf, 'attach_reservation_file', unit, tx, { kind: 'signed_document', file_id: await file(tx, U.yusuf) });
+  await inv(U.yusuf, 'attach_reservation_file', unit, tx, { kind: 'payment_evidence', file_id: await file(tx, U.yusuf, 'image/jpeg') });
+  await inv(U.yusuf, 'confirm_reservation', unit, tx);
+  await deal(U.yusuf, 'set_method', tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', tx, { status: 'completed', deed_number: 'D-SU-R3', date: '2026-12-02' });
+  assert.equal(await scalar(`select client_id from app_pm_parties where id=$1`, [existing]), c, 'the PM person is linked to the buyer');
+  assert.equal(await scalar(`select count(*)::int from app_pm_parties where client_id=$1`, [c]), 1, 'one PM record for the buyer');
+  assert.equal(await scalar(`select count(*)::int from app_pm_ownership where pm_unit_id=$1 and party_id=$2`, [await pmUnitOf(unit), existing]), 1);
+});
+
+await test('4 two person records found to be one merge into the earlier, keeping every link', async () => {
+  const c = await client(U.yusuf);
+  const phone = await scalar(`select data->>'phone_number' from records where id=$1`, [c]);
+  const party = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en, phone) values($1,'person','Synthetic tenant first',app_private.pm_phone_of($2)) returning id`, [PM, phone]);
+  const first = await scalar(`select app_private.person_of('pm_party',$1,'Synthetic tenant first',$2)`, [party, phone]);
+  const routed = await asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3,$4)', ['rent', JSON.stringify({ client_id: c }), null, 'sales']));
+  assert.equal(routed.party_id, party, 'the PM person with the phone is reused');
+  const people = await q(`select distinct person_id from app_person_links where (kind='client' and ref_id=$1) or (kind='pm_party' and ref_id=$2)`, [c, party]);
+  assert.deepEqual(people.map((x) => x.person_id), [first], 'the client and the PM person are one person, the earlier one');
+});
+
+await test('3.2 a paid reservation already won: a repair or an untick afterwards does not stop its confirmation', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const r = await request(unit, { paid: true });
+  await q(`update app_pm_units set readiness='repair' where id=$1`, [await pmUnitOf(unit)]);
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  assert.equal(await scalar(`select data->>'reservation_status' from records where id=$1`, [r.tx]), 'confirmed');
+  await q(`update app_pm_units set readiness='ready' where id=$1`, [await pmUnitOf(unit)]);
+});
+
+await test('2 a blocked unit pauses the rent offer as well as the sale', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  await inv(U.owner, 'block', unit, null, { notes: 'Held for the owner' });
+  assert.equal(await code(lease(await pmUnitOf(unit), 'approved')), 'unit_blocked');
+});
+
+await test('the unit history keeps no hold on the unit: a unit with events can still be deleted, its history stays', async () => {
+  const unit = await mkUnit();
+  await setData(unit, { total_price: 910000 });
+  const before = await scalar(`select count(*)::int from app_unit_events where unit_id=$1`, [unit]);
+  assert.ok(before >= 1);
+  await db.exec(`select set_config('app.inventory_action','on',false)`);
+  try { await q(`delete from records where id=$1`, [unit]); } finally { await db.exec(`select set_config('app.inventory_action','off',false)`); }
+  assert.equal(await scalar(`select count(*)::int from app_unit_events where unit_id=$1`, [unit]), before);
+});
+
+await test('6 the PM line reads only the unit whose access it checked', async () => {
+  const a = await mkUnit(); const b = await mkUnit();
+  await offers(U.owner, a, true, true); await offers(U.owner, b, true, true);
+  const pa = await pmUnitOf(a), pb = await pmUnitOf(b);
+  assert.equal(await code(asUser(U.owner, () => scalar('select public.app_unit_parts($1,$2,$3)', [a, pb, 'property']))), 'unit_not_found');
+  assert.ok(await asUser(U.owner, () => scalar('select public.app_unit_parts($1,$2,$3)', [a, pa, 'property'])));
+  assert.equal(await code(asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3)', ['buy', JSON.stringify({ name: 'x' }), crypto.randomUUID()]))), 'unit_not_found');
+});
+
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

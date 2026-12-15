@@ -19,8 +19,8 @@ export function unitPartsFixture(api: PmApi): UnitPartsApi {
           closed_by: null, paused: d.readiness === 'repair' || d.readiness === 'blocked', until: null, from: null, lease_id: null, asking_rent: null },
         owner: d.owners.length
           ? { kind: 'managed_landlord', history: [], owners: d.owners.map((o) => ({ party_id: o.party_id, name: o.name, share: o.share, since: o.since })) }
-          : d.inventory?.sales_status === 'sold' ? { kind: 'buyer', client_id: null, name: null, since: null, history: [] }
-            : { kind: 'developer', developer: null, history: [] },
+          // Until the transfer the real read names the developer, sold or not.
+          : { kind: 'developer', developer: null, history: [] },
         management: { managed: !!d.agreement, pending: false, agreement: d.agreement ? { id: d.agreement.id, number: d.agreement.number, status: 'active', starts_on: null, ends_on: null } : null },
         condition: { state: d.readiness === 'blocked' ? 'not_usable' : d.readiness === 'repair' ? 'under_maintenance' : 'ready', legacy_readiness: d.readiness },
         marketing: { campaigns: [] },

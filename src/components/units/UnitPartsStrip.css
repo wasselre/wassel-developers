@@ -120,7 +120,10 @@
     margin-inline-start: 0;
   }
 
+  /* The shared Button sits in an inline wrap: both take the line. */
+  .unit-parts__action .standard-button-wrap,
   .unit-parts__action .standard-button {
+    display: flex;
     width: 100%;
   }
 

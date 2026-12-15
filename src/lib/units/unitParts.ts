@@ -99,7 +99,8 @@ export function monthOf(date: string | null, language: StandardLanguage): string
 export function saleWords(p: UnitParts, language: StandardLanguage): Words {
   const t = (ar: string, en: string) => pick(language, ar, en);
   const tenant = p.sale.with_tenant ? t(' مع المستأجر', ' with its tenant') : '';
-  if (p.sale.paused) return { text: t('موقوفة حتى تنتهي الصيانة', 'Paused until repairs end'), tone: 'danger' };
+  // The building part beside it says why (under repair, not usable), so the offer says only that it waits.
+  if (p.sale.paused) return { text: t('موقوفة', 'Paused'), tone: 'sand' };
   switch (p.sale.state) {
     case 'available': return { text: t('متاحة', 'Available') + tenant, tone: 'success' };
     case 'reservation_requested': return { text: t('عليها طلب حجز', 'Reservation requested') + tenant, tone: 'sand' };
@@ -116,7 +117,7 @@ export function saleWords(p: UnitParts, language: StandardLanguage): Words {
 export function rentWords(p: UnitParts, language: StandardLanguage): Words {
   const t = (ar: string, en: string) => pick(language, ar, en);
   const until = monthOf(p.rent.until, language);
-  if (p.rent.paused) return { text: t('موقوفة حتى تنتهي الصيانة', 'Paused until repairs end'), tone: 'danger' };
+  if (p.rent.paused) return { text: t('موقوفة', 'Paused'), tone: 'sand' };
   switch (p.rent.state) {
     case 'available': return { text: t('متاحة', 'Available'), tone: 'success' };
     case 'lease_being_prepared': return { text: t('عقد قيد الإعداد', 'Lease being prepared'), tone: 'sand' };
@@ -157,9 +158,9 @@ export function conditionWords(p: UnitParts, language: StandardLanguage): Words 
   const t = (ar: string, en: string) => pick(language, ar, en);
   switch (p.condition.state) {
     case 'under_construction': return { text: t('تحت الإنشاء', 'Under construction'), tone: 'sand' };
-    case 'under_maintenance': return { text: t('تحت الصيانة', 'Under repair'), tone: 'danger' };
-    case 'not_usable': return { text: t('لا تصلح للسكن الآن', 'Not usable now'), tone: 'danger' };
-    default: return { text: t('جاهزة', 'Ready'), tone: 'success' };
+    case 'under_maintenance': return { text: t('تحت الصيانة', 'Under repair'), tone: 'sand' };
+    case 'not_usable': return { text: t('لا يصلح للسكن الآن', 'Not fit to live in now'), tone: 'danger' };
+    default: return { text: t('جاهز', 'Ready'), tone: 'success' };
   }
 }
 
@@ -192,6 +193,8 @@ export function refusalWords(error: unknown, language: StandardLanguage): string
     no_property_workspace: ['التأجير والإدارة يحتاجان مساحة عمل إدارة الأملاك، وهي غير مفعّلة.', 'Renting and managing need the Property Management workspace, which is not on.'],
     already_answered: ['أُجيب عن هذا السؤال من قبل.', 'This question was already answered.'],
     not_found: ['لم نجد هذا الإفراغ. ربما ليس ضمن ما تراه.', 'This transfer was not found. It may be outside what you can see.'],
+    buyer_needs_pm_confirmation: ['رقم جوال المشتري مسجّل لشخص آخر في إدارة الأملاك، فلتؤكد إدارة الأملاك أولاً من هو المشتري.', 'The buyer’s phone belongs to another person in Property Management. Property Management confirms who the buyer is first.'],
+    unit_blocked: ['الوحدة موقوفة في المشاريع والوحدات، وتنتظر عروضها حتى يُفك إيقافها.', 'This unit is blocked in Projects & Inventory; its offers wait until it is released.'],
   };
   const hit = words[code];
   if (hit) return t(hit[0], hit[1]);

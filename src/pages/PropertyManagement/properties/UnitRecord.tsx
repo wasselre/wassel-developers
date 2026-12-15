@@ -182,6 +182,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const [ejar, setEjar] = useState<'unit' | 'building' | null>(null);
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState<StepFailure | null>(null);
+  // While the shared strip shows the unit's parts, the page leaves out what it would repeat (P13.S2.2).
+  const [stripShown, setStripShown] = useState(false);
   const Back = backIcon(standardDirection(language));
   const navigate = useNavigate();
   // F5: back returns to the list as it was left, its filters and scroll kept; a shared link goes to the list.
@@ -273,17 +275,20 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       onRetry={async () => { if (!await runAtOnce(failure.step)) throw new Error(failure.message); }} onClose={() => setFailure(null)} />;
     // P13.S1.1: at most three tags beside the name (occupancy, lease, then an alert); the rest sit in the state card. A
     // phone header keeps one (P13.S9.2), so the state card shows every other state there.
-    const alertTags = alerts.map((a) => <StatusChip key={a} tone="danger">{word(ALERTS, a, isAr)}</StatusChip>);
+    // With the strip naming the owner from Sales, «no owner» is PM's own fact and says so, never a second answer.
+    const alertWord = (a: string) => (stripShown && a === 'no_owner' ? t('لا مالك مسجّل في إدارة الأملاك', 'No owner recorded in Property Management') : word(ALERTS, a, isAr));
+    const alertTags = alerts.map((a) => <StatusChip key={a} tone="danger">{alertWord(a)}</StatusChip>);
     const stateTag = (dimension: 'occupancy' | 'lease_state', code: string): PageTag => ({ key: dimension, label: word(DIMENSIONS[dimension], code, isAr), tone: stateTone(code) });
-    tags = [stateTag('occupancy', d.occupancy), stateTag('lease_state', d.lease_state),
-      ...alerts.slice(0, 1).map((a): PageTag => ({ key: `alert:${a}`, label: word(ALERTS, a, isAr), tone: 'danger' }))];
+    // The strip's rent part already says leased or not, so the lease tag leaves the header while it shows.
+    tags = [stateTag('occupancy', d.occupancy), ...(stripShown ? [] : [stateTag('lease_state', d.lease_state)]),
+      ...alerts.slice(0, 1).map((a): PageTag => ({ key: `alert:${a}`, label: alertWord(a), tone: 'danger' }))];
     // The phone header keeps one tag, the first danger one, else the first (PageTop, P13.S9.2); the state card shows
     // every other state there.
     const phoneKept = (tags.find((x) => x.tone === 'danger') ?? tags[0])?.key;
     const stateChips = narrow
       ? <span className="pm-props__chips">
         {phoneKept !== 'occupancy' && <StateChip dimension="occupancy" code={d.occupancy} />}
-        {phoneKept !== 'lease_state' && <StateChip dimension="lease_state" code={d.lease_state} />}
+        {phoneKept !== 'lease_state' && !stripShown && <StateChip dimension="lease_state" code={d.lease_state} />}
         <StateChip dimension="readiness" code={d.readiness} /><StateChip dimension="marketing" code={d.marketing} />
         {alerts.map((x, i) => (phoneKept === `alert:${x}` && i === 0 ? null : alertTags[i]))}</span>
       : <span className="pm-props__chips"><StateChip dimension="readiness" code={d.readiness} /><StateChip dimension="marketing" code={d.marketing} />{alertTags.slice(1)}</span>;
@@ -293,7 +298,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       [t('المساحة', 'Area'), <Num>{d.area ? `${d.area} ${t('م²', 'm²')}` : '—'}</Num>],
       [t('الغرف', 'Bedrooms'), <Num>{d.bedrooms ?? '—'}</Num>],
       [t('المفاتيح', 'Keys'), word(KEYS, d.keys_with, isAr)],
-      ...(d.inventory ? [[t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
+      ...(d.inventory && !stripShown ? [[t('حالة البيع لدى المطور', 'Developer\'s sales status'), <>{salesStatus(d.inventory.sales_status, isAr)} <span className="pm-props__quiet">{t('(للقراءة فقط)', '(read only)')}</span></>] as [string, ReactNode]] : []),
       [t('الاتفاقية', 'Agreement'), <Num>{d.agreement?.number ?? t('لا توجد', 'None')}</Num>],
       // Who is in charge, the building and the project join the details (the old line under the name). The building
       // stays here on a computer too: a unit opened from another page has a path without it (P13.S8.1).
@@ -317,7 +322,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
     body = <div className="pm-props__record-body">
       {/* The one-line strip every unit page shares (for sale, for rent, owner, condition), then this workspace's detail. */}
-      <UnitPartsStrip unitId={d.inventory?.id ?? null} pmUnitId={d.id} view="property" refreshKey={d.version} onChanged={done} />
+      <UnitPartsStrip unitId={d.inventory?.id ?? null} pmUnitId={d.id} view="property" refreshKey={d.version} onChanged={done} onShown={setStripShown} />
       <UnitFigures page={extra} repairs={extra?.can.repairs && extra.repairs ? extra.repairs.open.length : null} access={access} />
       <div className="pm-props__columns">
         <div className="pm-props__main">

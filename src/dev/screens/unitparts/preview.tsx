@@ -65,7 +65,7 @@ const SCENARIOS: Record<string, UnitParts | 'failed' | 'noaccess'> = {
     ...base,
     offers: { ...base.offers, for_sale: false, for_rent: false, chosen: true, version: 3 },
     sale: { ...base.sale, state: 'transferred', legacy_status: 'sold' },
-    rent: { ...base.rent, state: 'not_for_rent', closed_by: 'transferred' },
+    rent: { ...base.rent, state: 'not_for_rent', closed_by: null },
     owner: { kind: 'buyer', client_id: 'c-9', name: language === 'ar' ? 'عبدالله بن سعد القحطاني' : 'Abdullah Al-Qahtani', since: '2026-12-10', history: [] },
     management: { managed: false, pending: false, agreement: null, buyer_question: { transfer_id: 't-1', answer: null, answered_at: null, agreement_id: null } },
   },

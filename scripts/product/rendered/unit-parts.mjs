@@ -132,23 +132,23 @@ async function close({ context, errors }, label) {
 
 const WORDS = {
   ar: {
-    tenanted: ['متاحة مع المستأجر', 'مؤجرة حتى مارس 2027', 'شركة الأفق للتطوير العقاري', 'جاهزة', 'في حملتين جاريتين'],
+    tenanted: ['متاحة مع المستأجر', 'مؤجرة حتى مارس 2027', 'شركة الأفق للتطوير العقاري', 'جاهز', 'في حملتين جاريتين'],
     reserved: ['محجوزة', 'غير معروضة، دُفع عربون حجزها'],
-    transferred: ['أُفرغت للمشتري', 'غير معروضة، أُفرغت للمشتري', 'عبدالله بن سعد القحطاني', 'هل يرغب المشتري أن ندير وحدته؟'],
-    paused: ['موقوفة: تسرّب مياه في الحمام الرئيسي', 'موقوفة حتى تنتهي الصيانة', 'تحت الصيانة'],
+    transferred: ['أُفرغت للمشتري', 'غير معروضة', 'عبدالله بن سعد القحطاني', 'هل يرغب المشتري أن ندير وحدته؟'],
+    paused: ['موقوفة: تسرّب مياه في الحمام الرئيسي', 'موقوفة', 'تحت الصيانة'],
     pmonly: ['ينتهي عقدها في يناير 2027', 'نورة العتيبي وشريكان', 'نديرها'],
     salesonly: ['عليها طلب حجز'],
-    failed: 'لم نقرأ حال الوحدة الآن', retry: 'إعادة المحاولة', change: 'غيّر عرض الوحدة', saleOnly: 'للبيع فقط',
+    failed: 'تعذّرت قراءة حال الوحدة الآن', transferredWhy: 'أصبحت الوحدة ملكاً للمشتري', retry: 'إعادة المحاولة', change: 'غيّر عرض الوحدة', saleOnly: 'للبيع فقط',
     save: 'احفظ طريقة العرض', yes: 'نعم، جهّز اتفاقية الإدارة', confirm: 'جهّز اتفاقية الإدارة', pending: 'اتفاقية إدارة بانتظار الاعتماد',
   },
   en: {
     tenanted: ['Available with its tenant', 'Leased until March 2027', 'Horizon Real Estate Development', 'Ready', 'In 2 live campaigns'],
     reserved: ['Reserved', 'Not offered: a reservation is paid'],
-    transferred: ['Transferred to the buyer', 'Not offered: transferred to the buyer', 'Abdullah Al-Qahtani', 'Does the buyer want us to manage the unit?'],
-    paused: ['On hold: Water leak in the main bathroom', 'Paused until repairs end', 'Under repair'],
+    transferred: ['Transferred to the buyer', 'Not offered', 'Abdullah Al-Qahtani', 'Does the buyer want us to manage the unit?'],
+    paused: ['On hold: Water leak in the main bathroom', 'Paused', 'Under repair'],
     pmonly: ['Lease ends January 2027', 'Noura Al-Otaibi and 2 others', 'We manage it'],
     salesonly: ['Reservation requested'],
-    failed: 'We could not read the unit', retry: 'Try again', change: 'Change how it is offered', saleOnly: 'Sale only',
+    failed: 'load the unit’s status', transferredWhy: 'The buyer owns this unit now', retry: 'Try again', change: 'Change how it is offered', saleOnly: 'Sale only',
     save: 'Save how it is offered', yes: 'Yes, draft the agreement', confirm: 'Draft the agreement', pending: 'Management agreement awaiting approval',
   },
 };
@@ -184,6 +184,18 @@ async function checkStrip(browser, width, height, lang) {
   }
   if (await scenario('noaccess').locator('.unit-parts').count()) throw new Error(`${label}: the strip shows for a person who may not see it`);
   if (await scenario('pmonly').getByRole('button', { name: words.change }).count()) throw new Error(`${label}: «${words.change}» shows without its permission`);
+  // After the transfer the button stays, greyed, with its reason (owner UI rule 3, W7).
+  const after = scenario('transferred').getByRole('button', { name: words.change });
+  if (!await after.count()) throw new Error(`${label}: «${words.change}» disappears after the transfer instead of staying greyed with its reason`);
+  if (await after.isEnabled() && await after.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «${words.change}» can be pressed after the transfer`);
+  if (!(await scenario('transferred').innerText()).includes(words.transferredWhy)) throw new Error(`${label}: the greyed button does not say why (W7)`);
+  if (width < 768) {
+    const fit = await scenario('tenanted').evaluate((root) => {
+      const button = root.querySelector('.unit-parts__action .standard-button'); const line = root.querySelector('.unit-parts__line');
+      return { button: button.getBoundingClientRect().width, line: line.getBoundingClientRect().width };
+    });
+    if (fit.button < fit.line - 1) throw new Error(`${label}: on a phone the button takes its own whole line (P13.S9): ${JSON.stringify(fit)}`);
+  }
   const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
   if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);
   console.log(`ok ${label}: six states in words (one through the Sales view when Inventory is refused), ${chips.length} chips each one whole line of 28 px, no strip without access, no sideways scroll`);

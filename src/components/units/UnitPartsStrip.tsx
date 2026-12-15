@@ -23,7 +23,7 @@ import './UnitPartsStrip.css';
 type Offer = 'both' | 'sale' | 'rent' | 'none';
 const offerOf = (p: UnitParts): Offer => p.offers.for_sale && p.offers.for_rent ? 'both' : p.offers.for_sale ? 'sale' : p.offers.for_rent ? 'rent' : 'none';
 
-export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }: {
+export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, onShown }: {
   /** The inventory unit (records). Leave out on a unit that is only in Property Management, and pass pmUnitId. */
   unitId?: string | null;
   pmUnitId?: string | null;
@@ -36,6 +36,8 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
   refreshKey?: unknown;
   /** After a change made here, so the page can read its own detail again. */
   onChanged?: () => void;
+  /** Whether the strip shows its parts, so the page leaves out the facts it would repeat (P13.S2.2). */
+  onShown?: (shown: boolean) => void;
 }) {
   const api = useUnitPartsApi();
   const language = useStandardLanguage();
@@ -74,6 +76,7 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
   }, [api, unitId, pmUnitId, views]);
 
   useEffect(() => { setState('loading'); load().catch(() => undefined); }, [load, refreshKey]);
+  useEffect(() => { onShown?.(state === 'ready'); }, [state, onShown]);
 
   if (state === 'hidden') return null;
   if (state === 'loading') {
@@ -83,7 +86,7 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
     return (
       <div className="unit-parts unit-parts--failed" dir={standardDirection(language)}>
         <FailureBanner placement="in-place" attempt={attempt}
-          message={t('لم نقرأ حال الوحدة الآن. بقية الصفحة سليمة.', 'We could not read the unit’s parts just now. The rest of the page is fine.')}
+          message={t('تعذّرت قراءة حال الوحدة الآن، وبقية الصفحة تعمل كالمعتاد.', 'We couldn’t load the unit’s status just now. The rest of the page works as usual.')}
           onRetry={load} />
       </div>
     );
@@ -96,7 +99,9 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
   const marketing = marketingWords(parts, language);
   const question = parts.management.buyer_question;
   const askBuyer = !!question && question.answer === null && parts.can.management_offer;
-  const canChoose = parts.can.offers && !!parts.unit_id && parts.sale.state !== 'transferred';
+  const canChoose = parts.can.offers && !!parts.unit_id;
+  // After the transfer the button stays, greyed, with the reason (owner UI rule 3).
+  const transferred = parts.sale.state === 'transferred';
 
   const changed = async () => { await load().catch(() => undefined); onChanged?.(); };
 
@@ -112,17 +117,18 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
           <li className="unit-parts__item"><span className="unit-parts__label">{t('للبيع', 'Sale')}</span><StatusChip tone={sale.tone}>{sale.text}</StatusChip></li>
         )}
         <li className="unit-parts__item"><span className="unit-parts__label">{t('للإيجار', 'Rent')}</span><StatusChip tone={rent.tone}>{rent.text}</StatusChip></li>
-        <li className="unit-parts__item"><span className="unit-parts__label">{t('المالك', 'Owner')}</span><bdi className="unit-parts__value">{ownerWords(parts, language)}</bdi></li>
+        <li className="unit-parts__item"><span className="unit-parts__label">{t('المالك', 'Owner')}</span><bdi className="unit-parts__value" title={ownerWords(parts, language)}>{ownerWords(parts, language)}</bdi></li>
         {management && (
           <li className="unit-parts__item"><span className="unit-parts__label">{t('الإدارة', 'Management')}</span><StatusChip tone={management.tone}>{management.text}</StatusChip></li>
         )}
-        <li className="unit-parts__item"><span className="unit-parts__label">{t('الحالة', 'Condition')}</span><StatusChip tone={condition.tone}>{condition.text}</StatusChip></li>
+        <li className="unit-parts__item"><span className="unit-parts__label">{t('البناء', 'Building')}</span><StatusChip tone={condition.tone}>{condition.text}</StatusChip></li>
         {marketing && (
           <li className="unit-parts__item"><span className="unit-parts__label">{t('التسويق', 'Marketing')}</span><span className="unit-parts__value">{marketing}</span></li>
         )}
         {canChoose && (
           <li className="unit-parts__item unit-parts__action">
-            <Button tone="secondary" onClick={() => setOffersOpen(true)}>{t('غيّر عرض الوحدة', 'Change how it is offered')}</Button>
+            <Button tone="secondary" onClick={() => setOffersOpen(true)}
+              disabledReason={transferred ? refusalWords(new Error('unit_transferred:'), language) : undefined}>{t('غيّر عرض الوحدة', 'Change how it is offered')}</Button>
           </li>
         )}
       </ul>
@@ -131,12 +137,12 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
         <div className="unit-parts__question" role="group" aria-labelledby="unit-parts-question">
           <p id="unit-parts-question" className="unit-parts__question-title">{t('هل يرغب المشتري أن ندير وحدته؟', 'Does the buyer want us to manage the unit?')}</p>
           <p className="unit-parts__question-why">{t(
-            'اكتمل الإفراغ. إن وافق أضفناه مالكاً في إدارة الأملاك وجهّزنا له اتفاقية إدارة تعتمدها إدارة الأملاك.',
+            'اكتمل الإفراغ. إن وافق سجّلناه مالكاً في إدارة الأملاك وأعددنا له مسودة اتفاقية إدارة لتعتمدها.',
             'The transfer is complete. If yes, we add the buyer as an owner in Property Management and draft a management agreement for it to approve.',
           )}</p>
           <div className="unit-parts__question-actions">
             <Button tone="main" onClick={() => setAnswer('yes')}>{t('نعم، جهّز اتفاقية الإدارة', 'Yes, draft the agreement')}</Button>
-            <Button tone="secondary" onClick={() => setAnswer('no')}>{t('لا يرغب', 'No, thanks')}</Button>
+            <Button tone="secondary" onClick={() => setAnswer('no')}>{t('لا يرغب', 'No, the buyer declines')}</Button>
           </div>
         </div>
       )}
@@ -150,9 +156,9 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
           onClose={() => setAnswer(null)}
           title={answer === 'yes' ? t('إدارة وحدة المشتري', 'Manage the buyer’s unit') : t('المشتري لا يرغب في الإدارة', 'The buyer does not want management')}
           consequence={answer === 'yes'
-            ? t('سنضيف المشتري مالكاً في إدارة الأملاك، ونجهّز مسودة اتفاقية إدارة، ونعرض الوحدة للإيجار. لا يُسأل السؤال مرة أخرى.',
+            ? t('سنضيف المشتري مالكاً في إدارة الأملاك، ونجهّز مسودة اتفاقية إدارة، ونعرض الوحدة للإيجار، ولن يظهر هذا السؤال مرة أخرى.',
               'We add the buyer as an owner in Property Management, draft a management agreement and offer the unit for rent. The question is not asked again.')
-            : t('سنسجّل أن المشتري لا يرغب في أن ندير وحدته. لا يُسأل السؤال مرة أخرى.',
+            : t('سنسجّل أن المشتري لا يرغب في أن ندير وحدته، ولن يظهر هذا السؤال مرة أخرى.',
               'We record that the buyer does not want us to manage the unit. The question is not asked again.')}
           actionLabel={answer === 'yes' ? t('جهّز اتفاقية الإدارة', 'Draft the agreement') : t('سجّل أنه لا يرغب', 'Record the answer')}
           onConfirm={async () => {
@@ -228,8 +234,8 @@ function OffersOverlay({ open, parts, onClose, onSaved }: { open: boolean; parts
           ]}
         />
         <p className="unit-parts__hint">{t(
-          'أول التزام مؤكد يغلق العرض الآخر: الحجز المدفوع يغلق الإيجار، والعقد الموقّع يغلق البيع. إلغاء الحجز يعيد فتحه.',
-          'The first firm commitment closes the other offer: a paid reservation closes renting, a signed lease closes the sale. A cancelled reservation reopens it.',
+          'إذا ثبت أحد العرضين أُغلق الآخر: الحجز المدفوع يوقف التأجير، والعقد الموقّع يوقف البيع، ويعود التأجير إذا أُلغي الحجز.',
+          'Once one offer is firm the other closes: a paid reservation stops renting, a signed lease stops the sale, and renting returns if the reservation is cancelled.',
         )}</p>
         {forSale && leased && (
           <div className="unit-parts__tenant">

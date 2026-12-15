@@ -104,12 +104,13 @@ CREATE TABLE public.app_unit_offers (
 CREATE TABLE public.app_unit_events (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at timestamptz NOT NULL DEFAULT now(),
-  unit_id uuid REFERENCES public.records(id) ON DELETE SET NULL,
-  pm_unit_id uuid REFERENCES public.app_pm_units(id) ON DELETE SET NULL,
+  -- Ids only, as project_id: a deleted unit or person leaves its history as it was (the log never changes).
+  unit_id uuid,
+  pm_unit_id uuid,
   project_id uuid,
   kind text NOT NULL CHECK (kind IN ('offers_changed', 'owner_changed', 'lease_carried_over', 'management_offer_answered',
-    'price_changed', 'rent_price_changed', 'inquiry_routed', 'commitment_refused')),
-  actor_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
+    'price_changed', 'rent_price_changed', 'inquiry_routed', 'commitment_refused', 'agreement_ended_at_sale', 'agreement_needs_split')),
+  actor_id uuid,
   before jsonb,
   after jsonb,
   reason text CHECK (char_length(reason) <= 500),
@@ -211,11 +212,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   SELECT * FROM public.app_pm_leases WHERE pm_unit_id = p_pm_unit AND status IN ('active', 'approved', 'draft')
    ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, starts_on DESC NULLS LAST, created_at DESC LIMIT 1 $$;
 
--- A firm sale commitment: reserved, sold, transferred, or a request with a payment receipt.
+-- The sale is finished: the transfer is done, or a sold unit already has its buyer recorded as an owner
+-- in Property Management. From then on the unit is the buyer's, and the sale holds nothing back.
+CREATE FUNCTION app_private.unit_sale_finished(p_unit uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT (app_private.unit_transfer(p_unit)).id IS NOT NULL
+      OR ((SELECT data->>'unit_status' FROM public.records WHERE id = p_unit) = 'sold'
+          AND EXISTS (SELECT 1 FROM public.app_pm_ownership o WHERE o.pm_unit_id = (app_private.unit_pm(p_unit)).id
+                       AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today()))) $$;
+
+-- An open sale commitment: reserved, sold and not yet handed over, or a request with a payment receipt.
+-- A finished sale is not one: the buyer's own unit may be let (spec 3.3).
 CREATE FUNCTION app_private.unit_sale_firm(p_unit uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT CASE
-    WHEN (app_private.unit_transfer(p_unit)).id IS NOT NULL THEN 'transferred'
+    WHEN app_private.unit_sale_finished(p_unit) THEN NULL
     WHEN (SELECT data->>'unit_status' FROM public.records WHERE id = p_unit) IN ('reserved', 'sold') THEN (SELECT data->>'unit_status' FROM public.records WHERE id = p_unit)
     WHEN EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
                   WHERE app_private.inventory_id(r.data->'unit_id') = p_unit
@@ -322,7 +333,10 @@ BEGIN
   -- Management.
   SELECT a.* INTO agr FROM public.app_pm_agreements a JOIN public.app_pm_agreement_units au ON au.agreement_id = a.id
    WHERE au.pm_unit_id = pmu.id AND a.status IN ('active', 'draft')
-   ORDER BY CASE a.status WHEN 'active' THEN 0 ELSE 1 END, a.starts_on DESC LIMIT 1;
+   -- The current owner's agreement first: after a sale the seller's may still cover the unit until PM takes it out.
+   ORDER BY EXISTS (SELECT 1 FROM public.app_pm_ownership o WHERE o.pm_unit_id = pmu.id AND o.party_id = a.owner_party_id
+              AND o.effective_from <= today AND (o.effective_to IS NULL OR o.effective_to >= today)) DESC,
+     CASE a.status WHEN 'active' THEN 0 ELSE 1 END, a.starts_on DESC LIMIT 1;
   mgmt := jsonb_build_object('managed', agr.status = 'active', 'pending', agr.status = 'draft',
     'agreement', CASE WHEN agr.id IS NOT NULL THEN jsonb_build_object('id', agr.id, 'number', agr.number, 'status', agr.status, 'starts_on', agr.starts_on, 'ends_on', agr.ends_on) END);
   mgmt := jsonb_set(mgmt, '{managed}', to_jsonb(coalesce(agr.status = 'active', false)));
@@ -410,6 +424,9 @@ BEGIN
     IF NOT (offers->>'for_rent')::boolean THEN
       RAISE EXCEPTION 'unit_not_for_rent: This unit is not offered for rent' USING ERRCODE = 'WS409';
     END IF;
+    IF (SELECT data->>'management_hold' = 'true' OR data->>'unit_status' = 'blocked' FROM public.records WHERE id = inv) THEN
+      RAISE EXCEPTION 'unit_blocked: This unit is blocked in Inventory; its offers wait until it is released' USING ERRCODE = 'WS409';
+    END IF;
   END IF;
   cond := app_private.unit_condition(inv, p_pm_unit);
   IF cond IN ('under_maintenance', 'not_usable') THEN
@@ -429,7 +446,8 @@ BEGIN
     was_paid := nullif(OLD.data->>'payment_evidence_file_id', '') IS NOT NULL;
   END IF;
   IF (st = 'draft' AND was IS DISTINCT FROM 'draft' AND was IS DISTINCT FROM 'confirmed')
-     OR (st = 'confirmed' AND was IS DISTINCT FROM 'confirmed')
+     -- Confirming a request whose receipt already made it firm is that same commitment, not a new one.
+     OR (st = 'confirmed' AND was IS DISTINCT FROM 'confirmed' AND NOT (was = 'draft' AND was_paid))
      OR (st = 'draft' AND paid AND NOT was_paid)
      -- A deal moved to another unit commits that unit.
      OR (TG_OP = 'UPDATE' AND st IN ('draft', 'confirmed')
@@ -483,12 +501,23 @@ BEGIN
   RETURN (SELECT person_id FROM public.app_person_links WHERE kind = p_kind AND ref_id = p_ref);
 END $$;
 
--- Joins a record to a person, unless it already belongs to another (then the first person stays).
+-- Joins a record to a person. When the record already belongs to another person they are one person:
+-- the two merge into the earlier one, which keeps every link, and the merged person's id is returned.
 CREATE FUNCTION app_private.person_link(p_person uuid, p_kind text, p_ref uuid) RETURNS uuid
-LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  INSERT INTO public.app_person_links(person_id, kind, ref_id) SELECT p_person, p_kind, p_ref WHERE p_person IS NOT NULL AND p_ref IS NOT NULL
-  ON CONFLICT (kind, ref_id) DO NOTHING;
-  SELECT person_id FROM public.app_person_links WHERE kind = p_kind AND ref_id = p_ref $$;
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE held uuid; keep uuid; drop_ uuid;
+BEGIN
+  IF p_person IS NULL OR p_ref IS NULL THEN RETURN (SELECT person_id FROM public.app_person_links WHERE kind = p_kind AND ref_id = p_ref); END IF;
+  INSERT INTO public.app_person_links(person_id, kind, ref_id) VALUES (p_person, p_kind, p_ref) ON CONFLICT (kind, ref_id) DO NOTHING;
+  SELECT person_id INTO held FROM public.app_person_links WHERE kind = p_kind AND ref_id = p_ref;
+  IF held = p_person THEN RETURN held; END IF;
+  SELECT id INTO keep FROM public.app_people WHERE id IN (held, p_person) ORDER BY created_at, id LIMIT 1;
+  drop_ := CASE WHEN keep = held THEN p_person ELSE held END;
+  UPDATE public.app_person_links SET person_id = keep WHERE person_id = drop_;
+  UPDATE public.app_people k SET name = coalesce(k.name, d.name), phone = coalesce(k.phone, d.phone) FROM public.app_people d WHERE k.id = keep AND d.id = drop_;
+  DELETE FROM public.app_people WHERE id = drop_;
+  RETURN keep;
+END $$;
 
 -- A person's roles, from what their records are linked to.
 CREATE FUNCTION app_private.person_roles(p_person uuid) RETURNS text[]
@@ -538,7 +567,7 @@ END $brokers$;
 CREATE FUNCTION app_private.unit_transfer_done_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE unit uuid; client uuid; since date; pmu public.app_pm_units; x public.app_pm_parties; phone_ text; nm text; o public.app_pm_ownership;
-  lease public.app_pm_leases; before_owner jsonb; moved text := 'no_pm_unit'; ws uuid := app_private.pm_ws();
+  lease public.app_pm_leases; before_owner jsonb; moved text := 'no_pm_unit'; ws uuid := app_private.pm_ws(); a public.app_pm_agreements;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.models m WHERE m.id = NEW.model_id AND m.name = 'ownership_transfer') THEN RETURN NULL; END IF;
   IF TG_OP = 'UPDATE' AND OLD.data->>'transfer_status' = 'completed' THEN RETURN NULL; END IF;
@@ -565,10 +594,19 @@ BEGIN
     SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.client_id = client AND z.status = 'active' ORDER BY z.created_at, z.id LIMIT 1;
     IF x.id IS NULL THEN
       phone_ := app_private.pm_phone_of((SELECT coalesce(c.data->>'phone_number', c.data->>'client_phone', c.data->>'phone', c.data->>'mobile') FROM public.records c WHERE c.id = client));
-      -- Someone else already holds the phone: PM confirms who the buyer is (its own buyer_owner_add).
-      IF phone_ IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_) THEN
+      -- A PM person with the buyer's phone and no other Sales client is the buyer (one person record, spec 4).
+      IF phone_ IS NOT NULL THEN
+        SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_ AND z.client_id IS NULL
+         ORDER BY z.created_at, z.id LIMIT 1;
+        IF x.id IS NOT NULL THEN
+          UPDATE public.app_pm_parties SET client_id = client, version = version + 1, updated_at = now() WHERE id = x.id RETURNING * INTO x;
+          PERFORM app_private.pm_log('party', x.id, 'party_client_linked', NULL, jsonb_build_object('client_id', client, 'from', 'transfer', 'by', 'phone'), NULL, 'system');
+        END IF;
+      END IF;
+      -- The phone belongs to someone tied to another client: PM confirms who the buyer is (its own buyer_owner_add).
+      IF x.id IS NULL AND phone_ IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_) THEN
         moved := 'needs_pm_confirmation';
-      ELSE
+      ELSIF x.id IS NULL THEN
         nm := coalesce(app_private.unit_client_name(client), 'Buyer');
         INSERT INTO public.app_pm_parties(workspace_id, kind, name_ar, name_en, phone, client_id)
         VALUES (ws, 'person', CASE WHEN nm ~ '[؀-ۿ]' THEN left(nm, 160) END, CASE WHEN nm !~ '[؀-ۿ]' THEN left(nm, 160) END, phone_, client)
@@ -594,6 +632,24 @@ BEGIN
           'effective_from', since::text, 'note', 'Buyer at the ownership transfer in Sales'), 'system');
         moved := 'moved';
       END IF;
+      -- The seller's management of this unit ends the day before the buyer owns it. An agreement that
+      -- also covers other units stays, and PM is told to take this unit out of it (spec 3.3, 3.4).
+      FOR a IN SELECT g.* FROM public.app_pm_agreements g JOIN public.app_pm_agreement_units gu ON gu.agreement_id = g.id AND gu.pm_unit_id = pmu.id
+          WHERE g.status = 'active' AND g.owner_party_id <> x.id AND coalesce(g.ends_on, 'infinity'::date) >= since FOR UPDATE OF g LOOP
+        IF (SELECT count(*) FROM public.app_pm_agreement_units gu WHERE gu.agreement_id = a.id) = 1 THEN
+          UPDATE public.app_pm_agreements SET status = 'ended', ends_on = greatest(a.starts_on, since - 1), ended_at = now(),
+            end_reason = 'Sold: the buyer owns the unit from ' || since::text, version = version + 1, updated_at = now() WHERE id = a.id;
+          PERFORM app_private.pm_log('agreement', a.id, 'agreement_ended', pmu.id, jsonb_build_object('ends_on', greatest(a.starts_on, since - 1), 'for', 'transfer'),
+            'Sold: the buyer owns the unit from ' || since::text, 'system');
+          INSERT INTO public.app_unit_events(unit_id, pm_unit_id, kind, details) VALUES (unit, pmu.id, 'agreement_ended_at_sale',
+            jsonb_build_object('agreement_id', a.id, 'number', a.number, 'ends_on', greatest(a.starts_on, since - 1), 'transfer_id', NEW.id));
+        ELSE
+          INSERT INTO public.app_unit_events(unit_id, pm_unit_id, kind, details) VALUES (unit, pmu.id, 'agreement_needs_split',
+            jsonb_build_object('agreement_id', a.id, 'number', a.number, 'from', since, 'transfer_id', NEW.id));
+          PERFORM app_private.pm_log('agreement', a.id, 'agreement_unit_sold', pmu.id, jsonb_build_object('from', since, 'transfer_id', NEW.id),
+            'Sold: take this unit out of the agreement from ' || since::text, 'system');
+        END IF;
+      END LOOP;
     END IF;
     lease := app_private.unit_rent_firm(pmu.id);
     IF lease.id IS NOT NULL THEN
@@ -651,7 +707,11 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE pmu uuid := p_pm_unit; parts jsonb; ok boolean;
 BEGIN
   IF app_private.app_user_id() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF pmu IS NULL AND p_unit IS NOT NULL THEN pmu := (app_private.unit_pm(p_unit)).id; END IF;
+  IF p_unit IS NOT NULL THEN
+    pmu := (app_private.unit_pm(p_unit)).id;
+    -- Both given: they must be the same unit, or the access checked would not be the unit read.
+    IF p_pm_unit IS NOT NULL AND pmu IS DISTINCT FROM p_pm_unit THEN RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404'; END IF;
+  END IF;
   ok := CASE p_view
     WHEN 'inventory' THEN app_private.is_foundation_administrator() OR app_private.has('inventory', 'projects.unit_parts_view')
     WHEN 'sales' THEN app_private.is_foundation_administrator() OR app_private.has('sales', 'deals.unit_parts_view')
@@ -683,8 +743,7 @@ BEGIN
   IF p_version IS NOT NULL AND p_version <> (before->>'version')::int THEN
     RAISE EXCEPTION 'stale: Someone changed this unit''s offers; reopen it' USING ERRCODE = 'WS409';
   END IF;
-  firm := app_private.unit_sale_firm(p_unit);
-  IF firm = 'transferred' AND (p_for_sale OR p_for_rent) THEN
+  IF (app_private.unit_transfer(p_unit)).id IS NOT NULL AND (p_for_sale OR p_for_rent) THEN
     RAISE EXCEPTION 'unit_transferred: The buyer owns this unit now; their choices are recorded in Property Management' USING ERRCODE = 'WS409';
   END IF;
   IF p_sale_with_tenant AND NOT p_for_sale THEN RAISE EXCEPTION 'offers_invalid: A sale with the tenant needs the unit for sale' USING ERRCODE = 'WS422'; END IF;
@@ -737,8 +796,21 @@ BEGIN
     IF x.id IS NULL THEN
       nm := coalesce(app_private.unit_client_name(mo.client_id), 'Buyer');
       phone_ := app_private.pm_phone_of((SELECT coalesce(c.data->>'phone_number', c.data->>'client_phone', c.data->>'phone', c.data->>'mobile') FROM public.records c WHERE c.id = mo.client_id));
-      -- A phone someone else holds stays with them; PM links it when they confirm.
-      IF phone_ IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_) THEN phone_ := NULL; END IF;
+      -- The PM person with the buyer's phone is the buyer, unless they are tied to another Sales client:
+      -- then PM confirms who the buyer is first, rather than a second record for one person.
+      IF phone_ IS NOT NULL THEN
+        SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_ ORDER BY z.created_at, z.id LIMIT 1;
+        IF x.id IS NOT NULL AND x.client_id IS NOT NULL AND x.client_id <> mo.client_id THEN
+          RAISE EXCEPTION 'buyer_needs_pm_confirmation: Property Management confirms who the buyer is first: their phone belongs to another person there'
+            USING ERRCODE = 'WS409';
+        END IF;
+        IF x.id IS NOT NULL THEN
+          UPDATE public.app_pm_parties SET client_id = mo.client_id, version = version + 1, updated_by = me, updated_at = now() WHERE id = x.id RETURNING * INTO x;
+          PERFORM app_private.pm_log('party', x.id, 'party_client_linked', NULL, jsonb_build_object('client_id', mo.client_id, 'from', 'management_offer', 'by', 'phone'));
+        END IF;
+      END IF;
+    END IF;
+    IF x.id IS NULL THEN
       INSERT INTO public.app_pm_parties(workspace_id, kind, name_ar, name_en, phone, client_id, created_by, updated_by)
       VALUES (ws, 'person', CASE WHEN nm ~ '[؀-ۿ]' THEN left(nm, 160) END, CASE WHEN nm !~ '[؀-ۿ]' THEN left(nm, 160) END, phone_, mo.client_id, me, me)
       RETURNING * INTO x;
@@ -781,12 +853,17 @@ DECLARE client uuid := app_private.lz_uuid(p_person->>'client_id'); phone_ text 
   person uuid; src text := CASE WHEN p_source IN ('website', 'whatsapp', 'phone', 'walk_in', 'referral', 'sales', 'other') THEN p_source ELSE 'other' END;
 BEGIN
   IF p_intent NOT IN ('buy', 'rent') THEN RAISE EXCEPTION 'intent_invalid: Say buy or rent' USING ERRCODE = 'WS422'; END IF;
+  IF p_unit IS NOT NULL AND NOT app_private.unit_model_is(p_unit, 'units') THEN RAISE EXCEPTION 'unit_not_found: This unit is not available' USING ERRCODE = 'WS404'; END IF;
   IF client IS NOT NULL AND NOT app_private.unit_model_is(client, 'clients') THEN client := NULL; END IF;
   IF client IS NULL AND phone_ IS NOT NULL THEN
     SELECT c.id INTO client FROM public.records c JOIN public.models m ON m.id = c.model_id AND m.name = 'clients'
      WHERE app_private.pm_phone_of(coalesce(c.data->>'phone_number', c.data->>'client_phone', c.data->>'phone')) = phone_ ORDER BY c.created_at LIMIT 1;
   END IF;
   nm := coalesce(nm, app_private.unit_client_name(client));
+  -- A known client brings their own phone, so the PM person who has it is found too.
+  IF phone_ IS NULL AND client IS NOT NULL THEN
+    phone_ := app_private.pm_phone_of((SELECT coalesce(c.data->>'phone_number', c.data->>'client_phone', c.data->>'phone', c.data->>'mobile') FROM public.records c WHERE c.id = client));
+  END IF;
   IF client IS NOT NULL THEN person := app_private.person_of('client', client, nm, phone_); END IF;
 
   IF p_intent = 'buy' THEN
@@ -919,7 +996,7 @@ END $people$;
 SET LOCAL app.shared_unit_backfill = 'off';
 
 REVOKE ALL ON FUNCTION app_private.unit_model_is(uuid, text), app_private.unit_project(jsonb), app_private.unit_pm(uuid), app_private.unit_offers_of(uuid),
-  app_private.unit_transfer(uuid), app_private.unit_lease(uuid), app_private.unit_sale_firm(uuid), app_private.unit_rent_firm(uuid),
+  app_private.unit_transfer(uuid), app_private.unit_lease(uuid), app_private.unit_sale_finished(uuid), app_private.unit_sale_firm(uuid), app_private.unit_rent_firm(uuid),
   app_private.unit_condition(uuid, uuid), app_private.unit_client_name(uuid), app_private.unit_developer(uuid), app_private.unit_parts(uuid, uuid),
   app_private.unit_commit_lock(uuid), app_private.unit_sale_gate(uuid, text), app_private.unit_rent_gate(uuid),
   app_private.person_of(text, uuid, text, text, boolean), app_private.person_link(uuid, text, uuid), app_private.person_roles(uuid),

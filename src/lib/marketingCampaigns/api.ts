@@ -51,9 +51,17 @@ export interface AgentLimits {
 
 export interface Coverage { state: 'covered' | 'outside_import' | 'never_imported'; [k: string]: unknown }
 
+/** Where the client's spend approval stands in the shared approvals list (Home). NULL: no client approval is asked.
+ *  unopened: the list exists but refused to open it; nothing can be approved until the request is withdrawn and asked again. */
+export type ApprovalStatus = 'waiting' | 'approved' | 'changes' | 'rejected' | 'withdrawn' | 'unopened';
+
 export interface Attention {
   kind: 'proposal' | 'budget_request' | 'action'; id?: string; campaign_id: string; campaign: string; at: string;
   amount?: number | null; action?: ActionKind; reason_ar?: string | null; reason_en?: string | null;
+  /** proposal and budget_request: false while the client's spend approval is not complete. */
+  path_done?: boolean; approval_status?: ApprovalStatus | null;
+  /** action: 'proposed' waits for a decision; 'waiting' could not run yet and may be tried again. */
+  status?: 'proposed' | 'waiting';
 }
 
 export interface CampaignsCan { manage: boolean; offline: boolean; agent_request: boolean; agent_approve: boolean; actions_decide: boolean; budget_plan: boolean }
@@ -90,6 +98,9 @@ export interface BudgetRequest {
   id: string; amount: number; kind: 'initial' | 'increase'; source: 'person' | 'agent' | 'rule'; status: 'pending' | 'approved' | 'refused' | 'withdrawn';
   reason_ar: string | null; reason_en: string | null; requested_at: string; decided_at: string | null; decision_note: string | null;
   requested_by: string | null; decided_by: string | null;
+  approval_status: ApprovalStatus | null; path_done: boolean;
+  /** The person who asked, or a budget holder, may withdraw a pending request and ask again. */
+  can_withdraw: boolean;
 }
 
 export interface ProposalPlatform { platform: Platform | 'reserve'; amount: number; share: number; reason_ar: string; reason_en: string; cost_per_visit_seen?: number | null }
@@ -111,7 +122,7 @@ export interface ProposalPlan {
   edited_by_person?: boolean;
 }
 
-export interface Proposal { id: string; status: 'proposed' | 'approved'; input: Record<string, unknown>; plan: ProposalPlan; feasibility: Record<string, unknown>; created_at: string; approved_at: string | null; versions: number }
+export interface Proposal { id: string; status: 'proposed' | 'approved'; approval_status: ApprovalStatus | null; path_done: boolean; input: Record<string, unknown>; plan: ProposalPlan; feasibility: Record<string, unknown>; created_at: string; approved_at: string | null; versions: number }
 
 export interface AdRow { meta_id: string; name: string; status: string | null; platform: 'meta'; spend: number | null; interested: number; visits: number; bookings: number; sales: number; cost_per_visit: number | null; paused_by_agent: boolean }
 
@@ -141,9 +152,9 @@ export interface BudgetView {
     mkt_plan_id: string | null; mkt_client_id: string; budget_planned: number | null; budget_approved: number | null; spend: Spend; spent_to_date: Spend;
     remaining: number | null; pending: number | null; proposal_budget: number | null }>;
   platforms: Record<string, { spend: number; complete: boolean }>;
-  plans: { plan_id: string | null; approved: number; spend: number; campaigns: number }[];
+  plans: { plan_id: string | null; plan_name: string | null; approved: number; spend: number; campaigns: number }[];
   projects: { project_id: string | null; project_name: string | null; approved: number; spend: number; campaigns: number }[];
-  requests: Array<{ id: string; campaign_id: string; campaign: string; amount: number; kind: 'initial' | 'increase'; source: string; reason_ar: string | null; reason_en: string | null; requested_at: string; path_done: boolean }>;
+  requests: Array<{ id: string; campaign_id: string; campaign: string; amount: number; kind: 'initial' | 'increase'; source: string; reason_ar: string | null; reason_en: string | null; requested_at: string; path_done: boolean; approval_status: ApprovalStatus | null }>;
   can: { budget_plan: boolean; export: boolean };
 }
 
@@ -180,6 +191,7 @@ export const campaignsApi = {
   decideAction: (id: string, decision: 'approve' | 'refuse' | 'done') => call<{ status: string }>('app_mkt_campaign_action_decide', { p: { id, decision } }),
   requestBudget: (campaignId: string, amount: number, reason?: string) => call<{ id: string }>('app_mkt_campaign_budget_request', { p: { campaign_id: campaignId, amount, reason } }),
   decideBudget: (id: string, decision: 'approve' | 'refuse', note?: string) => call<{ id: string; status: string }>('app_mkt_campaign_budget_decide', { p: { id, decision, note } }),
+  withdrawBudget: (id: string) => call<{ id: string; status: string }>('app_mkt_campaign_budget_withdraw', { p: { id } }),
   saveCost: (p: { campaign_id: string; amount: number; kind: CampaignCost['kind']; day?: string; note?: string; reference?: string }) => call<{ id: string }>('app_mkt_campaign_cost_save', { p }),
   deleteCost: (id: string) => call<{ deleted: boolean }>('app_mkt_campaign_cost_save', { p: { id, delete: 'true' } }),
   saveLink: (p: Record<string, unknown>) => call<{ id: string; code: string }>('app_mkt_campaign_link_save', { p }),

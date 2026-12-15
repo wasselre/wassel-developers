@@ -375,10 +375,10 @@ END $$;
 -- app_private.mkt_on_request_decided. Without the list, or when opening failed, nothing waits.
 ALTER TABLE public.app_mkt_campaign_budget_requests
   ADD COLUMN approval_request_id uuid,
-  ADD COLUMN approval_status text CHECK (approval_status IS NULL OR approval_status IN ('waiting', 'approved', 'changes', 'rejected', 'withdrawn'));
+  ADD COLUMN approval_status text CHECK (approval_status IS NULL OR approval_status IN ('waiting', 'approved', 'changes', 'rejected', 'withdrawn', 'unopened'));
 ALTER TABLE public.app_mkt_campaign_proposals
   ADD COLUMN approval_request_id uuid,
-  ADD COLUMN approval_status text CHECK (approval_status IS NULL OR approval_status IN ('waiting', 'approved', 'changes', 'rejected', 'withdrawn'));
+  ADD COLUMN approval_status text CHECK (approval_status IS NULL OR approval_status IN ('waiting', 'approved', 'changes', 'rejected', 'withdrawn', 'unopened'));
 CREATE INDEX app_mkt_campaign_budget_requests_approval ON public.app_mkt_campaign_budget_requests (approval_request_id) WHERE approval_request_id IS NOT NULL;
 CREATE INDEX app_mkt_campaign_proposals_approval ON public.app_mkt_campaign_proposals (approval_request_id) WHERE approval_request_id IS NOT NULL;
 
@@ -408,6 +408,11 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'mkt_spend_approval_open: %', SQLERRM;
   RETURN NULL;
 END $$;
+
+-- True when the shared approvals list exists. Then a request it refused to open is 'unopened' and blocks approval:
+-- the client's approval is never skipped without notice.
+CREATE FUNCTION app_private.mkt_approvals_on() RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT to_regprocedure('public.app_mkt_approval_request_open(jsonb)') IS NOT NULL $$;
 
 -- One line in Home's agent log (app_mkt_agent_note); nothing when that log does not exist. Never fails the caller.
 CREATE FUNCTION app_private.mkt_agent_log(p jsonb) RETURNS void
@@ -489,19 +494,23 @@ BEGIN
   -- What needs a person now: proposals, budget requests and suggested changes, newest first.
   SELECT coalesce(jsonb_agg(x ORDER BY x->>'at' DESC), '[]'::jsonb) INTO attention FROM (
     SELECT jsonb_build_object('kind', 'proposal', 'campaign_id', pl.campaign_id, 'campaign', c2.name, 'at', pl.created_at,
-             'amount', (pl.plan->>'budget')::numeric) AS x
+             'amount', (pl.plan->>'budget')::numeric, 'approval_status', pl.approval_status,
+             'path_done', pl.approval_status IS NULL OR pl.approval_status = 'approved') AS x
       FROM public.app_mkt_campaign_proposals pl JOIN public.mos_campaigns c2 ON c2.id = pl.campaign_id
      WHERE pl.status = 'proposed' AND c2.id = ANY (ids)
     UNION ALL
     SELECT jsonb_build_object('kind', 'budget_request', 'id', b.id, 'campaign_id', b.campaign_id, 'campaign', c2.name, 'at', b.requested_at,
-             'amount', b.amount, 'reason_ar', b.reason_ar, 'reason_en', b.reason_en)
+             'amount', b.amount, 'reason_ar', b.reason_ar, 'reason_en', b.reason_en, 'approval_status', b.approval_status,
+             'path_done', b.approval_status IS NULL OR b.approval_status = 'approved')
       FROM public.app_mkt_campaign_budget_requests b JOIN public.mos_campaigns c2 ON c2.id = b.campaign_id
      WHERE b.status = 'pending' AND c2.id = ANY (ids)
     UNION ALL
     SELECT jsonb_build_object('kind', 'action', 'id', a.id, 'campaign_id', a.campaign_id, 'campaign', c2.name, 'at', a.created_at,
-             'action', a.kind, 'reason_ar', a.reason_ar, 'reason_en', a.reason_en)
+             'action', a.kind, 'reason_ar', a.reason_ar, 'reason_en', a.reason_en, 'status', a.status, 'waiting_for', a.waiting_for)
       FROM public.app_mkt_campaign_actions a JOIN public.mos_campaigns c2 ON c2.id = a.campaign_id
-     WHERE a.status = 'proposed' AND c2.id = ANY (ids)
+     -- A change that could not run yet (a platform switch was off, or the object was not there) may be tried again.
+     WHERE (a.status = 'proposed' OR (a.status = 'waiting' AND a.waiting_for IN ('platform_changes_off', 'spending_off', 'no_platform_object')))
+       AND c2.id = ANY (ids)
     LIMIT 30) q;
   RETURN jsonb_build_object('from', f, 'to', t, 'coverage', cov,
     'currency', (SELECT s.currency FROM app_private.meta_insights_state s WHERE s.singleton),
@@ -529,7 +538,8 @@ BEGIN
 
   -- Visits per week, credited to this campaign.
   SELECT coalesce(jsonb_agg(jsonb_build_object('week', w.week, 'visits', w.n) ORDER BY w.week), '[]'::jsonb) INTO weeks FROM (
-    SELECT date_trunc('week', (r.created_at AT TIME ZONE tz))::date AS week, count(*) AS n
+    -- Weeks start on Sunday (B6.5).
+    SELECT (date_trunc('week', (r.created_at AT TIME ZONE tz) + interval '1 day') - interval '1 day')::date AS week, count(*) AS n
       FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'visits'
      WHERE (r.created_at AT TIME ZONE tz)::date BETWEEN f AND t AND app_private.attribution_effective(r.id, 'last')->>'campaign_id' = c.id::text
      GROUP BY 1) w;
@@ -578,13 +588,16 @@ BEGIN
     INTO actions FROM (SELECT * FROM public.app_mkt_campaign_actions y WHERE y.campaign_id = c.id ORDER BY y.created_at DESC LIMIT 200) a;
 
   SELECT jsonb_build_object('id', pl.id, 'status', pl.status, 'input', pl.input, 'plan', pl.plan, 'feasibility', pl.feasibility,
-      'created_at', pl.created_at, 'approved_at', pl.approved_at,
+      'created_at', pl.created_at, 'approved_at', pl.approved_at, 'approval_status', pl.approval_status,
+      'path_done', pl.approval_status IS NULL OR pl.approval_status = 'approved',
       'versions', (SELECT count(*) FROM public.app_mkt_campaign_proposals z WHERE z.campaign_id = c.id))
     INTO proposal FROM public.app_mkt_campaign_proposals pl WHERE pl.campaign_id = c.id AND pl.status IN ('proposed', 'approved')
     ORDER BY pl.created_at DESC LIMIT 1;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'amount', b.amount, 'kind', b.kind, 'source', b.source, 'status', b.status,
       'reason_ar', b.reason_ar, 'reason_en', b.reason_en, 'requested_at', b.requested_at, 'decided_at', b.decided_at, 'decision_note', b.decision_note,
+      'approval_status', b.approval_status, 'path_done', b.approval_status IS NULL OR b.approval_status = 'approved',
+      'can_withdraw', b.status = 'pending' AND (b.requested_by IS NOT DISTINCT FROM app_private.app_user_id() OR app_private.has('marketing', 'campaigns.budget_plan')),
       'requested_by', (SELECT coalesce(nullif(u.name_ar, ''), u.name_en) FROM public.users u WHERE u.id = b.requested_by),
       'decided_by', (SELECT coalesce(nullif(u.name_ar, ''), u.name_en) FROM public.users u WHERE u.id = b.decided_by)) ORDER BY b.requested_at DESC), '[]'::jsonb)
     INTO requests FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = c.id;
@@ -679,8 +692,14 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.mkt_require(NULL); c public.mos_campaigns := app_private.mkt_campaign_require(nullif(p->>'campaign_id', '')::uuid);
   amount numeric := app_private.mkt_num(p->>'amount'); rid uuid;
 BEGIN
-  IF NOT (app_private.has('marketing', 'campaigns.manage') OR app_private.has('marketing', 'campaigns.offline') OR app_private.has('marketing', 'campaigns.budget_plan')) THEN
+  -- The key that runs this kind of campaign, or the budget holder's.
+  IF NOT (app_private.has('marketing', CASE WHEN c.kind = 'offline' THEN 'campaigns.offline' ELSE 'campaigns.manage' END)
+          OR app_private.has('marketing', 'campaigns.budget_plan')) THEN
     RAISE EXCEPTION 'access_denied: campaigns.manage is needed' USING ERRCODE = 'WS403';
+  END IF;
+  -- The agent's proposal carries its own budget and its own client approval; one waiting request at a time.
+  IF EXISTS (SELECT 1 FROM public.app_mkt_campaign_proposals x WHERE x.campaign_id = c.id AND x.status = 'proposed') THEN
+    RAISE EXCEPTION 'proposal_open: The agent''s proposal is waiting for approval' USING ERRCODE = 'WS409';
   END IF;
   IF amount IS NULL OR amount <= 0 THEN RAISE EXCEPTION 'campaign_invalid: amount' USING ERRCODE = 'WS422'; END IF;
   IF EXISTS (SELECT 1 FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = c.id AND b.status = 'pending') THEN
@@ -735,6 +754,27 @@ BEGIN
   RETURN app_private.mkt_budget_decide(b.id, p->>'decision', me, p->>'note');
 END $$;
 
+-- The person who asked, or a budget holder, withdraws a pending request, so it can be asked again (also a request whose
+-- client approval could not be opened). The client's waiting approval is withdrawn with it, through the approvals list.
+CREATE FUNCTION public.app_mkt_campaign_budget_withdraw(p jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE me uuid := app_private.mkt_require(NULL); b public.app_mkt_campaign_budget_requests;
+BEGIN
+  SELECT * INTO b FROM public.app_mkt_campaign_budget_requests WHERE id = nullif(p->>'id', '')::uuid FOR UPDATE;
+  IF b.id IS NULL THEN RAISE EXCEPTION 'budget_request_missing' USING ERRCODE = 'WS404'; END IF;
+  PERFORM app_private.mkt_campaign_require(b.campaign_id);
+  IF NOT (b.requested_by IS NOT DISTINCT FROM me OR app_private.has('marketing', 'campaigns.budget_plan')) THEN
+    RAISE EXCEPTION 'access_denied: campaigns.budget_plan is needed' USING ERRCODE = 'WS403';
+  END IF;
+  IF b.status <> 'pending' THEN RAISE EXCEPTION 'budget_request_decided: Someone already decided this request' USING ERRCODE = 'WS409'; END IF;
+  UPDATE public.app_mkt_campaign_budget_requests SET status = 'withdrawn', decided_by = me, decided_at = now(), decision_note = 'سحبه صاحب الطلب'
+   WHERE id = b.id;
+  IF b.approval_request_id IS NOT NULL AND to_regprocedure('app_private.mkt_request_withdraw(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT app_private.mkt_request_withdraw($1)' USING b.approval_request_id;
+  END IF;
+  RETURN jsonb_build_object('id', b.id, 'status', 'withdrawn');
+END $$;
+
 -- ---------------------------------------------------------------- costs outside the platforms
 CREATE FUNCTION public.app_mkt_campaign_cost_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -757,6 +797,12 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- links and codes
+-- A WhatsApp link opens a chat with one of the company's connected lines, never another number.
+CREATE FUNCTION app_private.mkt_company_line(p_digits text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT p_digits IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_whatsapp_connections w
+    WHERE w.inbound_enabled AND regexp_replace(coalesce(w.paired_phone, ''), '[^0-9]', '', 'g') = p_digits) $$;
+
 CREATE FUNCTION public.app_mkt_campaign_link_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.mkt_require('campaigns.offline'); c public.mos_campaigns; l public.app_mkt_campaign_links; code_ text; tries int := 0;
@@ -773,10 +819,16 @@ BEGIN
       whatsapp_text = CASE WHEN p ? 'whatsapp_text' THEN nullif(btrim(coalesce(p->>'whatsapp_text', '')), '') ELSE whatsapp_text END,
       active = coalesce((p->>'active')::boolean, active), updated_at = now()
      WHERE id = l.id RETURNING * INTO l;
+    IF l.destination = 'whatsapp' AND NOT app_private.mkt_company_line(l.whatsapp_phone) THEN
+      RAISE EXCEPTION 'link_invalid: whatsapp_phone' USING ERRCODE = 'WS422';
+    END IF;
     RETURN jsonb_build_object('id', l.id, 'code', l.code);
   END IF;
   c := app_private.mkt_campaign_require(nullif(p->>'campaign_id', '')::uuid);
   IF coalesce(dest, '') NOT IN ('website', 'whatsapp', 'url') THEN RAISE EXCEPTION 'link_invalid: destination' USING ERRCODE = 'WS422'; END IF;
+  IF dest = 'whatsapp' AND NOT app_private.mkt_company_line(nullif(regexp_replace(coalesce(p->>'whatsapp_phone', ''), '[^0-9]', '', 'g'), '')) THEN
+    RAISE EXCEPTION 'link_invalid: whatsapp_phone' USING ERRCODE = 'WS422';
+  END IF;
   LOOP
     code_ := substr(md5(gen_random_uuid()::text), 1, 8);
     EXIT WHEN NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_links x WHERE x.code = code_);
@@ -871,6 +923,27 @@ BEGIN
   END LOOP;
   RETURN n;
 END $$;
+
+-- When a client record is made or gets a phone, the codes that phone sent earlier are credited to their campaigns:
+-- the capture queue makes the client after the first message. Never fails the record's save.
+CREATE INDEX app_mkt_campaign_link_arrivals_phone ON public.app_mkt_campaign_link_arrivals (phone) WHERE resolved_at IS NULL;
+CREATE FUNCTION app_private.mkt_link_arrivals_for_client() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ph text := public.ksa_phone_canon(NEW.data->>'phone_number'); x uuid;
+BEGIN
+  IF ph IS NULL THEN RETURN NULL; END IF;
+  FOR x IN SELECT a.id FROM public.app_mkt_campaign_link_arrivals a WHERE a.resolved_at IS NULL AND a.phone = ph LIMIT 20 LOOP
+    PERFORM app_private.mkt_link_arrivals_resolve(x);
+  END LOOP;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'mkt_link_arrivals_for_client: %', SQLERRM;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_mkt_link_arrivals_new_client AFTER INSERT ON public.records
+  FOR EACH ROW WHEN (NEW.data ? 'phone_number') EXECUTE FUNCTION app_private.mkt_link_arrivals_for_client();
+CREATE TRIGGER zz_mkt_link_arrivals_client_phone AFTER UPDATE OF data ON public.records
+  FOR EACH ROW WHEN (NEW.data->>'phone_number' IS DISTINCT FROM OLD.data->>'phone_number') EXECUTE FUNCTION app_private.mkt_link_arrivals_for_client();
 
 CREATE TRIGGER zz_mkt_campaign_code AFTER INSERT ON public.chat_messages
   FOR EACH ROW WHEN (NEW.flow = 'in' AND NEW.body ~* 'WSL-[0-9a-f]{8}') EXECUTE FUNCTION app_private.mkt_link_from_message();
@@ -1285,7 +1358,8 @@ BEGIN
   IF decision NOT IN ('approve', 'refuse', 'done') THEN RAISE EXCEPTION 'action_invalid: decision' USING ERRCODE = 'WS422'; END IF;
   -- A budget increase is a budget request: it goes to the people who decide budgets.
   IF decision = 'approve' AND a.kind = 'raise_budget' THEN
-    IF NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = a.campaign_id AND b.status = 'pending') THEN
+    IF NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_budget_requests b WHERE b.campaign_id = a.campaign_id AND b.status = 'pending')
+       AND NOT EXISTS (SELECT 1 FROM public.app_mkt_campaign_proposals x WHERE x.campaign_id = a.campaign_id AND x.status = 'proposed') THEN
       INSERT INTO public.app_mkt_campaign_budget_requests(campaign_id, amount, kind, reason_ar, reason_en, source, requested_by)
       VALUES (a.campaign_id, (a.target->>'amount')::numeric, 'increase', a.reason_ar, a.reason_en, a.source, me);
     END IF;
@@ -1571,7 +1645,10 @@ BEGIN
   st := CASE WHEN kind_ = 'raise_budget' THEN 'proposed' WHEN mode_ = 'act' AND within THEN 'approved' ELSE 'proposed' END;
   -- The agent never spends beyond the approved budget: an increase over it is a request.
   INSERT INTO public.app_mkt_campaign_actions(campaign_id, rule_id, rule_run_id, source, kind, platform, target, reason_ar, reason_en, evidence, mode, status)
-  VALUES (c.id, ru.id, NEW.run_id, 'rule', kind_, CASE WHEN kind_ = 'raise_budget' THEN NULL ELSE 'meta' END,
+  VALUES (c.id, ru.id, NEW.run_id, 'rule', kind_,
+    -- A pause matched a Meta object. A whole campaign stops where it runs: Meta when it is there, otherwise its first platform.
+    CASE WHEN kind_ = 'raise_budget' THEN NULL WHEN kind_ = 'stop_campaign' AND c.id IS NOT NULL AND NOT ('meta' = ANY (c.platforms))
+         THEN coalesce(c.platforms[1], 'meta') ELSE 'meta' END,
     jsonb_strip_nulls(jsonb_build_object('object', NEW.meta_id, 'meta_id', CASE WHEN kind_ = 'pause' THEN NEW.meta_id END,
       'level', NEW.level, 'name', NEW.name, 'amount', amount)),
     left(CASE kind_ WHEN 'pause' THEN 'إيقاف «' || coalesce(NEW.name, NEW.meta_id) || '» حسب قاعدة «' || ru.name || '»'
@@ -1652,6 +1729,17 @@ END $$;
 
 -- ---------------------------------------------------------------- budget and spend
 -- p: from, to, client, project, platform. Approved, spent, remaining and waiting, per campaign, platform, plan and project.
+-- A marketing plan's name from the Plans section (20261220400000), read when that table exists; never its id.
+CREATE FUNCTION app_private.mkt_plan_name(p_plan uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE n text;
+BEGIN
+  IF p_plan IS NULL OR to_regclass('public.app_mkt_plans') IS NULL THEN RETURN NULL; END IF;
+  EXECUTE 'SELECT to_jsonb(x)->>''name'' FROM public.app_mkt_plans x WHERE x.id = $1' INTO n USING p_plan;
+  RETURN n;
+EXCEPTION WHEN OTHERS THEN RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.app_mkt_budget(p jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.mkt_require(NULL); period daterange := app_private.mkt_campaign_period(p); f date := lower(period); t date := upper(period) - 1;
@@ -1688,7 +1776,7 @@ BEGIN
   END LOOP;
   SELECT sum(coalesce((r->>'pending')::numeric, 0) + coalesce((r->>'proposal_budget')::numeric, 0)) INTO waiting FROM jsonb_array_elements(rows_) r;
   -- Per plan and per project: the campaigns' approved budgets and spend, each counted once.
-  SELECT coalesce(jsonb_agg(jsonb_build_object('plan_id', g.plan_id, 'approved', g.approved, 'spend', g.spend, 'campaigns', g.n)), '[]'::jsonb) INTO plans FROM (
+  SELECT coalesce(jsonb_agg(jsonb_build_object('plan_id', g.plan_id, 'plan_name', app_private.mkt_plan_name(nullif(g.plan_id::text, '')::uuid), 'approved', g.approved, 'spend', g.spend, 'campaigns', g.n)), '[]'::jsonb) INTO plans FROM (
     SELECT r->>'mkt_plan_id' AS plan_id, sum(coalesce((r->>'budget_approved')::numeric, 0)) AS approved,
            sum(coalesce((r->'spend'->>'known_part')::numeric, 0)) AS spend, count(*) AS n
       FROM jsonb_array_elements(rows_) r GROUP BY 1) g;
@@ -1707,7 +1795,8 @@ BEGIN
     'campaigns', rows_, 'platforms', by_platform, 'plans', plans, 'projects', projects,
     'requests', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'campaign_id', b.campaign_id, 'campaign', c2.name, 'amount', b.amount, 'kind', b.kind,
                    'source', b.source, 'reason_ar', b.reason_ar, 'reason_en', b.reason_en, 'requested_at', b.requested_at,
-                   'path_done', app_private.mkt_campaign_spend_path_done(c2.id)) ORDER BY b.requested_at), '[]'::jsonb)
+                   'approval_status', b.approval_status,
+                   'path_done', b.approval_status IS NULL OR b.approval_status = 'approved') ORDER BY b.requested_at), '[]'::jsonb)
                    FROM public.app_mkt_campaign_budget_requests b JOIN public.mos_campaigns c2 ON c2.id = b.campaign_id
                   WHERE b.status = 'pending' AND c2.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND (client IS NULL OR c2.mkt_client_id = client)),
     'can', jsonb_build_object('budget_plan', app_private.has('marketing', 'campaigns.budget_plan'), 'export', app_private.has('marketing', 'campaigns.spend_export')));
@@ -1740,9 +1829,12 @@ BEGIN
     CASE NEW.kind WHEN 'initial' THEN 'ميزانية حملة ' ELSE 'زيادة ميزانية حملة ' END || c.name,
     coalesce(NEW.reason_ar, NEW.reason_en),
     jsonb_build_array(CASE NEW.kind WHEN 'initial' THEN 'ميزانية معتمدة ' ELSE 'زيادة على المعتمد ' END || NEW.amount || ' ر.س'),
-    NEW.amount, coalesce(NEW.reason_ar, NEW.reason_en), NEW.source <> 'person');
+    -- Only the agent itself, with nobody signed in (a rule's run), sends as the agent; a person's call is the person's.
+    NEW.amount, coalesce(NEW.reason_ar, NEW.reason_en), NEW.source <> 'person' AND auth.uid() IS NULL);
   IF aid IS NOT NULL THEN
     UPDATE public.app_mkt_campaign_budget_requests SET approval_request_id = aid, approval_status = 'waiting' WHERE id = NEW.id;
+  ELSIF app_private.mkt_approvals_on() THEN
+    UPDATE public.app_mkt_campaign_budget_requests SET approval_status = 'unopened' WHERE id = NEW.id;
   END IF;
   RETURN NULL;
 END $$;
@@ -1759,9 +1851,11 @@ BEGIN
   scope := scope || jsonb_build_array('من ' || coalesce(NEW.plan->>'starts_on', '') || ' إلى ' || coalesce(NEW.plan->>'ends_on', ''));
   aid := app_private.mkt_spend_approval_open(c.id, 'حملة يقترحها الوكيل: ' || c.name,
     'ميزانية ' || coalesce(NEW.plan->>'budget', '') || ' ر.س موزعة على المنصات المربوطة، مع حدود لتصرف الوكيل لا تتجاوز المعتمد.',
-    scope, (NEW.plan->>'budget')::numeric, NEW.plan->>'goal_text', true);
+    scope, (NEW.plan->>'budget')::numeric, NEW.plan->>'goal_text', auth.uid() IS NULL);
   IF aid IS NOT NULL THEN
     UPDATE public.app_mkt_campaign_proposals SET approval_request_id = aid, approval_status = 'waiting' WHERE id = NEW.id;
+  ELSIF app_private.mkt_approvals_on() THEN
+    UPDATE public.app_mkt_campaign_proposals SET approval_status = 'unopened' WHERE id = NEW.id;
   END IF;
   PERFORM app_private.mkt_agent_log(jsonb_build_object('outcome', 'proposed',
     'summary_ar', 'جهّز الوكيل مقترح حملة «' || c.name || '»', 'summary_en', 'The agent prepared a campaign proposal for «' || c.name || '»',
@@ -1778,6 +1872,7 @@ CREATE TRIGGER zz_mkt_proposal_approval AFTER INSERT ON public.app_mkt_campaign_
 CREATE FUNCTION app_private.mkt_on_request_decided(p_request uuid, p_subject text, p_subject_id uuid, p_status text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE b public.app_mkt_campaign_budget_requests; x public.app_mkt_campaign_proposals; st text;
+  me uuid := app_private.app_user_id();  -- the users row of the person who answered (never the sign-in id)
 BEGIN
   IF p_subject IS DISTINCT FROM 'spend' THEN RETURN; END IF;
   st := CASE p_status WHEN 'approved' THEN 'approved' WHEN 'changes' THEN 'changes' WHEN 'rejected' THEN 'rejected' WHEN 'withdrawn' THEN 'withdrawn' END;
@@ -1785,14 +1880,20 @@ BEGIN
   SELECT * INTO b FROM public.app_mkt_campaign_budget_requests WHERE approval_request_id = p_request AND status = 'pending' FOR UPDATE;
   IF b.id IS NOT NULL THEN
     UPDATE public.app_mkt_campaign_budget_requests SET approval_status = st WHERE id = b.id;
-    IF st = 'approved' THEN PERFORM app_private.mkt_budget_decide(b.id, 'approve', auth.uid(), 'اعتمدها العميل في قائمة الموافقات');
-    ELSIF st = 'rejected' THEN PERFORM app_private.mkt_budget_decide(b.id, 'refuse', auth.uid(), 'رفضها العميل في قائمة الموافقات');
+    IF st = 'approved' THEN PERFORM app_private.mkt_budget_decide(b.id, 'approve', me, 'اعتمدها العميل في قائمة الموافقات');
+    ELSIF st = 'rejected' THEN PERFORM app_private.mkt_budget_decide(b.id, 'refuse', me, 'رفضها العميل في قائمة الموافقات');
+    ELSE
+      -- Changes asked for, or the request withdrawn: this request closes, so a new one can be asked.
+      UPDATE public.app_mkt_campaign_budget_requests SET status = 'withdrawn', decided_by = me, decided_at = now(),
+        decision_note = CASE st WHEN 'changes' THEN 'طلب العميل تعديلات' ELSE 'سُحب طلب الموافقة' END WHERE id = b.id;
+      UPDATE public.app_mkt_campaign_actions SET status = 'refused', decided_by = me, decided_at = now()
+       WHERE campaign_id = b.campaign_id AND kind = 'raise_budget' AND status = 'waiting' AND waiting_for IS NOT DISTINCT FROM 'budget_approval';
     END IF;
   END IF;
   SELECT * INTO x FROM public.app_mkt_campaign_proposals WHERE approval_request_id = p_request AND status = 'proposed' FOR UPDATE;
   IF x.id IS NOT NULL THEN
     UPDATE public.app_mkt_campaign_proposals SET approval_status = st, updated_at = now() WHERE id = x.id;
-    IF st = 'approved' THEN PERFORM app_private.mkt_proposal_decide(x.campaign_id, 'approve', auth.uid()); END IF;
+    IF st = 'approved' THEN PERFORM app_private.mkt_proposal_decide(x.campaign_id, 'approve', me); END IF;
   END IF;
 END $$;
 
@@ -1820,13 +1921,16 @@ CREATE TRIGGER zz_mkt_action_log AFTER INSERT OR UPDATE OF status ON public.app_
 
 REVOKE ALL ON FUNCTION app_private.mkt_on_request_decided(uuid, text, uuid, text), app_private.mkt_budget_decide(uuid, text, uuid, text),
   app_private.mkt_proposal_decide(uuid, text, uuid), app_private.mkt_spend_approval_open(uuid, text, text, jsonb, numeric, text, boolean),
-  app_private.mkt_agent_log(jsonb) FROM PUBLIC, anon, authenticated;
+  app_private.mkt_agent_log(jsonb), app_private.mkt_approvals_on(), app_private.mkt_plan_name(uuid), app_private.mkt_company_line(text),
+  app_private.mkt_link_arrivals_for_client() FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.app_mkt_campaigns(jsonb), public.app_mkt_campaign(uuid, jsonb), public.app_mkt_campaign_save(jsonb),
   public.app_mkt_campaign_budget_request(jsonb), public.app_mkt_campaign_budget_decide(jsonb), public.app_mkt_campaign_cost_save(jsonb),
   public.app_mkt_campaign_link_save(jsonb), public.app_mkt_campaign_propose(jsonb), public.app_mkt_campaign_proposal_edit(uuid, jsonb),
   public.app_mkt_campaign_proposal_decide(jsonb), public.app_mkt_campaign_agent_set(jsonb), public.app_mkt_campaign_action_decide(jsonb),
-  public.app_mkt_rules_view(text, jsonb), public.app_mkt_rules_act(text, jsonb), public.app_mkt_budget(jsonb) TO authenticated;
+  public.app_mkt_rules_view(text, jsonb), public.app_mkt_rules_act(text, jsonb), public.app_mkt_budget(jsonb),
+  public.app_mkt_campaign_budget_withdraw(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.app_mkt_campaign_budget_withdraw(jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.app_mkt_campaign_link_hit(text), public.app_mkt_campaign_actions_due(integer), public.app_mkt_campaign_action_result(jsonb) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_campaign_link_hit(text), public.app_mkt_campaign_actions_due(integer), public.app_mkt_campaign_action_result(jsonb) TO service_role;
 

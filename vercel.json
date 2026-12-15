@@ -12,7 +12,6 @@
     "api/tiktok-ads-relay.ts": { "maxDuration": 60, "regions": ["sin1"] }
   },
   "rewrites": [
-    { "source": "/c/:code", "destination": "/api/campaign-link?code=:code" },
     {
       "source": "/((?!api/)(?!assets/)(?!fonts/)(?!manifest\\.webmanifest$)(?!sw\\.js$).*)",
       "destination": "/index.html"

@@ -12,6 +12,12 @@ export const campaignLinkCapability = {
 
 type Capability = Pick<typeof campaignLinkCapability, 'enabled' | 'apiPaths'>;
 
+/** The printed address /c/<code>: the eight-character code, or null for any other path. */
+export function campaignLinkCode(path: string): string | null {
+  const m = /^\/c\/([0-9a-fA-F]{8})\/?$/.exec(path);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export function campaignLinkPathEnabled(path: string, config: Capability = campaignLinkCapability): boolean {
   return config.enabled && (config.apiPaths as readonly string[]).includes(path);
 }

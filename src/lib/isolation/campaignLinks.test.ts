@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import middleware from '../../../middleware';
 import { campaignLinkPathEnabled, campaignLinkTarget } from './campaignLinks';
 
 describe('campaign links', () => {
@@ -25,5 +26,15 @@ describe('campaign links', () => {
     expect(campaignLinkTarget({ found: true, destination: 'url', target_url: 'http://example.test', code: 'ab12cd34' })).toBeNull();
     expect(campaignLinkTarget({ found: true, destination: 'url', target_url: 'javascript:alert(1)', code: 'ab12cd34' })).toBeNull();
     expect(campaignLinkTarget({ found: true, destination: 'url', target_url: 'https://u:p@example.test', code: 'ab12cd34' })).toBeNull();
+  });
+
+  // The test deployment's APP_ORIGIN is https://app.invalid (vite.config.ts FAKE_DEPLOYMENT).
+  it('serves the printed /c/<code> on the app address through /api/campaign-link, passing only the code', () => {
+    const res = middleware(new Request('https://app.invalid/c/AB12CD34?next=https://evil.example'));
+    const to = res.headers.get('x-middleware-rewrite');
+    expect(to).toBe('https://app.invalid/api/campaign-link?code=ab12cd34');
+    for (const path of ['/c/ab12cd3', '/c/ab12cd34/x', '/c/zz12cd34', '/c/']) {
+      expect(middleware(new Request(`https://app.invalid${path}`)).headers.get('x-middleware-rewrite'), path).toBeNull();
+    }
   });
 });

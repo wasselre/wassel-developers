@@ -40,7 +40,7 @@ person sees (`app_private.mkt_visible_clients()`).
 - **Approved budget** (`mos_campaigns.budget_approved`) only moves through an approved budget request
   (`app_mkt_campaign_budget_request` / `_decide`) or an approved proposal. Approving needs `campaigns.budget_plan`
   and, when the Plans and Home section's approval list exists, the client's spend approval for that campaign
-  (`app_mkt_approval_state`, read through `to_regprocedure`; absent, nothing waits).
+  (absent, nothing waits). See "The client's spend approval" below.
 - Return (`roas`) is sales value over spend. It is not profit. A sale without a price makes the value partial.
 
 ## Results to the sale
@@ -53,7 +53,8 @@ section uses, so both agree.
 ## Offline: links and codes
 
 A link (`app_mkt_campaign_links`) has an 8-character code. Its public address is `/c/<code>` (rewritten in
-`vercel.json` to `/api/campaign-link`, capability `src/lib/isolation/campaignLinks.ts`):
+`middleware.ts` to `/api/campaign-link?code=<code>` on the app's address, under the same capability checks as any
+`/api` path, and never passing the query on; capability `src/lib/isolation/campaignLinks.ts`):
 
 - **website**: a redirect to the https page with `utm_source=<placement>`, `utm_medium=offline`, `utm_id=wsl-<code>`;
   the website's lead attribution reads `wsl-` and credits the campaign (channel `offline`).
@@ -110,6 +111,37 @@ booking, cost per interested person, budget used, pace against the plan and unit
 
 Meta-level rules also read visits and cost per visit. Reads and writes go through `app_mkt_rules_view` /
 `app_mkt_rules_act`, which filter by marketing client.
+
+## The client's spend approval
+
+When the Plans and Home section's approval list exists (`public.app_mkt_approval_request_open`, found through
+`to_regprocedure`), every new budget request and every agent proposal opens a «spend» request for the campaign there.
+
+- **Who sends it.** It is sent as the agent only when nobody is signed in (a rule's run). A person's request is the
+  person's.
+- **Where it stands.** `approval_status` on the request or proposal records this: `waiting`, `approved`, `changes`,
+  `rejected` or `withdrawn`.
+- **If the list refuses.** When the list exists but refuses to open the request, the request is `unopened`. Nothing
+  can be approved until it is withdrawn and asked again (`app_mkt_campaign_budget_withdraw`, by the person who asked
+  or a budget holder). The client's approval is never skipped without notice.
+- **The answer comes back.** The list calls `app_private.mkt_on_request_decided` in the same transaction as the answer,
+  with the answerer's users row:
+  - **approved** applies the budget request or the proposal;
+  - **rejected** refuses the request;
+  - **changes** or **withdrawn** closes a budget request, so it can be asked again.
+
+  A proposal stays blocked until it is edited; a new version asks again.
+- **One open request per campaign.** While an agent proposal waits, a separate budget request is refused
+  (`proposal_open`), so the two never replace each other's open request.
+- **Home's agent log.** Every change the agent or a rule proposes, makes, fails or waits on, and every new proposal,
+  is written to Home's agent log (`app_mkt_agent_note`).
+
+A WhatsApp code from someone who is not a client yet is credited when the client record is made or gets that phone
+(`zz_mkt_link_arrivals_new_client`, `zz_mkt_link_arrivals_client_phone`). A WhatsApp link may only open a chat with
+one of the company's connected lines.
+
+A change waiting on a platform switch (`platform_changes_off`, `spending_off`, `no_platform_object`) can be tried
+again from the campaign page once the switch is on.
 
 ## Decisions (coordinator decision, owner may reverse)
 

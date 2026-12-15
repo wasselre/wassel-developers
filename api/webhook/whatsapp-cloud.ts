@@ -25,7 +25,8 @@ import { observeLine } from '../_lib/whatsappLine.js';
 import { classifyGraphError } from '../_lib/whatsappCloud/graph.js';
 import { afterInbound, afterStatus, optOutWord } from '../_lib/whatsappCloud/automation.js';
 import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
-import { cloudLineByNumber, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
+import { cloudLineByNumber, cloudLines, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
+import { HEALTH_FIELDS, refreshCloudLineHealth } from '../_lib/whatsappCloud/activation.js';
 import { meterCloudStatus } from '../_lib/whatsappCloud/usage.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
@@ -62,6 +63,22 @@ async function heartbeat(line: CloudLineRecord, at: string | null): Promise<void
   await observeLine(getServiceSupabase(), line.session, 'WORKING', 'meta', at);
 }
 
+/**
+ * Meta reported a change to an account's quality, name review or standing: its open lines' health is read again from
+ * Meta (the payload itself is not trusted for the facts), at most once a minute per account. A failure is logged only.
+ */
+const lastHealth = new Map<string, number>();
+async function refreshAccountHealth(wabaId: string): Promise<void> {
+  if (Date.now() - (lastHealth.get(wabaId) ?? 0) < 60_000) return;
+  lastHealth.set(wabaId, Date.now());
+  try {
+    for (const line of (await cloudLines()).filter((l) => l.wabaId === wabaId && l.open))
+      await refreshCloudLineHealth(line.session).catch((err) => console.warn(`[webhook.whatsapp-cloud] health of ${line.session} not read:`, err instanceof Error ? err.message : String(err)));
+  } catch (err) {
+    console.warn(`[webhook.whatsapp-cloud] health for account ${wabaId} not read:`, err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void> {
   if (event.kind === 'status') {
     await meterCloudStatus(event);
@@ -73,6 +90,7 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     // Template and account updates. Meta sends them to the app's own callback, so here they are
     // only the test company's; the template manager reads templates from Meta instead.
     console.log(`[webhook.whatsapp-cloud] ${event.field} for account ${event.wabaId}`);
+    if (HEALTH_FIELDS.has(event.field)) await refreshAccountHealth(event.wabaId);
     return;
   }
   if (event.kind === 'error') {

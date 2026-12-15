@@ -1,6 +1,6 @@
 // Settings → WhatsApp → Lines → «الخط الرسمي»: one official line at a time, picked at the top of its card (Saad, 12 Dec 2026),
 // with Meta sign-up or manual ids, then the shared activation check.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BadgeCheck, Check, ChevronDown, ChevronUp, Plus, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
@@ -14,9 +14,9 @@ import '@/pages/Settings/components/whatsappLines.css';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { normalizeWhatsAppPhone, validOwnSession, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
-import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type CloudLineDraft } from '@/lib/whatsappCloud/client';
+import { checkCloudLine, cloudCapability, loadCloudLines, refreshCloudLineHealth, saveCloudLine, type CloudLineDraft, type CloudLineFacts } from '@/lib/whatsappCloud/client';
 import { setWhatsAppPairing as livePairing } from '@/lib/whatsappSetup/client';
-import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
+import { lineHealth, messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
@@ -29,8 +29,17 @@ export interface OfficialLineServices {
   save: (draft: CloudLineDraft) => Promise<CloudLineDraft>;
   check: (session: string) => Promise<CloudLineDraft>;
   setPairing: (draft: CloudLineDraft, enabled: boolean) => Promise<Partial<CloudLineDraft>>;
+  /** Meta's facts read again without activating; optional so previews need not stand one in. */
+  health?: (session: string) => Promise<Partial<CloudLineFacts> | null>;
 }
-const liveServices: OfficialLineServices = { load: () => loadCloudLines(), save: (draft) => saveCloudLine(draft), check: (session) => checkCloudLine(session), setPairing: (draft, enabled) => livePairing(draft, enabled) };
+const liveServices: OfficialLineServices = { load: () => loadCloudLines(), save: (draft) => saveCloudLine(draft), check: (session) => checkCloudLine(session), setPairing: (draft, enabled) => livePairing(draft, enabled), health: (session) => refreshCloudLineHealth(session) };
+
+/** Health older than this is read again from Meta when the page opens (api/_lib/whatsappCloud/activation.ts). */
+const HEALTH_FRESH_MS = 6 * 60 * 60 * 1000;
+/** The open, checked lines whose health is stale: read again in the background, one after another. */
+export function staleLines(rows: CloudLineDraft[], now = Date.now()): string[] {
+  return rows.filter((row) => row.version > 0 && row.pairing_enabled && row.cloud?.checked_at && now - new Date(row.cloud.checked_at).getTime() > HEALTH_FRESH_MS).map((row) => row.session_name);
+}
 
 /** Each saved line's stored purpose: an owner is offered only on a line saved as Sales, whatever its card shows now. */
 function savedPurposes(rows: CloudLineDraft[]): Record<string, WhatsAppDraft['purpose']> {
@@ -86,6 +95,20 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   useEffect(() => { let alive = true; void services.load().then((rows) => { if (alive) { setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, [services]);
+  // Health is kept current without a click: a stale open line is read again from Meta once the page has loaded. A failure
+  // is quiet (the stored facts and their date stay on screen, and «آخر تحقق» says how old they are).
+  const refreshed = useRef(false);
+  useEffect(() => {
+    const read = services.health;
+    if (!ready || refreshed.current || !read || !live || !(canConnect || canCheckSignup)) return;
+    refreshed.current = true;
+    void (async () => {
+      for (const session of staleLines(lines)) {
+        const facts = await read(session).catch((cause: unknown) => { console.warn('[whatsapp-cloud] line health not read:', cause instanceof Error ? cause.message : String(cause)); return null; });
+        if (facts) setLines((rows) => rows.map((row) => row.session_name === session && row.cloud ? { ...row, cloud: { ...row.cloud, ...facts } } : row));
+      }
+    })();
+  }, [ready, lines, services, live, canConnect, canCheckSignup]);
   const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   const run = async (index: number, step: () => Promise<CloudLineDraft>, done: string) => {
     const line = lines[index]; if (!line) return;
@@ -121,6 +144,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
     : null;
   const pickerShown = lines.length > 1;
   const name = line ? (ar ? line.label_ar : line.label_en) || line.session_name : title;
+  const health = line ? lineHealth(line.cloud, ar) : null;
   const status = !line ? null : line.version === 0 ? { label: t('Not saved', 'غير محفوظ'), tone: 'quiet' as const } : line.inbound_enabled ? { label: t('Active', 'مفعّل'), tone: 'success' as const } : line.pairing_enabled ? { label: t('Open, not checked', 'مفتوح وبانتظار التحقق'), tone: 'sand' as const } : { label: t('Closed', 'مغلق'), tone: 'quiet' as const };
 
   return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label={t('Official WhatsApp lines', 'خطوط واتساب الرسمية')}>
@@ -135,8 +159,10 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
         {/* The number shows once (P13.S2.1): in its field for those who edit it, here for everyone else. */}
         {!canConnect && line?.expected_phone && <bdi className="wa-card__phone" dir="ltr">{line.expected_phone}</bdi>}
         {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
+        {health && line?.inbound_enabled && <StatusChip tone={health.tone}>{health.label}</StatusChip>}
         <div className="wa-card__tools wa-official__tools">{help}{addButton}</div>
       </div>
+      {health?.reason && line?.inbound_enabled && <p className={`wa-banner${health.tone === 'danger' ? ' wa-banner--danger' : ''}`} role="status">{health.reason}</p>}
       <p className="wa-card__line wa-card__line--warn">{t('Never add a number linked to the cloud phone today: moving it unlinks it there.', 'لا تُضف رقماً مربوطاً بالهاتف السحابي اليوم؛ نقله يفصله عنه.')}</p>
       {!live && <p className="wa-banner">{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</p>}
       {signup && <OfficialSignupButton onConnected={() => void load()} />}
@@ -150,7 +176,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
           change={(patch) => change(index, patch)} save={() => save(index)}
           open={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}
           check={() => void run(index, () => services.check(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}
-          pause={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}
+          pause={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused: no messages come in or go out, broadcasts and flows cannot send from it, and its templates stay at Meta. Open it again to resume.', 'أُوقف الخط: لا تدخل منه رسائل ولا تخرج، ولا تُرسل منه الرسائل الجماعية ولا المسارات، وتبقى قوالبه لدى ميتا. افتحه مرة أخرى ليعود.'))}
           owner={canAssignOwner && line.purpose === 'sales' && line.version > 0 && savedPurpose[line.session_name] === 'sales'
             ? <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
             : null} />
@@ -185,7 +211,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     { key: 'check', name: t('Check with Meta', 'التحقق مع ميتا'), state: line.inbound_enabled ? 'done' : locked ? 'now' : 'later',
       button: <Button tone="secondary" icon={<RefreshCw />} disabledReason={!locked ? t('Open the line first', 'افتح الخط أولاً') : !live ? t('Official lines are not switched on yet', 'الخطوط الرسمية غير مفعّلة بعد') : wait}
         onClick={check}>{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</Button> },
-    { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), state: 'later',
+    { key: 'pause', name: t('Pause when needed: nothing is sent or received on it until it is opened again', 'إيقاف الخط عند الحاجة: لا يُرسل منه شيء ولا يُستقبل حتى يُفتح من جديد'), state: 'later',
       button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait} onClick={pause}>{t('Pause the line', 'إيقاف الخط')}</Button> },
   ];
   // A saved line's fields stand beside its phone, under Meta's facts, so no room is left empty (P13).

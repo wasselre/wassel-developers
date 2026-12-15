@@ -130,6 +130,12 @@ export async function checkCloudLine(session: string): Promise<CloudLineDraft> {
   return { ...answer, phone_number_id: answer.cloud.phone_number_id, waba_id: answer.cloud.waba_id, cloud: answer.cloud };
 }
 
+/** Meta's facts about an open line read again, nothing activated (the lines page, for a line older than six hours). */
+export async function refreshCloudLineHealth(session: string): Promise<Partial<CloudLineFacts> | null> {
+  const answer = await cloudFetch<{ health: Partial<CloudLineFacts> | null }>('/api/whatsapp/cloud-line', { body: { session, action: 'health' } });
+  return answer.health;
+}
+
 /** Whether the deployment can reach Meta at all; the screens say so instead of failing on a click. */
 export function cloudCapability(): CloudBinding {
   return preview?.capability ?? whatsappCloudCapability;

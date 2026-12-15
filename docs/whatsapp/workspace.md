@@ -105,6 +105,32 @@ entitled. Each moved key keeps its old module, so a plan opens exactly what it o
 Checks: `node scripts/test-whatsapp-workspace-database.mjs` compares every old key's answer before and after for each
 kind of person, then replays the migration.
 
+## Lines and health (step 3, first piece)
+
+An official line's health is kept current without a click, and read in one verdict.
+- **Reading it again:** `refreshCloudLineHealth` (`api/_lib/whatsappCloud/activation.ts`) makes the same Meta read as
+  the check and stores the facts through `app_whatsapp_cloud_line_health` (migration
+  `20261218500000_whatsapp_line_health.sql`, service role only). It never activates or opens a line, keeps a fact
+  Meta left out, and refuses an answer for another number. A closed line is skipped, since its calls to Meta are refused.
+- **When:**
+  - the lines page opens and an open line's facts are older than six hours (`POST /api/whatsapp/cloud-line`
+    `{ action: 'health' }`, for holders of Technical `connections.manage` or `whatsapp.official.connect`);
+  - Meta reports a quality, name-review or account change for the line's account (the webhook, at most once a minute
+    per account). The webhook's payload is not trusted for the facts: Meta is asked again.
+- **The verdict** (`lineHealth` in `src/pages/WhatsAppCloud/format.ts`), beside an active line's status:
+  - «سليم» when nothing is wrong;
+  - «يحتاج انتباهاً» for medium quality, a name still in review, or facts older than a day;
+  - «يحتاج إجراء» for low quality or a declined or expired name.
+  The reasons show in one sentence under the line's head.
+- **Pausing** says what stops: nothing is sent or received, broadcasts and flows cannot send from the line, and its
+  templates stay at Meta. Pausing is undone by opening the line again, so it asks no confirmation (design standard).
+- Staff numbers (the cloud phone) already have their health: the line-down state, banner and alerts
+  (`docs/whatsapp/line-alerts.md`).
+- Tests: `src/pages/WhatsAppCloud/lineHealth.test.ts`, `scripts/test-whatsapp-line-health-database.mjs`.
+
+Still to come in this piece's family: the business profile (photo, about, address, website: new Meta calls and their
+own permission), and the add-a-line checklist. Meta's alerts as in-app notices come with «usage and alerts».
+
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 
 The rule is in `docs/shared-unit.md` (Inquiries): a buying inquiry goes to Sales and a renting one to Property

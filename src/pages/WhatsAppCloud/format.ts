@@ -71,3 +71,24 @@ export function conversationCount(n: number, ar: boolean): string {
   if (n >= 3 && n <= 10) return `${count(n, true)} محادثات`;
   return `${count(n, true)} محادثة`;
 }
+
+/** An official line's health in one verdict and one sentence, from Meta's last facts (lines and health, step 3). */
+export interface LineHealth { tone: 'success' | 'sand' | 'danger'; label: string; reason: string | null }
+export function lineHealth(facts: { name_status: string | null; quality_rating: string | null; checked_at: string | null } | null | undefined, ar: boolean, now = Date.now()): LineHealth | null {
+  if (!facts?.checked_at) return null;
+  const t = (en: string, arText: string) => (ar ? arText : en);
+  const reasons: Array<[LineHealth['tone'], string]> = [];
+  if (facts.name_status === 'DECLINED' || facts.name_status === 'EXPIRED')
+    reasons.push(['danger', t('Meta did not approve the display name: customers see the number only.', 'لم تعتمد ميتا اسم العرض، فيرى العملاء الرقم وحده.')]);
+  if (facts.quality_rating === 'RED')
+    reasons.push(['danger', t('Quality is low: send fewer marketing messages, or Meta may lower the daily limit.', 'الجودة منخفضة: قلّل رسائل التسويق، وإلا قد تخفض ميتا الحد اليومي.')]);
+  else if (facts.quality_rating === 'YELLOW')
+    reasons.push(['sand', t('Quality is medium: some customers are blocking or reporting this number.', 'الجودة متوسطة: بعض العملاء يحظرون هذا الرقم أو يبلّغون عنه.')]);
+  if (facts.name_status === 'PENDING_REVIEW')
+    reasons.push(['sand', t('Meta is still reviewing the display name.', 'ما زالت ميتا تراجع اسم العرض.')]);
+  if (now - new Date(facts.checked_at).getTime() > 24 * 60 * 60 * 1000)
+    reasons.push(['sand', t('Not read from Meta for over a day.', 'لم تُقرأ بيانات ميتا منذ أكثر من يوم.')]);
+  const worst = reasons.find(([tone]) => tone === 'danger') ?? reasons[0];
+  if (!worst) return { tone: 'success', label: t('Healthy', 'سليم'), reason: null };
+  return { tone: worst[0], label: worst[0] === 'danger' ? t('Needs action', 'يحتاج إجراء') : t('Needs attention', 'يحتاج انتباهاً'), reason: reasons.map(([, text]) => text).join(' ') };
+}

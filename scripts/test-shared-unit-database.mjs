@@ -720,6 +720,14 @@ await test('5 from a chat with no client: the chat\'s number and the name given;
   const viaChat = await toLeasing(U.yusuf, 'chat', own);
   assert.equal(await scalar(`select client_id from app_pm_enquiries where id=$1`, [viaChat.enquiry_id]), mine);
   assert.equal(await code(toLeasing(U.nora, 'chat', own)), 'chat_not_found');
+  // A hidden-number chat whose client has no phone either: nothing to call.
+  const bare = await insert('clients', { client_name: 'Synthetic client no phone two', initial_action: 'none', client_owner: U.yusuf });
+  const lid = await insert('chats', { wid: '12345678901234@lid', client_link: bare });
+  assert.equal(await code(toLeasing(U.yusuf, 'chat', lid)), 'no_phone');
+  // Full notes keep the newest words.
+  await q(`update app_pm_enquiries set notes = repeat('x', 1990) where id=$1`, [viaChat.enquiry_id]);
+  await toLeasing(U.yusuf, 'chat', own, null, 'Newest request');
+  assert.ok((await scalar(`select notes from app_pm_enquiries where id=$1`, [viaChat.enquiry_id])).endsWith('Newest request'));
 });
 
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

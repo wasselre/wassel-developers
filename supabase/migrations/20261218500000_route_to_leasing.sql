@@ -104,7 +104,8 @@ BEGIN
     reused := true;
     UPDATE public.app_pm_enquiries SET
         notes = CASE WHEN app_private.pm_text(p_note, 2000) IS NULL THEN notes
-                     ELSE left(coalesce(notes || E'\n\n', '') || app_private.pm_text(p_note, 2000), 2000) END,
+                     -- The newest words are kept when the notes are full (review BW R2-1).
+                     ELSE right(coalesce(notes || E'\n\n', '') || app_private.pm_text(p_note, 2000), 2000) END,
         next_step_at = least(coalesce(next_step_at, now()), now()),
         version = version + 1, updated_at = now(), updated_by = coalesce(p_actor, updated_by)
      WHERE id = enq.id RETURNING * INTO enq;
@@ -143,7 +144,8 @@ BEGIN
     client := app_private.lz_uuid(r.data->>'client_link');
     -- A linked client the person does not see stays out; the phone still finds the same person.
     IF client IS NOT NULL AND NOT coalesce(app_private.sales_client_scope(client, 'clients.view'), false) THEN client := NULL; END IF;
-    IF phone_ IS NULL AND client IS NULL THEN
+    -- No number to call: neither the chat's nor its client's (review BW R2-2).
+    IF phone_ IS NULL AND (client IS NULL OR app_private.pm_phone_of((SELECT coalesce(c.data->>'phone_number', c.data->>'client_phone', c.data->>'phone', c.data->>'mobile') FROM public.records c WHERE c.id = client)) IS NULL) THEN
       RAISE EXCEPTION 'no_phone: This conversation has no number to reach the person on' USING ERRCODE = 'WS422';
     END IF;
     routed := app_private.inquiry_route('rent',

@@ -376,6 +376,14 @@ await check('turned-down content goes back to whoever sent it, with the note, an
   // Any area sends work back through the same helper (Results does for a report issue).
   assert.equal(await asDefiner('manager', "select app_private.mkt_notify_returned($1, 'report', $2, 'أضف أرقام الأسبوع', 'تقرير الشهر') as v", [U.writer, uuid(555)]).then((r) => r[0].v), true);
   assert.equal((await rpc('writer', 'app_mkt_returned_mine'))[0].url, `/m/results/reports/issues/${uuid(555)}`);
+  // Two areas sending the same work back in one save leave one unread row, not none.
+  await rpc('writer', 'app_mkt_returned_done', (await rpc('writer', 'app_mkt_returned_mine'))[0].id);
+  await asDefiner('manager', `select app_private.mkt_notify_returned($1, 'report', $2, 'أولًا', 'تقرير') , app_private.mkt_notify_returned($1, 'report', $2, 'ثانيًا', 'تقرير')`, [U.writer, uuid(557)]);
+  const twice = await rpc('writer', 'app_mkt_returned_mine');
+  assert.equal(twice.length, 1, JSON.stringify(twice));
+  await rpc('writer', 'app_mkt_returned_done', twice[0].id);
+  // A report request on this list keeps its plain outcome: Results returns reports on the client's path.
+  assert.equal(await scalar(`select pg_get_functiondef('public.app_mkt_approval_request_decide(uuid,text,text)'::regprocedure) like '%IN (''content'', ''publishing'') AND NOT r.by_agent%'`), true);
   assert.equal(await asDefiner('writer', "select app_private.mkt_notify_returned($1, 'report', $2, 'x') as v", [U.writer, uuid(556)]).then((r) => r[0].v), false);
   await refused(() => rpc('writer', 'app_mkt_approval_request_decide', req.id, 'approved'), /mkt_approval_done|not_yours/);
 });

@@ -1,7 +1,7 @@
 -- Turned-down work goes back to whoever sent it (coordinator decision, agreed with Results and Content; owner may reverse).
 --
--- Turning down a content, publishing or report request on Home's list used to close it as 'rejected' (or 'changes'), and
--- the work sat unapproved with nobody told. Either answer now closes a person's request as 'returned', keeping the note,
+-- Turning down a content or publishing request on Home's list used to close it as 'rejected' (or 'changes'), and
+-- the work sat unapproved with nobody told. Either answer now closes a person's content or publishing request as 'returned', keeping the note,
 -- and they get a notice in the Marketing workspace that links to the work, so they can fix it and send it again; sending
 -- it again clears the notice. Work the agent sent keeps 'rejected' or 'changes': there is nobody to send it back to. A plan or a spend request turned
 -- down is unchanged ('rejected'; a plan goes back to a draft, Campaigns refuses the budget).
@@ -35,12 +35,13 @@ BEGIN
   -- One row per piece of work: an earlier, still unread return of the same work gives way to this one.
   UPDATE public.notifications SET read_at = now()
    WHERE user_id = p_user AND kind = 'marketing_returned' AND read_at IS NULL
-     AND dedupe_key LIKE 'mkt_returned:' || p_subject || ':' || p_subject_id || ':%';
+     AND dedupe_key LIKE 'mkt_returned:' || p_subject || ':' || p_subject_id || ':%'
+     AND dedupe_key <> 'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current() || ':' || p_user;
   INSERT INTO public.notifications(user_id, workspace, kind, title_ar, title_en, body_ar, body_en, url, dedupe_key)
   VALUES (p_user, 'marketing', 'marketing_returned',
           coalesce(left(nm, 160), 'عمل أرسلته للاعتماد'), coalesce(left(nm, 160), 'Work you sent for approval'),
           left(note, 500), left(note, 500), url,
-          'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current())
+          'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current() || ':' || p_user)
   ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
   RETURN FOUND;
 END $$;
@@ -76,9 +77,10 @@ BEGIN
     -- Turned-down content, publishing or a report goes back to whoever sent it, to fix and send again.
     final := p_decision;
   END IF;
-  -- Turned down or changes asked, content, publishing or a report a person sent goes back to them, to fix and send again.
-  -- Work the agent sent has nobody to go back to, so it keeps the plain outcome.
-  IF final IN ('changes', 'rejected') AND r.subject IN ('content', 'publishing', 'report') AND NOT r.by_agent THEN final := 'returned'; END IF;
+  -- Turned down or changes asked, content or publishing a person sent goes back to them, to fix and send again. Work the
+  -- agent sent has nobody to go back to, so it keeps the plain outcome. A report is returned by Results on the client's
+  -- path (its own trigger calls mkt_notify_returned), so a report request here keeps the plain outcome too.
+  IF final IN ('changes', 'rejected') AND r.subject IN ('content', 'publishing') AND NOT r.by_agent THEN final := 'returned'; END IF;
   IF final IS NOT NULL THEN
     UPDATE public.app_mkt_approval_requests SET status = final, decided_by = me, decided_at = now(), decision_note = nullif(btrim(p_note), '')
      WHERE id = r.id RETURNING * INTO r;

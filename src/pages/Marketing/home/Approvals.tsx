@@ -65,7 +65,7 @@ const TURN_DOWN: Record<ApprovalRequest['subject'], [string, string]> = {
   content: ['الرفض يعيد المحتوى إلى من أرسله مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the content back to whoever sent it, with your note, to fix and send again.'],
   publishing: ['الرفض يعيد المنشور إلى من أرسله مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the post back to whoever sent it, with your note, to fix and send again.'],
   spend: ['الرفض ينهي الطلب ولا تُعتمد الميزانية ولا الحملة المقترحة.', 'Turning it down ends the request, and neither the budget nor the proposed campaign is approved.'],
-  report: ['الرفض يعيد التقرير إلى من أعدّه مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the report back to whoever prepared it, with your note, to fix and send again.'],
+  report: ['الرفض ينهي الطلب ويبقى التقرير دون اعتماد.', 'Turning it down ends the request, and the report stays unapproved.'],
 };
 
 /** Where a request opens: its plan, post or campaign. */
@@ -131,7 +131,7 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
         <ChoiceButtons label={text('قرارك', 'Your decision')} value={decision} onChange={(v) => { setDecision(v as Decision); setError(''); }}
           options={[{ value: 'approved', label: text('اعتماد', 'Approve') }, { value: 'changes', label: text('طلب تعديلات', 'Ask for changes') }, { value: 'rejected', label: text('رفض', 'Turn down') }]} />
         <TextField label={needsNote ? text('السبب *', 'Why *') : text('ملاحظة', 'Note')} value={note} onChange={setNote} textarea rows={3} optional={!needsNote}
-          hint={decision === 'rejected' ? text(...(r.by_agent && r.subject !== 'plan' && r.subject !== 'spend' ? AGENT_TURN_DOWN : TURN_DOWN[r.subject])) : undefined} />
+          hint={decision === 'rejected' ? text(...(r.by_agent && (r.subject === 'content' || r.subject === 'publishing') ? AGENT_TURN_DOWN : TURN_DOWN[r.subject])) : undefined} />
         {error && <p className="mp-form__error" role="alert">{error}</p>}
       </div>
     </Overlay>

@@ -12,10 +12,10 @@ names the work, shows the note and opens the work; «تم» / Done clears it. Th
 It reads `app_mkt_returned_mine()` and clears with `app_mkt_returned_done(id)`: the caller's own unread
 `notifications` of kind `marketing_returned`, never anyone else's (20261226300000).
 
-Turning down, or asking for changes on, a content, publishing or report request a person sent closes it as `returned`
+Turning down, or asking for changes on, a content or publishing request a person sent closes it as `returned`
 («أُعيد للتعديل»), keeping the note, and tells them (not a person returning their own work). Sending the work again, or a
 later return of it, clears the row: one row per piece of work. Work the agent sent keeps `rejected` or `changes`, since
-nobody receives it back. A plan or a spend request turned down stays `rejected`. Coordinator decision, owner may reverse.
+nobody receives it back. A plan, spend or report request turned down stays `rejected` (Results returns reports on the client's path). Coordinator decision, owner may reverse.
 
 Today no screen opens a content, publishing or report request on this list: Content returns work through its own
 workflow (and calls the shared notice below), and reports go through the client's path (Results calls it too). The

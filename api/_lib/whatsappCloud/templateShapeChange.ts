@@ -52,9 +52,9 @@ export async function templateShapeChanged(wabaId: string, name: string, languag
   }
 
   // Flows on this account's lines (no lines named means every line).
-  const { data: flows, error: flowError } = await db.from('app_whatsapp_flows').select('id, status, sessions, graph, published_graph').in('status', ['draft', 'active', 'paused']);
+  const { data: flows, error: flowError } = await db.from('app_whatsapp_flows').select('id, status, version, sessions, graph, published_graph').in('status', ['draft', 'active', 'paused']);
   if (flowError) throw new Error(`Flows: ${flowError.message}`);
-  for (const f of (flows ?? []) as Array<{ id: string; status: string; sessions: string[] | null; graph: unknown; published_graph: unknown }>) {
+  for (const f of (flows ?? []) as Array<{ id: string; status: string; version?: number; sessions: string[] | null; graph: unknown; published_graph: unknown }>) {
     if (f.sessions && f.sessions.length > 0 && !f.sessions.some((s) => sessions.includes(s))) continue;
     const graph = stampSteps(f.graph, name, language, oldShape) ?? f.graph;
     const published = stampSteps(f.published_graph, name, language, oldShape) ?? f.published_graph;
@@ -63,7 +63,8 @@ export async function templateShapeChanged(wabaId: string, name: string, languag
     result.flows += 1;
     const pause = f.status === 'active' && stale(published, name, language, newShape);
     const { error } = await db.from('app_whatsapp_flows')
-      .update({ graph, published_graph: published, ...(pause ? { status: 'paused', updated_at: new Date().toISOString() } : {}) }).eq('id', f.id);
+      // A new version: an editor opened before this change cannot save over the stamped steps.
+      .update({ graph, published_graph: published, version: (f.version ?? 1) + 1, updated_at: new Date().toISOString(), ...(pause ? { status: 'paused' } : {}) }).eq('id', f.id);
     if (error) throw new Error(`Flows: ${error.message}`);
     if (pause) result.paused += 1;
   }

@@ -9,6 +9,9 @@
 -- company data. Rows saved before
 -- this release carry no shape and keep the earlier count check until the server gives them one.
 
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public.app_whatsapp_templates
   ADD COLUMN IF NOT EXISTS parts_shape text CHECK (parts_shape IS NULL OR parts_shape ~ '^(code|b[0-9]{1,3}h[01]u[0-9]c[01])$');
 
@@ -98,3 +101,5 @@ BEGIN
   IF to_regclass('storage.buckets') IS NULL THEN RETURN; END IF;
   UPDATE storage.buckets SET file_size_limit = 104857600 WHERE id = 'whatsapp-templates';
 END $$;
+
+COMMIT;

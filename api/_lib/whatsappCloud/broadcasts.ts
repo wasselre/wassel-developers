@@ -104,7 +104,9 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
         if (!(err instanceof HaberchatError)) throw err;
         const body = err.body as { code?: string; meta_code?: number | null; retryable?: boolean } | undefined;
         if (body?.code === 'LINE_REFUSED') downLines.add(row.session_name);
-        const retry = body?.retryable === true || body?.code === 'LINE_REFUSED';
+        // A template that changed under a claimed batch: the change returns the broadcast to drafts, so the customer
+        // waits there and gets the corrected message once it is scheduled again (release review R6).
+        const retry = body?.retryable === true || body?.code === 'LINE_REFUSED' || body?.code === 'TEMPLATE_VALUES_CHANGED';
         await done(null, { code: body?.code ?? null, meta_code: body?.meta_code ?? null, message: err.message.slice(0, 300) }, retry);
         if (retry) turn.retried += 1;
         else turn.failed += 1;

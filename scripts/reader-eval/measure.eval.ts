@@ -39,11 +39,16 @@ type Truth = { code: string; building: string; floor: string; model: string; kin
 interface TruthFile { fields: string[]; printed: Record<string, string[]>; units: Truth[] }
 
 const key = (code: string): string => code.toUpperCase().replace(/[\s\-_./]/g, '');
-const numberOf = (code: string): string => (code.match(/(\d+)\s*$/)?.[1] ?? '').replace(/^0+/, '');
+/** All the digits of a code, without leading zeros: "A-101" and "101" agree, "G.01" and "1.01" do not. */
+const numberOf = (code: string): string => code.replace(/\D/g, '').replace(/^0+/, '');
+/** The app writes floors in Arabic words («ارضي», «اول», «ثاني» …). */
+const ARABIC_FLOORS = ['ارضي', 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر'];
 const floorNumber = (floor: unknown): number | null => {
-  const s = String(floor ?? '').trim().toUpperCase();
+  const s = String(floor ?? '').trim().toUpperCase().replace(/^ال/, '').replace(/[أإ]/g, 'ا');
   if (!s) return null;
-  if (/^(G|GF|GROUND|ارضي|أرضي|الأرضي)$/.test(s)) return 0;
+  if (/^(G|GF|GROUND)$/.test(s)) return 0;
+  const word = ARABIC_FLOORS.indexOf(s);
+  if (word >= 0) return word;
   const n = s.match(/-?\d+/);
   return n ? Number(n[0]) : null;
 };

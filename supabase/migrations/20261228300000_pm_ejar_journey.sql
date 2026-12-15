@@ -79,7 +79,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- the server takes a send
--- {lease_id, actor, fees_paid_by}. Answers {journey, package, known_contract_ids, bo_uuid, token}.
+-- {lease_id, actor, fees_paid_by}. Answers {journey, package, known_contract_ids, bo_uuid, token, pdf_path}.
 CREATE FUNCTION public.app_pm_ejar_journey_claim(p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); ws uuid := app_private.pm_ws(); actor uuid := app_private.lz_uuid(p->>'actor');
@@ -148,6 +148,7 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object('token', tok, 'bo_uuid', o.bo_uuid, 'journey', app_private.pm_ejar_journey_state(j),
+    'pdf_path', 'pm-ejar/' || j.pdf_file_id || '.pdf',
     'known_contract_ids', (SELECT coalesce(jsonb_agg(x.contract_id), '[]'::jsonb) FROM public.app_pm_ejar_journeys x
                             WHERE x.workspace_id = ws AND x.id <> j.id AND x.contract_id IS NOT NULL),
     'package', jsonb_build_object(

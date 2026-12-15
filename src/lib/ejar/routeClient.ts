@@ -14,6 +14,18 @@ export interface EjarRouteAnswer {
   request_number?: string;
   ejar_status?: string;
   status_date?: string | null;
+  /** A send's progress (send_lease): never Ejar's ids or anyone's identity number. */
+  journey?: EjarSendView;
+  warnings?: Array<{ code: string; archiveBy?: string }>;
+}
+
+export interface EjarSendView {
+  status: 'running' | 'unknown' | 'refused' | 'failed' | 'awaiting_parties' | 'registered' | 'archived';
+  step: string;
+  contract_number: string | null;
+  pdf_saved: boolean;
+  archive_by: string | null;
+  refusal: { code: string; step: string | null; owners: string[] } | null;
 }
 
 /** Words for every code /api/ejar can answer with, [Arabic, English]. */
@@ -37,6 +49,36 @@ export const EJAR_ROUTE_WORDS: Record<string, [string, string]> = {
   permission_required: ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.'],
   sign_in_required: ['سجّل الدخول أولاً.', 'Sign in first.'],
   database_error: ['تعذّر الحفظ. لم يتغير شيء. حاول مرة أخرى.', 'Could not save. Nothing changed. Try again.'],
+  // Sending a lease (send_lease).
+  lease_required: ['اختر عقداً أولاً.', 'Choose a lease first.'],
+  lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
+  ejar_fees_payer: ['اختر من يدفع رسوم إيجار.', 'Choose who pays Ejar\'s fee.'],
+  ejar_brokerage_missing: ['لا توجد اتفاقية وساطة سارية في إيجار بين المكتب والمالك. أنشئها في موقع إيجار ثم أرسل مرة أخرى. لم يُرسل شيء.', 'There is no active brokerage agreement on Ejar between the office and the owner. Create it on Ejar\'s website, then send again. Nothing was sent.'],
+  ejar_not_ready: ['ينقص العقد بيانات يطلبها إيجار. أكملها ثم أرسل.', 'The lease still lacks details Ejar needs. Complete them, then send.'],
+  ejar_property_not_on_ejar: ['المبنى أو الوحدة غير مسجلين في إيجار بعد.', 'The building or unit is not registered on Ejar yet.'],
+  ejar_registered_by_hand: ['هذا العقد مسجّل، أو قيد التسجيل، يدوياً في سجل إيجار؛ لا يُرسل مرة ثانية.', 'This lease is registered, or being registered, by hand in the Ejar log; it is not sent a second time.'],
+  ejar_already_on_ejar: ['لهذا العقد رقم إيجار بالفعل.', 'This lease already has its Ejar number.'],
+  ejar_send_running: ['يُرسل هذا العقد إلى إيجار الآن. انتظر قليلاً ثم أعد المحاولة.', 'This lease is being sent to Ejar now. Wait a moment, then try again.'],
+  ejar_draft_archived: ['أرشف إيجار المسودة لأنها لم تُحدَّث 7 أيام. أرسل مرة أخرى لبدء مسودة جديدة.', 'Ejar archived the draft after 7 days without an update. Send again to start a new draft.'],
+  ejar_unknown_draft: ['لا نعرف إن أنشأ إيجار المسودة: توجد أكثر من مسودة مطابقة. راجعها في موقع إيجار قبل الإرسال.', 'We cannot tell whether Ejar made the draft: more than one draft matches. Check them on Ejar\'s website before sending.'],
+  ejar_property_acknowledgement: ['ينتظر إيجار موافقة المالك على العقار. أرسل مرة أخرى بعد موافقته.', 'Ejar is waiting for the owner to acknowledge the property. Send again once they have.'],
+  ejar_contract_rejected: ['رفض أحد الأطراف العقد في إيجار.', 'A party rejected the contract on Ejar.'],
+  ejar_contract_archived: ['أرشف إيجار العقد قبل موافقة الأطراف.', 'Ejar archived the contract before the parties approved it.'],
+  ejar_journey_not_found: ['هذا الإرسال إلى إيجار غير متاح.', 'This send to Ejar is not available.'],
+  // Warnings with a send.
+  draft_archive_soon: ['يؤرشف إيجار المسودة بعد 7 أيام بلا تحديث؛ أكمل الإرسال قبل ذلك.', 'Ejar archives a draft after 7 days without an update; finish the send before then.'],
+  pdf_not_offered: ['وثّق إيجار العقد لكنه لم يتح ملفه بعد. أعد المحاولة لاحقاً.', 'Ejar registered the contract but has not offered its file yet. Try again later.'],
+};
+
+/** What a send's progress says, [Arabic, English]; an unknown answer is never called sent or failed. */
+export const EJAR_SEND_STATUS: Record<EjarSendView['status'], [string, string]> = {
+  running: ['قيد الإرسال', 'Sending'],
+  unknown: ['لا نعرف بعد إن وصلت آخر خطوة؛ الإرسال التالي يتحقق من إيجار أولاً ولا يكررها.', 'Not yet known whether the last step reached Ejar; the next send checks Ejar first and never repeats it.'],
+  refused: ['أوقف إيجار الإرسال', 'Ejar stopped the send'],
+  failed: ['تعذّر الوصول إلى إيجار؛ لم يتغير شيء', 'Ejar could not be reached; nothing changed'],
+  awaiting_parties: ['أُرسل؛ ينتظر موافقة الأطراف برسالة من إيجار', 'Sent; waiting for the parties to approve by Ejar\'s SMS'],
+  registered: ['وثّقه إيجار', 'Registered on Ejar'],
+  archived: ['أرشف إيجار المسودة', 'Ejar archived the draft'],
 };
 
 /** Ejar's contract states (UAT-22) in words. An unknown state is shown as Ejar sent it. */
@@ -62,14 +104,17 @@ export class EjarRouteError extends Error {
   }
 }
 
-interface ErrorBody { error?: string; ejar?: { ar?: string | null; en?: string | null; code?: string | null }; missing?: string[] }
+interface ErrorBody { error?: string; ejar?: { ar?: string | null; en?: string | null; code?: string | null }; missing?: string[]; owners?: string[] }
 
 /** The plain sentence for a refusal: Ejar's own words when it sent them, then ours, never a code. */
 export function ejarRouteMessage(body: ErrorBody, ar: boolean): string {
   const ours = EJAR_ROUTE_WORDS[body.error ?? ''] ?? EJAR_ROUTE_WORDS.ejar_refused!;
   const code = body.ejar?.code ?? '';
   const theirs = (ar ? body.ejar?.ar : body.ejar?.en) ?? (ACTIVATION_ERRORS[code]?.[ar ? 'ar' : 'en'] ?? null);
-  return theirs ? `${ours[ar ? 0 : 1]} ${theirs}` : ours[ar ? 0 : 1];
+  // A missing brokerage agreement names the owner (A11).
+  const owners = body.owners?.filter(Boolean).join(ar ? '، ' : ', ');
+  const ourText = owners ? `${ours[ar ? 0 : 1]} ${ar ? 'المالك' : 'Owner'}: ${owners}.` : ours[ar ? 0 : 1];
+  return theirs ? `${ourText} ${theirs}` : ourText;
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -79,7 +124,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function ejarRoute(action: 'activate' | 'check_link' | 'contract_status', body: Record<string, unknown>, ar: boolean): Promise<EjarRouteAnswer> {
+export async function ejarRoute(action: 'activate' | 'check_link' | 'contract_status' | 'send_lease', body: Record<string, unknown>, ar: boolean): Promise<EjarRouteAnswer> {
   let res: Response;
   try {
     res = await fetch(EJAR_SERVICE, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ ...body, action }) });

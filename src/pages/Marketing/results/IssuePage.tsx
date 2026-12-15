@@ -20,7 +20,7 @@ import {
 import { MarketingPageHead } from '../MarketingPageHead';
 import { Funnel, Months } from './FunnelPage';
 import { lineLabel } from './labels';
-import { ISSUE_STATUS } from './ReportsPage';
+import { issueStatusWords } from './ReportsPage';
 import { ResultsTable } from './ResultsTable';
 import { CoverageNote, isNoAccess, refusal, Section, useLang, useLoad, type Lang } from './shared';
 
@@ -56,21 +56,23 @@ export function IssuePage() {
   const waiting = i.status === 'waiting';
   const noManage = i.can_manage ? undefined : t('يحتاج صلاحية «إعداد تقارير النتائج وإصدارها».', 'Needs the Prepare and issue results reports permission.');
   const notDone = waiting && i.approval && !i.approval.done ? t('ينتظر اكتمال اعتماد العميل، ويصدر وحده عند آخر اعتماد.', 'Waiting for the client’s approval; it is issued by itself at the last approval.') : undefined;
-  const settled = i.status === 'issued' ? t('صدر هذا التقرير.', 'This report is issued.') : i.status === 'withdrawn' ? t('سُحب هذا الإصدار.', 'This issue was withdrawn.') : undefined;
+  const settled = i.status === 'issued' ? t('صدر هذا التقرير.', 'This report is issued.') : i.status === 'withdrawn' ? (i.returned ? t('أُعيد هذا الإصدار للتعديل.', 'This issue was returned for changes.') : t('سُحب هذا الإصدار.', 'This issue was withdrawn.')) : undefined;
   const asked = i.changes_asked;
   return (
     <div className="mw-page mr-page mr-issue">
       <MarketingPageHead title={i.report.name} back={back} kind={t('إصدار تقرير', 'Report issue')}
-        tags={[{ key: 'status', label: ISSUE_STATUS[i.status][ar ? 0 : 1], tone: i.status === 'issued' ? 'success' : i.status === 'waiting' ? 'sand' : 'quiet' }]}
+        tags={[{ key: 'status', label: issueStatusWords(i, ar), tone: i.status === 'issued' ? 'success' : i.status === 'waiting' ? 'sand' : 'quiet' }]}
         primary={{ label: t('إصدار', 'Issue'), busy: busy === 'issue', disabledReason: settled ?? noManage ?? notDone,
           onClick: async () => { await act('issue', () => marketingResultsApi.issueAct(i.id, 'issue'), ['تعذّر الإصدار.', 'It could not be issued.']); } }}
         secondary={{ label: t('طباعة', 'Print'), onClick: () => window.print() }}
         menu={[{ key: 'withdraw', label: t('سحب هذا الإصدار', 'Withdraw this issue'), onClick: () => setWithdrawing(true),
-          disabledReason: i.status === 'withdrawn' ? t('سُحب هذا الإصدار.', 'This issue was withdrawn.') : noManage }]} />
+          disabledReason: i.status === 'withdrawn' ? settled : noManage }]} />
       {error && <p className="mr-error" role="alert">{error}</p>}
-      {asked && i.status === 'withdrawn' && <p className="app-notice" role="status">{t(
-        `طُلب تعديل: «${asked.note}». سُحب هذا الإصدار لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.`,
-        `Changes were asked for: “${asked.note}”. This issue was withdrawn because its numbers are kept as prepared; change the report, then issue it again.`)}</p>}
+      {i.status === 'withdrawn' && i.returned && <p className="app-notice" role="status">{asked?.note
+        ? t(`طُلب تعديل: «${asked.note}». أُعيد هذا الإصدار إلى من أعدّه لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.`,
+          `Changes were asked for: “${asked.note}”. This issue was returned to whoever prepared it because its numbers are kept as prepared; change the report, then issue it again.`)
+        : t('طُلب تعديل دون ملاحظة. أُعيد هذا الإصدار إلى من أعدّه لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.',
+          'Changes were asked for without a note. This issue was returned to whoever prepared it because its numbers are kept as prepared; change the report, then issue it again.')}</p>}
       <IssueBody issue={i} lang={lang} />
       {waiting && (
         <Section title={t('الملاحظة', 'Note')}>
@@ -124,7 +126,7 @@ export function IssueBody({ issue: i, lang }: { issue: ReportIssue; lang: Lang }
     <header className="mr-print__head">
       {/* On paper the page head is hidden: the issue names its report and, until issued, says it is not final (N-1). */}
       <h1 className="mr-print__title">{i.report.name}</h1>
-      {i.status !== 'issued' && <p className="mr-print__status">{ISSUE_STATUS[i.status][ar ? 0 : 1]}</p>}
+      {i.status !== 'issued' && <p className="mr-print__status">{issueStatusWords(i, ar)}</p>}
       <p className="mr-quiet">{[
         n.report.scope === 'all_clients' ? t('كل العملاء', 'Every client') : clientName(client, ar),
         n.report.project, t(`${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`, `${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`),

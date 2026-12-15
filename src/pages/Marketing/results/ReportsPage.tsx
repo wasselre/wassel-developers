@@ -27,6 +27,12 @@ export const ISSUE_STATUS: Record<IssueStatus, [string, string]> = {
   withdrawn: ['سُحب', 'Withdrawn'],
 };
 
+const RETURNED: [string, string] = ['أُعيد للتعديل', 'Returned for changes'];
+
+/** An issue's state in words: a withdrawal the client's change request made reads as returned for changes. */
+export const issueStatusWords = (i: { status: IssueStatus; returned?: boolean }, ar: boolean) =>
+  (i.status === 'withdrawn' && i.returned ? RETURNED : ISSUE_STATUS[i.status])[ar ? 0 : 1];
+
 export function ReportsPage() {
   const marketingResultsApi = useResultsApi();
   const { lang, ar, t } = useLang();
@@ -65,7 +71,7 @@ export function ReportsPage() {
             r.audience === 'client' ? t(`للعميل: ${clientName(client, ar) || t('عميل', 'a client')}`, `For the client: ${clientName(client, ar) || 'a client'}`)
               : r.scope === 'all_clients' ? t('للإدارة، كل العملاء', 'For management, every client') : t('للإدارة', 'For management'),
             PERIOD_LABEL[r.period][ar ? 0 : 1],
-            last ? t(`آخر إصدار ${dayWords(last.made_at.slice(0, 10), lang)}: ${ISSUE_STATUS[last.status][0]}`, `Last issue ${dayWords(last.made_at.slice(0, 10), lang)}: ${ISSUE_STATUS[last.status][1]}`) : t('لم يصدر بعد', 'Not issued yet'),
+            last ? t(`آخر إصدار ${dayWords(last.made_at.slice(0, 10), lang)}: ${issueStatusWords(last, true)}`, `Last issue ${dayWords(last.made_at.slice(0, 10), lang)}: ${issueStatusWords(last, false)}`) : t('لم يصدر بعد', 'Not issued yet'),
           ].join(' · ')}</span>
         </span>
         <Chevron className="mr-row__go" size={18} aria-hidden />
@@ -155,7 +161,7 @@ export function ReportPage() {
             <li key={i.id}><Link className="mr-row" to={`/m/results/reports/issues/${i.id}${location.search}`}>
               <span className="mr-row__main">
                 <span className="mr-row__title">{t(`${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`, `${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`)}</span>
-                <span className="mr-row__sub">{ISSUE_STATUS[i.status][ar ? 0 : 1]} · {t(`أُعدّ ${dayWords(i.made_at.slice(0, 10), lang)}`, `Made ${dayWords(i.made_at.slice(0, 10), lang)}`)}</span>
+                <span className="mr-row__sub">{issueStatusWords(i, ar)} · {t(`أُعدّ ${dayWords(i.made_at.slice(0, 10), lang)}`, `Made ${dayWords(i.made_at.slice(0, 10), lang)}`)}</span>
               </span>
               <Chevron className="mr-row__go" size={18} aria-hidden />
             </Link></li>

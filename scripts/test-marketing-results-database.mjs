@@ -294,5 +294,27 @@ await check('the source rule: off until a company switches it on, changed only w
   await refused(() => rpc('owner', 'app_sales_source_campaign_set', K3, C1), /source_campaign_late/);
 });
 
+await check('a change request returns the issue to whoever prepared it; a person\'s own withdrawal is not a return', async () => {
+  await rpc('manager', 'app_mkt_approval_path_save', A, 'report', [{ who: 'person', user_id: U.owner }]);
+  const report = await rpc('manager', 'app_mkt_report_save', { name: 'Client A returned', audience: 'client', client_id: A, period: 'custom' });
+  const waiting = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  assert.equal(waiting.status, 'waiting');
+  await rpc('owner', 'app_mkt_approval_decide', 'report', waiting.id, 'changes', 'Show the exhibition month.');
+  const back = await rpc('manager', 'app_mkt_report_issue_get', waiting.id);
+  assert.deepEqual([back.status, back.returned, back.changes_asked?.note], ['withdrawn', true, 'Show the exhibition month.']);
+  const listed = (await rpc('manager', 'app_mkt_reports_list', A)).reports.find((r) => r.id === report.id);
+  assert.equal(listed.issues[0].returned, true, 'the list says it was returned');
+  // The notice goes to the preparer through Plans/Home's shared helper, once that helper is in the chain.
+  if (await scalar(`select to_regprocedure('app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)') is not null`)) {
+    assert.equal(await scalar(`select count(*)::int from notifications where user_id=$1 and kind='marketing_returned'`, [U.manager]), 1, 'the preparer is told');
+  }
+  // A person's own withdrawal is not a return, and «returned» cannot be set or cleared afterwards.
+  const pulled = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await rpc('manager', 'app_mkt_report_issue_act', pulled.id, 'withdraw', null);
+  assert.deepEqual(await rpc('manager', 'app_mkt_report_issue_get', pulled.id).then((i) => [i.status, i.returned]), ['withdrawn', false]);
+  await refused(() => q(`update app_mkt_report_issues set returned=true where id=$1`, [pulled.id]), /report_issue_frozen/);
+  await refused(() => q(`update app_mkt_report_issues set returned=false where id=$1`, [waiting.id]), /report_issue_frozen/);
+});
+
 console.log(`${passed} marketing results checks passed`);
 await db.close?.();

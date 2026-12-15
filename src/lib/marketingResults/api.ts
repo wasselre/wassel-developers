@@ -156,7 +156,7 @@ export type ReportSection = 'summary' | 'funnel' | 'campaigns' | 'sources' | 'pr
 export const REPORT_SECTIONS: ReportSection[] = ['summary', 'funnel', 'campaigns', 'sources', 'projects', 'journeys'];
 export type IssueStatus = 'waiting' | 'issued' | 'withdrawn';
 
-export interface ReportIssueSummary { id: string; from: string; to: string; status: IssueStatus; made_at: string; issued_at: string | null }
+export interface ReportIssueSummary { id: string; from: string; to: string; status: IssueStatus; returned?: boolean; made_at: string; issued_at: string | null }
 export interface ResultsReportDef {
   id: string;
   name: string;
@@ -219,6 +219,8 @@ export interface ReportIssue {
   };
   note: string | null;
   status: IssueStatus;
+  /** Withdrawn because the client asked for changes, not by a person's own withdrawal. */
+  returned?: boolean;
   made_at: string;
   issued_at: string | null;
   withdrawn_at: string | null;

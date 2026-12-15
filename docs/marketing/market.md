@@ -91,8 +91,9 @@ the plan; the plan itself is not changed.
 A plan change is refused (`market_plans_missing`) where «الخطط» is not in the chain yet or does not take that kind. Every new card is also written to
 the agent's log on «الرئيسية» (`app_mkt_agent_note`, area `market`, outcome `proposed`) once that log exists.
 
-Both lists filter by one of our projects: «الفرص» by the opportunity's project, «المنافسون» by competing with it
-(linked to one of the competitor's projects, else in the same city and district, as the agent pairs them).
+Both lists follow the workspace's project picker (`?project=`): «الفرص» shows that project's opportunities, «المنافسون»
+the competitors competing with it (linked to one of their projects, else in the same city and district, as the agent
+pairs them).
 
 ## Not reused
 
@@ -103,8 +104,10 @@ this product does not serve and on page scraping, which the lawful-data rule ref
 ## On a project's Marketing tab
 
 `app_mkt_project_competition_brief(project)` (migration `20261221300000`) gives Projects & Inventory → a project →
-«التسويق» a short competition brief: competitors on the project (paired as the agent pairs them), their lowest latest
-price, our starting price, the gap, their ads in 30 days and, with `indicators_view`, the district's price per metre.
-It needs `market_watch.competitors_view` and the project's marketing client; otherwise, or with no competitor, it
+«التسويق» a short competition brief: competitors on the project (paired as the agent pairs them), the lowest of
+their projects' latest prices seen in the last 180 days, our starting price, the gap (like with like, as the agent compares), their ads in 30 days on the
+competing projects (null when none was ever recorded) and, with `indicators_view`, the district's price per metre.
+Each item has `kind` (`count`, `money` in riyals, `percent`) and, for a seen price, `as_of`. It needs
+`market_watch.competitors_view` and the project's marketing client; otherwise, or with no competitor, it
 answers null. Its link opens «المنافسون» filtered to the project (`/m/market?project=`).
 

@@ -45,7 +45,8 @@ export function OpportunitiesPage() {
   const [failed, setFailed] = useState<unknown>(null);
   const [search, setSearch] = useState('');
   const [makes, setMakes] = useState<string[]>([]);
-  const [ourProject, setOurProject] = useState('');
+  // The workspace's project picker (?project=) narrows the cards to that project.
+  const ourProject = new URLSearchParams(location.search).get('project') ?? '';
   const [approving, setApproving] = useState<Opportunity | null>(null);
   const [adding, setAdding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -135,9 +136,6 @@ export function OpportunitiesPage() {
   if (!data) return <div className="mw-page mk-page">{head}<LoadingShapes variant="cards" label={t('جارٍ تحميل الفرص…', 'Loading opportunities…')} /></div>;
 
   const c = data.counts;
-  const projectOptions = (data.our_project_options ?? []).filter((p) => !clientId || !p.client_id || p.client_id === clientId)
-    .map((p) => ({ value: p.id, label: p.name }));
-  const projectName = projectOptions.find((p) => p.value === ourProject)?.label ?? '';
   const narrowed = Boolean(search.trim()) || makes.length > 0 || Boolean(ourProject);
   const anyAtAll = c.open + c.done + c.dismissed > 0;
   const emptyText = status === 'done' ? t('لم تُعتمد فرصة بعد.', 'No opportunity has been approved yet.')
@@ -164,13 +162,7 @@ export function OpportunitiesPage() {
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث في الفرص', 'Search opportunities')}
         quickFilters={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((k) => ({ key: k, label: say(ACTIONS[k], ar) }))}
         activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed}
-        extraFilters={ourProject ? [{ key: 'project', label: `${t('مشروعنا', 'Our project')}: ${projectName}`, onRemove: () => setOurProject('') }] : []}
-        moreFiltersLabel={t('مشروعنا', 'Our project')}
-        moreFilters={projectOptions.length > 0 ? (
-          <SearchPicker label={t('مشروعنا', 'Our project')} value={ourProject} recentKey="market-our-project"
-            options={[{ value: '', label: t('كل مشاريعنا', 'All our projects') }, ...projectOptions]} onChange={setOurProject} />
-        ) : undefined}
-        onClearFilters={() => { setSearch(''); setMakes([]); setOurProject(''); }} />
+        onClearFilters={() => { setSearch(''); setMakes([]); }} />
       {rows.length === 0
         ? (narrowed ? null : <EmptyState message={emptyText} />)
         : <ul className="mk-cards" aria-label={t('الفرص', 'Opportunities')}>{rows.map((o) => {

@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls } from '@/components/ui/standard/ListControls';
-import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
@@ -33,9 +32,9 @@ export function CompetitorsPage() {
   const [failed, setFailed] = useState<unknown>(null);
   const [search, setSearch] = useState('');
   const [chips, setChips] = useState<string[]>([]);
-  // A project's Marketing tab links here with ?project= to show who competes with it.
+  // The workspace's project picker (?project=, also the link from a project's Marketing tab) shows who competes with it.
   const [params] = useSearchParams();
-  const [ourProject, setOurProject] = useState(() => params.get('project') ?? '');
+  const ourProject = params.get('project') ?? '';
   const [adding, setAdding] = useState(false);
 
   // The archive is a chip, not a box (P13.S2: at most four figures): it reads another list from the server.
@@ -70,9 +69,7 @@ export function CompetitorsPage() {
       ? [{ key: 'opportunities', label: t('لهم فرص مفتوحة', 'With open opportunities'), value: live.filter((c) => (c.open_opportunities ?? 0) > 0).length }]
       : []),
   ] : [];
-  const projectOptions = (data?.our_project_options ?? []).filter((p) => !clientId || p.client_id === clientId)
-    .map((p) => ({ value: p.id, label: p.name }));
-  const projectName = projectOptions.find((p) => p.value === ourProject)?.label ?? '';
+
 
   const showClient = !clientId && clients.length > 1;
   const columns: DataColumn<Row>[] = [
@@ -127,13 +124,7 @@ export function CompetitorsPage() {
           { key: 'archived', label: data.figures.archived > 0 ? t(`المؤرشفون (${data.figures.archived})`, `Archived (${data.figures.archived})`) : t('المؤرشفون', 'Archived') }]}
         activeFilters={chips} onActiveFiltersChange={(next) => { setChips(next); if (next.includes('archived')) setBox('all'); }}
         resultCount={rows.length} totalShownElsewhere={!archived}
-        extraFilters={ourProject ? [{ key: 'project', label: `${t('ينافس', 'Competes with')}: ${projectName}`, onRemove: () => setOurProject('') }] : []}
-        moreFiltersLabel={t('مشروعنا', 'Our project')}
-        moreFilters={projectOptions.length > 0 ? (
-          <SearchPicker label={t('ينافس مشروعنا', 'Competes with our project')} value={ourProject} recentKey="market-our-project"
-            options={[{ value: '', label: t('كل مشاريعنا', 'All our projects') }, ...projectOptions]} onChange={setOurProject} />
-        ) : undefined}
-        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setOurProject(''); setBox('all'); }} />
+        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); }} />
       <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
         filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
         empty={archived

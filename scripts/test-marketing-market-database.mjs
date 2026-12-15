@@ -251,8 +251,14 @@ await check('a project\'s Marketing tab gets its competition brief, or nothing',
   assert.ok(brief.items.length <= 6);
   const figure = (en) => brief.items.find((x) => x.label_en === en)?.value;
   assert.ok(figure('Competitors') >= 1);
-  assert.equal(Number(figure('Our price from')), 1000000);
-  assert.ok(figure('Their lowest price seen') != null);
+  assert.equal(Number(figure('Our price from (SAR)')), 1000000);
+  assert.ok(figure('Their lowest price seen (SAR)') != null);
+  assert.ok(brief.items.every((x) => ['count', 'money', 'percent'].includes(x.kind)));
+  // Our villas are not compared with their apartments: no price, no gap, rather than a wrong one.
+  const onVillas = await rpc('manager', 'app_mkt_project_competition_brief', uuid(502));
+  assert.ok(onVillas, 'their apartments are still competitors on the district');
+  assert.equal(onVillas.items.find((x) => x.label_en === 'Their lowest price seen (SAR)').value, null);
+  assert.equal(onVillas.items.find((x) => x.label_en === 'Their price against ours (%)').value, null);
   assert.equal(await rpc('plain', 'app_mkt_project_competition_brief', OUR), null, 'without competitors_view');
   assert.equal(await rpc('manager', 'app_mkt_project_competition_brief', uuid(999)), null, 'not one of our projects');
 });
@@ -297,6 +303,14 @@ await check('each client\'s competitors and opportunities stay its own', async (
   const made = await rpc('manager', 'app_mkt_market_opportunity_add', { client_id: A, title: 'محتوى', action: 'content', project_id: PA });
   const doneA = await rpc('manager', 'app_mkt_market_opportunity_approve', made.id, {});
   assert.equal(await scalar('select mkt_client_id from mos_writing_cards where id=$1', [doneA.result_id]), A);
+});
+
+await check('a competition brief never reaches another client\'s project', async () => {
+  // The agency works for client A only: client B's project gives it nothing, even with competitors to compare.
+  await rpc('manager', 'app_mkt_market_project_save', { competitor_id: (await rpc('manager', 'app_mkt_market_competitors', B, false)).competitors[0].id,
+    name: 'مشروع منافس ب', district: 'النرجس' });
+  assert.ok(await rpc('manager', 'app_mkt_project_competition_brief', PB), 'the manager sees client B');
+  assert.equal(await rpc('agency', 'app_mkt_project_competition_brief', PB), null, 'another client');
 });
 
 await check('removing an observation is undoable and only by its recorder or a keeper of the file', async () => {

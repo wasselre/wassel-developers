@@ -141,6 +141,19 @@ await check('a sale counts for its original campaign months later (cohort)', asy
   assert.equal(Number(c1.sales_value), 500000);
   assert.equal(c1.value_status, 'known');
   assert.deepEqual([Number(c1.cost_per_sale), Number(c1.roas), c1.roas_status], [1000, 500, 'known']);
+  // A person's correction of the reservation (Paid ads → cost per reservation) moves its credit here too, so both
+  // screens agree; removed afterwards so the later checks see the original credit.
+  const r1 = await scalar(`select id from records where model_id=$1 and data->>'reservation_number'='R-1'`, [M.reservations]);
+  const stamped = await scalar('select count(*)::int from app_attribution_stamps where record_id=$1', [r1]);
+  if (stamped) {
+    await q(`alter table app_attribution_overrides disable trigger user`);
+    await q(`insert into app_attribution_overrides(record_id,model,touch,reason) values($1,'last',jsonb_build_object('campaign_id',$2::text),'TEST correction')`, [r1, C2]);
+    const fixed = await rpc('manager', 'app_mkt_results', { ...OCT, group: 'campaign', basis: 'cohort' });
+    assert.equal(row(fixed, C1)?.sales ?? 0, 0, 'the corrected sale leaves the original campaign');
+    assert.equal(row(fixed, C2).sales, 2, 'and counts for the corrected one');
+    await q('delete from app_attribution_overrides where record_id=$1', [r1]);
+    await q(`alter table app_attribution_overrides enable trigger user`);
+  } else assert.fail('the signed reservation was not stamped');
 });
 
 await check('every reader keeps marketing clients apart', async () => {

@@ -123,12 +123,15 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- the events behind every number
--- In the cohort view a later step is credited to how the client arrived (first) or to the last touch known when
--- the step happened (last): a sale months later counts for the ad that brought the client back.
-CREATE FUNCTION app_private.mkt_cohort_touch(p_client uuid, p_arrival jsonb, p_model text, p_at timestamptz) RETURNS jsonb
+-- In the cohort view a later step is credited as the Paid ads report credits it: a person's correction of that visit
+-- or reservation first, then the touch stamped on it when it happened (app_private.attribution_effective, frozen at
+-- the step's time); a record with neither falls back to how the client arrived (first) or to the last touch known
+-- when the step happened (last). A sale months later counts for the ad that brought the client back.
+CREATE FUNCTION app_private.mkt_cohort_touch(p_record uuid, p_client uuid, p_arrival jsonb, p_model text, p_at timestamptz) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT CASE WHEN p_model = 'last' AND p_at IS NOT NULL
-    THEN coalesce(nullif(app_private.attribution_asof(p_client, p_at)->'last', 'null'::jsonb), p_arrival) ELSE p_arrival END $$;
+  SELECT coalesce(nullif(app_private.attribution_effective(p_record, p_model), 'null'::jsonb),
+    CASE WHEN p_model = 'last' AND p_at IS NOT NULL
+      THEN coalesce(nullif(app_private.attribution_asof(p_client, p_at)->'last', 'null'::jsonb), p_arrival) ELSE p_arrival END) $$;
 
 -- One row per step: interest (a new client), visit, booking (a signed reservation), sale.
 --   basis 'period': what happened in the period, each step credited by its own stamp (as known when it was made).
@@ -176,18 +179,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
          app_private.commerce_num(x.data->>'agreed_price'), false, (SELECT y.answer FROM answers y WHERE y.id = x.client)
     FROM res x WHERE p_basis = 'period' AND x.status = 'sold' AND x.sold_day BETWEEN p_from AND p_to
   UNION ALL
-  SELECT 'visit', v.id, v.client, v.day, app_private.mkt_cohort_touch(a.id, a.touch, p_model, v.created_at), coalesce(app_private.mkt_record_project(v.data), app_private.mkt_record_project(a.data)), NULL, false,
+  SELECT 'visit', v.id, v.client, v.day, app_private.mkt_cohort_touch(v.id, a.id, a.touch, p_model, v.created_at), coalesce(app_private.mkt_record_project(v.data), app_private.mkt_record_project(a.data)), NULL, false,
          a.data->>'heard_about_us'
     FROM visits v JOIN arrived a ON a.id = v.client WHERE p_basis = 'cohort' AND v.created_at >= a.created_at
   UNION ALL
   SELECT 'booking', x.id, x.client, coalesce(x.signed_day, x.made_day),
-         app_private.mkt_cohort_touch(a.id, a.touch, p_model, coalesce(x.signed_at, x.created_at)),
+         app_private.mkt_cohort_touch(x.id, a.id, a.touch, p_model, coalesce(x.signed_at, x.created_at)),
          coalesce(app_private.mkt_record_project(x.data), app_private.mkt_record_project(a.data)), NULL,
          coalesce(x.status, '') IN ('cancelled', 'expired'), a.data->>'heard_about_us'
     FROM res x JOIN arrived a ON a.id = x.client WHERE p_basis = 'cohort' AND x.signed
   UNION ALL
   SELECT 'sale', x.id, x.client, coalesce(x.sold_day, x.made_day),
-         app_private.mkt_cohort_touch(a.id, a.touch, p_model, coalesce(x.sold_at, x.created_at)),
+         app_private.mkt_cohort_touch(x.id, a.id, a.touch, p_model, coalesce(x.sold_at, x.created_at)),
          coalesce(app_private.mkt_record_project(x.data), app_private.mkt_record_project(a.data)),
          app_private.commerce_num(x.data->>'agreed_price'), false, a.data->>'heard_about_us'
     FROM res x JOIN arrived a ON a.id = x.client WHERE p_basis = 'cohort' AND x.status = 'sold' $$;

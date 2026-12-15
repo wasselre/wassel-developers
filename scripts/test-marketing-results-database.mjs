@@ -339,6 +339,12 @@ await check('a returned report reaches someone who can change it when the prepar
   const toldGone = await told(gone.id);
   assert.ok(toldGone.includes(U.manager), 'a manager of client A is told');
   assert.ok(!toldGone.includes(U.viewer) && !toldGone.includes(U.owner), 'not the preparer who cannot open it, nor the asker');
+  // A preparer who may read reports but no longer prepare them (the agency) is not the one who can act: a manager is told.
+  const viewOnly = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await q(`update app_mkt_report_issues set made_by=$2 where id=$1`, [viewOnly.id, U.agency]);
+  await rpc('owner', 'app_mkt_approval_decide', 'report', viewOnly.id, 'changes', 'Check the spend.');
+  const toldView = await told(viewOnly.id);
+  assert.ok(toldView.includes(U.manager) && !toldView.includes(U.agency), 'a manager, not the view-only preparer');
   // A preparer who can open it is the only one told.
   const fine = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
   await rpc('owner', 'app_mkt_approval_decide', 'report', fine.id, 'changes', 'One more change.');

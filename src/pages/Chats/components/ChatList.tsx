@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { chatPath, useChatsBasePath } from '../chatsBasePath';
 import { RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { usePermission } from '@/hooks/usePermission';
+import { useCan } from '@/lib/access/useAccess';
 import StartChatModal from './StartChatModal';
 import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
 import { deviceIdString, matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
@@ -322,10 +322,11 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   }, [lineChats, search, clientOf, advertiserOf, contactOf, officerOf]);
 
   // A client's chat whose client record cannot load for this person still files under Clients (linkedClientChat).
-  const canReadClients = usePermission(clientsModel?.id ?? '', 'view');
+  // Only someone who reads every client loads them all; for anyone else a missing record is not a deleted client.
+  const readsEveryClient = useCan('sales', 'clients.view') === 'all';
   const isClientChat = useCallback((chat: AppRecord) => clientOf(chat) !== null
-    || (!isOperationsChat(chat.data as Record<string, unknown>, waDevices) && linkedClientChat(chat.data as Record<string, unknown>, canReadClients)),
-  [clientOf, canReadClients, waDevices]);
+    || (!isOperationsChat(chat.data as Record<string, unknown>, waDevices) && linkedClientChat(chat.data as Record<string, unknown>, readsEveryClient)),
+  [clientOf, readsEveryClient, waDevices]);
   const clientChats = useMemo(() => searched.filter(isClientChat), [searched, isClientChat]);
 
   // Clients whose WhatsApp follow-up is parked WAITING on the customer

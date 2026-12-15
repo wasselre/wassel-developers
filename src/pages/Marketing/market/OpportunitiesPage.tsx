@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls } from '@/components/ui/standard/ListControls';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -27,7 +28,8 @@ import { MarketingPageHead } from '../MarketingPageHead';
 import { ClientChoice, isNoAccess, useMarketHref, useNewRowClient, useText } from './shared';
 import './market.css';
 
-type Box = 'open' | OpportunityAction | 'done' | 'dismissed';
+// The boxes are the three states; what each opportunity would make is a chip (P13.S2: at most four figures).
+type Box = 'open' | 'done' | 'dismissed';
 const OBJECTIVES: [string, string, string][] = [
   ['leads', 'عملاء مهتمون', 'Leads'], ['awareness', 'انتشار', 'Awareness'], ['traffic', 'زيارات', 'Traffic'], ['sales', 'مبيعات', 'Sales'], ['other', 'أخرى', 'Other'],
 ];
@@ -43,6 +45,8 @@ export function OpportunitiesPage() {
   const [data, setData] = useState<OpportunityList | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const [search, setSearch] = useState('');
+  const [makes, setMakes] = useState<string[]>([]);
+  const [ourProject, setOurProject] = useState('');
   const [approving, setApproving] = useState<Opportunity | null>(null);
   const [adding, setAdding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -53,7 +57,7 @@ export function OpportunitiesPage() {
   const setActionError = (text: string) => { setActionErrorText(text); if (text) setAttempt((n) => n + 1); };
   const scrolled = useRef(false);
 
-  const status: OpportunityStatus = box === 'done' || box === 'dismissed' ? box : 'open';
+  const status: OpportunityStatus = box;
   const load = useCallback(async (look: boolean) => {
     setFailed(null);
     try {
@@ -72,10 +76,11 @@ export function OpportunitiesPage() {
   }, [data, location.hash]);
 
   const rows = useMemo(() => (data?.opportunities ?? []).filter((o) => {
-    if ((box === 'content' || box === 'campaign' || box === 'plan') && o.action !== box) return false;
+    if (makes.length && !makes.includes(o.action)) return false;
+    if (ourProject && o.project_id !== ourProject) return false;
     if (search.trim() && !searchMatches(search, opportunityHeadline(o, language), o.competitor_name ?? undefined, o.project_name ?? undefined, o.why ?? undefined)) return false;
     return true;
-  }), [data, box, search, language]);
+  }), [data, makes, ourProject, search, language]);
 
   const can = data?.can;
   const settings = data?.settings ?? null;
@@ -87,7 +92,7 @@ export function OpportunitiesPage() {
     try {
       const r = await marketApi.scan(clientId, true);
       await load(false);
-      setNotice(r.found > 0 ? t(`وجد الوكيل ${r.found} فرصة جديدة.`, `The agent found ${r.found} new opportunities.`) : t('لم يجد الوكيل فرصًا جديدة.', 'The agent found nothing new.'));
+      setNotice(r.found > 0 ? t(`فرص جديدة: ${r.found}.`, `The agent found ${r.found} new opportunities.`) : t('لم يجد الوكيل فرصًا جديدة.', 'The agent found nothing new.'));
     } catch (e) { setActionError(refusal(e, ar, ['تعذّر الفحص. حاول مرة أخرى.', 'The check could not run. Try again.'])); }
     finally { setScanning(false); }
   }
@@ -108,7 +113,7 @@ export function OpportunitiesPage() {
   const head = (
     <MarketingPageHead title={t('الفرص', 'Opportunities')}
       help={<>
-        <p>{t('وكيل السوق يقرأ ملفات المنافسين بعد كل تسجيل وعند فتح هذه الصفحة، ويقترح فرصة جاهزة: طلب محتوى للكاتب، أو حملة مسودة، أو تعديلًا في الخطة.',
+        <p>{t('وكيل السوق الذكي يقرأ ملفات المنافسين بعد كل رصد وعند فتح هذه الصفحة، ويقترح فرصة جاهزة: طلب محتوى للكاتب، أو مسودة حملة، أو تعديلًا في الخطة.',
           'The market agent reads the competitors’ files after each record and when this page opens, and suggests a ready opportunity: a content request for the writer, a draft campaign or a plan change.')}</p>
         <p>{t('لا يُنفَّذ شيء قبل أن يعتمده أحد. الحملة تُنشأ مسودة بلا ميزانية، وطلب المحتوى يبدأ في الكاتب لتكمله وترسله، ولا يغيّر الوكيل أي سعر.',
           'Nothing happens until someone approves it. A campaign is made as a draft with no budget, a content request starts in the writer for you to finish and send, and the agent never changes a price.')}</p>
@@ -117,7 +122,7 @@ export function OpportunitiesPage() {
       menu={[
         { key: 'scan', label: scanning ? t('جارٍ الفحص…', 'Checking…') : t('افحص الآن', 'Check now'), onClick: () => void scanNow(),
           disabledReason: !can?.opportunities_add ? t('يحتاج صلاحية «إضافة فرصة».', 'Needs the Add an opportunity permission.') : scanning ? t('جارٍ الفحص…', 'Checking…') : undefined },
-        { key: 'settings', label: t('إعدادات الوكيل', 'Agent settings'), onClick: () => setSettingsOpen(true), disabledReason: settingsReason },
+        { key: 'settings', label: t('إعدادات وكيل السوق الذكي', 'Agent settings'), onClick: () => setSettingsOpen(true), disabledReason: settingsReason },
         { key: 'competitors', label: t('المنافسون', 'Competitors'), onClick: () => navigate(href('/m/market')) },
       ]}
       note={settings?.scanned_at ? t(`آخر فحص ${day(settings.scanned_at, language)}`, `Last checked ${day(settings.scanned_at, language)}`) : undefined} />
@@ -131,6 +136,11 @@ export function OpportunitiesPage() {
   if (!data) return <div className="mw-page mk-page">{head}<LoadingShapes variant="cards" label={t('جارٍ تحميل الفرص…', 'Loading opportunities…')} /></div>;
 
   const c = data.counts;
+  const projectOptions = (data.our_project_options ?? []).filter((p) => !clientId || !p.client_id || p.client_id === clientId)
+    .map((p) => ({ value: p.id, label: p.name }));
+  const projectName = projectOptions.find((p) => p.value === ourProject)?.label ?? '';
+  const narrowed = Boolean(search.trim()) || makes.length > 0 || Boolean(ourProject);
+  const anyAtAll = c.open + c.done + c.dismissed > 0;
   const emptyText = status === 'done' ? t('لم تُعتمد فرصة بعد.', 'No opportunity has been approved yet.')
     : status === 'dismissed' ? t('لا فرص مستبعدة.', 'No dismissed opportunities.')
       : t('لا فرص مفتوحة. سجّل أسعار المنافسين وإعلاناتهم وعروضهم، وسيقترح الوكيل ما يستحق العمل.', 'No open opportunities. Record competitors’ prices, ads and offers, and the agent will suggest what is worth acting on.');
@@ -139,25 +149,31 @@ export function OpportunitiesPage() {
     <div className="mw-page mk-page">
       {head}
       {settings && !settings.agent_on && (
-        <p className="mk-note" role="note">{t('الوكيل متوقف لهذا العميل: لا يقترح فرصًا جديدة حتى يُشغَّل من «إعدادات الوكيل».', 'The agent is off for this client: it suggests nothing new until it is turned on in Agent settings.')}</p>
+        <p className="mk-note" role="note">{t('الوكيل متوقف لهذا العميل: لا يقترح فرصًا جديدة حتى يُشغَّل من «إعدادات وكيل السوق الذكي».', 'The agent is off for this client: it suggests nothing new until it is turned on in Agent settings.')}</p>
       )}
       {notice && <p className="mk-note" role="status">{notice}</p>}
       {actionError && <FailureBanner message={actionError} attempt={attempt} onClose={() => setActionError('')} />}
-      <KeyFigures label={t('أرقام الفرص', 'Opportunity figures')} selected={box}
-        onSelect={(key) => setBox((current) => (current === key && key !== 'open' ? 'open' : key as Box))}
-        items={[
-          { key: 'open', label: t('مفتوحة', 'Open'), value: c.open },
-          { key: 'content', label: say(ACTIONS.content, ar), value: c.content },
-          { key: 'campaign', label: say(ACTIONS.campaign, ar), value: c.campaign },
-          { key: 'plan', label: say(ACTIONS.plan, ar), value: c.plan },
-          { key: 'done', label: t('معتمدة', 'Approved'), value: c.done },
-          { key: 'dismissed', label: t('مستبعدة', 'Dismissed'), value: c.dismissed },
-        ]} />
+      {anyAtAll && (
+        <KeyFigures label={t('ملخص الفرص', 'Opportunity figures')} selected={box}
+          onSelect={(key) => setBox((current) => (current === key && key !== 'open' ? 'open' : key as Box))}
+          items={[
+            { key: 'open', label: t('مفتوحة', 'Open'), value: c.open },
+            { key: 'done', label: t('معتمدة', 'Approved'), value: c.done },
+            { key: 'dismissed', label: t('مستبعدة', 'Dismissed'), value: c.dismissed },
+          ]} />
+      )}
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث في الفرص', 'Search opportunities')}
-        quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={rows.length} totalShownElsewhere
-        outsideFiltersOn={box === 'open' ? 0 : 1} onClearFilters={() => { setSearch(''); setBox('open'); }} />
+        quickFilters={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((k) => ({ key: k, label: say(ACTIONS[k], ar) }))}
+        activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed}
+        extraFilters={ourProject ? [{ key: 'project', label: `${t('مشروعنا', 'Our project')}: ${projectName}`, onRemove: () => setOurProject('') }] : []}
+        moreFiltersLabel={t('مشروعنا', 'Our project')}
+        moreFilters={projectOptions.length > 0 ? (
+          <SearchPicker label={t('مشروعنا', 'Our project')} value={ourProject} recentKey="market-our-project"
+            options={[{ value: '', label: t('كل مشاريعنا', 'All our projects') }, ...projectOptions]} onChange={setOurProject} />
+        ) : undefined}
+        onClearFilters={() => { setSearch(''); setMakes([]); setOurProject(''); }} />
       {rows.length === 0
-        ? (search ? null : <EmptyState message={emptyText} />)
+        ? (narrowed ? null : <EmptyState message={emptyText} />)
         : <ul className="mk-cards" aria-label={t('الفرص', 'Opportunities')}>{rows.map((o) => {
             const needs = approvalNeeds(o, data.can, ar);
             return (
@@ -193,8 +209,11 @@ export function OpportunitiesPage() {
                       </Button>
                     </>
                   )}
-                  {o.status === 'dismissed' && (data.can.opportunities_add || data.can.opportunities_decide) && (
-                    <Button tone="quiet" onClick={() => void dismiss(o, false)}>{t('أعد فتحها', 'Reopen')}</Button>
+                  {o.status === 'dismissed' && (
+                    <Button tone="quiet" onClick={() => void dismiss(o, false)}
+                      disabledReason={!data.can.opportunities_add && !data.can.opportunities_decide ? t('يحتاج صلاحية «إضافة فرصة».', 'Needs the Add an opportunity permission.') : undefined}>
+                      {t('أعد فتحها', 'Reopen')}
+                    </Button>
                   )}
                 </div>
               </li>
@@ -215,8 +234,8 @@ export function OpportunitiesPage() {
 
 function resultNotice(o: Opportunity, ar: boolean) {
   if (o.result_subject === 'writing_card') return ar ? 'اعتُمدت الفرصة وأُنشئ طلب محتوى في الكاتب.' : 'Approved: a content request was made in the writer.';
-  if (o.result_subject === 'campaign') return ar ? 'اعتُمدت الفرصة وأُنشئت حملة مسودة بلا ميزانية.' : 'Approved: a draft campaign with no budget was made.';
-  return ar ? 'اعتُمدت الفرصة وسُجّل التعديل المطلوب في الخطة.' : 'Approved: the plan change was recorded.';
+  if (o.result_subject === 'campaign') return ar ? 'اعتُمدت الفرصة وأُنشئت مسودة حملة بلا ميزانية.' : 'Approved: a draft campaign with no budget was made.';
+  return ar ? 'اعتُمدت الفرصة وأُضيف التعديل المقترح إلى سجل الخطة.' : 'Approved: the change was added to the plan’s history as a suggestion.';
 }
 
 function ProposalView({ o }: { o: Opportunity }) {
@@ -242,8 +261,8 @@ function ResultLine({ o }: { o: Opportunity }) {
   const who = ar ? o.decided_by_name_ar || o.decided_by_name_en : o.decided_by_name_en || o.decided_by_name_ar;
   const when = o.decided_at ? day(o.decided_at, language) : '';
   const link = o.result_subject === 'writing_card' && o.result_id ? <Link className="standard-link mk-out" to={href(`/m/studio/cards/${o.result_id}`)}>{t('افتح طلب المحتوى', 'Open the content request')}</Link>
-    : o.result_subject === 'campaign' && o.result_id ? <Link className="standard-link mk-out" to={href(`/m/campaigns/${o.result_id}`)}>{t('افتح الحملة المسودة', 'Open the draft campaign')}</Link>
-      : o.result_subject === 'plan' ? <Link className="standard-link mk-out" to={href('/m/plans')}>{t('افتح الخطط', 'Open plans')}</Link> : null;
+    : o.result_subject === 'campaign' && o.result_id ? <Link className="standard-link mk-out" to={href(`/m/campaigns/${o.result_id}`)}>{t('افتح مسودة الحملة', 'Open the draft campaign')}</Link>
+      : o.result_subject === 'plan' && o.result_id ? <Link className="standard-link mk-out" to={href(`/m/plans/${o.result_id}`)}>{t('افتح الخطة', 'Open the plan')}</Link> : null;
   return <p className="mk-sub">{t('اعتمدها', 'Approved by')} {who}{when ? ` · ${when}` : ''}{o.decision_note ? ` · ${o.decision_note}` : ''} {link}</p>;
 }
 
@@ -262,6 +281,7 @@ function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: Opp
 
   async function approve() {
     if (o.action === 'content' && !projectId) { setError(t('اختر المشروع الذي يُكتب له المحتوى.', 'Choose the project the content is for.')); return; }
+    if (o.action === 'plan' && !planId) { setError(t('اختر الخطة التي يُقترح عليها التعديل.', 'Choose the plan the change is for.')); return; }
     setBusy(true); setError('');
     try {
       onDone(await marketApi.approveOpportunity(o.id, { proposal, project_id: projectId || null, plan_id: planId || null, note }));
@@ -271,25 +291,25 @@ function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: Opp
   }
 
   const title = o.action === 'content' ? t('اعتماد طلب محتوى', 'Approve a content request')
-    : o.action === 'campaign' ? t('اعتماد حملة مسودة', 'Approve a draft campaign') : t('اعتماد تعديل في الخطة', 'Approve a plan change');
+    : o.action === 'campaign' ? t('اعتماد مسودة حملة', 'Approve a draft campaign') : t('اعتماد تعديل في الخطة', 'Approve a plan change');
   return (
     <Overlay open onClose={onClose} title={title}
       primary={{ label: t('اعتمد', 'Approve'), onClick: approve, busy }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
       <p className="mk-card__body"><strong>{opportunityHeadline(o, ar ? 'ar' : 'en')}</strong></p>
       {o.action !== 'plan' && (
         projects.length > 0
-          ? <SelectField label={o.action === 'content' ? t('المشروع', 'Project') : t('المشروع (اختياري)', 'Project (optional)')} value={projectId} onChange={setProjectId}
-              options={[...(o.action === 'content' ? [{ value: '', label: t('اختر المشروع', 'Choose the project') }] : [{ value: '', label: t('بلا مشروع', 'No project') }]),
-                ...projects.map((x) => ({ value: x.id, label: x.name }))]} />
+          ? <SearchPicker label={o.action === 'content' ? t('المشروع', 'Project') : t('المشروع (اختياري)', 'Project (optional)')} value={projectId}
+              onChange={(v) => setProjectId(v)} required={o.action === 'content'} placeholder={t('اختر المشروع', 'Choose the project')} recentKey="market-our-project"
+              options={[...(o.action === 'content' ? [] : [{ value: '', label: t('بلا مشروع', 'No project') }]), ...projects.map((x) => ({ value: x.id, label: x.name }))]} />
           : <p className="mk-note">{t('لا مشاريع لهذا العميل بعد.', 'This client has no projects yet.')}</p>
       )}
       {o.action === 'content' && (
         <>
-          <ChoiceButtons label={t('نوع المحتوى', 'Kind of content')} value={proposal.purpose ?? 'organic'} onChange={set('purpose')}
+          <ChoiceButtons label={t('شكل المحتوى: منشور أم إعلان', 'Form: a post or an ad')} value={proposal.purpose ?? 'organic'} onChange={set('purpose')}
             options={[{ value: 'organic', label: t('منشور', 'Post') }, { value: 'paid', label: t('إعلان', 'Ad') }]} />
           <TextField label={t('عمّ يدور المحتوى', 'What it is about')} value={proposal.focus ?? ''} onChange={set('focus')} textarea rows={3} maxLength={600} />
           <TextField label={t('ملاحظة للكاتب', 'Note for the writer')} value={proposal.writer_note ?? ''} onChange={set('writer_note')} textarea rows={3} maxLength={600} optional />
-          <TextField label={t('الدعوة إلى الإجراء', 'Call to action')} value={proposal.cta ?? ''} onChange={set('cta')} maxLength={30} optional placeholder={t('مثل: احجز زيارتك', 'Such as Book a visit')} />
+          <TextField label={t('المطلوب من القارئ', 'Call to action')} value={proposal.cta ?? ''} onChange={set('cta')} maxLength={30} optional placeholder={t('مثل: احجز زيارتك', 'Such as Book a visit')} />
           <p className="mk-note">{t('يُنشأ الطلب في الكاتب عند خطوة الموجز، فتكمله وترسله للكتابة بنفسك.', 'The request is made in the writer at its brief, for you to finish and send to writing.')}</p>
         </>
       )}
@@ -306,12 +326,12 @@ function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: Opp
       )}
       {o.action === 'plan' && (
         <>
-          {plans.length > 0 && (
-            <SelectField label={t('الخطة', 'Plan')} value={planId} onChange={setPlanId}
-              options={[{ value: '', label: t('بلا خطة بعينها', 'No particular plan') }, ...plans.map((x) => ({ value: x.id, label: x.name }))]} />
-          )}
+          {plans.length > 0
+            ? <SearchPicker label={t('الخطة', 'Plan')} value={planId} onChange={(v) => setPlanId(v)} required noRecent
+                placeholder={t('اختر الخطة', 'Choose the plan')} options={plans.map((x) => ({ value: x.id, label: x.name }))} />
+            : <p className="mk-note" role="note">{t('لا خطة حالية لهذا العميل. أنشئ خطة في «الخطط» أولًا، ثم اعتمد التعديل عليها.', 'This client has no current plan. Make one in Plans first, then approve the change on it.')}</p>}
           <TextField label={t('التعديل المطلوب', 'The change')} value={proposal.change ?? ''} onChange={set('change')} textarea rows={4} maxLength={2000} />
-          <p className="mk-note">{t('يُسجَّل التعديل على الخطة ليراه من يعدّها، ولا تتغير أسعارنا إلا بقرار من الإدارة.', 'The change is recorded against the plan for whoever prepares it; our prices change only by management’s decision.')}</p>
+          <p className="mk-note">{t('يُضاف التعديل إلى سجل الخطة مقترحًا ليعمل به من يعدّها، ولا تتغير الخطة نفسها ولا أسعارنا إلا بقرار منهم.', 'The change is added to the plan’s history as a suggestion for whoever prepares it; the plan itself and our prices change only by their decision.')}</p>
         </>
       )}
       <TextField label={t('ملاحظة على القرار', 'Note on the decision')} value={note} onChange={setNote} maxLength={1000} optional />
@@ -388,7 +408,7 @@ function SettingsDialog({ clientId, settings, onClose, onSaved }: { clientId: st
     <Overlay open onClose={onClose} title={t('إعدادات وكيل السوق', 'Market agent settings')}
       primary={{ label: t('حفظ', 'Save'), onClick: save, busy }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
       <Switch label={t('الوكيل يقترح فرصًا', 'The agent suggests opportunities')} checked={on} onChange={setOn}
-        description={t('يقرأ ملفات المنافسين بعد كل تسجيل، ولا يفعل أكثر من الاقتراح.', 'It reads the competitors’ files after each record and only ever suggests.')} />
+        description={t('يقرأ ملفات المنافسين بعد كل رصد، ولا يفعل أكثر من الاقتراح.', 'It reads the competitors’ files after each record and only ever suggests.')} />
       <FormRow>
         <TextField label={t('فرق السعر عن مشروعنا (%)', 'Price gap from our project (%)')} value={gap} onChange={setGap} inputMode="decimal" dir="ltr" validate={pct} />
         <TextField label={t('تغيّر سعر المنافس (%)', 'Competitor price change (%)')} value={change} onChange={setChange} inputMode="decimal" dir="ltr" validate={pct} />

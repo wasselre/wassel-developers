@@ -63,6 +63,30 @@ const project = async (n, data) => {
 };
 const LINK = 'https://example.com/seen';
 
+// «الخطط» and the agent's log come from the Plans section's own migration (docs/marketing/plans.md). Until that file is
+// in the chain this check stands in the few columns Market writes to; once it is, its real tables are used.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS public.app_mkt_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL DEFAULT 'monthly',
+    name text, month date, starts_on date NOT NULL, ends_on date NOT NULL, version integer NOT NULL DEFAULT 1,
+    mkt_client_id uuid NOT NULL, archived_at timestamptz);
+  CREATE TABLE IF NOT EXISTS public.app_mkt_plan_changes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), plan_id uuid NOT NULL,
+    version integer NOT NULL, kind text NOT NULL, summary text NOT NULL, reason text, by_agent boolean NOT NULL DEFAULT false, by_user uuid,
+    at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE IF NOT EXISTS public.app_mkt_agent_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), area text, outcome text,
+    summary_ar text, summary_en text, reason_ar text, reason_en text, subject text, subject_id uuid, project_id uuid, link text,
+    mkt_client_id uuid, at timestamptz NOT NULL DEFAULT now());
+  DO $do$ BEGIN
+    IF to_regprocedure('public.app_mkt_agent_note(jsonb)') IS NULL THEN
+      EXECUTE $f$CREATE FUNCTION public.app_mkt_agent_note(p jsonb) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS $b$
+        INSERT INTO public.app_mkt_agent_log(area, outcome, summary_ar, summary_en, reason_ar, reason_en, subject, subject_id, project_id, link, mkt_client_id)
+        VALUES (p->>'area', p->>'outcome', p->>'summary_ar', p->>'summary_en', p->>'reason_ar', p->>'reason_en', p->>'subject',
+                (p->>'subject_id')::uuid, (p->>'project_id')::uuid, p->>'link', (p->>'client_id')::uuid) RETURNING to_jsonb(app_mkt_agent_log.*)$b$$f$;
+    END IF;
+  END $do$;
+  INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort, module)
+    VALUES ('plans.manage', 'marketing', false, false, 'Manage marketing plans', 'إدارة خطط التسويق', 15, 'marketing') ON CONFLICT (key) DO NOTHING;`);
+await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values ($1,'plans.manage','all') on conflict do nothing`, [await role('manager')]);
+
 // ---------------------------------------------------------------- checks
 await check('every feature has its key, seeded from the work it follows', async () => {
   const keys = (await q(`select key from app_permission_catalog where key like 'market_watch.%' order by key`)).map((r) => r.key);
@@ -77,6 +101,7 @@ await check('every feature has its key, seeded from the work it follows', async 
   assert.ok(agency.includes('external_agency'));
   assert.ok(!(await held('market_watch.opportunities_decide')).includes('external_agency'));
   assert.ok(!(await held('market_watch.competitors_manage')).includes('external_agency'));
+  assert.ok(!(await held('market_watch.opportunities_add')).includes('external_agency'), 'an outside agency neither adds nor dismisses');
 });
 
 let C1; let CP1; let OUR;
@@ -95,6 +120,20 @@ await check('a competitor and its project are added, and the list reads them', a
   assert.equal(list.competitors[0].accounts[0].url, 'https://instagram.com/competitor');
   assert.equal(list.competitors[0].projects, 1);
   assert.equal(list.can.competitors_manage, true);
+  // Changing what was added, and archiving a project and bringing it back.
+  const edited = await rpc('manager', 'app_mkt_market_competitor_save', { id: C1, name_ar: 'شركة المنافس', kind: 'marketer', website: 'competitor.example',
+    accounts: [{ platform: 'x', url: 'x.com/competitor' }], cities: ['الرياض', 'جدة'] });
+  assert.equal(edited.kind, 'marketer');
+  assert.equal(edited.accounts[0].url, 'https://x.com/competitor');
+  const moved = await rpc('manager', 'app_mkt_market_project_save', { id: CP1, name: 'مشروع المنافس', city: 'الرياض', district: 'الملقا',
+    unit_types: ['شقق'], stage: 'building' });
+  assert.equal(moved.stage, 'building');
+  const shelved = await rpc('manager', 'app_mkt_market_project_save', { id: CP1, name: 'مشروع المنافس', city: 'الرياض', district: 'الملقا',
+    unit_types: ['شقق'], stage: 'building', archived: true });
+  assert.ok(shelved.archived_at);
+  const back = await rpc('manager', 'app_mkt_market_project_save', { id: CP1, name: 'مشروع المنافس', city: 'الرياض', district: 'الملقا',
+    unit_types: ['شقق'], stage: 'off_plan', archived: false });
+  assert.equal(back.archived_at, null);
 });
 
 await check('an observation names its source and link; unknown is never zero', async () => {
@@ -120,6 +159,19 @@ await check('the agent finds a price gap once, against our project in the same d
   assert.match(gap[0].proposal.writer_note, /850,000\.00 ر\.س/);
   await rpc('manager', 'app_mkt_market_scan', null, true);
   assert.equal((await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).opportunities.filter((o) => o.kind === 'competitor_cheaper').length, 1, 'written once');
+  // The same price recorded again next week is no new finding.
+  await rpc('manager', 'app_mkt_market_observation_add', { competitor_id: C1, project_id: CP1, kind: 'price', source_key: 'competitor_website',
+    source_url: LINK, price_from: 850000, observed_on: daysAgo(2) });
+  assert.equal((await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).opportunities.filter((o) => o.kind === 'competitor_cheaper').length, 1, 'a price seen again');
+  // Their apartments are not compared with our villas, linked or in the same district.
+  const villas = await project(502, { city: 'الرياض', district: 'الملقا', min_price: '3,000,000', project_type: 'فلل سكنية' });
+  const CV = (await rpc('manager', 'app_mkt_market_project_save', { competitor_id: C1, name: 'شقق المنافس', district: 'الملقا', unit_types: ['شقق'], our_project_ids: [villas] })).id;
+  await rpc('manager', 'app_mkt_market_observation_add', { competitor_id: C1, project_id: CV, kind: 'price', source_key: 'competitor_website',
+    source_url: LINK, price_from: 2000000, observed_on: daysAgo(2) });
+  { const odd = (await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).opportunities.filter((o) => o.project_id === villas); assert.equal(odd.length, 0, 'unlike types ' + JSON.stringify(odd.map((o) => [o.kind, o.facts]))); }
+  // Every card the agent writes is in its log.
+  const logged = await q(`select count(*)::int n from app_mkt_agent_log where area='market' and subject='market_opportunity' and subject_id=$1`, [gap[0].id]);
+  assert.equal(logged[0].n, 1);
 });
 
 await check('a price change, an offer, a launch and a quiet competitor each become one opportunity', async () => {
@@ -165,8 +217,21 @@ await check('approving makes a writer\'s request, a draft campaign or a plan cha
   assert.equal(camp.status, 'planning');
   assert.equal(camp.budget_total, null, 'no budget is set: spend is approved where it always is');
   assert.equal(camp.project_id, OUR);
-  const changed = await rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, { note: 'نراجع الخطة الشهرية' });
+  await refused(() => rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, {}), /market_plan_needed/);
+  const PLAN = await scalar(`insert into app_mkt_plans(name, starts_on, ends_on, mkt_client_id, version) values ('خطة يناير', current_date, current_date + 30, $1, 2) returning id`, [DEFAULT]);
+  const OTHER_PLAN = await scalar(`insert into app_mkt_plans(name, starts_on, ends_on, mkt_client_id) values ('خطة أخرى', current_date, current_date + 30, gen_random_uuid()) returning id`);
+  await refused(() => rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, { plan_id: OTHER_PLAN }), /mkt_client_mixed/);
+  const options = (await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).plan_options;
+  assert.deepEqual(options.map((x) => x.id), [PLAN]);
+  const changed = await rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, { plan_id: PLAN, note: 'نراجع الخطة الشهرية' });
   assert.equal(changed.result_subject, 'plan');
+  assert.equal(changed.result_id, PLAN);
+  const noted = (await q('select kind, version, summary, reason, by_user from app_mkt_plan_changes where plan_id=$1', [PLAN]))[0];
+  assert.equal(noted.kind, 'suggested');
+  assert.equal(noted.version, 2);
+  assert.match(noted.summary, /غيّرت شركة/);
+  assert.equal(noted.reason, 'نراجع الخطة الشهرية');
+  assert.equal(noted.by_user, U.manager);
 });
 
 await check('closing and opening again; a manual opportunity', async () => {

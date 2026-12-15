@@ -40,13 +40,17 @@ export interface Competitor {
   last_seen_on: string | null;
   price_from: number | null;
   ads_30: number;
-  open_opportunities: number;
+  /** Null when the person may not see opportunities. */
+  open_opportunities: number | null;
+  /** Our projects it competes with: linked to one of its projects, else in the same city and district. */
+  competes_with: string[];
 }
 
 export interface CompetitorList {
   can: MarketCan;
   figures: { competitors: number; observations_30: number; ads_30: number; open_opportunities: number | null; archived: number };
   competitors: Competitor[];
+  our_project_options: { id: string; name: string; client_id: string }[];
 }
 
 export interface CompetitorProject {

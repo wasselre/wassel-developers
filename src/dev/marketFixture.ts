@@ -47,7 +47,7 @@ const SOURCES: MarketSource[] = [
 const competitor = (id: string, name_ar: string, name_en: string | null, extra: Partial<Competitor> = {}): Competitor => ({
   id, client_id: SELF, name_ar, name_en, kind: 'developer', website: 'https://example.test', accounts: [{ platform: 'instagram', url: 'https://instagram.com/example.test' }],
   cities: ['الرياض'], licence: null, note: null, archived_at: null, created_at: at(40), projects: 0, observations_30: 0, last_seen_on: null,
-  price_from: null, ads_30: 0, open_opportunities: 0, ...extra,
+  price_from: null, ads_30: 0, open_opportunities: 0, competes_with: [], ...extra,
 });
 
 export function installMarketFixture(options: MarketFixtureOptions = {}) {
@@ -57,8 +57,8 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
     opportunities_decide: !view, settings: !view, indicators_view: true, indicators_add: !view, make_content: !view, make_campaign: !view, change_plan: !view,
   };
   let competitors: Competitor[] = options.empty ? [] : [
-    competitor('k1', 'السهم للتطوير العقاري', 'Alsahm Development', { projects: 2, observations_30: 4, last_seen_on: daysAgo(2), price_from: 780000, ads_30: 2, open_opportunities: 2 }),
-    competitor('k2', 'الواحة العمرانية', null, { kind: 'marketer', cities: ['الرياض', 'الخبر'], projects: 1, observations_30: 1, last_seen_on: daysAgo(12), price_from: 1150000, ads_30: 1, open_opportunities: 1 }),
+    competitor('k1', 'السهم للتطوير العقاري', 'Alsahm Development', { projects: 2, observations_30: 4, last_seen_on: daysAgo(2), price_from: 780000, ads_30: 2, open_opportunities: 2, competes_with: ['p1'] }),
+    competitor('k2', 'الواحة العمرانية', null, { kind: 'marketer', cities: ['الرياض', 'الخبر'], projects: 1, observations_30: 1, last_seen_on: daysAgo(12), price_from: 1150000, ads_30: 1, open_opportunities: 1, competes_with: ['p2'] }),
     competitor('k3', 'مسكن الأفق', 'Ufuq Homes', { projects: 0, last_seen_on: daysAgo(64) }),
     competitor('k4', 'أمواج الشرقية', null, { client_id: OTHER, cities: ['الدمام'] }),
   ];
@@ -101,6 +101,7 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
       facts: { competitor: 'الواحة العمرانية', competitor_project: 'الواحة جاردنز', district: 'الياسمين' },
       proposal: { name: 'حضور أمام إطلاق الواحة جاردنز', objective: 'leads', audience: 'المهتمون بحي الياسمين', note: 'حملة قصيرة تذكّر المهتمين بمشروعنا في الفترة نفسها، بلا مقارنة بالاسم.' } }),
   ];
+  let dismissedList: Opportunity[] = [];
   const done: Opportunity[] = options.empty ? [] : [
     opportunity({ id: 'op8', kind: 'manual', action: 'content', origin: 'person', title: 'معرض المنافس الأسبوع القادم', status: 'done', decided_at: at(3),
       decided_by_name_ar: 'سارة القحطاني', decided_by_name_en: 'Sara Alqahtani', result_subject: 'writing_card', result_id: 'card-1' }),
@@ -136,7 +137,8 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
       const list = (isArchived ? archived : competitors).filter(scope(clientId));
       const live = competitors.filter(scope(clientId));
       return { can, competitors: list, figures: { competitors: live.length, observations_30: live.reduce((n, c) => n + c.observations_30, 0),
-        ads_30: live.reduce((n, c) => n + c.ads_30, 0), open_opportunities: opportunities.filter(scope(clientId)).length, archived: archived.filter(scope(clientId)).length } };
+        ads_30: live.reduce((n, c) => n + c.ads_30, 0), open_opportunities: opportunities.filter(scope(clientId)).length, archived: archived.filter(scope(clientId)).length },
+        our_project_options: our };
     }),
     competitorFile: (id: string) => wait(() => {
       const c = [...competitors, ...archived].find((x) => x.id === id);
@@ -157,17 +159,26 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
     scan: () => wait(() => ({ looked: 1, found: 0 })),
     opportunities: (clientId: string | null, status: string) => wait((): OpportunityList => {
       const open = opportunities.filter(scope(clientId));
-      const list = status === 'open' ? open : status === 'done' ? done : [];
+      const list = status === 'open' ? open : status === 'done' ? done : dismissedList;
       return { can, opportunities: list,
         counts: { open: open.length, content: open.filter((o) => o.action === 'content').length, campaign: open.filter((o) => o.action === 'campaign').length,
-          plan: open.filter((o) => o.action === 'plan').length, done: done.length, dismissed: 0 },
+          plan: open.filter((o) => o.action === 'plan').length, done: done.length, dismissed: dismissedList.length },
         settings: clientId ? { client_id: clientId, agent_on: true, price_gap_pct: 10, price_change_pct: 5, quiet_days: 30, recent_days: 30, scanned_at: at(0) } : null,
         our_project_options: our, competitor_options: competitors.map((c) => ({ id: c.id, name: c.name_ar ?? '', client_id: c.client_id })),
         plan_options: [{ id: 'plan1', name: 'خطة يناير', starts_on: daysAgo(-17), ends_on: daysAgo(-47), client_id: SELF }] };
     }),
     addOpportunity: () => save(() => opportunities[0]!),
     dismissOpportunity: (id: string, dismissed: boolean) => save(() => {
-      if (dismissed) opportunities = opportunities.filter((o) => o.id !== id);
+      // A dismissed opportunity waits in its own list, from which it can be opened again.
+      if (dismissed) {
+        const o = opportunities.find((x) => x.id === id)!;
+        opportunities = opportunities.filter((x) => x.id !== id);
+        dismissedList = [{ ...o, status: 'dismissed', decided_at: at(0), decided_by_name_ar: 'سارة', decided_by_name_en: 'Sara' } as Opportunity, ...dismissedList];
+        return dismissedList[0]!;
+      }
+      const o = dismissedList.find((x) => x.id === id)!;
+      dismissedList = dismissedList.filter((x) => x.id !== id);
+      opportunities = [{ ...o, status: 'open', decided_at: null } as Opportunity, ...opportunities];
       return opportunities[0]!;
     }),
     approveOpportunity: (id: string) => save(() => {

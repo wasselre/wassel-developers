@@ -40,7 +40,7 @@ describe('the routes', () => {
   const app = readFileSync('src/App.tsx', 'utf8');
   const block = app.slice(app.indexOf('path="/m"'), app.indexOf('path="/m/*"'));
   it('gate every section with its page', () => {
-    for (const id of ['marketing_ads', 'marketing_campaign', 'marketing_calendar', 'marketing_publishing', 'marketing_accounts', 'marketing_studio', 'marketing_brand', 'marketing_results', 'marketing_post_results', 'marketing_library', 'marketing_plans', 'marketing_engagement', 'marketing_market', 'competitor_watch']) expect(block).toContain(`pageId="${id}"`);
+    for (const id of ['marketing_ads', 'marketing_campaign', 'marketing_calendar', 'marketing_publishing', 'marketing_accounts', 'marketing_studio', 'marketing_brand', 'marketing_results', 'marketing_post_results', 'marketing_library', 'marketing_plans', 'marketing_engagement', 'marketing_market_competitors', 'marketing_market_opportunities', 'marketing_market_indicators', 'marketing_market_sources', 'competitor_watch']) expect(block).toContain(`pageId="${id}"`);
   });
   it('have no page of the removed API left', () => {
     expect(block).not.toMatch(/\/m\/(month|overview|performance|analytics|shoots|account|legacy|search|releases)/);

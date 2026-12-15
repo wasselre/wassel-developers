@@ -22,7 +22,7 @@ export function SourcesPage() {
   const { sources, failed, retry } = useSources();
   const head = (
     <MarketingPageHead title={t('المصادر المعتمدة', 'Approved sources')} back={<BackLink to="/m/market" label={t('المنافسون', 'Competitors')} />}
-      help={t('كل تسجيل في ملف المنافس يذكر واحدًا من هذه المصادر ورابطه. لا يُجمع شيء آليًا، ولا تُحفظ بيانات أشخاص.',
+      help={t('كل رصد في ملف المنافس يذكر واحدًا من هذه المصادر ورابطه. لا يُجمع شيء آليًا، ولا تُحفظ بيانات أشخاص.',
         'Every record in a competitor’s file names one of these sources and its link. Nothing is collected automatically and no one’s personal details are kept.')} />
   );
   if (failed) return <div className="mw-page mk-page">{head}<FailedState message={t('تعذّر تحميل المصادر.', 'The sources could not be loaded.')} onRetry={retry} /></div>;
@@ -45,11 +45,11 @@ export function SourcesPage() {
       {head}
       <section className="mk-section" aria-labelledby="mk-in-use">
         <div className="mk-section__head"><h2 id="mk-in-use">{t('نسجّل منها', 'We record from')}</h2></div>
-        <ul className="mk-cards">{group(true).map(card)}</ul>
+        <ul className="mk-cards mk-cards--grid">{group(true).map(card)}</ul>
       </section>
       <section className="mk-section" aria-labelledby="mk-not-used">
         <div className="mk-section__head"><h2 id="mk-not-used">{t('لا نستعملها، ولماذا', 'Not used, and why')}</h2></div>
-        <ul className="mk-cards">{group(false).map(card)}</ul>
+        <ul className="mk-cards mk-cards--grid">{group(false).map(card)}</ul>
       </section>
     </div>
   );

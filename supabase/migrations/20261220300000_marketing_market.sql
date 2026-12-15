@@ -41,7 +41,7 @@ INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external,
    'Add an opportunity, close one, and ask the agent to look again', 'إضافة فرصة وإغلاقها وطلب فحص جديد من الوكيل', 74, 'marketing'),
   ('market_watch.opportunities_decide', 'marketing', false, false,
    'Approve an opportunity into a content request, a draft campaign or a plan change',
-   'اعتماد الفرصة وتحويلها إلى طلب محتوى أو حملة مسودة أو تعديل في الخطة', 75, 'marketing'),
+   'اعتماد الفرصة وتحويلها إلى طلب محتوى أو مسودة حملة أو تعديل في الخطة', 75, 'marketing'),
   ('market_watch.settings', 'marketing', false, false,
    'Set what the market agent looks for', 'ضبط ما يبحث عنه وكيل السوق', 76, 'marketing'),
   ('market_watch.indicators_view', 'marketing', false, false,
@@ -72,7 +72,8 @@ SELECT DISTINCT rp.role_id, f.added, 'all'
  WHERE rp.scope IS DISTINCT FROM 'none'
    -- An outside agency records and drafts; it does not keep the competitor list or the company-wide district figures.
    AND NOT (r.key = 'external_agency' AND f.added IN ('market_watch.competitors_manage', 'market_watch.indicators_add',
-                                                      'market_watch.opportunities_decide', 'market_watch.settings'))
+                                                      'market_watch.opportunities_add', 'market_watch.opportunities_decide',
+                                                      'market_watch.settings'))
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
 SELECT r.id, g.key, 'all'
@@ -80,6 +81,19 @@ SELECT r.id, g.key, 'all'
                ('market_watch.opportunities_view'), ('market_watch.indicators_view')) g(key)
   JOIN public.app_workspace_roles r ON r.key = 'external_agency'
   JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'marketing'
+ON CONFLICT (role_id, permission_key) DO NOTHING;
+
+-- A plan change from an opportunity needs the key of «الخطط», plans.manage (docs/marketing/plans.md). The Plans section's own
+-- migration adds the same row and the same seeding, also without overwriting; whichever runs first makes it.
+INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort, module) VALUES
+  ('plans.manage', 'marketing', false, false, 'Manage marketing plans', 'إدارة خطط التسويق', 15, 'marketing')
+ON CONFLICT (key) DO NOTHING;
+INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
+SELECT DISTINCT rp.role_id, 'plans.manage', 'all'
+  FROM public.app_workspace_role_permissions rp
+  JOIN public.app_workspace_roles r ON r.id = rp.role_id
+  JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'marketing'
+ WHERE rp.permission_key IN ('content.plan', 'campaigns.manage') AND rp.scope IS DISTINCT FROM 'none'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
 -- ---------------------------------------------------------------- the lawful sources
@@ -104,9 +118,9 @@ INSERT INTO public.app_mkt_market_sources(key, name_ar, name_en, access, covers,
    'Visit the site or public post yourself and record what you saw with the page link. Nothing behind a sign-in, no whole pages copied, no one''s personal details kept.', true, 10),
   ('meta_ad_library', 'مكتبة إعلانات ميتا', 'Meta Ad Library', 'manual', ARRAY['ad', 'message', 'offer', 'price'],
    'https://www.facebook.com/ads/library/',
-   'تفتح صفحة المنافس في المكتبة، وتسجّل الإعلان النشط الذي تراه مع رابطه وتاريخ بدايته. شروط ميتا تمنع الجمع الآلي، فلا يُجمع شيء آليًا.',
+   'تفتح صفحة المنافس في المكتبة، وتسجّل الإعلان النشط الذي تراه مع رابطه وتاريخ بدايته. شروط ميتا تمنع الجمع الآلي.',
    'Open the competitor''s page in the library and record the active ad you see with its link and start date. Meta''s terms forbid automated collection, so nothing is collected automatically.', true, 20),
-  ('google_ads_transparency', 'مركز شفافية إعلانات Google', 'Google Ads Transparency Center', 'manual', ARRAY['ad', 'message', 'offer'],
+  ('google_ads_transparency', 'مركز شفافية إعلانات قوقل', 'Google Ads Transparency Center', 'manual', ARRAY['ad', 'message', 'offer'],
    'https://adstransparency.google.com/?region=SA',
    'تبحث باسم المعلن مع اختيار السعودية، وتسجّل الإعلان الذي تراه مع رابطه.', 'Search by advertiser with Saudi Arabia chosen and record the ad you see with its link.', true, 30),
   ('linkedin_ad_library', 'مكتبة إعلانات لينكدإن', 'LinkedIn Ad Library', 'manual', ARRAY['ad', 'message'],
@@ -132,7 +146,7 @@ INSERT INTO public.app_mkt_market_sources(key, name_ar, name_en, access, covers,
    'Average price per metre, deal counts and rents in a district. Type the figure as shown, with its period and link.', true, 90),
   ('rega_open_data', 'البيانات المفتوحة للهيئة العامة للعقار', 'REGA open data', 'open_data',
    ARRAY['indicator'], 'https://rega.gov.sa/en/open-data-kpis/about-open-data',
-   'ملفات مؤشرات الصفقات الربعية. تُلصق صفوف الملف كما هي، ويُذكر المصدر والرخصة مع كل دفعة.',
+   'ملفات مؤشرات الصفقات الربعية. تُلصق صفوف الملف كما هي، ويُذكر المصدر والرخصة مع كل ما يُلصق.',
    'Quarterly deal-indicator files. The file''s rows are pasted as they are, with the source and licence named on each batch.', true, 100),
   ('moj_open_data', 'البيانات المفتوحة لوزارة العدل', 'Ministry of Justice open data', 'open_data',
    ARRAY['indicator'], 'https://moj.gov.sa/English/opendata/Pages/OpenDataPolicy.aspx',
@@ -140,7 +154,7 @@ INSERT INTO public.app_mkt_market_sources(key, name_ar, name_en, access, covers,
    'Deed and deal statistics. Imported with no change at all, each figure credited to the Ministry of Justice as its policy requires.', true, 110),
   ('moj_exchange', 'البورصة العقارية (وزارة العدل)', 'Real Estate Exchange (Ministry of Justice)', 'manual',
    ARRAY['indicator', 'price'], 'https://srem.moj.gov.sa/',
-   'صفقات قريبة يطّلع عليها أحد الفريق بنفسه، ويسجّل ما رآه مع التاريخ. لا سحب آلي عبر دخول أحد.',
+   'صفقات قريبة يطّلع عليها أحد الفريق بنفسه، ويسجّل ما رآه مع التاريخ. ولا يُسحب شيء آليًا بحساب أي شخص.',
    'Nearby deals someone on the team looks up themselves and records with the date. No automated pulls through anyone''s sign-in.', true, 120),
   ('gastat_price_index', 'الرقم القياسي لأسعار العقارات (الهيئة العامة للإحصاء)', 'Real Estate Price Index (GASTAT)', 'open_data',
    ARRAY['indicator'], 'https://www.stats.gov.sa/',
@@ -149,7 +163,7 @@ INSERT INTO public.app_mkt_market_sources(key, name_ar, name_en, access, covers,
    'https://developers.facebook.com/docs/graph-api/reference/ads_archive/',
    'لا تُستعمل: لا تعطي الإعلانات التجارية في السعودية، بل إعلانات الاتحاد الأوروبي والإعلانات السياسية فقط.',
    'Not used: it does not return commercial ads in Saudi Arabia, only EU and political ads.', false, 200),
-  ('tiktok_ad_library', 'مكتبة إعلانات TikTok', 'TikTok Ad Library', 'manual', ARRAY['ad'], 'https://library.tiktok.com/ads',
+  ('tiktok_ad_library', 'مكتبة إعلانات تيك توك', 'TikTok Ad Library', 'manual', ARRAY['ad'], 'https://library.tiktok.com/ads',
    'لا تُستعمل: لا تعرض إلا إعلانات دول الاتحاد الأوروبي. تابع حساب المنافس العام بدلًا منها.',
    'Not used: it shows EU ads only. Follow the competitor''s public account instead.', false, 210),
   ('snapchat_ads_gallery', 'معرض إعلانات سناب شات', 'Snapchat Ads Gallery', 'manual', ARRAY['ad'], 'https://adsgallery.snap.com/',
@@ -271,6 +285,9 @@ CREATE TABLE public.app_mkt_opportunities (
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'dismissed')),
   origin text NOT NULL DEFAULT 'agent' CHECK (origin IN ('agent', 'person')),
   dedupe_key text,
+  -- What the finding is about (a pair of projects and a direction, an offer, a competitor's silence): while a card on the
+  -- same topic is open, or was decided within the client's recent days, the agent adds no other (app_private.mkt_market_new).
+  topic text,
   created_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   decided_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
@@ -323,18 +340,25 @@ BEGIN
   END LOOP;
 END $$;
 CREATE UNIQUE INDEX app_mkt_opportunities_once ON public.app_mkt_opportunities(mkt_client_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX app_mkt_opportunities_topic ON public.app_mkt_opportunities(mkt_client_id, topic) WHERE topic IS NOT NULL;
 CREATE INDEX app_mkt_opportunities_open ON public.app_mkt_opportunities(mkt_client_id, created_at DESC) WHERE status = 'open';
 CREATE UNIQUE INDEX app_mkt_competitors_name ON public.app_mkt_competitors(mkt_client_id, lower(btrim(coalesce(name_ar, name_en))))
   WHERE archived_at IS NULL;
 
 -- Only the functions below read and write these tables.
+ALTER TABLE public.app_mkt_market_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_competitors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_competitor_projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_market_observations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_opportunities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_market_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_market_indicators ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['app_mkt_market_sources', 'app_mkt_competitors', 'app_mkt_competitor_projects',
                            'app_mkt_market_observations', 'app_mkt_opportunities', 'app_mkt_market_settings',
                            'app_mkt_market_indicators'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', t);
   END LOOP;
@@ -369,11 +393,12 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
 $$;
 
 -- Our projects a client may compare with: all_projects records whose client is this one.
-CREATE FUNCTION app_private.mkt_market_our_projects(p_clients uuid[]) RETURNS TABLE(id uuid, client_id uuid, name text, city text, district text, min_price numeric, max_price numeric)
+CREATE FUNCTION app_private.mkt_market_our_projects(p_clients uuid[]) RETURNS TABLE(id uuid, client_id uuid, name text, city text, district text, min_price numeric, max_price numeric, types text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT r.id, coalesce(p.client_id, app_private.mkt_default_client()), coalesce(nullif(btrim(r.data->>'project_name'), ''), '—'),
          nullif(btrim(r.data->>'city'), ''), nullif(btrim(r.data->>'district'), ''),
-         app_private.mkt_market_number(r.data->>'min_price'), app_private.mkt_market_number(r.data->>'max_price')
+         app_private.mkt_market_number(r.data->>'min_price'), app_private.mkt_market_number(r.data->>'max_price'),
+         nullif(btrim(concat_ws(' ', r.data->>'unit_types', r.data->>'unit_type', r.data->>'project_type')), '')
     FROM public.records r
     JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects'
     LEFT JOIN public.app_mkt_projects p ON p.project_id = r.id
@@ -392,6 +417,21 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
 $$;
 
 -- ---------------------------------------------------------------- the agent
+-- Whether a finding on this topic is new: no card on it is open, and none was decided within the recent days.
+CREATE FUNCTION app_private.mkt_market_new(p_client uuid, p_topic text, p_days integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM public.app_mkt_opportunities x WHERE x.mkt_client_id = p_client AND x.topic = p_topic
+                       AND (x.status = 'open' OR x.decided_at >= now() - make_interval(days => p_days)))
+$$;
+
+-- Whether two descriptions of unit types can be compared: unknown on either side, or one of the competitor's types is
+-- named in ours («فلل» against a project of apartments is no comparison).
+CREATE FUNCTION app_private.mkt_market_types_meet(p_theirs text[], p_ours text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT p_ours IS NULL OR cardinality(coalesce(p_theirs, '{}')) = 0
+      OR EXISTS (SELECT 1 FROM unnest(p_theirs) t WHERE btrim(t) <> '' AND strpos(lower(p_ours), lower(btrim(t))) > 0)
+$$;
+
 -- Looks over the clients' files and writes an opportunity for each new thing worth acting on. Each finding has a
 -- dedupe key, so a finding is written once, however often it looks. Proposals are written in Arabic (the content's
 -- language); the screen says the finding itself in the reader's language from facts.
@@ -407,7 +447,7 @@ BEGIN
     -- else in the same city and district).
     FOR r IN
       WITH latest AS (
-        SELECT DISTINCT ON (o.project_id) o.id, o.project_id, o.competitor_id, o.price_from, o.observed_on
+        SELECT DISTINCT ON (o.project_id) o.id, o.project_id, o.competitor_id, o.price_from, o.observed_on, o.unit_type
           FROM public.app_mkt_market_observations o
           JOIN public.app_mkt_competitors c ON c.id = o.competitor_id AND c.mkt_client_id = cid AND c.archived_at IS NULL
          WHERE o.removed_at IS NULL AND o.project_id IS NOT NULL AND o.price_from IS NOT NULL
@@ -426,8 +466,12 @@ BEGIN
                   AND lower(ours.district) = lower(btrim(cp.district))
                   AND (ours.city IS NULL OR cp.city IS NULL OR lower(ours.city) = lower(btrim(cp.city)))))
        WHERE abs(l.price_from - ours.min_price) / ours.min_price * 100 >= s.price_gap_pct
+         -- Like with like: a price seen for one unit type, or a project of other types, is not compared with ours.
+         AND app_private.mkt_market_types_meet(CASE WHEN l.unit_type IS NOT NULL THEN ARRAY[l.unit_type] ELSE cp.unit_types END, ours.types)
+         AND app_private.mkt_market_new(cid, format('gap:%s:%s:%s', l.project_id, ours.id,
+                                                    CASE WHEN l.price_from < ours.min_price THEN 'below' ELSE 'above' END), s.recent_days)
     LOOP
-      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key)
+      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key, topic)
       VALUES (cid,
         CASE WHEN r.gap < 0 THEN 'competitor_cheaper' ELSE 'we_are_cheaper' END,
         CASE WHEN r.gap < 0 THEN 'content' ELSE 'campaign' END,
@@ -446,7 +490,8 @@ BEGIN
             'note', format('سعر %s يبدأ من %s، وأقرب مشروع منافس (%s لشركة %s) يبدأ من %s. حملة تعرض السعر كما هو معتمد، دون مقارنة بالاسم.',
                            r.our_name, app_private.mkt_market_money(r.our_from), r.cp_name, r.c_name, app_private.mkt_market_money(r.price_from)))
         END,
-        format('gap:%s:%s:%s', r.id, r.our_id, CASE WHEN r.gap < 0 THEN 'below' ELSE 'above' END))
+        format('gap:%s:%s:%s', r.id, r.our_id, CASE WHEN r.gap < 0 THEN 'below' ELSE 'above' END),
+        format('gap:%s:%s:%s', r.project_id, r.our_id, CASE WHEN r.gap < 0 THEN 'below' ELSE 'above' END))
       ON CONFLICT (mkt_client_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
       GET DIAGNOSTICS n = ROW_COUNT; made := made + n;
     END LOOP;
@@ -468,23 +513,26 @@ BEGIN
         JOIN public.app_mkt_competitors c ON c.id = a.competitor_id
        WHERE a.rn = 1 AND a.observed_on >= current_date - s.recent_days
          AND abs(a.price_from - b.price_from) / b.price_from * 100 >= s.price_change_pct
+         -- The same price seen again is no change; a new price is, once the last card on this project is settled.
+         AND a.price_from <> b.price_from
+         AND app_private.mkt_market_new(cid, format('change:%s:%s', a.project_id, a.price_from), s.recent_days)
     LOOP
-      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key)
+      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key, topic)
       VALUES (cid, 'price_change', 'plan',
         jsonb_build_object('competitor', r.c_name, 'competitor_project', r.cp_name, 'old_from', r.old_from, 'new_from', r.new_from,
                            'change_pct', r.pct, 'old_on', r.old_on, 'seen_on', r.observed_on),
         r.our_id, r.competitor_id, ARRAY[r.id],
-        jsonb_build_object('change', format('غيّرت شركة %s سعر مشروع %s من %s إلى %s (%s%%). راجع رسائل الخطة وميزانيتها للمشاريع التي تنافسه، دون تغيير أسعارنا إلا بقرار من الإدارة.',
+        jsonb_build_object('change', format('غيّرت شركة %s سعر مشروع %s من %s إلى %s (%s%%). راجع رسائل الخطة وميزانيتها للمشاريع التي تنافسه، ولا تُغيَّر أسعارنا إلا بقرار من الإدارة.',
                                             r.c_name, r.cp_name, app_private.mkt_market_money(r.old_from), app_private.mkt_market_money(r.new_from),
                                             to_char(r.pct, 'FMS990.0'))),
-        format('change:%s', r.id))
+        format('change:%s', r.id), format('change:%s:%s', r.project_id, r.new_from))
       ON CONFLICT (mkt_client_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
       GET DIAGNOSTICS n = ROW_COUNT; made := made + n;
     END LOOP;
 
     -- A launch or an offer seen lately.
     FOR r IN
-      SELECT o.id, o.kind, o.competitor_id, o.offer, o.observed_on, cp.name AS cp_name, coalesce(c.name_ar, c.name_en) AS c_name,
+      SELECT o.id, o.kind, o.competitor_id, o.project_id, o.offer, o.observed_on, cp.name AS cp_name, coalesce(c.name_ar, c.name_en) AS c_name,
              coalesce(cp.our_project_ids[1], (SELECT ours.id FROM app_private.mkt_market_our_projects(ARRAY[cid]) ours
                                                WHERE cp.district IS NOT NULL AND lower(ours.district) = lower(btrim(cp.district))
                                                ORDER BY ours.name LIMIT 1)) AS our_id,
@@ -493,8 +541,11 @@ BEGIN
         JOIN public.app_mkt_competitors c ON c.id = o.competitor_id AND c.mkt_client_id = cid AND c.archived_at IS NULL
         LEFT JOIN public.app_mkt_competitor_projects cp ON cp.id = o.project_id
        WHERE o.removed_at IS NULL AND o.kind IN ('launch', 'offer') AND o.observed_on >= current_date - s.recent_days
+         -- Two people recording the same launch or offer make one card.
+         AND app_private.mkt_market_new(cid, format('%s:%s:%s:%s', o.kind, o.competitor_id, coalesce(o.project_id::text, '-'),
+                                                    md5(lower(btrim(coalesce(o.offer, ''))))), s.recent_days)
     LOOP
-      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key)
+      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, project_id, competitor_id, observation_ids, proposal, dedupe_key, topic)
       VALUES (cid,
         CASE r.kind WHEN 'launch' THEN 'competitor_launch' ELSE 'competitor_offer' END,
         CASE r.kind WHEN 'launch' THEN 'campaign' ELSE 'content' END,
@@ -502,7 +553,7 @@ BEGIN
                            'city', r.city, 'seen_on', r.observed_on),
         r.our_id, r.competitor_id, ARRAY[r.id],
         CASE r.kind WHEN 'launch' THEN jsonb_build_object(
-            'name', format('حضور أمام إطلاق %s', coalesce(r.cp_name, r.c_name)),
+            'name', format('حملة تزامنًا مع إطلاق %s', coalesce(r.cp_name, r.c_name)),
             'objective', 'leads',
             'audience', coalesce(format('المهتمون بحي %s', r.district), 'المهتمون بالمنطقة نفسها'),
             'note', format('أطلقت شركة %s %s في %s. حملة قصيرة تذكّر المهتمين بمشروعنا في الفترة نفسها، بلا مقارنة بالاسم.',
@@ -512,7 +563,8 @@ BEGIN
             'focus', 'محتوى يرد على عرض منافس قريب بما يميز مشروعنا فعلًا، من غير أن نعد بعرض لم تعتمده الإدارة.',
             'writer_note', format('عرض شركة %s%s: %s', r.c_name, coalesce(' في مشروع ' || r.cp_name, ''), r.offer))
         END,
-        format('%s:%s', r.kind, r.id))
+        format('%s:%s', r.kind, r.id),
+        format('%s:%s:%s:%s', r.kind, r.competitor_id, coalesce(r.project_id::text, '-'), md5(lower(btrim(coalesce(r.offer, ''))))))
       ON CONFLICT (mkt_client_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
       GET DIAGNOSTICS n = ROW_COUNT; made := made + n;
     END LOOP;
@@ -527,19 +579,45 @@ BEGIN
        GROUP BY c.id
       HAVING max(coalesce(o.ad_last_seen, o.observed_on)) < current_date - s.quiet_days
          AND max(coalesce(o.ad_last_seen, o.observed_on)) >= current_date - 120
+         AND app_private.mkt_market_new(cid, format('quiet:%s', c.id), s.recent_days)
     LOOP
-      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, competitor_id, observation_ids, proposal, dedupe_key)
+      INSERT INTO public.app_mkt_opportunities(mkt_client_id, kind, action, facts, competitor_id, observation_ids, proposal, dedupe_key, topic)
       VALUES (cid, 'competitor_quiet', 'campaign',
         jsonb_build_object('competitor', r.c_name, 'last_ad_on', r.last_ad, 'days', current_date - r.last_ad),
         r.competitor_id, ARRAY[r.last_id],
-        jsonb_build_object('name', format('ظهور أكبر بعد توقف إعلانات %s', r.c_name), 'objective', 'leads',
+        jsonb_build_object('name', format('زيادة الظهور بعد توقف إعلانات %s', r.c_name), 'objective', 'leads',
           'audience', 'المهتمون الذين كانوا يرون إعلانات المنافس',
-          'note', format('لم نرَ إعلانًا لشركة %s منذ %s يومًا. قد تكون المنافسة على الإعلان أخف الآن؛ ميزانية الحملة تُعتمد كالمعتاد.',
-                         r.c_name, current_date - r.last_ad)),
-        format('quiet:%s:%s', r.competitor_id, r.last_ad))
+          'note', format('لم نرَ إعلانًا لشركة %s منذ %s %s. قد تكون المنافسة على الإعلان أخف الآن، وتُعتمد ميزانية الحملة كالمعتاد.',
+                         r.c_name, current_date - r.last_ad,
+                         CASE WHEN current_date - r.last_ad BETWEEN 3 AND 10 THEN 'أيام' ELSE 'يومًا' END)),
+        format('quiet:%s:%s', r.competitor_id, r.last_ad), format('quiet:%s', r.competitor_id))
       ON CONFLICT (mkt_client_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
       GET DIAGNOSTICS n = ROW_COUNT; made := made + n;
     END LOOP;
+
+    -- Each new card goes to the agent's log on «الرئيسية» (app_mkt_agent_log, docs/marketing/home.md) once that log exists.
+    IF to_regclass('public.app_mkt_agent_log') IS NOT NULL THEN
+      FOR r IN SELECT x.id, x.kind, x.project_id, x.facts FROM public.app_mkt_opportunities x
+                WHERE x.mkt_client_id = cid AND x.origin = 'agent' AND x.created_at = now() LOOP
+        PERFORM public.app_mkt_agent_note(jsonb_build_object('client_id', cid, 'area', 'market', 'outcome', 'proposed',
+          'summary_ar', left(format('فرصة من السوق: %s', coalesce(r.facts->>'competitor', 'منافس')), 300),
+          'summary_en', left(format('Market opportunity: %s', coalesce(r.facts->>'competitor', 'a competitor')), 300),
+          'reason_ar', CASE r.kind WHEN 'competitor_cheaper' THEN 'مشروع منافس يبدأ بسعر أقل من مشروعنا.'
+                                   WHEN 'we_are_cheaper' THEN 'مشروعنا يبدأ بسعر أقل من مشروع منافس.'
+                                   WHEN 'price_change' THEN 'منافس غيّر سعر مشروعه.'
+                                   WHEN 'competitor_launch' THEN 'منافس أطلق مشروعًا.'
+                                   WHEN 'competitor_offer' THEN 'منافس أعلن عرضًا.'
+                                   ELSE 'منافس توقفت إعلاناته.' END,
+          'reason_en', CASE r.kind WHEN 'competitor_cheaper' THEN 'A competing project starts below ours.'
+                                   WHEN 'we_are_cheaper' THEN 'Our project starts below a competing one.'
+                                   WHEN 'price_change' THEN 'A competitor changed a project''s price.'
+                                   WHEN 'competitor_launch' THEN 'A competitor launched a project.'
+                                   WHEN 'competitor_offer' THEN 'A competitor announced an offer.'
+                                   ELSE 'A competitor stopped advertising.' END,
+          'subject', 'market_opportunity', 'subject_id', r.id, 'project_id', r.project_id,
+          'link', '/m/market/opportunities#' || r.id));
+      END LOOP;
+    END IF;
 
     INSERT INTO public.app_mkt_market_settings(client_id, scanned_at) VALUES (cid, now())
     ON CONFLICT (client_id) DO UPDATE SET scanned_at = now();
@@ -558,6 +636,21 @@ CREATE TRIGGER zz_market_scan AFTER INSERT ON public.app_mkt_market_observations
   REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION app_private.mkt_market_observation_scan();
 
 -- ---------------------------------------------------------------- reading
+-- The plans a plan change may land on: current and coming plans of «الخطط» (app_mkt_plans), once that section exists.
+-- A monthly plan has no name of its own: its month names it.
+CREATE FUNCTION app_private.mkt_market_plan_options(p_clients uuid[]) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE out jsonb;
+BEGIN
+  IF to_regclass('public.app_mkt_plans') IS NULL THEN RETURN '[]'::jsonb; END IF;
+  EXECUTE $q$SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', coalesce(p.name, to_char(p.month, 'YYYY-MM')), 'kind', p.kind,
+                                 'starts_on', p.starts_on, 'ends_on', p.ends_on, 'client_id', p.mkt_client_id) ORDER BY p.starts_on DESC), '[]'::jsonb)
+               FROM public.app_mkt_plans p
+              WHERE p.mkt_client_id = ANY ($1) AND p.archived_at IS NULL AND p.ends_on >= current_date - 31$q$
+    INTO out USING p_clients;
+  RETURN out;
+END $$;
+
 CREATE FUNCTION app_private.mkt_market_can() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT jsonb_build_object(
@@ -572,7 +665,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     'indicators_add', app_private.has('marketing', 'market_watch.indicators_add'),
     'make_content', app_private.has('marketing', 'studio.make'),
     'make_campaign', app_private.has('marketing', 'campaigns.manage'),
-    'change_plan', app_private.has('marketing', 'content.plan'))
+    -- A plan change lands on a plan of «الخطط» (app_mkt_plans, with its key plans.manage, docs/marketing/plans.md).
+    'change_plan', to_regclass('public.app_mkt_plans') IS NOT NULL
+                   AND app_private.has('marketing', 'plans.manage'))
 $$;
 
 CREATE FUNCTION app_private.mkt_market_competitor_json(c public.app_mkt_competitors) RETURNS jsonb
@@ -589,7 +684,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                      ORDER BY o.project_id, o.observed_on DESC, o.created_at DESC) x),
     'ads_30', (SELECT count(*) FROM public.app_mkt_market_observations o WHERE o.competitor_id = c.id AND o.removed_at IS NULL AND o.kind = 'ad'
                  AND coalesce(o.ad_last_seen, o.observed_on) >= current_date - 30),
-    'open_opportunities', (SELECT count(*) FROM public.app_mkt_opportunities x WHERE x.competitor_id = c.id AND x.status = 'open'))
+    'open_opportunities', CASE WHEN app_private.has('marketing', 'market_watch.opportunities_view') THEN
+        (SELECT count(*) FROM public.app_mkt_opportunities x WHERE x.competitor_id = c.id AND x.status = 'open') END,
+    -- Our projects it competes with, as the agent pairs them: linked, else in the same city and district.
+    'competes_with', coalesce((SELECT jsonb_agg(DISTINCT ours.id)
+        FROM public.app_mkt_competitor_projects p
+        JOIN app_private.mkt_market_our_projects(ARRAY[c.mkt_client_id]) ours
+          ON ours.id = ANY (p.our_project_ids)
+          OR (cardinality(p.our_project_ids) = 0 AND ours.district IS NOT NULL AND p.district IS NOT NULL
+              AND lower(ours.district) = lower(btrim(p.district))
+              AND (ours.city IS NULL OR p.city IS NULL OR lower(ours.city) = lower(btrim(p.city))))
+       WHERE p.competitor_id = c.id AND p.archived_at IS NULL), '[]'::jsonb))
 $$;
 
 -- «المنافسون»: the competitors of the chosen client (or every client the person sees) and the section's figures.
@@ -615,7 +720,9 @@ BEGIN
                                ORDER BY (SELECT max(o.observed_on) FROM public.app_mkt_market_observations o WHERE o.competitor_id = c.id AND o.removed_at IS NULL) DESC NULLS LAST,
                                         lower(coalesce(c.name_ar, c.name_en)))
                               FROM public.app_mkt_competitors c
-                             WHERE c.mkt_client_id = ANY (cl) AND (c.archived_at IS NOT NULL) = coalesce(p_archived, false)), '[]'::jsonb));
+                             WHERE c.mkt_client_id = ANY (cl) AND (c.archived_at IS NOT NULL) = coalesce(p_archived, false)), '[]'::jsonb),
+    'our_project_options', coalesce((SELECT jsonb_agg(jsonb_build_object('id', ours.id, 'name', ours.name, 'client_id', ours.client_id) ORDER BY ours.name)
+                                       FROM app_private.mkt_market_our_projects(cl) ours), '[]'::jsonb));
 END $$;
 
 -- One competitor's file: its projects with their latest price and our projects they compete with, everything seen
@@ -707,16 +814,17 @@ BEGIN
     'competitor_options', coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(c.name_ar, c.name_en), 'client_id', c.mkt_client_id)
                                        ORDER BY lower(coalesce(c.name_ar, c.name_en)))
                                       FROM public.app_mkt_competitors c WHERE c.mkt_client_id = ANY (cl) AND c.archived_at IS NULL), '[]'::jsonb),
-    'plan_options', CASE WHEN app_private.has('marketing', 'content.plan') THEN
-        coalesce((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name, 'starts_on', b.starts_on, 'ends_on', b.ends_on, 'client_id', b.mkt_client_id)
-                                   ORDER BY b.starts_on DESC)
-                    FROM public.app_content_batches b WHERE b.mkt_client_id = ANY (cl) AND b.undone_at IS NULL AND b.ends_on >= current_date - 31), '[]'::jsonb) END);
+    'plan_options', app_private.mkt_market_plan_options(cl));
 END $$;
 
 CREATE FUNCTION public.app_mkt_market_sources() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
-  PERFORM app_private.mkt_require('market_watch.view');
+  -- Whoever keeps a competitor's file or the district figures needs the list of sources to record anything.
+  PERFORM app_private.mkt_require(NULL);
+  IF NOT (app_private.has('marketing', 'market_watch.competitors_view') OR app_private.has('marketing', 'market_watch.indicators_view')) THEN
+    RAISE EXCEPTION 'access_denied: market_watch.competitors_view or market_watch.indicators_view is needed' USING ERRCODE = 'WS403';
+  END IF;
   RETURN coalesce((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.sort) FROM public.app_mkt_market_sources s), '[]'::jsonb);
 END $$;
 
@@ -747,7 +855,7 @@ END $$;
 -- Add a competitor (p.client_id, else the company itself) or change one.
 CREATE FUNCTION public.app_mkt_market_competitor_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.mkt_require('market_watch.competitors_manage'); c public.app_mkt_competitors; cid uuid; accounts jsonb;
+DECLARE me uuid := app_private.mkt_require('market_watch.competitors_manage'); c public.app_mkt_competitors; cid uuid; v_accounts jsonb;
 BEGIN
   IF app_private.mkt_market_text(p, 'name_ar', 120) IS NULL AND app_private.mkt_market_text(p, 'name_en', 120) IS NULL THEN
     RAISE EXCEPTION 'market_name: Write the competitor''s name' USING ERRCODE = 'WS422';
@@ -756,14 +864,14 @@ BEGIN
     RAISE EXCEPTION 'market_kind: Choose what kind of company it is' USING ERRCODE = 'WS422';
   END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('platform', left(btrim(a->>'platform'), 30), 'url', app_private.mkt_market_link(a->>'url'))), '[]'::jsonb)
-    INTO accounts
+    INTO v_accounts
     FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p->'accounts') = 'array' THEN p->'accounts' ELSE '[]'::jsonb END) a
    WHERE coalesce(btrim(a->>'url'), '') <> '';
   IF p ? 'id' AND p->>'id' IS NOT NULL THEN
     c := app_private.mkt_market_competitor((p->>'id')::uuid);
     UPDATE public.app_mkt_competitors SET
       name_ar = app_private.mkt_market_text(p, 'name_ar', 120), name_en = app_private.mkt_market_text(p, 'name_en', 120),
-      kind = coalesce(p->>'kind', 'developer'), website = app_private.mkt_market_link(p->>'website'), accounts = accounts,
+      kind = coalesce(p->>'kind', 'developer'), website = app_private.mkt_market_link(p->>'website'), accounts = v_accounts,
       cities = app_private.mkt_market_texts(p, 'cities'), licence = app_private.mkt_market_text(p, 'licence', 40),
       note = app_private.mkt_market_text(p, 'note', 2000), updated_at = now()
     WHERE id = c.id RETURNING * INTO c;
@@ -772,7 +880,7 @@ BEGIN
     PERFORM app_private.mkt_require_client(cid);
     INSERT INTO public.app_mkt_competitors(mkt_client_id, name_ar, name_en, kind, website, accounts, cities, licence, note, created_by)
     VALUES (cid, app_private.mkt_market_text(p, 'name_ar', 120), app_private.mkt_market_text(p, 'name_en', 120),
-            coalesce(p->>'kind', 'developer'), app_private.mkt_market_link(p->>'website'), accounts,
+            coalesce(p->>'kind', 'developer'), app_private.mkt_market_link(p->>'website'), v_accounts,
             app_private.mkt_market_texts(p, 'cities'), app_private.mkt_market_text(p, 'licence', 40),
             app_private.mkt_market_text(p, 'note', 2000), me)
     RETURNING * INTO c;
@@ -799,13 +907,13 @@ END $$;
 -- Add or change a competitor's project; our projects it competes with must be the competitor's client's.
 CREATE FUNCTION public.app_mkt_market_project_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE c public.app_mkt_competitors; pr public.app_mkt_competitor_projects; ours uuid[]; stage text := nullif(p->>'stage', '');
+DECLARE c public.app_mkt_competitors; pr public.app_mkt_competitor_projects; ours uuid[]; v_stage text := nullif(p->>'stage', '');
 BEGIN
   PERFORM app_private.mkt_require('market_watch.competitors_manage');
   IF app_private.mkt_market_text(p, 'name', 120) IS NULL THEN
     RAISE EXCEPTION 'market_project_name: Write the project''s name' USING ERRCODE = 'WS422';
   END IF;
-  IF stage IS NOT NULL AND stage NOT IN ('off_plan', 'building', 'ready', 'sold_out') THEN
+  IF v_stage IS NOT NULL AND v_stage NOT IN ('off_plan', 'building', 'ready', 'sold_out') THEN
     RAISE EXCEPTION 'market_stage: Choose the project''s stage' USING ERRCODE = 'WS422';
   END IF;
   IF p ? 'id' AND p->>'id' IS NOT NULL THEN
@@ -823,13 +931,13 @@ BEGIN
   IF pr.id IS NULL THEN
     INSERT INTO public.app_mkt_competitor_projects(competitor_id, name, city, district, unit_types, stage, licence, url, our_project_ids, note)
     VALUES (c.id, app_private.mkt_market_text(p, 'name', 120), app_private.mkt_market_text(p, 'city', 80), app_private.mkt_market_text(p, 'district', 80),
-            app_private.mkt_market_texts(p, 'unit_types'), stage, app_private.mkt_market_text(p, 'licence', 40),
+            app_private.mkt_market_texts(p, 'unit_types'), v_stage, app_private.mkt_market_text(p, 'licence', 40),
             app_private.mkt_market_link(p->>'url'), ours, app_private.mkt_market_text(p, 'note', 2000))
     RETURNING * INTO pr;
   ELSE
     UPDATE public.app_mkt_competitor_projects SET name = app_private.mkt_market_text(p, 'name', 120),
       city = app_private.mkt_market_text(p, 'city', 80), district = app_private.mkt_market_text(p, 'district', 80),
-      unit_types = app_private.mkt_market_texts(p, 'unit_types'), stage = stage, licence = app_private.mkt_market_text(p, 'licence', 40),
+      unit_types = app_private.mkt_market_texts(p, 'unit_types'), stage = v_stage, licence = app_private.mkt_market_text(p, 'licence', 40),
       url = app_private.mkt_market_link(p->>'url'), our_project_ids = ours, note = app_private.mkt_market_text(p, 'note', 2000),
       archived_at = CASE WHEN (p->>'archived')::boolean IS TRUE THEN coalesce(archived_at, now())
                          WHEN (p->>'archived')::boolean IS FALSE THEN NULL ELSE archived_at END,
@@ -990,15 +1098,24 @@ BEGIN
     RETURNING id INTO made;
     subject := 'campaign';
   ELSE
-    IF NOT app_private.has('marketing', 'content.plan') THEN
-      RAISE EXCEPTION 'access_denied: content.plan is needed to change a plan' USING ERRCODE = 'WS403';
+    -- The change is written on the chosen plan's history as a suggestion, for whoever prepares the plan to act on
+    -- (app_mkt_plan_changes, docs/marketing/plans.md); the plan itself and its budget are not changed here.
+    IF to_regclass('public.app_mkt_plans') IS NULL THEN
+      RAISE EXCEPTION 'market_plans_missing: Plans are not available yet' USING ERRCODE = 'WS409';
+    END IF;
+    IF NOT app_private.has('marketing', 'plans.manage') THEN
+      RAISE EXCEPTION 'access_denied: plans.manage is needed to change a plan' USING ERRCODE = 'WS403';
     END IF;
     plan_ref := nullif(p->>'plan_id', '')::uuid;
-    IF plan_ref IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.app_content_batches b WHERE b.id = plan_ref AND b.mkt_client_id = x.mkt_client_id) THEN
-      RAISE EXCEPTION 'mkt_client_mixed: Choose one of this client''s own plans' USING ERRCODE = 'WS409';
-    END IF;
+    IF plan_ref IS NULL THEN RAISE EXCEPTION 'market_plan_needed: Choose the plan to change' USING ERRCODE = 'WS422'; END IF;
     IF app_private.mkt_market_text(pr, 'change', 2000) IS NULL THEN RAISE EXCEPTION 'market_change: Say what should change in the plan' USING ERRCODE = 'WS422'; END IF;
-    made := plan_ref;
+    EXECUTE $q$INSERT INTO public.app_mkt_plan_changes(plan_id, version, kind, summary, reason, by_agent, by_user)
+               SELECT p.id, p.version, 'suggested', $2, $3, false, $4 FROM public.app_mkt_plans p
+                WHERE p.id = $1 AND p.mkt_client_id = $5 AND p.archived_at IS NULL
+               RETURNING plan_id$q$
+      INTO made USING plan_ref, left(app_private.mkt_market_text(pr, 'change', 2000), 500),
+                      left(coalesce(nullif(btrim(p->>'note'), ''), 'من فرصة رصدها قسم السوق'), 1000), me, x.mkt_client_id;
+    IF made IS NULL THEN RAISE EXCEPTION 'mkt_client_mixed: Choose one of this client''s own plans' USING ERRCODE = 'WS409'; END IF;
     subject := 'plan';
   END IF;
 

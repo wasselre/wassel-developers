@@ -23,7 +23,7 @@ import {
   refusal, say, type CompetitorFile, type CompetitorProject, type Observation, type ObservationKind,
 } from '@/lib/marketWatch';
 import { MarketingPageHead } from '../MarketingPageHead';
-import { CompetitorDialog, ObservationDialog, ProjectDialog } from './forms';
+import { CompetitorDialog, ObservationDialog, PLATFORMS, ProjectDialog } from './forms';
 import { BackLink, isNoAccess, sourceName, useMarketHref, useSources, useText } from './shared';
 import './market.css';
 
@@ -99,7 +99,7 @@ function CompetitorFile({ id }: { id: string }) {
       await runUndoable({
         action: async () => { await marketApi.removeObservation(o.id, true); await load(); },
         undo: async () => { await marketApi.removeObservation(o.id, false); await load(); },
-        message: t('حُذف التسجيل', 'Record removed'),
+        message: t('حُذف الرصد', 'Record removed'),
       });
     } catch (e) { setActionError(refusal(e, ar, ['تعذّر الحذف. حاول مرة أخرى.', 'It could not be removed. Try again.'])); }
   }
@@ -117,18 +117,18 @@ function CompetitorFile({ id }: { id: string }) {
       secondary={{ label: t('إضافة مشروع', 'Add project'), onClick: () => setDialog({ kind: 'project' }), disabledReason: manageReason ?? (archived ? t('أعد المنافس من الأرشيف أولًا.', 'Bring the competitor back first.') : undefined) }}
       menu={[
         { key: 'edit', label: t('تعديل البيانات', 'Edit details'), onClick: () => setDialog({ kind: 'competitor' }), disabledReason: manageReason },
-        { key: 'archive', label: archived ? t('إعادته من الأرشيف', 'Bring back') : t('أرشفة المنافس', 'Archive'), onClick: () => void archive(!archived), disabledReason: manageReason },
+        { key: 'archive', label: archived ? t('إخراجه من الأرشيف', 'Bring back') : t('أرشفة المنافس', 'Archive'), onClick: () => void archive(!archived), disabledReason: manageReason },
         { key: 'sources', label: t('المصادر المعتمدة', 'Approved sources'), onClick: () => navigate(href('/m/market/sources')) },
       ]}
-      help={t('كل ما في الملف سجّله أحد الفريق من مصدر عام مع رابطه. الوكيل يقرأ الملف بعد كل تسجيل ويضيف الفرص.',
+      help={t('كل ما في الملف سجّله أحد الفريق من مصدر عام مع رابطه. يقرأ وكيل السوق الذكي الملف بعد كل رصد ويضيف الفرص.',
         'Everything here was recorded by someone on the team from a public source, with its link. The agent reads the file after each record and adds opportunities.')} />
   );
 
   const figures = (
-    <KeyFigures label={t('أرقام المنافس', 'Competitor figures')} items={[
+    <KeyFigures label={t('ملخص المنافس', 'Competitor figures')} items={[
       { key: 'projects', label: t('المشاريع', 'Projects'), value: file.projects },
-      { key: 'observations', label: t('تسجيلات 30 يومًا', 'Records in 30 days'), value: file.observations_30 },
-      { key: 'ads', label: t('إعلانات 30 يومًا', 'Ads in 30 days'), value: file.ads_30 },
+      { key: 'observations', label: t('ما رُصد في آخر 30 يومًا', 'Records in 30 days'), value: file.observations_30 },
+      { key: 'ads', label: t('إعلانات آخر 30 يومًا', 'Ads in 30 days'), value: file.ads_30 },
       { key: 'price', label: t('أقل سعر رُصد', 'Lowest price seen'), value: file.price_from == null ? undefined : moneyRounded(file.price_from, language),
         hint: file.price_from == null ? t('لم يُسجَّل سعر', 'No price recorded') : undefined },
     ]} />
@@ -154,7 +154,7 @@ function CompetitorFile({ id }: { id: string }) {
                     {can.competitors_manage && (
                       <ActionsMenu compact label={t(`إجراءات مشروع ${p.name}`, `Actions for ${p.name}`)} items={[
                         { key: 'edit', label: t('تعديل', 'Edit'), onClick: () => setDialog({ kind: 'project', project: p }) },
-                        { key: 'archive', label: p.archived_at ? t('إعادته', 'Bring back') : t('أرشفته', 'Archive'), onClick: () => void archiveProject(p, !p.archived_at) },
+                        { key: 'archive', label: p.archived_at ? t('إخراجه من الأرشيف', 'Bring back') : t('أرشفته', 'Archive'), onClick: () => void archiveProject(p, !p.archived_at) },
                       ]} />
                     )}
                   </div>
@@ -166,7 +166,7 @@ function CompetitorFile({ id }: { id: string }) {
                   {p.district && <div><dt>{t('متوسط سعر المتر في الحي', 'District average per m²')}</dt><dd>{p.district_price_per_metre
                     ? <>{moneyRounded(p.district_price_per_metre.value, language)} <span className="mk-sub">· {sourceName(sources, p.district_price_per_metre.source_key, ar)}، {day(p.district_price_per_metre.period_end, language)}</span></>
                     : t('لا رقم مسجّل للحي', 'No figure for the district')}</dd></div>}
-                  <div><dt>{t('ينافس من مشاريعنا', 'Competes with our projects')}</dt><dd>{p.our_projects.length
+                  <div><dt>{t('مشاريعنا التي ينافسها', 'Competes with our projects')}</dt><dd>{p.our_projects.length
                     ? p.our_projects.map((o) => o.name).join(ar ? '، ' : ', ')
                     : t('يُقارن بمشاريعنا في الحي نفسه', 'Compared with our projects in the same district')}</dd></div>
                   {p.unit_types.length > 0 && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{p.unit_types.join(ar ? '، ' : ', ')}</dd></div>}
@@ -186,7 +186,7 @@ function CompetitorFile({ id }: { id: string }) {
       <section className="mk-section" aria-labelledby="mk-timeline">
         <div className="mk-section__head"><h2 id="mk-timeline">{t('ما رصدناه', 'What we recorded')}</h2></div>
         {file.observation_list.length > 0 && (
-          <div className="mk-chips" role="group" aria-label={t('نوع التسجيل', 'Kind of record')}>
+          <div className="mk-chips" role="group" aria-label={t('نوع الرصد', 'Kind of record')}>
             {(Object.keys(OBSERVATION_KINDS) as ObservationKind[]).filter((k) => file.observation_list.some((o) => o.kind === k)).map((k) => (
               <FilterChip key={k} pressed={kinds.includes(k)} onChange={(on) => setKinds(on ? [...kinds, k] : kinds.filter((x) => x !== k))}>
                 {say(OBSERVATION_KINDS[k], ar)}
@@ -198,7 +198,7 @@ function CompetitorFile({ id }: { id: string }) {
           ? <EmptyLine message={t('لم يُسجَّل شيء عن هذا المنافس بعد.', 'Nothing recorded about this competitor yet.')}
               action={!recordReason ? { label: t('سجّل ما رأيته', 'Record what you saw'), onClick: () => setDialog({ kind: 'observation' }) } : undefined} />
           : observations.length === 0
-            ? <EmptyLine message={t('لا تسجيلات من هذا النوع.', 'No records of this kind.')} action={{ label: t('اعرض الكل', 'Show all'), onClick: () => setKinds([]) }} />
+            ? <EmptyLine message={t('لا رصد من هذا النوع.', 'No records of this kind.')} action={{ label: t('اعرض الكل', 'Show all'), onClick: () => setKinds([]) }} />
             : <>
                 <ul className="mk-timeline">{observations.slice(0, shown).map((o) => (
                   <li key={o.id}>
@@ -226,7 +226,9 @@ function CompetitorFile({ id }: { id: string }) {
                         {(o.recorded_by_name_ar || o.recorded_by_name_en) && <> · {t('سجّله', 'By')} {ar ? o.recorded_by_name_ar || o.recorded_by_name_en : o.recorded_by_name_en || o.recorded_by_name_ar}</>}
                       </span>
                       {(can.competitors_manage || (o.mine && can.observations_add)) && (
-                        <Button tone="quiet" onClick={() => void removeObservation(o)}>{t('حذف', 'Remove')}</Button>
+                        <ActionsMenu compact label={t(`إجراءات رصد ${say(OBSERVATION_KINDS[o.kind], true)} يوم ${day(o.observed_on, language)}`,
+                            `Actions for the ${say(OBSERVATION_KINDS[o.kind], false).toLowerCase()} of ${day(o.observed_on, language)}`)}
+                          items={[{ key: 'remove', label: t('حذف هذا الرصد', 'Remove this record'), onClick: () => void removeObservation(o) }]} />
                       )}
                     </div>
                   </li>
@@ -253,7 +255,7 @@ function CompetitorFile({ id }: { id: string }) {
           <ul className="mk-side-list">
             {file.website && <li><a className="standard-link mk-out" href={file.website} target="_blank" rel="noreferrer noopener">{t('الموقع', 'Website')} <ExternalLink size={14} aria-hidden /></a></li>}
             {file.accounts.map((a) => (
-              <li key={a.url}><a className="standard-link mk-out" href={a.url} target="_blank" rel="noreferrer noopener">{a.platform === 'other' ? t('حساب', 'Account') : a.platform} <ExternalLink size={14} aria-hidden /></a></li>
+              <li key={a.url}><a className="standard-link mk-out" href={a.url} target="_blank" rel="noreferrer noopener">{a.platform === 'other' ? t('حساب', 'Account') : PLATFORMS.find(([k]) => k === a.platform)?.[1] ?? a.platform} <ExternalLink size={14} aria-hidden /></a></li>
             ))}
           </ul>
         )}
@@ -292,7 +294,7 @@ function CompetitorFile({ id }: { id: string }) {
           onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void load(); }} />
       )}
       {dialog?.kind === 'observation' && (
-        <ObservationDialog open competitorId={id} projects={projects} initialKind={dialog.initial}
+        <ObservationDialog open competitorId={id} projects={projects} initialKind={dialog.initial} canAddProject={file.can.competitors_manage}
           onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void load(); }} />
       )}
     </div>

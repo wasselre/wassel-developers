@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls } from '@/components/ui/standard/ListControls';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
@@ -19,7 +20,7 @@ import { CompetitorDialog } from './forms';
 import { isNoAccess, useMarketHref, useText } from './shared';
 import './market.css';
 
-type Box = 'all' | 'advertising' | 'unwatched' | 'opportunities' | 'archived';
+type Box = 'all' | 'advertising' | 'unwatched' | 'opportunities';
 type Row = Competitor & { id: string; [key: string]: unknown };
 
 export function CompetitorsPage() {
@@ -31,10 +32,13 @@ export function CompetitorsPage() {
   const [data, setData] = useState<CompetitorList | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const [search, setSearch] = useState('');
-  const [kinds, setKinds] = useState<string[]>([]);
+  const [chips, setChips] = useState<string[]>([]);
+  const [ourProject, setOurProject] = useState('');
   const [adding, setAdding] = useState(false);
 
-  const archived = box === 'archived';
+  // The archive is a chip, not a box (P13.S2: at most four figures): it reads another list from the server.
+  const archived = chips.includes('archived');
+  const kinds = chips.filter((k) => k !== 'archived');
   const load = useCallback(async () => {
     setFailed(null);
     try { setData(await marketApi.competitors(clientId, archived)); } catch (e) { setFailed(e); }
@@ -46,24 +50,27 @@ export function CompetitorsPage() {
     return all.filter((c) => {
       if (box === 'advertising' && c.ads_30 === 0) return false;
       if (box === 'unwatched' && (daysSince(c.last_seen_on) ?? Infinity) <= 30) return false;
-      if (box === 'opportunities' && c.open_opportunities === 0) return false;
+      if (box === 'opportunities' && !c.open_opportunities) return false;
+      if (ourProject && !(c.competes_with ?? []).includes(ourProject)) return false;
       if (kinds.length && !kinds.includes(c.kind)) return false;
       if (search.trim() && !searchMatches(search, c.name_ar ?? undefined, c.name_en ?? undefined, ...c.cities)) return false;
       return true;
     });
-  }, [data, box, kinds, search]);
+  }, [data, box, kinds, search, ourProject]);
 
   const can = data?.can;
   const live = archived ? [] : (data?.competitors ?? []);
   const figures = data ? [
     { key: 'all', label: t('المنافسون', 'Competitors'), value: data.figures.competitors },
-    { key: 'advertising', label: t('يعلنون الآن', 'Advertising now'), value: live.filter((c) => c.ads_30 > 0).length, hint: t('إعلان رُصد خلال 30 يومًا', 'An ad seen in 30 days') },
+    { key: 'advertising', label: t('يعلنون الآن', 'Advertising now'), value: live.filter((c) => c.ads_30 > 0).length, hint: t('رُصد له إعلان في آخر 30 يومًا', 'An ad seen in 30 days') },
     { key: 'unwatched', label: t('بلا رصد حديث', 'Not looked at lately'), value: live.filter((c) => (daysSince(c.last_seen_on) ?? Infinity) > 30).length, hint: t('لا تسجيل منذ 30 يومًا', 'Nothing recorded in 30 days') },
     ...(data.figures.open_opportunities != null
-      ? [{ key: 'opportunities', label: t('لهم فرص مفتوحة', 'With open opportunities'), value: live.filter((c) => c.open_opportunities > 0).length }]
+      ? [{ key: 'opportunities', label: t('لهم فرص مفتوحة', 'With open opportunities'), value: live.filter((c) => (c.open_opportunities ?? 0) > 0).length }]
       : []),
-    { key: 'archived', label: t('المؤرشفون', 'Archived'), value: data.figures.archived },
   ] : [];
+  const projectOptions = (data?.our_project_options ?? []).filter((p) => !clientId || p.client_id === clientId)
+    .map((p) => ({ value: p.id, label: p.name }));
+  const projectName = projectOptions.find((p) => p.value === ourProject)?.label ?? '';
 
   const showClient = !clientId && clients.length > 1;
   const columns: DataColumn<Row>[] = [
@@ -80,7 +87,7 @@ export function CompetitorsPage() {
       render: (c) => (c.last_seen_on ? day(c.last_seen_on, language) : <span className="mk-sub">{t('لم يُسجَّل شيء', 'Nothing yet')}</span>) },
     ...(data?.figures.open_opportunities != null ? [{ key: 'open', label: t('فرص مفتوحة', 'Open opportunities'), kind: 'number' as const, phone: 'fact' as const,
       value: (c: Row) => c.open_opportunities,
-      render: (c: Row) => (c.open_opportunities > 0 ? <StatusChip tone="sand">{c.open_opportunities}</StatusChip> : <span className="mk-sub">0</span>) }] : []),
+      render: (c: Row) => ((c.open_opportunities ?? 0) > 0 ? <StatusChip tone="sand">{c.open_opportunities}</StatusChip> : <span className="mk-sub">0</span>) }] : []),
   ];
 
   const addReason = !can ? t('جارٍ التحميل…', 'Loading…')
@@ -105,17 +112,27 @@ export function CompetitorsPage() {
   }
   if (!data) return <div className="mw-page mk-page">{head}<LoadingShapes variant="list" label={t('جارٍ تحميل المنافسين…', 'Loading competitors…')} /></div>;
 
-  const filtersOn = Boolean(search) || kinds.length > 0;
+  const filtersOn = Boolean(search) || chips.length > 0 || Boolean(ourProject);
   return (
     <div className="mw-page mk-page">
       {head}
-      <KeyFigures label={t('أرقام المنافسين', 'Competitor figures')} items={figures} selected={box}
-        onSelect={(key) => setBox((current) => (current === key && key !== 'all' ? 'all' : key as Box))} />
+      {!archived && (
+        <KeyFigures label={t('ملخص المنافسين', 'Competitor figures')} items={figures} selected={box}
+          onSelect={(key) => setBox((current) => (current === key && key !== 'all' ? 'all' : key as Box))} />
+      )}
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث باسم المنافس أو المدينة', 'Search by competitor or city')}
-        quickFilters={(Object.keys(COMPETITOR_KINDS) as CompetitorKind[]).map((k) => ({ key: k, label: say(COMPETITOR_KINDS[k], ar) }))}
-        activeFilters={kinds} onActiveFiltersChange={setKinds} resultCount={rows.length} totalShownElsewhere
-        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setKinds([]); setBox('all'); }} />
-      <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
+        quickFilters={[...(Object.keys(COMPETITOR_KINDS) as CompetitorKind[]).map((k) => ({ key: k, label: say(COMPETITOR_KINDS[k], ar) })),
+          { key: 'archived', label: data.figures.archived > 0 ? t(`المؤرشفون (${data.figures.archived})`, `Archived (${data.figures.archived})`) : t('المؤرشفون', 'Archived') }]}
+        activeFilters={chips} onActiveFiltersChange={(next) => { setChips(next); if (next.includes('archived')) setBox('all'); }}
+        resultCount={rows.length} totalShownElsewhere={!archived}
+        extraFilters={ourProject ? [{ key: 'project', label: `${t('ينافس', 'Competes with')}: ${projectName}`, onRemove: () => setOurProject('') }] : []}
+        moreFiltersLabel={t('مشروعنا', 'Our project')}
+        moreFilters={projectOptions.length > 0 ? (
+          <SearchPicker label={t('ينافس مشروعنا', 'Competes with our project')} value={ourProject} recentKey="market-our-project"
+            options={[{ value: '', label: t('كل مشاريعنا', 'All our projects') }, ...projectOptions]} onChange={setOurProject} />
+        ) : undefined}
+        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setOurProject(''); setBox('all'); }} />
+      <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere={!archived}
         filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
         empty={archived
           ? { text: t('لا منافسين في الأرشيف.', 'No archived competitors.') }

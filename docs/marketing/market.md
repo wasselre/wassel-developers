@@ -27,7 +27,7 @@ The section itself (`marketing_market`) keeps `market_watch.view`. The old `/m/c
 | --- | --- | --- |
 | `market_watch.competitors_view` | competitors and their files | `market_watch.view` |
 | `market_watch.competitors_manage` | add, change and archive competitors and their projects | `content.plan`, `campaigns.manage` |
-| `market_watch.observations_add` | record what was seen | `content.plan`, `campaigns.manage`, External agency |
+| `market_watch.observations_add` | record what was seen (and, with `competitors_manage`, add a project from there) | `content.plan`, `campaigns.manage`, External agency |
 | `market_watch.opportunities_view` | opportunities | `market_watch.view` |
 | `market_watch.opportunities_add` | add an opportunity by hand | `content.plan`, `campaigns.manage` |
 | `market_watch.opportunities_decide` | approve, dismiss, reopen | `content.override`, `campaigns.manage` |
@@ -35,9 +35,11 @@ The section itself (`marketing_market`) keeps `market_watch.view`. The old `/m/c
 | `market_watch.indicators_view` | district figures | `market_watch.view` |
 | `market_watch.indicators_add` | enter and remove district figures | `content.plan`, `campaigns.manage` |
 
-The External agency role gets view, record and opportunities view only. Approving an opportunity also needs the
-permission of what it makes: a writer's request (`studio.make`), a draft campaign (`campaigns.manage`) or a plan change
-(`content.plan`). Removing an observation is open to whoever recorded it, otherwise `competitors_manage`.
+The External agency role gets view, record and opportunities view only: it neither adds nor dismisses opportunities.
+Approving an opportunity also needs the permission of what it makes: a writer's request (`studio.make`), a draft
+campaign (`campaigns.manage`) or a plan change (`plans.manage`, the key of «الخطط», `docs/marketing/plans.md`).
+Removing an observation is open to whoever recorded it, otherwise `competitors_manage`. The sources page opens with
+`competitors_view` or `indicators_view`; a competitor's open-opportunity count shows only with `opportunities_view`.
 
 ## Clients
 
@@ -65,21 +67,31 @@ ad libraries (EU ads only), Paseetah (its terms limit data to personal internal 
 
 ## The agent
 
-`app_private.mkt_market_scan` reads the files and writes opportunities with a ready proposal, once each (a dedupe key per
-finding). It runs when an observation is recorded and when the opportunities are read (at most hourly per client, or
+`app_private.mkt_market_scan` reads the files and writes opportunities with a ready proposal. Each card has a topic (a
+pair of projects and a direction, a project's new price, an offer's text, a launch, a competitor's silence): while a card
+on the same topic is open, or was decided within the client's recent days, no other is written, so the same price or
+offer recorded twice, or by two people, makes one card. Prices are compared like with like: a price seen for one unit
+type, or a project of other types, is not compared with our project when both types are known (our project's
+`unit_types`, `unit_type` or `project_type`). It runs when an observation is recorded and when the opportunities are read (at most hourly per client, or
 «افحص الآن»), so there is no scheduled job. Per client (`app_mkt_market_settings`): on/off, price gap (10%), price change
 (5%), quiet days (30), recent days (30).
 
 | Finding | Proposal |
 | --- | --- |
-| `competitor_cheaper` / `we_are_cheaper`: a competing project's latest price against ours, beyond the gap | content request on our value / on our price |
+| `competitor_cheaper` / `we_are_cheaper`: a competing project's latest price against ours, beyond the gap | content request on our value / draft campaign on our price |
 | `price_change`: a project's asking price moved beyond the threshold | plan change |
 | `competitor_launch`, `competitor_offer`: recently seen | draft campaign / content request |
 | `competitor_quiet`: advertised within 120 days, no ad for the quiet days | draft campaign |
 | `manual`: a person's own | what they choose |
 
 It never changes a price, spends, publishes or promises anything. Approving makes a writer's request at its brief (the
-person finishes and sends it), a campaign in planning with no budget, or a change recorded against a plan.
+person finishes and sends it), a campaign in planning with no budget, or a change added to a chosen plan's history as a
+suggestion (`app_mkt_plan_changes`, kind `suggested`) for whoever prepares the plan; the plan itself is not changed.
+A plan change is refused (`market_plans_missing`) where «الخطط» is not in the chain yet. Every new card is also written to
+the agent's log on «الرئيسية» (`app_mkt_agent_note`, area `market`, outcome `proposed`) once that log exists.
+
+Both lists filter by one of our projects: «الفرص» by the opportunity's project, «المنافسون» by competing with it
+(linked to one of the competitor's projects, else in the same city and district, as the agent pairs them).
 
 ## Not reused
 

@@ -69,7 +69,7 @@ export function IndicatorsPage() {
         <p>{t('تُدخل كما نُشرت دون تعديل، مع مصدرها وفترتها ورابطها، وتُنسب لجهتها. لا تُستعمل بيانات منصات تمنع شروطها مشاركتها.',
           'They are entered exactly as published, with their source, period and link, and credited to their publisher. Data whose terms forbid sharing is never used.')}</p>
       </>}
-      primary={{ label: t('إضافة رقم', 'Add a figure'), onClick: () => setAdding('one'), disabledReason: addReason }}
+      primary={{ label: t('إضافة مؤشر', 'Add a figure'), onClick: () => setAdding('one'), disabledReason: addReason }}
       secondary={{ label: t('لصق صفوف ملف', 'Paste file rows'), onClick: () => setAdding('paste'), disabledReason: addReason }} />
   );
 
@@ -85,8 +85,8 @@ export function IndicatorsPage() {
       {head}
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث بالمدينة أو الحي', 'Search by city or district')}
         quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={rows.length} onClearFilters={() => setSearch('')} />
-      <DataList rows={rows} columns={columns} onOpen={(p) => setPlace(p)} openCue filtered={Boolean(search)} keepPlace="market-indicators"
-        empty={{ text: t('لا أرقام بعد. أضف متوسط سعر المتر لأحياء مشاريعك من منصة المؤشرات العقارية، أو الصق صفوف ملف حكومي.',
+      <DataList rows={rows} columns={columns} onOpen={(p) => setPlace(p)} openCue filtered={Boolean(search)} keepPlace="market-indicators" totalShownElsewhere
+        empty={{ text: t('لا مؤشرات بعد. أضف متوسط سعر المتر لأحياء مشاريعك من منصة المؤشرات العقارية، أو الصق صفوف ملف حكومي.',
           'No figures yet. Add the average price per metre for your projects’ districts from the Real Estate Indicators platform, or paste a government file’s rows.') }} />
       {place && <PlaceDialog place={place} canEdit={Boolean(can?.indicators_add)} sources={sources} onClose={() => setPlace(null)} onChanged={() => void load()} />}
       {adding && <AddFiguresDialog mode={adding} sources={sources} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); void load(); }} />}
@@ -115,7 +115,7 @@ function PlaceDialog({ place, canEdit, sources, onClose, onChanged }: {
       await runUndoable({
         action: async () => { await marketApi.removeIndicators(r.id, batch, true); await load(); onChanged(); },
         undo: async () => { await marketApi.removeIndicators(r.id, batch, false); await load(); onChanged(); },
-        message: batch ? t('حُذفت الدفعة كلها', 'The whole batch was removed') : t('حُذف الرقم', 'Figure removed'),
+        message: batch ? t('حُذف كل ما لُصق معه', 'The whole batch was removed') : t('حُذف المؤشر', 'Figure removed'),
       });
     } catch (e) { setError(refusal(e, ar, ['تعذّر الحذف. حاول مرة أخرى.', 'It could not be removed. Try again.'])); setAttempt((n) => n + 1); }
   }
@@ -124,9 +124,9 @@ function PlaceDialog({ place, canEdit, sources, onClose, onChanged }: {
   return (
     <Overlay open onClose={onClose} title={name} size="wide" secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
       {error && <FailureBanner message={error} attempt={attempt} onClose={() => setError('')} />}
-      {failed ? <FailedState message={t('تعذّر تحميل الأرقام.', 'The figures could not be loaded.')} onRetry={() => void load()} />
+      {failed ? <FailedState message={t('تعذّر تحميل المؤشرات.', 'The figures could not be loaded.')} onRetry={() => void load()} />
         : !rows ? <LoadingShapes variant="list" rows={3} />
-          : rows.length === 0 ? <p className="mk-note">{t('لا أرقام لهذا المكان.', 'No figures for this place.')}</p>
+          : rows.length === 0 ? <p className="mk-note">{t('لا مؤشرات لهذا المكان.', 'No figures for this place.')}</p>
             : <ul className="mk-timeline">{rows.map((r) => (
                 <li key={r.id}>
                   <div className="mk-timeline__head">
@@ -174,7 +174,7 @@ function AddFiguresDialog({ mode, sources, onClose, onSaved }: { mode: 'one' | '
   const read = useMemo(() => (mode === 'paste' ? readPastedRows(pasted, ar) : null), [mode, pasted, ar]);
 
   async function save() {
-    if (!source) { setError(t('اختر مصدر الأرقام.', 'Choose where the figures come from.')); return; }
+    if (!source) { setError(t('اختر مصدر المؤشرات.', 'Choose where the figures come from.')); return; }
     if (source.access === 'manual' && !sourceUrl.trim()) { setError(t('أضف رابط الصفحة التي ظهر فيها الرقم.', 'Add the link to the page that shows the figure.')); return; }
     let rows;
     if (mode === 'paste') {
@@ -188,13 +188,13 @@ function AddFiguresDialog({ mode, sources, onClose, onSaved }: { mode: 'one' | '
     }
     setBusy(true); setError('');
     try { await marketApi.addIndicators(rows, source.key, sourceUrl || null); onSaved(); }
-    catch (e) { setError(refusal(e, ar, ['تعذّر حفظ الأرقام. حاول مرة أخرى.', 'The figures could not be saved. Try again.'])); }
+    catch (e) { setError(refusal(e, ar, ['تعذّر حفظ المؤشرات. حاول مرة أخرى.', 'The figures could not be saved. Try again.'])); }
     finally { setBusy(false); }
   }
 
   return (
-    <Overlay open onClose={onClose} title={mode === 'one' ? t('إضافة رقم', 'Add a figure') : t('لصق صفوف ملف حكومي', 'Paste a government file’s rows')}
-      primary={{ label: mode === 'paste' && read?.rows.length ? t(`حفظ ${read.rows.length} صف`, `Save ${read.rows.length} rows`) : t('حفظ', 'Save'), onClick: save, busy,
+    <Overlay open onClose={onClose} title={mode === 'one' ? t('إضافة مؤشر', 'Add a figure') : t('لصق صفوف ملف حكومي', 'Paste a government file’s rows')}
+      primary={{ label: mode === 'paste' && read?.rows.length ? t(`حفظ الصفوف (${read.rows.length})`, `Save ${read.rows.length} rows`) : t('حفظ', 'Save'), onClick: save, busy,
         disabledReason: sources ? undefined : t('جارٍ تحميل المصادر…', 'Loading the sources…') }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
       <SelectField label={t('المصدر', 'Source')} value={sourceKey} onChange={setSourceKey}
@@ -227,7 +227,7 @@ function AddFiguresDialog({ mode, sources, onClose, onSaved }: { mode: 'one' | '
           <TextField label={t('صفوف الملف', 'The file’s rows')} value={pasted} onChange={setPasted} textarea rows={8} dir="auto"
             hint={t('صف لكل سطر، والأعمدة بالترتيب: المدينة، الحي، نوع العقار، المقياس، القيمة، بداية الفترة، نهايتها. التواريخ بصيغة 2026-01-31. المقاييس: سعر المتر، عدد الصفقات، قيمة الصفقات، متوسط الإيجار، الرقم القياسي.',
               'One row per line, columns in order: city, district, property type, measure, value, period start, period end. Dates like 2026-01-31. Measures: price per metre, deal count, deal value, rent, index.')} />
-          {read && read.rows.length > 0 && read.problems.length === 0 && <p className="mk-note" role="status">{t(`قُرئ ${read.rows.length} صف.`, `${read.rows.length} rows read.`)}</p>}
+          {read && read.rows.length > 0 && read.problems.length === 0 && <p className="mk-note" role="status">{t(`عدد الصفوف المقروءة: ${read.rows.length}.`, `${read.rows.length} rows read.`)}</p>}
           {read && read.problems.length > 0 && (
             <ul className="mk-problems" aria-label={t('صفوف لم تُقرأ', 'Rows that did not read')}>
               {read.problems.slice(0, 10).map((p) => <li key={p.line}>{t(`السطر ${p.line}: ${p.text}`, `Line ${p.line}: ${p.text}`)}</li>)}
@@ -236,7 +236,7 @@ function AddFiguresDialog({ mode, sources, onClose, onSaved }: { mode: 'one' | '
           )}
         </>
       )}
-      <p className="mk-note">{t('تُحفظ الأرقام كما نُشرت دون تقريب أو تعديل، وتُنسب لجهتها.', 'Figures are kept exactly as published, unrounded and unchanged, and credited to their publisher.')}</p>
+      <p className="mk-note">{t('تُحفظ المؤشرات كما نُشرت دون تقريب أو تعديل، وتُنسب لجهتها.', 'Figures are kept exactly as published, unrounded and unchanged, and credited to their publisher.')}</p>
       {error && <p className="mk-error" role="alert">{error}</p>}
     </Overlay>
   );

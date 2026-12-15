@@ -38,8 +38,8 @@ export const OBSERVATION_KINDS: Record<ObservationKind, Words> = {
 
 export const CHANNELS: Record<Channel, Words> = {
   meta: ['فيسبوك وإنستغرام', 'Facebook and Instagram'],
-  google: ['Google', 'Google'],
-  tiktok: ['TikTok', 'TikTok'],
+  google: ['قوقل', 'Google'],
+  tiktok: ['تيك توك', 'TikTok'],
   snapchat: ['سناب شات', 'Snapchat'],
   x: ['X', 'X'],
   linkedin: ['لينكدإن', 'LinkedIn'],
@@ -55,7 +55,7 @@ export const CHANNELS: Record<Channel, Words> = {
 
 export const ACTIONS: Record<OpportunityAction, Words> = {
   content: ['طلب محتوى', 'Content request'],
-  campaign: ['حملة مسودة', 'Draft campaign'],
+  campaign: ['مسودة حملة', 'Draft campaign'],
   plan: ['تعديل في الخطة', 'Plan change'],
 };
 
@@ -135,17 +135,17 @@ export function opportunityHeadline(o: Pick<OpportunityBrief, 'kind' | 'facts' |
   switch (o.kind) {
     case 'competitor_cheaper':
       return ar
-        ? `مشروع ${theirs ?? ''} لشركة ${competitor} يبدأ من ${amount(f.their_from)}، أقل من ${ours ?? 'مشروعنا'} بنسبة ${pct(f.gap_pct)}`
-        : `${competitor}’s ${theirs ?? 'project'} starts at ${amount(f.their_from)}, ${pct(f.gap_pct)} below ${ours ?? 'ours'}`;
+        ? `${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} يبدأ من ${amount(f.their_from)}، أقل من ${ours ?? 'مشروعنا'} بنسبة ${pct(f.gap_pct)}`
+        : `${theirs ?? 'A project'} by ${competitor} starts at ${amount(f.their_from)}, ${pct(f.gap_pct)} below ${ours ?? 'ours'}`;
     case 'we_are_cheaper':
       return ar
-        ? `${ours ?? 'مشروعنا'} يبدأ من ${amount(f.our_from)}، أقل من مشروع ${theirs ?? ''} لشركة ${competitor} بنسبة ${pct(f.gap_pct)}`
-        : `${ours ?? 'Our project'} starts at ${amount(f.our_from)}, ${pct(f.gap_pct)} below ${competitor}’s ${theirs ?? 'project'}`;
+        ? `${ours ?? 'مشروعنا'} يبدأ من ${amount(f.our_from)}، أقل من ${theirs ? `مشروع ${theirs}` : 'مشروع'} لشركة ${competitor} بنسبة ${pct(f.gap_pct)}`
+        : `${ours ?? 'Our project'} starts at ${amount(f.our_from)}, ${pct(f.gap_pct)} below ${theirs ?? 'a project'} by ${competitor}`;
     case 'price_change': {
       const up = (num(f.change_pct) ?? 0) > 0;
       return ar
-        ? `${up ? 'رفعت' : 'خفّضت'} شركة ${competitor} سعر ${theirs ?? 'مشروعها'} من ${amount(f.old_from)} إلى ${amount(f.new_from)} (${pct(f.change_pct)})`
-        : `${competitor} ${up ? 'raised' : 'cut'} ${theirs ?? 'a project'}’s price from ${amount(f.old_from)} to ${amount(f.new_from)} (${pct(f.change_pct)})`;
+        ? `${up ? 'رفعت' : 'خفّضت'} شركة ${competitor} سعر ${theirs ? `مشروع ${theirs}` : 'مشروعها'} من ${amount(f.old_from)} إلى ${amount(f.new_from)} (${pct(f.change_pct)})`
+        : `${competitor} ${up ? 'raised' : 'cut'} the price of ${theirs ?? 'a project'} from ${amount(f.old_from)} to ${amount(f.new_from)} (${pct(f.change_pct)})`;
     }
     case 'competitor_launch': {
       const place = str(f.district) ?? str(f.city);
@@ -155,12 +155,12 @@ export function opportunityHeadline(o: Pick<OpportunityBrief, 'kind' | 'facts' |
     }
     case 'competitor_offer':
       return ar
-        ? `عرض من شركة ${competitor}${theirs ? ` على ${theirs}` : ''}: ${str(f.offer) ?? ''}`
-        : `${competitor}’s offer${theirs ? ` on ${theirs}` : ''}: ${str(f.offer) ?? ''}`;
+        ? `عرض من شركة ${competitor}${theirs ? ` في مشروع ${theirs}` : ''}: ${str(f.offer) ?? ''}`
+        : `An offer by ${competitor}${theirs ? ` on ${theirs}` : ''}: ${str(f.offer) ?? ''}`;
     case 'competitor_quiet': {
       const days = num(f.days);
       return ar
-        ? `لم نرَ إعلانًا لشركة ${competitor} منذ ${days ?? ''} يومًا`
+        ? `لم نرَ إعلانًا لشركة ${competitor} منذ ${days ?? ''} ${days != null && days >= 3 && days <= 10 ? 'أيام' : 'يومًا'}`
         : `No ad from ${competitor} seen for ${days ?? ''} days`;
     }
     default:
@@ -172,7 +172,7 @@ export function opportunityHeadline(o: Pick<OpportunityBrief, 'kind' | 'facts' |
 export function approvalNeeds(o: Pick<Opportunity, 'action'>, can: { make_content: boolean; make_campaign: boolean; change_plan: boolean }, ar: boolean): string | undefined {
   if (o.action === 'content' && !can.make_content) return ar ? 'طلب المحتوى يحتاج صلاحية «إنشاء المحتوى».' : 'A content request needs the Make content permission.';
   if (o.action === 'campaign' && !can.make_campaign) return ar ? 'الحملة تحتاج صلاحية «إدارة الحملات».' : 'A campaign needs the Manage campaigns permission.';
-  if (o.action === 'plan' && !can.change_plan) return ar ? 'تعديل الخطة يحتاج صلاحية «تخطيط المحتوى».' : 'A plan change needs the Plan content permission.';
+  if (o.action === 'plan' && !can.change_plan) return ar ? 'تعديل الخطة يحتاج صلاحية «إدارة خطط التسويق».' : 'A plan change needs the Manage marketing plans permission.';
   return undefined;
 }
 
@@ -188,14 +188,14 @@ const REFUSALS: Record<string, Words> = {
   market_project_missing: ['لم يعد هذا المشروع موجودًا.', 'This project no longer exists.'],
   market_project_other: ['هذا المشروع لمنافس آخر.', 'That project is another competitor’s.'],
   market_archived: ['أعد المنافس من الأرشيف قبل أن تسجّل عنه.', 'Bring the competitor back before recording.'],
-  market_observation_kind: ['اختر ما الذي رأيته.', 'Choose what you saw.'],
-  market_observation_incomplete: ['أكمل ما رأيته: السعر للسعر، والنص للرسالة أو الإعلان، وتفاصيل العرض للعرض.', 'Fill in what you saw: a price for a price, the words for a message or an ad, the offer for an offer.'],
-  market_observation_value: ['رقم أو تاريخ غير مكتوب بشكل صحيح.', 'A number or a date is not written right.'],
-  market_observation_missing: ['لم يعد هذا التسجيل موجودًا.', 'This record no longer exists.'],
+  market_observation_kind: ['اختر نوع ما رأيته.', 'Choose what you saw.'],
+  market_observation_incomplete: ['أكمل الحقول: السعر، أو نص الرسالة أو الإعلان، أو تفاصيل العرض.', 'Fill in what you saw: a price for a price, the words for a message or an ad, the offer for an offer.'],
+  market_observation_value: ['تحقّق من كتابة الأرقام والتواريخ.', 'A number or a date is not written right.'],
+  market_observation_missing: ['لم يعد هذا الرصد موجودًا.', 'This record no longer exists.'],
   market_source: ['اختر المصدر الذي رأيته فيه.', 'Choose where you saw it.'],
   market_source_link: ['أضف رابط المكان الذي رأيته فيه.', 'Add the link to where you saw it.'],
-  market_future: ['يوم الرصد لا يكون في المستقبل.', 'The day seen cannot be in the future.'],
-  market_title: ['اكتب ما الفرصة.', 'Say what the opportunity is.'],
+  market_future: ['لا يكون يوم الرصد بعد اليوم.', 'The day seen cannot be in the future.'],
+  market_title: ['صِف الفرصة.', 'Say what the opportunity is.'],
   market_action: ['اختر ما تتحول إليه الفرصة.', 'Choose what it should become.'],
   market_opportunity_missing: ['لم تعد هذه الفرصة موجودة.', 'This opportunity no longer exists.'],
   market_opportunity_closed: ['هذه الفرصة أُغلقت من قبل.', 'This opportunity is already closed.'],
@@ -203,16 +203,18 @@ const REFUSALS: Record<string, Words> = {
   market_project_needed: ['اختر المشروع الذي يُكتب له المحتوى.', 'Choose the project the content is for.'],
   market_focus: ['اكتب عمّ يدور المحتوى.', 'Say what the content is about.'],
   market_campaign_name: ['اكتب اسم الحملة.', 'Name the campaign.'],
-  market_change: ['اكتب ما الذي يتغير في الخطة.', 'Say what should change in the plan.'],
+  market_plan_needed: ['اختر الخطة التي يُقترح عليها التعديل.', 'Choose the plan the change is for.'],
+  market_plans_missing: ['الخطط غير متاحة بعد في هذه الشركة.', 'Plans are not available in this company yet.'],
+  market_change: ['اكتب التعديل المطلوب في الخطة.', 'Say what should change in the plan.'],
   market_settings_range: ['النسب من 1 إلى 90، والأيام من 7 إلى 180.', 'Percentages are 1 to 90 and days 7 to 180.'],
   market_settings_value: ['اكتب رقمًا.', 'Write a number.'],
-  market_status: ['اختر المفتوحة أو المنفّذة أو المستبعدة.', 'Choose open, done or dismissed.'],
-  market_indicator_rows: ['أضف رقمًا واحدًا على الأقل.', 'Add at least one figure.'],
+  market_status: ['اختر المفتوحة أو المعتمدة أو المستبعدة.', 'Choose open, done or dismissed.'],
+  market_indicator_rows: ['أضف مؤشرًا واحدًا على الأقل.', 'Add at least one figure.'],
   market_indicator_many: ['ألفا صف على الأكثر في المرة الواحدة.', 'Bring in at most 2,000 rows at a time.'],
   market_indicator_incomplete: ['كل صف يحتاج مدينة ومقياسًا وقيمة وفترة.', 'Each row needs a city, a measure, a value and its period.'],
-  market_indicator_missing: ['لم يعد هذا الرقم موجودًا.', 'This figure no longer exists.'],
-  mkt_client_mixed: ['هذا يخص عميلًا آخر، ولا يُستخدم لعميل غيره.', 'This belongs to another client and cannot be used for this one.'],
-  mkt_client_denied: ['لست مسندًا إلى هذا العميل.', 'You are not assigned to this client.'],
+  market_indicator_missing: ['لم يعد هذا المؤشر موجودًا.', 'This figure no longer exists.'],
+  mkt_client_mixed: ['هذا لعميل آخر، فلا يُستعمل هنا.', 'This belongs to another client and cannot be used for this one.'],
+  mkt_client_denied: ['هذا العميل غير مسند إليك.', 'You are not assigned to this client.'],
   mkt_client_missing: ['لم يعد هذا العميل موجودًا.', 'This client no longer exists.'],
   access_denied: ['ليست لديك صلاحية لهذا.', 'You do not have permission for this.'],
 };

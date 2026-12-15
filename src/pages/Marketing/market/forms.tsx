@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FormRow, MoneyField, TextField } from '@/components/ui/standard/Field';
 import { MultiSelectField, SelectField } from '@/components/ui/standard/SelectField';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { toDateValue } from '@/components/ui/standard/dates';
 import {
@@ -18,7 +19,7 @@ import {
 import { ClientChoice, useNewRowClient, useSources, useText } from './shared';
 
 const list = (text: string) => text.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
-const PLATFORMS: [string, string][] = [
+export const PLATFORMS: [string, string][] = [
   ['instagram', 'Instagram'], ['x', 'X'], ['tiktok', 'TikTok'], ['snapchat', 'Snapchat'], ['linkedin', 'LinkedIn'],
   ['youtube', 'YouTube'], ['facebook', 'Facebook'], ['other', '—'],
 ];
@@ -144,7 +145,7 @@ export function ProjectDialog({ open, competitorId, project, ourProjects, onClos
       </FormRow>
       <TextField label={t('رابط صفحة المشروع', 'Project page link')} value={url} onChange={setUrl} dir="ltr" type="url" optional placeholder="https://" />
       {ourProjects.length > 0
-        ? <MultiSelectField label={t('ينافس من مشاريعنا', 'Competes with our projects')} value={ours} onChange={setOurs}
+        ? <MultiSelectField label={t('مشاريعنا التي ينافسها', 'Competes with our projects')} value={ours} onChange={setOurs}
             options={ourProjects.map((o) => ({ value: o.id, label: o.name }))} />
         : <p className="mk-note">{t('لا مشاريع لهذا العميل بعد للمقارنة بها.', 'This client has no projects to compare with yet.')}</p>}
       <TextField label={t('ملاحظة', 'Note')} value={note} onChange={setNote} textarea rows={3} maxLength={2000} optional />
@@ -159,10 +160,12 @@ const AD_CHANNELS: Channel[] = ['meta', 'google', 'tiktok', 'snapchat', 'x', 'li
 const PLACE_CHANNELS: Channel[] = ['website', 'listing', 'exhibition', 'sales_office', 'meta', 'x', 'tiktok', 'snapchat', 'linkedin', 'youtube', 'other'];
 
 /** «سجّل ما رأيته»: one thing a competitor did, the day it was seen, where, and the link to it. */
-export function ObservationDialog({ open, competitorId, projects, initialKind = 'price', onClose, onSaved }: {
+export function ObservationDialog({ open, competitorId, projects, canAddProject = false, initialKind = 'price', onClose, onSaved }: {
   open: boolean;
   competitorId: string;
   projects: CompetitorProject[];
+  /** Whoever may keep the competitor's file adds a project seen for the first time from here, by its name. */
+  canAddProject?: boolean;
   initialKind?: ObservationKind;
   onClose: () => void;
   onSaved: () => void;
@@ -191,7 +194,13 @@ export function ObservationDialog({ open, competitorId, projects, initialKind = 
   const usable = useMemo(() => (sources ?? []).filter((s) => s.in_use && (!COVERS[kind] || s.covers.includes(COVERS[kind]))), [sources, kind]);
   const source = usable.find((s) => s.key === sourceKey) ?? null;
   const linkNeeded = source ? source.key !== 'field_visit' : true;
-  const live = projects.filter((p) => !p.archived_at);
+  const [added, setAdded] = useState<{ id: string; name: string }[]>([]);
+  const live = [...added, ...projects.filter((p) => !p.archived_at)];
+  async function addProject(name: string) {
+    const made = await marketApi.saveProject({ competitor_id: competitorId, name: name.trim() });
+    setAdded((list) => [{ id: made.id, name: made.name }, ...list]);
+    return { value: made.id, label: made.name };
+  }
 
   async function save() {
     if (!source) { setError(t('اختر المصدر الذي رأيته فيه.', 'Choose where you saw it.')); return; }
@@ -218,8 +227,9 @@ export function ObservationDialog({ open, competitorId, projects, initialKind = 
       <ChoiceButtons label={t('ماذا رأيت؟', 'What did you see?')} value={kind} onChange={(v) => { setKind(v as ObservationKind); setSourceKey(''); }}
         options={(Object.keys(OBSERVATION_KINDS) as ObservationKind[]).map((k) => ({ value: k, label: say(OBSERVATION_KINDS[k], ar) }))} />
       <FormRow>
-        <SelectField label={t('المشروع', 'Project')} value={projectId} onChange={setProjectId}
-          options={[{ value: '', label: t('الشركة عامة، لا مشروع بعينه', 'The company in general') }, ...live.map((p) => ({ value: p.id, label: p.name }))]} />
+        <SearchPicker label={t('المشروع', 'Project')} value={projectId} onChange={(v) => setProjectId(v)} noRecent
+          options={[{ value: '', label: t('عن الشركة كلها، لا عن مشروع بعينه', 'The company in general') }, ...live.map((p) => ({ value: p.id, label: p.name }))]}
+          onCreate={canAddProject ? addProject : undefined} />
         <DatePicker label={t('يوم الرصد', 'Day seen')} value={seenOn} onChange={setSeenOn} max={today} past />
       </FormRow>
       {showPrice && (

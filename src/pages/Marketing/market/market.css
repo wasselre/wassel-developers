@@ -12,7 +12,9 @@
 .mk-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--standard-space-12); }
 .mk-card { display: flex; flex-direction: column; gap: var(--standard-space-8); padding: var(--standard-space-12) var(--standard-space-16); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); background: var(--standard-white); min-width: 0; }
 .mk-card--quiet { background: var(--standard-cream); }
-.mk-card__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-8); }
+.mk-card__top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-8); }
+.mk-card__top > .mk-card__title { flex: 1 1 14rem; min-width: 0; }
+.mk-card__top > :not(.mk-card__title) { flex: none; max-width: 100%; }
 .mk-card__title { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-earth); overflow-wrap: anywhere; }
 .mk-card__body { margin: 0; color: var(--standard-earth); line-height: var(--standard-line-paragraph); overflow-wrap: anywhere; white-space: pre-line; }
 .mk-card__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
@@ -46,3 +48,6 @@
 /* Links that stand on their own (a way back, a source, a result): a full touch target (P13 touch targets). */
 .mk-out { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-height: 32px; }
 @media (max-width: 767px) { .mk-out { min-height: 44px; } }
+
+/* Sources side by side where there is room; one column on a phone. */
+@media (min-width: 900px) { .mk-cards--grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }

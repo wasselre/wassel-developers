@@ -117,6 +117,18 @@ async function main() {
         await page.getByRole('button', { name: t('Dismiss', 'استبعدها'), exact: true }).first().click();
         await page.waitForFunction((n) => document.querySelectorAll('.mk-card').length === n - 1, before);
         await layout('opportunity-dismissed');
+        // The dismissed box lists it, and it opens again from there (one set of actions, M1/MW-8).
+        await page.getByRole('button', { name: t(/Dismissed/, /مستبعدة/) }).first().click();
+        await page.locator('.mk-card').first().waitFor(); await layout('opportunities-dismissed-box');
+        await page.getByRole('button', { name: t('Reopen', 'أعد فتحها'), exact: true }).first().click();
+        await page.waitForFunction(() => document.querySelectorAll('.mk-card').length === 0);
+        // At most four figures; the kinds are chips.
+        assert(await page.locator('[class*="key-figure"] button, .standard-key-figures button').count() <= 4, 'More than four key figures on Opportunities.');
+
+        // Competitors: the archive is a chip that reads the archived list.
+        await open('/m/market'); await page.locator('[data-row-key="k1"]').first().waitFor();
+        await page.getByRole('button', { name: t(/^Archived/, /^المؤرشفون/) }).first().click();
+        await page.locator('[data-row-key="k9"]').first().waitFor(); await layout('competitors-archived-chip');
 
         // District figures: pasted rows with a bad line are refused per line, before anything is saved.
         await open('/m/market/indicators'); await page.locator('table, .standard-data-list').first().waitFor();

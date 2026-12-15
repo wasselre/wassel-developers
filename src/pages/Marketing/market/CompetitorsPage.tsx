@@ -33,7 +33,7 @@ export function CompetitorsPage() {
   const [search, setSearch] = useState('');
   const [chips, setChips] = useState<string[]>([]);
   // The workspace's project picker (?project=, also the link from a project's Marketing tab) shows who competes with it.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const ourProject = params.get('project') ?? '';
   const [adding, setAdding] = useState(false);
 
@@ -124,7 +124,7 @@ export function CompetitorsPage() {
           { key: 'archived', label: data.figures.archived > 0 ? t(`المؤرشفون (${data.figures.archived})`, `Archived (${data.figures.archived})`) : t('المؤرشفون', 'Archived') }]}
         activeFilters={chips} onActiveFiltersChange={(next) => { setChips(next); if (next.includes('archived')) setBox('all'); }}
         resultCount={rows.length} totalShownElsewhere={!archived}
-        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); }} />
+        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setBox('all'); if (ourProject) { const next = new URLSearchParams(params); next.delete('project'); setParams(next, { replace: true }); } }} />
       <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
         filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
         empty={archived

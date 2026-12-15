@@ -162,7 +162,10 @@ export function OpportunitiesPage() {
       <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث في الفرص', 'Search opportunities')}
         quickFilters={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((k) => ({ key: k, label: say(ACTIONS[k], ar) }))}
         activeFilters={makes} onActiveFiltersChange={setMakes} resultCount={rows.length} totalShownElsewhere={!narrowed}
-        onClearFilters={() => { setSearch(''); setMakes([]); }} />
+        onClearFilters={() => {
+          setSearch(''); setMakes([]);
+          if (ourProject) { const next = new URLSearchParams(location.search); next.delete('project'); navigate({ pathname: location.pathname, search: next.toString() ? `?${next}` : '' }, { replace: true }); }
+        }} />
       {rows.length === 0
         ? (narrowed ? null : <EmptyState message={emptyText} />)
         : <ul className="mk-cards" aria-label={t('الفرص', 'Opportunities')}>{rows.map((o) => {

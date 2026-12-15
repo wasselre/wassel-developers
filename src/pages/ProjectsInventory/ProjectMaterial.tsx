@@ -52,26 +52,31 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loadStarted = useRef(0);
-  /** Reads both lists; resolves true when both arrived. */
+  const readNo = useRef(0);
+  const [reading, setReading] = useState(false);
+  /** Reads both lists; resolves true when both arrived. An answer from a read a newer one replaced is dropped. */
   const load = useCallback(async () => {
     loadStarted.current = Date.now();
+    const no = ++readNo.current;
+    const current = () => no === readNo.current;
+    setReading(true);
     let ok = true;
     try {
-      setRows(await fetchProjectMaterial());
-      setFailed(0);
+      const next = await fetchProjectMaterial();
+      if (current()) { setRows(next); setFailed(0); }
     } catch {
       ok = false;
-      setFailed((n) => n + 1);
+      if (current()) setFailed((n) => n + 1);
     }
     try {
       const res = await searchBusinessFiles({ filters: { waiting: true, shelf: ['project'] }, pageSize: 100 });
-      setWaiting(res.rows);
-      setWaitingLinks(await fetchFileLinkedRecords(res.rows.map((r) => r.id), isAr));
-      setWaitingFailed(0);
+      const links = await fetchFileLinkedRecords(res.rows.map((r) => r.id), isAr);
+      if (current()) { setWaiting(res.rows); setWaitingLinks(links); setWaitingFailed(0); }
     } catch {
       ok = false;
-      setWaitingFailed((n) => n + 1);
+      if (current()) setWaitingFailed((n) => n + 1);
     }
+    if (current()) setReading(false);
     return ok;
   }, [isAr]);
   const retry = async () => { if (!(await load())) throw new Error('still failing'); };
@@ -116,10 +121,13 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
   };
 
   return (
-    <section className="space-y-5" aria-label={txt('مواد المشاريع', 'Project material')}>
+    <section className="space-y-5" aria-label={txt('مواد المشاريع', 'Project material')} aria-busy={reading}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
-          <h2 className="text-lg font-bold text-charcoal">{txt('مواد المشاريع', 'Project material')}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-charcoal">
+            {txt('مواد المشاريع', 'Project material')}
+            {reading && rows && <Loader2 size={16} className="animate-spin text-charcoal/50" aria-label={txt('جارٍ التحديث', 'Refreshing')} />}
+          </h2>
           <p className="text-sm text-charcoal/60">
             {txt(
               'ما يمكن إرساله للعملاء اليوم من كل مشروع، وما ينقصه: البروشور، الصور، قائمة الأسعار، ومخططات الوحدات المتاحة.',
@@ -131,7 +139,7 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
 
       {failed > 0 && (rows
         ? <FailureBanner attempt={failed} onRetry={retry} onClose={() => setFailed(0)}
-            message={txt('تعذّر تحديث مواد المشاريع. ما تراه هو آخر ما وصل.', 'Project material could not be refreshed. What you see is the last that arrived.')} />
+            message={txt('تعذّر تحديث مواد المشاريع، والمعروض آخر ما وصل.', 'Project material could not be refreshed; what you see is the last that arrived.')} />
         : <FailureBanner placement="in-place" attempt={failed} onRetry={retry}
             message={txt('تعذّر تحميل مواد المشاريع.', 'Project material could not load.')} />)}
       {!rows && failed === 0 && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" aria-hidden />{txt('جارٍ التحميل…', 'Loading…')}</p>}
@@ -230,8 +238,11 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
             ? txt('ملفات أضافها من لا يعتمدها. اعتمدها للعملاء أو أبقها للموظفين.', 'Files added by someone who cannot approve them. Approve them for clients, or keep them for staff.')
             : txt('هذه الملفات تبقى للموظفين حتى يعتمدها مدير المخزون.', 'These stay staff only until the inventory manager approves them.')}
         </p>
-        {waitingFailed > 0 && <FailureBanner attempt={waitingFailed} onRetry={retry} onClose={() => setWaitingFailed(0)}
-          message={txt('تعذّر تحميل الملفات التي تنتظر الاعتماد.', 'The files waiting for approval could not load.')} />}
+        {waitingFailed > 0 && (waiting
+          ? <FailureBanner attempt={waitingFailed} onRetry={retry} onClose={() => setWaitingFailed(0)}
+              message={txt('تعذّر تحديث الملفات التي تنتظر الاعتماد، والمعروض آخر ما وصل.', 'The files waiting for approval could not be refreshed; what you see is the last that arrived.')} />
+          : <FailureBanner placement="in-place" attempt={waitingFailed} onRetry={retry}
+              message={txt('تعذّر تحميل الملفات التي تنتظر الاعتماد.', 'The files waiting for approval could not load.')} />)}
         {!waiting && waitingFailed === 0 && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" aria-hidden />{txt('جارٍ التحميل…', 'Loading…')}</p>}
         {actionError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />{actionError}</p>}
         {waiting && waiting.length === 0 && <p className="text-sm text-charcoal/50">{txt('لا شيء ينتظر.', 'Nothing is waiting.')}</p>}

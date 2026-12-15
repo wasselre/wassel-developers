@@ -1,12 +1,19 @@
 /** A WhatsApp line's owner (Sales `lines.assign`), shared by the Wassel lines and the official lines' cards. */
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { loadWorkspaceConfig } from '@/lib/access/client';
-import { useAccessStore } from '@/lib/access/useAccess';
-import type { WorkspaceMember } from '@/lib/access/types';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { writeFailureMessage } from '@/stores/pendingWrites';
+
+/** Someone a sales line may belong to: an active member of the Sales workspace. */
+export interface LineOwnerChoice { user_id: string; name_en: string | null; name_ar: string | null }
+
+export async function loadLineOwnerChoices(): Promise<LineOwnerChoice[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('app_whatsapp_line_owner_choices');
+  if (error) { console.error('[whatsapp] line owners not read:', error.code, error.message); return []; }
+  return (data ?? []) as LineOwnerChoice[];
+}
 
 /** A refused line save in plain words: the known rules by name, anything else through the app's save wording. */
 export function lineSaveMessage(err: unknown, ar: boolean): string {
@@ -27,12 +34,12 @@ export type SavedLineOwner = Pick<WhatsAppDraft, 'owner_user_id' | 'version'>;
 export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyChange }: {
   draft: WhatsAppDraft; ar: boolean; onSaved: (saved: SavedLineOwner) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void;
 }) {
-  const me = useAccessStore((s) => s.me);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [members, setMembers] = useState<LineOwnerChoice[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const salesId = me?.workspaces.find((w) => w.kind === 'sales')?.id ?? null;
-  useEffect(() => { if (salesId) void loadWorkspaceConfig(salesId).then((c) => setMembers(c.members.filter((m) => m.status === 'active'))).catch(() => setMembers([])); }, [salesId]);
+  // Only the people a line may belong to, behind the same `lines.assign` key (migration 20261228100000): never the whole
+  // Sales workspace configuration, which needs workspace settings access.
+  useEffect(() => { let live = true; void loadLineOwnerChoices().then((list) => { if (live) setMembers(list); }); return () => { live = false; }; }, []);
   const save = async (owner: string | null) => {
     if (!supabase) return;
     setBusy(true); onBusyChange?.(true); setMsg(null);

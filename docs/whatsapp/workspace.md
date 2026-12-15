@@ -605,3 +605,19 @@ chat itself stays in Sales); a company without Property Management never asks bu
   template managers (above). A Meta number notice that names no line's phone falls back to the account's only line.
 - A flow's skipped marketing step for a stop is counted apart (`stop_skipped`, «طلب الإيقاف N» on the flow card),
   and a late 131050 on any template that is not a broadcast's (a hand-sent one too) records marketing off.
+
+## Linked clients the list cannot load, and line owners (migration `20261228100000`, coordinator, 16 Dec)
+
+- Someone who does not read every client (Sales `clients.view` below «all», or none: the inbox key alone) does not
+  have the linked clients or their follow-ups in the browser. The chat list asks `app_whatsapp_chat_clients(ids)` about
+  those links only: whether each is a live client and whether its WhatsApp follow-up waits on the customer. It answers
+  only for clients within the person's inbox or Sales chat scope and returns no client data.
+- So «بانتظار الرد» counts for them too, and a chat whose client was deleted shows «العميل محذوف» under «أخرى» for
+  everyone (for someone who reads every client, a link to a record that is not loaded is a deleted client). A chat
+  whose phone matches a live client stays with that client.
+- Until access and that answer are in, the list shows it is loading and the tabs and filters carry no figures, so no
+  count moves. A failed read counts every asked client as live and not waiting: a chat is never called deleted on a
+  guess.
+- The line owner picker reads `app_whatsapp_line_owner_choices()`: the active Sales members a line may belong to,
+  behind Sales `lines.assign`, the key its save already needs. It no longer reads the Sales workspace configuration,
+  which needs workspace settings access (403 for the WhatsApp manager, RV 15 Dec). Nothing else is granted.

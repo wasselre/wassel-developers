@@ -6,12 +6,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { chatPath, useChatsBasePath } from '../chatsBasePath';
 import { RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useCan } from '@/lib/access/useAccess';
+import { useAccessStore, useCan } from '@/lib/access/useAccess';
 import StartChatModal from './StartChatModal';
 import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
 import { deviceIdString, matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
-import { linkedClientChat } from '../lib/clientChat';
+import { chatClientLink, clientLinkState, useChatClientStates } from '../lib/chatClients';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { chatLineKindOf, chatLineRows, hasBothLineKinds, isOperationsChat, LINE_KIND_TONE, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
@@ -87,6 +87,7 @@ const TEXT = {
     none: 'لا توجد محادثات بعد. تظهر هنا رسائل العملاء فور وصولها.',
     loading: 'جارٍ تحميل المحادثات',
     contact: 'جهة اتصال',
+    clientDeleted: 'العميل محذوف',
     officer: 'مسؤول مشروع',
     advertiser: 'معلن · ',
     resolved: 'مغلقة',
@@ -120,6 +121,7 @@ const TEXT = {
     none: 'No conversations yet. Client messages appear here as soon as they arrive.',
     loading: 'Loading chats',
     contact: 'Contact',
+    clientDeleted: 'Client deleted',
     officer: 'Project officer',
     advertiser: 'Advertiser · ',
     resolved: 'Closed',
@@ -258,8 +260,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const clientOf = useCallback((chat: AppRecord): AppRecord | null => {
     // Internal operations conversations are never leads (see isOperationsChat).
     if (isOperationsChat(chat.data as Record<string, unknown>, waDevices)) return null;
-    const link = (chat.data as Record<string, unknown>).client_link;
-    if (typeof link === 'string' && link) {
+    const link = chatClientLink(chat.data as Record<string, unknown>);
+    if (link) {
       const stored = clientsById.get(link);
       if (stored) return stored;
     }
@@ -321,12 +323,29 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     });
   }, [lineChats, search, clientOf, advertiserOf, contactOf, officerOf]);
 
-  // A client's chat whose client record cannot load for this person still files under Clients (linkedClientChat).
-  // Only someone who reads every client loads them all; for anyone else a missing record is not a deleted client.
+  // A linked client that is not in the browser (chatClients.ts): only someone who reads every client loads them all, so
+  // for them a missing record is a deleted client; anyone else asks the server about those links. Until access and that
+  // answer are in, the list shows it is loading rather than counts that would move.
+  const accessStatus = useAccessStore((s) => s.status);
+  const accessReady = accessStatus === 'ready' || accessStatus === 'error';
   const readsEveryClient = useCan('sales', 'clients.view') === 'all';
-  const isClientChat = useCallback((chat: AppRecord) => clientOf(chat) !== null
-    || (!isOperationsChat(chat.data as Record<string, unknown>, waDevices) && linkedClientChat(chat.data as Record<string, unknown>, readsEveryClient)),
-  [clientOf, readsEveryClient, waDevices]);
+  const missingClientLinks = useMemo(() => {
+    const out: string[] = [];
+    for (const chat of chatRecords) {
+      const data = chat.data as Record<string, unknown>;
+      const link = chatClientLink(data);
+      if (link && !clientsById.has(link) && !clientByChatId.has(chat.id) && !isOperationsChat(data, waDevices)) out.push(link);
+    }
+    return out;
+  }, [chatRecords, clientsById, clientByChatId, waDevices]);
+  const linkedClients = useChatClientStates(missingClientLinks, accessReady, readsEveryClient);
+  const linkStateOf = useCallback((chat: AppRecord) => {
+    const data = chat.data as Record<string, unknown>;
+    if (isOperationsChat(data, waDevices)) return 'none';
+    return clientLinkState(chatClientLink(data), clientOf(chat) !== null, linkedClients);
+  }, [clientOf, linkedClients, waDevices]);
+  const isClientChat = useCallback((chat: AppRecord) => linkStateOf(chat) === 'client', [linkStateOf]);
+  const classifying = !accessReady || linkedClients === null;
   const clientChats = useMemo(() => searched.filter(isClientChat), [searched, isClientChat]);
 
   // Clients whose WhatsApp follow-up is parked WAITING on the customer
@@ -353,8 +372,10 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const isWaitingChat = useCallback((chat: AppRecord): boolean => {
     if (isClosedChat(chat.data as Record<string, unknown>)) return false;
     const client = clientOf(chat);
-    return client !== null && waitingClientIds.has(client.id);
-  }, [clientOf, waitingClientIds]);
+    if (client !== null) return waitingClientIds.has(client.id);
+    const link = chatClientLink(chat.data as Record<string, unknown>);
+    return link !== null && linkedClients?.get(link)?.waiting === true;
+  }, [clientOf, waitingClientIds, linkedClients]);
   const advertiserChats = useMemo(() => searched.filter((r) => advertiserOf(r) !== null), [searched, advertiserOf]);
   // Internal operations-line conversations get their own tab.
   const hasOperationsLine = useMemo(() => waDevices.some((d) => d.is_active && d.is_operations), [waDevices]);
@@ -435,7 +456,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return () => cancelAnimationFrame(frame);
   }, [selectedRecordId, visibleRows.length]);
 
-  const loading = !initialized || (chatRecords.length === 0 && refreshing);
+  const loading = !initialized || (chatRecords.length === 0 && refreshing) || classifying;
 
   const rows = (
     <div ref={listRef} className="chats-list__rows">
@@ -474,6 +495,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                   officerName={officer ? ((officer.data as Record<string, unknown>).name as string | null) ?? null : null}
                   displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contact, client, officer)}
                   isContact={contact !== null}
+                  clientDeleted={linkStateOf(record) === 'deleted'}
                   prefChips={client ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr) : []}
                   lineKind={showLineKinds
                     ? chatLineKindOf(line ? line.group : deviceIdString((record.data as Record<string, unknown>).device_id), waDevices, true)
@@ -566,7 +588,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
             items={tabs.map((item) => ({
               key: item.key,
               label: item.label,
-              count: item.count,
+              // No figure until the chats are sorted: a count that moves once access loads reads as a change.
+              count: classifying ? undefined : item.count,
               content: item.key === tab ? (
                 <>
                   {/* Open / Waiting / Closed (Clients tab only) */}
@@ -574,7 +597,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                     <div className="chats-list__filters" role="group" aria-label={t.filter}>
                       {clientFilters.map((f) => (
                         <FilterChip key={f.id} pressed={clientFilter === f.id} onChange={() => setClientFilter(f.id)}>
-                          {f.label} <Num>{f.count}</Num>
+                          {f.label}{!classifying && <> <Num>{f.count}</Num></>}
                         </FilterChip>
                       ))}
                     </div>
@@ -609,6 +632,7 @@ function ChatRow({
   officerName,
   displayName,
   isContact,
+  clientDeleted,
   prefChips,
   onClick,
 }: {
@@ -624,6 +648,8 @@ function ChatRow({
   officerName: string | null;
   displayName: string;
   isContact: boolean;
+  /** The chat's client was deleted: it sits under «أخرى» and says so. */
+  clientDeleted: boolean;
   prefChips: ClientPrefChip[];
   onClick: () => void;
 }) {
@@ -639,7 +665,7 @@ function ChatRow({
   const unread = line ? line.unread_count : (typeof data.unread_count === 'number' ? data.unread_count : 0);
   const status = (data.status as string | null) ?? 'active';
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
-  const chips = rowLineKind !== null || status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0;
+  const chips = rowLineKind !== null || status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || clientDeleted || prefChips.length > 0;
 
   return (
     <button
@@ -669,6 +695,7 @@ function ChatRow({
             {/* The contact's or officer's name is the row title now — these only say what kind of number it is. */}
             {rowLineKind && <StatusChip tone={LINE_KIND_TONE[rowLineKind]} className={`chats-row__line chats-row__line--${rowLineKind}`}>{lineKindLabel(rowLineKind, language === 'ar')}</StatusChip>}
             {isContact && <StatusChip tone="quiet">{t.contact}</StatusChip>}
+            {clientDeleted && <StatusChip tone="quiet">{t.clientDeleted}</StatusChip>}
             {officerName && <StatusChip tone="sand">{t.officer}</StatusChip>}
             {advertiserName && <StatusChip tone="sand" className="chats-chip--clip">{t.advertiser}{advertiserName}</StatusChip>}
             {status === 'resolved' && <StatusChip tone="quiet">{t.resolved}</StatusChip>}

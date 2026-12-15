@@ -7,8 +7,12 @@ vi.mock('@/lib/access/useAccess', () => ({
   useHas: (_kind: string, key: string) => (key === 'connections.manage' && f.canConnect) || (key === 'lines.assign' && f.canAssign),
   useAccessStore: (selector: (state: { status: string; me: null }) => unknown) => selector({ status: f.status, me: null }),
 }));
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => f.rpc(...args) } }));
-vi.mock('@/lib/access/client', () => ({ loadWorkspaceConfig: vi.fn() }));
+// The owner picker reads only the people a line may belong to (app_whatsapp_line_owner_choices), never the Sales
+// workspace configuration, which needs workspace settings access (RV, 15 Dec: 403 for the WhatsApp manager).
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (name: string, ...args: unknown[]) => name === 'app_whatsapp_line_owner_choices'
+  ? Promise.resolve({ data: [{ user_id: 'user_b', name_en: 'Bader', name_ar: 'بدر' }], error: null })
+  : f.rpc(name, ...args) } }));
+vi.mock('@/lib/access/client', () => ({ loadWorkspaceConfig: () => { throw new Error('the owner picker must not read the workspace configuration'); } }));
 vi.mock('@/lib/waha/client', () => ({ activateWahaLine: vi.fn() }));
 vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
 // The standard picker draws in the browser; here it is its label and value.

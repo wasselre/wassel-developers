@@ -543,3 +543,70 @@ describe('the inbox key opens chat rows, and template news reaches template mana
     expect(await scalar<number>("select count(*)::int from app_workspace_role_permissions where permission_key='whatsapp.alerts.recipients'")).toBe(1);
   });
 });
+
+describe('linked clients the inbox list cannot load, and the line owner choices (migration 20261228100000)', () => {
+  const ids: Record<string, string> = {};
+  const states = async (who: string, asked: string[]) => Object.fromEntries((await as(who, () => q<{ client_id: string; waiting: boolean }>(
+    'select client_id, waiting from public.app_whatsapp_chat_clients($1)', [asked]))).map((r) => [r.client_id, r.waiting]));
+
+  beforeAll(async () => {
+    // Sales' own chat scope (20261019130454, 20261025170000), outside this chain unless loaded above.
+    if (!(await scalar("select to_regprocedure('app_private.sales_scope_all(text)')"))) {
+      await db.exec(`CREATE OR REPLACE FUNCTION app_private.sales_scope_all(p_key text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+          SET search_path = pg_catalog, public, app_private, pg_temp AS $f$ SELECT app_private.is_foundation_administrator() OR app_private.can('sales', p_key) = 'all' $f$;
+        GRANT EXECUTE ON FUNCTION app_private.sales_scope_all(text) TO authenticated;
+        ${statement('20261025170000_sales_scope_latest_result.sql', 'CREATE OR REPLACE FUNCTION app_private.sales_scope_client_ids(p_key text)')}`);
+    }
+    await db.exec(migration('20261228100000_whatsapp_inbox_client_states.sql'));
+    const client = async (owner: string) => scalar<string>("insert into records(model_id, data) select id, $1::jsonb from models where name='clients' returning id",
+      [JSON.stringify({ client_owner: owner })]);
+    ids.agents = await client(PEOPLE.agent);
+    // A new client's first call is routed to the agent on duty, which would make it theirs: this one is inserted without
+    // the routing triggers, so it stays the owner's alone.
+    await db.exec("SET session_replication_role = replica");
+    try { ids.others = await client(PEOPLE.owner); } finally { await db.exec("SET session_replication_role = origin"); }
+    ids.deleted = crypto.randomUUID();
+    const followup = (clientId: string, data: Record<string, unknown>) => q("insert into records(model_id, data) select id, $1::jsonb from models where name='followups'",
+      [JSON.stringify({ client_id: [clientId], ...data })]);
+    // The agent's client waits on the customer; the other client has answered.
+    await followup(ids.agents!, { whatsapp_state: 'message_sent_waiting_response', followup_status: 'open' });
+    await db.exec("SET session_replication_role = replica");
+    try { await followup(ids.others!, { whatsapp_state: 'customer_replied', followup_status: 'open', sales_rep: PEOPLE.owner }); }
+    finally { await db.exec("SET session_replication_role = origin"); }
+  });
+
+  it('tells the WhatsApp manager which linked clients live and which wait, and leaves out a deleted one', async () => {
+    // PEOPLE.other holds the inbox at «all» in the WhatsApp workspace only (the describe above), no Sales client access.
+    expect(await as(PEOPLE.other, () => scalar<string>("select app_private.can('sales','clients.view')"))).toBe('none');
+    expect(await states(PEOPLE.other, [ids.agents!, ids.others!, ids.deleted!, 'not-an-id'])).toEqual({ [ids.agents!]: true, [ids.others!]: false });
+  });
+
+  it('answers only for clients within the person\'s own chat scope', async () => {
+    // The agent opens chats of their own clients (Sales «own», the twin «own»): the other client is not theirs to ask about.
+    expect(await states(PEOPLE.agent, [ids.agents!, ids.others!])).toEqual({ [ids.agents!]: true });
+  });
+
+  it('is not open to a visitor', async () => {
+    await db.exec('SET ROLE anon');
+    try { await expect(q('select * from public.app_whatsapp_chat_clients($1)', [[ids.agents]])).rejects.toThrow(/permission denied/); }
+    finally { await db.exec('RESET ROLE'); }
+  });
+
+  it('lists the people a sales line may belong to, for line owner choosers only', async () => {
+    const sales = await scalar<string>("select id from app_workspaces where kind='sales'");
+    const choosers = await as(PEOPLE.manager, () => scalar<boolean>("select app_private.has('sales','lines.assign')"));
+    expect(choosers).toBe(true);
+    const members = (await q<{ user_id: string }>("select m.user_id from app_workspace_members m join users u on u.id = m.user_id and u.is_active where m.workspace_id=$1 and m.status='active'", [sales])).map((r) => r.user_id).sort();
+    const listed = (await as(PEOPLE.manager, () => q<{ user_id: string }>('select user_id from public.app_whatsapp_line_owner_choices()'))).map((r) => r.user_id).sort();
+    expect(listed).toEqual(members);
+    expect(listed.length).toBeGreaterThan(0);
+    // The WhatsApp manager without Sales `lines.assign`, and an agent, are refused: the picker grants nothing more.
+    await expect(as(PEOPLE.other, () => q('select * from public.app_whatsapp_line_owner_choices()'))).rejects.toThrow(/Sales manager required/);
+    await expect(as(PEOPLE.agent, () => q('select * from public.app_whatsapp_line_owner_choices()'))).rejects.toThrow(/Sales manager required/);
+  });
+
+  it('replays', async () => {
+    await db.exec(migration('20261228100000_whatsapp_inbox_client_states.sql'));
+    expect(await states(PEOPLE.other, [ids.agents!])).toEqual({ [ids.agents!]: true });
+  });
+});

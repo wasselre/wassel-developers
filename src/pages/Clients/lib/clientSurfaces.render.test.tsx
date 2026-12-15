@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
 import { clientPaginationFixture } from '@/dev/clientPaginationFixture';
 import ChatList from '@/pages/Chats/components/ChatList';
 import ClientPicker from '@/pages/Chats/components/ClientPicker';
@@ -21,6 +22,13 @@ vi.mock('@/stores/appStore', async importOriginal => {
     return selector ? selector(state) : state;
   }, actual.useAppStore);
   return { ...actual, useAppStore: hook };
+});
+// Server rendering reads a store's first state, so the chat list reads access through the store's current state here.
+vi.mock('@/lib/access/useAccess', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/access/useAccess')>();
+  const store = real.useAccessStore;
+  const now = <T,>(select: (state: ReturnType<typeof store.getState>) => T) => select(store.getState());
+  return { ...real, useAccessStore: Object.assign(now, store), useCan: (kind: Parameters<typeof real.scopeFor>[1], key: string) => real.scopeFor(store.getState().me, kind, key) };
 });
 vi.mock('@/lib/recordTranslation/store', () => ({ useRecordTranslationVersion: () => 0, getEntityFieldText: () => null }));
 
@@ -97,6 +105,8 @@ describe('all client surfaces at import scale', () => {
     fixture.records[fixture.model('chats').id] = fixture.records[fixture.model('clients').id]!.map((c, i) => ({ ...c, id: fixture.id(400000 + i), model_id: fixture.model('chats').id, data: { name: c.data.client_name, phone: c.data.phone_number, client_link: c.id, kind: 'private', status: 'open', last_message_at: '2026-10-07T09:00:00Z' } }));
     try {
       useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      // The list waits for access before it sorts chats (no counts that move); a system owner reads every client.
+      useAccessStore.setState({ status: 'ready', me: { is_owner: true, workspaces: [] } as never });
       const chatHtml = renderToStaticMarkup(<MemoryRouter><ChatList selectedRecordId={null} /></MemoryRouter>);
       expect(chatHtml).toContain('Showing 1–50 of 11257');
       // One row per conversation (the design-standard rows are buttons marked data-chat-row).
@@ -104,7 +114,7 @@ describe('all client surfaces at import scale', () => {
       const pickerHtml = renderToStaticMarkup(<ClientPicker onPick={() => {}} />);
       expect(pickerHtml).toContain('Showing 1–30 of 11257');
       expect((pickerHtml.match(/class="font-semibold text-sm text-charcoal truncate"/g) ?? []).length).toBe(30);
-    } finally { useAppStore.setState(original); }
+    } finally { useAppStore.setState(original); useAccessStore.setState({ status: 'idle', me: null }); }
   });
 
 });

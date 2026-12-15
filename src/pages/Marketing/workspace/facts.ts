@@ -101,13 +101,15 @@ export interface FactNames {
   place: (model: 'cities' | 'districts', id: string, ar: boolean) => string | null;
 }
 
-/** One stored option value in words: the project's label, else a known word, else the value tidied; never an id. */
+/** One stored option value in words: the project's label, else a known word; a key or an id is never shown. */
 function optionWord(key: string, value: unknown, ar: boolean, names?: FactNames): string | null {
   if (typeof value !== 'string' || !value.trim() || ID.test(value)) return null;
   const own = names?.option(key, value, ar);
   if (own) return own;
   const known = (key === 'unit_types' ? UNIT_WORDS : STATUS_WORDS)[value];
-  return known ? known[ar ? 0 : 1] : value.replace(/[_-]+/g, ' ');
+  if (known) return known[ar ? 0 : 1];
+  // Typed by hand (not a key): shown as typed.
+  return /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/.test(value) ? null : value;
 }
 
 /** A fact as it reads on screen. Ranges keep their unit; nothing missing turns into a zero; a key or an id is never shown. */

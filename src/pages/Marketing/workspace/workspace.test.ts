@@ -7,6 +7,8 @@ import { changeLines, conditionText, counted, factValue, monthWeeks, orderFacts,
 import { WORKSPACE_TABS, landingTab, linkOfPath, pathAllowed, tabDestination, tabOfPath, visibleLinks, visibleTabs } from './nav';
 import { costReportLines, resultsByProject } from './results';
 import { capabilityRows } from './ReadinessPage';
+import { factNamesFrom } from './useFactNames';
+import type { AppModel, AppRecord } from '@/types';
 
 const role = (keys: string[]): MyAccess => ({
   user_id: 'u', is_owner: false,
@@ -180,6 +182,27 @@ describe('facts as a developer reads them', () => {
     expect(factValue('city_name', CITY, true)).toBe('—');
     expect(changeLines([{ key: 'unit_types', before: ['villa'], after: ['villa', 'apartment'] }], true, names))
       .toEqual(['أنواع الوحدات: فيلا فاخرة ← فيلا فاخرة، شقة']);
+  });
+  it('takes the names from the company\'s own models and places, Arabic when English is missing', () => {
+    const CITY = '44254a38-ce40-938f-17b7-55814a44e45c', DISTRICT = '97931c92-9993-a625-b14d-05da3488efa0';
+    const field = { id: 'f1', name: 'unit_types', label_ar: 'أنواع الوحدات', label_en: 'Unit types', type: 'multiselect', required: false, order: 0, section_id: 's', width: 'full', show_in_table: true,
+      options: [{ id: 'o1', value: 'villa', label_ar: 'فيلا', label_en: 'Villa' }] };
+    const models = [
+      { id: 'mp', name: 'all_projects', schema: { sections: [{ id: 's', fields: [field] }] } },
+      { id: 'mc', name: 'cities', schema: { sections: [] } },
+      { id: 'md', name: 'districts', schema: { sections: [] } },
+    ] as unknown as AppModel[];
+    const records = {
+      mc: [{ id: CITY, data: { name_ar: 'الرياض', name_en: 'Riyadh' } }],
+      md: [{ id: DISTRICT, data: { name_ar: 'النرجس' } }],
+    } as unknown as Record<string, AppRecord[]>;
+    const names = factNamesFrom(models, records);
+    expect(factValue('location', { city: CITY, district: DISTRICT }, true, names)).toBe('النرجس، الرياض');
+    expect(factValue('location', { city: CITY, district: DISTRICT }, false, names)).toBe('النرجس, Riyadh');
+    expect(factValue('unit_types', ['villa'], true, names)).toBe('فيلا');
+    // A key nothing names is never shown; a value typed by hand is.
+    expect(factValue('construction_status', 'roof_works', true, names)).toBe('—');
+    expect(factValue('unit_types', ['شاليه'], true, names)).toBe('شاليه');
   });
   it('says what changed, from before to after', () => {
     expect(changeLines([{ key: 'price', before: { min: 850000, max: 1200000 }, after: { min: 900000, max: 1200000 } }], false))

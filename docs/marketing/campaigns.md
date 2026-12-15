@@ -80,7 +80,10 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    (`20261222900000`): places by the names of their city and district (`public.cities`, `public.districts`), ranges
    with their unit («من 317 إلى 480 م²»), amounts with separators, days by name and platforms by name. A project keeps
    its location as ids and its prices as `{min, max}`; neither is ever shown as stored. Screens word facts through
-   `factValue` with `useFactNames()` (the project field's own option labels, and place names).
+   `factValue` with `useFactNames()` (the project field's own option labels, and place names). The figures (split,
+   reserve, tiers, limits) live in `app_private.mkt_campaign_proposal_figures`; `mkt_campaign_proposal_build` is only
+   the wording over them. A change to the figures goes in the first, never by copying the original builder back.
+   Proposals made before `20261222900000` keep their text until proposed again or edited.
 4. Approving it (`campaigns.agent_approve`) sets the approved budget and adds one «launch» step per platform, waiting
    for a person (`launch_by_person`). Nothing is created or turned on at a platform by approval.
 5. With the agent on, its changes stay within the approved budget (`agent_limits.max_total` is always clamped to it).

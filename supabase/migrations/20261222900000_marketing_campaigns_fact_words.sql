@@ -92,13 +92,15 @@ BEGIN
 
   -- The messages to test, from the project's approved facts (never a price or promise that is not in them).
   IF area IS NOT NULL THEN
-    IF area ? 'text' THEN area_ar := (area->>'text') || ' م²'; area_en := (area->>'text') || ' m²';
+    IF area ? 'text' THEN  -- typed by hand: its unit only when it has none
+      area_ar := (area->>'text') || CASE WHEN (area->>'text') ~ '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' م²' END;
+      area_en := (area->>'text') || CASE WHEN (area->>'text') ~ '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' m²' END;
     ELSIF (area->>'lo')::numeric = (area->>'hi')::numeric THEN
       area_ar := app_private.mkt_amount_words((area->>'lo')::numeric) || ' م²';
       area_en := app_private.mkt_amount_words((area->>'lo')::numeric) || ' m²';
     ELSE
       area_ar := 'من ' || app_private.mkt_amount_words((area->>'lo')::numeric) || ' إلى ' || app_private.mkt_amount_words((area->>'hi')::numeric) || ' م²';
-      area_en := app_private.mkt_amount_words((area->>'lo')::numeric) || '–' || app_private.mkt_amount_words((area->>'hi')::numeric) || ' m²';
+      area_en := 'from ' || app_private.mkt_amount_words((area->>'lo')::numeric) || ' to ' || app_private.mkt_amount_words((area->>'hi')::numeric) || ' m²';
     END IF;
     messages := messages || jsonb_build_array(jsonb_build_object('angle', 'space', 'title_ar', 'المساحة', 'title_en', 'Space',
       'line_ar', 'مساحات ' || area_ar, 'line_en', 'Homes of ' || area_en,

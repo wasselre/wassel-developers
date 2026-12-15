@@ -210,14 +210,14 @@ do. Wassel cannot see the person's Meta account before sign-up, so the list is t
 stored. Facts from Meta's developer documentation (Embedded Signup, phone numbers, display names, messaging limits,
 pricing), read 15 Dec 2026.
 
-- **Before connecting** (the «الربط عبر فيسبوك» button waits for these, saying why under it): a Facebook account for
-  the business (the business portfolio can be created in Meta's window); a number the company owns, with its country
+- **Before connecting** (the «الربط عبر فيسبوك» button waits for these, saying why under it): a personal Facebook account
+  of someone who runs the business (the business portfolio can be created in Meta's window); a number the company owns, with its country
   code, that receives a text or a call and is not in a WhatsApp app (delete it from the app first; a landline works
   without forwarding or a voice menu); the display name customers will see (Meta allows 10 changes in 30 days).
 - **Before the first message:** a payment card in Meta's Billing Hub. Meta needs billing before the line sends; it can
   be added after connecting, so it does not hold the button.
-- **A note, not an item:** business verification is not needed to start; without it Meta starts a line at 250 new
-  customers every 24 hours and two numbers.
+- **A note, not an item:** business verification is not needed to start; without it Meta starts each line at 250 new
+  customers every 24 hours and allows the business two numbers.
 - Coordinator decision, owner may reverse: the button waits for the three "before connecting" items.
 - Same permission as connecting (Technical `whatsapp.official.connect`); no route, migration or stored data.
 - Tests: `OfficialConnectChecklist.render.test.tsx`, `OfficialSignupButton.render.test.tsx`, and the rendered check

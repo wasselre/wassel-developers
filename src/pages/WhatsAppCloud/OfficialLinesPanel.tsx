@@ -178,7 +178,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
       {health?.reason && <p className={`wa-banner wa-banner--${health.tone === 'danger' ? 'danger' : 'sand'}`} role="status">{health.reason}</p>}
       <p className="wa-card__line wa-card__line--warn">{t('Never add a number linked to the cloud phone today: moving it unlinks it there.', 'لا تُضف رقماً مربوطاً بالهاتف السحابي اليوم؛ نقله يفصله عنه.')}</p>
       {!live && <p className="wa-banner">{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</p>}
-      {signup && <OfficialSignupButton onConnected={() => void load()} />}
+      {signup && <OfficialSignupButton checklist onConnected={() => void load()} />}
       {error && <div className="wa-card__head"><p role="alert" className="wa-banner wa-banner--danger">{error}</p><Button tone="secondary" icon={<RefreshCw />} onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</Button></div>}
       {notice && <p role="status" className="wa-banner wa-banner--done">{notice}</p>}
       {!ready && !error && <LoadingShapes variant="form" rows={2} label={t('Loading official lines', 'جارٍ تحميل الخطوط الرسمية')} />}

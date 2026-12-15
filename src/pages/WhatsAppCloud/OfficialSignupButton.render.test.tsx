@@ -64,6 +64,14 @@ describe('official Facebook sign-up control', () => {
     expect(f.launch).not.toHaveBeenCalled();
   });
 
+  it('draws its own checklist where no add-a-line card is shown, and waits for it', async () => {
+    f.capability = { ...whatsappCloudCapability, signupEnabled: true };
+    await act(async () => { renderer = create(<OfficialSignupButton checklist />); });
+    expect(JSON.stringify(renderer!.toJSON())).toContain('Still open: the Facebook account, the number, the name.');
+    await click(renderer!);
+    expect(f.launch).not.toHaveBeenCalled();
+  });
+
   it('uses the dedicated permission and renders no control without it', async () => {
     f.allowed = false;
     const { view } = await mount();

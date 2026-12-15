@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import OfficialConnectChecklist from './OfficialConnectChecklist';
 import { Facebook } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability, cloudFetch, CloudRequestError } from '@/lib/whatsappCloud/client';
@@ -19,20 +20,25 @@ export function signupErrorText(cause: unknown, ar: boolean): string {
   return t('Meta sign-up could not start or finish. Nothing was connected; try again.', 'تعذّر بدء التسجيل لدى ميتا أو إكماله. لم يُربط أي خط؛ أعد المحاولة.');
 }
 
-/** `blockedReason`: the add-a-line checklist is not complete yet (OfficialConnectChecklist), said under the button. */
-export default function OfficialSignupButton({ onConnected, blockedReason }: { onConnected?: () => void; blockedReason?: string | null }) {
+/**
+ * `blockedReason`: the add-a-line checklist is not complete yet (OfficialConnectChecklist), said under the button.
+ * `checklist`: draw the checklist here too, for a place that shows this button without the add-a-line card.
+ */
+export default function OfficialSignupButton({ onConnected, blockedReason, checklist = false }: { onConnected?: () => void; blockedReason?: string | null; checklist?: boolean }) {
   const ar = useAppStore((state) => state.language === 'ar');
   const allowed = useHas('technical', 'whatsapp.official.connect');
   const capability = cloudCapability();
   const [coexistence, setCoexistence] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ownBlock, setOwnBlock] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   if (!allowed) return null;
+  const blocked = blockedReason ?? (checklist ? ownBlock : null);
 
   const t = (en: string, arText: string) => ar ? arText : en;
   const connect = async () => {
-    if (busy || !capability.signupEnabled || blockedReason) return;
+    if (busy || !capability.signupEnabled || blocked) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const result = await launchWhatsAppCloudSignup({
@@ -59,6 +65,7 @@ export default function OfficialSignupButton({ onConnected, blockedReason }: { o
   };
 
   return <div className="min-w-0 space-y-3" data-testid="official-signup-control">
+    {checklist && <OfficialConnectChecklist ar={ar} onBlockChange={setOwnBlock} />}
     {error && <LineNotice tone="error" role="alert">{error}</LineNotice>}
     {notice && <LineNotice tone="success">{notice}</LineNotice>}
     {capability.coexistenceEnabled && <label className="flex min-h-11 items-start gap-3 text-base leading-6">
@@ -67,7 +74,7 @@ export default function OfficialSignupButton({ onConnected, blockedReason }: { o
     </label>}
     <div>
       <Button icon={<Facebook />} busy={busy} disabled={!capability.signupEnabled}
-        disabledReason={blockedReason ?? undefined} onClick={() => void connect()}>
+        disabledReason={blocked ?? undefined} onClick={() => void connect()}>
         {busy ? t('Connecting with Meta…', 'جارٍ الربط مع ميتا…') : t('Connect with Facebook', 'الربط عبر فيسبوك')}
       </Button>
     </div>

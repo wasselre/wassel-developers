@@ -1,0 +1,375 @@
+/**
+ * Sending one lease to Ejar as one job (plan A5, with A11 and A12): the contract steps for one lease
+ * version, driven through the office's client, with every Ejar id saved as it goes.
+ *
+ * Rules this module keeps:
+ * - **Nothing twice.** Before a step that creates something on Ejar, the journey saves which step it is
+ *   about to send (`attempting`). If the answer is lost (a timeout, a crash, a server error), the next run
+ *   reads Ejar first and only sends again when Ejar shows the step was not done. Every step re-reads
+ *   before it writes, so a run can resume from the saved step after a crash.
+ * - **Unknown is a state.** A write whose answer was lost leaves the journey `unknown`; it is never
+ *   reported as sent or as failed.
+ * - **The brokerage agreement first (A11).** Ejar needs an active brokerage agreement between the office
+ *   and the owner, made only on Ejar's website. Without one, nothing is sent and the refusal names the owner.
+ * - **The 7-day archive.** Ejar archives a draft not updated for 7 days (UAT-10/20). The journey says when
+ *   the draft will be archived and warns from day 5.
+ * - **The contract PDF once (A12).** Once Ejar registers the contract, its PDF is downloaded and handed to
+ *   the store, which keeps it exactly once; a saved PDF is never downloaded again.
+ *
+ * Pure: no Vercel, Supabase or browser types. The caller passes the office's client, the lease's package
+ * (read from the database by the service role) and a store that saves the state through a service-role
+ * function. docs/ejar-connector.md, "Sending a lease".
+ */
+import type { EjarClient } from './client';
+import { EjarError } from './errors';
+import { MANDATORY_TERM_TEMPLATE_IDS } from './types';
+import type { BillingType, CreateContractInput, EjarFeesPaidBy, FinancialInformationInput, IdType } from './types';
+
+/** The steps, in Ejar's order (UAT-09 … UAT-23). */
+export const LEASE_JOURNEY_STEPS = [
+  'brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit', 'awaiting_parties', 'document', 'done',
+] as const;
+export type LeaseJourneyStep = (typeof LEASE_JOURNEY_STEPS)[number];
+
+export const LEASE_JOURNEY_STATUSES = ['running', 'unknown', 'refused', 'failed', 'awaiting_parties', 'registered', 'archived'] as const;
+export type LeaseJourneyStatus = (typeof LEASE_JOURNEY_STATUSES)[number];
+
+/** Why a journey stopped, in codes the screen words (EJAR_ROUTE_WORDS). Ejar's own text is kept when it sent some. */
+export interface LeaseJourneyRefusal {
+  code: string;
+  step?: LeaseJourneyStep;
+  /** The owners without a brokerage agreement, by name (A11). */
+  owners?: string[];
+  ejar?: { ar: string | null; en: string | null; code: string | null };
+}
+
+export interface LeaseJourneyState {
+  id: string;
+  step: LeaseJourneyStep;
+  status: LeaseJourneyStatus;
+  /** The write step sent and not yet confirmed. Set before sending; the next run reads Ejar before sending it again. */
+  attempting: LeaseJourneyStep | null;
+  contractId: string | null;
+  contractNumber: string | null;
+  /** The last time the journey changed the draft on Ejar: Ejar archives a draft 7 days after its last update. */
+  lastWriteAt: string | null;
+  /** Ejar's ids for the people sent (party id → Ejar entity id). */
+  entities: Record<string, string>;
+  refusal: LeaseJourneyRefusal | null;
+  pdfSaved: boolean;
+}
+
+export interface LeasePerson {
+  partyId: string;
+  name: string;
+  kind: 'person' | 'organisation';
+  /** Ejar's id type (UAT-25), or 'organization' for a company found by its CR (UAT-26). */
+  idType: IdType | 'organization';
+  idNumber: string;
+  birthDate?: string | null;
+  birthDateType?: 'hijri' | 'gregorian' | null;
+  orgRegistrationDate?: string | null;
+}
+
+/** What the database gives the journey for one lease version (app_pm_ejar_journey_claim). */
+export interface LeasePackage {
+  contract: CreateContractInput;
+  /** Ejar's ids for the building (property) and the unit, from when they were registered on Ejar. */
+  propertyId: string;
+  unitIds: string[];
+  /** The rent per unit for the contract's whole period, in riyals. */
+  unitRent: number;
+  billingType: BillingType;
+  owners: LeasePerson[];
+  tenants: LeasePerson[];
+  financial: FinancialInformationInput;
+  feesPaidBy: EjarFeesPaidBy;
+}
+
+export interface LeaseJourneyStore {
+  /** Saves the state through the service-role function; throws when the save is refused. */
+  save(state: LeaseJourneyState): Promise<void>;
+  /** Keeps the registered contract's PDF on the lease, exactly once whatever the number of calls. */
+  savePdf(state: LeaseJourneyState, pdf: Uint8Array): Promise<void>;
+}
+
+export interface LeaseJourneyRun {
+  office: EjarClient;
+  pkg: LeasePackage;
+  state: LeaseJourneyState;
+  store: LeaseJourneyStore;
+  /** Contract ids other leases' journeys own, so a re-read never takes another lease's draft. */
+  knownContractIds?: string[];
+  now?: () => Date;
+}
+
+export interface LeaseJourneyOutcome {
+  state: LeaseJourneyState;
+  warnings: Array<{ code: 'draft_archive_soon'; archiveBy: string } | { code: 'pdf_not_offered' }>;
+}
+
+const DAY = 86_400_000;
+export const DRAFT_ARCHIVE_DAYS = 7;
+export const DRAFT_WARN_DAYS = 5;
+
+/** A journey that has not started yet. */
+export function newLeaseJourney(id: string): LeaseJourneyState {
+  return { id, step: 'brokerage', status: 'running', attempting: null, contractId: null, contractNumber: null, lastWriteAt: null, entities: {}, refusal: null, pdfSaved: false };
+}
+
+/** When Ejar will archive the draft, and whether to warn now (from day 5). Null once submitted or before a draft exists. */
+export function draftArchive(state: Pick<LeaseJourneyState, 'contractId' | 'lastWriteAt' | 'step'>, now: Date): { archiveBy: string; daysLeft: number; warn: boolean } | null {
+  if (!state.contractId || !state.lastWriteAt) return null;
+  const submitted = LEASE_JOURNEY_STEPS.indexOf(state.step) > LEASE_JOURNEY_STEPS.indexOf('submit');
+  if (submitted) return null;
+  const last = Date.parse(state.lastWriteAt);
+  if (!Number.isFinite(last)) return null;
+  const archiveAt = last + DRAFT_ARCHIVE_DAYS * DAY;
+  return { archiveBy: new Date(archiveAt).toISOString(), daysLeft: Math.max(0, Math.ceil((archiveAt - now.getTime()) / DAY)), warn: now.getTime() >= last + DRAFT_WARN_DAYS * DAY };
+}
+
+/**
+ * The owner's brokerage agreement among the office's (UAT-33). ASSUMED: each agreement carries the owner's
+ * identity number as `owner_id_number` and a `state`; only `active` counts. Ejar's sample is not published.
+ */
+export async function findBrokerageAgreements(office: EjarClient, owners: LeasePerson[]): Promise<{ missing: LeasePerson[] }> {
+  const seen = new Set<string>();
+  for (let page = 1; page <= 20; page += 1) {
+    const rows = (await office.getBrokerageAgreements(page)) as Array<{ id: string; state?: string; owner_id_number?: string }>;
+    const fresh = rows.filter((r) => !seen.has(r.id));
+    for (const r of fresh) {
+      seen.add(r.id);
+      if (r.state === 'active' && r.owner_id_number) seen.add(`owner:${r.owner_id_number}`);
+    }
+    if (!fresh.length) break;
+  }
+  return { missing: owners.filter((o) => !seen.has(`owner:${o.idNumber}`)) };
+}
+
+/** Drives the journey as far as Ejar allows now; resumes from the saved step. */
+export async function runLeaseJourney(run: LeaseJourneyRun): Promise<LeaseJourneyOutcome> {
+  const { office, pkg, store } = run;
+  const now = run.now ?? (() => new Date());
+  const s: LeaseJourneyState = { ...run.state, entities: { ...run.state.entities } };
+  const warnings: LeaseJourneyOutcome['warnings'] = [];
+  const save = async () => { await store.save({ ...s, entities: { ...s.entities } }); };
+
+  const result = (): LeaseJourneyOutcome => {
+    const archive = draftArchive(s, now());
+    if (archive?.warn && !warnings.some((w) => w.code === 'draft_archive_soon')) warnings.push({ code: 'draft_archive_soon', archiveBy: archive.archiveBy });
+    return { state: s, warnings };
+  };
+
+  if (s.status === 'registered' && s.pdfSaved) return result();
+  // A lost answer is read back from Ejar below: every step re-reads before it writes.
+  if (s.status === 'unknown') { s.status = 'running'; s.refusal = null; }
+  // A refusal or a failure is fixed outside (an agreement made on Ejar, Ejar answering again): try from the saved step.
+  if (s.status === 'refused' || s.status === 'failed') { s.status = 'running'; s.refusal = null; }
+  // An archived draft cannot be edited (UAT-20): start a new draft from the brokerage check.
+  if (s.status === 'archived') Object.assign(s, { ...newLeaseJourney(s.id), entities: s.entities });
+
+  /** Marks a write as sent before sending it, so a lost answer is read back, never sent blind. */
+  const send = async <T>(step: LeaseJourneyStep, act: () => Promise<T>): Promise<T> => {
+    s.attempting = step;
+    await save();
+    const out = await act();
+    s.lastWriteAt = now().toISOString();
+    return out;
+  };
+  const next = async (step: LeaseJourneyStep) => { s.step = step; s.attempting = null; await save(); };
+
+  try {
+    for (;;) {
+      // Before every step on a draft, read it: an archived draft stops the journey, and a submitted one moves on.
+      if (s.contractId && LEASE_JOURNEY_STEPS.indexOf(s.step) <= LEASE_JOURNEY_STEPS.indexOf('submit') && s.step !== 'contract') {
+        const c = await office.getContract(s.contractId);
+        if (c.state === 'archived') {
+          s.status = 'archived'; s.refusal = { code: 'ejar_draft_archived', step: s.step }; s.attempting = null;
+          await save();
+          return result();
+        }
+        if (c.state !== 'draft' && s.step !== 'submit') {
+          // Submitted elsewhere (Ejar's site): nothing more to send.
+          s.step = 'awaiting_parties'; s.status = 'awaiting_parties'; s.attempting = null; await save();
+          continue;
+        }
+      }
+      switch (s.step) {
+        case 'brokerage': {
+          const { missing } = await findBrokerageAgreements(office, pkg.owners);
+          if (missing.length) {
+            s.status = 'refused';
+            s.refusal = { code: 'ejar_brokerage_missing', step: 'brokerage', owners: missing.map((o) => o.name) };
+            await save();
+            return result();
+          }
+          await next('contract');
+          break;
+        }
+        case 'contract': {
+          if (!s.contractId && s.attempting === 'contract') {
+            const adopted = await findOwnDraft(office, pkg.contract, run.knownContractIds ?? []);
+            if (adopted === 'ambiguous') {
+              s.status = 'unknown'; s.refusal = { code: 'ejar_unknown_draft', step: 'contract' };
+              await save();
+              return result();
+            }
+            if (adopted) { s.contractId = adopted.id; s.contractNumber = adopted.contract_number; s.lastWriteAt = s.lastWriteAt ?? now().toISOString(); }
+          }
+          if (!s.contractId) {
+            const c = await send('contract', () => office.createContract(pkg.contract));
+            s.contractId = c.id; s.contractNumber = c.contract_number;
+          }
+          await next('units');
+          break;
+        }
+        case 'units': {
+          const attached = (await office.getRentalCaps(s.contractId!)).map((u) => String(u.unitId));
+          if (!pkg.unitIds.every((id) => attached.includes(id))) {
+            const answer = await send('units', () => office.attachUnits(s.contractId!, pkg.propertyId, pkg.unitIds.filter((id) => !attached.includes(id))));
+            if (answer.acknowledgementPending) {
+              // Ejar asks the owner to acknowledge the property first (UAT-11): wait for it, then send again.
+              s.status = 'refused'; s.refusal = { code: 'ejar_property_acknowledgement', step: 'units' }; s.attempting = null;
+              await save();
+              return result();
+            }
+          }
+          await next('parties');
+          break;
+        }
+        case 'parties': {
+          for (const t of pkg.tenants) {
+            // Finding or creating an entity is safe to repeat (UAT-25: find or create); an organisation is only looked up (UAT-26).
+            if (!s.entities[t.partyId]) s.entities[t.partyId] = await entityFor(office, t);
+          }
+          const present = (await office.getParties(s.contractId!)) as Array<{ role?: string; entity_id?: string }>;
+          for (const t of pkg.tenants) {
+            const entityId = s.entities[t.partyId]!;
+            if (present.some((p) => p.role === 'tenant' && p.entity_id === entityId)) continue;
+            await send('parties', () => office.addParty(s.contractId!, { role: 'tenant', entityId, entityType: t.kind === 'organisation' ? 'organization_entities' : 'individual_entities' }));
+          }
+          await next('financial');
+          break;
+        }
+        case 'financial': {
+          if (!(await exists(() => office.getFinancialInformation(s.contractId!)))) {
+            await send('financial', () => office.setFinancialInformation(s.contractId!, pkg.financial));
+          }
+          await next('rent');
+          break;
+        }
+        case 'rent': {
+          // Setting a unit's rent is a PATCH to a value: repeating it changes nothing.
+          for (const cap of await office.getRentalCaps(s.contractId!)) {
+            if (cap.rent !== pkg.unitRent) await send('rent', () => office.setUnitRent(s.contractId!, cap.contractUnitId, pkg.unitRent));
+          }
+          await next('rental_fee');
+          break;
+        }
+        case 'rental_fee': {
+          if (!(await exists(() => office.getRentalFee(s.contractId!)))) {
+            await send('rental_fee', () => office.setRentalFee(s.contractId!, { billing_type: pkg.billingType, utilities_and_services_required: false }));
+          }
+          await next('terms');
+          break;
+        }
+        case 'terms': {
+          const c = await office.getContract(s.contractId!);
+          if (!journeyDone(c.journey_states, 'terms_and_conditions')) {
+            const answers = MANDATORY_TERM_TEMPLATE_IDS.map((id) => ({ term_template_id: id, term_template_key: `term_${id}`, enabled: true, answers: {} }));
+            await send('terms', () => office.setTerms(s.contractId!, { term_type: pkg.contract.contract_type === 'commercial' ? 'unified_contract' : 'residential', ejar_fees_paid_by: pkg.feesPaidBy, answers }));
+          }
+          await next('submit');
+          break;
+        }
+        case 'submit': {
+          const c = await office.getContract(s.contractId!);
+          if (c.state === 'draft') await send('submit', () => office.submit(s.contractId!));
+          s.status = 'awaiting_parties';
+          await next('awaiting_parties');
+          break;
+        }
+        case 'awaiting_parties': {
+          // The parties approve on Ejar with an SMS code; Ejar registers the contract once they all have (UAT-22, UAT-23).
+          const status = await office.getStatus(s.contractNumber!);
+          if (status.contract_status === 'active') { s.status = 'registered'; await next('document'); break; }
+          if (status.contract_status === 'rejected' || status.contract_status === 'archived') {
+            s.status = 'refused'; s.refusal = { code: `ejar_contract_${status.contract_status}`, step: 'awaiting_parties' };
+            await save();
+            return result();
+          }
+          s.status = 'awaiting_parties';
+          await save();
+          return result();
+        }
+        case 'document': {
+          if (!s.pdfSaved) {
+            const c = (await office.getContract(s.contractId!)) as { contract_document_id?: string | number | null };
+            // ASSUMED: the registered contract's document id comes with its details (UAT-02 lists download_pdf without an address).
+            const documentId = c.contract_document_id != null ? String(c.contract_document_id) : '';
+            if (!documentId) { warnings.push({ code: 'pdf_not_offered' }); await save(); return result(); }
+            const pdf = await office.downloadContractDocument(s.contractId!, documentId);
+            await store.savePdf({ ...s }, pdf);
+            s.pdfSaved = true;
+          }
+          await next('done');
+          break;
+        }
+        case 'done':
+          s.status = 'registered';
+          await save();
+          return result();
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof EjarError)) throw e; // a crash: the saved state says where to resume
+    if (e.kind === 'unavailable' || e.kind === 'rate_limited') {
+      // A lost answer to a write might have been taken by Ejar: unknown until read back. A failed read changed nothing.
+      s.status = s.attempting ? 'unknown' : 'failed';
+      s.refusal = { code: 'ejar_unavailable', step: s.step };
+    } else if (e.kind === 'safety') {
+      s.status = 'failed'; s.attempting = null;
+      s.refusal = { code: 'ejar_refused_locally', step: s.step, ejar: { ar: null, en: e.message, code: null } };
+    } else {
+      s.status = 'refused'; s.attempting = null;
+      s.refusal = { code: 'ejar_refused', step: s.step, ejar: { ar: e.messageAr, en: e.messageEn, code: e.code } };
+    }
+    await save();
+    return result();
+  }
+}
+
+function journeyDone(states: Array<{ name: string; status: string }> | undefined, name: string): boolean {
+  return Array.isArray(states) && states.some((x) => x.name === name && x.status === 'success');
+}
+
+/** True when the read finds the record; a 404 means it is not there yet. */
+async function exists(read: () => Promise<unknown>): Promise<boolean> {
+  try { await read(); return true; } catch (e) {
+    if (e instanceof EjarError && e.kind === 'not_found') return false;
+    throw e;
+  }
+}
+
+/**
+ * After a lost answer to "create the draft", the office's drafts with this lease's dates and type that no
+ * other journey owns. One: it is ours. None: it was never made. More than one: a person must look.
+ */
+async function findOwnDraft(office: EjarClient, contract: CreateContractInput, known: string[]): Promise<{ id: string; contract_number: string } | 'ambiguous' | null> {
+  const rows = (await office.listContracts(1, 50)) as Array<{ id: string; state?: string; contract_number?: string; contract_start_date?: string; contract_end_date?: string; contract_type?: string }>;
+  const ours = rows.filter((r) => r.state === 'draft' && !known.includes(r.id) && r.contract_start_date === contract.contract_start_date
+    && r.contract_end_date === contract.contract_end_date && r.contract_type === contract.contract_type);
+  if (ours.length > 1) return 'ambiguous';
+  return ours[0] ? { id: ours[0].id, contract_number: String(ours[0].contract_number ?? '') } : null;
+}
+
+/** The tenant's Ejar entity: a person is found or created (UAT-25); a company is looked up by its CR (UAT-26). */
+async function entityFor(office: EjarClient, p: LeasePerson): Promise<string> {
+  if (p.idType === 'organization') {
+    const org = await office.getOrganization(p.idNumber, p.orgRegistrationDate ?? '');
+    return String(org.id);
+  }
+  // ASSUMED attribute names (UAT-25 lists the fields; the sandbox confirms them).
+  const person = await office.upsertIndividual({ id_number: p.idNumber, id_type: p.idType, date_of_birth: p.birthDate ?? undefined, date_of_birth_type: p.birthDateType ?? undefined });
+  return String(person.id);
+}

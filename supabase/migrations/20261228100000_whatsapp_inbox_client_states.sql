@@ -4,7 +4,9 @@
 --    never loads those clients or their follow-ups, so the list could not say which linked client still exists or is
 --    waiting on the customer. app_whatsapp_chat_clients answers exactly that for the chats the person already sees:
 --    for each asked client id, whether it is a live client and whether its WhatsApp follow-up waits on the customer.
---    It returns no client data and grants nothing: an id outside the person's inbox or Sales chat scope is left out.
+--    It returns no client data and grants nothing: it answers only for clients a chat links to, within the person's
+--    inbox or Sales chat scope. A request over 1000 ids is refused, never cut: the list sends batches, and an id the
+--    server did not consider must never read as a deleted client (review M1/BW-1).
 -- 2. The line owner picker read the whole Sales workspace configuration (app_access_workspace, workspace settings
 --    access), so a holder of Sales `lines.assign` without settings access got 403 and saw "No owner" on every line.
 --    app_whatsapp_line_owner_choices returns only the people app_whatsapp_line_owner_save accepts (active members of
@@ -17,19 +19,24 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE inbox_all boolean := app_private.wa_inbox_all(); sales_all boolean := app_private.sales_scope_all('conversations.view');
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Sign in required' USING ERRCODE = '42501'; END IF;
+  IF cardinality(p_ids) > 1000 THEN RAISE EXCEPTION 'At most 1000 clients per request' USING ERRCODE = '22023'; END IF;
   RETURN QUERY
   WITH asked AS (
-    SELECT DISTINCT x AS id FROM unnest(coalesce(p_ids, '{}'::text[])) x
+    SELECT DISTINCT lower(x) AS id FROM unnest(coalesce(p_ids, '{}'::text[])) x
      WHERE x ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-     LIMIT 2000
+  ), linked AS (
+    -- Only clients a chat links to: never a question about any client id (review BW-3).
+    SELECT DISTINCT app_private.sales_id(ch.data->'client_link') AS id
+      FROM public.records ch JOIN public.models m ON m.id = ch.model_id AND m.name = 'chats'
+     WHERE app_private.sales_id(ch.data->'client_link') IN (SELECT id FROM asked)
   ), allowed AS (
-    SELECT a.id FROM asked a
+    SELECT l.id FROM linked l
      WHERE inbox_all OR sales_all
-        OR a.id IN (SELECT app_private.wa_inbox_client_ids())
-        OR a.id IN (SELECT app_private.sales_scope_client_ids('conversations.view'))
+        OR l.id IN (SELECT app_private.wa_inbox_client_ids())
+        OR l.id IN (SELECT app_private.sales_scope_client_ids('conversations.view'))
   ), live AS (
     SELECT c.id::text AS id FROM public.records c JOIN public.models m ON m.id = c.model_id AND m.name = 'clients'
-     WHERE c.id::text IN (SELECT id FROM allowed)
+     WHERE c.id = ANY (ARRAY(SELECT id::uuid FROM allowed))
   ), waiting AS (
     -- As the chat list reads it: an open follow-up whose WhatsApp state waits on the customer.
     SELECT DISTINCT app_private.sales_id(f.data->'client_id') AS id

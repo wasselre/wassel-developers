@@ -1,13 +1,14 @@
 import { act, create } from 'react-test-renderer';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: f.rpc } }));
 
-import { chatClientLink, clientLinkState, useChatClientStates, type ChatClientStates } from './chatClients';
+import { askChatClients, chatClientLink, clientLinkState, useChatClientStates, type ChatClientStates } from './chatClients';
 
 const A = '34264462-0ac6-49f4-882c-cd285e238f56';
 const B = '9d9663a6-458c-5c6a-a691-1afb00660a82';
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 describe('chatClientLink', () => {
   it('reads a stored id or a one-item list, and nothing else', () => {
@@ -19,15 +20,18 @@ describe('chatClientLink', () => {
 });
 
 describe('clientLinkState', () => {
-  const known: ChatClientStates = new Map([[A, { waiting: false }]]);
-  it('a client in the browser is a client, whatever the server says', () => {
-    expect(clientLinkState(B, true, new Map())).toBe('client');
+  const known: ChatClientStates = new Map([[A, { live: true, waiting: false }], [B, { live: false, waiting: false }]]);
+  it('a client in the browser is a client, whatever the answer says', () => {
+    expect(clientLinkState(B, true, known)).toBe('client');
   });
-  it('a link the server knows is a client; one it does not know is a deleted client', () => {
+  it('a live link is a client; a link the server considered and did not find is a deleted client', () => {
     expect(clientLinkState(A, false, known)).toBe('client');
     expect(clientLinkState(B, false, known)).toBe('deleted');
   });
-  it('waits for the answer rather than guessing', () => {
+  it('a link nobody asked about is never called deleted', () => {
+    expect(clientLinkState('not-an-id', false, known)).toBe('client');
+  });
+  it('waits for the first answer rather than guessing', () => {
     expect(clientLinkState(A, false, null)).toBe('pending');
   });
   it('no link is no client', () => {
@@ -35,15 +39,31 @@ describe('clientLinkState', () => {
   });
 });
 
-describe('useChatClientStates', () => {
+describe('askChatClients', () => {
   afterEach(() => { f.rpc.mockReset(); });
-  const mount = (props: { missing: string[]; ready: boolean; every: boolean }) => {
+  it('asks in batches of 1000 and gives every asked id an answer (review M1)', async () => {
+    const ids = Array.from({ length: 2300 }, (_, n) => id(n));
+    f.rpc.mockImplementation(async (_name: string, args: { p_ids: string[] }) => ({ data: args.p_ids.filter((_, n) => n % 2 === 0).map((x) => ({ client_id: x, waiting: false })), error: null }));
+    const out = await askChatClients(ids);
+    expect(f.rpc.mock.calls.map(([, args]) => (args as { p_ids: string[] }).p_ids.length)).toEqual([1000, 1000, 300]);
+    expect(out.size).toBe(2300);
+    expect(out.get(id(0))).toEqual({ live: true, waiting: false });
+    expect(out.get(id(1))).toEqual({ live: false, waiting: false });
+  });
+});
+
+describe('useChatClientStates', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { f.rpc.mockReset(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  type Props = { missing: string[]; ready: boolean; every: boolean; fresh?: string };
+  const mount = (props: Props) => {
     const seen: (ChatClientStates | null)[] = [];
-    function Probe(p: typeof props) { seen.push(useChatClientStates(p.missing, p.ready, p.every)); return null; }
+    function Probe(p: Props) { seen.push(useChatClientStates(p.missing, p.ready, p.every, p.fresh)); return null; }
     let root!: ReturnType<typeof create>;
     act(() => { root = create(<Probe {...props} />); });
-    return { seen, update: (next: typeof props) => act(() => { root.update(<Probe {...next} />); }) };
+    return { seen, update: (next: Props) => act(() => { root.update(<Probe {...next} />); }) };
   };
+  const settle = async (ms = 500) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
   it('is pending while access loads, and asks nothing', () => {
     const { seen } = mount({ missing: [A], ready: false, every: false });
@@ -51,9 +71,9 @@ describe('useChatClientStates', () => {
     expect(f.rpc).not.toHaveBeenCalled();
   });
 
-  it('asks nothing for someone who reads every client: a missing record is deleted', () => {
+  it('asks nothing for someone who reads every client: a missing record is a deleted client', () => {
     const { seen } = mount({ missing: [A], ready: true, every: true });
-    expect(seen.at(-1)?.size).toBe(0);
+    expect(seen.at(-1)?.get(A)).toEqual({ live: false, waiting: false });
     expect(f.rpc).not.toHaveBeenCalled();
   });
 
@@ -61,29 +81,50 @@ describe('useChatClientStates', () => {
     f.rpc.mockResolvedValue({ data: [{ client_id: A, waiting: true }], error: null });
     const { seen } = mount({ missing: [A, B, A], ready: true, every: false });
     expect(seen.at(-1)).toBeNull();
-    await act(async () => { await Promise.resolve(); });
+    await settle();
+    expect(f.rpc).toHaveBeenCalledTimes(1);
     expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_chat_clients', { p_ids: [A, B].sort() });
-    const states = seen.at(-1)!;
-    expect(states.get(A)).toEqual({ waiting: true });
-    expect(states.has(B)).toBe(false);
+    expect(seen.at(-1)!.get(A)).toEqual({ live: true, waiting: true });
+    expect(seen.at(-1)!.get(B)).toEqual({ live: false, waiting: false });
   });
 
-  it('keeps the last answer while a new link is asked, counting the new one as live', async () => {
+  it('asks again when one of those chats changes, so a reply moves the chat out of Waiting (review BW-2)', async () => {
+    f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: true }], error: null });
+    const view = mount({ missing: [A], ready: true, every: false, fresh: 't1' });
+    await settle();
     f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: false }], error: null });
-    const view = mount({ missing: [A], ready: true, every: false });
-    await act(async () => { await Promise.resolve(); });
-    f.rpc.mockReturnValueOnce(new Promise(() => {}));
-    view.update({ missing: [A, B], ready: true, every: false });
-    const states = view.seen.at(-1)!;
-    expect(states.get(A)).toEqual({ waiting: false });
-    expect(states.get(B)).toEqual({ waiting: false });
+    view.update({ missing: [A], ready: true, every: false, fresh: 't2' });
+    expect(view.seen.at(-1)!.get(A)).toEqual({ live: true, waiting: true });
+    await settle();
+    expect(f.rpc).toHaveBeenCalledTimes(2);
+    expect(view.seen.at(-1)!.get(A)).toEqual({ live: true, waiting: false });
   });
 
-  it('a failed read never calls a client deleted', async () => {
-    f.rpc.mockResolvedValue({ data: null, error: { code: '500', message: 'down' } });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('a link that appears after the list settled counts as live while it is asked, never as loading (review BW-4)', async () => {
+    const view = mount({ missing: [], ready: true, every: false });
+    await settle();
+    f.rpc.mockReturnValueOnce(new Promise(() => {}));
+    view.update({ missing: [B], ready: true, every: false });
+    expect(view.seen.at(-1)!.get(B)).toEqual({ live: true, waiting: false });
+  });
+
+  it('gives up waiting after a while: the list shows its chats with every client live', async () => {
+    f.rpc.mockReturnValue(new Promise(() => {}));
     const { seen } = mount({ missing: [A], ready: true, every: false });
-    await act(async () => { await Promise.resolve(); });
-    expect(seen.at(-1)?.get(A)).toEqual({ waiting: false });
+    await settle(9000);
+    expect(seen.at(-1)!.get(A)).toEqual({ live: true, waiting: false });
+  });
+
+  it('a failed read never calls a client deleted, and is tried once more', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.rpc.mockResolvedValueOnce({ data: null, error: { code: '500', message: 'down' } });
+    const { seen } = mount({ missing: [A], ready: true, every: false });
+    await settle();
+    expect(seen.at(-1)!.get(A)).toEqual({ live: true, waiting: false });
+    f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: true }], error: null });
+    await settle(5000);
+    await settle();
+    expect(f.rpc).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)!.get(A)).toEqual({ live: true, waiting: true });
   });
 });

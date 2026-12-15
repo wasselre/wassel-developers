@@ -566,6 +566,12 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
     await db.exec("SET session_replication_role = replica");
     try { ids.others = await client(PEOPLE.owner); } finally { await db.exec("SET session_replication_role = origin"); }
     ids.deleted = crypto.randomUUID();
+    ids.unlinked = await client(PEOPLE.agent);
+    // Chats link the agent's client, the other client and a client since deleted; no chat links `unlinked`.
+    for (const link of [ids.agents, ids.others, ids.deleted]) {
+      await q("insert into records(model_id, data) select id, $1::jsonb from models where name='chats'",
+        [JSON.stringify({ wid: `9665${String(seq++).padStart(8, '0')}@c.us`, client_link: link, visible_to: [] })]);
+    }
     const followup = (clientId: string, data: Record<string, unknown>) => q("insert into records(model_id, data) select id, $1::jsonb from models where name='followups'",
       [JSON.stringify({ client_id: [clientId], ...data })]);
     // The agent's client waits on the customer; the other client has answered.
@@ -579,6 +585,13 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
     // PEOPLE.other holds the inbox at «all» in the WhatsApp workspace only (the describe above), no Sales client access.
     expect(await as(PEOPLE.other, () => scalar<string>("select app_private.can('sales','clients.view')"))).toBe('none');
     expect(await states(PEOPLE.other, [ids.agents!, ids.others!, ids.deleted!, 'not-an-id'])).toEqual({ [ids.agents!]: true, [ids.others!]: false });
+  });
+
+  it('answers only for clients a chat links to, and refuses more than 1000 ids rather than cutting them (review BW-3, M1)', async () => {
+    expect(await states(PEOPLE.other, [ids.unlinked!])).toEqual({});
+    const many = Array.from({ length: 1001 }, () => crypto.randomUUID());
+    await expect(as(PEOPLE.other, () => q('select * from public.app_whatsapp_chat_clients($1)', [many]))).rejects.toThrow(/At most 1000/);
+    expect(await states(PEOPLE.other, [...many.slice(0, 999), ids.agents!])).toEqual({ [ids.agents!]: true });
   });
 
   it('answers only for clients within the person\'s own chat scope', async () => {

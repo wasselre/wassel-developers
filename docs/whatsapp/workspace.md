@@ -611,13 +611,23 @@ chat itself stays in Sales); a company without Property Management never asks bu
 - Someone who does not read every client (Sales `clients.view` below «all», or none: the inbox key alone) does not
   have the linked clients or their follow-ups in the browser. The chat list asks `app_whatsapp_chat_clients(ids)` about
   those links only: whether each is a live client and whether its WhatsApp follow-up waits on the customer. It answers
-  only for clients within the person's inbox or Sales chat scope and returns no client data.
+  only for clients a chat links to, within the person's inbox or Sales chat scope, and returns no client data. It takes
+  at most 1000 ids and refuses more rather than cutting them; the list sends batches of 1000.
+- The list asks again when one of those chats changes (a reply, a send) and on the refresh button, keeping the last
+  answer meanwhile, so a customer's reply moves the chat out of «بانتظار الرد» as it does for people who load
+  follow-ups.
 - So «بانتظار الرد» counts for them too, and a chat whose client was deleted shows «العميل محذوف» under «أخرى» for
   everyone (for someone who reads every client, a link to a record that is not loaded is a deleted client). A chat
   whose phone matches a live client stays with that client.
-- Until access and that answer are in, the list shows it is loading and the tabs and filters carry no figures, so no
-  count moves. A failed read counts every asked client as live and not waiting: a chat is never called deleted on a
-  guess.
+- Until access and the first answer are in, the list shows it is loading and the tabs, filters, pager and search
+  result carry no figures, so no count moves. After 8 seconds without an answer, or on a failed read (tried once more),
+  every asked client counts as live and not waiting: a chat is never called deleted on a guess. A link that appears
+  later counts as live while it is asked.
 - The line owner picker reads `app_whatsapp_line_owner_choices()`: the active Sales members a line may belong to,
   behind Sales `lines.assign`, the key its save already needs. It no longer reads the Sales workspace configuration,
-  which needs workspace settings access (403 for the WhatsApp manager, RV 15 Dec). Nothing else is granted.
+  which needs workspace settings access (403 for the WhatsApp manager, RV 15 Dec). Nothing else is granted. The cards
+  that open together share one read; a failed read says so with a retry and keeps the stored owner shown as set, and an
+  empty Sales workspace says where salespeople are added.
+- Left for the polish batch: a fixed-width placeholder for tab counts while sorting (review UI-3); listing «الكل» before
+  the answer (UI-2); marking members who already own a line; the conversation view showing an inbox-only person's
+  linked client. `app_whatsapp_chat_clients` stays off the read replica list: it is a POST with up to 1000 ids.

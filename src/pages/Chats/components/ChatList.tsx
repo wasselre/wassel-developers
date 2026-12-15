@@ -210,9 +210,11 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   );
   const lineLabels = useMemo(() => new Map(lines.map((d) => [d.device_id, lineLabel(d, isAr)])), [lines, isAr]);
 
+  const [refreshTick, setRefreshTick] = useState(0);
   const refresh = useCallback(async () => {
     if (!whatsappReadiness.inboundEnabled) return;
     setRefreshing(true);
+    setRefreshTick((n) => n + 1);
     try {
       await loadChatsFromHaberchat();
     } finally {
@@ -329,16 +331,23 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const accessStatus = useAccessStore((s) => s.status);
   const accessReady = accessStatus === 'ready' || accessStatus === 'error';
   const readsEveryClient = useCan('sales', 'clients.view') === 'all';
-  const missingClientLinks = useMemo(() => {
+  // `freshness`: the newest change to one of those chats (a reply, a send) or a refresh asks again, so «بانتظار الرد»
+  // follows the follow-up as it does for people who load follow-ups (review BW-2).
+  const [missingClientLinks, missingFreshness] = useMemo(() => {
     const out: string[] = [];
+    let newest = '';
     for (const chat of chatRecords) {
       const data = chat.data as Record<string, unknown>;
       const link = chatClientLink(data);
-      if (link && !clientsById.has(link) && !clientByChatId.has(chat.id) && !isOperationsChat(data, waDevices)) out.push(link);
+      if (link && !clientsById.has(link) && !clientByChatId.has(chat.id) && !isOperationsChat(data, waDevices)) {
+        out.push(link);
+        const at = String(data.last_message_at ?? '') > (chat.updated_at ?? '') ? String(data.last_message_at ?? '') : (chat.updated_at ?? '');
+        if (at > newest) newest = at;
+      }
     }
-    return out;
+    return [out, newest] as const;
   }, [chatRecords, clientsById, clientByChatId, waDevices]);
-  const linkedClients = useChatClientStates(missingClientLinks, accessReady, readsEveryClient);
+  const linkedClients = useChatClientStates(missingClientLinks, accessReady, readsEveryClient, `${missingFreshness}#${refreshTick}`);
   const linkStateOf = useCallback((chat: AppRecord) => {
     const data = chat.data as Record<string, unknown>;
     if (isOperationsChat(data, waDevices)) return 'none';
@@ -460,7 +469,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
 
   const rows = (
     <div ref={listRef} className="chats-list__rows">
-      {visibleRows.length > 50 && <div className="chats-list__pager"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
+      {!classifying && visibleRows.length > 50 && <div className="chats-list__pager"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
       {loading ? (
         <LoadingShapes variant="list" label={t.loading} rows={6} />
       ) : visibleRows.length === 0 ? (
@@ -576,7 +585,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
             line is always there for screen readers and shows only while a search is typed. */}
         {/* UI-CH-3: on a computer the kinds' counts say it, so the line is only for screen readers there. */}
         <p className={`chats-list__found${search.trim() && phone ? '' : ' standard-visually-hidden'}`} role="status">
-          {search.trim() ? <Num>{t.found(visibleRows.length)}</Num> : null}
+          {search.trim() && !classifying ? <Num>{t.found(visibleRows.length)}</Num> : null}
         </p>
 
         {/* The kinds of chat and their chats are one box: the list's content (P13, E1), as a record's tabs are. */}
@@ -693,9 +702,9 @@ function ChatRow({
         {chips && (
           <span className="chats-row__chips">
             {/* The contact's or officer's name is the row title now — these only say what kind of number it is. */}
+            {clientDeleted && <StatusChip tone="quiet">{t.clientDeleted}</StatusChip>}
             {rowLineKind && <StatusChip tone={LINE_KIND_TONE[rowLineKind]} className={`chats-row__line chats-row__line--${rowLineKind}`}>{lineKindLabel(rowLineKind, language === 'ar')}</StatusChip>}
             {isContact && <StatusChip tone="quiet">{t.contact}</StatusChip>}
-            {clientDeleted && <StatusChip tone="quiet">{t.clientDeleted}</StatusChip>}
             {officerName && <StatusChip tone="sand">{t.officer}</StatusChip>}
             {advertiserName && <StatusChip tone="sand" className="chats-chip--clip">{t.advertiser}{advertiserName}</StatusChip>}
             {status === 'resolved' && <StatusChip tone="quiet">{t.resolved}</StatusChip>}

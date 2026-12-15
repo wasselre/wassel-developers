@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
 /**
@@ -7,11 +7,19 @@ import { supabase } from '@/lib/supabase';
  * chats whose clients and follow-ups never load for them. The server says, for those links only, whether the client
  * still exists and whether its WhatsApp follow-up waits on the customer (`app_whatsapp_chat_clients`, 20261228100000).
  * Someone who reads every client has them all loaded, so a link to a record that is not there is a deleted client.
+ *
+ * An entry exists only for a link that was considered: a link nobody asked about (not an id, not sent yet) is never
+ * called deleted.
  */
-export interface ChatClientState { waiting: boolean }
+export interface ChatClientState { live: boolean; waiting: boolean }
 export type ChatClientStates = ReadonlyMap<string, ChatClientState>;
 
-const NONE: ChatClientStates = new Map();
+/** The server takes at most 1000 ids per call (it refuses more, never cuts them). */
+export const CHAT_CLIENTS_BATCH = 1000;
+const ANSWER_WAIT_MS = 8000;
+const RETRY_MS = 5000;
+const SETTLE_MS = 400;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The client id a chat links to, stored as a string or a one-item list. */
 export function chatClientLink(data: Record<string, unknown>): string | null {
@@ -21,50 +29,77 @@ export function chatClientLink(data: Record<string, unknown>): string | null {
 
 export type ClientLinkState = 'client' | 'deleted' | 'none' | 'pending';
 
-/** `hasClient`: the client (stored link or phone match) is in the browser. `known`: the server's answer, null while it loads. */
+/** `hasClient`: the client (stored link or phone match) is in the browser. `known`: the answer so far, null while it loads. */
 export function clientLinkState(link: string | null, hasClient: boolean, known: ChatClientStates | null): ClientLinkState {
   if (hasClient) return 'client';
   if (!link) return 'none';
   if (known === null) return 'pending';
-  return known.has(link) ? 'client' : 'deleted';
+  const state = known.get(link);
+  return !state || state.live ? 'client' : 'deleted';
 }
 
+/** Asks the server in batches. Every asked id gets an entry: returned ones are live, the others deleted. */
+export async function askChatClients(ids: readonly string[]): Promise<Map<string, ChatClientState>> {
+  if (!supabase) throw new Error('No database connection');
+  const out = new Map<string, ChatClientState>();
+  for (let at = 0; at < ids.length; at += CHAT_CLIENTS_BATCH) {
+    const batch = ids.slice(at, at + CHAT_CLIENTS_BATCH);
+    const { data, error } = await supabase.rpc('app_whatsapp_chat_clients', { p_ids: batch });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+    for (const id of batch) out.set(id, { live: false, waiting: false });
+    for (const row of (data ?? []) as { client_id: string; waiting: boolean }[]) out.set(row.client_id, { live: true, waiting: row.waiting === true });
+  }
+  return out;
+}
+
+const assumeLive = (ids: readonly string[]) => new Map(ids.map((id) => [id, { live: true, waiting: false }]));
+
 /**
- * The server's answer for linked clients that are not in the browser; null until it can be trusted (access still
- * loading, or the first answer not back). While a newer set is asked, the last answer stands and a newly linked client
- * counts as live, so the counts never jump while the list grows. A failed read counts every asked client as live and
- * not waiting: a chat is never called deleted on a guess.
+ * The answer for linked clients that are not in the browser; null only until the first answer can be trusted (access
+ * still loading, the first reply not back and not yet given up on). It asks again when the set of links changes or
+ * one of those chats changes (`freshness`: a customer's reply moves a chat out of «بانتظار الرد»), keeping the last
+ * answer meanwhile, with a newly linked client counted as live, so no count jumps. A failed or late read counts every
+ * client as live and not waiting (never deleted on a guess) and is tried once more.
  */
-export function useChatClientStates(missing: readonly string[], ready: boolean, readsEveryClient: boolean): ChatClientStates | null {
-  const key = useMemo(() => [...new Set(missing)].sort().join(','), [missing]);
-  const [answer, setAnswer] = useState<{ key: string; states: ChatClientStates } | null>(null);
-  const asking = ready && !readsEveryClient && key !== '';
+export function useChatClientStates(missing: readonly string[], ready: boolean, readsEveryClient: boolean, freshness = ''): ChatClientStates | null {
+  const ids = useMemo(() => [...new Set(missing.filter((id) => UUID.test(id)))].sort(), [missing]);
+  const key = ids.join(',');
+  const asking = ready && !readsEveryClient && ids.length > 0;
+  const [answer, setAnswer] = useState<Map<string, ChatClientState> | null>(null);
+  const [retry, setRetry] = useState(0);
+  const seq = useRef(0);
+  const applied = useRef(0);
+  const retried = useRef(false);
+
+  // Nothing to ask is an answer too: a link that appears later is then provisional, not a reason to show loading.
+  useEffect(() => { if (ready && !asking) setAnswer((prev) => prev ?? new Map()); }, [ready, asking]);
+
   useEffect(() => {
     if (!asking) return;
-    const ids = key.split(',');
-    const assumeLive = () => new Map(ids.map((id) => [id, { waiting: false }]));
-    if (!supabase) { setAnswer({ key, states: assumeLive() }); return; }
-    let live = true;
-    void Promise.resolve(supabase.rpc('app_whatsapp_chat_clients', { p_ids: ids })).then(({ data, error }) => {
-      if (!live) return;
-      if (error) {
-        console.error('[chats] linked clients not read:', error.code, error.message);
-        setAnswer({ key, states: assumeLive() });
-        return;
-      }
-      const rows = (data ?? []) as { client_id: string; waiting: boolean }[];
-      setAnswer({ key, states: new Map(rows.map((row) => [row.client_id, { waiting: row.waiting === true }])) });
-    });
-    return () => { live = false; };
-  }, [asking, key]);
+    const asked = key.split(',');
+    const mine = ++seq.current;
+    const apply = (states: Map<string, ChatClientState>) => {
+      if (mine < applied.current) return;
+      applied.current = mine;
+      setAnswer((prev) => new Map([...(prev ?? []), ...states]));
+    };
+    const giveUp = setTimeout(() => setAnswer((prev) => prev ?? assumeLive(asked)), ANSWER_WAIT_MS);
+    const start = setTimeout(() => {
+      askChatClients(asked).then(apply, (err: unknown) => {
+        console.error('[chats] linked clients not read:', err);
+        apply(assumeLive(asked));
+        if (!retried.current) { retried.current = true; setTimeout(() => setRetry((n) => n + 1), RETRY_MS); }
+      }).finally(() => clearTimeout(giveUp));
+    }, SETTLE_MS);
+    return () => clearTimeout(start);
+  }, [asking, key, freshness, retry]);
+
   return useMemo(() => {
     if (!ready) return null;
-    if (!asking) return NONE;
-    if (!answer) return null;
-    if (answer.key === key) return answer.states;
-    const asked = new Set(answer.key.split(','));
-    const merged = new Map(answer.states);
-    for (const id of key.split(',')) if (!asked.has(id)) merged.set(id, { waiting: false });
+    if (readsEveryClient) return new Map(ids.map((id) => [id, { live: false, waiting: false }]));
+    if (!answer) return asking ? null : new Map();
+    const merged = new Map(answer);
+    for (const id of ids) if (!merged.has(id)) merged.set(id, { live: true, waiting: false });
     return merged;
-  }, [ready, asking, answer, key]);
+  }, [ready, readsEveryClient, asking, answer, ids]);
 }

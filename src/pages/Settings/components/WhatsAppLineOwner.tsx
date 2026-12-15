@@ -3,16 +3,28 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { writeFailureMessage } from '@/stores/pendingWrites';
 
 /** Someone a sales line may belong to: an active member of the Sales workspace. */
 export interface LineOwnerChoice { user_id: string; name_en: string | null; name_ar: string | null }
 
-export async function loadLineOwnerChoices(): Promise<LineOwnerChoice[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.rpc('app_whatsapp_line_owner_choices');
-  if (error) { console.error('[whatsapp] line owners not read:', error.code, error.message); return []; }
-  return (data ?? []) as LineOwnerChoice[];
+let sharedChoices: Promise<LineOwnerChoice[]> | null = null;
+
+/** One read for the line cards that open together; a failure is thrown, and the next open or retry reads afresh. */
+export function loadLineOwnerChoices(): Promise<LineOwnerChoice[]> {
+  if (!sharedChoices) {
+    const read = (async () => {
+      if (!supabase) throw new Error('No database connection');
+      const { data, error } = await supabase.rpc('app_whatsapp_line_owner_choices');
+      if (error) { console.error('[whatsapp] line owners not read:', error.code, error.message); throw Object.assign(new Error(error.message), { code: error.code }); }
+      return (data ?? []) as LineOwnerChoice[];
+    })();
+    sharedChoices = read;
+    const forget = () => { if (sharedChoices === read) sharedChoices = null; };
+    read.then(forget, forget);
+  }
+  return sharedChoices;
 }
 
 /** A refused line save in plain words: the known rules by name, anything else through the app's save wording. */
@@ -34,12 +46,19 @@ export type SavedLineOwner = Pick<WhatsAppDraft, 'owner_user_id' | 'version'>;
 export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyChange }: {
   draft: WhatsAppDraft; ar: boolean; onSaved: (saved: SavedLineOwner) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void;
 }) {
-  const [members, setMembers] = useState<LineOwnerChoice[]>([]);
+  const [members, setMembers] = useState<LineOwnerChoice[] | 'loading' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // Only the people a line may belong to, behind the same `lines.assign` key (migration 20261228100000): never the whole
   // Sales workspace configuration, which needs workspace settings access.
-  useEffect(() => { let live = true; void loadLineOwnerChoices().then((list) => { if (live) setMembers(list); }); return () => { live = false; }; }, []);
+  useEffect(() => {
+    let live = true;
+    loadLineOwnerChoices().then((list) => { if (live) setMembers(list); }, () => { if (live) { setMembers('failed'); setAttempt((n) => n + 1); } });
+    return () => { live = false; };
+  }, []);
+  const retry = async () => { const list = await loadLineOwnerChoices(); setMembers(list); };
+  const people = Array.isArray(members) ? members : [];
   const save = async (owner: string | null) => {
     if (!supabase) return;
     setBusy(true); onBusyChange?.(true); setMsg(null);
@@ -58,7 +77,7 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
   const NONE = '__none__';
   const options = [
     { value: NONE, label: ar ? 'بلا صاحب' : 'No owner' },
-    ...members.map((m) => ({ value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '' })),
+    ...people.map((m) => ({ value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '' })),
   ];
   return <div className="grid gap-1.5 max-w-md">
     <SearchPicker
@@ -67,9 +86,17 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
       value={draft.owner_user_id ?? NONE}
       onChange={(value) => { if (value !== (draft.owner_user_id ?? NONE)) void save(value === NONE ? null : value); }}
       searchPlaceholder={ar ? 'اسم الموظف' : 'Name'}
-      disabled={busy || disabled || !members.length}
+      disabled={busy || disabled || !people.length}
+      // The stored owner is never shown as unavailable while the list loads or after it failed (review UI-1).
+      valueLabel={members === 'loading' ? (ar ? 'جارٍ تحميل موظفي المبيعات…' : 'Loading salespeople…')
+        : members === 'failed' ? (ar ? 'محدَّد، وتعذّر عرض اسمه' : 'Set; the name could not load') : undefined}
       noRecent
     />
+    {members === 'failed' && <FailureBanner placement="in-place" attempt={attempt}
+      message={ar ? 'تعذّر تحميل موظفي المبيعات، فلا يمكن تغيير صاحب الخط الآن.' : 'The salespeople could not load, so the line owner cannot be changed now.'} onRetry={retry} />}
+    {Array.isArray(members) && members.length === 0 && <p className="text-sm text-brand-earth">{ar
+      ? 'لا يوجد موظفو مبيعات نشطون بعد. أضفهم من الإعدادات ← مساحات العمل ← المبيعات ← الأعضاء.'
+      : 'There are no active salespeople yet. Add them in Settings → Workspaces → Sales → Members.'}</p>}
     <p className="text-sm text-brand-earth">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>
     {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-green-800' : 'text-red-700'}`}>{msg.text}</p>}
   </div>;

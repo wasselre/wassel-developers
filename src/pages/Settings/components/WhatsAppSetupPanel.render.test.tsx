@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const f = vi.hoisted(() => ({ canConnect: false, canAssign: false, status: 'ready' as string, rpc: vi.fn() }));
+const f = vi.hoisted(() => ({ canConnect: false, canAssign: false, status: 'ready' as string, rpc: vi.fn(), choicesFail: false }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: 'en' }), { getState: () => ({ loadWhatsAppNumbers: async () => undefined }) }) }));
 vi.mock('@/lib/access/useAccess', () => ({
   useHas: (_kind: string, key: string) => (key === 'connections.manage' && f.canConnect) || (key === 'lines.assign' && f.canAssign),
@@ -10,13 +10,13 @@ vi.mock('@/lib/access/useAccess', () => ({
 // The owner picker reads only the people a line may belong to (app_whatsapp_line_owner_choices), never the Sales
 // workspace configuration, which needs workspace settings access (RV, 15 Dec: 403 for the WhatsApp manager).
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (name: string, ...args: unknown[]) => name === 'app_whatsapp_line_owner_choices'
-  ? Promise.resolve({ data: [{ user_id: 'user_b', name_en: 'Bader', name_ar: 'بدر' }], error: null })
+  ? Promise.resolve(f.choicesFail ? { data: null, error: { code: '500', message: 'down' } } : { data: [{ user_id: 'user_b', name_en: 'Bader', name_ar: 'بدر' }], error: null })
   : f.rpc(name, ...args) } }));
 vi.mock('@/lib/access/client', () => ({ loadWorkspaceConfig: () => { throw new Error('the owner picker must not read the workspace configuration'); } }));
 vi.mock('@/lib/waha/client', () => ({ activateWahaLine: vi.fn() }));
 vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
 // The standard picker draws in the browser; here it is its label and value.
-vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value }: { label: string; value: string }) => <div data-part="picker">{label}{value}</div> }));
+vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value, valueLabel }: { label: string; value: string; valueLabel?: string }) => <div data-part="picker">{label}{value}{valueLabel}</div> }));
 vi.mock('@/pages/Chats/components/WhatsAppReadiness', async (original) => ({ ...(await original<typeof import('@/pages/Chats/components/WhatsAppReadiness')>()), default: () => null }));
 
 import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
@@ -38,7 +38,7 @@ const text = async (s: SetupServices) => {
 // The standard pieces read the screen width; here the screen is a computer.
 vi.stubGlobal('window', { ...globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
 
-beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset(); });
+beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset(); f.choicesFail = false; });
 
 describe('WhatsApp line setup', () => {
   it('never asks for the setup without connections.manage, and says why it is read-only', async () => {
@@ -92,6 +92,16 @@ describe('WhatsApp line setup', () => {
 });
 
 describe('line owners (S7 BW-S7-6, UI-S7-4)', () => {
+  it('says the salespeople could not load, offers a retry, and never shows a stored owner as unavailable (review UI-1)', async () => {
+    f.canAssign = true;
+    f.choicesFail = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await text(services());
+    expect(out).toContain('The salespeople could not load');
+    expect(out).toContain('Set; the name could not load');
+    expect(out).not.toContain('Selection unavailable');
+  });
+
   it('lists official sales lines for their owner too, with the standard picker', async () => {
     f.canAssign = true;
     const s = services();

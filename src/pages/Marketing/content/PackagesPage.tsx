@@ -173,7 +173,7 @@ export function PackagesPage() {
         <FormRow>
           <SelectField label={t('المشروع *', 'Project *')} value={draft.project_id} options={projectOptions} onChange={(v) => setDraft({ ...draft, project_id: v })} />
           <TextField label={t('العنوان *', 'Title *')} value={draft.title} onChange={(v) => setDraft({ ...draft, title: v })} maxLength={200}
-            placeholder={t('مثال: إطلاق المرحلة الثانية', 'For example: Phase two launch')} />
+            placeholder={t('مثال: المرحلة الثانية', 'e.g. Phase two')} />
         </FormRow>
         <TextField label={t('الفكرة', 'The idea')} textarea rows={3} value={draft.idea ?? ''} onChange={(v) => setDraft({ ...draft, idea: v })} maxLength={2000} optional
           hint={t('ما تريد أن يشعر به من يرى المادة أو يعرفه، بجملة أو جملتين.', 'What the viewer should feel or learn, in a sentence or two.')} />
@@ -195,8 +195,8 @@ export function PackagesPage() {
             </Choice>
           </FormRow>
         )}
-        <p className="mct-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «أكمل الحزمة».',
-          'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Move the package on".')}</p>
+        <p className="mct-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «شغّل الأجزاء المتوقفة».',
+          'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Restart the held parts".')}</p>
         {error && <p className="mct-error" role="alert">{error}</p>}
       </Overlay>
 
@@ -278,6 +278,9 @@ function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvan
                   ? <SelectField label={t('النمط', 'Style')} value={p[field[kindOf[x.part]]] ?? ''} options={choices(kindOf[x.part])}
                     onChange={(v) => onAdvance({ [field[kindOf[x.part]]]: v })} disabled={busy} />
                   : <p className="mct-note">{t('النمط', 'Style')}: {styleName(kindOf[x.part], p[field[kindOf[x.part]]])}</p>}
+                {x.part === 'design' && !p.design && p.card && p.card.step !== 'approved' && (
+                  <p className="mct-note">{t('يُرسم التصميم بعد اعتماد الكلمات.', 'The design is drawn once the words are approved.')}</p>
+                )}
                 {x.href && <StandardLink to={`${x.href}${search}`} tap>{t('فتح', 'Open')} {t(...PART_NAMES[x.part])}</StandardLink>}
               </li>
             ))}
@@ -293,7 +296,7 @@ function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvan
               {canMake && <Button tone="secondary" busy={busy && stuck} onClick={() => onAdvance()}
                 disabledReason={busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.')
                   : !stuck ? t('لا جزء متوقف الآن؛ كل جزء يتقدم وحده.', 'Nothing is held now; each part moves on by itself.') : undefined}>
-                {t('أكمل الحزمة', 'Move the package on')}
+                {t('شغّل الأجزاء المتوقفة', 'Restart the held parts')}
               </Button>}
               {canMake && <Button tone="quiet" onClick={onArchive} disabledReason={busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.') : undefined}>
                 {t('أرشفة الحزمة', 'Archive the package')}

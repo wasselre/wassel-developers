@@ -21,7 +21,7 @@ from, so the release changes no one's access. The owner switches each per role a
 | --- | --- | --- |
 | `content.packages_view` | «الحزم» `/m/packages` | `content.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
 | `content.package_make` | requesting, moving on and archiving a package | `studio.make`, `designer.make`, `studio.brochure_make` |
-| `content.outdated_view` | «مواد قديمة» `/m/outdated`, and the warning line | `content.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
+| `content.outdated_view` | «تحتاج تحديثًا» `/m/outdated`, and the warning line | `content.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
 | `content.outdated_update` | preparing an update, «ما زالت صحيحة» (a post also needs `content.recheck`), «لم تعد مستخدمة» | `content.recheck`, `studio.make`, `designer.make` |
 | `content.styles_view` | «الأنماط» `/m/styles` | `studio.view`, `designer.view`, `studio.brochure_make` |
 | `content.styles_default` | choosing a client's default style | `studio.brand` |
@@ -46,9 +46,9 @@ A part that cannot start says why in plain words on the package (`attention`): i
 the AI budget is closed, or the person lacks that part's own key (`needs_maker`). Each part starts only with the key that
 starts it on its own page (`studio.make`, `designer.make`, `studio.brochure_make`), held by whoever moves the package on:
 the package key never opens the writer, designer or brochure designer by itself. Approving the words (`card_approve`)
-starts the package's design at once (the design only), with the approver's keys. «أكمل الحزمة» is a visible button that
+starts the package's design at once (the design only), with the approver's keys. «شغّل الأجزاء المتوقفة» is a visible button that
 starts whatever can start now, after the likely cost. A style can be chosen on the package until its part exists; only
-approved styles are offered, and choosing one only saves it: no AI work starts until «أكمل الحزمة». Archiving a package keeps its parts; a warning it was answering waits for a decision again.
+approved styles are offered, and choosing one only saves it: no AI work starts until «شغّل الأجزاء المتوقفة». Archiving a package keeps its parts; a warning it was answering waits for a decision again.
 
 Requesting a package and preparing an update start AI work, so the likely cost is shown first (`useAiCostConfirm`,
 `docs/ai-billing.md`).
@@ -85,7 +85,9 @@ For each warning a person with `content.outdated_update` either:
 - records that it **still holds** («ما زالت صحيحة», with the reason, 3 to 300 characters). For a post this is the
   post's own facts check, so it also needs `content.recheck` (the key the post's page asks for) and a post the person
   sees: `app_mkt_flag_post_confirm` records the same `facts_confirmed` event as «ما زالت صحيحة» on the
-  post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`); or
+  post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`);. One price change flags every material of the project, so the dialog offers a switch (on by default)
+  to save the same reason for the other open warnings from the same change (same project, reason and unit type) that the
+  person may settle; each is still its own decision through `flag_decide`; or
 - records that it is **no longer used** («لم تعد مستخدمة»): it is not warned about again.
 
 A compact line on «الحزم» says how many materials wait for a decision.
@@ -132,4 +134,4 @@ Coordinator decisions, owner may reverse:
 ## Follow-ups
 
 - The warning line is not yet on the requests page (`ContentTasks`), which another session holds; it is on «الحزم» and
-  the «مواد قديمة» tab is in the Content bar.
+  the «تحتاج تحديثًا» tab is in the Content bar.

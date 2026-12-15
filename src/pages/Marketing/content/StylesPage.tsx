@@ -112,12 +112,11 @@ function StyleRowView({ k, client, data, canSet, search, busy, saved, onChoose }
           options={[{ value: NONE, label: t('النمط القياسي', 'The standard style') }, ...approved.map((s) => ({ value: s.id, label: name(s) }))]}
           onChange={onChoose} />
         : <span className="mct-style__value">{currentName}</span>}
-      <p className="mct-note">
-        {approved.length === 0
-          ? t('لا نمط معتمد لهذا العميل بعد؛ يُستخدم النمط القياسي.', 'No approved style for this client yet; the standard style is used.')
+      {(approved.length > 0 || waiting > 0) && <p className="mct-note">
+        {approved.length === 0 ? null
           : t(`${approved.length === 1 ? 'نمط معتمد واحد' : approved.length === 2 ? 'نمطان معتمدان' : `${approved.length} أنماط معتمدة`}`, `${approved.length} approved`)}
-        {waiting > 0 && t(` · ${waiting === 1 ? 'نمط بانتظار' : waiting === 2 ? 'نمطان بانتظار' : `${waiting} أنماط بانتظار`} اعتماد النموذج`, ` · ${waiting} waiting for their sample to be approved`)}
-      </p>
+        {waiting > 0 && t(`${approved.length ? ' · ' : ''}${waiting === 1 ? 'نمط بانتظار' : waiting === 2 ? 'نمطان بانتظار' : `${waiting} أنماط بانتظار`} اعتماد النموذج`, `${approved.length ? ' · ' : ''}${waiting} waiting for their sample to be approved`)}
+      </p>}
       <div className="mct-actions">
         <StandardLink to={join(k.learn)} tap>{t('تعلّم نمطًا جديدًا', 'Learn a new style')}</StandardLink>
         {own.length > 0 && <StandardLink to={join(k.page)} tap>{t('كل الأنماط', 'All styles')}</StandardLink>}

@@ -92,6 +92,7 @@ let flags: MaterialFlag[] = status === 'empty' ? [] : [
   flag(3, { material_kind: 'design', title: 'تصميم واجهة النوع (أ)', change_count: 3, client_id: AGENCY, project_id: P2, project_name: 'أبراج الواحة' }),
   flag(4, { material_kind: 'campaign', title: 'حملة الربيع', state: 'preparing', update_package_id: uuid(103) }),
   flag(5, { material_kind: 'words', title: 'كلمات إعلان الشقق', state: 'still_true', note: 'الإعلان لا يذكر السعر', decided_at: ago(50) }),
+  flag(6, { material_kind: 'words', title: 'كلمات إعلان الفلل' }),
 ];
 const styles: StylesOverview = {
   clients: [{ id: COMPANY, is_default: true, writing: uuid(601), design: null, brochure: null }, { id: AGENCY, is_default: false, writing: null, design: null, brochure: null }],

@@ -65,7 +65,7 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
       // The library comes second, so it stays in the row beside the requests on a phone (MB-BW-2).
       { to: '/m/library', ar: 'مواد تسويقية', en: 'Marketing material', page: 'marketing_library', owns: ['/m/library'] },
       { to: '/m/packages', ar: 'الحزم', en: 'Packages', page: 'marketing_packages', owns: ['/m/packages'] },
-      { to: '/m/outdated', ar: 'مواد قديمة', en: 'Outdated', page: 'marketing_outdated', owns: ['/m/outdated'] },
+      { to: '/m/outdated', ar: 'تحتاج تحديثًا', en: 'Outdated', page: 'marketing_outdated', owns: ['/m/outdated'] },
       { to: '/m/studio', ar: 'الكاتب', en: 'Writer', page: 'marketing_studio', owns: ['/m/studio', '/m/studio/cards', '/m/studio/profiles', '/m/studio/learn'] },
       { to: '/m/studio/designer', ar: 'المصمم', en: 'Designer', page: 'marketing_designer', owns: ['/m/studio/designer'] },
       { to: '/m/studio/brochures', ar: 'البروشورات', en: 'Brochures', page: 'marketing_brochures', owns: ['/m/studio/brochures'] },

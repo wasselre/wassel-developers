@@ -115,11 +115,11 @@ async function main() {
       // A package that waits moves on by its own button, after the likely cost.
       await open('/m/packages');
       await page.getByRole('button', { name: /عرض نهاية السنة/ }).first().click();
-      await page.getByRole('button', { name: t('Move the package on', 'أكمل الحزمة') }).click();
+      await page.getByRole('button', { name: t('Restart the held parts', 'شغّل الأجزاء المتوقفة') }).click();
       await page.getByRole('dialog').last().getByRole('button').filter({ hasText: /متابعة|Continue|موافق|نعم|Go ahead|ابدأ|Start/ }).first().click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
       assert((await page.evaluate(() => window.__calls?.map((c) => c.method) ?? [])).includes('advancePackage'), 'Moving the package on sent nothing.');
-      await page.getByRole('button', { name: t('Move the package on', 'أكمل الحزمة') }).waitFor();
+      await page.getByRole('button', { name: t('Restart the held parts', 'شغّل الأجزاء المتوقفة') }).waitFor();
       await page.waitForTimeout(300);
       await layout('package-advanced');
 
@@ -154,6 +154,8 @@ async function main() {
       const more = page.getByRole('button', { name: new RegExp(`^${t('More actions', 'إجراءات أخرى')}`) });
       await more.first().click(); await page.locator('[role=menuitem]:visible', { hasText: t('It still holds', 'ما زالت صحيحة') }).click();
       await dialog().waitFor(); await layout('still-holds');
+      // The other open warning from the same change can take the same reason.
+      await dialog().getByRole('switch', { name: new RegExp(t('same change', 'التغيير نفسه')) }).waitFor();
       await dialog().getByRole('textbox').fill(t('The post does not mention the price', 'المنشور لا يذكر السعر'));
       await dialog().getByRole('button', { name: t('Save the decision', 'حفظ القرار') }).click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });

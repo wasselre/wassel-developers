@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { TextField } from '@/components/ui/standard/Field';
+import { Switch, TextField } from '@/components/ui/standard/Field';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { MultiSelectField } from '@/components/ui/standard/SelectField';
@@ -54,6 +54,8 @@ export function OutdatedPage() {
   const [why, setWhy] = useState('');
   const [whyError, setWhyError] = useState('');
   const [dropping, setDropping] = useState<MaterialFlag | null>(null);
+  // One price change flags every material of the project: «still holds» can say so once for all of them.
+  const [forSiblings, setForSiblings] = useState(true);
   const { confirmCost, costDialog } = useAiCostConfirm();
   const [goalFor, setGoalFor] = useState<MaterialFlag | null>(null);
   const [goals, setGoals] = useState<string[]>([]);
@@ -65,6 +67,9 @@ export function OutdatedPage() {
     closed: flags.filter((f) => BOX_OF[f.state] === 'closed').length,
   }), [flags]);
   const shown = flags.filter((f) => BOX_OF[f.state] === box);
+  // Other warnings from the same change that this person may also settle (a post's needs content.recheck).
+  const siblings = holding ? flags.filter((f) => f.id !== holding.id && f.state === 'open' && f.project_id === holding.project_id
+    && f.reason === holding.reason && (f.unit_type ?? '') === (holding.unit_type ?? '') && (f.material_kind !== 'post' || canRecheck)) : [];
 
   async function run(key: string, work: () => Promise<unknown>, fallback: [string, string]) {
     setBusy(key);
@@ -91,7 +96,7 @@ export function OutdatedPage() {
   }
 
   const head = (
-    <MarketingPageHead title={t('مواد قديمة', 'Outdated materials')}
+    <MarketingPageHead title={t('مواد تحتاج تحديثًا', 'Outdated materials')}
       help={t('حين يتغيّر سعر وحدة أو تنفد وحدات نوع في مشروع، تظهر هنا كل مادة معتمدة لذلك المشروع: المنشورات والكلمات والتصاميم والبروشورات والحملات. جهّز التحديث بضغطة، ويُعتمد كأي عمل آخر، ثم يُغلق التنبيه وحده.',
         'When a unit’s price changes or a unit type sells out in a project, every approved material of that project shows here: posts, words, designs, brochures and campaigns. Prepare the update with one press; it is approved like any work, then the warning closes by itself.')}
       refresh={{ onClick: () => void read.reload(), busy: read.loading }} />
@@ -117,7 +122,7 @@ export function OutdatedPage() {
                 {shown.length === 0
                   ? <p className="mct-note">{box === 'open' ? t('لا شيء بانتظار قرار.', 'Nothing is waiting for a decision.') : t('لا تنبيهات في هذه الخانة.', 'No warnings in this box.')}</p>
                   : (
-                    <ul className="mct-list" aria-label={t('المواد القديمة', 'Outdated materials')}>
+                    <ul className="mct-list" aria-label={t('مواد تحتاج تحديثًا', 'Outdated materials')}>
                       {shown.map((f) => {
                         const [sa, se, tone] = FLAG_STATES[f.state];
                         const name = f.title?.trim() || t(...KIND_NAMES[f.material_kind]);
@@ -133,14 +138,15 @@ export function OutdatedPage() {
                               </span>
                               <span className="mct-row__side">
                                 <StatusChip tone={tone}>{t(sa, se)}</StatusChip>
-                                {f.state === 'open' && canUpdate && <>
-                                  <Button tone="secondary" busy={busy === f.id} disabledReason={busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
+                                {f.state !== 'open' && f.state !== 'preparing' && f.state !== 'ready' ? null : canUpdate && <>
+                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state !== 'open' ? t('التحديث قيد التجهيز؛ افتحه لمتابعته.', 'The update is being prepared; open it to follow it.')
+                                    : busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
                                     {t('جهّز التحديث', 'Prepare the update')}
                                   </Button>
                                   <ActionsMenu compact ariaLabel={t(`إجراءات أخرى: ${name}`, `More actions: ${name}`)} items={[
-                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setHolding(f); },
-                                      disabledReason: reasonBusy ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
-                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy },
+                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setForSiblings(true); setHolding(f); },
+                                      disabledReason: reasonBusy ?? (f.state !== 'open' ? t('ينتظر التنبيه تحديثه.', 'The warning waits for its update.') : undefined) ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
+                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy ?? (f.state !== 'open' ? t('ينتظر التنبيه تحديثه.', 'The warning waits for its update.') : undefined) },
                                   ]} />
                                 </>}
                                 {(f.state === 'preparing' || f.state === 'ready') && f.update_package_id && (
@@ -161,13 +167,23 @@ export function OutdatedPage() {
           onClick: async () => {
             const f = holding; if (!f) return;
             setWhyError('');
-            try { await contentApi.decideFlag(f.id, 'still_true', why.trim()); setHolding(null); await read.reload(); }
+            try {
+              await contentApi.decideFlag(f.id, 'still_true', why.trim());
+              if (forSiblings) for (const other of siblings) await contentApi.decideFlag(other.id, 'still_true', why.trim());
+              setHolding(null); await read.reload();
+            }
             catch (e) { setWhyError(failureText(e, lang, ['لم يُحفظ القرار. ما كتبته ما زال هنا؛ أعد المحاولة.', 'The decision was not saved. What you wrote is still here; try again.'])); }
           } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setHolding(null), initialFocus: true }}>
         <p className="mct-note">{holding ? flagReason(holding, lang) : ''}</p>
         <TextField label={t('لماذا ما زالت صحيحة؟ *', 'Why does it still hold? *')} textarea rows={3} value={why} onChange={setWhy} maxLength={300}
           placeholder={t('مثال: المنشور لا يذكر السعر', 'For example: the post does not mention the price')} />
+        {siblings.length > 0 && (
+          <Switch label={siblings.length === 1 ? t('والمادة الأخرى من التغيير نفسه', 'And the other material from the same change')
+            : t(`والمواد الأخرى من التغيير نفسه (${siblings.length})`, `And the other materials from the same change (${siblings.length})`)}
+            description={t('يُحفظ السبب نفسه لها، فلا تكتبه لكل مادة.', 'The same reason is saved for them, so you need not write it for each material.')}
+            checked={forSiblings} onChange={setForSiblings} />
+        )}
         {whyError && <p className="mct-error" role="alert">{whyError}</p>}
       </Overlay>
 

@@ -38,7 +38,7 @@ describe('one bar of seven sections', () => {
       '/m/campaigns': 'campaigns', '/m/campaigns/9': 'campaigns', '/m/rules/5': 'campaigns', '/m/spend': 'campaigns', '/m/connections': 'campaigns',
       '/m/content/9': 'content', '/m/my-work': 'content', '/m/studio/brand': 'content', '/m/studio/designer/learn': 'content', '/m/studio/brochures': 'content',
       '/m/library': 'content', '/m/calendar': 'content', '/m/publishing': 'content', '/m/social': 'content',
-      '/m/engagement': 'engagement', '/m/market': 'market', '/m/competitors': 'market',
+      '/m/engagement': 'engagement', '/m/market': 'market', '/m/market/competitors/7': 'market', '/m/market/opportunities': 'market', '/m/competitors': 'market',
       '/m/results': 'results', '/m/social/results': 'results',
     };
     for (const [path, key] of Object.entries(at)) expect(tabOfPath(path)?.key, path).toBe(key);
@@ -112,10 +112,16 @@ describe('one bar of seven sections', () => {
     const plans = WORKSPACE_TABS.find((t) => t.key === 'plans')!;
     expect(tabDestination(plans, role(['plans.view', 'facts.view']))).toBe('/m/projects');
     expect(tabDestination(plans, role(['plans.view']))).toBe('/m/plans');
+    const market = WORKSPACE_TABS.find((t) => t.key === 'market')!;
+    expect(tabDestination(market, role(['market_watch.view', 'market_watch.competitors_view']))).toBe('/m/market');
+    expect(tabDestination(market, role(['market_watch.view', 'market_watch.opportunities_view']))).toBe('/m/market/opportunities');
+    expect(linkOfPath(market, '/m/market/competitors/7')?.to).toBe('/m/market');
   });
   it('lands a role without the home on a section that holds something, never an empty one ahead of it', () => {
-    // performance.view's role also holds the empty Market section (seeded): it lands on Results, as before.
+    // A role holding the Market section but none of its views lands where it can do something: Results.
     expect(landingTab(role(['market_watch.view', 'performance.view']))?.key).toBe('results');
+    // With the competitors view (seeded with market_watch.view), Market comes first, in bar order.
+    expect(landingTab(role(['market_watch.view', 'market_watch.competitors_view', 'performance.view']))?.key).toBe('market');
     expect(landingTab(role(['plans.view', 'facts.view', 'performance.view']))?.key).toBe('plans');
     expect(landingTab(role(['engagement.view']))?.key).toBe('engagement');
     expect(landingTab(role([]))).toBeUndefined();

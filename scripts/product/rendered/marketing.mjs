@@ -442,7 +442,7 @@ const TOP_PAGES = [
   { hash: '/m', open: 0, place: null }, { hash: '/m/plans', open: 1, place: { ar: 'الخطط', en: 'Plans' } },
   { hash: '/m/campaigns', open: 2, place: { ar: 'الحملات', en: 'Campaigns' } }, { hash: '/m/studio', open: 3, place: { ar: 'الكاتب', en: 'Writer' } },
   { hash: '/m/content', open: 3, place: { ar: 'الطلبات', en: 'Requests' } }, { hash: '/m/engagement', open: 4, place: null },
-  { hash: '/m/market', open: 5, place: null }, { hash: '/m/results', open: 6, place: { ar: 'النتائج والعائد', en: 'Results and return' } },
+  { hash: '/m/market', open: 5, place: { ar: 'المنافسون', en: 'Competitors' } }, { hash: '/m/results', open: 6, place: { ar: 'النتائج والعائد', en: 'Results and return' } },
 ];
 // The workspace preview mounts every /m page inside the real MarketingShell (marketing-preview.html only the Studio).
 const WORKSPACE_PREVIEW = '/marketing-workspace-preview.html';

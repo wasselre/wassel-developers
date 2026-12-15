@@ -75,10 +75,15 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   },
   { key: 'engagement', to: '/m/engagement', ar: 'التفاعل', en: 'Engagement', Icon: MessagesSquare, page: 'marketing_engagement', pending: true, owns: ['/m/engagement'], links: [] },
   {
-    key: 'market', to: '/m/market', ar: 'السوق', en: 'Market', Icon: Binoculars, page: 'marketing_market', pending: true,
+    // docs/marketing/market.md: competitors and each one's file, opportunities, district figures; the sources page
+    // opens from the competitors' menu.
+    key: 'market', to: '/m/market', ar: 'السوق', en: 'Market', Icon: Binoculars, page: 'marketing_market',
     owns: ['/m/market', '/m/competitors'],
     links: [
-      { to: '/m/market', ar: 'السوق', en: 'Market', page: 'marketing_market', owns: ['/m/market'] },
+      { to: '/m/market', ar: 'المنافسون', en: 'Competitors', page: 'marketing_market_competitors', owns: ['/m/market', '/m/market/competitors'] },
+      { to: '/m/market/opportunities', ar: 'الفرص', en: 'Opportunities', page: 'marketing_market_opportunities', owns: ['/m/market/opportunities'] },
+      { to: '/m/market/indicators', ar: 'مؤشرات الأحياء', en: 'District figures', page: 'marketing_market_indicators', owns: ['/m/market/indicators'] },
+      { to: '/m/market/sources', ar: 'المصادر المعتمدة', en: 'Approved sources', page: 'marketing_market_sources', owns: ['/m/market/sources'] },
       { to: '/m/competitors', ar: 'رصد المنافسين', en: 'Competitor watch', page: 'competitor_watch', owns: ['/m/competitors'], service: '/api/marketing' },
     ],
   },
@@ -148,7 +153,8 @@ export function tabDestination(tab: WorkspaceTab, me: MyAccess | null): string {
     const real = links.find((l) => l.page !== tab.page);
     if (real) return real.to;
   }
-  return workspacePageGrant(me, tab.page) ? tab.to : links[0]?.to ?? tab.to;
+  // The section's own address is followed only when its own view is open too (Market's opens with its competitors).
+  return workspacePageGrant(me, tab.page) && pathAllowed(me, tab.to) ? tab.to : links[0]?.to ?? tab.to;
 }
 
 /**
@@ -157,5 +163,6 @@ export function tabDestination(tab: WorkspaceTab, me: MyAccess | null): string {
  */
 export function landingTab(me: MyAccess | null): WorkspaceTab | undefined {
   const tabs = visibleTabs(me).filter((t) => t.key !== 'home');
-  return tabs.find((t) => !t.pending || t.links.some((l) => l.page !== t.page && pathAllowed(me, l.to))) ?? tabs[0];
+  const reachable = (t: WorkspaceTab) => t.links.length === 0 || t.links.some((l) => pathAllowed(me, l.to));
+  return tabs.find((t) => (!t.pending && reachable(t)) || t.links.some((l) => l.page !== t.page && pathAllowed(me, l.to))) ?? tabs[0];
 }

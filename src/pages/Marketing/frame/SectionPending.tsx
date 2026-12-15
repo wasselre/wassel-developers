@@ -30,11 +30,6 @@ const PENDING: Partial<Record<SectionKey, Pending>> = {
       'Comments and messages from every connected account will arrive here in one inbox.'],
     next: { to: '/m/social', label: ['اربط حسابات النشر', 'Connect publishing accounts'] },
   },
-  market: {
-    message: ['هنا ستتابع منافسيك، وتصلك الفرص التي يلتقطها الوكيل في السوق.',
-      'Here you will follow your competitors and receive the opportunities the agent finds in the market.'],
-    next: { to: '/m/competitors', label: ['افتح رصد المنافسين', 'Open competitor watch'] },
-  },
 };
 
 export function SectionPending({ section }: { section: SectionKey }) {
@@ -57,4 +52,3 @@ export function SectionPending({ section }: { section: SectionKey }) {
 
 export const PlansPage = () => <SectionPending section="plans" />;
 export const EngagementPage = () => <SectionPending section="engagement" />;
-export const MarketPage = () => <SectionPending section="market" />;

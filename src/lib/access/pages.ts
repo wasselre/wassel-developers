@@ -40,6 +40,11 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_plans: { kind: 'marketing', key: 'plans.view' },
   marketing_engagement: { kind: 'marketing', key: 'engagement.view' },
   marketing_market: { kind: 'marketing', key: 'market_watch.view' },
+  // «السوق» (docs/marketing/market.md, 20261220300000_marketing_market.sql): each view has its own key.
+  marketing_market_competitors: { kind: 'marketing', key: 'market_watch.competitors_view' },
+  marketing_market_opportunities: { kind: 'marketing', key: 'market_watch.opportunities_view' },
+  marketing_market_indicators: { kind: 'marketing', key: 'market_watch.indicators_view' },
+  marketing_market_sources: { kind: 'marketing', key: 'market_watch.competitors_view' },
   marketing_calendar: { kind: 'marketing', key: 'content.calendar_view' },
   marketing_publishing: { kind: 'marketing', key: 'content.publishing_view' },
   marketing_accounts: { kind: 'marketing', key: 'content.accounts_view' },

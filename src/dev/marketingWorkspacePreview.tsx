@@ -9,7 +9,9 @@ import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import type { StudioShellApi } from '../pages/Marketing/StudioWorkspace';
-import { EngagementPage, MarketPage, PlansPage } from '../pages/Marketing/frame/SectionPending';
+import { EngagementPage, PlansPage } from '../pages/Marketing/frame/SectionPending';
+import { CompetitorsPage } from '../pages/Marketing/market/CompetitorsPage';
+import { installMarketFixture } from './marketFixture';
 import { useStudio } from '../pages/Marketing/StudioWorkspace';
 import { CampaignCardLive, CampaignLive, type CampaignApis } from '../pages/Marketing/StudioCampaignView';
 import { ContentTable } from '../pages/Marketing/studio/requests/ContentTable';
@@ -44,15 +46,18 @@ const ROLES: Record<string, MyAccess> = {
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
     'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library', 'assets.add',
     // The seven-section frame's own keys, as 20261217600000_marketing_frame_sections.sql seeds them from the keys above.
-    'plans.view', 'engagement.view', 'market_watch.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'performance.posts_view']),
+    'plans.view', 'engagement.view', 'market_watch.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'performance.posts_view',
+    // «السوق» (20261220300000_marketing_market.sql seeds them from the keys above).
+    'market_watch.competitors_view', 'market_watch.opportunities_view', 'market_watch.indicators_view', 'market_watch.competitors_manage',
+    'market_watch.observations_add', 'market_watch.opportunities_add', 'market_watch.opportunities_decide', 'market_watch.settings', 'market_watch.indicators_add']),
   writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make',
     'plans.view', 'engagement.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view']),
   analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view',
-    'plans.view', 'market_watch.view', 'performance.posts_view']),
+    'plans.view', 'market_watch.view', 'performance.posts_view', 'market_watch.competitors_view', 'market_watch.opportunities_view', 'market_watch.indicators_view']),
   browseOnly: grant(['overview.view', 'assets.library']),
   rulesOnly: grant(['rules.view']),
   studioOnly: grant(['studio.view', 'studio.brand_view']),
-  postResultsOnly: grant(['performance.view', 'performance.posts_view', 'market_watch.view']),
+  postResultsOnly: grant(['performance.view', 'performance.posts_view', 'market_watch.view', 'market_watch.competitors_view', 'market_watch.opportunities_view', 'market_watch.indicators_view']),
   noPermissions: grant([]),
 };
 
@@ -514,7 +519,7 @@ function Preview() {
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
               <Route path="/m/plans" element={<PreviewPageAccess pageId="marketing_plans"><PlansPage /></PreviewPageAccess>} />
               <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPage /></PreviewPageAccess>} />
-              <Route path="/m/market" element={<PreviewPageAccess pageId="marketing_market"><MarketPage /></PreviewPageAccess>} />
+              <Route path="/m/market" element={<PreviewPageAccess pageId="marketing_market_competitors"><CompetitorsPage /></PreviewPageAccess>} />
               <Route path="/m/calendar" element={<CalendarPage />} />
               {RESULTS_PREVIEW_PAGES.map(([path, pageId, el]) => <Route key={path} path={path} element={<PreviewPageAccess pageId={pageId}>{el}</PreviewPageAccess>} />)}
               <Route path="/m/rules" element={<PreviewPageAccess pageId="marketing_rules"><RulesPage /></PreviewPageAccess>} />
@@ -540,6 +545,7 @@ function Preview() {
 }
 
 useAppStore.setState({ language: 'ar', currentUserId: ME });
+installMarketFixture({ clients: 'single' });
 useAccessStore.setState({ me: ROLES.owner!, status: 'ready' });
 if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoot(document.getElementById('root')!).render(<Preview />);
 

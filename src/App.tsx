@@ -81,7 +81,11 @@ const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/Marketing
 const MarketingShell = lazy(() => import('@/pages/Marketing/workspace/MarketingShell'));
 const MarketingPlans = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.PlansPage })));
 const MarketingEngagement = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.EngagementPage })));
-const MarketingMarket = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.MarketPage })));
+const MarketCompetitors = lazy(() => import('@/pages/Marketing/market/CompetitorsPage').then((m) => ({ default: m.CompetitorsPage })));
+const MarketCompetitorFile = lazy(() => import('@/pages/Marketing/market/CompetitorFilePage').then((m) => ({ default: m.CompetitorFilePage })));
+const MarketOpportunities = lazy(() => import('@/pages/Marketing/market/OpportunitiesPage').then((m) => ({ default: m.OpportunitiesPage })));
+const MarketIndicators = lazy(() => import('@/pages/Marketing/market/IndicatorsPage').then((m) => ({ default: m.IndicatorsPage })));
+const MarketSources = lazy(() => import('@/pages/Marketing/market/SourcesPage').then((m) => ({ default: m.SourcesPage })));
 const MarketingHome = lazy(() => import('@/pages/Marketing/workspace/HomePage').then((m) => ({ default: m.HomePage })));
 const MarketingProjects = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MarketingProject = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectPage })));
@@ -616,7 +620,11 @@ export default function App() {
             <Route path="/m/projects/:projectId" element={<RequirePageAccess pageId="marketing_projects"><MarketingProject /></RequirePageAccess>} />
             <Route path="/m/plans" element={<RequirePageAccess pageId="marketing_plans"><MarketingPlans /></RequirePageAccess>} />
             <Route path="/m/engagement" element={<RequirePageAccess pageId="marketing_engagement"><MarketingEngagement /></RequirePageAccess>} />
-            <Route path="/m/market" element={<RequirePageAccess pageId="marketing_market"><MarketingMarket /></RequirePageAccess>} />
+            <Route path="/m/market" element={<RequirePageAccess pageId="marketing_market_competitors"><MarketCompetitors /></RequirePageAccess>} />
+            <Route path="/m/market/competitors/:competitorId" element={<RequirePageAccess pageId="marketing_market_competitors"><MarketCompetitorFile /></RequirePageAccess>} />
+            <Route path="/m/market/opportunities" element={<RequirePageAccess pageId="marketing_market_opportunities"><MarketOpportunities /></RequirePageAccess>} />
+            <Route path="/m/market/indicators" element={<RequirePageAccess pageId="marketing_market_indicators"><MarketIndicators /></RequirePageAccess>} />
+            <Route path="/m/market/sources" element={<RequirePageAccess pageId="marketing_market_sources"><MarketSources /></RequirePageAccess>} />
             <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
             {/* `currency-letters`: the five pages Meta reviews (Connections, Campaigns, a campaign, Publishing, Post results) keep SAR and ر.س as letters, as in the videos Meta is reviewing, until Meta answers
                 (13 December 2026). Remove it with the campaign pages' own money change. */}

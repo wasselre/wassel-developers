@@ -1,0 +1,129 @@
+/**
+ * /m/market: «المنافسون» of the chosen Marketing client (or every client the person sees). The key-figure boxes are the
+ * list's filters; a row opens the competitor's file. Nothing here is collected automatically: the file grows from what
+ * the team records from lawful public sources (docs/marketing/market.md).
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import { ListControls } from '@/components/ui/standard/ListControls';
+import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
+import { moneyRounded } from '@/components/ui/standard/format';
+import { searchMatches } from '@/components/ui/standard/search';
+import { useMarketingClient, clientName } from '@/lib/marketingClients';
+import { COMPETITOR_KINDS, competitorName, day, daysSince, marketApi, say, type Competitor, type CompetitorKind, type CompetitorList } from '@/lib/marketWatch';
+import { MarketingPageHead } from '../MarketingPageHead';
+import { CompetitorDialog } from './forms';
+import { isNoAccess, useMarketHref, useText } from './shared';
+import './market.css';
+
+type Box = 'all' | 'advertising' | 'unwatched' | 'opportunities' | 'archived';
+type Row = Competitor & { id: string; [key: string]: unknown };
+
+export function CompetitorsPage() {
+  const { ar, t, language } = useText();
+  const navigate = useNavigate();
+  const href = useMarketHref();
+  const { clientId, clients, ready } = useMarketingClient();
+  const [box, setBox] = useState<Box>('all');
+  const [data, setData] = useState<CompetitorList | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+  const [search, setSearch] = useState('');
+  const [kinds, setKinds] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+
+  const archived = box === 'archived';
+  const load = useCallback(async () => {
+    setFailed(null);
+    try { setData(await marketApi.competitors(clientId, archived)); } catch (e) { setFailed(e); }
+  }, [clientId, archived]);
+  useEffect(() => { if (ready) { setData(null); void load(); } }, [ready, load]);
+
+  const rows = useMemo(() => {
+    const all = (data?.competitors ?? []) as Row[];
+    return all.filter((c) => {
+      if (box === 'advertising' && c.ads_30 === 0) return false;
+      if (box === 'unwatched' && (daysSince(c.last_seen_on) ?? Infinity) <= 30) return false;
+      if (box === 'opportunities' && c.open_opportunities === 0) return false;
+      if (kinds.length && !kinds.includes(c.kind)) return false;
+      if (search.trim() && !searchMatches(search, c.name_ar ?? undefined, c.name_en ?? undefined, ...c.cities)) return false;
+      return true;
+    });
+  }, [data, box, kinds, search]);
+
+  const can = data?.can;
+  const live = archived ? [] : (data?.competitors ?? []);
+  const figures = data ? [
+    { key: 'all', label: t('المنافسون', 'Competitors'), value: data.figures.competitors },
+    { key: 'advertising', label: t('يعلنون الآن', 'Advertising now'), value: live.filter((c) => c.ads_30 > 0).length, hint: t('إعلان رُصد خلال 30 يومًا', 'An ad seen in 30 days') },
+    { key: 'unwatched', label: t('بلا رصد حديث', 'Not looked at lately'), value: live.filter((c) => (daysSince(c.last_seen_on) ?? Infinity) > 30).length, hint: t('لا تسجيل منذ 30 يومًا', 'Nothing recorded in 30 days') },
+    ...(data.figures.open_opportunities != null
+      ? [{ key: 'opportunities', label: t('لهم فرص مفتوحة', 'With open opportunities'), value: live.filter((c) => c.open_opportunities > 0).length }]
+      : []),
+    { key: 'archived', label: t('المؤرشفون', 'Archived'), value: data.figures.archived },
+  ] : [];
+
+  const showClient = !clientId && clients.length > 1;
+  const columns: DataColumn<Row>[] = [
+    { key: 'name', label: t('المنافس', 'Competitor'), kind: 'text', primary: true, phone: 'title', value: (c) => competitorName(c, ar),
+      render: (c) => <span className="mk-name"><bdi>{competitorName(c, ar)}</bdi></span> },
+    { key: 'kind', label: t('النوع', 'Kind'), kind: 'status', phone: 'chip', value: (c) => say(COMPETITOR_KINDS[c.kind], ar) },
+    ...(showClient ? [{ key: 'client', label: t('العميل', 'Client'), kind: 'text' as const, phone: 'fact' as const,
+      value: (c: Row) => clientName(clients.find((x) => x.id === c.client_id), ar) }] : []),
+    { key: 'cities', label: t('المدن', 'Cities'), kind: 'text', phone: 'fact', value: (c) => c.cities.join(ar ? '، ' : ', ') },
+    { key: 'projects', label: t('المشاريع', 'Projects'), kind: 'number', phone: 'fact', value: (c) => c.projects },
+    { key: 'price_from', label: t('أقل سعر رُصد', 'Lowest price seen'), kind: 'money', phone: 'fact', value: (c) => c.price_from,
+      render: (c) => (c.price_from == null ? <span className="mk-sub">—</span> : moneyRounded(c.price_from, language)) },
+    { key: 'last_seen_on', label: t('آخر رصد', 'Last recorded'), kind: 'date', phone: 'fact', value: (c) => c.last_seen_on,
+      render: (c) => (c.last_seen_on ? day(c.last_seen_on, language) : <span className="mk-sub">{t('لم يُسجَّل شيء', 'Nothing yet')}</span>) },
+    ...(data?.figures.open_opportunities != null ? [{ key: 'open', label: t('فرص مفتوحة', 'Open opportunities'), kind: 'number' as const, phone: 'fact' as const,
+      value: (c: Row) => c.open_opportunities,
+      render: (c: Row) => (c.open_opportunities > 0 ? <StatusChip tone="sand">{c.open_opportunities}</StatusChip> : <span className="mk-sub">0</span>) }] : []),
+  ];
+
+  const addReason = !can ? t('جارٍ التحميل…', 'Loading…')
+    : !can.competitors_manage ? t('إضافة المنافسين تحتاج صلاحية «إضافة المنافسين ومشاريعهم».', 'Adding competitors needs the Add competitors permission.')
+      : undefined;
+  const head = (
+    <MarketingPageHead title={t('المنافسون', 'Competitors')}
+      help={<>
+        <p>{t('ملف لكل منافس: مشاريعه وأسعاره ورسائله وإعلاناته وعروضه مع الزمن، يسجّلها الفريق من مصادر عامة مع رابط كل منها.',
+          'A file for each competitor: its projects, prices, messages, ads and offers over time, recorded by the team from public sources, each with its link.')}</p>
+        <p>{t('لا يُجمع شيء آليًا من مواقع المنافسين أو مكتبات الإعلانات، لأن شروطها تمنع ذلك. وكيل السوق يقرأ الملف ويقترح الفرص.',
+          'Nothing is collected automatically from competitors’ sites or ad libraries, as their terms forbid it. The market agent reads the file and suggests opportunities.')}</p>
+      </>}
+      primary={{ label: t('إضافة منافس', 'Add competitor'), onClick: () => setAdding(true), disabledReason: addReason }}
+      menu={[{ key: 'sources', label: t('المصادر المعتمدة', 'Approved sources'), onClick: () => navigate(href('/m/market/sources')) }]} />
+  );
+
+  if (failed) {
+    return <div className="mw-page mk-page">{head}{isNoAccess(failed)
+      ? <NoAccessState message={t('لا تملك صلاحية عرض المنافسين لهذا العميل.', 'You may not see this client’s competitors.')} />
+      : <FailedState message={t('تعذّر تحميل المنافسين.', 'The competitors could not be loaded.')} onRetry={() => void load()} />}</div>;
+  }
+  if (!data) return <div className="mw-page mk-page">{head}<LoadingShapes variant="list" label={t('جارٍ تحميل المنافسين…', 'Loading competitors…')} /></div>;
+
+  const filtersOn = Boolean(search) || kinds.length > 0;
+  return (
+    <div className="mw-page mk-page">
+      {head}
+      <KeyFigures label={t('أرقام المنافسين', 'Competitor figures')} items={figures} selected={box}
+        onSelect={(key) => setBox((current) => (current === key && key !== 'all' ? 'all' : key as Box))} />
+      <ListControls search={search} onSearchChange={setSearch} searchPlaceholder={t('ابحث باسم المنافس أو المدينة', 'Search by competitor or city')}
+        quickFilters={(Object.keys(COMPETITOR_KINDS) as CompetitorKind[]).map((k) => ({ key: k, label: say(COMPETITOR_KINDS[k], ar) }))}
+        activeFilters={kinds} onActiveFiltersChange={setKinds} resultCount={rows.length} totalShownElsewhere
+        outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setKinds([]); setBox('all'); }} />
+      <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
+        filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
+        empty={archived
+          ? { text: t('لا منافسين في الأرشيف.', 'No archived competitors.') }
+          : { text: t('لا منافسين بعد. أضف أول منافس، ثم سجّل ما تراه من أسعاره وإعلاناته.', 'No competitors yet. Add the first one, then record the prices and ads you see.') }} />
+      {adding && (
+        <CompetitorDialog open onClose={() => setAdding(false)}
+          onSaved={(saved) => { setAdding(false); navigate(href(`/m/market/competitors/${saved.id}`)); }} />
+      )}
+    </div>
+  );
+}

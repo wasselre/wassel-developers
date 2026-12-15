@@ -715,6 +715,10 @@ export const modulesConfig = {
         {
           "kind": "property",
           "prefix": "pm."
+        },
+        {
+          "kind": "sales",
+          "prefix": "clients.route_rent"
         }
       ],
       "configs": [

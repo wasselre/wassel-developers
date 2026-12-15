@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ResultsLine, ResultsReport } from './api';
-import { costWords, newClientsAr, rate, roasWords, sourceWords, spendWords, valueWords, whatChanged } from './words';
+import { costWords, countAr, newClientsAr, rate, roasWords, sourceWords, spendWords, valueWords, whatChanged } from './words';
 
 const line = (over: Partial<ResultsLine> = {}): ResultsLine => ({
   key: 'total', interested: 0, visits: 0, bookings: 0, cancelled: 0, sales: 0, sales_value: 0, value_status: 'known', value_unknown: 0,
@@ -50,11 +50,25 @@ describe('marketing results words', () => {
     expect(ar[2]).toBe('الحجوزات الموقّعة 3 مقابل 2، والمبيعات 1 مقابل 0.');
     expect(ar[3]).toBe('العائد لا يُحسب: الإنفاق غير مكتمل.');
     const en = whatChanged(report(line({ interested: 2 }), []), 'en', { label: (l) => l.key });
-    expect(en).toEqual(['2 clients new in this period.']);
+    expect(en).toEqual(['2 new clients in this period.']);
   });
 
   it('works out step rates only from someone at the first step', () => {
     expect(rate(0, 0)).toBeNull();
     expect(rate(8, 2)).toBe(25);
+  });
+});
+
+describe('review fixes (UI-01, UI-06)', () => {
+  it('says unknown, never «at least 0», when spend is partial and nothing is known', () => {
+    expect(spendWords({ spend: 0, spend_status: 'partial' }, 'SAR', 'ar')).toBe('غير معروف');
+    expect(spendWords({ spend: null, spend_status: 'partial' }, 'SAR', 'en')).toBe('Unknown');
+    expect(spendWords({ spend: 100, spend_status: 'partial' }, 'SAR', 'en')).toMatch(/^At least/);
+  });
+  it('counts hundreds with the singular', () => {
+    expect(countAr(100, 'عميل', 'عميلان', 'عملاء', 'عميلًا')).toBe('100 عميل');
+    expect(countAr(102, 'عميل', 'عميلان', 'عملاء', 'عميلًا')).toBe('102 عميل');
+    expect(countAr(111, 'عميل', 'عميلان', 'عملاء', 'عميلًا')).toBe('111 عميلًا');
+    expect(countAr(105, 'عميل', 'عميلان', 'عملاء', 'عميلًا')).toBe('105 عملاء');
   });
 });

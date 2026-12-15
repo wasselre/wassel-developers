@@ -10,12 +10,13 @@ type Lang = 'ar' | 'en';
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export const num = (n: number) => fmt.format(n);
 
-/** Arabic counting: 1 «عميل واحد», 2 «عميلان», 3–10 «3 عملاء», 11+ «11 عميلًا». */
+/** Arabic counting: 1 «عميل واحد», 2 «عميلان», 3–10 «3 عملاء», 11–99 «11 عميلًا», 100, 101, 102… «100 عميل». */
 export function countAr(n: number, one: string, two: string, few: string, many: string): string {
   if (n === 0) return `لا ${few}`;
   if (n === 1) return `${one} واحد`;
   if (n === 2) return two;
   if (n % 100 >= 3 && n % 100 <= 10) return `${num(n)} ${few}`;
+  if (n >= 100 && n % 100 <= 2) return `${num(n)} ${one}`;
   return `${num(n)} ${many}`;
 }
 /** «وصل 5 عملاء جدد» with the adjective agreeing: 1 «عميل جديد واحد», 2 «عميلان جديدان», 11+ «12 عميلًا جديدًا». */
@@ -26,7 +27,7 @@ export function newClientsAr(n: number): string {
   if (n % 100 >= 3 && n % 100 <= 10) return `وصل ${num(n)} عملاء جدد`;
   return `وصل ${num(n)} عميلًا جديدًا`;
 }
-const clientsEn = (n: number) => `${num(n)} ${n === 1 ? 'client' : 'clients'}`;
+const clientsEn = (n: number, adjective = '') => `${num(n)} ${adjective}${n === 1 ? 'client' : 'clients'}`;
 
 // ---------------------------------------------------------------- sources
 const CHANNEL: Record<string, [string, string]> = {
@@ -91,7 +92,8 @@ export function moneyWords(value: number | null, currency: string | null, lang: 
 export function spendWords(line: Pick<ResultsLine, 'spend' | 'spend_status'>, currency: string | null, lang: Lang): string {
   const s: SpendStatus = line.spend_status;
   if (s === 'none') return '—';
-  if (s === 'unknown' || line.spend === null) return lang === 'ar' ? 'غير معروف' : 'Unknown';
+  // Partial with nothing known yet is unknown, never «at least 0» (P13.S3.5).
+  if (s === 'unknown' || line.spend === null || (s === 'partial' && !line.spend)) return lang === 'ar' ? 'غير معروف' : 'Unknown';
   const amount = moneyWords(line.spend, currency, lang);
   return s === 'partial' ? (lang === 'ar' ? `${amount} على الأقل` : `At least ${amount}`) : amount;
 }
@@ -152,7 +154,7 @@ export function whatChanged(report: ResultsReport, lang: Lang, labels: ChangeLab
   const out: string[] = [];
   const prev = report.previous?.totals ?? null;
   if (!prev) {
-    out.push(ar ? `${newClientsAr(now.interested)} في هذه الفترة.` : `${clientsEn(now.interested)} new in this period.`);
+    out.push(ar ? `${newClientsAr(now.interested)} في هذه الفترة.` : `${clientsEn(now.interested, 'new ')} in this period.`);
   } else {
     const d = delta(now.interested, prev.interested);
     const p = pct(now.interested, prev.interested);
@@ -162,7 +164,7 @@ export function whatChanged(report: ResultsReport, lang: Lang, labels: ChangeLab
       out.push(`${head}${tail}.`);
     } else {
       const tail = d === 0 ? ', the same as the period before' : `, against ${num(prev.interested)} in the period before${p !== null ? ` (${d > 0 ? '+' : ''}${num(p)}%)` : ''}`;
-      out.push(`${clientsEn(now.interested)} new${tail}.`);
+      out.push(`${clientsEn(now.interested, 'new ')}${tail}.`);
     }
     // The line that moved the most, by new clients.
     const before = new Map((report.previous?.rows ?? []).map((r) => [r.key, r]));

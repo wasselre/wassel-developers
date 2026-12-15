@@ -39,13 +39,31 @@ a.mr-row:hover, a.mr-row:focus-visible { background: var(--standard-cream); }
 .mr-print__head p { margin: 0; }
 /* The project page's Marketing tab. */
 .pm-marketing { display: flex; flex-direction: column; gap: var(--standard-space-16); }
-.pm-marketing__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.pm-marketing__facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--standard-space-12) var(--standard-space-16); margin: 0; }
+.pm-marketing__facts div { display: flex; flex-direction: column; gap: var(--standard-space-4); min-width: 0; }
+.pm-marketing__facts dt { color: var(--standard-quiet); font-size: var(--standard-text-14); }
+.pm-marketing__facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .mr-row, .mr-pairs > li, .mr-steps > li { min-height: var(--standard-tap-phone); }
   .mr-pairs > li { align-items: flex-start; }
 }
+/* A printed issue is the issue alone: the app around it (side menu, top bar, tabs, filters, the page's buttons) and its
+   own working parts stay off paper, and its tables print whole, every column and row. */
 @media print {
-  .mr-issue .mr-section > .standard-field, .mr-issue .mr-steps, .mr-issue .mr-actions, .mr-issue [role='alert'] { display: none; }
+  body:has(.mr-issue) { visibility: hidden; background: #fff; }
+  .mr-issue .mr-print, .mr-issue .mr-print * { visibility: visible; }
+  .mr-issue .mr-print { position: absolute; inset-inline: 0; top: 0; padding: 0; }
+  .mr-print .standard-data-list__table-scroll { max-height: none; overflow: visible; border: 0; }
+  .mr-print table { width: 100%; font-size: 11px; }
+  .mr-print .mr-section { break-inside: avoid-page; }
   .mr-print { gap: 12px; }
 }
 .mr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); }
+/* The period and the view's filters share one row under the title (rule 16: at most 170 px above the content); the
+   filters' choices are wide enough to be read in full on a computer. */
+@media (min-width: 768px) {
+  .mr-controls > .marketing-filter-row { flex: 1 1 360px; min-width: 0; }
+  .mr-controls .marketing-filter { width: auto; flex: 1 1 180px; min-width: 0; max-width: 280px; }
+}
+/* A figure's reason (why the return is not worked out) is read in full, on the phone too (rule 16). */
+.mr-page .standard-key-figure__hint { white-space: normal; overflow: visible; text-overflow: clip; }

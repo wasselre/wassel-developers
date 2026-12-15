@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { TextField } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { clientName } from '@/lib/marketingClients';
@@ -34,6 +35,8 @@ export function IssuePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [changes, setChanges] = useState('');
   const Back = ar ? ArrowRight : ArrowLeft;
   const backTo = load.state === 'ready' ? `/m/results/reports/${load.value.report.id}${location.search}` : `/m/results/reports${location.search}`;
   const back = <Link className="standard-button standard-button--secondary standard-icon-button" to={backTo}
@@ -51,16 +54,22 @@ export function IssuePage() {
   };
   const waiting = i.status === 'waiting';
   const noManage = i.can_manage ? undefined : t('يحتاج صلاحية «إعداد تقارير النتائج وإصدارها».', 'Needs the Prepare and issue results reports permission.');
-  const notDone = waiting && i.approval && !i.approval.done ? t('ينتظر اكتمال اعتماد العميل.', 'Waiting for the client’s approval to complete.') : undefined;
+  const notDone = waiting && i.approval && !i.approval.done ? t('ينتظر اكتمال اعتماد العميل، ويصدر وحده عند آخر اعتماد.', 'Waiting for the client’s approval; it is issued by itself at the last approval.') : undefined;
+  const settled = i.status === 'issued' ? t('صدر هذا التقرير.', 'This report is issued.') : i.status === 'withdrawn' ? t('سُحب هذا الإصدار.', 'This issue was withdrawn.') : undefined;
+  const asked = i.changes_asked;
   return (
     <div className="mw-page mr-page mr-issue">
       <MarketingPageHead title={i.report.name} back={back} kind={t('إصدار تقرير', 'Report issue')}
         tags={[{ key: 'status', label: ISSUE_STATUS[i.status][ar ? 0 : 1], tone: i.status === 'issued' ? 'success' : i.status === 'waiting' ? 'sand' : 'quiet' }]}
-        primary={waiting ? { label: t('إصدار', 'Issue'), busy: busy === 'issue', disabledReason: noManage ?? notDone,
-          onClick: () => act('issue', () => marketingResultsApi.issueAct(i.id, 'issue'), ['تعذّر الإصدار.', 'It could not be issued.']) } : undefined}
+        primary={{ label: t('إصدار', 'Issue'), busy: busy === 'issue', disabledReason: settled ?? noManage ?? notDone,
+          onClick: () => act('issue', () => marketingResultsApi.issueAct(i.id, 'issue'), ['تعذّر الإصدار.', 'It could not be issued.']) }}
         secondary={{ label: t('طباعة', 'Print'), onClick: () => window.print() }}
-        menu={i.status !== 'withdrawn' ? [{ key: 'withdraw', label: t('سحب هذا الإصدار', 'Withdraw this issue'), onClick: () => setWithdrawing(true), disabledReason: noManage }] : undefined} />
+        menu={[{ key: 'withdraw', label: t('سحب هذا الإصدار', 'Withdraw this issue'), onClick: () => setWithdrawing(true),
+          disabledReason: i.status === 'withdrawn' ? t('سُحب هذا الإصدار.', 'This issue was withdrawn.') : noManage }]} />
       {error && <p className="mr-error" role="alert">{error}</p>}
+      {waiting && asked && <p className="app-notice" role="status">{t(
+        `طُلب تعديل: «${asked.note}». الأرقام محفوظة كما صدرت، فاسحب هذا الإصدار وأصدر التقرير من جديد بعد التعديل.`,
+        `Changes were asked for: “${asked.note}”. The numbers are kept as issued, so withdraw this issue and issue the report again once it is changed.`)}</p>}
       <IssueBody issue={i} lang={lang} />
       {waiting && (
         <Section title={t('الملاحظة', 'Note')}>
@@ -76,15 +85,23 @@ export function IssuePage() {
             <li key={s.step_no}>
               <span>{s.who === 'client' ? (s.label || t('العميل نفسه', 'The client itself')) : s.who === 'role' ? t('دور في مساحة التسويق', 'A Marketing role') : t('شخص محدد', 'A named person')}</span>
               <span className="mr-quiet">{s.decision === 'approved' ? t(`اعتمد ${dayWords(s.decided_at?.slice(0, 10) ?? null, lang)}`, `Approved ${dayWords(s.decided_at?.slice(0, 10) ?? null, lang)}`)
-                : s.decision === 'changes' ? t('طلب تعديلًا', 'Asked for changes') : i.approval!.next_step === s.step_no ? t('دوره الآن', 'Their turn now') : t('لم يصل دوره', 'Not their turn yet')}</span>
+                : s.decision === 'changes' ? t(`طلب تعديلًا: ${s.note ?? ''}`, `Asked for changes: ${s.note ?? ''}`) : i.approval!.next_step === s.step_no ? t('دوره الآن', 'Their turn now') : t('لم يصل دوره', 'Not their turn yet')}</span>
             </li>
           ))}</ol>
           {i.approval.can_decide && <div className="mr-actions">
             <Button tone="secondary" busy={busy === 'approved'} onClick={() => act('approved', () => marketingResultsApi.decide(i.id, 'approved'), ['تعذّر حفظ الاعتماد.', 'The approval could not be saved.'])}>{t('اعتماد', 'Approve')}</Button>
-            <Button tone="quiet" busy={busy === 'changes'} onClick={() => act('changes', () => marketingResultsApi.decide(i.id, 'changes'), ['تعذّر حفظ الطلب.', 'The request could not be saved.'])}>{t('طلب تعديل', 'Ask for changes')}</Button>
+            <Button tone="quiet" onClick={() => { setChanges(''); setAsking(true); }}>{t('طلب تعديل', 'Ask for changes')}</Button>
           </div>}
         </Section>
       )}
+      <Overlay open={asking} onClose={() => setAsking(false)} title={t('طلب تعديل', 'Ask for changes')}
+        primary={{ label: t('إرسال الطلب', 'Send the request'), busy: busy === 'changes',
+          disabledReason: changes.trim() ? undefined : t('اكتب ما الذي يجب تغييره.', 'Say what should change.'),
+          onClick: async () => { await act('changes', () => marketingResultsApi.decide(i.id, 'changes', changes.trim()), ['تعذّر حفظ الطلب.', 'The request could not be saved.']); setAsking(false); } }}
+        secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setAsking(false) }}>
+        <TextField label={t('ما الذي يجب تغييره؟', 'What should change?')} textarea rows={4} maxLength={1000} value={changes} onChange={setChanges} />
+        <p className="mr-quiet">{t('يصل طلبك إلى من أعدّ التقرير، فيسحب هذا الإصدار ويصدره من جديد.', 'Your request goes to whoever prepared the report; they withdraw this issue and issue it again.')}</p>
+      </Overlay>
       <ConfirmAction open={withdrawing} onClose={() => setWithdrawing(false)} title={t('سحب هذا الإصدار؟', 'Withdraw this issue?')}
         consequence={t('يبقى الإصدار محفوظًا بأرقامه، ويُعلَّم أنه سُحب فلا يُرسل بعد اليوم. لا يُلغى السحب؛ أصدر التقرير من جديد إن احتجت.', 'The issue is kept with its numbers and marked withdrawn, so it is not sent again. Withdrawing cannot be undone; issue the report again if you need to.')}
         actionLabel={t('سحب الإصدار', 'Withdraw issue')}
@@ -124,9 +141,9 @@ export function IssueBody({ issue: i, lang }: { issue: ReportIssue; lang: Lang }
     </Section>}
     {has('funnel') && <Section title={SECTION_LABEL.funnel[ar ? 0 : 1]}><Funnel report={r} lang={lang} />
       {n.months.rows.length > 1 && <Months report={n.months} lang={lang} />}</Section>}
-    {has('campaigns') && <Section title={SECTION_LABEL.campaigns[ar ? 0 : 1]}><ResultsTable rows={r.rows} group="campaign" currency={r.currency} lang={lang} /></Section>}
-    {has('sources') && n.sources && <Section title={SECTION_LABEL.sources[ar ? 0 : 1]}><ResultsTable rows={n.sources.first} group="source" currency={n.sources.currency} lang={lang} /></Section>}
-    {has('projects') && n.projects && <Section title={SECTION_LABEL.projects[ar ? 0 : 1]}><ResultsTable rows={n.projects.rows} group="project" currency={n.projects.currency} lang={lang} /></Section>}
+    {has('campaigns') && <Section title={SECTION_LABEL.campaigns[ar ? 0 : 1]}><ResultsTable rows={r.rows} group="campaign" currency={r.currency} lang={lang} all /></Section>}
+    {has('sources') && n.sources && <Section title={SECTION_LABEL.sources[ar ? 0 : 1]}><ResultsTable rows={n.sources.first} group="source" currency={n.sources.currency} lang={lang} all /></Section>}
+    {has('projects') && n.projects && <Section title={SECTION_LABEL.projects[ar ? 0 : 1]}><ResultsTable rows={n.projects.rows} group="project" currency={n.projects.currency} lang={lang} all /></Section>}
     {has('journeys') && n.journeys && <Section title={SECTION_LABEL.journeys[ar ? 0 : 1]}>
       {n.journeys.length === 0 ? <p className="mr-quiet">{t('لا عملاء جدد في هذه الفترة.', 'No new clients in this period.')}</p>
         : <ul className="mr-pairs">{n.journeys.slice(0, 10).map((p) => <li key={`${p.first}|${p.reached}`}>

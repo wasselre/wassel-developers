@@ -44,7 +44,7 @@ export function SourceRuleSection() {
       <Switch label={t('اسأل عن الحملة', 'Ask which campaign')} checked={settings.ask_campaign} disabled={busy || noChange}
         description={t('إن قال معرضًا أو لوحة أو إعلانًا، يُسأل عن الحملة فتُحسب نتيجته لها.', 'For an exhibition, billboard or ad, the campaign is asked, so the client counts for it.')}
         onChange={(on) => void save({ ask_campaign: on })} />
-      {noChange && <p className="settings-std__desc">{t('تغييره يحتاج صلاحية «قاعدة مصدر العميل» في المبيعات.', 'Changing it needs the Sales Client source rule permission.')}</p>}
+      {noChange && <p className="settings-std__desc">{t('تغييره يحتاج صلاحية «تحديد ما إذا كان تسجيل مصدر العميل الجديد إلزاميًا» في أدوار المبيعات.', 'Changing it needs the Sales role permission «Choose whether a new client’s source must be recorded».')}</p>}
       {error && <p role="alert" className="lz-banner">{error}</p>}
     </div>
   );

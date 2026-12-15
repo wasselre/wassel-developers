@@ -30,12 +30,21 @@ export function JourneysPage() {
   const navigate = useNavigate();
   const asked = new URLSearchParams(location.search).get('step') as Step | null;
   const step: Step = asked && STEPS.includes(asked) ? asked : 'any';
-  const [offset, setOffset] = useState(0);
+  // The page of the list is kept in the address too, so Back from a client's journey returns to it (UI-09).
+  const [offset, setOffsetHere] = useState(() => Math.max(0, Number(new URLSearchParams(location.search).get('row')) || 0));
+  const setOffset = (next: number) => {
+    setOffsetHere(next);
+    const params = new URLSearchParams(location.search);
+    if (next > 0) params.set('row', String(next)); else params.delete('row');
+    const q = params.toString();
+    navigate({ pathname: location.pathname, search: q ? `?${q}` : '' }, { replace: true });
+  };
   const setStep = (v: string) => {
     const params = new URLSearchParams(location.search);
     if (v === 'any') params.delete('step'); else params.set('step', v);
+    params.delete('row');
     const q = params.toString();
-    setOffset(0);
+    setOffsetHere(0);
     navigate({ pathname: location.pathname, search: q ? `?${q}` : '' }, { replace: true });
   };
   const key = [c.from, c.to, c.client, c.project, step, offset].join('|');
@@ -50,13 +59,13 @@ export function JourneysPage() {
     ],
   };
   const head = (
-    <MarketingPageHead title={t('رحلة العميل', 'Client journey')} refresh={{ onClick: load.reload, busy: load.state === 'loading' }}
+    <MarketingPageHead title={t('رحلة العميل', 'Client journey')}
       help={t(
         'كيف وصل كل عميل وإلى أين وصل: أول مصدر، وآخر ما تواصل منه، والزيارة، والحجز الموقّع، والبيع ومدته. «المسارات الأكثر» تجمع العملاء حسب أول مصدر وآخر خطوة بلغوها. اسم العميل يظهر لمن يرى العميل في المبيعات فقط.',
         'How each client arrived and how far they went: first source, what last touched them, the visit, the signed reservation, the sale and how long it took. «Most common paths» groups clients by first source and the last step they reached. A client’s name shows only to someone who sees the client in Sales.')} />
   );
   const filters = <div className="mr-controls"><PeriodChoice c={c} lang={lang} /><MarketingFilterRow label={t('تصفية الرحلات', 'Filter journeys')} filters={[stepFilter]}
-    onClear={() => { setOffset(0); c.clear(); setStep('any'); }} /></div>;
+    onClear={() => { setOffsetHere(0); c.clear(); setStep('any'); }} /></div>;
   if (load.state === 'failed') {
     return <div className="mw-page mr-page">{head}{filters}{isNoAccess(load.error)
       ? <NoAccessState message={refusal(load.error, lang, ['', ''])} />

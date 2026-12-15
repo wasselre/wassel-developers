@@ -20,7 +20,7 @@ export function SourcesPage() {
   const key = [c.from, c.to, c.client, c.project].join('|');
   const load = useLoad(key, () => marketingResultsApi.sources({ from: c.from, to: c.to, client: c.client, project: c.project }));
   const head = (
-    <MarketingPageHead title={t('المصادر', 'Sources')} refresh={{ onClick: load.reload, busy: load.state === 'loading' }}
+    <MarketingPageHead title={t('المصادر', 'Sources')}
       help={t(
         'لكل عميل جديد في الفترة مصدران: أول ما جاء منه، وآخر ما تواصل منه حتى اليوم. المصدر حملة أو إعلان مسجّل، وإن لم يُسجَّل شيء فما قاله العميل عن «كيف عرفت عنا؟». الأرقام تتبع هؤلاء العملاء حتى اليوم، فيُحسب البيع لمصدره ولو جاء بعد أشهر.',
         'Each new client in the period has two sources: what they first came from, and what last touched them to date. A source is a recorded campaign or ad, or, when nothing is recorded, what the client said to «How did you hear about us?». The numbers follow these clients to today, so a sale counts for its source even months later.')} />

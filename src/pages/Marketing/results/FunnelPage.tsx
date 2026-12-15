@@ -44,7 +44,6 @@ export function FunnelPage() {
 
   const head = (
     <MarketingPageHead title={t('النتائج والعائد', 'Results and return')}
-      refresh={{ onClick: () => { load.reload(); months.reload(); }, busy: load.state === 'loading' }}
       help={t(
         'من المهتمين الجدد إلى الزيارات والحجوزات الموقّعة والمبيعات وقيمتها، ثم الإنفاق والعائد عليه. كل رقم من سجلات المبيعات، والإنفاق من أرقام ميتا المستوردة ومن مصروفات الحملات المسجّلة. ما لا يُعرف يبقى غير معروف ولا يصير صفرًا. «ما حدث في الفترة» يعدّ كل خطوة في يومها، و«عملاء الفترة حتى اليوم» يتبع من وصل في الفترة حتى اليوم، فيُحسب البيع لحملته ولو جاء بعد أشهر.',
         'From new interested clients to visits, signed reservations, sales and their value, then spend and the return on it. Every number comes from Sales records; spend comes from Meta’s imported numbers and the spend recorded on campaigns. What is not known stays unknown and never becomes zero. «What happened in the period» counts each step on its day; «The period’s clients to date» follows the clients who arrived in the period to today, so a sale counts for its campaign even months later.')} />
@@ -72,9 +71,9 @@ export function FunnelPage() {
       <CoverageNote coverage={r.coverage} lang={lang} />
       <Changed report={r} lang={lang} />
       <div className="mr-columns">
-        <Section title={t('من الاهتمام إلى البيع', 'From interest to sale')}><Funnel report={r} lang={lang} /></Section>
+        <div className="mr-section"><Funnel report={r} lang={lang} /></div>
         {group !== 'month' && months.state === 'ready' && months.value.rows.length > 1 && (
-          <Section title={t('كل شهر', 'Each month')}><Months report={months.value} lang={lang} /></Section>
+          <div className="mr-section"><Months report={months.value} lang={lang} /></div>
         )}
       </div>
       <Section title={t('التفاصيل', 'Details')} aside={

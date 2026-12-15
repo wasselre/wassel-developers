@@ -9,11 +9,17 @@ import type { Lang } from './shared';
 
 type Row = ResultsLine & { id: string; [key: string]: unknown };
 
-export function ResultsTable({ rows, group, currency, lang, money = true, keepPlace }: {
+export function ResultsTable({ rows, group, currency, lang, money = true, keepPlace, all = false }: {
   rows: ResultsLine[]; group: ResultsGroup; currency: string | null; lang: Lang; money?: boolean; keepPlace?: string;
+  /** Every row at once (a printed issue), instead of the first page and «عرض المزيد». */
+  all?: boolean;
 }) {
   const ar = lang === 'ar';
   const quiet = (text: string, known: boolean) => (known ? text : <span className="mr-unknown">{text}</span>);
+  // Where spend is incomplete a cost or return cannot be worked out: «—» in the cell, said once above the table (rule 16).
+  const incomplete = (r: ResultsLine) => r.spend_status === 'partial' || r.spend_status === 'unknown';
+  const dash = <span className="mr-unknown">—</span>;
+  const anyIncomplete = money && rows.some(incomplete);
   const groupName: Record<ResultsGroup, string> = {
     campaign: ar ? 'الحملة' : 'Campaign', source: ar ? 'المصدر' : 'Source', project: ar ? 'المشروع' : 'Project', month: ar ? 'الشهر' : 'Month',
   };
@@ -31,12 +37,16 @@ export function ResultsTable({ rows, group, currency, lang, money = true, keepPl
     { key: 'spend', label: ar ? 'الإنفاق' : 'Spend', kind: 'text', phone: 'fact', value: (r) => r.spend ?? -1,
       render: (r) => quiet(spendWords(r, currency, lang), r.spend_status === 'known' || r.spend_status === 'none') },
     { key: 'cpb', label: ar ? 'تكلفة الحجز' : 'Cost per reservation', kind: 'text', phone: false, value: (r) => r.cost_per_booking ?? -1,
-      render: (r) => quiet(costWords(r.cost_per_booking, r, r.bookings, currency, lang), r.cost_per_booking !== null) },
+      render: (r) => (r.cost_per_booking === null && incomplete(r) ? dash : quiet(costWords(r.cost_per_booking, r, r.bookings, currency, lang), r.cost_per_booking !== null)) },
     { key: 'cps', label: ar ? 'تكلفة البيع' : 'Cost per sale', kind: 'text', phone: false, value: (r) => r.cost_per_sale ?? -1,
-      render: (r) => quiet(costWords(r.cost_per_sale, r, r.sales, currency, lang), r.cost_per_sale !== null) },
+      render: (r) => (r.cost_per_sale === null && incomplete(r) ? dash : quiet(costWords(r.cost_per_sale, r, r.sales, currency, lang), r.cost_per_sale !== null)) },
     { key: 'roas', label: ar ? 'العائد على الإنفاق' : 'Return on spend', kind: 'text', phone: 'chip', value: (r) => r.roas ?? -1,
-      render: (r) => quiet(roasWords(r, lang), r.roas !== null) },
+      render: (r) => (r.roas === null && incomplete(r) ? dash : quiet(roasWords(r, lang), r.roas !== null)) },
   );
-  return <DataList<Row> rows={rows.map((r) => ({ ...r, id: r.key }))} columns={columns} keepPlace={keepPlace} autoMore={false}
-    empty={{ text: ar ? 'لا نتائج في هذه الفترة.' : 'No results in this period.' }} />;
+  return <>
+    {anyIncomplete && <p className="mr-quiet">{ar ? '«—» في التكلفة والعائد: الإنفاق غير مكتمل، فلا يُحسبان.' : '«—» in cost and return: spend is incomplete, so they are not worked out.'}</p>}
+    <DataList<Row> rows={rows.map((r) => ({ ...r, id: r.key }))} columns={columns} keepPlace={keepPlace} autoMore={false}
+      pageSize={all ? Math.max(rows.length, 1) : undefined}
+      empty={{ text: ar ? 'لا نتائج في هذه الفترة.' : 'No results in this period.' }} />
+  </>;
 }

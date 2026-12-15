@@ -42,7 +42,8 @@ function readRule(): Promise<SourceRule> {
  */
 export function useSourceRule(): SourceRule {
   const [rule, setRule] = useState<SourceRule>(OFF);
-  useEffect(() => { let on = true; void readRule().then((r) => { if (on) setRule(r); }); return () => { on = false; }; }, []);
+  // Read afresh each time a form opens, so a campaign made since the last form is offered (BW-11).
+  useEffect(() => { let on = true; forgetSourceRule(); void readRule().then((r) => { if (on) setRule(r); }); return () => { on = false; }; }, []);
   return rule;
 }
 /** True when the answer is required and missing; the form refuses to save and the question says why. */
@@ -53,7 +54,17 @@ export const campaignFor = (answer: string | null | undefined, campaign: string 
 export async function saveNamedCampaign(clientId: string | null | undefined, answer: string | null | undefined, campaign: string | null | undefined) {
   const id = campaignFor(answer, campaign);
   if (!clientId || !id) return;
-  try { await marketingResultsApi.setSourceCampaign(clientId, id); } catch (error) { console.error('[client source campaign]', error); }
+  // A client saved while the connection was down reaches the database a little later: try again for about a minute
+  // before giving up, so the named campaign is not lost with the first refusal (BW-11).
+  for (let attempt = 1; ; attempt += 1) {
+    try { await marketingResultsApi.setSourceCampaign(clientId, id); return; }
+    catch (error) {
+      if (attempt >= 6 || /source_campaign_late|campaign_not_found|permission_required/.test(String((error as Error)?.message ?? error))) {
+        console.error('[client source campaign]', error); return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
+  }
 }
 
 /**
@@ -77,7 +88,8 @@ export function HeardAboutQuestion({ clientsModel, value, onChange, disabled = f
   const missing = showError && heardAboutMissing(rule, field, value);
   const campaigns = rule.campaigns.filter((c) => !projectId || !c.project_id || c.project_id === projectId);
   const askCampaign = rule.askCampaign && onCampaign && CAMPAIGN_ANSWERS.has(value) && campaigns.length > 0;
-  const mark = <span className="text-sm font-medium text-brand-earth">({rule.required ? words.required : words.optional})</span>;
+  // Marked as the form's other fields are: «*» when required (said aloud as «مطلوب»), «(اختياري)» when not.
+  const mark = rule.required ? <span aria-label={words.required}> *</span> : <span className="text-sm text-charcoal/60">({words.optional})</span>;
   const question = options.length > MAX_BUTTONS
     ? <SearchPicker label={label} options={rule.required ? options : [{ value: '', label: words.clear }, ...options]} value={value} onChange={onChange}
       placeholder={rule.required ? words.required : words.optional} recentKey="client-heard-about" disabled={disabled} />

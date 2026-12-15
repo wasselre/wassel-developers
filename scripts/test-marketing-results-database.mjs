@@ -182,10 +182,10 @@ await check('every reader keeps marketing clients apart', async () => {
 await check('first and last source, side by side, with what each led to', async () => {
   const s = await rpc('manager', 'app_mkt_sources', OCT);
   const pair = (f, l) => s.pairs.find((p) => p.first === f && p.last === l);
-  assert.equal(pair('channel:other', 'channel:paid_ad').clients, 1, 'K1: brought by the billboard, last touched by an ad');
+  assert.equal(pair('answer:billboard', 'channel:paid_ad').clients, 1, 'K1: brought by the billboard (its answer, over the offline channel), last touched by an ad');
   assert.equal(pair('answer:referral', 'answer:referral').clients, 1, 'K3: no touch, what the client said');
   assert.equal(pair('not_recorded', 'not_recorded').clients, 1, 'K4: nothing recorded, nothing guessed');
-  assert.equal(s.first.find((x) => x.key === 'channel:other').sales, 1);
+  assert.equal(s.first.find((x) => x.key === 'answer:billboard').sales, 1);
   assert.equal(s.last.find((x) => x.key === 'channel:paid_ad').sales, 2);
 });
 
@@ -193,7 +193,7 @@ await check('the journey shows each step, and a name only to someone who may see
   const forManager = await rpc('manager', 'app_mkt_journeys', { ...OCT, step: 'any' });
   assert.equal(forManager.total, 4);
   const k1 = forManager.journeys.find((j) => j.client_id === K1);
-  assert.deepEqual([k1.label.name, k1.label.masked, k1.reached, k1.first, k1.last], ['Synthetic one', false, 'sale', 'channel:other', 'channel:paid_ad']);
+  assert.deepEqual([k1.label.name, k1.label.masked, k1.reached, k1.first, k1.last], ['Synthetic one', false, 'sale', 'answer:billboard', 'channel:paid_ad']);
   assert.equal(k1.days_to_sale, 59);
   const forWriter = await rpc('writer', 'app_mkt_journeys', { ...OCT, step: 'any' });
   assert.ok(forWriter.journeys.every((j) => j.label.masked && j.label.name === null), 'not a Sales member: masked');
@@ -223,9 +223,15 @@ await check('a report is issued with its numbers frozen; a client path makes it 
   assert.equal(waiting.approval.done, false);
   await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'issue', null), /report_waiting_approval/);
   await rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'note', 'Sales came from the launch.');
+  // Asking for changes needs a note; the issue keeps waiting and its preparer withdraws it and issues a new one.
+  await refused(() => rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'changes', null), /mkt_approval_note/);
+  await rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'changes', 'Add the exhibition month.');
+  assert.equal((await rpc('manager', 'app_mkt_report_issue_get', waiting.id)).status, 'waiting');
+  // The last step's approval issues it (BW-8): nobody has to come back and press «إصدار».
   await rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'approved', null);
-  const done = await rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'issue', null);
+  const done = await rpc('manager', 'app_mkt_report_issue_get', waiting.id);
   assert.deepEqual([done.status, done.note], ['issued', 'Sales came from the launch.']);
+  await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'issue', null), /report_issue_frozen/);
   await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'note', 'later'), /report_issue_frozen/);
   const all = await rpc('manager', 'app_mkt_report_save', { name: 'Management', scope: 'all_clients' });
   const allIssued = await rpc('manager', 'app_mkt_report_issue', all.id, OCT);
@@ -244,10 +250,15 @@ await check('the project page\'s Marketing tab: demand and campaigns for invento
   const forManager = await rpc('manager', 'app_mkt_project_marketing', P1);
   assert.equal(forManager.can.results, true);
   assert.ok(forManager.results.last_90_days.totals);
+  assert.equal(forManager.results.cohort_year, undefined, 'no year the tab never shows');
+  // Facts shown in the tab for someone who may read them; plan and competition wait for their areas (null here).
+  assert.equal(forManager.facts.quotable.project_name, 'Project one');
+  assert.equal(forManager.facts.current, false, 'nobody approved these facts yet');
+  assert.deepEqual([forManager.plan, forManager.competition], [null, null]);
 });
 
-await check('the source rule: on by default, changed only with its key; a named campaign becomes a touch', async () => {
-  assert.equal((await rpc('agent', 'app_sales_source_settings')).required, true);
+await check('the source rule: off until a company switches it on, changed only with its key; a named campaign becomes a touch', async () => {
+  assert.equal((await rpc('agent', 'app_sales_source_settings')).required, false);
   await refused(() => rpc('agent', 'app_sales_source_settings_save', { required: false }), /permission_required/);
   assert.equal((await rpc('manager', 'app_sales_source_settings_save', { required: false })).required, false);
   await rpc('manager', 'app_sales_source_settings_save', { required: true });
@@ -256,6 +267,10 @@ await check('the source rule: on by default, changed only with its key; a named 
   const fresh = await record(M.clients, { client_name: 'Synthetic five', creation_source: 'manual', heard_about_us: 'exhibition', client_owner: U.agent }, new Date().toISOString());
   await rpc('owner', 'app_sales_source_campaign_set', fresh, C1);
   assert.equal(await scalar(`select count(*)::int from client_attributions where client_record_id=$1 and campaign_id=$2 and touch_type='first'`, [fresh, C1]), 1);
+  // An online campaign named from the answer is a paid ad; an exhibition answer on an offline campaign keeps its source.
+  assert.equal(await scalar(`select channel from client_attributions where client_record_id=$1 and campaign_id=$2`, [fresh, C1]), 'paid_ad');
+  assert.equal(await scalar(`select app_private.mkt_source_key('{"channel":"other","campaign_id":"x"}'::jsonb, 'exhibition')`), 'answer:exhibition');
+  assert.equal(await scalar(`select app_private.mkt_source_key('{"channel":"other","campaign_id":"x"}'::jsonb, 'ad')`), 'channel:other');
   await refused(() => rpc('owner', 'app_sales_source_campaign_set', K3, C1), /source_campaign_late/);
 });
 

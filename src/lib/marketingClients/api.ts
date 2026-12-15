@@ -81,7 +81,7 @@ export interface ClientStaff {
   assigned_at: string;
 }
 
-export type ApprovalSubject = 'plan' | 'content' | 'publishing' | 'spend';
+export type ApprovalSubject = 'plan' | 'content' | 'publishing' | 'spend' | 'report';
 export type ApprovalStep =
   | { who: 'role'; role_id: string }
   | { who: 'person'; user_id: string }

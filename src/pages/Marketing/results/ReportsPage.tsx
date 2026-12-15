@@ -3,12 +3,13 @@
  * kept set of choices; each issue freezes its numbers, so a report sent never changes. A client's approval path for
  * reports (Clients → the client → approvals) makes an issue wait until it is done. No client's name leaves in a report.
  */
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { FormRow, TextField, Tick, ChoiceCards } from '@/components/ui/standard/Field';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { clientName, useMarketingClient } from '@/lib/marketingClients';
@@ -17,6 +18,7 @@ import {
   type IssueStatus, type ReportSave, type ResultsReportDef,
 } from '@/lib/marketingResults';
 import { MarketingPageHead } from '../MarketingPageHead';
+import { Studio } from '../StudioWorkspace';
 import { isNoAccess, refusal, Section, useLang, useLoad, type Lang } from './shared';
 
 export const ISSUE_STATUS: Record<IssueStatus, [string, string]> = {
@@ -37,7 +39,7 @@ export function ReportsPage() {
   const manageReason = load.state !== 'ready' ? t('جارٍ التحميل…', 'Loading…')
     : !load.value.can_manage ? t('إعداد التقارير يحتاج صلاحية «إعداد تقارير النتائج وإصدارها».', 'Preparing reports needs the Prepare and issue results reports permission.') : undefined;
   const head = (
-    <MarketingPageHead title={t('التقارير', 'Reports')} refresh={{ onClick: load.reload, busy: load.state === 'loading' }}
+    <MarketingPageHead title={t('التقارير', 'Reports')}
       help={t(
         'تقرير النتائج يُعدّ مرة ويصدر كلما احتجته: لإدارة الشركة أو لعميل تسويق. كل إصدار يحفظ أرقامه كما كانت يوم صدوره، فلا يتغيّر بعد إرساله، ومعه ملاحظتك عمّا حدث ولماذا. إن كان للعميل مسار اعتماد للتقارير ينتظر الإصدار حتى يكتمل. لا يخرج في التقرير اسم أي عميل من عملاء المبيعات.',
         'A results report is set up once and issued whenever you need it: for the company’s management or for a marketing client. Each issue keeps its numbers as they were the day it was made, so it never changes after it is sent, with your note on what happened and why. If the client has an approval path for reports, an issue waits until it is done. No Sales client’s name ever leaves in a report.')}
@@ -73,8 +75,7 @@ export function ReportsPage() {
   return (
     <div className="mw-page mr-page">
       {head}
-      {live.length === 0 ? <EmptyState message={t('لا تقارير بعد. أعدّ تقريرًا للإدارة أو لعميل، ثم أصدره متى شئت.', 'No reports yet. Set one up for management or a client, then issue it whenever you like.')}
-        action={manageReason ? undefined : { label: t('تقرير جديد', 'New report'), onClick: () => setEditing('new') }} />
+      {live.length === 0 ? <EmptyState message={t('لا تقارير بعد. أعدّ تقريرًا للإدارة أو لعميل، ثم أصدره متى شئت.', 'No reports yet. Set one up for management or a client, then issue it whenever you like.')} />
         : <ul className="mr-list" aria-label={t('التقارير', 'Reports')}>{live.map(row)}</ul>}
       {archived.length > 0 && <details className="mw-history"><summary>{t(`المؤرشفة (${archived.length})`, `Archived (${archived.length})`)}</summary>
         <ul className="mr-list">{archived.map(row)}</ul></details>}
@@ -164,7 +165,7 @@ export function ReportPage() {
       <Overlay open={issuing} onClose={() => setIssuing(false)} title={t('إصدار التقرير', 'Issue the report')}
         primary={{ label: t('إصدار', 'Issue'), onClick: issue, busy }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setIssuing(false) }}>
         <p className="mr-quiet">{custom ? t('اختر الفترة. تُحفظ الأرقام كما هي الآن ولا تتغيّر بعد الإصدار.', 'Choose the period. The numbers are kept as they are now and do not change after issuing.')
-          : t(`الفترة: ${PERIOD_LABEL[report.period][0]} حتى اليوم. تُحفظ الأرقام كما هي الآن ولا تتغيّر بعد الإصدار.`, `Period: ${PERIOD_LABEL[report.period][1]} to today. The numbers are kept as they are now and do not change after issuing.`)}</p>
+          : t(`الفترة: ${PERIOD_LABEL[report.period][0]}. تُحفظ الأرقام كما هي الآن ولا تتغيّر بعد الإصدار.`, `Period: ${PERIOD_LABEL[report.period][1]}. The numbers are kept as they are now and do not change after issuing.`)}</p>
         {custom && <FormRow>
           <DatePicker label={t('من', 'From')} value={from} onChange={setFrom} allowPast max={to || undefined} />
           <DatePicker label={t('إلى', 'To')} value={to} onChange={setTo} allowPast min={from || undefined} />
@@ -185,8 +186,10 @@ function ReportEditor({ report, lang, onClose, onSaved }: { report: ResultsRepor
   const forClient = report ? clients.find((c) => c.id === report.client_id) : client ?? defaultClient;
   const isCompany = forClient?.is_default ?? true;
   const [draft, setDraft] = useState<ReportSave>(() => report
-    ? { name: report.name, audience: report.audience, scope: report.scope, period: report.period, model: report.model, basis: report.basis, sections: report.sections, intro: report.intro }
-    : { name: '', audience: isCompany ? 'management' : 'client', scope: 'client', period: 'last_month', model: 'last', basis: 'period', sections: [...REPORT_SECTIONS], intro: '' });
+    ? { name: report.name, audience: report.audience, scope: report.scope, period: report.period, model: report.model, basis: report.basis, sections: report.sections, intro: report.intro, project_id: report.project_id }
+    : { name: '', audience: isCompany ? 'management' : 'client', scope: 'client', period: 'last_month', model: 'last', basis: 'period', sections: [...REPORT_SECTIONS], intro: '', project_id: null });
+  const studio = useContext(Studio);
+  const projects = studio?.data?.projects ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch: Partial<ReportSave>) => setDraft((d) => ({ ...d, ...patch }));
@@ -221,6 +224,9 @@ function ReportEditor({ report, lang, onClose, onSaved }: { report: ResultsRepor
             { value: 'all_clients', label: t('كل العملاء', 'Every client'), description: t('كل عميل يراه من يُصدر التقرير', 'Every client the issuer sees') },
           ]} />
       )}
+      {projects.length > 0 && <SearchPicker label={t('المشروع', 'Project')} value={draft.project_id ?? ''} noRecent
+        onChange={(v) => set({ project_id: v || null })}
+        options={[{ value: '', label: t('كل المشاريع', 'Every project') }, ...projects.map((p) => ({ value: p.id, label: p.project_name ?? p.id }))]} />}
       <FormRow>
         <SelectField label={t('الفترة', 'Period')} value={draft.period} onChange={(v) => set({ period: v as ReportSave['period'] })}
           options={(Object.keys(PERIOD_LABEL) as (keyof typeof PERIOD_LABEL)[]).map((k) => ({ value: k, label: PERIOD_LABEL[k][ar ? 0 : 1] }))} />

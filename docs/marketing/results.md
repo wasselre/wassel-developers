@@ -19,8 +19,11 @@ filter (`?project=`) narrows to one project.
 | Projects & Inventory → a project → «التسويق» | Who markets it, demand each month and by source, its campaigns, and the last 90 days' results; links into Marketing only for the parts the role opens | Projects & Inventory `projects.marketing_view`, then each Marketing key |
 | Sales settings → Selling → «مصدر العميل» | Whether «كيف عرفت عنا؟» is required, and whether the campaign is asked | Sales `clients.source_rule` |
 
-Each key is seeded by the migration to the roles that already held `performance.view` (and the Projects & Inventory and
-Sales roles that configure), so the release changes no one's access.
+The migration seeds each key to the roles that already saw what it shows, so the release changes no one's access:
+`performance.funnel_view` and `performance.journey_view` to the roles holding `campaigns.cost_report` (they already saw
+cost per reservation); `performance.sources_view` and `performance.reports_view` to the roles holding `performance.view`;
+the project tab's key to the Projects & Inventory roles holding `projects.edit`; `clients.source_rule` to the Sales roles
+holding `board.settings.manage`.
 
 ## The numbers
 
@@ -51,6 +54,9 @@ be withdrawn. Print uses the browser's print (paper or PDF). A report of every c
 
 ## The source rule in Sales
 
+The rule is off until a company switches it on (migration `20261220900100`: required defaults to false, and a company
+that never changed it is put back to off).
+
 With «الإجابة مطلوبة» on, the three ways to add a client (new client, from a chat, a walk-in visit) refuse to save a new
 client until the answer is chosen, and the answer cannot be taken off. With «اسأل عن الحملة» on, an exhibition,
 billboard or ad answer also asks which campaign (only the marketing clients the person sees); the campaign is recorded
@@ -65,3 +71,22 @@ made needs no answer.
 - Sales' campaign picker lists only the marketing clients the person sees.
 - Journey names are masked for people outside Sales; reports carry no client names.
 - `/m/results` moved from `performance.view` to `performance.funnel_view`, which the page and its database reader both require (release review F1, 15 Dec: an `or` on the page alone showed a role a page its reader refused). A role with only `performance.view` keeps «نتائج المنشورات» and the older Marketing pages; giving it the funnel's money figures is the owner's call, by granting `performance.funnel_view` in Roles. Reports likewise open with `performance.reports_view` alone.
+- Review round, 15 Dec (business-workflow and UI reviewers; migration `20261220900100_marketing_results_review.sql`):
+  - Approving results reports is a subject on the client's approval path («تقارير النتائج»). A change request needs its
+    note, which the report then shows; the last approval issues the report by itself (`mkt_report_issue_on_approval`),
+    and «إصدار» stays visible with the reason while it waits.
+  - The source rule is off by default (above). A named offline campaign (an exhibition, a billboard) is recorded as an
+    `other` touch, kept apart by the answer (`answer:exhibition`, `answer:billboard`); an ad campaign as `paid_ad`.
+  - The journey's reservation counts on its signing day.
+  - The project's «التسويق» tab is the project's one marketing page: it shows the facts marketing quotes and whether they
+    are approved as they stand, the plan's summary and the comparison with competitors (when Plans and Market watch
+    publish `app_mkt_project_plan_brief(uuid)` and `app_mkt_project_competition_brief(uuid)`, each read only with its
+    own key), demand, campaigns and results. Each part links to the Marketing workspace with «فتح في التسويق».
+  - Spend that is partial with nothing known reads «غير معروف», never «at least 0». Where spend is incomplete the cost
+    and return cells show «—», explained once above the table.
+  - A printed issue prints the issue alone, with every column and row.
+  - The period and the filters share one row; the page-level refresh is gone (the frame has one).
+  - A report can be limited to one project. The issue pop-up names the period without «to today».
+  - Each new-client form reads the campaign list afresh; a named campaign the database refuses for a moment is tried
+    again for about a minute.
+  - The journeys list keeps its page in the address, so Back returns to it.

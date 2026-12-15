@@ -28,7 +28,7 @@ import './clients.css';
 
 type Words = [string, string];
 const SUBJECTS: [ApprovalSubject, Words][] = [
-  ['plan', ['الخطط', 'Plans']], ['content', ['المحتوى', 'Content']], ['publishing', ['النشر', 'Publishing']], ['spend', ['الإنفاق على الإعلانات', 'Ad spend']],
+  ['plan', ['الخطط', 'Plans']], ['content', ['المحتوى', 'Content']], ['publishing', ['النشر', 'Publishing']], ['spend', ['الإنفاق على الإعلانات', 'Ad spend']], ['report', ['تقارير النتائج', 'Results reports']],
 ];
 const PUBLISH: Record<PublishAs, Words> = {
   developer: ['باسم المطوّر', 'As the developer'], agency: ['باسم الوكالة', 'As the agency'], both: ['باسم المطوّر والوكالة', 'As both'],

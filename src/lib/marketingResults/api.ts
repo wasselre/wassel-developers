@@ -224,6 +224,7 @@ export interface ReportIssue {
   withdrawn_at: string | null;
   made_by: string | null;
   approval: ApprovalState | null;
+  changes_asked?: { note: string | null; at: string; by: string | null } | null;
   can_manage: boolean;
 }
 
@@ -235,8 +236,28 @@ export interface ProjectMarketing {
   publishing?: { publish_as: string } | null;
   demand?: { months: { month: string; interested: number }[]; sources_90_days: { key: string; clients: number }[] };
   campaigns?: { id: string; name: string; status: string | null; kind: string | null; starts_on: string | null; ends_on: string | null; budget_total: number | null; archived: boolean }[];
-  results?: { last_90_days: ResultsReport; cohort_year: ResultsReport } | null;
+  results?: { last_90_days: ResultsReport } | null;
+  facts?: ProjectFacts | null;
+  plan?: ProjectBrief | null;
+  competition?: ProjectBrief | null;
   can?: { results: boolean; facts: boolean; plans: boolean; market: boolean; campaigns: boolean };
+}
+
+/** The facts marketing quotes, live from the project, and whether they were approved as they stand. */
+export interface ProjectFacts {
+  quotable: Record<string, unknown>;
+  counts: { available_units?: unknown; unit_count?: unknown } | null;
+  approved_version: number | null;
+  approved_at: string | null;
+  current: boolean;
+}
+
+/** A short summary another Marketing area gives for a project (its plan, its competitor comparison). */
+export interface ProjectBrief {
+  title_ar?: string | null; title_en?: string | null;
+  status_ar?: string | null; status_en?: string | null;
+  items: { label_ar: string; label_en: string; value: string | number | null }[];
+  link?: string | null;
 }
 
 export interface SourceSettings { required: boolean; ask_campaign: boolean; can_change: boolean; updated_at: string | null }

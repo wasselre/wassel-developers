@@ -92,7 +92,16 @@ const project: ProjectMarketing = {
   project_id: id(201), visible: true, name: 'مشروع النخيل', client: { id: id(501), is_default: true, name_ar: 'الشركة', name_en: 'The company' }, publishing: null,
   demand: { months: months.map((m) => ({ month: m.key, interested: m.interested })), sources_90_days: [{ key: 'channel:paid_ad', clients: 85 }, { key: 'answer:exhibition', clients: 19 }, { key: 'not_recorded', clients: 24 }] },
   campaigns: [{ id: id(301), name: 'إطلاق المرحلة الثانية', status: 'active', kind: 'paid', starts_on: '2026-10-01', ends_on: null, budget_total: 60_000, archived: false }],
-  results: { last_90_days: report('campaign', campaigns), cohort_year: { ...report('campaign', campaigns), basis: 'cohort' } },
+  results: { last_90_days: report('campaign', campaigns) },
+  facts: {
+    quotable: { project_name: 'مشروع النخيل', project_status: 'selling', construction_status: 'under_construction', price: '850,000 – 1,400,000',
+      area: '140 – 230', bedrooms: '3 – 5', unit_types: ['شقق', 'تاون هاوس'], handover_date: '2027-09-30', payment_plan_summary: '10% عند الحجز والباقي على مراحل البناء', city_name: 'الرياض' },
+    counts: { available_units: 42, unit_count: 120 }, approved_version: 3, approved_at: '2026-11-20T09:00:00Z', current: false,
+  },
+  plan: { title_ar: 'خطة الربع الأول', title_en: 'First-quarter plan', status_ar: 'معتمدة', status_en: 'Approved',
+    items: [{ label_ar: 'الفترة', label_en: 'Period', value: 'يناير – مارس 2027' }, { label_ar: 'الميزانية', label_en: 'Budget', value: '120,000 ر.س' }, { label_ar: 'الهدف', label_en: 'Goal', value: '40 حجزًا' }],
+    link: '/m/plans' },
+  competition: null,
   can: { results: true, facts: true, plans: true, market: true, campaigns: true },
 };
 

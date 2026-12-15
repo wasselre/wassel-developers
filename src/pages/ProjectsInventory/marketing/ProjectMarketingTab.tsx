@@ -1,16 +1,19 @@
 /**
- * A project's «التسويق» tab in Projects & Inventory (docs/marketing/results.md): who markets it, the demand it draws
- * each month and where it comes from, its campaigns, and what they led to. The page stays in Projects & Inventory;
- * each part opens the Marketing workspace only for someone whose role opens that part, and the database answers only
- * with the parts the person may see (projects.marketing_view, then each Marketing key).
+ * A project's «التسويق» tab in Projects & Inventory (docs/marketing/results.md): who markets it, the facts marketing
+ * quotes, its plan, how it compares with competitors, the demand it draws and where from, its campaigns, and what they
+ * led to. Everything shows here: this is the project's one page. A part's own link opens it in the Marketing workspace,
+ * for someone whose role opens that part; the database answers only with the parts the person may see
+ * (projects.marketing_view, then each Marketing key).
  */
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BarList, ColumnChart } from '@/components/ui/standard/Charts';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import type { StandardLanguage } from '@/components/ui/standard/language';
 import { clientName } from '@/lib/marketingClients';
-import { dayWords, monthWords, num, roasWords, sourceLabel, spendWords, useResultsApi, valueWords } from '@/lib/marketingResults';
+import { dayWords, monthWords, num, roasWords, sourceLabel, spendWords, useResultsApi, valueWords, type ProjectBrief, type ProjectFacts } from '@/lib/marketingResults';
+import { factLabel, factValue, orderFacts } from '@/pages/Marketing/workspace/facts';
 import { ResultsTable } from '@/pages/Marketing/results/ResultsTable';
 import { isNoAccess, refusal, Section, useLoad } from '@/pages/Marketing/results/shared';
 
@@ -27,22 +30,18 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
   if (!m.visible) return <EmptyState message={t('هذا المشروع لعميل تسويق لست مسندًا إليه.', 'This project belongs to a marketing client you are not assigned to.')} />;
   const can = m.can ?? { results: false, facts: false, plans: false, market: false, campaigns: false };
   const q = `?project=${projectId}`;
-  const links = [
-    can.facts && { to: `/m/projects/${projectId}`, label: t('معلومات المشروع التسويقية', 'Marketing facts') },
-    can.plans && { to: `/m/plans${q}`, label: t('الخطة التسويقية', 'Marketing plan') },
-    can.market && { to: `/m/market${q}`, label: t('السوق والمنافسون', 'Market and competitors') },
-    can.campaigns && { to: `/m/campaigns${q}`, label: t('الحملات', 'Campaigns') },
-    can.results && { to: `/m/results${q}`, label: t('النتائج والعائد', 'Results and return') },
-  ].filter(Boolean) as { to: string; label: string }[];
+  const open = (to: string) => <Link className="standard-button standard-button--secondary" to={to}>{t('فتح في التسويق', 'Open in Marketing')}</Link>;
   const r = m.results?.last_90_days;
   const demandMonths = m.demand?.months ?? [];
   return (
     <div className="pm-marketing">
       <p className="mr-quiet">{t(`يسوّقه: ${clientName(m.client ?? undefined, ar)}`, `Marketed for: ${clientName(m.client ?? undefined, ar)}`)}</p>
-      {links.length > 0 && <nav className="pm-marketing__links" aria-label={t('في مساحة التسويق', 'In the Marketing workspace')}>
-        {links.map((l) => <Link key={l.to} className="standard-button standard-button--secondary" to={l.to}>{l.label}</Link>)}
-      </nav>}
-      {r && <Section title={t('آخر 90 يومًا', 'The last 90 days')}>
+      {can.facts && m.facts && <FactsSection facts={m.facts} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
+      {can.plans && <BriefSection title={t('الخطة التسويقية', 'Marketing plan')} brief={m.plan ?? null} ar={ar}
+        empty={t('لا خطة لهذا المشروع بعد.', 'No plan for this project yet.')} aside={open(m.plan?.link ?? `/m/plans${q}`)} />}
+      {can.market && <BriefSection title={t('المقارنة بالمنافسين', 'Against competitors')} brief={m.competition ?? null} ar={ar}
+        empty={t('لا منافسين مسجّلين لهذا المشروع بعد.', 'No competitors recorded for this project yet.')} aside={open(m.competition?.link ?? `/m/market${q}`)} />}
+      {r && <Section title={t('آخر 90 يومًا', 'The last 90 days')} aside={can.results ? open(`/m/results${q}`) : undefined}>
         <KeyFigures label={t('نتائج آخر 90 يومًا', 'Results of the last 90 days')} items={[
           { key: 'interested', label: t('مهتمون جدد', 'New interested'), value: num(r.totals.interested) },
           { key: 'bookings', label: t('حجوزات موقّعة', 'Signed reservations'), value: num(r.totals.bookings) },
@@ -62,7 +61,7 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
             items={m.demand.sources_90_days.map((s) => ({ key: s.key, label: sourceLabel(s.key, lang), value: s.clients, tone: s.key === 'not_recorded' ? 'quiet' as const : 'shade' as const }))} />
         </Section>}
       </div>}
-      {m.campaigns && <Section title={t('الحملات', 'Campaigns')}>
+      {m.campaigns && <Section title={t('الحملات', 'Campaigns')} aside={can.campaigns ? open(`/m/campaigns${q}`) : undefined}>
         {m.campaigns.length === 0 ? <p className="mr-quiet">{t('لا حملات لهذا المشروع بعد.', 'No campaigns for this project yet.')}</p>
           : <ul className="mr-list">{m.campaigns.map((c) => (
             <li key={c.id}>{can.campaigns ? <Link className="mr-row" to={`/m/campaigns/${c.id}`}><span className="mr-row__main"><span className="mr-row__title">{c.name}</span>
@@ -73,7 +72,38 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
       {r && r.rows.length > 0 && <Section title={t('ما أدّت إليه كل حملة (90 يومًا)', 'What each campaign led to (90 days)')}>
         <ResultsTable rows={r.rows} group="campaign" currency={r.currency} lang={lang} />
       </Section>}
-      {!r && !m.demand && !m.campaigns && <EmptyState message={t('دورك لا يفتح أرقام التسويق لهذا المشروع.', 'Your role does not open this project’s marketing numbers.')} />}
+      {!r && !m.demand && !m.campaigns && !m.facts && <EmptyState message={t('دورك لا يفتح أرقام التسويق لهذا المشروع.', 'Your role does not open this project’s marketing numbers.')} />}
     </div>
   );
+}
+
+/** The facts marketing quotes, as they stand in the project now, and whether a person approved them as they stand. */
+function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; aside: ReactNode }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const keys = orderFacts(Object.keys(facts.quotable ?? {})).filter((k) => k !== 'project_name');
+  const units = facts.counts?.available_units != null && facts.counts?.unit_count != null
+    ? t(`${num(Number(facts.counts.available_units))} متاحة من ${num(Number(facts.counts.unit_count))}`, `${num(Number(facts.counts.available_units))} available of ${num(Number(facts.counts.unit_count))}`) : null;
+  const approval = facts.approved_version == null ? t('لم يعتمدها أحد بعد.', 'Nobody has approved them yet.')
+    : facts.current ? t(`معتمدة كما هي (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'ar')}).`, `Approved as they stand (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'en')}).`)
+      : t('تغيّرت منذ آخر اعتماد، فراجعها قبل استعمالها في المحتوى.', 'They changed since they were last approved; check them before content uses them.');
+  return <Section title={t('معلومات المشروع التسويقية', 'Marketing facts')} aside={aside}>
+    <p className="mr-quiet">{approval}</p>
+    {keys.length === 0 && !units ? <p className="mr-quiet">{t('لا معلومات في المشروع بعد.', 'The project has no facts yet.')}</p>
+      : <dl className="pm-marketing__facts">
+        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{factValue(k, facts.quotable[k], ar)}</dd></div>)}
+        {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
+      </dl>}
+  </Section>;
+}
+
+/** A short summary another Marketing area gives for the project; said plainly when there is none. */
+function BriefSection({ title, brief, ar, empty, aside }: { title: string; brief: ProjectBrief | null; ar: boolean; empty: string; aside: ReactNode }) {
+  if (!brief) return <Section title={title} aside={aside}><p className="mr-quiet">{empty}</p></Section>;
+  const head = [ar ? brief.title_ar : brief.title_en, ar ? brief.status_ar : brief.status_en].filter(Boolean).join(' · ');
+  return <Section title={title} aside={aside}>
+    {head && <p className="mr-quiet">{head}</p>}
+    <dl className="pm-marketing__facts">
+      {brief.items.slice(0, 6).map((it) => <div key={it.label_en}><dt>{ar ? it.label_ar : it.label_en}</dt><dd>{it.value == null || it.value === '' ? '—' : typeof it.value === 'number' ? num(it.value) : it.value}</dd></div>)}
+    </dl>
+  </Section>;
 }

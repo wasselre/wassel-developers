@@ -4,7 +4,7 @@ import type { CostReport } from '@/lib/campaignResults/client';
 import { PAGE_GRANTS } from '@/lib/access/pages';
 import { explain, needsReload, type Readiness } from './api';
 import { changeLines, conditionText, counted, factValue, monthWeeks, orderFacts, riyadhDay, riyadhInstant, WORDS } from './facts';
-import { WORKSPACE_TABS, linkOfPath, pathAllowed, tabDestination, tabOfPath, visibleLinks, visibleTabs } from './nav';
+import { WORKSPACE_TABS, landingTab, linkOfPath, pathAllowed, tabDestination, tabOfPath, visibleLinks, visibleTabs } from './nav';
 import { costReportLines, resultsByProject } from './results';
 import { capabilityRows } from './ReadinessPage';
 
@@ -107,6 +107,18 @@ describe('one bar of seven sections', () => {
     expect(visibleTabs(postResultsOnly).map((t) => t.key)).toEqual(['results']);
     expect(tabDestination(results, postResultsOnly)).toBe('/m/social/results');
     expect(visibleTabs(role([]))).toEqual([]);
+  });
+  it('opens an empty section at a view with content, and its own page only without one', () => {
+    const plans = WORKSPACE_TABS.find((t) => t.key === 'plans')!;
+    expect(tabDestination(plans, role(['plans.view', 'facts.view']))).toBe('/m/projects');
+    expect(tabDestination(plans, role(['plans.view']))).toBe('/m/plans');
+  });
+  it('lands a role without the home on a section that holds something, never an empty one ahead of it', () => {
+    // performance.view's role also holds the empty Market section (seeded): it lands on Results, as before.
+    expect(landingTab(role(['market_watch.view', 'performance.view']))?.key).toBe('results');
+    expect(landingTab(role(['plans.view', 'facts.view', 'performance.view']))?.key).toBe('plans');
+    expect(landingTab(role(['engagement.view']))?.key).toBe('engagement');
+    expect(landingTab(role([]))).toBeUndefined();
   });
 });
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
- * Marketing's top row in the real app frame (marketing-ui-preview.html, sample data only): the seven sections, the project,
- * refresh and settings, with the sections on the page and in the side menu. The side menu takes 280 px, so the row is
- * narrower than the screen says: at every width, in Arabic and English, no control covers another, every section can be
+ * Marketing's one bar in the real app frame (marketing-ui-preview.html, sample data only): the section picker, the open
+ * section's views, the project, refresh and settings, with the sections on the page and in the side menu. The side menu takes 280 px, so the row is
+ * narrower than the screen says: at every width, in Arabic and English, no control covers another, the picker and every view can be
  * pressed, nothing passes the edge, and the tools never make the app's top bar higher. rendered/marketing.mjs runs it.
  *
  *   node scripts/product/marketing-top-row.mjs [--origin http://127.0.0.1:5410]   on its own, or on an open preview
@@ -13,10 +13,9 @@ import { startMarketingPreview } from './marketing-ui-preview.mjs';
 
 // With and without a 17 px scrollbar at the common sizes.
 const WIDTHS = [768, 820, 1024, 1263, 1280, 1349, 1366];
-const SECTIONS = { ar: ['الرئيسية', 'الخطط', 'الحملات', 'المحتوى', 'التفاعل', 'السوق', 'النتائج'], en: ['Home', 'Plans', 'Campaigns', 'Content', 'Engagement', 'Market', 'Results'] };
 
-const read = (sections) => {
-  const bar = document.querySelector('.mw-bar'), top = document.querySelector('.shell-bar__row');
+const read = (onPage) => {
+  const bar = document.querySelector('.mf-bar .shell-tabs'), top = document.querySelector('.shell-bar__row');
   const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== 'hidden'; };
   const name = (e) => (e.getAttribute('aria-label') || e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 30);
   const controls = [bar, top].filter(Boolean).flatMap((row) => [...row.querySelectorAll('a, button')].filter(shown).map((e) => ({ e, row, r: e.getBoundingClientRect(), name: name(e) })));
@@ -31,13 +30,13 @@ const read = (sections) => {
     const box = row.getBoundingClientRect();
     if (r.right > box.right + 1 || r.left < box.left - 1) problems.push(`«${what}» passes the end of its row by ${Math.round(Math.max(r.right - box.right, box.left - r.left))} px`);
   }
-  if (sections) {
-    const tabs = [...(bar?.querySelectorAll('.mw-tabs a') ?? [])];
-    for (const section of sections) {
-      const tab = tabs.find((e) => e.textContent.trim() === section);
-      if (!tab) { problems.push(`no section «${section}»`); continue; }
-      const r = tab.getBoundingClientRect();
-      for (const at of [0.1, 0.5, 0.9]) if (!tab.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height / 2))) { problems.push(`«${section}» is covered`); break; }
+  if (onPage) {
+    // The picker at the start and each view after it (or «المزيد») can be pressed where it is drawn.
+    const parts = [...(bar?.querySelectorAll('.shell-tabs__section, .shell-tabs__tab, .shell-tabs__more') ?? [])].filter(shown);
+    if (!bar?.querySelector('.shell-tabs__section')) problems.push('no section picker at the start of the bar');
+    for (const part of parts) {
+      const r = part.getBoundingClientRect();
+      for (const at of [0.1, 0.5, 0.9]) if (!part.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height / 2))) { problems.push(`«${name(part)}» is covered`); break; }
     }
   }
   for (const want of ['.mw-project button', '.mw-tool']) if (![...document.querySelectorAll(want)].some(shown)) problems.push(`${want} is not on the screen`);
@@ -51,7 +50,7 @@ const read = (sections) => {
     if (withTools > alone + 1) problems.push(`Marketing's tools make the app's top bar ${Math.round(withTools)} px high instead of ${Math.round(alone)}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) problems.push(`the page scrolls sideways ${document.documentElement.scrollWidth} > ${innerWidth}`);
-  return { problems: [...new Set(problems)], lines: bar ? new Set([...bar.children].map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2))).size : 0, onTop: Boolean(top?.querySelector('.mw-project')) };
+  return { problems: [...new Set(problems)], lines: bar ? new Set([...bar.children].filter(shown).map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2))).size : 0, onTop: Boolean(top?.querySelector('.mw-project')) };
 };
 
 /** Every width is read before failing, so one run lists all of them. */
@@ -66,7 +65,7 @@ export async function checkTopRow(page, origin) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 150))); }));
       const label = `marketing-top-row-${menu}-${width}-${lang}`;
-      const { problems, lines, onTop } = await page.evaluate(read, menu === 'page' ? SECTIONS[lang] : null);
+      const { problems, lines, onTop } = await page.evaluate(read, menu === 'page');
       if (problems.length) { failures.push(`${label}: ${problems.join('; ')}`); console.log(`FAIL ${label}: ${problems.join('; ')}`); }
       else console.log(`ok ${label}: nothing covered, ${onTop ? 'the tools in the top bar' : `${lines} line${lines === 1 ? '' : 's'}`}`);
     }

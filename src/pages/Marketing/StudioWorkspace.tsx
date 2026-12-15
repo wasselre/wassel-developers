@@ -27,7 +27,7 @@ import {
 import { useAppStore } from "@/stores/appStore";
 import { useAccessStore, useHas } from "@/lib/access/useAccess";
 import { settingsVisible } from "./sections";
-import { tabDestination, tabOfPath, visibleTabs, WORKSPACE_TABS } from "./workspace/nav";
+import { landingTab, tabDestination, tabOfPath, visibleTabs, WORKSPACE_TABS } from "./workspace/nav";
 import { DEFAULT_AD_SETTINGS } from "@/lib/metaConnection/adSettings";
 import { paidAdsApi } from "@/lib/paidAds/client";
 import {
@@ -194,7 +194,7 @@ export function MarketingLanding() {
   if (status === "idle" || status === "loading") {
     return <LoadingShapes variant="cards" label={ar ? "جارٍ التحميل…" : "Loading…"} />;
   }
-  const first = visibleTabs(me)[0];
+  const first = visibleTabs(me).find((t) => t.key === 'home') ?? landingTab(me);
   return <Navigate to={first ? tabDestination(first, me) : "/m/my-work"} replace />;
 }
 

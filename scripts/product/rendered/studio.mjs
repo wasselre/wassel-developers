@@ -127,10 +127,10 @@ async function open(page, origin, width, lang, query, hash) {
   await page.goto(`${origin}${PREVIEW}${query}#${hash}`, { waitUntil: 'networkidle' });
   if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.evaluate(() => document.fonts.ready);
-  await page.locator('.mw-links').waitFor({ state: 'visible' });
+  await page.locator('.mf-bar .shell-tabs').waitFor({ state: 'visible' });
   // A new width reaches the strip through a media-query event: wait for its layout at this width, measured.
   await page.waitForFunction((phone) => {
-    const bar = document.querySelector('.mw-links .shell-tabs');
+    const bar = document.querySelector('.mf-bar .shell-tabs');
     return !bar || (bar.classList.contains(phone ? 'shell-tabs--phone' : 'shell-tabs--computer') && !bar.classList.contains('shell-tabs--measuring'));
   }, width < 768);
   // The page's own heading or its way back: the page has drawn under the strip.
@@ -143,7 +143,7 @@ async function open(page, origin, width, lang, query, hash) {
  */
 function readNavigation(page) {
   return page.evaluate(() => {
-    const strip = document.querySelector('.mw-links');
+    const strip = document.querySelector('.mf-bar .shell-tabs');
     const path = (a) => (a.getAttribute('href') || '').replace(/^#/, '').split('?')[0];
     const shown = (e) => {
       const box = e.getBoundingClientRect();
@@ -157,7 +157,7 @@ function readNavigation(page) {
     const more = strip.querySelector('.shell-tabs__more');
     const siblings = new Set(stripLinks.filter((a) => a !== open).map(path));
     const outside = [...document.querySelectorAll('#root *')].filter((e) => !strip.contains(e)
-      && !e.closest('[data-testid="preview-bar"], .mw-bar, [role="dialog"]') && shown(e));
+      && !e.closest('[data-testid="preview-bar"], .mf-bar, [role="dialog"]') && shown(e));
     // A row repeating the strip: one box holding two or more links to the strip's other sections.
     const repeats = outside.filter((e) => [...e.children].filter((c) => c.tagName === 'A' && siblings.has(path(c))).length >= 2).map(describe);
     // A tab-like row: a nav, a tablist or a row of pills, outside a form's own boxes; nested rows count once.

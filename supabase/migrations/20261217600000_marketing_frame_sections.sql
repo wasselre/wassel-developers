@@ -21,7 +21,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
-  ('plans.view', 'marketing', false, false, 'Open Plans: annual, launch, seasonal and monthly marketing plans', 'فتح «الخطط»: خطط التسويق السنوية والإطلاق والموسمية والشهرية', 5),
+  ('plans.view', 'marketing', false, false, 'Open Plans: annual, launch, seasonal and monthly marketing plans', 'فتح «الخطط»: خطط التسويق السنوية، وخطط إطلاق المشاريع، والموسمية، والشهرية', 5),
   ('engagement.view', 'marketing', false, false, 'Open Engagement: comments and messages from the connected accounts', 'فتح «التفاعل»: التعليقات والرسائل من الحسابات المتصلة', 6),
   ('market_watch.view', 'marketing', false, false, 'Open Market: competitors and opportunities', 'فتح «السوق»: المنافسون والفرص', 7),
   ('content.calendar_view', 'marketing', false, false, 'Open the content calendar', 'فتح تقويم المحتوى', 12),

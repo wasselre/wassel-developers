@@ -29,6 +29,8 @@ export interface WorkspaceTab {
   /** The addresses that belong to it (Home owns only /m itself and the readiness page). */
   owns: string[];
   exact?: boolean;
+  /** A section whose own page is still an empty state (SectionPending): it opens at its first view with content. */
+  pending?: true;
   links: WorkspaceLink[];
 }
 
@@ -37,7 +39,7 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   {
     // Coordinator decision (owner may reverse): the projects' marketing facts sit with the plans until the project page's
     // Marketing tab in Projects & Inventory replaces them; there is no second project page.
-    key: 'plans', to: '/m/plans', ar: 'الخطط', en: 'Plans', Icon: ClipboardList, page: 'marketing_plans',
+    key: 'plans', to: '/m/plans', ar: 'الخطط', en: 'Plans', Icon: ClipboardList, page: 'marketing_plans', pending: true,
     owns: ['/m/plans', '/m/projects'],
     links: [
       { to: '/m/plans', ar: 'الخطط', en: 'Plans', page: 'marketing_plans', owns: ['/m/plans'] },
@@ -59,19 +61,20 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
     owns: ['/m/content', '/m/my-work', '/m/studio', '/m/library', '/m/calendar', '/m/publishing', '/m/social'],
     links: [
       { to: '/m/content', ar: 'الطلبات', en: 'Requests', page: null, owns: ['/m/content', '/m/my-work'] },
+      // The library comes second, so it stays in the row beside the requests on a phone (MB-BW-2).
+      { to: '/m/library', ar: 'مواد تسويقية', en: 'Marketing material', page: 'marketing_library', owns: ['/m/library'] },
       { to: '/m/studio', ar: 'الكاتب', en: 'Writer', page: 'marketing_studio', owns: ['/m/studio', '/m/studio/cards', '/m/studio/profiles', '/m/studio/learn'] },
       { to: '/m/studio/designer', ar: 'المصمم', en: 'Designer', page: 'marketing_designer', owns: ['/m/studio/designer'] },
       { to: '/m/studio/brochures', ar: 'البروشورات', en: 'Brochures', page: 'marketing_brochures', owns: ['/m/studio/brochures'] },
       { to: '/m/studio/brand', ar: 'الهوية', en: 'Brand', page: 'marketing_brand', owns: ['/m/studio/brand'] },
-      { to: '/m/library', ar: 'مواد تسويقية', en: 'Marketing material', page: 'marketing_library', owns: ['/m/library'] },
       { to: '/m/calendar', ar: 'التقويم', en: 'Calendar', page: 'marketing_calendar', owns: ['/m/calendar'] },
       { to: '/m/publishing', ar: 'النشر', en: 'Publishing', page: 'marketing_publishing', owns: ['/m/publishing'] },
       { to: '/m/social', ar: 'حسابات النشر', en: 'Publishing accounts', page: 'marketing_accounts', owns: ['/m/social'] },
     ],
   },
-  { key: 'engagement', to: '/m/engagement', ar: 'التفاعل', en: 'Engagement', Icon: MessagesSquare, page: 'marketing_engagement', owns: ['/m/engagement'], links: [] },
+  { key: 'engagement', to: '/m/engagement', ar: 'التفاعل', en: 'Engagement', Icon: MessagesSquare, page: 'marketing_engagement', pending: true, owns: ['/m/engagement'], links: [] },
   {
-    key: 'market', to: '/m/market', ar: 'السوق', en: 'Market', Icon: Binoculars, page: 'marketing_market',
+    key: 'market', to: '/m/market', ar: 'السوق', en: 'Market', Icon: Binoculars, page: 'marketing_market', pending: true,
     owns: ['/m/market', '/m/competitors'],
     links: [
       { to: '/m/market', ar: 'السوق', en: 'Market', page: 'marketing_market', owns: ['/m/market'] },
@@ -131,7 +134,24 @@ export const visibleLinks = (tab: WorkspaceTab | undefined, me: MyAccess | null)
   (tab?.links ?? []).filter((l) => pathAllowed(me, l.to));
 /** Every link the frame may show before access has loaded: the served ones. */
 export const servedLinks = (tab: WorkspaceTab | undefined) => (tab?.links ?? []).filter(linkServed);
-/** A section opens at its parent page, or its first permitted child when the parent is denied. */
+/**
+ * A section opens at its parent page, or its first permitted child when the parent is denied. A section whose own page is
+ * still empty opens at its first permitted view with content (Plans at Projects), and at its own page only without one.
+ */
 export function tabDestination(tab: WorkspaceTab, me: MyAccess | null): string {
-  return workspacePageGrant(me, tab.page) ? tab.to : visibleLinks(tab, me)[0]?.to ?? tab.to;
+  const links = visibleLinks(tab, me);
+  if (tab.pending) {
+    const real = links.find((l) => l.page !== tab.page);
+    if (real) return real.to;
+  }
+  return workspacePageGrant(me, tab.page) ? tab.to : links[0]?.to ?? tab.to;
+}
+
+/**
+ * Where /m sends someone who cannot open the home: the first section they can open that holds something today, so no
+ * role lands on an empty section while another one has content; an empty section only when it is all they hold.
+ */
+export function landingTab(me: MyAccess | null): WorkspaceTab | undefined {
+  const tabs = visibleTabs(me).filter((t) => t.key !== 'home');
+  return tabs.find((t) => !t.pending || t.links.some((l) => l.page !== t.page && pathAllowed(me, l.to))) ?? tabs[0];
 }

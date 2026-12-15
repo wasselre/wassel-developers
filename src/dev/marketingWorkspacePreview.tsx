@@ -24,7 +24,7 @@ import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
 import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleDefinition, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
-import { tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
+import { landingTab, tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
 import { SocialResults, type SocialResultsApi } from '../pages/Marketing/social/SocialPage';
 
 // A DEV-only exercise of the marketing workspace's pages. Synthetic data; no requests.
@@ -472,7 +472,7 @@ function Preview() {
         <select aria-label="Role" value={role} onChange={(e) => {
           const next = e.target.value; const access = ROLES[next]!;
           useAccessStore.setState({ me: access, status: 'ready' }); setRole(next);
-          const first = visibleTabs(access)[0];
+          const first = visibleTabs(access).find((t) => t.key === 'home') ?? landingTab(access);
           window.location.hash = `#${first ? tabDestination(first, access) : '/m'}`;
         }}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
         <button type="button" onClick={() => { window.location.hash = '#/m'; }}>افتح /m بهذا الدور · Open /m with this role</button>

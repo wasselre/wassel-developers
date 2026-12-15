@@ -1,6 +1,6 @@
 # Marketing: seven sections and a settings gear
 
-The owner approved the full Marketing product on 15 December 2026 (`research/marketing-product/APPROVED-STRUCTURE.md` in the Wassel folder). Its workspace is one bar of seven sections and the settings gear (design-standard choice B: one navigation bar, no second row of sections). The sections and their views are `WORKSPACE_TABS` in `src/pages/Marketing/workspace/nav.ts`; `MarketingShell.tsx` draws them, on a phone as one section picker and on a computer as one row. `/m` opens the home, or the first section a person's role holds.
+The owner approved the full Marketing product on 15 December 2026 (`research/marketing-product/APPROVED-STRUCTURE.md` in the Wassel folder). Its workspace is one bar of seven sections and the settings gear (design-standard choice B: one navigation bar, no second row of sections). The sections and their views are `WORKSPACE_TABS` in `src/pages/Marketing/workspace/nav.ts`; `MarketingShell.tsx` draws them as the shared workspace section bar (P13.F2): the open section as a picker at its start (its sheet lists the seven), that section's views after it with «المزيد» for those that do not fit, and the tools at its end. On a phone the client and project filters take a line of their own under the bar (coordinator decision, owner may reverse). `/m` opens the home, or else the first section a person's role holds that has content today; a section whose own page is still empty (Plans, Engagement, Market) opens at its first view with content, such as Plans at Projects.
 
 Every page kept its address when it moved into a section, so old links still open it. Addresses of pages that no longer exist land on `/m`. A campaign's own page stays open to someone working on its content; row security decides which campaigns they see. The content requests (`/m/content`, `/m/my-work`) stay open to every marketing member, because an assignee works from them.
 
@@ -15,7 +15,7 @@ Every page kept its address when it moved into a section, so old links still ope
 | «النتائج» Results | `/m/results` | Results and return: `performance.view`. Post results `/m/social/results`: `performance.posts_view` |
 | Settings gear | `/m/settings` | each block's own key: paid ad settings, team and roles, connections, the writer's switch |
 
-A section with nothing in it yet says what it will hold, in the owner's words, and never shows sample numbers (`src/pages/Marketing/frame/SectionPending.tsx`). Where a page that exists today is the real first step it offers that page, only to a role that may open it.
+A section with nothing in it yet says in one line what it will hold (OWNER-UI-RULES 16), and never shows sample numbers (`src/pages/Marketing/frame/SectionPending.tsx`). Where a page that exists today is the real first step it offers that page, only to a role that may open it.
 
 The top of every Marketing page keeps a place for the agencies' client picker (`src/pages/Marketing/frame/ClientPickerSlot.tsx`, built by the client layer): first in the tools row, before the project filter. It draws nothing for a company with no agency clients. The chosen client is the address's `?client=`, and the shell carries it, with `?project=`, to every section.
 

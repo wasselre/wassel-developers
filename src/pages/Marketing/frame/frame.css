@@ -1,35 +1,10 @@
 /* The seven-section frame's own pieces (src/pages/Marketing/frame). */
 
-/* The empty state and what the section will hold: side by side from 900 px, one column below. */
-.mf-pending__body { display: grid; gap: var(--standard-space-16); align-items: stretch; }
-@media (min-width: 900px) {
-  .mf-pending__body { grid-template-columns: 1fr 1fr; }
-}
-.mf-pending__body > .standard-state { justify-content: center; }
+/* The one bar (P13.F2) is the shared workspace section bar; its tools keep their own row height. */
+.mf-bar .shell-tabs { margin-bottom: 0; }
+.mf-bar .shell-tabs__tools .mw-bar-actions { margin-inline-start: 0; }
 
-/* What a section not filled yet will hold: a white card with a border and no shadow (B1.1, B4.1). */
-.mf-pending__holds {
-  background: var(--standard-white);
-  border: 1px solid var(--standard-border-14);
-  border-radius: var(--standard-radius-16);
-  padding: var(--standard-space-16) var(--standard-space-24);
-  color: var(--standard-shade);
-}
-.mf-pending__holds h2 {
-  margin: 0 0 var(--standard-space-8);
-  font-size: var(--standard-text-20);
-  font-weight: var(--standard-weight-bold);
-  line-height: var(--standard-line-interface);
-}
-.mf-pending__holds ul {
-  margin: 0;
-  padding-inline-start: var(--standard-space-24);
-  display: flex;
-  flex-direction: column;
-  gap: var(--standard-space-8);
-  font-size: var(--standard-text-16);
-  line-height: var(--standard-line-paragraph);
-}
-@media (max-width: 767px) {
-  .mf-pending__holds { padding: var(--standard-space-16); }
-}
+/* A phone's tool line under the bar: the client, the project and ⋯, the project taking the room left. */
+.mf-filters .mw-bar-actions { display: flex; align-items: center; gap: var(--standard-space-8); width: 100%; margin: 0; }
+.mf-filters .mw-project { flex: 1 1 auto; width: auto; max-width: none; min-width: 0; }
+.mf-filters .mw-tools { margin-inline-start: auto; }

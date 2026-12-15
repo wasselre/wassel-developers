@@ -30,7 +30,7 @@ import { explain, type Attention, type ProjectSummary, type Readiness } from './
 import { useCanOpen, useWorkspace } from './context';
 import { ExampleDesign } from './ExampleDesign';
 import { hasDesign, homePosts, openingPost, postsToShow, previewShape, undated, weekCounts, type HomePost, type HomePostKind } from './homePosts';
-import { tabDestination, visibleTabs } from './nav';
+import { landingTab, tabDestination } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
 import './home.css';
 
@@ -137,7 +137,7 @@ export function HomePage() {
 
   // Direct entry follows the same permitted destination as the tab itself.
   if (accessReady && !canHome) {
-    const tab = visibleTabs(me).find((t) => t.key !== 'home');
+    const tab = landingTab(me);
     if (tab) return <Navigate to={tabDestination(tab, me)} replace />;
     return <div className="mw-page"><div className="app-empty" role="status">
       <h1>{s.text('لا قسم متاحًا', 'No section available')}</h1>

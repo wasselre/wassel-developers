@@ -59,7 +59,7 @@ export function ReturnedCard() {
               return (
                 <li key={r.id} className="mp-agent__entry">
                   <span className="mp-agent__head">
-                    <span className="mp-agent__what">{r.url ? <Link to={s.href(r.url)}>{title}</Link> : title}</span>
+                    <span className="mp-agent__what" dir="auto">{r.url ? <Link to={s.href(r.url)}>{title}</Link> : title}</span>
                     <Button tone="secondary" busy={busy === r.id} onClick={() => void done(r.id)}>{text('تم', 'Done')}</Button>
                   </span>
                   {r.note && <span className="mp-agent__why" dir="auto">{r.note}</span>}

@@ -66,9 +66,7 @@ function recipientsOf(broadcastId: string): Row[] {
   const sent = Date.now() - 86_400_000 * 3;
   const time = (minutes: number) => new Date(sent + minutes * 60_000).toISOString();
   return Array.from({ length: 212 }, (_, index) => {
-    // ?results=sending: a few still wait, so a phone's filter row folds a group into «المزيد».
-    const status = index < 6 ? 'failed' : index < 8 ? 'skipped' : params.get('results') === 'sending' && index < 12 ? 'pending'
-      : index < 150 ? 'read' : index < 205 ? 'delivered' : 'sent';
+    const status = index < 6 ? 'failed' : index < 8 ? 'skipped' : index < 150 ? 'read' : index < 205 ? 'delivered' : 'sent';
     const reached = ['sent', 'delivered', 'read'].includes(status);
     return {
       broadcast_id: broadcastId, chat_wid: `9665${String(10_000_000 + index * 7919)}@c.us`, chat_record_id: id(3000 + index),

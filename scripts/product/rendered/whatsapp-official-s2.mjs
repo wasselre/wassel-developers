@@ -221,7 +221,8 @@ async function checkBroadcasts(page, origin, width, lang) {
     if (!sheetWords.includes(part)) throw new Error(`${label}: the results do not say «${part}»`);
   }
   if (/[٠-٩]/.test(sheetWords)) throw new Error(`${label}: Arabic-Indic digits in the results`);
-  // The boxes are the filters; the chips hold only the other groups (three here, all in the row).
+  // The boxes are the filters; the chips hold only the other groups, at most four, so the row never folds into «المزيد»
+  // («المزيد» never holds a single group). Inside a sheet it would open as a layer: Overlay.test.tsx.
   if (await sheet.getByRole('button', { name: ar ? 'المزيد' : 'More', exact: true }).count()) throw new Error(`${label}: three result groups fold into «المزيد»`);
   const failedBox = sheet.locator('.standard-key-figure').filter({ hasText: ar ? 'لم تصل' : 'Not delivered' });
   await failedBox.click();
@@ -283,22 +284,6 @@ async function checkBroadcasts(page, origin, width, lang) {
   await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
   await page.getByText(ar ? 'تعذّر تحميل النتائج. لم يتغيّر شيء. أعد المحاولة.' : 'The results could not be loaded. Nothing changed. Try again.').waitFor({ state: 'visible' });
   if (await page.getByRole('dialog').getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Try again' }).count() !== 1) throw new Error(`${label}: failed results offer no retry`);
-
-  // A phone with four groups folds one into «المزيد»: it opens as a layer of the results sheet, and a group picked
-  // there filters the list and brings the sheet back.
-  if (isPhone(width)) {
-    await open(page, origin, width, `lang=${lang}&screen=broadcasts&results=sending`);
-    await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
-    const results = page.getByRole('dialog');
-    const moreGroups = results.getByRole('button', { name: ar ? 'المزيد' : 'More', exact: true });
-    await moreGroups.waitFor({ state: 'visible' });
-    await moreGroups.click();
-    await results.getByRole('heading', { name: ar ? 'العروض الأخرى' : 'Other views' }).waitFor({ state: 'visible' });
-    await checkBasics(page, `${label}-results-more`, width);
-    await results.locator('[data-view-key]:visible').last().click();
-    await results.getByRole('heading', { name: ar ? 'نتائج: دعوة المعرض' : 'Results: دعوة المعرض' }).waitFor({ state: 'visible' });
-    if (await results.locator('[data-view-key][aria-pressed="true"]').count() !== 1) throw new Error(`${label}: the group picked in «المزيد» is not the filter`);
-  }
 
   // Without the resend key the sheet offers no sending again.
   await open(page, origin, width, `lang=${lang}&screen=broadcasts&resend=off`);

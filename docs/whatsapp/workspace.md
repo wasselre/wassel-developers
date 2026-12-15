@@ -340,8 +340,9 @@ can open (the recipients' row rule).
     with the name field focused.
 - **Opted out:** the audience line says how many it leaves out because they asked to stop.
 - `ListControls`' «المزيد» sheets open with `replace`: inside an open sheet they become a layer of it, with a way
-  back, instead of a second sheet the shared `Overlay` refuses; on a page they are the usual sheet. So the results
-  sheet folds groups into «المزيد» on a phone like any list (16 Dec, replaces the earlier `phoneViews` workaround).
+  back, instead of a second sheet the shared `Overlay` refuses; on a page they are the usual sheet (16 Dec, replaces
+  the earlier `phoneViews` workaround). The results sheet has at most four groups in its row, which never fold
+  («المزيد» never holds a single one); the layer itself is checked in `Overlay.test.tsx`.
 - Tests: `broadcastResults.test.ts`, `BroadcastResults.render.test.tsx`, `BroadcastsPage.render.test.tsx`,
   `broadcastResults.database.test.ts`, and the rendered check `scripts/product/rendered/whatsapp-official-s2.mjs`.
 

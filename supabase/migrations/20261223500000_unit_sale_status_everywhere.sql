@@ -219,12 +219,14 @@ BEGIN
   END LOOP;
 END $$;
 
--- Marketing's sold-out warnings follow the sale status: a unit leased or paused leaves its type's stock.
-SELECT pg_temp.patch('mkt_flag_sold_out_trg', $p$data->>'unit_status'$p$, $p$data->>'sale_status'$p$);
+-- Marketing's sold-out warnings follow the sale status: a unit leased or paused leaves its type's stock. Read from
+-- each record itself, so a unit written before its sale_status key reads the same.
+SELECT pg_temp.patch('mkt_flag_sold_out_trg', $p$(\w+)\.data->>'unit_status'$p$, $p$app_private.unit_list_status(\1.data)$p$, true);
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_mkt_flag_sold_out' AND tgrelid = 'public.records'::regclass) THEN
     CREATE OR REPLACE TRIGGER zz_mkt_flag_sold_out AFTER UPDATE OF data ON public.records FOR EACH ROW
-      WHEN ((old.data ->> 'sale_status') IS DISTINCT FROM (new.data ->> 'sale_status')) EXECUTE FUNCTION app_private.mkt_flag_sold_out_trg();
+      WHEN (app_private.unit_list_status(old.data) IS DISTINCT FROM app_private.unit_list_status(new.data))
+      EXECUTE FUNCTION app_private.mkt_flag_sold_out_trg();
   END IF;
 END $$;
 

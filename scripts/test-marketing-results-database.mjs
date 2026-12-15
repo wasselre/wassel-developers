@@ -318,5 +318,32 @@ await check('a change request returns the issue to whoever prepared it; a person
   await refused(() => q(`update app_mkt_report_issues set returned=false where id=$1`, [waiting.id]), /report_issue_frozen/);
 });
 
+await check('a returned report reaches someone who can change it when the preparer cannot be told', async () => {
+  if (!await scalar(`select to_regprocedure('app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)') is not null`)) {
+    console.log('  shared notice helper not in the chain yet: who is told is not checked'); return;
+  }
+  const told = async (issue) => (await q(`select user_id::text u from notifications where kind='marketing_returned' and url like '%' || $1`, [issue])).map((x) => x.u);
+  const report = await rpc('manager', 'app_mkt_report_save', { name: 'Client A fallback', audience: 'client', client_id: A, period: 'custom' });
+  // The preparer asks for the changes themselves: everyone else who may prepare client A's reports is told, never the asker.
+  await rpc('manager', 'app_mkt_approval_path_save', A, 'report', [{ who: 'person', user_id: U.manager }]);
+  const own = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await rpc('manager', 'app_mkt_approval_decide', 'report', own.id, 'changes', 'Split the months.');
+  const toldOwn = await told(own.id);
+  assert.ok(toldOwn.length > 0, 'somebody is told');
+  assert.ok(!toldOwn.includes(U.manager), 'not the person who asked');
+  // The preparer can no longer open it (here: someone outside Marketing): the people who may prepare it are told instead.
+  await rpc('manager', 'app_mkt_approval_path_save', A, 'report', [{ who: 'person', user_id: U.owner }]);
+  const gone = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await q(`update app_mkt_report_issues set made_by=$2 where id=$1`, [gone.id, U.viewer]);
+  await rpc('owner', 'app_mkt_approval_decide', 'report', gone.id, 'changes', 'Add the totals.');
+  const toldGone = await told(gone.id);
+  assert.ok(toldGone.includes(U.manager), 'a manager of client A is told');
+  assert.ok(!toldGone.includes(U.viewer) && !toldGone.includes(U.owner), 'not the preparer who cannot open it, nor the asker');
+  // A preparer who can open it is the only one told.
+  const fine = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await rpc('owner', 'app_mkt_approval_decide', 'report', fine.id, 'changes', 'One more change.');
+  assert.deepEqual(await told(fine.id), [U.manager]);
+});
+
 console.log(`${passed} marketing results checks passed`);
 await db.close?.();

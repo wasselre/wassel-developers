@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GRAPH_VERSION } from '../../../src/lib/isolation/whatsappCloud';
 
-vi.mock('../whatsappCloud/lines.js', () => ({ cloudNumberApproved: vi.fn(async () => false), cloudAccountApproved: vi.fn(async () => false) }));
+vi.mock('../whatsappCloud/lines.js', () => ({ cloudNumberApproved: vi.fn(async () => false), cloudAccountApproved: vi.fn(async () => false), cloudTemplateApproved: vi.fn(async () => false) }));
 
 const { guardMetaMutations } = await import('./transport');
 

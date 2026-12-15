@@ -1,6 +1,6 @@
 import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudProfileUpload, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
-import { cloudAccountApproved, cloudNumberApproved } from '../whatsappCloud/lines.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudProfileUpload, cloudSubscriptionAccountId, cloudTemplateEditId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountApproved, cloudNumberApproved, cloudTemplateApproved } from '../whatsappCloud/lines.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
@@ -18,6 +18,9 @@ async function permitsOfficialLine(url: URL, method: string): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
   const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return cloudAccountApproved(account);
+  // A template's edit names only the template: one synced from an open line's account.
+  const template = cloudTemplateEditId(url, method);
+  if (template !== null) return cloudTemplateApproved(template);
   // A number's messages, registration or business profile: only an open line's number.
   const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url) ?? cloudProfilePhoneNumberId(url);
   if (number !== null) return cloudNumberApproved(number);

@@ -14,8 +14,8 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup, permitsWhatsAppCloudSignupHealth } from '../../src/lib/isolation/whatsappCloud.js';
-import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudSubscriptionAccountId, cloudTemplateEditId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup, permitsWhatsAppCloudSignupHealth } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountApproved, cloudNumberApproved, cloudTemplateApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 import { permitsWhatsAppLineService } from '../../src/lib/isolation/whatsappLineService.js';
@@ -56,10 +56,13 @@ export async function permitsWhatsAppCloudLine(
   method: string,
   approved: (phoneNumberId: string) => Promise<boolean> = cloudNumberApproved,
   accountApproved: (wabaId: string) => Promise<boolean> = cloudAccountApproved,
+  templateApproved: (templateId: string) => Promise<boolean> = cloudTemplateApproved,
 ): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
   const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return accountApproved(account);
+  const template = cloudTemplateEditId(url, method);
+  if (template !== null) return templateApproved(template);
   // A number's messages, registration or business profile: only an open line's number.
   const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url) ?? cloudProfilePhoneNumberId(url);
   return number === null || approved(number);

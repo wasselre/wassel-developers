@@ -109,15 +109,26 @@ export function cloudAppId(value = typeof process !== 'undefined' ? process.env.
 }
 
 /** A profile picture upload: starting a session on this app, then sending its bytes (Resumable Upload API). */
+/** What Meta's Resumable Upload takes from this deployment: a profile picture, or a template header's sample file. */
+const profileOn = (binding: CloudBinding) => binding.businessProfileEnabled === true;
+const samplesOn = (binding: CloudBinding) => binding.templateManagementEnabled === true;
+/** Each name goes with its one type. */
+const UPLOADS: Array<{ name: string; type: string; on: (binding: CloudBinding) => boolean }> = [
+  { name: 'profile.jpg', type: 'image/jpeg', on: profileOn }, { name: 'profile.png', type: 'image/png', on: profileOn },
+  { name: 'sample.jpg', type: 'image/jpeg', on: samplesOn }, { name: 'sample.png', type: 'image/png', on: samplesOn },
+  { name: 'sample.mp4', type: 'video/mp4', on: samplesOn }, { name: 'sample.pdf', type: 'application/pdf', on: samplesOn },
+];
+
 function permitsProfileUpload(url: URL, method: string, binding: CloudBinding): boolean {
-  if (binding.businessProfileEnabled !== true || method !== 'POST') return false;
+  const kinds = UPLOADS.filter((kind) => kind.on(binding));
+  if (kinds.length === 0 || method !== 'POST') return false;
   const version = binding.graphVersion.replace('.', '\\.');
   const app = cloudAppId();
   if (app && url.pathname === `/${binding.graphVersion}/${app}/uploads`) {
+    const name = url.searchParams.get('file_name') ?? '', type = url.searchParams.get('file_type') ?? '';
     return onlyKeys(url, ['file_name', 'file_length', 'file_type'])
-      && /^profile\.(jpg|png)$/.test(url.searchParams.get('file_name') ?? '')
-      && /^[0-9]{1,8}$/.test(url.searchParams.get('file_length') ?? '')
-      && /^image\/(jpeg|png)$/.test(url.searchParams.get('file_type') ?? '');
+      && kinds.some((kind) => kind.name === name && kind.type === type)
+      && /^[0-9]{1,8}$/.test(url.searchParams.get('file_length') ?? '');
   }
   // Meta's session id may carry its signature as `?sig=` (the id is returned whole and posted back as it came).
   return (url.search === '' || (onlyKeys(url, ['sig']) && /^[A-Za-z0-9_-]{1,300}$/.test(url.searchParams.get('sig') ?? '')))
@@ -137,6 +148,12 @@ export function cloudRegisterPhoneNumberId(url: URL, binding: CloudBinding = wha
 export function cloudAccountId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
   if (url.origin !== GRAPH_ORIGIN) return null;
   return url.pathname.match(new RegExp(`${graphPath(binding)}/message_templates$`))?.[1] ?? null;
+}
+
+/** A template's own address, POSTed to edit it: Graph's version, then its numeric id and nothing more. */
+export function cloudTemplateEditId(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): string | null {
+  if (url.origin !== GRAPH_ORIGIN || method !== 'POST' || url.search !== '' || binding.templateManagementEnabled !== true) return null;
+  return url.pathname.match(new RegExp(`^/${binding.graphVersion.replace('.', '\\.')}/([0-9]{5,30})$`))?.[1] ?? null;
 }
 
 export function cloudSubscriptionAccountId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
@@ -183,6 +200,7 @@ export function permitsWhatsAppCloud(url: URL, method: string, binding: CloudBin
     return method === 'POST' && url.search === '';
   }
   if (permitsProfileUpload(url, method, binding)) return true;
+  if (cloudTemplateEditId(url, method, binding) !== null) return true;
   if (method === 'POST') {
     return binding.sendingEnabled === true && !url.search && cloudPhoneNumberId(url, binding) !== null;
   }

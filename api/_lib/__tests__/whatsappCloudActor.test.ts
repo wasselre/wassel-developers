@@ -52,7 +52,7 @@ vi.mock('../isolation', () => ({ isolatedHandler: (handler: unknown) => handler 
 vi.mock('../workspaceAccess', () => ({ requirePermission: async () => undefined, holdsAny: async () => true }));
 vi.mock('../whatsappChatAccess', () => ({ scopedClient: () => ({}) }));
 vi.mock('../../../src/lib/whatsappFlows/validate', () => ({ checkFlow: () => ({ errors: [] }), checkTriggers: () => [] }));
-vi.mock('../whatsappCloud/templates', () => ({ createTemplate: f.createTemplate, deleteTemplate: vi.fn(), syncTemplates: vi.fn() }));
+vi.mock('../whatsappCloud/templates', () => ({ createTemplate: f.createTemplate, editTemplate: vi.fn(), deleteTemplate: vi.fn(), syncTemplates: vi.fn() }));
 vi.mock('../whatsappCloud/flows', () => ({ stopFlowsForPerson: f.stopFlows, startFlowByPerson: vi.fn() }));
 vi.mock('../whatsappCloud/lines', () => ({ cloudLineForSend: f.cloudLineForSend, cloudLineBySession: f.cloudLineBySession }));
 vi.mock('../whatsappCloud/send', () => ({ sendCloudTemplate: async () => ({ wid: 'wamid.template', status: 'sent' }) }));
@@ -110,7 +110,7 @@ describe('submitting a template', () => {
   it('records the person as its creator', async () => {
     const res = await post(templatesRoute, '/api/whatsapp/cloud-templates', { action: 'create', waba_id: 'waba-1', draft });
     expect(res.status).toBe(201);
-    expect(f.createTemplate).toHaveBeenCalledWith('waba-1', draft, f.PERSON);
+    expect(f.createTemplate).toHaveBeenCalledWith('waba-1', draft, f.PERSON, undefined, null);
   });
 
   it('is refused before Meta is asked when the login has no active person', async () => {

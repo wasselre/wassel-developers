@@ -25,6 +25,8 @@ import {
 } from './graph.js';
 import type { CloudLineRecord } from './lines.js';
 import { tokenForLine } from './token.js';
+import { templateLayout, templateSendComponents, TemplateFileMissing } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { headerFileLink } from './templateMedia.js';
 
 /** A stored file as Meta fetches it: a short-lived signed link, as the gateway sends it. */
 export interface CloudMedia {
@@ -150,7 +152,7 @@ export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInp
 }
 
 /** An approved template; the only kind of message that can open a conversation or go after 24 hours. */
-export function sendCloudTemplate(
+export async function sendCloudTemplate(
   line: CloudLineRecord,
   phone: string,
   template: { name: string; language: string; bodyParams: string[] },
@@ -158,10 +160,35 @@ export function sendCloudTemplate(
   token?: string,
 ): Promise<CloudSent> {
   if (!whatsappCloudCapability.templateSendingEnabled) throw new HaberchatError(422, 'Templates cannot be sent on an official line until template sending is switched on.');
-  const components = template.bodyParams.length > 0
-    ? [{ type: 'body', parameters: template.bodyParams.map((text) => ({ type: 'text', text: text.trim() === '' ? '-' : text.slice(0, 1024) })) }]
-    : [];
+  const components = await templateComponentsFor(line, template);
   return sendCloudMessage(line, (auth) => templateRequest(auth, line.phoneNumberId, phone, { name: template.name, language: template.language, components }), reference, token);
+}
+
+/**
+ * The template's parts as this company holds them decide what is filled: its header file, the body, each link's
+ * ending and the offer code (src/lib/whatsappCloud/templateParts.ts). `bodyParams` is the sender's whole list of values.
+ * A template not in the list yet (made at Meta, not refreshed) fills its body only, as before.
+ */
+async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[] }): Promise<unknown[]> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file')
+    .eq('waba_id', line.wabaId).eq('name', template.name).eq('language', template.language).maybeSingle();
+  if (error) throw new Error(`Templates: ${error.message}`);
+  const row = data as { components: unknown; header_file: string | null } | null;
+  if (!row) {
+    return template.bodyParams.length > 0
+      ? [{ type: 'body', parameters: template.bodyParams.map((text) => ({ type: 'text', text: text.trim() === '' ? '-' : text.slice(0, 1024) })) }]
+      : [];
+  }
+  const layout = templateLayout(Array.isArray(row.components) ? row.components : []);
+  const media = layout.headerMedia && row.header_file
+    ? { link: await headerFileLink(row.header_file), filename: layout.headerMedia === 'DOCUMENT' ? template.name.replace(/_/g, ' ') + '.pdf' : undefined }
+    : null;
+  try {
+    return templateSendComponents(layout, template.bodyParams, media);
+  } catch (err) {
+    if (err instanceof TemplateFileMissing) throw new HaberchatError(422, err.message, { code: 'TEMPLATE_FILE_MISSING' });
+    throw err;
+  }
 }
 
 export function sendCloudButtons(

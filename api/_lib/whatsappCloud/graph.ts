@@ -272,6 +272,19 @@ export function createTemplateRequest(auth: GraphAuth, wabaId: string, draft: Te
   });
 }
 
+/**
+ * Edits a template in place and sends it back to Meta's review (POST /{template-id}). Meta keeps its name and
+ * language; an approved one may be edited once a day and 10 times a month, a rejected or paused one any time.
+ */
+export function editTemplateRequest(auth: GraphAuth, templateId: string, edit: { category?: TemplateCategory; components: unknown[] }): GraphRequest {
+  if (edit.category !== undefined && !['MARKETING', 'UTILITY', 'AUTHENTICATION'].includes(edit.category)) throw new GraphInputError('The category is not valid.');
+  if (!Array.isArray(edit.components) || edit.components.length === 0) throw new GraphInputError('A template needs a body.');
+  return post(auth, graphId(templateId, 'The template id'), {
+    ...(edit.category ? { category: edit.category } : {}),
+    components: edit.components,
+  });
+}
+
 /** Deletes one language of a template by its id, or every language when no id is given. */
 export function deleteTemplateRequest(auth: GraphAuth, wabaId: string, name: string, templateId: string | null = null): GraphRequest {
   if (!/^[a-z0-9_]{1,512}$/.test(name)) throw new GraphInputError('The template name is not valid.');
@@ -414,10 +427,22 @@ export function profileUpdateRequest(auth: GraphAuth, phoneNumberId: string, pro
 export const PICTURE_TYPES = ['image/jpeg', 'image/png'] as const;
 export const PICTURE_MAX_BYTES = 3 * 1024 * 1024;
 
-export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number, type: string): GraphRequest {
-  if (!(PICTURE_TYPES as readonly string[]).includes(type)) throw new GraphInputError('The picture must be JPEG or PNG.');
-  if (!Number.isInteger(bytes) || bytes < 1 || bytes > PICTURE_MAX_BYTES) throw new GraphInputError('The picture must be at most 3 MB.');
-  const name = type === 'image/png' ? 'profile.png' : 'profile.jpg';
+/** A template header's sample: what Meta reviews, and the file kept for sending (3 MB: it comes in one request). */
+export const SAMPLE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'video/mp4': 'mp4', 'application/pdf': 'pdf' } as const;
+export const SAMPLE_MAX_BYTES = 3 * 1024 * 1024;
+
+export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number, type: string, purpose: 'profile' | 'sample' = 'profile'): GraphRequest {
+  let name: string;
+  if (purpose === 'sample') {
+    const ext = SAMPLE_TYPES[type as keyof typeof SAMPLE_TYPES];
+    if (!ext) throw new GraphInputError('The file must be a JPEG or PNG picture, an MP4 video or a PDF.');
+    if (!Number.isInteger(bytes) || bytes < 1 || bytes > SAMPLE_MAX_BYTES) throw new GraphInputError('The file must be at most 3 MB.');
+    name = `sample.${ext}`;
+  } else {
+    if (!(PICTURE_TYPES as readonly string[]).includes(type)) throw new GraphInputError('The picture must be JPEG or PNG.');
+    if (!Number.isInteger(bytes) || bytes < 1 || bytes > PICTURE_MAX_BYTES) throw new GraphInputError('The picture must be at most 3 MB.');
+    name = type === 'image/png' ? 'profile.png' : 'profile.jpg';
+  }
   return {
     url: `${graphUrl(`${graphId(appId, 'The app id')}/uploads`, auth.version)}?file_name=${name}&file_length=${bytes}&file_type=${encodeURIComponent(type)}`,
     init: { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } },

@@ -125,6 +125,19 @@ export async function cloudAccountApproved(wabaId: string): Promise<boolean> {
   return true;
 }
 
+/** An edit names only the template: it must be one synced from an account an open line of this company uses. */
+export async function cloudTemplateApproved(templateId: string): Promise<boolean> {
+  try {
+    const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('waba_id').eq('template_id', templateId).maybeSingle();
+    if (error) throw new Error(error.message);
+    const wabaId = (data as { waba_id?: unknown } | null)?.waba_id;
+    return typeof wabaId === 'string' && await cloudAccountApproved(wabaId);
+  } catch (err) {
+    console.error(`[whatsapp-cloud] registry check failed for template ${templateId}:`, err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
 /** Every official line, for the timer and the screens that list them. Throws when the registry can't be read. */
 export async function cloudLines(): Promise<CloudLineRecord[]> {
   const { data, error } = await getServiceSupabase().from('app_whatsapp_cloud_lines').select(SELECT).order('session_name');

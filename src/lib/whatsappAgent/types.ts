@@ -207,6 +207,8 @@ export type AgentAction = {
     note: string;
     /** False when nobody needs to act: a declined broker, or someone who is not buying. */
     task?: boolean;
+    /** not_buying only: the customer wants to rent, so the server also opens a renting enquiry in Property Management. */
+    intent?: 'rent';
 } | {
     kind: 'visit_request';
     project_id: string | null;

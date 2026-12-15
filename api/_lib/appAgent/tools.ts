@@ -6,6 +6,7 @@ import { offsetText, visitTimezone } from '../../../src/lib/whatsappAgent/rules.
 import { REGISTRY_GUIDANCE, REGISTRY_TOOLS, RegistryHint, registryTool } from './registry.js';
 import { monthYear } from './dates.js';
 import { customerChoseVisit } from './visitChoice.js';
+import { RENT_WORDS } from '../units/inquiryRoute.js';
 const searchProperties = {
     project_id: { type: 'string' }, city: { type: 'string' }, district: { type: 'string' }, readiness: { type: 'string' },
     unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' }, area_max: { type: 'number' },
@@ -138,9 +139,9 @@ export class TurnTools {
      * A person takes over. Questions and preference proposals survive, because a person
      * needs them; staged sends do not. task false closes the chat with nobody to act.
      */
-    handover(reason: string, note: string, task = true): void {
+    handover(reason: string, note: string, task = true, intent?: 'rent'): void {
         this.actions.splice(0, this.actions.length, ...this.actions.filter(a => a.kind === 'question' || a.kind === 'preferences' || a.kind === 'visit_request' || a.kind === 'reserve_request' || a.kind === 'callback_request' || a.kind === 'lead_status' || a.kind === 'financing'));
-        this.actions.push({ kind: 'handoff', reason, note, ...(task ? {} : { task: false }) });
+        this.actions.push({ kind: 'handoff', reason, note, ...(task ? {} : { task: false }), ...(intent ? { intent } : {}) });
         this.stopped = true;
     }
     /** The estimate was given to a customer asking about financing itself: the rep follows up (once per turn). */
@@ -539,7 +540,10 @@ export class TurnTools {
                 // Replay of 100 real chats (9 Dec): job seekers, vendors and partners got the same refusal 71 times in
                 // 10 chats while nobody on the team was told. The chat now goes to a person as a task (the team
                 // decides who answers it), and the brain sends one fixed line, once.
-                this.handover('not_buying', note, true);
+                // Shared unit (owner, 15 Dec 2026, docs/shared-unit.md Inquiries): someone who wants to rent also gets a
+                // renting enquiry in Property Management «التأجير والعقود», on the same person (runtime.ts).
+                const renting = RENT_WORDS.test(recent) || RENT_WORDS.test(fold(recent));
+                this.handover('not_buying', note, true, renting ? 'rent' : undefined);
                 return { status: 'staged', human_required: true, reply: 'The server sends one fixed short line; your reply is not used.' };
             }
             if (reason !== 'other') {

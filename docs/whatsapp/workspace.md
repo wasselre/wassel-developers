@@ -105,6 +105,21 @@ entitled. Each moved key keeps its old module, so a plan opens exactly what it o
 Checks: `node scripts/test-whatsapp-workspace-database.mjs` compares every old key's answer before and after for each
 kind of person, then replays the migration.
 
+## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
+
+The rule is in `docs/shared-unit.md` (Inquiries): a buying inquiry goes to Sales and a renting one to Property
+Management «التأجير والعقود», both on the same person.
+- The assistant asks "buy or rent?" in one short question when it cannot tell (`prompt.ts`).
+- Someone who wants to rent is handed to the team as `not_buying` with `intent: 'rent'` (`tools.ts`). That means
+  renting words and no buying talk; buying to rent out stays a buyer.
+- They get one fixed line, «شكراً لتواصلك. وصّلنا طلبك للإيجار إلى الفريق، وسيتواصلون معك.», instead of the
+  non-buyer's (`brain.ts` `RENTING_LINE`).
+- After the turn is saved, `routeRentInquiry` (`runtime.ts`) calls `routeInquiry`
+  (`api/_lib/units/inquiryRoute.ts`) with the chat's client and phone, so Property Management gets the enquiry.
+- The database reuses an open enquiry instead of opening a second one.
+- A refusal, such as a company with no Property Management workspace, is logged and leaves the handover as it is.
+- Tests: `api/_lib/appAgent/rentInquiry.test.ts`.
+
 ## Known follow-ups
 
 - A company with WhatsApp and no Sales: the chats' rows are still filtered by Sales `conversations.view`. The inbox's

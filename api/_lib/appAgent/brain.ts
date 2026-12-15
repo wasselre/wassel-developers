@@ -82,7 +82,12 @@ export const NOT_BUYING_LINE: Record<Language, string> = {
     ar: 'شكراً لتواصلك. هذا الرقم مخصص لخدمة الراغبين في شراء المنازل، ووصّلنا رسالتك للفريق.',
     en: 'Thanks for reaching out. This line is for home buyers; we have passed your message to the team.',
 };
-const notBuyingSent = (ctx: AgentContext) => ctx.messages.some(m => m.role === 'agent' && Object.values(NOT_BUYING_LINE).some(line => m.text.trim() === line));
+/** The same, for someone who wants to rent: their request goes to the team (and to Property Management, runtime.ts). */
+export const RENTING_LINE: Record<Language, string> = {
+    ar: 'شكراً لتواصلك. وصّلنا طلبك للإيجار إلى الفريق، وسيتواصلون معك.',
+    en: 'Thanks for reaching out. We have passed your rental request to the team, who will contact you.',
+};
+const notBuyingSent = (ctx: AgentContext) => ctx.messages.some(m => m.role === 'agent' && [...Object.values(NOT_BUYING_LINE), ...Object.values(RENTING_LINE)].some(line => m.text.trim() === line));
 
 /**
  * Numbers a reply may only repeat back as a question: those that come from a voice-note transcript and nowhere else
@@ -377,8 +382,9 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
                 type: 'text';
             }> => b.type === 'text').map(b => b.text).join('').trim();
             // A non-buyer gets the fixed line once; any later turn in the chat is silent (the team has the task).
-            if (tools.actions.some(a => a.kind === 'handoff' && a.reason === 'not_buying'))
-                return make(notBuyingSent(ctx) ? null : NOT_BUYING_LINE[language]);
+            const notBuying = tools.actions.find(a => a.kind === 'handoff' && a.reason === 'not_buying');
+            if (notBuying)
+                return make(notBuyingSent(ctx) ? null : (notBuying.kind === 'handoff' && notBuying.intent === 'rent' ? RENTING_LINE : NOT_BUYING_LINE)[language]);
             if (reply === '<no_reply>' || !reply) {
                 if (!relayTurn)
                     return make(null, { opening: lead });

@@ -17,6 +17,7 @@ import { confirmStop } from '../whatsappStop.js';
 import { cloudLineForSend } from '../whatsappCloud/lines.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
+import { routeInquiry } from '../units/inquiryRoute.js';
 export async function rpc<T>(svc: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
     const { data, error } = await svc.rpc(name, args);
     if (error)
@@ -65,6 +66,8 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
     if (result?.stopped && asked)
         await confirmStop(context.session, context.chat_wid, asked);
+    if (result?.committed)
+        await routeRentInquiry(svc, context, plan);
     if (result?.committed && context.messages.length > MEMORY_WINDOW) {
         const work: MemoryWork = budgetMs => updateChatMemory(svc, job, context, memoryGenerate, entity, budgetMs);
         if (later)
@@ -73,6 +76,26 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
             await work();
     }
     return result;
+}
+/**
+ * A customer who wants to rent (the turn handed the chat over as not_buying with intent rent) also gets a renting
+ * enquiry in Property Management «التأجير والعقود», on the same person: the chat's Sales client, else its phone
+ * (shared unit, docs/shared-unit.md Inquiries). The database finds an open enquiry before opening one. It never fails
+ * the saved turn: a refusal (no Property Management workspace, say) keeps today's handover alone.
+ */
+export async function routeRentInquiry(svc: SupabaseClient, context: Pick<AgentContext, 'client_id' | 'chat_wid'>, plan: Pick<AgentPlan, 'actions'>, route = routeInquiry): Promise<void> {
+    const handoff = plan.actions.find(a => a.kind === 'handoff' && a.reason === 'not_buying' && a.intent === 'rent');
+    if (!handoff || handoff.kind !== 'handoff')
+        return;
+    const phone = /^\d{6,15}(?=@)/.exec(context.chat_wid)?.[0] ?? null;
+    try {
+        const routed = await route(svc, { intent: 'rent', person: { clientId: context.client_id || null, phone }, source: 'whatsapp', note: handoff.note || null });
+        console.info('[appAgent] renting inquiry routed:', routed.route);
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn('[appAgent] renting inquiry not routed:', message.split(':')[0]);
+    }
 }
 export function assertAgentActivated(): void {
     if (!config.enabled || !config.providerEnabled || !whatsapp.aiRepliesEnabled)

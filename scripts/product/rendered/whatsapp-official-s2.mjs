@@ -240,6 +240,22 @@ async function checkBroadcasts(page, origin, width, lang) {
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'hidden' });
 
+  // Sending again: the sheet's main button opens a new draft for those not reached for a reason that can pass.
+  await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
+  await sheet.waitFor({ state: 'visible' });
+  const again = sheet.getByRole('button', { name: ar ? /^إعادة الإرسال لمن لم تصلهم \(\d+\)$/ : /^Send again to \d+ not reached$/ });
+  await again.waitFor({ state: 'visible' });
+  await again.click();
+  await sheet.waitFor({ state: 'hidden' });
+  await page.getByText(ar ? 'مسودة جديدة لمن لم تصلهم، لم تُحفظ بعد. راجع التكلفة لجدولتها.' : 'A new draft for those not reached, not saved yet. Review the cost to schedule it.').waitFor({ state: 'visible' });
+  if (await page.locator('.broadcasts-form input').first().inputValue() !== (ar ? 'إعادة إرسال: دعوة المعرض' : 'دعوة المعرض, sent again')) throw new Error(`${label}: sending again did not open a named draft`);
+  await page.getByText(ar ? 'من لم تصلهم «دعوة المعرض» لسبب مؤقت' : 'Those "دعوة المعرض" did not reach for a reason that can pass', { exact: false }).waitFor({ state: 'visible' });
+  if (await page.locator('.broadcasts-form').getByText(ar ? 'فقط من كتب خلال (أيام)' : 'Only customers who wrote within (days)').count()) throw new Error(`${label}: a resend still offers the days filter`);
+  // Who asked to stop is already said in the line above; the count of every stop in the company would mislead here.
+  if (await page.locator('.broadcasts-reach__out').count()) throw new Error(`${label}: a resend shows the company's stop count`);
+  await checkBasics(page, `${label}-resend`, width);
+  await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click();
+
   // A scheduled broadcast goes back to drafts from its menu and opens for editing.
   await page.getByRole('button', { name: ar ? 'إجراءات أخرى لـ إطلاق المرحلة الثانية' : 'More actions for إطلاق المرحلة الثانية' }).click();
   await page.getByRole('menuitem', { name: ar ? 'إعادة إلى المسودات' : 'Back to drafts' }).click();
@@ -267,6 +283,12 @@ async function checkBroadcasts(page, origin, width, lang) {
   await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
   await page.getByText(ar ? 'تعذّر تحميل النتائج. لم يتغيّر شيء. أعد المحاولة.' : 'The results could not be loaded. Nothing changed. Try again.').waitFor({ state: 'visible' });
   if (await page.getByRole('dialog').getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Try again' }).count() !== 1) throw new Error(`${label}: failed results offer no retry`);
+
+  // Without the resend key the sheet offers no sending again.
+  await open(page, origin, width, `lang=${lang}&screen=broadcasts&resend=off`);
+  await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
+  await page.getByRole('dialog').locator('.standard-key-figure').first().waitFor({ state: 'visible' });
+  if (await page.getByRole('dialog').getByRole('button', { name: ar ? /إعادة الإرسال/ : /Send again/ }).count()) throw new Error(`${label}: sending again shows without its key`);
 
   await open(page, origin, width, `lang=${lang}&screen=broadcasts&spend=failed`);
   const told = ar ? 'تعذّر تحميل رسائل هذا الشهر. لم يتغيّر شيء. أعد المحاولة.' : 'This month’s messages could not be loaded. Nothing changed. Try again.';

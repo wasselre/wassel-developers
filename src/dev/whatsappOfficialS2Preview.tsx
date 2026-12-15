@@ -11,6 +11,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
 import { setPreviewBackend } from '@/lib/whatsappCloud/client';
 import type { Readiness } from '@/lib/whatsappCloud/readiness';
+import { isRetryable, type BroadcastRecipient } from '@/lib/whatsappCloud/broadcastResults';
 import OfficialReadinessCard from '@/pages/WhatsAppCloud/OfficialReadinessCard';
 import BroadcastsPage from '@/pages/WhatsAppCloud/BroadcastsPage';
 import '@/index.css';
@@ -82,6 +83,7 @@ const groupOf: Record<string, (row: Row) => boolean> = {
   all: () => true, waiting: (r) => r.status === 'pending' || r.status === 'sending', reached: (r) => ['sent', 'delivered', 'read'].includes(String(r.status)),
   delivered: (r) => r.status === 'delivered' || r.status === 'read', read: (r) => r.status === 'read', replied: (r) => !!r.replied_at,
   failed: (r) => r.status === 'failed', skipped: (r) => r.status === 'skipped',
+  retryable: (r) => isRetryable(r as unknown as BroadcastRecipient),
 };
 
 const tables: Record<string, Row[]> = {
@@ -108,6 +110,12 @@ function query(table: string) {
   return builder;
 }
 const RPC: Record<string, (args: Row) => unknown> = {
+  // Sending again counts those the earlier broadcast did not reach for a reason that can pass.
+  app_whatsapp_broadcast_audience: ({ p_audience }) => {
+    const resendOf = (p_audience as { resend_of?: string } | null)?.resend_of;
+    const count = resendOf ? tables.app_whatsapp_broadcast_recipients!.filter((r) => r.broadcast_id === resendOf && groupOf.retryable!(r)).length : 40;
+    return { count, opted_out: 3 };
+  },
   app_whatsapp_broadcast_report: ({ p_broadcast }) => {
     resultsFail();
     const rows = tables.app_whatsapp_broadcast_recipients!.filter((r) => r.broadcast_id === p_broadcast);
@@ -156,6 +164,9 @@ const me: MyAccess = {
   user_id: id(1), is_owner: false, kinds: [], model_grants: [],
   workspaces: [
     { id: id(20), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions },
+    // Sending again is a WhatsApp key; ?resend=off previews a person without it.
+    { id: id(22), kind: 'whatsapp', name_en: 'WhatsApp', name_ar: 'واتساب', member: true, can_configure: false,
+      permissions: params.get('resend') === 'off' ? {} : { 'whatsapp.broadcasts.resend': 'all' } },
     { id: id(21), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions: { 'whatsapp.official.connect': 'all' } },
   ],
 } as unknown as MyAccess;

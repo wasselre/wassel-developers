@@ -46,3 +46,17 @@ describe('a recipient row', () => {
     expect(recipientMoment(row('pending'))).toBeNull();
   });
 });
+
+describe('who may be sent a broadcast again', () => {
+  it('takes failures that can pass, from Meta or before Meta, and nothing else', async () => {
+    const { isRetryable } = await import('./broadcastResults');
+    const failed = (error: Record<string, unknown>) => ({ status: 'failed' as const, error });
+    expect(isRetryable(failed({ code: 131049 }))).toBe(true);
+    expect(isRetryable(failed({ code: 'RATE_LIMITED', meta_code: 130429 }))).toBe(true);
+    expect(isRetryable(failed({ code: 'LINE_NOT_ACTIVE' }))).toBe(true);
+    expect(isRetryable(failed({ code: 131050 }))).toBe(false);
+    expect(isRetryable(failed({ code: 131026 }))).toBe(false);
+    expect(isRetryable(failed({ code: 'TEMPLATE_REFUSED', meta_code: null }))).toBe(false);
+    expect(isRetryable({ status: 'skipped', error: { reason: 'cancelled' } })).toBe(false);
+  });
+});

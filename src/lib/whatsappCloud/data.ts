@@ -293,6 +293,8 @@ export interface Audience {
   include_tags: string[];
   exclude_tags: string[];
   wrote_within_days: number | null;
+  /** Sent again: those an earlier broadcast did not reach for a reason that can pass (tags and days are not used). */
+  resend_of?: string;
 }
 
 export interface CloudBroadcast {
@@ -324,7 +326,7 @@ export async function broadcastReport(id: string): Promise<BroadcastReport> {
   const value = (key: keyof BroadcastReport) => Number(data?.[key] ?? 0) || 0;
   return {
     total: value('total'), waiting: value('waiting'), reached: value('reached'), delivered: value('delivered'), read: value('read'),
-    replied: value('replied'), failed: value('failed'), skipped: value('skipped'),
+    replied: value('replied'), failed: value('failed'), retryable: value('retryable'), skipped: value('skipped'),
   };
 }
 

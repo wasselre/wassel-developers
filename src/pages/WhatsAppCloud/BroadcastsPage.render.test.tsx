@@ -10,12 +10,12 @@ const capability: CloudBinding = {
   broadcastsEnabled: true, signupEnabled: false, coexistenceEnabled: false, usageMeteringEnabled: true, walletMetaBillingEnabled: false,
 };
 const f = vi.hoisted(() => ({
-  language: 'en', allowed: true, binding: null as unknown as CloudBinding,
+  language: 'en', allowed: true, resend: true, binding: null as unknown as CloudBinding,
   loadBroadcasts: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(), loadHeldLines: vi.fn(),
   audienceCount: vi.fn(), saveBroadcast: vi.fn(), estimateBroadcast: vi.fn(), scheduleBroadcast: vi.fn(), cancelBroadcast: vi.fn(), unscheduleBroadcast: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
-vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'broadcasts.send' && f.allowed }));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => (key === 'broadcasts.send' && f.allowed) || (key === 'whatsapp.broadcasts.resend' && f.resend) }));
 vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => f.binding }));
 vi.mock('@/lib/whatsappCloud/data', () => ({
   loadBroadcasts: f.loadBroadcasts, loadTags: f.loadTags, loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines, loadHeldLines: f.loadHeldLines,
@@ -24,7 +24,8 @@ vi.mock('@/lib/whatsappCloud/data', () => ({
   templateBody: () => ({ text: 'Your visit is tomorrow.', params: 0 }),
 }));
 // The results sheet has its own test; here only which broadcast it is opened for.
-vi.mock('./BroadcastResults', () => ({ default: ({ broadcast }: { broadcast: { name: string } | null }) => broadcast ? <p>Results for {broadcast.name}</p> : null }));
+vi.mock('./BroadcastResults', () => ({ default: ({ broadcast, onResend }: { broadcast: { name: string } | null; onResend?: () => void }) => broadcast
+  ? <div><p>Results for {broadcast.name}</p>{onResend && <button type="button" onClick={onResend}>Send again</button>}</div> : null }));
 vi.mock('@/components/ui/standard/DateTimePicker', () => ({ DateTimePicker: ({ onChange }: { onChange: (value: string) => void }) => <button type="button" aria-label="Choose test time" onClick={() => onChange('2026-11-12T10:30')}>Choose time</button> }));
 
 import BroadcastsPage from './BroadcastsPage';
@@ -54,7 +55,7 @@ const open = async (view: ReactTestRenderer) => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
-  f.language = 'en'; f.allowed = true; f.binding = { ...capability };
+  f.language = 'en'; f.allowed = true; f.resend = true; f.binding = { ...capability };
   f.loadBroadcasts.mockReset().mockResolvedValue([draft]);
   f.loadTags.mockReset().mockResolvedValue([]);
   f.loadTemplates.mockReset().mockResolvedValue([template]);
@@ -287,6 +288,30 @@ describe('campaign results, copies and going back to drafts', () => {
     const view = await mount();
     await click(view, 'Results');
     expect(text(view.root)).toContain('Results for Visit reminders');
+  });
+
+  it('sends again: a new unsaved draft for those not reached, whose audience names the broadcast', async () => {
+    const done = { ...draft, status: 'done' as const, total: 2, params: ['Ahmad'], scheduled_at: '2026-11-10T00:00:00Z' };
+    f.loadBroadcasts.mockResolvedValue([done]);
+    const view = await mount();
+    await click(view, 'Results');
+    await click(view, 'Send again');
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(view.root.find((node) => node.type === 'input' && node.props.value === 'Visit reminders, sent again')).toBeTruthy();
+    expect(f.audienceCount).toHaveBeenLastCalledWith({ include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: draft.id });
+    expect(text(view.root)).toContain('Those "Visit reminders" did not reach for a reason that can pass.');
+    expect(text(view.root)).not.toContain('Only customers who wrote within');
+    expect(f.saveBroadcast).not.toHaveBeenCalled();
+    await click(view, 'Review cost');
+    expect(f.saveBroadcast.mock.calls[0]![0].audience).toMatchObject({ resend_of: draft.id });
+  });
+
+  it('does not offer sending again without its own key', async () => {
+    f.resend = false;
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done', total: 2, scheduled_at: '2026-11-10T00:00:00Z' }]);
+    const view = await mount();
+    await click(view, 'Results');
+    expect(text(view.root)).not.toContain('Send again');
   });
 
   it('duplicates into a new unsaved draft with the same template, values and audience', async () => {

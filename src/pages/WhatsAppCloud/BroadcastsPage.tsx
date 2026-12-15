@@ -113,6 +113,7 @@ export default function BroadcastsPage() {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
   const canSend = useHas('sales', 'broadcasts.send');
+  const canResend = useHas('whatsapp', 'whatsapp.broadcasts.resend') && canSend;
   const capability = cloudCapability();
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
@@ -178,7 +179,7 @@ export default function BroadcastsPage() {
   useEffect(() => {
     if (!draft) return;
     const audience = draft.audience;
-    if (audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); setOptedOut(0); return; }
+    if (!audience.resend_of && audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); setOptedOut(0); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
       void audienceCount(audience).then((result) => { if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); } }).catch((error: unknown) => console.error('[broadcasts] audience:', error));
@@ -194,6 +195,7 @@ export default function BroadcastsPage() {
   };
   const edit = (next: Draft) => { setReach(null); setOptedOut(0); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); setOpened(JSON.stringify(next)); };
   const changed = !!draft && JSON.stringify(draft) !== opened;
+  const resendSource = draft?.audience.resend_of ? broadcasts.find((item) => item.id === draft.audience.resend_of) ?? null : null;
   // Opened from a row's menu: bring the form into view with its name field focused.
   useEffect(() => {
     if (!reveal) return;
@@ -240,9 +242,21 @@ export default function BroadcastsPage() {
     edit({
       name: t(`Copy of ${broadcast.name}`, `نسخة من ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
       template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
-      audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days },
+      audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days,
+        ...(broadcast.audience.resend_of ? { resend_of: broadcast.audience.resend_of } : {}) },
     });
     setMessage({ ok: true, text: t('A copy, not saved yet. Save it or review the cost to schedule it.', 'نسخة لم تُحفظ بعد. احفظها أو راجع التكلفة لجدولتها.'), attempt: 0 });
+    setReveal((value) => value + 1);
+  };
+  // Sent again: a new draft with the same line, template and values, for those the broadcast did not reach for a
+  // reason that can pass. The database picks them when it is scheduled, as the person may see them then.
+  const resend = (broadcast: CloudBroadcast) => {
+    edit({
+      name: t(`${broadcast.name}, sent again`, `إعادة إرسال: ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
+      template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
+      audience: { include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: broadcast.id },
+    });
+    setMessage({ ok: true, text: t('A new draft for those not reached, not saved yet. Review the cost to schedule it.', 'مسودة جديدة لمن لم تصلهم، لم تُحفظ بعد. راجع التكلفة لجدولتها.'), attempt: 0 });
     setReveal((value) => value + 1);
   };
   // A scheduled broadcast that has not started goes back to drafts and opens for editing.
@@ -323,7 +337,12 @@ export default function BroadcastsPage() {
                 onChange={(value) => { const params = [...draft.params]; params[index] = value; update({ ...draft, params }); }} />
             ))}</div>
           </Group>}
-          <div className="broadcasts-form__row broadcasts-form__row--2">
+          {draft.audience.resend_of
+            ? <Group label={t('Who receives it', 'من يستلمها')}>
+              <p className="broadcasts-quiet">{t(`Those "${resendSource?.name ?? ''}" did not reach for a reason that can pass. Customers who asked to stop since are left out.`,
+                `من لم تصلهم «${resendSource?.name ?? ''}» لسبب مؤقت، عدا من طلب الإيقاف بعدها.`)}</p>
+            </Group>
+            : <div className="broadcasts-form__row broadcasts-form__row--2">
             <Group label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
               {tagOptions.length === 0 ? <p className="broadcasts-quiet">{t('No tags yet. Add them in Templates and tags.', 'لا توجد وسوم بعد. أضفها في «القوالب والوسوم».')}</p>
                 : <ChoiceButtons multiple label={t('Tags to include', 'الوسوم المشمولة')} options={tagOptions} value={draft.audience.include_tags}
@@ -334,14 +353,14 @@ export default function BroadcastsPage() {
                 : <ChoiceButtons multiple label={t('Tags to leave out', 'الوسوم المستبعدة')} options={tagOptions} value={draft.audience.exclude_tags}
                   onChange={(value) => update({ ...draft, audience: { ...draft.audience, exclude_tags: value } })} />}
             </Group>
-          </div>
+          </div>}
           <div className="broadcasts-form__row broadcasts-form__row--3">
-            <TextField label={t('Only customers who wrote within (days)', 'فقط من كتب خلال (أيام)')} optional inputMode="numeric" dir="ltr" value={draft.audience.wrote_within_days === null ? '' : String(draft.audience.wrote_within_days)}
-              onChange={(value) => { const digits = value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />
+            {!draft.audience.resend_of && <TextField label={t('Only customers who wrote within (days)', 'فقط من كتب خلال (أيام)')} optional inputMode="numeric" dir="ltr" value={draft.audience.wrote_within_days === null ? '' : String(draft.audience.wrote_within_days)}
+              onChange={(value) => { const digits = value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />}
             <DateTimePicker label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')} value={when} from="00:00" to="23:30" clearable optional
               onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} />
-            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
-              {reach !== null && optedOut > 0 && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}</span></p>
+            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{reach === null ? (draft.audience.resend_of ? t('Counting…', 'جارٍ العدّ…') : t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.')) : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
+              {reach !== null && optedOut > 0 && !draft.audience.resend_of && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}</span></p>
           </div>
           <div className="broadcasts-actions">
             <Button tone={review ? 'secondary' : 'main'} icon={<Send />} disabled={busy} disabledReason={missing || undefined} onClick={prepareReview}>{t('Review cost', 'مراجعة التكلفة')}</Button>
@@ -422,7 +441,9 @@ export default function BroadcastsPage() {
             ))}</ul>}
       </section>
       {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} />}
-      <BroadcastResults broadcast={resultsFor} onClose={() => setResultsFor(null)} />
+      <BroadcastResults broadcast={resultsFor} onClose={() => setResultsFor(null)}
+        onResend={canResend && resultsFor ? () => resend(resultsFor) : undefined}
+        resendBlocked={busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : changed ? t('Save or close the open draft first.', 'احفظ المسودة المفتوحة أو أغلقها أولاً.') : undefined} />
     </div>
   );
 }

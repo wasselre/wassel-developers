@@ -345,6 +345,25 @@ can open (the recipients' row rule).
 - Tests: `broadcastResults.test.ts`, `BroadcastResults.render.test.tsx`, `BroadcastsPage.render.test.tsx`,
   `broadcastResults.database.test.ts`, and the rendered check `scripts/product/rendered/whatsapp-official-s2.mjs`.
 
+### Sending again to those not reached (migration `20261221100000`)
+
+A broadcast's results sheet offers «إعادة الإرسال لمن لم تصلهم (N)» when some recipients failed for a reason that can
+pass: Meta held it back (131049), too many in a short time (131056), the sending speed (130429, `RATE_LIMITED`), Meta
+down or in maintenance (131016, 131057, `META_UNAVAILABLE`), no reason given (131000), or the line not active at their
+turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_private.wa_broadcast_retryable` and
+`RETRYABLE` in `src/lib/whatsappCloud/broadcastResults.ts`. The «لم تصل» box says how many of them can be sent again.
+
+- Its own permission, `whatsapp.broadcasts.resend` (WhatsApp workspace), seeded when the key is first added to every
+  role that holds `whatsapp.broadcasts.send`, so the release changes no one's access; a replay never gives back a grant
+  the owner took away. The action is hidden without it, and the audience gives nobody to a person without it.
+- The action opens a new, unsaved draft «إعادة إرسال: <name>» with the same line, template and values. Its audience is
+  `{"resend_of": "<id>"}`: tags and days are not used and not shown. Saving, the cost review and scheduling are those of
+  any broadcast, and the recipients are taken when it is scheduled, as the person may see them then, leaving out anyone
+  who asked to stop since or whose client was closed. The draft can be edited (template, name) before it goes.
+- Greyed while the broadcast still sends («انتظر حتى ينتهي إرسال هذه الرسالة.»), and while another draft is open with
+  unsaved changes.
+- A failure that will not pass (not on WhatsApp, turned off marketing, template or account problems) is never sent again.
+
 Next piece of this step: consent.
 
 Meta's alerts as in-app notices come with «usage and alerts».

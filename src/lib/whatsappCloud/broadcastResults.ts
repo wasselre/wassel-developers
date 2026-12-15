@@ -14,6 +14,8 @@ export interface BroadcastReport {
   read: number;
   replied: number;
   failed: number;
+  /** Of the failed, those whose reason can pass: they may be sent the broadcast again. */
+  retryable: number;
   skipped: number;
 }
 
@@ -112,6 +114,18 @@ const SKIPPED: Record<string, Words> = {
   broadcast_stopped: ['Left out: the broadcast was stopped before their turn.', 'لم تُرسل: أُوقفت الرسالة الجماعية قبل دوره.'],
   template_changed: ['Left out: the template changed before their turn.', 'لم تُرسل: تغيّر القالب قبل دوره.'],
 };
+
+/** Failures that can pass (Meta held it back, too many in a short time, the sending speed, Meta down or in
+ * maintenance, no reason given, the line not active at their turn). The database keeps the same list
+ * (app_private.wa_broadcast_retryable, migration 20261221100000). */
+export const RETRYABLE: ReadonlySet<string> = new Set(['131049', '131056', '130429', '131057', '131016', '131000', 'LINE_NOT_ACTIVE', 'RATE_LIMITED', 'META_UNAVAILABLE']);
+
+/** Whether a failed recipient may be sent the broadcast again. */
+export function isRetryable(row: Pick<BroadcastRecipient, 'status' | 'error'>): boolean {
+  if (row.status !== 'failed') return false;
+  const code = row.error?.meta_code ?? row.error?.code;
+  return code !== null && code !== undefined && RETRYABLE.has(String(code));
+}
 
 /** Why this recipient was not reached, in plain words; null when nothing went wrong. */
 export function recipientReason(row: Pick<BroadcastRecipient, 'status' | 'error'>, ar: boolean): string | null {

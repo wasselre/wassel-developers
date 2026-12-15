@@ -1,6 +1,7 @@
 /**
  * Campaign results per recipient (migration 20261219600000): receipt times, the report, the paged list with its
- * groups and search, who wrote back, and taking a scheduled broadcast back to drafts. Real migrations in a
+ * groups and search, who wrote back, taking a scheduled broadcast back to drafts, and sending it again to those not
+ * reached for a reason that can pass (migration 20261221100000). Real migrations in a
  * throwaway database; synthetic data only.
  */
 import { readFileSync } from 'node:fs';
@@ -23,6 +24,17 @@ beforeAll(async () => {
   db = await bootAssistantDatabase('./');
   await prepareSignupDatabase(db);
   await db.exec(readFileSync('supabase/migrations/20261219600000_whatsapp_broadcast_results.sql', 'utf8'));
+  // The WhatsApp workspace (20261218400000) needs tables this foundation leaves out; its kind and its send key, held by
+  // the Sales manager role, stand in for it so the resend key has someone to reach.
+  await db.exec(`ALTER TABLE app_permission_catalog DROP CONSTRAINT IF EXISTS app_permission_catalog_workspace_kind_check;
+    INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort)
+      VALUES ('whatsapp.broadcasts.send', 'whatsapp', false, false, 'Send broadcasts', 'إرسال الرسائل الجماعية', 51) ON CONFLICT (key) DO NOTHING;
+    INSERT INTO app_workspace_role_permissions(role_id, permission_key, scope)
+      SELECT r.id, 'whatsapp.broadcasts.send', 'all' FROM app_workspace_roles r JOIN app_workspaces w ON w.id = r.workspace_id WHERE w.kind = 'sales' AND r.key = 'manager'
+      ON CONFLICT DO NOTHING;
+    -- From 20261213170000, which this chain stops before: no client here is retired.
+    CREATE FUNCTION app_private.whatsapp_chat_client_retired(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';`);
+  await db.exec(readFileSync('supabase/migrations/20261221100000_whatsapp_broadcast_resend.sql', 'utf8'));
   chatsModel = await scalar<string>("select id from models where name='chats'");
   // As on a company: signed-in people read the chat history under its row rules (the foundation leaves the grant out).
   await db.exec('GRANT SELECT ON public.chat_messages TO authenticated');
@@ -117,7 +129,7 @@ describe('report and list', () => {
 
   it('counts each group once, with delivered including read and replied only among the reached', async () => {
     const report = await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [b]));
-    expect(report).toEqual({ total: 6, waiting: 1, reached: 3, delivered: 2, read: 1, replied: 2, failed: 1, skipped: 1 });
+    expect(report).toEqual({ total: 6, waiting: 1, reached: 3, delivered: 2, read: 1, replied: 2, failed: 1, retryable: 1, skipped: 1 });
   });
 
   it('lists one page newest change first, with the total that matches, and filters by group', async () => {
@@ -228,5 +240,64 @@ describe('back to drafts', () => {
   it('is for the service only: a person goes through the endpoint, which releases the hold', async () => {
     const b = await broadcast(9024, 'scheduled', { version: 1 });
     await expect(as(PEOPLE.owner, () => q('select public.app_whatsapp_broadcast_unschedule($1,$2)', [b, 1]))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('sending again', () => {
+  let b = '';
+  const people: Record<string, { id: string; wid: string }> = {};
+  beforeAll(async () => {
+    b = await broadcast(9600);
+    const rows: Array<[string, string, Record<string, unknown> | null]> = [
+      ['Held', 'failed', { code: 131049 }], ['Busy', 'failed', { code: 'RATE_LIMITED', meta_code: 130429 }], ['Down', 'failed', { code: 'LINE_NOT_ACTIVE' }],
+      ['Gone', 'failed', { code: 131026 }], ['NoMarketing', 'failed', { code: 131050 }], ['Reached', 'delivered', null], ['Stopped', 'failed', { code: 131049 }],
+    ];
+    for (const [index, [name, status, error]] of rows.entries()) {
+      people[name] = await chat(9700 + index, name);
+      await recipient(b, people[name]!, name, status, { error, sent_at: status === 'delivered' ? '2026-12-01T09:00:00Z' : null });
+    }
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, source) values ($1, 'keyword')`, [people.Stopped!.wid]);
+  });
+  const audience = (person: string, value: Record<string, unknown>) => as(person, () => q<{ name: string }>(
+    'select name from app_private.whatsapp_audience($1) order by name', [JSON.stringify(value)]));
+
+  it('takes only those not reached for a reason that can pass, leaving out who asked to stop', async () => {
+    expect((await audience(PEOPLE.owner, { resend_of: b })).map((r) => r.name)).toEqual(['Busy', 'Down', 'Held']);
+    const report = await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [b]));
+    expect(report).toMatchObject({ failed: 6, retryable: 4 });
+  });
+
+  it('ignores tags and days on a resend, and a resend of nothing gives nobody', async () => {
+    expect((await audience(PEOPLE.owner, { resend_of: b, wrote_within_days: 1 })).map((r) => r.name)).toEqual(['Busy', 'Down', 'Held']);
+    expect(await audience(PEOPLE.owner, { resend_of: 'not-an-id' })).toEqual([]);
+    expect(await audience(PEOPLE.owner, { resend_of: uuid(9601) })).toEqual([]);
+  });
+
+  it('gives nobody to a person without the resend key', async () => {
+    expect(await as(PEOPLE.other, () => scalar('select app_private.has($1,$2)', ['whatsapp', 'whatsapp.broadcasts.resend']))).toBe(false);
+    expect(await audience(PEOPLE.other, { resend_of: b })).toEqual([]);
+  });
+
+  it('seeds the key to every role that sends broadcasts, once, and keeps the owner\'s removal on a replay', async () => {
+    const missing = await scalar<number>(`select count(*)::int from app_workspace_role_permissions s where s.permission_key = 'whatsapp.broadcasts.send'
+      and not exists (select 1 from app_workspace_role_permissions r where r.role_id = s.role_id and r.permission_key = 'whatsapp.broadcasts.resend')`);
+    expect(missing).toBe(0);
+    const removed = await scalar<number>(`with d as (delete from app_workspace_role_permissions where permission_key = 'whatsapp.broadcasts.resend' returning 1) select count(*)::int from d`);
+    expect(removed).toBe(1);
+    await db.exec(readFileSync('supabase/migrations/20261221100000_whatsapp_broadcast_resend.sql', 'utf8'));
+    expect(await scalar<number>(`select count(*)::int from app_workspace_role_permissions where permission_key = 'whatsapp.broadcasts.resend'`)).toBe(0);
+    expect(await scalar('select workspace_kind from app_permission_catalog where key = $1', ['whatsapp.broadcasts.resend'])).toBe('whatsapp');
+  });
+
+  it('schedules a resend draft for the chosen recipients, as the caller', async () => {
+    await q(`insert into app_whatsapp_templates(template_id, waba_id, name, language, category, status, components)
+      select '900961', l.waba_id, 'launch', 'ar', 'MARKETING', 'APPROVED', '[]'::jsonb from app_whatsapp_cloud_lines l where l.session_name = 'app_cloud_a'
+      on conflict do nothing`);
+    const draft = uuid(9602);
+    await q(`insert into app_whatsapp_broadcasts(id,name,session_name,template_name,template_language,status,audience,version)
+      values ($1,'Launch again','app_cloud_a','launch','ar','draft',$2,1)`, [draft, JSON.stringify({ include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: b })]);
+    await as(PEOPLE.owner, () => q('select public.app_whatsapp_broadcast_schedule($1, null, 1)', [draft]));
+    expect((await q<{ name: string }>('select name from app_whatsapp_broadcast_recipients where broadcast_id = $1 order by name', [draft])).map((r) => r.name))
+      .toEqual(['Busy', 'Down', 'Held']);
   });
 });

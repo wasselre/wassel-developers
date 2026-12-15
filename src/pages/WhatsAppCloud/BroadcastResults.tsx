@@ -53,9 +53,13 @@ function noteFor(row: Row, ar: boolean, when: (at: string | null) => string): st
   return row.replied_at ? (ar ? `كتب بعدها: ${when(row.replied_at)}` : `Wrote back: ${when(row.replied_at)}`) : '';
 }
 
-export default function BroadcastResults({ broadcast, onClose }: {
+export default function BroadcastResults({ broadcast, onClose, onResend, resendBlocked }: {
   broadcast: { id: string; name: string; total?: number } | null;
   onClose: () => void;
+  /** Given only to a holder of `whatsapp.broadcasts.resend`: start a draft for those not reached for a reason that can pass. */
+  onResend?: () => void;
+  /** Why sending again must wait (another draft open, a step running). */
+  resendBlocked?: string;
 }) {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
@@ -155,7 +159,8 @@ export default function BroadcastResults({ broadcast, onClose }: {
     { key: 'replied', label: t('Replied', 'الرد'), value: share(report.replied, report.reached), selected: group === 'replied', onSelect: pick('replied'),
       hint: t(`${count(report.replied, ar)} wrote after it reached them`, `ردّ ${count(report.replied, ar)} بعد وصولها`) },
     { key: 'failed', label: t('Not delivered', 'لم تصل'), value: report.failed, tone: report.failed > 0 ? 'danger' as const : 'default' as const,
-      selected: group === 'failed', onSelect: pick('failed') },
+      selected: group === 'failed', onSelect: pick('failed'),
+      hint: report.retryable > 0 ? t(`${count(report.retryable, ar)} for a reason that can pass`, `${count(report.retryable, ar)} منها لسبب مؤقت`) : undefined },
   ];
 
   const when = (value: string | null) => value ? formatFull(new Date(value), new Date(), ar ? 'ar' : 'en') : '';
@@ -164,7 +169,12 @@ export default function BroadcastResults({ broadcast, onClose }: {
   const title = broadcast ? t(`Results: ${broadcast.name}`, `نتائج: ${broadcast.name}`) : t('Results', 'النتائج');
 
   return (
-    <Overlay open={!!broadcast} onClose={close} title={title} size="wide" phonePresentation="full-screen">
+    <Overlay open={!!broadcast} onClose={close} title={title} size="wide" phonePresentation="full-screen"
+      primary={onResend && report && report.retryable > 0 ? {
+        label: t(`Send again to ${count(report.retryable, false)} not reached`, `إعادة الإرسال لمن لم تصلهم (${count(report.retryable, ar)})`),
+        onClick: () => { close(); onResend(); },
+        disabledReason: report.waiting > 0 ? t('Wait until the broadcast finishes sending.', 'انتظر حتى ينتهي إرسال هذه الرسالة.') : resendBlocked,
+      } : undefined}>
       <div className="broadcast-results grid min-w-0 gap-4" dir={ar ? 'rtl' : 'ltr'}>
         {status === 'failed' && !report
           ? <FailedState message={t('The results could not be loaded. Nothing changed. Try again.', 'تعذّر تحميل النتائج. لم يتغيّر شيء. أعد المحاولة.')} attempt={attempt} onRetry={load} />

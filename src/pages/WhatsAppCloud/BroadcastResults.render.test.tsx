@@ -7,12 +7,12 @@ import type { BroadcastRecipient, BroadcastReport } from '@/lib/whatsappCloud/br
 // pass on what they were given.
 const f = vi.hoisted(() => ({
   language: 'en', inbox: true, report: vi.fn(), recipients: vi.fn(),
-  list: null as null | Record<string, unknown>, controls: null as null | Record<string, unknown>, figures: null as null | Record<string, unknown>,
+  list: null as null | Record<string, unknown>, overlay: null as null | Record<string, unknown>, controls: null as null | Record<string, unknown>, figures: null as null | Record<string, unknown>,
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: unknown) => unknown) => selector({ language: f.language, models: [{ id: 'm-chats', name: 'chats' }] }) }));
 vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => f.inbox, usePermission: () => true }));
 vi.mock('@/lib/whatsappCloud/data', () => ({ broadcastReport: f.report, broadcastRecipients: f.recipients }));
-vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: ({ open, title, children }: { open: boolean; title: string; children: unknown }) => open ? <section aria-label={title}>{children as never}</section> : null }));
+vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: (props: { open: boolean; title: string; children: unknown }) => { f.overlay = props; return props.open ? <section aria-label={props.title}>{props.children as never}</section> : null; } }));
 vi.mock('@/components/ui/standard/DataList', () => ({ DataList: (props: Record<string, unknown>) => { f.list = props; return <p>list</p>; } }));
 vi.mock('@/components/ui/standard/ListControls', () => ({ ListControls: (props: Record<string, unknown>) => { f.controls = props; return <p>controls</p>; } }));
 vi.mock('@/components/ui/standard/KeyFigure', () => ({ KeyFigures: (props: Record<string, unknown>) => { f.figures = props; return <p>figures</p>; } }));
@@ -23,14 +23,14 @@ vi.mock('@/components/ui/standard/States', () => ({
 
 import BroadcastResults from './BroadcastResults';
 
-const report: BroadcastReport = { total: 240, waiting: 0, reached: 216, delivered: 210, read: 152, replied: 31, failed: 14, skipped: 10 };
+const report: BroadcastReport = { total: 240, waiting: 0, reached: 216, delivered: 210, read: 152, replied: 31, failed: 14, retryable: 9, skipped: 10 };
 const rows: BroadcastRecipient[] = [
   { chat_record_id: 'r-1', chat_wid: '966501234567@c.us', name: 'Ahmad', status: 'read', error: null, sent_at: '2026-12-01T09:00:00Z', delivered_at: '2026-12-01T09:01:00Z', read_at: '2026-12-01T09:05:00Z', failed_at: null, replied_at: '2026-12-01T09:30:00Z', updated_at: '2026-12-01T09:05:00Z' },
   { chat_record_id: 'r-2', chat_wid: '966507654321@c.us', name: null, status: 'failed', error: { code: 131049 }, sent_at: '2026-12-01T09:00:00Z', delivered_at: null, read_at: null, failed_at: '2026-12-01T09:02:00Z', replied_at: null, updated_at: '2026-12-01T09:02:00Z' },
 ];
 let renderer: ReactTestRenderer | null = null;
-const mount = async () => {
-  await act(async () => { renderer = create(<BroadcastResults broadcast={{ id: 'b-1', name: 'Open house' }} onClose={() => undefined} />); });
+const mount = async (extra: { onResend?: () => void; onClose?: () => void; resendBlocked?: string } = {}) => {
+  await act(async () => { renderer = create(<BroadcastResults broadcast={{ id: 'b-1', name: 'Open house' }} onClose={extra.onClose ?? (() => undefined)} onResend={extra.onResend} resendBlocked={extra.resendBlocked} />); });
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
   return renderer!;
 };
@@ -43,7 +43,7 @@ const cell = (key: string, index: number) => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) });
-  f.language = 'en'; f.inbox = true; f.list = null; f.controls = null; f.figures = null;
+  f.language = 'en'; f.inbox = true; f.list = null; f.overlay = null; f.controls = null; f.figures = null;
   f.report.mockReset().mockResolvedValue(report);
   f.recipients.mockReset().mockResolvedValue({ rows, total: 240 });
 });
@@ -122,5 +122,35 @@ describe('a broadcast\'s results', () => {
     expect(retry.children.join('')).toBe('The results could not be loaded. Nothing changed. Try again.');
     await act(async () => { retry.props.onClick(); await Promise.resolve(); });
     expect(f.figures).not.toBeNull();
+  });
+
+  it('offers to send again to those not reached for a reason that can pass, and only to whoever may', async () => {
+    const onResend = vi.fn(); const onClose = vi.fn();
+    await mount({ onResend, onClose });
+    const items = f.figures!.items as Array<{ key: string; hint?: string }>;
+    expect(items[3]!.hint).toBe('9 for a reason that can pass');
+    const primary = f.overlay!.primary as { label: string; onClick: () => void; disabledReason?: string };
+    expect(primary.label).toBe('Send again to 9 not reached');
+    expect(primary.disabledReason).toBeUndefined();
+    act(() => primary.onClick());
+    expect(onClose).toHaveBeenCalled();
+    expect(onResend).toHaveBeenCalled();
+  });
+
+  it('hides sending again without the key or when nothing can pass, and waits while it still sends or another draft is open', async () => {
+    await mount();
+    expect(f.overlay!.primary).toBeUndefined();
+    await act(async () => { renderer?.unmount(); });
+    f.report.mockResolvedValue({ ...report, retryable: 0 });
+    await mount({ onResend: () => undefined });
+    expect(f.overlay!.primary).toBeUndefined();
+    await act(async () => { renderer?.unmount(); });
+    f.report.mockResolvedValue({ ...report, waiting: 5 });
+    await mount({ onResend: () => undefined, resendBlocked: 'Save or close the open draft first.' });
+    expect((f.overlay!.primary as { disabledReason: string }).disabledReason).toBe('Wait until the broadcast finishes sending.');
+    await act(async () => { renderer?.unmount(); });
+    f.report.mockResolvedValue(report);
+    await mount({ onResend: () => undefined, resendBlocked: 'Save or close the open draft first.' });
+    expect((f.overlay!.primary as { disabledReason: string }).disabledReason).toBe('Save or close the open draft first.');
   });
 });

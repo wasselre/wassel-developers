@@ -112,7 +112,9 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
   // Content counts a requested unit as available (_rollup_status_is, 20261007111625); say so when the numbers differ.
   const quoted = facts.counts?.available_units != null && Number.isFinite(Number(facts.counts.available_units)) ? Number(facts.counts.available_units) : null;
   const quotedNote = counted && counted.total > 0 && quoted != null && quoted !== counted.available
-    ? t(`يَعُدّ المحتوى الوحدات التي عليها طلب حجز ضمن المتاحة، فيذكر ${num(quoted)}.`, `Content counts units with a reservation request as available, so it says ${num(quoted)}.`) : null;
+    ? (quoted === counted.available + counted.requested
+      ? t(`يَعُدّ المحتوى الوحدات التي عليها طلب حجز ضمن المتاحة، فيذكر ${num(quoted)}.`, `Content counts units with a reservation request as available, so it says ${num(quoted)}.`)
+      : t(`يذكر المحتوى أن المتاح ${num(quoted)}.`, `Content says ${num(quoted)} available.`)) : null;
   const approval = facts.approved_version == null ? t('لم يعتمدها أحد بعد.', 'Nobody has approved them yet.')
     : facts.current ? t(`معتمدة كما هي (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'ar')}).`, `Approved as they stand (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'en')}).`)
       : t('تغيّرت منذ آخر اعتماد، فراجعها قبل استعمالها في المحتوى.', 'They changed since they were last approved; check them before content uses them.');

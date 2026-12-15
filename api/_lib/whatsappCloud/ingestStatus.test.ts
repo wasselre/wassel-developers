@@ -39,14 +39,17 @@ describe('a failure receipt', () => {
     expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_marketing_off_flow', { p_chat_wid: '966500000001@c.us', p_chat_record_id: 'rec-1' });
   });
 
-  it('leaves a broadcast (its own trigger records it), another reason and a delivered message alone', async () => {
+  it('leaves a broadcast (its own trigger records it), another reason, a delivered message and a repeated failure alone', async () => {
     f.row = { ...f.row, send_source: 'broadcast' };
     await ingestStatus(failed(131050));
     f.row = { ...f.row, send_source: 'flow' };
     await ingestStatus(failed(131026));
     f.row = { ...f.row, ack: 'delivered' };
     await ingestStatus(failed(131050));
+    // A repeated or late copy of a receipt already recorded as failed: the team may have restored marketing since.
+    f.row = { ...f.row, ack: 'failed' };
+    await ingestStatus(failed(131050));
     expect(f.rpc).not.toHaveBeenCalled();
-    expect(f.updates).toHaveLength(2);
+    expect(f.updates).toHaveLength(3);
   });
 });

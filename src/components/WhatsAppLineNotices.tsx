@@ -155,7 +155,7 @@ export default function WhatsAppLineNotices() {
           <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-sand/40">
             <h4 ref={headingRef} tabIndex={-1} className="font-bold text-chocolate text-sm outline-none">{label}</h4>
             {news.length > 1 && (
-              <Button tone="quiet" busy={clearing} onClick={() => void readAll()}>{isAr ? 'إخفاء الكل' : 'Dismiss all'}</Button>
+              <Button tone="quiet" busy={clearing} onClick={() => void readAll()}>{anyDown ? (isAr ? 'إخفاء تنبيهات ميتا' : 'Dismiss Meta alerts') : (isAr ? 'إخفاء الكل' : 'Dismiss all')}</Button>
             )}
           </div>
           <div className="max-h-[60vh] overflow-y-auto">

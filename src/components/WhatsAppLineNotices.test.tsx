@@ -87,12 +87,12 @@ describe('the header\'s WhatsApp alerts', () => {
   it('dismisses every Meta notice at once, leaving a line down to close itself', async () => {
     state.rows = [row('d1', 'whatsapp_line_down', 'Down'), row('m1', 'whatsapp_meta_alert', 'a'), row('m2', 'whatsapp_meta_alert', 'b')];
     const r = await mountOpen();
-    const all = r.root.findAll((n) => n.type === 'button' && words(n.children).includes('Dismiss all'))[0]!;
+    const all = r.root.findAll((n) => n.type === 'button' && words(n.children).includes('Dismiss Meta alerts'))[0]!;
     await act(async () => { all.props.onClick({ preventDefault() {}, stopPropagation() {} }); });
     expect(state.read).toEqual(['m1', 'm2']);
     state.rows = [row('d1', 'whatsapp_line_down', 'Down'), row('m1', 'whatsapp_meta_alert', 'a')];
     const one = await mountOpen();
-    expect(one.root.findAll((n) => n.type === 'button' && words(n.children).includes('Dismiss all'))).toHaveLength(0);
+    expect(one.root.findAll((n) => n.type === 'button' && /Dismiss (all|Meta alerts)/.test(words(n.children)))).toHaveLength(0);
   });
 
   it('starts again for another person signing in on the same page: their waiting news is not toasted', async () => {

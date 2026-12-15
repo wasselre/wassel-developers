@@ -148,7 +148,7 @@ interface Applied {
   retry: boolean;
   error: string | null;
   /** The step was not sent and the run goes on: the customer has not agreed to marketing, or turned it off at WhatsApp. */
-  skipped?: 'marketing_off' | 'no_consent';
+  skipped?: SkipReason;
 }
 
 /** A MARKETING template, as Meta classed it for this line's account. */
@@ -163,10 +163,12 @@ async function marketingTemplate(line: CloudLineRecord, name: string, language: 
  * Agreed to marketing now: an agreement recorded and not withdrawn, no stop, and marketing not turned off at WhatsApp
  * (app_whatsapp_marketing_consent, docs/whatsapp/workspace.md "Consent").
  */
-async function marketingConsent(chatWid: string): Promise<boolean> {
-  const { data, error } = await db().rpc('app_whatsapp_marketing_consent', { p_chat_wid: chatWid });
+type SkipReason = 'marketing_off' | 'no_consent' | 'stopped';
+/** Why a marketing message may not go to this customer now (a stop, marketing off in WhatsApp, no consent), or null. */
+async function marketingBlock(chatWid: string): Promise<SkipReason | null> {
+  const { data, error } = await db().rpc('app_whatsapp_marketing_block', { p_chat_wid: chatWid });
   if (error) throw new Error(`Consent: ${error.message}`);
-  return data === true;
+  return data === 'marketing_off' || data === 'no_consent' || data === 'stopped' ? data : null;
 }
 
 /** Meta's 131050 on a flow's template: recorded as for a broadcast, so later marketing skips them too. */
@@ -224,8 +226,9 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
         break;
       case 'template':
         // A marketing step goes only to a customer who agreed to marketing; the run goes on (as a broadcast skips).
-        if (await marketingTemplate(line, action.name, action.language) && !await marketingConsent(run.chat_wid)) {
-          return { ok: true, retry: false, error: null, skipped: 'no_consent' };
+        if (await marketingTemplate(line, action.name, action.language)) {
+          const blocked = await marketingBlock(run.chat_wid);
+          if (blocked) return { ok: true, retry: false, error: null, skipped: blocked };
         }
         sent = await sendCloudTemplate(line, phone, { name: action.name, language: action.language, bodyParams: action.params, shape: action.shape ?? null }, reference);
         break;

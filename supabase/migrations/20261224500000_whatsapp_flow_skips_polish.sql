@@ -1,7 +1,9 @@
 -- WhatsApp workspace polish (docs/whatsapp/workspace.md "Consent" and "Marketing turned off at WhatsApp"):
 -- 1. A flow's run keeps why its last marketing step did not go and when (`last_skip_reason`, `last_skip_at`), and how
---    many of its skips were for no recorded consent (`consent_skipped`, a part of `marketing_skipped`), so the flow's
---    card can give each reason its own figure.
+--    many of its skips were for no recorded consent (`consent_skipped`) and for marketing turned off in WhatsApp
+--    (`off_skipped`), both parts of `marketing_skipped`, so the flow's card can give each reason its own figure. The
+--    rest (a stop, or a run counted before this migration) has no reason and is shown as such. The runner asks the
+--    reason of `app_whatsapp_marketing_block` (service only): stop first, then marketing off, then no consent.
 -- 2. The conversation says it: `app_whatsapp_chat_flow_skip` gives the newest skip for no consent in the last 30 days,
 --    while the customer still has no consent, to a person who may open that conversation. A skip because the customer
 --    turned marketing off needs no line of its own: the stop line already says marketing is off.
@@ -16,18 +18,19 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS consent_skipped integer NOT NULL DEFAULT 0;
+ALTER TABLE public.app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS off_skipped integer NOT NULL DEFAULT 0;
 ALTER TABLE public.app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS last_skip_reason text;
 ALTER TABLE public.app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS last_skip_at timestamptz;
 DO $c$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'app_whatsapp_flow_runs_consent_skipped_check'
                  AND conrelid = 'public.app_whatsapp_flow_runs'::regclass) THEN
     ALTER TABLE public.app_whatsapp_flow_runs ADD CONSTRAINT app_whatsapp_flow_runs_consent_skipped_check
-      CHECK (consent_skipped >= 0 AND consent_skipped <= marketing_skipped);
+      CHECK (consent_skipped >= 0 AND off_skipped >= 0 AND consent_skipped + off_skipped <= marketing_skipped);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'app_whatsapp_flow_runs_last_skip_reason_check'
                  AND conrelid = 'public.app_whatsapp_flow_runs'::regclass) THEN
     ALTER TABLE public.app_whatsapp_flow_runs ADD CONSTRAINT app_whatsapp_flow_runs_last_skip_reason_check
-      CHECK (last_skip_reason IS NULL OR last_skip_reason IN ('marketing_off', 'no_consent'));
+      CHECK (last_skip_reason IS NULL OR last_skip_reason IN ('marketing_off', 'no_consent', 'stopped'));
   END IF;
 END $c$;
 CREATE INDEX IF NOT EXISTS app_whatsapp_flow_runs_skip ON public.app_whatsapp_flow_runs(chat_wid, last_skip_at DESC)
@@ -37,12 +40,13 @@ CREATE INDEX IF NOT EXISTS app_whatsapp_flow_runs_skip ON public.app_whatsapp_fl
 CREATE OR REPLACE FUNCTION public.app_whatsapp_flow_run_skipped(p_run uuid, p_lease uuid, p_reason text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  IF p_reason IS NULL OR p_reason NOT IN ('marketing_off', 'no_consent') THEN
+  IF p_reason IS NULL OR p_reason NOT IN ('marketing_off', 'no_consent', 'stopped') THEN
     RAISE EXCEPTION 'Unknown skip reason' USING ERRCODE = '22023';
   END IF;
   UPDATE public.app_whatsapp_flow_runs
      SET marketing_skipped = marketing_skipped + 1,
          consent_skipped = consent_skipped + CASE WHEN p_reason = 'no_consent' THEN 1 ELSE 0 END,
+         off_skipped = off_skipped + CASE WHEN p_reason = 'marketing_off' THEN 1 ELSE 0 END,
          last_skip_reason = p_reason,
          last_skip_at = now()
    WHERE id = p_run AND lease_token = p_lease;
@@ -50,13 +54,27 @@ END $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_flow_run_skipped(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_flow_run_skipped(uuid, uuid, text) TO service_role;
 
--- As 20261221800000, plus consent_skipped: the part of marketing_skipped that was for no recorded consent.
+-- Why a marketing message may not go to this customer now, or null when it may: 'stopped' (they asked to stop),
+-- 'marketing_off' (turned off in WhatsApp), 'no_consent' (no agreement where one is required, or it was withdrawn).
+-- The flows' check, for the server; the order is the order the conversation's lines say it.
+CREATE OR REPLACE FUNCTION public.app_whatsapp_marketing_block(p_chat_wid text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE
+    WHEN app_private.wa_marketing_consent(p_chat_wid) THEN NULL
+    WHEN EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_chat_wid) THEN 'stopped'
+    WHEN EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = p_chat_wid AND m.back_at IS NULL) THEN 'marketing_off'
+    ELSE 'no_consent' END
+$$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_marketing_block(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_marketing_block(text) TO service_role;
+
+-- As 20261221800000, plus consent_skipped and off_skipped: the parts of marketing_skipped for each reason.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_flow_stats() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
   IF NOT (app_private.has('sales', 'automations.view') OR app_private.has('sales', 'automations.manage')) THEN RAISE EXCEPTION 'Flow permission required' USING ERRCODE = '42501'; END IF;
   RETURN coalesce((SELECT jsonb_object_agg(s.flow_id, jsonb_build_object('started', s.started, 'live', s.live, 'done', s.done, 'handed_off', s.handed_off, 'failed', s.failed,
-      'last_error', s.last_error, 'marketing_skipped', s.marketing_skipped, 'consent_skipped', s.consent_skipped))
+      'last_error', s.last_error, 'marketing_skipped', s.marketing_skipped, 'consent_skipped', s.consent_skipped, 'off_skipped', s.off_skipped))
     FROM (SELECT flow_id, count(*) AS started,
                  count(*) FILTER (WHERE status IN ('running', 'waiting_reply', 'waiting_timer')) AS live,
                  count(*) FILTER (WHERE status = 'done') AS done,
@@ -64,7 +82,8 @@ BEGIN
                  count(*) FILTER (WHERE status = 'failed') AS failed,
                  (array_agg(last_error ORDER BY updated_at DESC) FILTER (WHERE status = 'failed'))[1] AS last_error,
                  coalesce(sum(marketing_skipped), 0) AS marketing_skipped,
-                 coalesce(sum(consent_skipped), 0) AS consent_skipped
+                 coalesce(sum(consent_skipped), 0) AS consent_skipped,
+                 coalesce(sum(off_skipped), 0) AS off_skipped
             FROM public.app_whatsapp_flow_runs WHERE started_at > now() - interval '30 days' GROUP BY flow_id) s), '{}'::jsonb);
 END $$;
 
@@ -120,6 +139,18 @@ AS $$ SELECT coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'kind', n.kind, '
 REVOKE ALL ON FUNCTION public.app_whatsapp_line_notices() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_line_notices() TO authenticated, service_role;
 
+-- Whether this number has any consent record, a stop or marketing off. Read as the definer, keyed by number: those
+-- rows' own row security follows their chat record, which may be null or another record of the same number. Used
+-- only for conversations the person's row security already shows (below), so it tells them a yes or no about those.
+CREATE OR REPLACE FUNCTION app_private.wa_has_consent_state(p_chat_wid text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid)
+      OR EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_chat_wid)
+      OR EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = p_chat_wid AND m.back_at IS NULL)
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_has_consent_state(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_has_consent_state(text) TO authenticated, service_role;
+
 -- As 20261222100000, plus the view 'none'. Runs as the person: only conversations their row security shows.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_consent_list(p_view text, p_search text DEFAULT NULL, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -146,9 +177,7 @@ BEGIN
              'none' AS how, NULL::text AS wording, NULL::uuid AS done_by
         FROM public.records r JOIN public.models md ON md.id = r.model_id AND md.name = 'chats'
        WHERE r.data->>'wid' LIKE '%@c.us'
-         AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = r.data->>'wid')
-         AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = r.data->>'wid')
-         AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = r.data->>'wid' AND m.back_at IS NULL)
+         AND NOT app_private.wa_has_consent_state(r.data->>'wid')
        ORDER BY r.data->>'wid', r.updated_at DESC) without_record
   ), seen AS (
     SELECT p.*, r.data->>'phone' AS phone,

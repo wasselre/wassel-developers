@@ -97,7 +97,7 @@ export default function UsageSection({ ar }: { ar: boolean }) {
             render: (row) => (row.phone ? <bdi dir="ltr">{phoneText(row.phone)}</bdi> : '—') },
           // On a phone a line's card has one "Use" fact that fits its kind (m7): an employee line has no Meta messages
           // and an official number no cloud-phone data, so neither shows a row of dashes.
-          ...(phone ? [{ key: 'use', kind: 'text' as const, phone: 'fact' as const, label: t('Use this month', 'الاستهلاك'), value: (row: Row) => (useText(row)),
+          ...(phone ? [{ key: 'use', kind: 'text' as const, phone: 'fact' as const, label: t("This month's use", 'استهلاك الشهر'), value: (row: Row) => (useText(row)),
             render: (row: Row) => <bdi>{useText(row)}</bdi> }] : []),
           { key: 'marketing', kind: 'number', phone: false, label: t('Marketing', 'تسويقية'), value: (row) => (official(row) ? Number(row.meta_marketing ?? 0) : null),
             render: (row) => (official(row) ? num(row.meta_marketing) : '—') },

@@ -25,7 +25,8 @@ const TEXT = {
     marketingConsequence: 'فقط إذا أعاد العميل تفعيلها في واتساب أو طلبها منك. إن بقيت موقوفة لدى واتساب يُسجَّل ذلك من جديد مع أول رسالة تسويقية. يُحفظ اسمك والوقت.',
     marketingAction: 'إعادة الرسائل التسويقية',
     marketingStill: 'لم يتغيّر شيء: ما زالت الرسائل التسويقية متوقفة. أعد المحاولة.',
-    flowSkipped: (name: string) => (name ? `لم يُرسل المسار الآلي «${name}» رسالة تسويقية لعدم وجود موافقة مسجّلة` : 'لم يُرسل مسار آلي رسالة تسويقية لعدم وجود موافقة مسجّلة'),
+    // The flow's name keeps its own direction (<bdi>): a Latin name or one ending in a digit must not move the words around it.
+    flowSkipped: (name: string) => (name ? <>لم يُرسل المسار الآلي «<bdi>{name}</bdi>» رسالة تسويقية لعدم وجود موافقة مسجّلة</> : 'لم يُرسل مسار آلي رسالة تسويقية لعدم وجود موافقة مسجّلة'),
     recordConsent: 'تسجيل الموافقة',
     viewConsent: 'عرض الموافقة',
   },
@@ -43,7 +44,7 @@ const TEXT = {
     marketingConsequence: 'Only if the customer turned them back on in WhatsApp or asked you for them. If they are still off at WhatsApp, that is recorded again with the first marketing message. Your name and the time are kept.',
     marketingAction: 'Send marketing again',
     marketingStill: 'Nothing changed: marketing messages are still off. Try again.',
-    flowSkipped: (name: string) => (name ? `Flow "${name}" did not send a marketing message: no recorded consent` : 'A flow did not send a marketing message: no recorded consent'),
+    flowSkipped: (name: string) => (name ? <>Flow “<bdi>{name}</bdi>” did not send a marketing message: no recorded consent</> : 'A flow did not send a marketing message: no recorded consent'),
     recordConsent: 'Record consent',
     viewConsent: 'View consent',
   },

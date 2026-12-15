@@ -219,6 +219,8 @@ export interface FlowStats {
   /** The part of `marketing_skipped` that was for no recorded consent (migration 20261224500000); the rest were
    *  customers who turned marketing off in WhatsApp. */
   consent_skipped?: number;
+  /** The part of `marketing_skipped` for marketing turned off in WhatsApp (migration 20261224500000). */
+  off_skipped?: number;
 }
 
 export interface FlowRun {

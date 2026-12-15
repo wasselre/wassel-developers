@@ -210,7 +210,9 @@ export async function ingestStatus(status: CloudStatus): Promise<void> {
   // Meta's 131050 can come on the receipt rather than the send. A broadcast's is recorded by its own trigger; a flow's
   // is recorded here as the runner records one in the send answer, so later marketing skips this customer too.
   const row = data as { chat_wid?: string | null; conversation_record_id?: string | null; send_source?: string | null };
-  if (String(first?.code ?? '') === '131050' && row.send_source === 'flow' && row.chat_wid) {
+  // Only on the message's first failure: a repeated or late copy of the same receipt must not turn marketing off again
+  // for a customer the team has since restored.
+  if (current !== 'failed' && String(first?.code ?? '') === '131050' && row.send_source === 'flow' && row.chat_wid) {
     const { error: offError } = await supa.rpc('app_whatsapp_marketing_off_flow', { p_chat_wid: row.chat_wid, p_chat_record_id: row.conversation_record_id ?? null });
     if (offError) throw new Error(`WhatsApp marketing off: ${offError.message}`);
   }

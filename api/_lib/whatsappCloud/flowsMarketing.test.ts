@@ -36,7 +36,9 @@ const graph = { version: 1, start: 'tpl', nodes: [
 const run = { id: 'r1', flow_id: 'f1', session_name: 'app_official', chat_wid: '966511111111@c.us', chat_record_id: 'c1', contact_name: null,
   status: 'running', state: { node: 'tpl', waiting: null, vars: {}, steps: 0 }, lease_token: 't1' };
 
-const consent = (agreed: boolean) => f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_whatsapp_marketing_consent' ? agreed : null, error: null }));
+// The reason the database gives for not sending marketing now; null when it may go.
+const block = (reason: string | null) => f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_whatsapp_marketing_block' ? reason : null, error: null }));
+const consent = (agreed: boolean) => block(agreed ? null : 'no_consent');
 
 beforeEach(() => {
   f.rpc.mockReset(); consent(true); f.updates = []; f.upserts = []; f.lists = {}; f.line.mockReset().mockResolvedValue(line); f.send.mockReset();
@@ -55,6 +57,17 @@ describe('a marketing step in a flow', () => {
     expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'done' });
   });
 
+  it('counts the reason the database gives: marketing off in WhatsApp or a stop is not called "no consent"', async () => {
+    f.rows.app_whatsapp_templates = { category: 'MARKETING' };
+    block('marketing_off');
+    await advanceRun('r1', 't1', { type: 'none' });
+    block('stopped');
+    await advanceRun('r1', 't1', { type: 'none' });
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.rpc.mock.calls.filter(([name]) => name === 'app_whatsapp_flow_run_skipped').map(([, args]) => (args as { p_reason: string }).p_reason))
+      .toEqual(['marketing_off', 'marketing_off', 'stopped', 'stopped']);
+  });
+
   it('still goes when the template is not marketing, or the customer agreed', async () => {
     f.send.mockResolvedValue({ ok: true, wid: 'wamid.1' });
     f.rows.app_whatsapp_templates = { category: 'UTILITY' };
@@ -64,7 +77,7 @@ describe('a marketing step in a flow', () => {
     f.send.mockClear();
     f.rows.app_whatsapp_templates = { category: 'MARKETING' };
     consent(true);
-    expect(f.rpc).not.toHaveBeenCalledWith('app_whatsapp_marketing_consent', expect.anything());
+    expect(f.rpc).not.toHaveBeenCalledWith('app_whatsapp_marketing_block', expect.anything());
     await advanceRun('r1', 't1', { type: 'none' });
     expect(f.send).toHaveBeenCalledTimes(2);
   });

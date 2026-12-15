@@ -276,10 +276,11 @@ describe('a flow step skipped for no consent (migration 20261224500000)', () => 
     await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r2, lease]));
     await expect(service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'other')`, [r1, lease]))).rejects.toThrow(/Unknown skip reason/);
     await expect(as(PEOPLE.owner, () => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r1, lease]))).rejects.toThrow(/permission denied/);
-    expect((await q('select marketing_skipped, consent_skipped, last_skip_reason from app_whatsapp_flow_runs where id = $1', [r1]))[0])
-      .toEqual({ marketing_skipped: 2, consent_skipped: 1, last_skip_reason: 'marketing_off' });
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'stopped')`, [r2, lease]));
+    expect((await q('select marketing_skipped, consent_skipped, off_skipped, last_skip_reason from app_whatsapp_flow_runs where id = $1', [r1]))[0])
+      .toEqual({ marketing_skipped: 2, consent_skipped: 1, off_skipped: 1, last_skip_reason: 'marketing_off' });
     const stats = await as(PEOPLE.owner, () => scalar<Record<string, Record<string, number>>>('select public.app_whatsapp_flow_stats()'));
-    expect([Number(stats[flow]!.marketing_skipped), Number(stats[flow]!.consent_skipped)]).toEqual([3, 2]);
+    expect([stats[flow]!.marketing_skipped, stats[flow]!.consent_skipped, stats[flow]!.off_skipped].map(Number)).toEqual([4, 2, 1]);
 
     // The chat's line follows the newest skip for no consent only: r1's last skip was for marketing off.
     const line = (who: string, wid: string) => as(who, () => scalar<Record<string, unknown> | null>('select public.app_whatsapp_chat_flow_skip($1)', [wid]));
@@ -291,9 +292,24 @@ describe('a flow step skipped for no consent (migration 20261224500000)', () => 
     await agree(c);
     expect(await line(PEOPLE.manager, c.wid)).toBeNull();
     await expect(q("update app_whatsapp_flow_runs set consent_skipped = marketing_skipped + 1 where id = $1", [r1])).rejects.toThrow(/consent_skipped_check/);
+    await expect(q("update app_whatsapp_flow_runs set off_skipped = marketing_skipped where id = $1", [r1])).rejects.toThrow(/consent_skipped_check/);
 
     await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
     expect(await scalar<number>("select count(*)::int from pg_proc where proname = 'app_whatsapp_chat_flow_skip'")).toBe(1);
+  });
+
+  it("gives the runner the real reason marketing may not go: a stop, then marketing off, then no consent", async () => {
+    await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
+    const c = await customer();
+    const reason = () => service(() => scalar<string | null>('select public.app_whatsapp_marketing_block($1)', [c.wid]));
+    expect(await reason()).toBe('no_consent');
+    await agree(c);
+    expect(await reason()).toBeNull();
+    await q(`insert into app_whatsapp_marketing_off(chat_wid, chat_record_id, off_at) values ($1,$2,now())`, [c.wid, c.chat]);
+    expect(await reason()).toBe('marketing_off');
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source) values ($1,$2,'keyword')`, [c.wid, c.chat]);
+    expect(await reason()).toBe('stopped');
+    await expect(as(PEOPLE.owner, () => q('select public.app_whatsapp_marketing_block($1)', [c.wid]))).rejects.toThrow(/permission denied/);
   });
 
   it('lists the conversations with no recorded consent as their own group, as the setting counts them', async () => {
@@ -309,6 +325,10 @@ describe('a flow step skipped for no consent (migration 20261224500000)', () => 
     expect((await list('none', c.wid)).rows).toEqual([]);
     expect((await list('agreed', c.wid)).rows).toHaveLength(1);
     await expect(as(PEOPLE.manager, () => q("select public.app_whatsapp_consent_list('other', null)"))).rejects.toThrow(/Unknown list/);
+    // A record the person's row security cannot see (no chat record on it) still keeps the customer out of the group.
+    const d = await customer();
+    await q(`insert into app_whatsapp_opt_ins(chat_wid, chat_record_id, how, wording) values ($1, null, 'call', 'Offers by WhatsApp')`, [d.wid]);
+    expect((await list('none', d.wid)).rows).toEqual([]);
   });
 });
 

@@ -239,23 +239,25 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
             <Num>{t(`${count(stats.started, false)} started · ${count(stats.live, false)} now · ${count(stats.done, false)} finished · ${count(stats.handed_off, false)} to a person · ${count(stats.failed, false)} failed`,
               `${count(stats.started, true)} بدأ · ${count(stats.live, true)} الآن · ${count(stats.done, true)} اكتمل · ${count(stats.handed_off, true)} لموظف · ${count(stats.failed, true)} تعثّر`)}</Num>
           ) : t('no runs', 'لم يعمل')}
-          {/* In the same 30 days: marketing steps the flow did not send, by reason: no recorded consent where the
-              company requires it, or the customer turned marketing off in WhatsApp. Before 20261224500000 a run
-              kept no reason, so those count as turned off. */}
-          {stats && (stats.marketing_skipped ?? 0) > 0 && (() => {
-            const noConsent = Math.min(stats.consent_skipped ?? 0, stats.marketing_skipped!);
-            const off = stats.marketing_skipped! - noConsent;
-            return (
-              <span data-flow-marketing-skipped>
-                {' · '}<span className="font-bold">{t('Marketing not sent:', 'رسائل تسويقية لم تُرسل:')}</span>{' '}
-                <Num>{[
-                  noConsent > 0 ? t(`${count(noConsent, false)} without recorded consent`, `${count(noConsent, true)} لعدم وجود موافقة مسجّلة`) : null,
-                  off > 0 ? t(`${count(off, false)} turned off in WhatsApp`, `${count(off, true)} لأن العميل أوقفها من واتساب`) : null,
-                ].filter(Boolean).join(t(' · ', ' · '))}</Num>
-              </span>
-            );
-          })()}
         </div>
+        {/* In the same 30 days, on its own row: marketing steps the flow did not send, by reason. A run counted before
+            migration 20261224500000 (or a stop) has no recorded reason and is said as such, not guessed (BW-P4). */}
+        {stats && (stats.marketing_skipped ?? 0) > 0 && (() => {
+          const total = stats.marketing_skipped!;
+          const noConsent = Math.min(stats.consent_skipped ?? 0, total);
+          const off = Math.min(stats.off_skipped ?? 0, total - noConsent);
+          const other = total - noConsent - off;
+          return (
+            <div className="min-w-0" data-flow-marketing-skipped>
+              <span className="font-bold">{t('Marketing not sent:', 'رسائل تسويقية لم تُرسل:')}</span>{' '}
+              <Num>{[
+                noConsent > 0 ? t(`no recorded consent ${count(noConsent, false)}`, `بلا موافقة مسجّلة ${count(noConsent, true)}`) : null,
+                off > 0 ? t(`marketing off in WhatsApp ${count(off, false)}`, `التسويق موقوف في واتساب ${count(off, true)}`) : null,
+                other > 0 ? t(`other reasons ${count(other, false)}`, `أسباب أخرى ${count(other, true)}`) : null,
+              ].filter(Boolean).join(' · ')}</Num>
+            </div>
+          );
+        })()}
       </dl>
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-2" style={{ borderColor: 'rgba(107,66,38,0.10)' }}>

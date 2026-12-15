@@ -289,7 +289,7 @@ describe('a flow step skipped for no recorded consent', () => {
     await mount();
     expect(f.skip).toHaveBeenCalledWith(WID);
     expect(lines().map((l) => l.props['data-stop-line'])).toEqual(['flow-skip']);
-    expect(all()).toContain('Flow "Welcome" did not send a marketing message: no recorded consent');
+    expect(all()).toContain('Flow “Welcome” did not send a marketing message: no recorded consent');
     act(() => view!.unmount());
     f.language = 'ar';
     await mount();

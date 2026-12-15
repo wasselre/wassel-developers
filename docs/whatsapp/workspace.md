@@ -398,10 +398,13 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   whose later steps are service). Meta's 131050 in the send's own answer to a flow's template records them as the
   broadcast trigger does (`app_whatsapp_marketing_off_flow`, service only: the client and broadcast links are kept),
   and that step is skipped too. A 131050 Meta reports later, on the receipt of a flow's message, is recorded the same
-  way (`ingestStatus`, migration `20261224500000`). Each run counts its skipped steps with their reason
-  (`app_whatsapp_flow_run_skipped`, service only: `marketing_skipped` for both, `consent_skipped` for no recorded
-  consent), and the flow's card gives each reason its own figure for the last 30 days: «رسائل تسويقية لم تُرسل: N
-  لعدم وجود موافقة مسجّلة · M لأن العميل أوقفها من واتساب». A step skipped for no consent is also said in the
+  way (`ingestStatus`, migration `20261224500000`), on the message's first failure only, so a late copy cannot turn
+  marketing off again after the team restored it. Before a marketing step the runner asks the database why it may not
+  go (`app_whatsapp_marketing_block`, service only: a stop, then marketing off, then no consent). Each run counts its
+  skipped steps with their reason (`app_whatsapp_flow_run_skipped`, service only: `marketing_skipped` for all,
+  `consent_skipped` and `off_skipped` for their parts), and the flow's card gives them a row of their own for the last
+  30 days: «رسائل تسويقية لم تُرسل: بلا موافقة مسجّلة N · التسويق موقوف في واتساب M · أسباب أخرى K». "Other reasons"
+  are stops and skips counted before the reason was kept; they are not guessed at. A step skipped for no consent is also said in the
   conversation, as a line like the stop line («لم يُرسل المسار الآلي «…» رسالة تسويقية لعدم وجود موافقة مسجّلة»), with
   the consent window for a consent key holder; it goes once consent is recorded (`app_whatsapp_chat_flow_skip`, as the
   person: Sales `conversations.view` and a conversation they can open). A skip for marketing off needs no line: the
@@ -529,7 +532,7 @@ notification of kind `whatsapp_meta_alert`, the way a line down is told. They se
 beside a line down, with a link to Templates or Lines, until they mark it read; a line down still closes by itself.
 Each notice shows when it came. Good news (approved, usable again, quality or daily limit back up; `good` from
 migration `20261224500000`) shows with a check mark and a success toast; when every notice is good the header button
-is green. «إخفاء الكل» marks every Meta notice read. A template's name and a number keep their own direction in Arabic,
+is green. «إخفاء الكل» marks every Meta notice read (said «إخفاء تنبيهات ميتا» while a line is down, which closes by itself). A template's name and a number keep their own direction in Arabic,
 and a language code is said as the language («العربية»).
 Nothing goes out over WhatsApp. A failure to
 keep one is logged; the line's health is still read from Meta as before.

@@ -152,3 +152,59 @@ describe('marketing turned off at WhatsApp', () => {
     }
   });
 });
+
+describe('flows and the estimate (migration 20261221800000)', () => {
+  beforeAll(async () => { await db.exec(migration('20261221800000_whatsapp_flows_marketing_estimate.sql')); });
+
+  it('counts a draft as the person asking, so the estimate is what scheduling takes', async () => {
+    const tag = await scalar<string>(`insert into app_whatsapp_tags(key, label_ar, label_en) values ('fair', 'المعرض', 'Fair') returning id`);
+    const seen = [await customer(), await customer()];
+    const hidden = await customer([PEOPLE.owner]);
+    for (const c of [...seen, hidden]) await q('insert into app_whatsapp_chat_tags(chat_record_id, chat_wid, tag_id) values ($1,$2,$3)', [c.chat, c.wid, tag]);
+    const draft = await scalar<string>(`insert into app_whatsapp_broadcasts(name, session_name, template_name, template_language, status, audience)
+      values ('Fair', $1, 'launch', 'ar', 'draft', $2) returning id`, [LINE, JSON.stringify({ include_tags: [tag], exclude_tags: [], wrote_within_days: null })]);
+    expect(await scalar<boolean>("select prosecdef from pg_proc where proname = 'app_whatsapp_broadcast_estimate'")).toBe(false);
+    const audience = await as(PEOPLE.manager, () => scalar<number>('select count(*)::int from app_private.whatsapp_audience($1)',
+      [JSON.stringify({ include_tags: [tag], exclude_tags: [], wrote_within_days: null })]));
+    const estimate = await as(PEOPLE.manager, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [draft]));
+    expect(estimate.count).toBe(2);
+    expect(estimate.count).toBe(audience);
+    expect(estimate).toMatchObject({ currency: 'SAR' });
+    // The owner sees all three: the same draft counts three for them.
+    expect((await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [draft]))).count).toBe(3);
+  });
+
+  it('counts every recipient of a scheduled broadcast, and refuses without the permission', async () => {
+    const sent = await broadcast('launch', [await customer(), await customer([PEOPLE.owner])], 'done');
+    expect((await as(PEOPLE.manager, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [sent]))).count).toBe(2);
+    await expect(as(PEOPLE.agent, () => scalar('select public.app_whatsapp_broadcast_estimate($1)', [sent]))).rejects.toThrow(/permission required/);
+  });
+
+  it('records a flow\'s 131050 like a broadcast: keeps the links, and turns it off again after a way back', async () => {
+    const c = await customer();
+    const first = await broadcast('launch', [c], 'done');
+    await q(`insert into app_whatsapp_marketing_off(chat_wid, chat_record_id, off_at, broadcast_id, back_at, back_how)
+      values ($1, $2, now() - interval '2 days', $3, now() - interval '1 day', 'keyword')`, [c.wid, c.chat, first]);
+    await service(() => q('select public.app_whatsapp_marketing_off_flow($1, null)', [c.wid]));
+    expect((await q('select chat_record_id, broadcast_id, back_at, back_how from app_whatsapp_marketing_off where chat_wid = $1', [c.wid]))[0])
+      .toEqual({ chat_record_id: c.chat, broadcast_id: first, back_at: null, back_how: null });
+    await expect(as(PEOPLE.owner, () => q('select public.app_whatsapp_marketing_off_flow($1, null)', [c.wid]))).rejects.toThrow(/permission denied/);
+  });
+
+  it('adds what each flow skipped to its figures, counts only on the run it holds, and replays', async () => {
+    const flow = await scalar<string>(`insert into app_whatsapp_flows(name_ar, name_en) values ('ترحيب', 'Welcome') returning id`);
+    const lease = crypto.randomUUID();
+    const run = await scalar<string>(`insert into app_whatsapp_flow_runs(flow_id, flow_version, session_name, chat_wid, status, state, trigger, lease_token)
+      values ($1,1,$2,'966500000009@c.us','running','{}','keyword',$3) returning id`, [flow, LINE, lease]);
+    await service(() => q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, crypto.randomUUID()]));
+    await service(() => q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, lease]));
+    await service(() => q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, lease]));
+    expect(await scalar<number>('select marketing_skipped from app_whatsapp_flow_runs where id = $1', [run])).toBe(2);
+    await expect(as(PEOPLE.owner, () => q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, lease]))).rejects.toThrow(/permission denied/);
+    const stats = await as(PEOPLE.owner, () => scalar<Record<string, Record<string, number>>>('select public.app_whatsapp_flow_stats()'));
+    expect(Number(stats[flow]!.marketing_skipped)).toBe(2);
+    await expect(q('update app_whatsapp_flow_runs set marketing_skipped = -1')).rejects.toThrow(/marketing_skipped_check/);
+    await db.exec(migration('20261221800000_whatsapp_flows_marketing_estimate.sql'));
+    expect(await scalar<number>("select count(*)::int from pg_proc where proname = 'app_whatsapp_broadcast_estimate'")).toBe(1);
+  });
+});

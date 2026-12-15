@@ -22,6 +22,22 @@ $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_flow_run_marketing_skipped(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_flow_run_marketing_skipped(uuid, uuid) TO service_role;
 
+-- Meta's 131050 on a flow's template, recorded as the broadcast trigger records it: the link to a client and to the
+-- broadcast that first found it are kept, and a refusal after they came back turns it off again (service only).
+CREATE OR REPLACE FUNCTION public.app_whatsapp_marketing_off_flow(p_chat_wid text, p_chat_record_id uuid) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  INSERT INTO public.app_whatsapp_marketing_off AS m (chat_wid, chat_record_id, off_at)
+  VALUES (p_chat_wid, p_chat_record_id, now())
+  ON CONFLICT (chat_wid) DO UPDATE
+    SET off_at = greatest(m.off_at, EXCLUDED.off_at),
+        chat_record_id = coalesce(EXCLUDED.chat_record_id, m.chat_record_id),
+        back_at = CASE WHEN m.back_at IS NOT NULL AND m.back_at < EXCLUDED.off_at THEN NULL ELSE m.back_at END,
+        back_how = CASE WHEN m.back_at IS NOT NULL AND m.back_at < EXCLUDED.off_at THEN NULL ELSE m.back_how END,
+        back_by = CASE WHEN m.back_at IS NOT NULL AND m.back_at < EXCLUDED.off_at THEN NULL ELSE m.back_by END;
+$$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_marketing_off_flow(text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_marketing_off_flow(text, uuid) TO service_role;
+
 -- As 20261103210200, plus marketing_skipped: marketing steps not sent in the last 30 days' runs.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_flow_stats() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -80,6 +96,8 @@ BEGIN
   v_parts := app_private.wa_broadcast_estimate_parts(p_id);
   IF (v_parts->>'draft')::boolean THEN
     SELECT audience INTO v_audience FROM public.app_whatsapp_broadcasts WHERE id = p_id;
+    -- A draft the person may not read is unknown to them, as scheduling would say, never an empty audience.
+    IF NOT FOUND THEN RAISE EXCEPTION 'Unknown broadcast' USING ERRCODE = 'WS404'; END IF;
     SELECT count(*) INTO v_count FROM app_private.whatsapp_audience(v_audience);
   ELSE
     v_count := (v_parts->>'count')::integer;

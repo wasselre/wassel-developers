@@ -71,7 +71,7 @@ describe('a marketing step in a flow', () => {
     f.send.mockRejectedValueOnce(new HaberchatError(400, 'refused', { code: 'META_REFUSED', meta_code: 131050, retryable: false }))
       .mockResolvedValueOnce({ ok: true, wid: 'wamid.2' });
     await advanceRun('r1', 't1', { type: 'none' });
-    expect(f.upserts).toEqual([{ table: 'app_whatsapp_marketing_off', row: expect.objectContaining({ chat_wid: run.chat_wid, chat_record_id: 'c1', back_at: null }) }]);
+    expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_marketing_off_flow', { p_chat_wid: run.chat_wid, p_chat_record_id: 'c1' });
     expect(f.send).toHaveBeenCalledTimes(2);
     expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'done' });
   });

@@ -168,10 +168,7 @@ async function marketingOff(chatWid: string): Promise<boolean> {
 
 /** Meta's 131050 on a flow's template: recorded as for a broadcast, so later marketing skips them too. */
 async function recordMarketingOff(run: RunRow): Promise<void> {
-  const { error } = await db().from('app_whatsapp_marketing_off').upsert(
-    { chat_wid: run.chat_wid, chat_record_id: run.chat_record_id, off_at: new Date().toISOString(), broadcast_id: null, back_at: null, back_how: null, back_by: null },
-    { onConflict: 'chat_wid' },
-  );
+  const { error } = await db().rpc('app_whatsapp_marketing_off_flow', { p_chat_wid: run.chat_wid, p_chat_record_id: run.chat_record_id });
   if (error) throw new Error(`Marketing off: ${error.message}`);
 }
 

@@ -87,11 +87,11 @@ describe('FlowsPage cards', () => {
     act(() => renderer?.unmount());
     f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 2 } });
     view = await mount();
-    expect(text(view.root)).toContain('2 marketing messages not sent: the customer turned marketing off at WhatsApp.');
+    expect(text(view.root)).toContain('Marketing messages not sent because those customers turned marketing off in WhatsApp: 2');
     act(() => renderer?.unmount());
     f.language = 'ar';
     view = await mount();
-    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل لعملاء أوقفوها من واتساب: 2');
+    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل لأن العملاء أوقفوا التسويق في واتساب: 2');
   });
 
   it('switches a flow off and on from its card, and blocks a flow with problems', async () => {

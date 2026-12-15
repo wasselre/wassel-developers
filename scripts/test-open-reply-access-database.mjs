@@ -157,10 +157,18 @@ await test('every door that asks for the conversation’s record stays shut: sto
     const agent = await role('agent'), twin = await agentTwin(agent);
     const give = (id, keys) => q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select $1, k, 'all' from unnest($2::text[]) k where not exists (select 1 from app_workspace_role_permissions x where x.role_id=$1 and x.permission_key=k) returning role_id, permission_key`, [id, keys]);
     const added = [...await give(agent, ['conversations.tag', 'conversations.send']),
-      ...await give(twin, ['whatsapp.broadcasts.send', 'whatsapp.broadcasts.view', 'whatsapp.automations.view'])];
+      ...await give(twin, ['whatsapp.broadcasts.send', 'whatsapp.broadcasts.view', 'whatsapp.automations.view']),
+      // The WhatsApp inbox key (20261225300000) opens client chats by itself at the role's scope. At «own» it opens none
+      // of these customers' (Yusuf owns none of them), so the doors below must stay shut with it as well (issue #75).
+      ...await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select $1, 'whatsapp.inbox.view', 'own'
+        where not exists (select 1 from app_workspace_role_permissions x where x.role_id=$1 and x.permission_key='whatsapp.inbox.view')
+        returning role_id, permission_key`, [twin])];
     // The functions still ask for the old names; they must reach Yusuf, or the doors below would prove nothing.
     await db.exec(`SELECT set_config('test.auth_uid','${U.yusuf}',false)`);
-    try { for (const old of ['broadcasts.send', 'broadcasts.view', 'automations.view']) assert.equal(await scalar(`select app_private.has('sales',$1)`, [old]), true, `Yusuf holds ${old} through the WhatsApp workspace`); } finally { await reset(); }
+    try {
+      for (const old of ['broadcasts.send', 'broadcasts.view', 'automations.view']) assert.equal(await scalar(`select app_private.has('sales',$1)`, [old]), true, `Yusuf holds ${old} through the WhatsApp workspace`);
+      assert.equal(await scalar('select app_private.wa_inbox_scope()'), 'own', 'Yusuf holds the inbox key at «own»');
+    } finally { await reset(); }
     const zero = (sql, args) => as('yusuf', async () => { const r = await q(sql, args); assert.equal(r.length, 0, sql.slice(0, 80)); });
     const shut = (sql, args) => assert.rejects(as('yusuf', () => q(sql, args)), undefined, sql.slice(0, 80));
     const stop = `insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source, recorded_by) values($1,$2,'person',$3)`;

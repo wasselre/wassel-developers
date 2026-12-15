@@ -20,10 +20,8 @@ ALTER TABLE public.app_whatsapp_broadcast_recipients ADD COLUMN IF NOT EXISTS de
 ALTER TABLE public.app_whatsapp_broadcast_recipients ADD COLUMN IF NOT EXISTS read_at timestamptz;
 ALTER TABLE public.app_whatsapp_broadcast_recipients ADD COLUMN IF NOT EXISTS failed_at timestamptz;
 
--- Recipients from before: their last change is the best time known for the state they are in.
-UPDATE public.app_whatsapp_broadcast_recipients SET delivered_at = updated_at WHERE status = 'delivered' AND delivered_at IS NULL;
-UPDATE public.app_whatsapp_broadcast_recipients SET read_at = updated_at WHERE status = 'read' AND read_at IS NULL;
-UPDATE public.app_whatsapp_broadcast_recipients SET failed_at = updated_at WHERE status = 'failed' AND failed_at IS NULL;
+-- Recipients from before keep null times: the screen shows their last change instead (recipientMoment), so no
+-- business row is rewritten here.
 
 -- A receipt from Meta moves the recipient forward and keeps its time: Meta's own when given (never later than now),
 -- else now. A read also counts as delivered, at the read's time when the delivery receipt never came.

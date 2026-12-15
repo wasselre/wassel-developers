@@ -483,12 +483,22 @@ are in the sales agreement); the estimate uses the recorded list rate and says s
 
 ## Meta alerts (step 3, eighth piece)
 
-**Limit today (review BW-3, 15 Dec):** Meta sends account and template changes only to the app's one default webhook
-address, which points at the test company (`docs/whatsapp/official-platform.md`, webhook routing). So these alerts
-reach the test company only; another company's changes arrive nowhere and are not alerted. Until routing sends each
-change to its company (or the same alerts are raised from the template and line-health reads each company already
-makes on its timers), a customer company is not told in the app when Meta pauses a template or lowers a number's
-quality. Open follow-up, recorded in the handoff.
+**Every company, from its own reads (review BW-3; coordinator decision 15 Dec, owner may reverse).** Meta sends
+account and template changes only to the app's one default webhook, the test company's. So migration
+`20261222400000_whatsapp_meta_alerts_from_reads.sql` also raises the alerts from the reads each company already makes
+on the official lines' timer: its templates (now read every six hours as well as while one is in Meta's review,
+`app_whatsapp_templates_due`) and its numbers' health (every six hours). A read that finds a template paused,
+disabled, rejected, approved, flagged or back in use, its quality low or back, or its type changed; or a number's
+quality low or back, its daily limit lowered or raised, or its display name approved or rejected, tells the same
+people in the same words as the webhook would. The webhook stays as the faster source where it arrives.
+
+Told once per change: `app_whatsapp_meta_state` keeps the last known value of each template or number and aspect.
+Whichever source moves it first tells; the other finds it already there and keeps its event untold
+(`already_told`). A read's first sight of a value tells nobody, so a company is not sent its history on release.
+Medium number quality moves the value without an alert (Meta flags a number only when it is low). A number's own
+status (connected, banned, restricted) stays with the line-down alert; account-level changes (`account_update`,
+`account_review_update`, `account_alerts`) have no read and still come from the webhook only, so for now only the
+test company receives those. A failing alert never stops a read from being stored.
 
 Migration `20261222300000_whatsapp_meta_alerts.sql`, `api/_lib/whatsappCloud/metaAlerts.ts`. Meta's signed webhook
 changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` hands each one to

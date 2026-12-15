@@ -118,11 +118,11 @@ export async function syncTemplates(wabaId?: string, given?: string): Promise<nu
   return count;
 }
 
-export async function templatesPending(): Promise<boolean> {
-  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('template_id')
-    .in('status', ['PENDING', 'IN_APPEAL']).lt('synced_at', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1);
+/** Due for a read: one in Meta's review for ten minutes, or an open line's templates six hours old (Meta alerts). */
+export async function templatesDue(): Promise<boolean> {
+  const { data, error } = await getServiceSupabase().rpc('app_whatsapp_templates_due');
   if (error) throw new Error(`Templates: ${error.message}`);
-  return (data ?? []).length > 0;
+  return data === true;
 }
 
 /** Meta reviews a media header from a sample it holds: the file goes up through Resumable Upload for a handle. */

@@ -379,6 +379,8 @@ await check('leftovers: a reply or hide keeps a fixed reason; older threads name
   const top = await scalar(`select id from app_mkt_eng_items where thread_id=$1 and external_id='c-left'`, [t.thread_id]);
   await service('app_mkt_eng_send_result', out, 'failed', null, '(#200) Permissions error from graph.facebook.com token=abc');
   assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'failed', 'free text is never kept');
+  await service('app_mkt_eng_send_result', out, 'unclear', null, 'socket hang up');
+  assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer', 'an unclear send with free text keeps no_answer');
   await service('app_mkt_eng_send_result', out, 'unclear', null, 'no_answer');
   assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer');
   await service('app_mkt_eng_hide_result', top, true, 'ECONNRESET 10.0.0.1:443');
@@ -392,13 +394,23 @@ await check('leftovers: a reply or hide keeps a fixed reason; older threads name
   await q(`update app_mkt_eng_threads set person_external_id='replier', person_name='سعد' where id=$1`, [t.thread_id]);
   const old = await ingest('c-old', [{ external_id: 'c-old', direction: 'in', body: 'كم؟', author_name: 'ريم', sent_at: at(2) }],
     { person_external_id: 'r', person_name: 'ريم' });
+  // A thread created by a reply whose first comment was never stored.
+  const orphan = await service('app_mkt_eng_ingest', { platform: 'instagram', kind: 'comment', connection_id: COMPANY_PAGE, external_thread_id: 'c-orphan',
+    person_external_id: 'x', person_name: 'خالد', items: [{ external_id: 'c-orphan-2', parent_external_id: 'c-orphan', direction: 'in', body: 'وأنا', author_name: 'خالد', sent_at: at(3) }] });
+  // An Instagram thread whose person came from a reply.
+  const ig = await service('app_mkt_eng_ingest', { platform: 'instagram', kind: 'comment', connection_id: COMPANY_PAGE, external_thread_id: 'c-ig',
+    person_external_id: 'ig-a', person_name: 'nora.re', items: [{ external_id: 'c-ig', direction: 'in', body: 'السعر؟', author_name: 'nora.re', author_external_id: 'ig-a', sent_at: at(2) }] });
   await reset();
   await q(`update app_mkt_eng_threads set person_external_id='replier2', person_name='فهد' where id=$1`, [old.thread_id]);
+  await q(`update app_mkt_eng_threads set person_external_id='ig-b', person_name='saad.k', person_handle='saad.k' where id=$1`, [ig.thread_id]);
   const { readFileSync } = await import('node:fs');
   const file = readFileSync(new URL('../supabase/migrations/20261222200000_marketing_engagement_leftovers.sql', import.meta.url), 'utf8');
   await db.exec(file.slice(file.indexOf('-- Repair 1'), file.lastIndexOf('COMMIT;')));
   assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer', 'an unclear reply keeps no_answer');
   assert.equal(await scalar('select hide_error from app_mkt_eng_items where id=$1', [top]), 'switched_off');
+  assert.deepEqual((await q('select person_handle from app_mkt_eng_threads where id=$1', [ig.thread_id]))[0], { person_handle: 'nora.re' }, 'instagram keeps the first commenter\'s handle');
+  assert.deepEqual((await q('select person_external_id, person_name from app_mkt_eng_threads where id=$1', [orphan.thread_id]))[0],
+    { person_external_id: null, person_name: null }, 'no stored first comment: no person, as today');
   const fixed = await q('select person_external_id, person_name from app_mkt_eng_threads where id=$1', [t.thread_id]);
   assert.deepEqual(fixed[0], { person_external_id: 'h', person_name: 'هند' }, 'by the first comment\'s id');
   const byName = await q('select person_external_id, person_name from app_mkt_eng_threads where id=$1', [old.thread_id]);

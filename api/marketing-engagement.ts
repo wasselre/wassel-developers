@@ -133,7 +133,7 @@ async function hide(req: Request, body: Body): Promise<Response> {
   if (!engagementPlatformOn(p.platform, 'hide')) { await record('switched_off'); return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.'); }
   try {
     const acct = await account(db, p.connection_id);
-    if (!acct) { await record('not_connected'); return refuse(409, 'reconnect', 'The account is no longer connected.'); }
+    if (!acct) { await record('not_connected'); return refuse(409, 'reconnect_hide', 'The account is no longer connected.'); }
     const token = await freshConnectionToken(db, p.connection_id);
     const { outcome } = await send(hideRequest(p.platform, p.comment_external_id, want, acct.external_id, p.post_external_id, token));
     // Unclear: the comment may have changed; the next sync or webhook says what it is.
@@ -145,7 +145,8 @@ async function hide(req: Request, body: Body): Promise<Response> {
     const reconnect = err instanceof Error && err.name === 'RefreshConnectionError';
     await record(off ? 'switched_off' : failReason('hide', reconnect ? 'reconnect' : 'failed', err instanceof Error ? err.message : String(err)));
     if (off) return refuse(503, 'not_enabled', 'Hiding comments on this platform is not switched on for this company.');
-    return refuse(502, 'not_sent', 'The comment was not changed. Try again.');
+    if (reconnect) return refuse(409, 'reconnect_hide', 'The account needs reconnecting before Wassel can change this comment.');
+    return refuse(502, 'not_changed', 'The comment was not changed. Try again.');
   }
 }
 

@@ -33,6 +33,24 @@ const DAY = 86_400_000;
  * the side holds the person, the post, who it is assigned to, Sales and the opinion reading. Every step is checked by
  * its own permission in the database; a step that cannot be taken here stays visible with its reason (P13.S7.2).
  */
+/** Why a reply did not go, from its fixed reason (older rows without one read as a refusal). */
+function sendFailText(reason: string | null): [string, string] {
+  if (reason === 'not_connected' || reason === 'reconnect') return ['لم يُرسل لأن الحساب يحتاج إلى إعادة ربط. أعد ربطه من حسابات النشر ثم أعد الإرسال.', 'Not sent because the account needs reconnecting. Reconnect it from publishing accounts, then send again.'];
+  if (reason === 'switched_off') return ['لم يُرسل لأن الرد على هذه المنصة غير مفعّل لشركتك.', 'Not sent because replying on this platform is not switched on for your company.'];
+  if (reason === 'failed') return ['لم يُرسل بسبب خطأ لدينا. أعد إرساله.', 'Not sent because of a problem on our side. Send it again.'];
+  return ['رفضت المنصة هذا الرد. أعد إرساله أو عدّله أولًا.', 'The platform refused this reply. Send it again or edit it first.'];
+}
+function resendable(reason: string | null): boolean {
+  return reason !== 'not_connected' && reason !== 'reconnect' && reason !== 'switched_off';
+}
+/** Why hiding or showing a comment did not go through. */
+function hideFailText(reason: string | null): [string, string] {
+  if (reason === 'not_connected' || reason === 'reconnect') return ['لم يتغير إخفاء هذا التعليق لأن الحساب يحتاج إلى إعادة ربط من حسابات النشر.', 'Hiding this comment did not change because the account needs reconnecting from publishing accounts.'];
+  if (reason === 'switched_off') return ['إخفاء التعليقات على هذه المنصة غير مفعّل لشركتك.', 'Hiding comments on this platform is not switched on for your company.'];
+  if (reason === 'no_answer') return ['لم تؤكد المنصة تغيير إخفاء هذا التعليق. افتحه في المنصة للتأكد قبل إعادة المحاولة.', 'The platform did not confirm the change. Open the comment on the platform to check before trying again.'];
+  return ['لم يتغير إخفاء هذا التعليق في المنصة. أعد المحاولة.', 'Hiding this comment did not change on the platform. Try again.'];
+}
+
 export function ThreadPage() {
   const { threadId = '' } = useParams();
   const s = useStudio();
@@ -260,12 +278,12 @@ function Item({ item, t, ar, canLabel, hideBlocked, hiding, onLabel, onHide, onR
       {out && item.send_state === 'queued' && <p className="eng-reason" role="status">{text('يُرسل الآن…', 'Sending…')}</p>}
       {out && item.send_state === 'failed' && <div className="eng-item__problem" role="alert">
         <StatusChip tone="danger">{text('لم يُرسل', 'Not sent')}</StatusChip>
-        <span>{text('رفضت المنصة هذا الرد. أعد إرساله أو عدّله أولًا.', 'The platform refused this reply. Send it again or edit it first.')}</span>
-        {item.body && <Button tone="secondary" disabledReason={canResend ? undefined : text('لا يمكن الرد من هنا الآن؛ السبب تحت مربع الرد.', 'Replying is not possible from here now; the reason is under the reply box.')} onClick={() => onResend(item.body!)}>{text('إعادة الإرسال', 'Send again')}</Button>}
+        <span>{text(...sendFailText(item.send_error))}</span>
+        {item.body && resendable(item.send_error) && <Button tone="secondary" disabledReason={canResend ? undefined : text('لا يمكن الرد من هنا الآن؛ السبب تحت مربع الرد.', 'Replying is not possible from here now; the reason is under the reply box.')} onClick={() => onResend(item.body!)}>{text('إعادة الإرسال', 'Send again')}</Button>}
       </div>}
       {out && item.send_state === 'unclear' && <p className="eng-reason">{text('لم تؤكد المنصة وصول هذا الرد. افتح المنشور في المنصة للتأكد قبل إعادة الإرسال، حتى لا يظهر مرتين.',
         'The platform did not confirm this reply. Open the post on the platform to check before sending again, so it does not show twice.')}</p>}
-      {item.hide_state === 'failed' && <p className="eng-reason" role="alert">{text('لم يتغير إخفاء هذا التعليق في المنصة. أعد المحاولة.', 'Hiding this comment did not change on the platform. Try again.')}</p>}
+      {item.hide_state === 'failed' && <p className="eng-reason" role="alert">{text(...hideFailText(item.hide_error))}</p>}
       {!out && <div className="eng-item__foot">
         <span className="eng-chips">
           {item.sentiment ? <StatusChip tone={sentimentTone(item.sentiment)}>{text(...SENTIMENT[item.sentiment])}</StatusChip> : null}

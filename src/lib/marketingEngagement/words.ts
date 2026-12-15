@@ -76,6 +76,8 @@ const REASON: Record<string, Pair> = {
   reconnect: ['الحساب يحتاج إلى إعادة ربط قبل أن يرد وصل منه. أعد ربطه من حسابات النشر ثم أعد المحاولة.', 'The account needs reconnecting before Wassel can reply from it. Reconnect it from publishing accounts, then try again.'],
   not_enabled: ['هذه الخطوة لم تُفعَّل على هذه المنصة لشركتك بعد.', 'This step is not switched on for this platform for your company yet.'],
   outside_window: ['مرّ أكثر من 24 ساعة على آخر رسالة من هذا الشخص، فلم تعد المنصة تقبل الرد. سيصلك ما يكتبه بعد ذلك هنا.', 'More than 24 hours have passed since this person last wrote, so the platform no longer accepts a reply. Anything they write next arrives here.'],
+  not_changed: ['لم يتغير التعليق في المنصة. أعد المحاولة.', 'The comment did not change on the platform. Try again.'],
+  reconnect_hide: ['الحساب يحتاج إلى إعادة ربط قبل أن يغيّر وصل هذا التعليق. أعد ربطه من حسابات النشر ثم أعد المحاولة.', 'The account needs reconnecting before Wassel can change this comment. Reconnect it from publishing accounts, then try again.'],
   not_sent: ['لم يُرسل الرد. نصّك ما زال هنا؛ أعد المحاولة.', 'The reply was not sent. Your text is still here; try again.'],
   mkt_eng_already_sent: ['أُرسل هذا الشخص إلى المبيعات من قبل.', 'This person was already sent to Sales.'],
   mkt_eng_phone: ['اكتب رقم جوال صحيحًا حتى يتصل به فريق المبيعات.', 'Write a valid mobile number so Sales can call.'],

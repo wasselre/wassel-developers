@@ -247,6 +247,8 @@ describe('the digest speaks of people only in general', () => {
     expect(scrub('الصك 19551234567')).toBe('الصك [number]');
     expect(scrub('كلمني +966 55 123 4567 أو 0551234567')).toBe('كلمني [number] أو [number]');
     expect(scrub('رقم الطلب 12345678901')).toBe('رقم الطلب [number]');
+    expect(scrub('الكويت 00965 9876 5432 والمكتب 011 456 7890')).toBe('الكويت [number] والمكتب [number]');
+    expect(scrub('دبي +971 50 123 4567')).toBe('دبي [number]');
     expect(DIGEST_SYSTEM).toMatch(/Never quote anyone word for word/);
     const prompt = digestPrompt({ from: '2026-12-01', to: '2026-12-15', total: 1, read: 1, unread: 0, sentiment: { positive: 0, neutral: 1, negative: 0 }, topics: [],
       questions: 0, buying: 0, sample: [{ platform: 'instagram', sentiment: 'neutral', topics: [], body: 'رقمي +966 55 123 4567' }] } as never);

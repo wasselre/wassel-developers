@@ -23,7 +23,10 @@ BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'service_only' USING ERRCODE = 'WS403'; END IF;
   IF p_state NOT IN ('sent', 'failed', 'unclear') THEN RAISE EXCEPTION 'mkt_eng_state: Unknown state' USING ERRCODE = 'WS422'; END IF;
   UPDATE public.app_mkt_eng_items SET send_state = p_state, external_id = coalesce(nullif(p_external_id, ''), external_id),
-         send_error = CASE WHEN p_state = 'sent' THEN NULL ELSE coalesce(app_private.mkt_eng_reason(p_error), 'failed') END,
+         -- An unclear send keeps no_answer unless it was given another fixed reason.
+         send_error = CASE WHEN p_state = 'sent' THEN NULL
+                           WHEN p_state = 'unclear' AND app_private.mkt_eng_reason(p_error) IS DISTINCT FROM p_error THEN 'no_answer'
+                           ELSE coalesce(app_private.mkt_eng_reason(p_error), 'failed') END,
          sent_at = CASE WHEN p_state = 'sent' THEN now() ELSE sent_at END
    WHERE id = p_item AND direction = 'out' RETURNING thread_id INTO th;
   IF th IS NOT NULL THEN PERFORM app_private.mkt_eng_thread_refresh(th); END IF;
@@ -39,28 +42,38 @@ BEGIN
    WHERE id = p_item;
 END $$;
 
--- Repair 1: reasons already stored as free text.
-UPDATE public.app_mkt_eng_items SET send_error = CASE send_error
-         WHEN 'Switched off' THEN 'switched_off' WHEN 'The account is no longer connected' THEN 'not_connected'
-         ELSE CASE WHEN send_state = 'unclear' THEN 'no_answer' ELSE app_private.mkt_eng_reason(send_error) END END
- WHERE send_error IS NOT NULL AND send_error IS DISTINCT FROM app_private.mkt_eng_reason(send_error);
+-- Repair 1: reasons already stored as free text. A platform's own text was a refusal; an unclear send had no answer.
+UPDATE public.app_mkt_eng_items SET send_error = CASE
+         WHEN send_state = 'unclear' THEN 'no_answer'
+         WHEN send_error = 'Switched off' THEN 'switched_off' WHEN send_error = 'The account is no longer connected' THEN 'not_connected'
+         WHEN send_error LIKE 'RefreshConnectionError%' OR send_error ILIKE '%reconnect%' THEN 'reconnect'
+         ELSE 'refused' END
+ WHERE send_error IS NOT NULL AND (send_error IS DISTINCT FROM app_private.mkt_eng_reason(send_error) OR (send_state = 'unclear' AND send_error <> 'no_answer'));
 UPDATE public.app_mkt_eng_items SET hide_error = CASE hide_error
          WHEN 'Switched off' THEN 'switched_off' WHEN 'The account is no longer connected' THEN 'not_connected'
-         WHEN 'No clear answer' THEN 'no_answer' ELSE app_private.mkt_eng_reason(hide_error) END
+         WHEN 'No clear answer' THEN 'no_answer' ELSE 'refused' END
  WHERE hide_error IS NOT NULL AND hide_error IS DISTINCT FROM app_private.mkt_eng_reason(hide_error);
 
 -- Repair 2: a comment thread's person is the author of its first comment (the item whose id is the thread's).
 -- Where that item carries the author's id and it differs, the person becomes that author.
-UPDATE public.app_mkt_eng_threads t SET person_external_id = top.author_external_id, person_name = top.author_name, person_handle = NULL
+UPDATE public.app_mkt_eng_threads t SET person_external_id = top.author_external_id, person_name = top.author_name,
+       person_handle = CASE WHEN t.platform = 'instagram' THEN top.author_name END
   FROM public.app_mkt_eng_items top
  WHERE t.kind = 'comment' AND top.thread_id = t.id AND top.external_id = t.external_thread_id AND top.direction = 'in'
    AND top.author_external_id IS NOT NULL AND t.person_external_id IS DISTINCT FROM top.author_external_id;
 -- Where it was saved before items carried an id and its name differs, the stored id may be a replier's: keep the first
 -- comment's name and forget the id, so the phone hint falls back to the name rule and the next event of that thread
 -- that names the person sets it again.
-UPDATE public.app_mkt_eng_threads t SET person_external_id = NULL, person_name = top.author_name, person_handle = NULL
+UPDATE public.app_mkt_eng_threads t SET person_external_id = NULL, person_name = top.author_name,
+       person_handle = CASE WHEN t.platform = 'instagram' THEN top.author_name END
   FROM public.app_mkt_eng_items top
  WHERE t.kind = 'comment' AND top.thread_id = t.id AND top.external_id = t.external_thread_id AND top.direction = 'in'
    AND top.author_external_id IS NULL AND top.author_name IS NOT NULL AND t.person_name IS DISTINCT FROM top.author_name;
+-- A thread whose first comment is ours, or was never stored, took its person from a reply (only a reply event could
+-- name one): it names no person, as such a thread does today.
+UPDATE public.app_mkt_eng_threads t SET person_external_id = NULL, person_name = NULL, person_handle = NULL
+ WHERE t.kind = 'comment' AND (t.person_external_id IS NOT NULL OR t.person_name IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM public.app_mkt_eng_items top
+                    WHERE top.thread_id = t.id AND top.external_id = t.external_thread_id AND top.direction = 'in');
 
 COMMIT;

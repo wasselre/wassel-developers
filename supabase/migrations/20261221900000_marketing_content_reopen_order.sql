@@ -11,7 +11,8 @@ ALTER TABLE public.app_mkt_material_flags
   -- change_seq when its current update was asked for; NULL while no update answers it.
   ADD COLUMN IF NOT EXISTS prepared_seq bigint;
 
-UPDATE public.app_mkt_material_flags SET change_seq = greatest(1, jsonb_array_length(changes)) WHERE change_seq = 1;
+-- No backfill: a count only matters against the one recorded when an update is asked for, which starts after this
+-- release; earlier warnings keep the time rule.
 
 -- Each further change on a warning counts once. Same body as in 20261220500000 apart from change_seq.
 CREATE OR REPLACE FUNCTION app_private.mkt_flag_project(p_project uuid, p_reason text, p_unit_type text, p_change jsonb) RETURNS integer

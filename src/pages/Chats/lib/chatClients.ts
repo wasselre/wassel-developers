@@ -115,3 +115,32 @@ export function useChatClientStates(missing: readonly string[], ready: boolean, 
     return merged;
   }, [ready, readsEveryClient, asking, answer, ids]);
 }
+
+export type InboxChatClient = { status: 'none' | 'loading' | 'failed' } | { status: 'found'; name: string | null };
+
+/**
+ * The conversation's linked client for someone who does not have the client record in the browser (the inbox key
+ * alone, or own/team clients): its name and nothing else, within their chat scope (`app_whatsapp_chat_client`,
+ * migration 20261228200000). `none`: no live client they may see; the conversation then behaves as an unlinked chat.
+ */
+export function useInboxChatClient(clientId: string | null): InboxChatClient {
+  const [state, setState] = useState<{ id: string; value: InboxChatClient } | null>(null);
+  useEffect(() => {
+    if (!clientId || !UUID.test(clientId)) return;
+    let live = true;
+    const read = async () => {
+      if (!supabase) throw new Error('No database connection');
+      const { data, error } = await supabase.rpc('app_whatsapp_chat_client', { p_client: clientId });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      const row = ((data ?? []) as { client_id: string; client_name: string | null }[])[0];
+      return row ? { status: 'found' as const, name: row.client_name } : { status: 'none' as const };
+    };
+    read().then((value) => { if (live) setState({ id: clientId, value }); }, (err: unknown) => {
+      console.error('[chats] linked client not read:', err);
+      if (live) setState({ id: clientId, value: { status: 'failed' } });
+    });
+    return () => { live = false; };
+  }, [clientId]);
+  if (!clientId || !UUID.test(clientId)) return { status: 'none' };
+  return state?.id === clientId ? state.value : { status: 'loading' };
+}

@@ -117,4 +117,18 @@ describe('all client surfaces at import scale', () => {
     } finally { useAppStore.setState(original); useAccessStore.setState({ status: 'idle', me: null }); }
   });
 
+  it('«All» lists its chats while access still loads, with no counts that could move (review UI-2)', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    fixture.records[fixture.model('chats').id] = fixture.records[fixture.model('clients').id]!.slice(0, 3).map((c, i) => ({ ...c, id: fixture.id(500000 + i), model_id: fixture.model('chats').id, data: { name: c.data.client_name, phone: c.data.phone_number, client_link: c.id, kind: 'private', status: 'open', last_message_at: '2026-10-07T09:00:00Z' } }));
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      useAccessStore.setState({ status: 'loading', me: null });
+      const html = renderToStaticMarkup(<MemoryRouter><ChatList selectedRecordId={null} /></MemoryRouter>);
+      expect((html.match(/data-chat-row=/g) ?? []).length).toBe(3);
+      expect(html).toContain('standard-tabs__count--pending');
+      expect(html).not.toContain('Loading chats');
+    } finally { useAppStore.setState(original); useAccessStore.setState({ status: 'idle', me: null }); }
+  });
+
 });

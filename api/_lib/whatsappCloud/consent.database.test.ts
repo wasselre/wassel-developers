@@ -558,9 +558,11 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
         ${statement('20261025170000_sales_scope_latest_result.sql', 'CREATE OR REPLACE FUNCTION app_private.sales_scope_client_ids(p_key text)')}`);
     }
     await db.exec(migration('20261228100000_whatsapp_inbox_client_states.sql'));
+    await db.exec(migration('20261228200000_whatsapp_inbox_chat_client.sql'));
     const client = async (owner: string) => scalar<string>("insert into records(model_id, data) select id, $1::jsonb from models where name='clients' returning id",
       [JSON.stringify({ client_owner: owner })]);
     ids.agents = await client(PEOPLE.agent);
+    await q("update records set data = data || '{\"client_name\":\"Noura\",\"notes\":\"private\"}'::jsonb where id = $1", [ids.agents]);
     // A new client's first call is routed to the agent on duty, which would make it theirs: this one is inserted without
     // the routing triggers, so it stays the owner's alone.
     await db.exec("SET session_replication_role = replica");
@@ -594,6 +596,15 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
     expect(await states(PEOPLE.other, [...many.slice(0, 999), ids.agents!])).toEqual({ [ids.agents!]: true });
   });
 
+  it('gives the conversation its linked client\'s name only, within the person\'s chat scope (migration 20261228200000)', async () => {
+    const card = (who: string, id: string) => as(who, () => q<Record<string, unknown>>('select * from public.app_whatsapp_chat_client($1)', [id]));
+    expect(await card(PEOPLE.other, ids.agents!.toUpperCase())).toEqual([{ client_id: ids.agents, client_name: 'Noura' }]);
+    expect(await card(PEOPLE.agent, ids.others!)).toEqual([]);
+    expect(await card(PEOPLE.other, ids.unlinked!)).toEqual([]);
+    expect(await card(PEOPLE.other, ids.deleted!)).toEqual([]);
+    expect(await card(PEOPLE.other, 'not-an-id')).toEqual([]);
+  });
+
   it('answers only for clients within the person\'s own chat scope', async () => {
     // The agent opens chats of their own clients (Sales «own», the twin «own»): the other client is not theirs to ask about.
     expect(await states(PEOPLE.agent, [ids.agents!, ids.others!])).toEqual({ [ids.agents!]: true });
@@ -601,7 +612,10 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
 
   it('is not open to a visitor', async () => {
     await db.exec('SET ROLE anon');
-    try { await expect(q('select * from public.app_whatsapp_chat_clients($1)', [[ids.agents]])).rejects.toThrow(/permission denied/); }
+    try {
+      await expect(q('select * from public.app_whatsapp_chat_clients($1)', [[ids.agents]])).rejects.toThrow(/permission denied/);
+      await expect(q('select * from public.app_whatsapp_chat_client($1)', [ids.agents])).rejects.toThrow(/permission denied/);
+    }
     finally { await db.exec('RESET ROLE'); }
   });
 
@@ -620,6 +634,7 @@ describe('linked clients the inbox list cannot load, and the line owner choices 
 
   it('replays', async () => {
     await db.exec(migration('20261228100000_whatsapp_inbox_client_states.sql'));
+    await db.exec(migration('20261228200000_whatsapp_inbox_chat_client.sql'));
     expect(await states(PEOPLE.other, [ids.agents!])).toEqual({ [ids.agents!]: true });
   });
 });

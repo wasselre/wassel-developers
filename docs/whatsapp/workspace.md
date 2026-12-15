@@ -632,5 +632,12 @@ chat itself stays in Sales); a company without Property Management never asks bu
   the figures land. After a chat changes the list asks at once and once more 4 seconds later, because the follow-up
   moves after the chat is saved. The owner picker names a stored owner who is no longer active in Sales, shows which
   lines a salesperson already owns, and gives the full Settings path to add salespeople.
-- Still open: listing «الكل» before the answer (UI-2); the conversation view showing an inbox-only person's linked
-  client. `app_whatsapp_chat_clients` stays off the read replica list: it is a POST with up to 1000 ids.
+- «الكل» lists every chat while access and the answer load; only the tabs that sort chats by client wait. Its counts
+  and a deleted client's chip appear once known.
+- The conversation view, for a chat linked to a client the browser does not hold, asks `app_whatsapp_chat_client(id)`
+  (migration 20261228200000): the client's name, and nothing else, for a live client a chat links to within the
+  person's inbox or Sales chat scope. The header shows that name, and the actions say «عميل مرتبط، وملفه يحتاج صلاحية
+  العملاء» instead of offering to add the customer as a client, contact or project officer. The client's page,
+  details, follow-ups and edits still follow Sales `clients.*` (coordinator decision, 16 Dec; the owner may reverse).
+  While it loads or if it fails, the chat stays treated as linked. `app_whatsapp_chat_clients` and this function stay
+  off the read replica list.

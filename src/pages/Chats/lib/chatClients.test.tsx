@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: f.rpc } }));
 
-import { askChatClients, chatClientLink, clientLinkState, useChatClientStates, type ChatClientStates } from './chatClients';
+import { askChatClients, useInboxChatClient, type InboxChatClient, chatClientLink, clientLinkState, useChatClientStates, type ChatClientStates } from './chatClients';
 
 const A = '34264462-0ac6-49f4-882c-cd285e238f56';
 const B = '9d9663a6-458c-5c6a-a691-1afb00660a82';
@@ -140,5 +140,40 @@ describe('useChatClientStates', () => {
     await settle();
     expect(f.rpc).toHaveBeenCalledTimes(2);
     expect(seen.at(-1)!.get(A)).toEqual({ live: true, waiting: true });
+  });
+});
+
+describe('useInboxChatClient', () => {
+  afterEach(() => { f.rpc.mockReset(); vi.restoreAllMocks(); });
+  const mount = (id: string | null) => {
+    const seen: InboxChatClient[] = [];
+    function Probe() { seen.push(useInboxChatClient(id)); return null; }
+    act(() => { create(<Probe />); });
+    return seen;
+  };
+  it('asks nothing without a linked id', () => {
+    expect(mount(null).at(-1)).toEqual({ status: 'none' });
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+  it('gives the linked client\'s name, and nothing else', async () => {
+    f.rpc.mockResolvedValue({ data: [{ client_id: A, client_name: 'Noura' }], error: null });
+    const seen = mount(A);
+    expect(seen.at(-1)).toEqual({ status: 'loading' });
+    await act(async () => { await Promise.resolve(); });
+    expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_chat_client', { p_client: A });
+    expect(seen.at(-1)).toEqual({ status: 'found', name: 'Noura' });
+  });
+  it('no row is no client the person may see', async () => {
+    f.rpc.mockResolvedValue({ data: [], error: null });
+    const seen = mount(A);
+    await act(async () => { await Promise.resolve(); });
+    expect(seen.at(-1)).toEqual({ status: 'none' });
+  });
+  it('a failed read keeps the chat linked, never offering to add the customer again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.rpc.mockResolvedValue({ data: null, error: { code: '500', message: 'down' } });
+    const seen = mount(A);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(seen.at(-1)).toEqual({ status: 'failed' });
   });
 });

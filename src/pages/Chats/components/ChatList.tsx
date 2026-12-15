@@ -465,11 +465,14 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return () => cancelAnimationFrame(frame);
   }, [selectedRecordId, visibleRows.length]);
 
-  const loading = !initialized || (chatRecords.length === 0 && refreshing) || classifying;
+  // «الكل» lists every chat whatever its client: it shows its rows at once, and only the tabs that sort chats by client
+  // wait for the answer (review UI-2). Its counts and its row chips (a deleted client) still appear only once known.
+  const sortedTab = tab !== 'all';
+  const loading = !initialized || (chatRecords.length === 0 && refreshing) || (classifying && sortedTab);
 
   const rows = (
     <div ref={listRef} className="chats-list__rows">
-      {!classifying && visibleRows.length > 50 && <div className="chats-list__pager"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
+      {(!classifying || !sortedTab) && visibleRows.length > 50 && <div className="chats-list__pager"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
       {loading ? (
         <LoadingShapes variant="list" label={t.loading} rows={6} />
       ) : visibleRows.length === 0 ? (
@@ -585,7 +588,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
             line is always there for screen readers and shows only while a search is typed. */}
         {/* UI-CH-3: on a computer the kinds' counts say it, so the line is only for screen readers there. */}
         <p className={`chats-list__found${search.trim() && phone ? '' : ' standard-visually-hidden'}`} role="status">
-          {search.trim() && !classifying ? <Num>{t.found(visibleRows.length)}</Num> : null}
+          {search.trim() && (!classifying || !sortedTab) ? <Num>{t.found(visibleRows.length)}</Num> : null}
         </p>
 
         {/* The kinds of chat and their chats are one box: the list's content (P13, E1), as a record's tabs are. */}

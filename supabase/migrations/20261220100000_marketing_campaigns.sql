@@ -739,17 +739,34 @@ BEGIN
 END $$;
 
 -- The public address /c/<code>: counts the scan or click and says where it goes. Service role only.
+CREATE TABLE public.app_mkt_campaign_link_minutes (
+  link_id uuid NOT NULL REFERENCES public.app_mkt_campaign_links(id) ON DELETE CASCADE,
+  minute timestamptz NOT NULL,
+  hits integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (link_id, minute)
+);
+ALTER TABLE public.app_mkt_campaign_link_minutes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_mkt_campaign_link_minutes FROM anon, authenticated;
+GRANT ALL ON public.app_mkt_campaign_link_minutes TO service_role;
+
 CREATE FUNCTION public.app_mkt_campaign_link_hit(p_code text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE l public.app_mkt_campaign_links; c public.mos_campaigns; day_ date := (now() AT TIME ZONE app_private.mkt_tz())::date;
+DECLARE l public.app_mkt_campaign_links; c public.mos_campaigns; day_ date := (now() AT TIME ZONE app_private.mkt_tz())::date; minute_hits integer;
 BEGIN
   IF coalesce(p_code, '') !~ '^[0-9a-f]{8}$' THEN RETURN jsonb_build_object('found', false); END IF;
   SELECT * INTO l FROM public.app_mkt_campaign_links WHERE code = p_code;
   IF l.id IS NULL OR NOT l.active THEN RETURN jsonb_build_object('found', false); END IF;
   SELECT * INTO c FROM public.mos_campaigns WHERE id = l.campaign_id;
-  UPDATE public.app_mkt_campaign_links SET hits = hits + 1, last_hit_at = now() WHERE id = l.id;
-  INSERT INTO public.app_mkt_campaign_link_days(link_id, day, hits) VALUES (l.id, day_, 1)
-  ON CONFLICT (link_id, day) DO UPDATE SET hits = app_mkt_campaign_link_days.hits + 1;
+  -- Rate limit: past 120 scans of one link in a minute the redirect still works, but the scan is not counted, so a
+  -- script cannot inflate a campaign's figures or load the database. Nothing about the person is recorded.
+  INSERT INTO public.app_mkt_campaign_link_minutes(link_id, minute, hits) VALUES (l.id, date_trunc('minute', now()), 1)
+  ON CONFLICT (link_id, minute) DO UPDATE SET hits = app_mkt_campaign_link_minutes.hits + 1 RETURNING hits INTO minute_hits;
+  IF minute_hits <= 120 THEN
+    UPDATE public.app_mkt_campaign_links SET hits = hits + 1, last_hit_at = now() WHERE id = l.id;
+    INSERT INTO public.app_mkt_campaign_link_days(link_id, day, hits) VALUES (l.id, day_, 1)
+    ON CONFLICT (link_id, day) DO UPDATE SET hits = app_mkt_campaign_link_days.hits + 1;
+  END IF;
+  DELETE FROM public.app_mkt_campaign_link_minutes WHERE link_id = l.id AND minute < now() - interval '10 minutes';
   RETURN jsonb_build_object('found', true, 'destination', l.destination, 'target_url', l.target_url, 'whatsapp_phone', l.whatsapp_phone,
     'whatsapp_text', l.whatsapp_text, 'code', l.code, 'placement', l.placement, 'campaign_ref', coalesce(c.ref, c.id::text));
 END $$;

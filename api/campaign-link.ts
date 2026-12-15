@@ -17,8 +17,23 @@ const page = (status: number, ar: string, en: string) => new Response(
   + `<body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;text-align:center;color:#1f2937"><div><p style="font-size:18px">${ar}</p><p dir="ltr" style="color:#6b7280">${en}</p></div></body></html>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 
+// A light per-instance limit on one caller's requests, held in memory only and never stored: past 60 in a minute the
+// caller is asked to wait. The database also stops counting a link's scans past 120 a minute.
+const WINDOW_MS = 60_000, PER_CALLER = 60;
+const callers = new Map<string, { start: number; n: number }>();
+function tooMany(req: Request, now = Date.now()): boolean {
+  const who = req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '';
+  if (!who) return false;
+  if (callers.size > 5000) for (const [k, v] of callers) if (now - v.start > WINDOW_MS) callers.delete(k);
+  const seen = callers.get(who);
+  if (!seen || now - seen.start > WINDOW_MS) { callers.set(who, { start: now, n: 1 }); return false; }
+  seen.n += 1;
+  return seen.n > PER_CALLER;
+}
+
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
+  if (tooMany(req)) return new Response('Too many requests', { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
   const code = new URL(req.url).searchParams.get('code')?.toLowerCase() ?? '';
   if (!/^[0-9a-f]{8}$/.test(code)) return page(404, 'هذا الرابط غير موجود.', 'This link does not exist.');
   const db = makeServiceClient('api:campaign-link');

@@ -90,6 +90,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/broker-portal.ts': 'public: an outside broker opens a secret link; app_broker_portal_public checks the link, broker and mandates',
   'api/broker-portal-send.ts': 'public: the same secret link; app_broker_portal_public checks it',
   'api/tracked-link.ts': 'public: a customer opens a tracked link; app_tracked_link_public decides what shows',
+  'api/campaign-link.ts': 'public: someone scans a campaign QR code or opens its short link; app_mkt_campaign_link_hit counts the scan (no personal data, rate-limited) and returns only the stored destination',
   'api/tiktok-media.ts': 'public: TikTok\'s servers download one approved video by a signed link that expires after 90 minutes (key derived from APP_CONNECT_STATE_SECRET, bound to the exact file row), only while TikTok posting is on; also TikTok\'s URL-prefix verification file from the environment',
   'api/fleet/monitor.ts': 'machine-only: the fleet monitor reads counts with this company\'s own monitor token; no person uses it, so no role permission',
   'api/tiktok-ads-relay.ts': 'machine-only: this deployment\'s own TikTok ads requests, signed with a key derived from APP_CONNECT_STATE_SECRET within 60 seconds, only to TikTok\'s two ads hosts and only while TikTok ads are on; the calling route already checked the person\'s permission; no person uses it',

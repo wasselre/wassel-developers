@@ -289,6 +289,13 @@ export interface OfficialLine {
   name_status: string | null;
 }
 
+/** The official lines paused or not yet checked: their broadcasts wait and go once the line is active again. */
+export async function loadHeldLines(): Promise<string[]> {
+  const { data, error } = await db().rpc('app_whatsapp_held_lines');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as string[];
+}
+
 export async function loadOfficialLines(): Promise<OfficialLine[]> {
   const { data, error } = await db().from('app_whatsapp_cloud_lines').select('session_name, waba_id, verified_name, name_status').order('session_name');
   if (error) throw new Error(error.message);

@@ -194,14 +194,15 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
             ? <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
             : null} />
       </div>}
-      {/* Pausing loses work that reopening does not bring back, so it asks first and says what (review BW-2, P3.2). */}
+      {/* Resuming takes opening the line and a check with Meta, not one click, so pausing asks first and says what waits
+          (review BW-2, P3.2; owner rule 15 Dec: work is held, never lost). */}
       {line && <ConfirmAction open={pausing} onClose={() => setPausing(false)}
         title={t('Pause this line?', 'إيقاف هذا الخط؟')}
         consequence={t(
-          'Messages stop at once: a broadcast still sending marks its unsent recipients as failed, running flows end, and messages customers send meanwhile do not reach the chats. Templates stay at Meta. To resume, open the line, then check it with Meta.',
-          'تتوقف الرسائل فوراً: الرسالة الجماعية الجارية يُسجَّل من لم تصله فاشلاً، والمسارات الجارية تنتهي، وما يرسله العملاء أثناء الإيقاف لا يصل إلى المحادثات. تبقى القوالب لدى ميتا. وليعود الخط افتحه ثم تحقق منه مع ميتا.')}
+          'Nothing goes out while it is paused: a broadcast still sending and running flows wait, and carry on once the line is opened and checked with Meta again. Customers\' messages still reach the chats, but the assistant does not answer them until then.',
+          'لا يخرج من الخط شيء ما دام متوقفاً: الرسالة الجماعية الجارية والمسارات الآلية تنتظر، ثم تكمل حين تفتح الخط وتتحقق منه مع ميتا من جديد. أما رسائل العملاء فتصل إلى المحادثات كالمعتاد، لكن المساعد لا يرد عليها حتى يعود الخط.')}
         actionLabel={t('Pause the line', 'إيقاف الخط')}
-        onConfirm={async () => { setPausing(false); await run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused. To resume, open it, then check it with Meta.', 'أُوقف الخط. وليعود افتحه ثم تحقق منه مع ميتا.')); }} />}
+        onConfirm={async () => { setPausing(false); await run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused. What was waiting to go out carries on once you open it and check it with Meta.', 'أُوقف الخط. وما ينتظر الإرسال يكمل حين تفتحه وتتحقق منه مع ميتا.')); }} />}
     </article>
     {/* What customers see on the chosen number, once Meta has it active (docs/whatsapp/workspace.md). */}
     {line && line.inbound_enabled && canEditProfile && capability.businessProfileEnabled === true && <BusinessProfileCard ar={ar} session={line.session_name} />}
@@ -224,7 +225,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     return { date: date.join(' '), when: `${weekday} · ${formatTime(toTimeValue(at), language)}` };
   })() : null;
   const stateLine = line.inbound_enabled ? t('This line receives and sends messages.', 'هذا الخط يستقبل الرسائل ويرسلها.')
-    : locked ? t('Check it with Meta to activate it.', 'تحقق منه مع ميتا لتفعيله.') : t('This line is paused: no messages go in or out.', 'هذا الخط متوقف: لا تدخل منه رسائل ولا تخرج.');
+    : locked ? t('Check it with Meta to activate it.', 'تحقق منه مع ميتا لتفعيله.') : t('This line is paused: nothing goes out, and customers\' messages still reach the chats.', 'هذا الخط متوقف: لا يخرج منه شيء، وتصل رسائل العملاء إلى المحادثات.');
   const wait = blocked ? t('Wait for the current step', 'انتظر انتهاء الخطوة الحالية') : undefined;
   const steps: { key: string; name: string; note?: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
     { key: 'save', name: t('Save the line', 'حفظ الخط'), state: saved ? 'done' : 'now',
@@ -234,7 +235,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     { key: 'check', name: t('Check with Meta', 'التحقق مع ميتا'), state: line.inbound_enabled ? 'done' : locked ? 'now' : 'later',
       button: <Button tone="secondary" icon={<RefreshCw />} disabledReason={!locked ? t('Open the line first', 'افتح الخط أولاً') : !live ? t('Official lines are not switched on yet', 'الخطوط الرسمية غير مفعّلة بعد') : wait}
         onClick={check}>{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</Button> },
-    { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), note: t('Nothing is sent or received on it until it is opened and checked with Meta again.', 'لا يُرسَل عليه شيء ولا يصل إليه حتى يُفتح ويُتحقق منه مع ميتا من جديد.'), state: 'later',
+    { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), note: t('Nothing goes out until it is opened and checked with Meta again; what was waiting then carries on.', 'لا يخرج منه شيء حتى يُفتح ويُتحقق منه مع ميتا من جديد، ثم يكمل ما كان ينتظر.'), state: 'later',
       button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait} onClick={pause}>{t('Pause the line', 'إيقاف الخط')}</Button> },
   ];
   // A saved line's fields stand beside its phone, under Meta's facts, so no room is left empty (P13).

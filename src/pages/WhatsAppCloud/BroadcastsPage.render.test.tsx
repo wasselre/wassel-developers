@@ -11,14 +11,14 @@ const capability: CloudBinding = {
 };
 const f = vi.hoisted(() => ({
   language: 'en', allowed: true, binding: null as unknown as CloudBinding,
-  loadBroadcasts: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(),
+  loadBroadcasts: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(), loadHeldLines: vi.fn(),
   audienceCount: vi.fn(), saveBroadcast: vi.fn(), estimateBroadcast: vi.fn(), scheduleBroadcast: vi.fn(), cancelBroadcast: vi.fn(), results: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'broadcasts.send' && f.allowed }));
 vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => f.binding }));
 vi.mock('@/lib/whatsappCloud/data', () => ({
-  loadBroadcasts: f.loadBroadcasts, loadTags: f.loadTags, loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines,
+  loadBroadcasts: f.loadBroadcasts, loadTags: f.loadTags, loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines, loadHeldLines: f.loadHeldLines,
   audienceCount: f.audienceCount, saveBroadcast: f.saveBroadcast, estimateBroadcast: f.estimateBroadcast, scheduleBroadcast: f.scheduleBroadcast,
   cancelBroadcast: f.cancelBroadcast, broadcastResults: f.results,
   templateBody: () => ({ text: 'Your visit is tomorrow.', params: 0 }),
@@ -56,6 +56,7 @@ beforeEach(() => {
   f.loadBroadcasts.mockReset().mockResolvedValue([draft]);
   f.loadTags.mockReset().mockResolvedValue([]);
   f.loadTemplates.mockReset().mockResolvedValue([template]);
+  f.loadHeldLines.mockReset().mockResolvedValue([]);
   f.loadOfficialLines.mockReset().mockResolvedValue([{ session_name: 'app_official', waba_id: '1444133197851144', verified_name: 'Example business' }]);
   f.audienceCount.mockReset().mockResolvedValue({ count: 2, opted_out: 0 });
   f.saveBroadcast.mockReset().mockImplementation(async (value) => ({ ...draft, ...value, version: 2 }));
@@ -120,6 +121,15 @@ describe('broadcast cost review and scheduling', () => {
     expect(button(view, 'Confirm schedule').props.disabled).toBe(true);
     await click(view, 'Confirm schedule');
     expect(f.scheduleBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('says a broadcast on a paused line waits for the line, rather than looking stuck', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'sending' }]);
+    f.loadHeldLines.mockResolvedValue([draft.session_name]);
+    const view = await mount();
+    const page = JSON.stringify(view.toJSON());
+    expect(page).toContain('Waiting for the line');
+    expect(page).toContain('sending carries on once it is opened and checked with Meta');
   });
 
   it('uses inline confirmation for stopping a scheduled broadcast', async () => {

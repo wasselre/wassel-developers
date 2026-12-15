@@ -109,18 +109,16 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     await writeDlq('unknown_number', event.phoneNumberId, event);
     return;
   }
-  if (!line.active) {
-    console.warn(`[webhook.whatsapp-cloud] message on ${line.session}, which is not active`);
-    await writeDlq('line_not_active', line.session, event);
-    return;
-  }
+  // A paused or not yet checked line still gets its customers' messages: Meta keeps delivering them, so they are
+  // filed in the chats like any other. Nothing answers them while it is paused: the assistant is not asked, and a
+  // flow keeps the answer for when the line is active again (docs/whatsapp/workspace.md "Pausing a line").
   const result = await ingestInbound(event, { deviceId: line.session, internal: line.purpose === 'operations' }, receivedAt);
   if (!result.stored) {
     console.warn(`[webhook.whatsapp-cloud] kept ${event.messageId} aside: ${result.reason}`);
     await writeDlq(result.reason, line.session, event);
     return;
   }
-  await heartbeat(line, event.sentAt);
+  if (line.active) await heartbeat(line, event.sentAt);
   // A stop or start word is read first, and on Meta's retries too: one that was not saved comes again. The failure
   // waits until the rest is done, so it costs only the retry.
   let word = false;
@@ -131,7 +129,7 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     console.error(`[webhook.whatsapp-cloud] stop or start word on ${line.session} not saved:`, err instanceof Error ? err.message : String(err));
     wordNotSaved = err;
   }
-  if (agentConfig.enabled && line.purpose === 'sales' && event.fromPhone && !holdsAssistant(wordNotSaved)) {
+  if (agentConfig.enabled && line.active && line.purpose === 'sales' && event.fromPhone && !holdsAssistant(wordNotSaved)) {
     await queueForAgent(line.session, { flow: 'in' }, event.messageId);
   }
   if (wordNotSaved) throw wordNotSaved;

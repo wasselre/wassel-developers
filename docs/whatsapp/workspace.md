@@ -134,16 +134,32 @@ An official line's health is kept current without a click, and read in one verdi
   - «يحتاج انتباهاً»: Meta not answering the last read, medium quality, a name still in review, or facts older than a
     day with no refusal to explain them (not while they are being read again).
   - No verdict until Meta has rated the line.
-- **Pausing** asks first (design standard P3.2), because reopening does not bring back what it stops:
-  - a broadcast still sending marks its unsent recipients failed;
-  - running flows end;
-  - customers' messages during the pause do not reach the chats;
-  - templates stay at Meta.
-
-  To resume, open the line, then check it with Meta.
+- **Pausing** asks first (design standard P3.2), because resuming takes opening the line and a check with Meta. It
+  holds the line's work rather than losing it: see "Pausing a line" below.
 - Staff numbers (the cloud phone) already have their health: the line-down state, banner and alerts
   (`docs/whatsapp/line-alerts.md`).
 - Tests: `src/pages/WhatsAppCloud/lineHealth.test.ts`, `scripts/test-whatsapp-line-health-database.mjs`.
+
+## Pausing a line (step 3, after the business profile)
+
+Owner rule, 15 Dec 2026: a full product, nothing deferred. Pausing an official line holds its work; nothing is lost.
+Pausing is Wassel's own switch (`app_whatsapp_connections.pairing_enabled`, then `inbound_enabled`): Meta keeps the
+number registered and keeps delivering customers' messages to the webhook. Migration
+`20261218700000_whatsapp_pause_holds.sql`; `app_private.whatsapp_line_held` says which lines hold (a connection that
+exists and does not take messages: paused, or opened and not yet checked).
+
+- **Broadcasts:** a held line's waiting recipients are neither taken nor failed (`app_whatsapp_broadcast_claim`), and
+  one taken just before the pause goes back to wait (`api/_lib/whatsappCloud/broadcasts.ts`). Once the line is active
+  the same broadcast carries on. The broadcasts page shows «بانتظار الخط» and why (`app_whatsapp_held_lines`, for
+  people who see lines or broadcasts). A broadcast whose line row is gone still ends with its recipients failed.
+- **Flows:** a held line's run keeps its status, state and wait (`app_whatsapp_flow_runs_due` skips it). A customer's
+  answer meanwhile is kept in `held_input` and taken first when the line is active again, before a timeout.
+- **Customers' messages** are filed in the chats as on an active line (`api/webhook/whatsapp-cloud.ts`); stop and
+  start words still count. The assistant is not asked to answer them, and the line is not marked working by them.
+  Coordinator decision, owner may reverse: a reply hours later to a message from the pause would read as out of place.
+- The official lines' timer does not wake for held work (`app_whatsapp_cloud_due`).
+- Tests: `scripts/test-whatsapp-pause-holds-database.mjs`, `api/_lib/whatsappCloud/pauseHolds.test.ts`,
+  `src/pages/WhatsAppCloud/BroadcastsPage.render.test.tsx`.
 
 ## Business profile (step 3, second piece)
 

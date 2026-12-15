@@ -17,7 +17,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import {
-  audienceCount, broadcastResults, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadTags, loadTemplates,
+  audienceCount, broadcastResults, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadHeldLines, loadTags, loadTemplates,
   saveBroadcast, scheduleBroadcast, templateBody,
   type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
@@ -104,6 +104,7 @@ export default function BroadcastsPage() {
   const [templates, setTemplates] = useState<CloudTemplate[]>([]);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [lines, setLines] = useState<OfficialLine[]>([]);
+  const [heldLines, setHeldLines] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reach, setReach] = useState<number | null>(null);
   const [when, setWhen] = useState('');
@@ -121,6 +122,7 @@ export default function BroadcastsPage() {
     void loadTags().then(setTags).catch((error: unknown) => console.error('[broadcasts] tags:', error));
     void loadTemplates().then(setTemplates).catch((error: unknown) => console.error('[broadcasts] templates:', error)).finally(() => setTemplatesLoaded(true));
     void loadOfficialLines().then(setLines).catch((error: unknown) => console.error('[broadcasts] lines:', error));
+    void loadHeldLines().then(setHeldLines).catch((error: unknown) => console.error('[broadcasts] paused lines:', error));
   }, [reload]);
 
   // «Use in a broadcast» on the Templates tab opens this tab with ?template=<name>&lang=<code>: start a new broadcast
@@ -314,7 +316,11 @@ export default function BroadcastsPage() {
                   <span className="broadcasts-quiet"><bdi dir="ltr">{broadcast.template_name}</bdi></span>
                 </div>
                 <div className="broadcasts-row__facts">
-                  <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>
+                  {/* A paused line holds its broadcast: nothing is lost, it carries on once the line is active again. */}
+                  {['scheduled', 'sending'].includes(broadcast.status) && heldLines.includes(broadcast.session_name)
+                    ? <><StatusChip tone="sand">{t('Waiting for the line', 'بانتظار الخط')}</StatusChip>
+                      <span>{t('The line is paused; sending carries on once it is opened and checked with Meta.', 'الخط متوقف، ويكمل الإرسال حين يُفتح ويُتحقق منه مع ميتا.')}</span></>
+                    : <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>}
                   {broadcast.total > 0 && <span>{t('Customers', 'العملاء')}: <bdi>{count(broadcast.total, ar)}</bdi></span>}
                   {broadcast.scheduled_at && <span><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
                 </div>

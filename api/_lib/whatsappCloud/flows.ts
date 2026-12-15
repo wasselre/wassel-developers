@@ -270,6 +270,16 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
     await release(run.id, leaseToken, { status: 'stopped', last_error: 'flow_paused', ended_at: now.toISOString(), wake_at: null });
     return;
   }
+  if (line && !line.active) {
+    // Paused or not yet checked: the run keeps its place, and a customer's answer is kept for when the line is
+    // active again (app_whatsapp_flow_runs_due holds the run until then). A started run waits to be taken.
+    await release(run.id, leaseToken, {
+      last_error: 'line_paused',
+      ...(input.type === 'reply' ? { held_input: input } : {}),
+      ...(run.status === 'running' ? { wake_at: now.toISOString() } : {}),
+    });
+    return;
+  }
   if (!line?.active) {
     await release(run.id, leaseToken, { status: 'failed', last_error: 'line_not_active', ended_at: now.toISOString(), wake_at: null });
     return;
@@ -391,8 +401,14 @@ export async function runDueFlows(limit = 50, now: Date = new Date()): Promise<n
   const due = (data ?? []) as Array<{ id: string; lease_token: string }>;
   for (const run of due) {
     try {
-      const { data: row } = await db().from('app_whatsapp_flow_runs').select('status').eq('id', run.id).maybeSingle();
-      await advanceRun(run.id, run.lease_token, (row as { status: string } | null)?.status === 'running' ? { type: 'none' } : { type: 'timer' }, now);
+      const { data: row } = await db().from('app_whatsapp_flow_runs').select('status, held_input').eq('id', run.id).maybeSingle();
+      const found = row as { status: string; held_input: FlowInput | null } | null;
+      // A customer's answer kept while the line was paused comes first; it is taken off the run before it is used.
+      if (found?.held_input) {
+        const { error: clearError } = await db().from('app_whatsapp_flow_runs').update({ held_input: null }).eq('id', run.id).eq('lease_token', run.lease_token);
+        if (clearError) throw new Error(`Flow runs: ${clearError.message}`);
+      }
+      await advanceRun(run.id, run.lease_token, found?.held_input ?? (found?.status === 'running' ? { type: 'none' } : { type: 'timer' }), now);
     } catch (err) {
       // One run's failure must not hold up the others; its lease lapses and it is tried again.
       console.error(`[whatsapp-flows] run ${run.id} failed on the timer:`, err instanceof Error ? err.message : String(err));

@@ -57,6 +57,14 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
       }
       if (!lines.has(row.session_name)) lines.set(row.session_name, await cloudLineBySession(row.session_name));
       const line = lines.get(row.session_name);
+      // A paused or unchecked line holds its recipients: they wait and go once it is active again (the claim then
+      // skips them; this covers a pause between the claim and the send).
+      if (line && !line.active) {
+        await done(null, null, true);
+        downLines.add(row.session_name);
+        turn.retried += 1;
+        continue;
+      }
       if (!line?.active) {
         await done(null, { code: 'LINE_NOT_ACTIVE', message: 'The official line is not active.' }, false);
         turn.failed += 1;

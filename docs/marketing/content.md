@@ -135,8 +135,3 @@ Coordinator decisions, owner may reverse:
 - `content.package_make` lets a package start writing and design work, as `studio.make` and `designer.make` do;
 - the request form has six boxes (project, title, idea, parts, goals, publishing); the call to action is left to the
   writing card, and formats and brochure options use their defaults.
-
-## Follow-ups
-
-- The warning line is not yet on the requests page (`ContentTasks`), which another session holds; it is on «الحزم» and
-  the «تحتاج تحديثًا» tab is in the Content bar.

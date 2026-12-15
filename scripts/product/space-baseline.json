@@ -102,7 +102,7 @@
     "pm/settings": {
       "row-off-px": 17,
       "rows-off-count": 60,
-      "hole-px": 100,
+      "hole-px": 76,
       "hole-count": 1
     },
     "pm/today": {

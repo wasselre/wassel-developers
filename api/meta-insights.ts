@@ -26,6 +26,8 @@ import { metaAdAccountPickerEnabled } from '../src/lib/isolation/socialConnect.j
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
 import { closeDueHolds, settleMetaDailyRows } from './_lib/ads/billing.js';
 import { chargeMetaClientFees } from './_lib/meta/clientFee.js';
+import { runDueCampaignActions } from './_lib/marketingCampaigns/actions.js';
+import type { ChangeClient } from './_lib/meta/management.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
 
@@ -44,7 +46,8 @@ function userDatabase(authorization: string) {
   return createClient(assertProjectUrl(url), key, { auth: { persistSession: false }, global: { headers: { Authorization: authorization } } });
 }
 
-export function insightsDatabase(svc: NonNullable<ReturnType<typeof makeServiceClient>>, adAccountId: string | null = null): InsightsDb {
+export function insightsDatabase(svc: NonNullable<ReturnType<typeof makeServiceClient>>, adAccountId: string | null = null,
+  metaClient: (() => Promise<ChangeClient>) | null = null): InsightsDb {
   const call = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
     const { data, error } = await svc.rpc(name, args);
     if (error) throw new Error(`Database ${name}: ${String(error.message ?? '').slice(0, 200)}`);
@@ -76,6 +79,11 @@ export function insightsDatabase(svc: NonNullable<ReturnType<typeof makeServiceC
       // Final settlement runs after every import, whether or not this window brought campaign rows: an ended
       // campaign usually delivers nothing in its last days. Errors stay per hold and never fail the import.
       try { await closeDueHolds(svc); } catch { /* retried on the next import */ }
+      // Campaign changes a rule or the agent was allowed to make (docs/marketing/campaigns.md). They pass the same
+      // management switches as a person's change; while those are off each waits with its reason.
+      if (metaClient) {
+        try { await runDueCampaignActions(svc, metaClient); } catch { /* retried on the next import */ }
+      }
     },
   };
 }
@@ -112,7 +120,7 @@ export async function handle(req: Request): Promise<Response> {
   if (!svc) return reply({ error: 'Server database settings are missing.' }, 500);
   const meta = new MetaMarketingClient(cfg);
   const result = await runInsightsSync({
-    db: insightsDatabase(svc, cfg.adAccountId), trigger, user,
+    db: insightsDatabase(svc, cfg.adAccountId, async () => meta), trigger, user,
     meta: {
       accountId: cfg.adAccountId,
       account: () => meta.getAdAccount(),

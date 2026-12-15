@@ -19,6 +19,7 @@ import { studioWriterPathEnabled } from './studioWriter.js';
 import { websitePathEnabled } from './website.js';
 import { brokerPortalPathEnabled } from './brokerPortal.js';
 import { trackedLinkPathEnabled } from './trackedLink.js';
+import { campaignLinkPathEnabled } from './campaignLinks.js';
 import { fleetMonitorPathEnabled } from './fleetMonitor.js';
 import { fileActionsPathEnabled } from './files.js';
 import { telephonyPathEnabled } from './telephony.js';
@@ -88,7 +89,7 @@ export function assertServiceAccessAllowed(): void {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || xAdsPathEnabled(path) || adsMonitorPathEnabled(path) || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || whatsappLineServicePathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || projectReaderPathEnabled(path) || marketingEngagementPathEnabled(path) || nationalAddressPathEnabled(path) || ejarPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fleetMonitorPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || socialConnectPathEnabled(path) || platformDataDeletionPathEnabled(path) || googleAdsPathEnabled(path) || adsFeeNoticePathEnabled(path) || linkedinAdsPathEnabled(path) || tiktokAdsPathEnabled(path) || tiktokAdsRelayPathEnabled(path) || tiktokMediaPathEnabled(path) || snapchatAdsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || xAdsPathEnabled(path) || adsMonitorPathEnabled(path) || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || whatsappLineServicePathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || projectReaderPathEnabled(path) || marketingEngagementPathEnabled(path) || nationalAddressPathEnabled(path) || ejarPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || campaignLinkPathEnabled(path) || fleetMonitorPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || socialConnectPathEnabled(path) || platformDataDeletionPathEnabled(path) || googleAdsPathEnabled(path) || adsFeeNoticePathEnabled(path) || linkedinAdsPathEnabled(path) || tiktokAdsPathEnabled(path) || tiktokAdsRelayPathEnabled(path) || tiktokMediaPathEnabled(path) || snapchatAdsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

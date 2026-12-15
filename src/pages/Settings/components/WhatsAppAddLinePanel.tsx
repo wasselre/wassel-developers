@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { BadgeCheck, Check, ChevronDown, ChevronUp, Eye, EyeOff, HelpCircle, Phone, Plus, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
@@ -11,6 +11,7 @@ import type { WhatsAppLineCaps, WhatsAppLineOrder, WhatsAppLineOrderList, WhatsA
 import { useIsAr } from '../Workspaces/ui';
 import { LineButton, LineField, LineNotice, lineColors, lineInputClass, lineInputStyle } from './WhatsAppLineControls';
 import WhatsAppUsageCard from './WhatsAppUsageCard';
+import OfficialConnectChecklist from '@/pages/WhatsAppCloud/OfficialConnectChecklist';
 import { Button } from '@/components/ui/standard/Button';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -118,6 +119,8 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [lastSent, setLastSent] = useState<'code' | 'pin' | null>(null);
+  // The add-a-line checklist (15 Dec 2026): Meta's step waits until the person says each item it needs is ready.
+  const [checklistBlock, setChecklistBlock] = useState<string | null>(null);
   const actionLock = useRef(false);
   const nextRef = useRef<HTMLDivElement | null>(null);
 
@@ -263,7 +266,10 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
         <div className="wa-card__head"><div className="wa-card__title"><BadgeCheck aria-hidden="true" /><h3>{kind === 'official' ? (ar ? 'ربط خط رسمي' : 'Connect an official line') : ar ? 'الخط الرسمي' : 'Official line'}</h3></div></div>
         <p className="wa-card__line">{ar ? 'واتساب الرسمي من ميتا. تدفع تكلفة الرسائل من بطاقتك مباشرة إلى ميتا، وتدفع لـ وصل رسوماً شهرية.' : 'Official WhatsApp from Meta. Your own card pays Meta directly for each message; Wassel charges a separate monthly fee.'}</p>
         <p className="wa-price"><span>{ar ? 'رسوم وصل الشهرية: ' : 'Wassel monthly fee: '}</span><strong>{monthlyPrice(data?.prices.official ?? null, ar)}</strong></p>
-        <div data-slot="official-signup" className="min-w-0">{cloudCapability().signupEnabled && canOfficial ? officialSignup : <p className="wa-banner">{ar ? 'يفتح التسجيل الرسمي بعد موافقة ميتا.' : "Official sign-up opens after Meta's approval."}</p>}</div>
+        {canOfficial && <OfficialConnectChecklist ar={ar} onBlockChange={setChecklistBlock} />}
+        <div data-slot="official-signup" className="min-w-0">{cloudCapability().signupEnabled && canOfficial
+          ? isValidElement(officialSignup) ? cloneElement(officialSignup as ReactElement<{ blockedReason?: string | null }>, { blockedReason: checklistBlock }) : officialSignup
+          : <p className="wa-banner">{ar ? 'يفتح التسجيل الرسمي بعد موافقة ميتا.' : "Official sign-up opens after Meta's approval."}</p>}</div>
       </article>}
       {showWassel && wasselOffered && <article className="wa-card" aria-label={ar ? 'خط وصل' : 'Wassel line'}>
         <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true" /><h3>{kind === 'wassel' ? (ar ? 'طلب خط وصل' : 'Order a Wassel line') : ar ? 'خط وصل' : 'Wassel line'}</h3></div></div>

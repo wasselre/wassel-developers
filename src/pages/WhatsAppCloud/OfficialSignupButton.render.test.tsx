@@ -22,14 +22,14 @@ vi.mock('@/lib/whatsappCloud/signup', () => ({ launchWhatsAppCloudSignup: f.laun
 import OfficialSignupButton from './OfficialSignupButton';
 
 let renderer: ReactTestRenderer | null = null;
-const mount = async (onConnected = vi.fn()) => {
-  await act(async () => { renderer = create(<OfficialSignupButton onConnected={onConnected} />); });
+const mount = async (onConnected = vi.fn(), blockedReason: string | null = null) => {
+  await act(async () => { renderer = create(<OfficialSignupButton onConnected={onConnected} blockedReason={blockedReason} />); });
   return { view: renderer!, onConnected };
 };
 const click = async (view: ReactTestRenderer) => {
   const words = (node: { children: Array<unknown> }): string => node.children.map((child) => typeof child === 'string' ? child : words(child as { children: Array<unknown> })).join('');
   const button = view.root.find((node) => node.type === 'button' && /Facebook|فيسبوك/.test(words(node as unknown as { children: Array<unknown> })));
-  await act(async () => { button.props.onClick(); });
+  await act(async () => { button.props.onClick({ preventDefault() {} }); });
   return button;
 };
 
@@ -54,6 +54,14 @@ describe('official Facebook sign-up control', () => {
     expect(f.launch).not.toHaveBeenCalled();
     expect(f.fetch).not.toHaveBeenCalled();
     expect(renderToStaticMarkup(<OfficialSignupButton />)).toContain('disabled=""');
+  });
+
+  it('waits for the add-a-line checklist, saying why, and never opens Meta meanwhile', async () => {
+    f.capability = { ...whatsappCloudCapability, signupEnabled: true };
+    const { view } = await mount(vi.fn(), 'Complete the «Before connecting» list first.');
+    expect(JSON.stringify(view.toJSON())).toContain('Complete the «Before connecting» list first.');
+    await click(view);
+    expect(f.launch).not.toHaveBeenCalled();
   });
 
   it('uses the dedicated permission and renders no control without it', async () => {

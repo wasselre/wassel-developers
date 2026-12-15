@@ -202,7 +202,28 @@ observed live.
   `scripts/test-whatsapp-business-profile-database.mjs`, `api/_lib/meta/transportProfileUpload.test.ts`, and the
   rendered check `scripts/product/rendered/whatsapp-lines.mjs` (read, saved, refused, unread at 360/390/1366).
 
-Next piece of this step: the add-a-line checklist.
+## Add-a-line checklist (step 3, third piece)
+
+Before Meta's sign-up window, the «ربط خط رسمي» card lists what Meta asks for, in plain words, and the person answers
+each item «جاهز» or «ليس بعد» (`src/pages/WhatsAppCloud/OfficialConnectChecklist.tsx`). An item not ready says what to
+do. Wassel cannot see the person's Meta account before sign-up, so the list is the person's own answer; nothing is
+stored. Facts from Meta's developer documentation (Embedded Signup, phone numbers, display names, messaging limits,
+pricing), read 15 Dec 2026.
+
+- **Before connecting** (the «الربط عبر فيسبوك» button waits for these, saying why under it): a Facebook account for
+  the business (the business portfolio can be created in Meta's window); a number the company owns, with its country
+  code, that receives a text or a call and is not in a WhatsApp app (delete it from the app first; a landline works
+  without forwarding or a voice menu); the display name customers will see (Meta allows 10 changes in 30 days).
+- **Before the first message:** a payment card in Meta's Billing Hub. Meta needs billing before the line sends; it can
+  be added after connecting, so it does not hold the button.
+- **A note, not an item:** business verification is not needed to start; without it Meta starts a line at 250 new
+  customers every 24 hours and two numbers.
+- Coordinator decision, owner may reverse: the button waits for the three "before connecting" items.
+- Same permission as connecting (Technical `whatsapp.official.connect`); no route, migration or stored data.
+- Tests: `OfficialConnectChecklist.render.test.tsx`, `OfficialSignupButton.render.test.tsx`, and the rendered check
+  `scripts/product/rendered/whatsapp-lines.mjs`.
+
+Next piece of this step: templates.
 
 Meta's alerts as in-app notices come with «usage and alerts».
 

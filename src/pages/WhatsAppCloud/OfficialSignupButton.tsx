@@ -3,7 +3,8 @@ import { Facebook } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability, cloudFetch, CloudRequestError } from '@/lib/whatsappCloud/client';
 import { launchWhatsAppCloudSignup } from '@/lib/whatsappCloud/signup';
-import { LineButton, LineNotice } from '@/pages/Settings/components/WhatsAppLineControls';
+import { LineNotice } from '@/pages/Settings/components/WhatsAppLineControls';
+import { Button } from '@/components/ui/standard/Button';
 import { useAppStore } from '@/stores/appStore';
 
 /** What a person reads when sign-up fails: never Meta's or the server's own message. */
@@ -18,7 +19,8 @@ export function signupErrorText(cause: unknown, ar: boolean): string {
   return t('Meta sign-up could not start or finish. Nothing was connected; try again.', 'تعذّر بدء التسجيل لدى ميتا أو إكماله. لم يُربط أي خط؛ أعد المحاولة.');
 }
 
-export default function OfficialSignupButton({ onConnected }: { onConnected?: () => void }) {
+/** `blockedReason`: the add-a-line checklist is not complete yet (OfficialConnectChecklist), said under the button. */
+export default function OfficialSignupButton({ onConnected, blockedReason }: { onConnected?: () => void; blockedReason?: string | null }) {
   const ar = useAppStore((state) => state.language === 'ar');
   const allowed = useHas('technical', 'whatsapp.official.connect');
   const capability = cloudCapability();
@@ -30,7 +32,7 @@ export default function OfficialSignupButton({ onConnected }: { onConnected?: ()
 
   const t = (en: string, arText: string) => ar ? arText : en;
   const connect = async () => {
-    if (busy || !capability.signupEnabled) return;
+    if (busy || !capability.signupEnabled || blockedReason) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const result = await launchWhatsAppCloudSignup({
@@ -64,10 +66,10 @@ export default function OfficialSignupButton({ onConnected }: { onConnected?: ()
       <span>{t('Keep using WhatsApp Business on your phone', 'الاستمرار في استخدام واتساب للأعمال على هاتفك')}</span>
     </label>}
     <div>
-      <LineButton tone="primary" disabled={busy || !capability.signupEnabled} onClick={() => void connect()}>
-        <Facebook size={20} aria-hidden="true" />
+      <Button icon={<Facebook />} busy={busy} disabled={!capability.signupEnabled}
+        disabledReason={blockedReason ?? undefined} onClick={() => void connect()}>
         {busy ? t('Connecting with Meta…', 'جارٍ الربط مع ميتا…') : t('Connect with Facebook', 'الربط عبر فيسبوك')}
-      </LineButton>
+      </Button>
     </div>
     {!capability.signupEnabled && <p className="text-base leading-7">{t("Official sign-up opens after Meta's approval.", 'يفتح التسجيل الرسمي بعد موافقة ميتا.')}</p>}
   </div>;

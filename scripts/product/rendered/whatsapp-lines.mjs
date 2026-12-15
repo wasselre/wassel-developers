@@ -7,7 +7,8 @@
  * first screen, every line step on screen at once with the greyed ones giving their reason (owner rule 3), the next
  * step beside the lines on a computer, a line moved through open and confirm to «Working», and the line alerts card
  * (who is told when nobody is chosen, removing a person, saving); the official page with its line picker (one line at a
- * time, checked with Meta) and the business profile under an active one (read, saved, a refused save, an unread profile).
+ * time, checked with Meta), the business profile under an active one (read, saved, a refused save, an unread profile)
+ * and the add-a-line checklist (an item not ready says what to do).
  * Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -207,6 +208,15 @@ async function checkLines(page, origin, width, lang) {
   await page.locator('#wa-lines-view-tab-official').click();
   await page.locator('.wa-profile').getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Try again' }).waitFor({ state: 'visible' });
   results.push(await checkBasics(page, `${label}-profile-unread`, width));
+
+  // The add-a-line checklist (15 Dec 2026): an item answered «not yet» says what to do, in plain words.
+  const checklist = page.locator('.wa-checklist');
+  await checklist.waitFor({ state: 'visible' });
+  await checklist.getByRole('radiogroup', { name: ar ? 'رقم تملكه وغير مستخدم في واتساب' : 'A number you own, free of WhatsApp' })
+    .getByRole('radio', { name: ar ? 'ليس بعد' : 'Not yet' }).click();
+  await checklist.getByText(ar ? 'فاحذف الحساب من التطبيق أولاً' : 'delete the account from the app first', { exact: false }).waitFor({ state: 'visible' });
+  await checklist.scrollIntoViewIfNeeded();
+  results.push(await checkBasics(page, `${label}-checklist`, width));
   await open(page, origin, width, `lang=${lang}&official=two`);
   await page.locator('#wa-lines-view-tab-official').click();
   await page.locator('#wa-official-pick-tab-0[aria-selected="true"]').waitFor({ state: 'visible' });

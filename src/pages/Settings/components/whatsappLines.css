@@ -213,3 +213,14 @@
 .wa-profile__error { margin: 0; color: var(--standard-danger); font-size: var(--standard-text-14); text-align: center; overflow-wrap: anywhere; }
 .wa-profile__picture { display: grid; gap: var(--standard-space-12); justify-items: center; min-width: 0; }
 .wa-profile__image { width: 6rem; height: 6rem; border-radius: 50%; object-fit: cover; background: var(--standard-shade); display: block; }
+
+/* The add-a-line checklist (src/pages/WhatsAppCloud/OfficialConnectChecklist.tsx): each item's words beside its two
+   answers when the card is wide, the answers under the words on a phone. */
+.wa-checklist { container: wa-checklist / inline-size; display: grid; gap: var(--standard-space-12); min-width: 0; }
+.wa-checklist__head { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-checklist__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--standard-space-12); min-width: 0; }
+.wa-checklist__item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-8); align-items: start; padding-block-end: var(--standard-space-12); border-block-end: 1px solid var(--standard-sand); min-width: 0; }
+@container wa-checklist (min-width: 560px) { .wa-checklist__item { grid-template-columns: minmax(0, 1fr) auto; } }
+.wa-checklist__text { display: grid; gap: var(--standard-space-4); min-width: 0; }
+.wa-checklist__title { margin: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-8); align-items: center; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-shade); overflow-wrap: anywhere; }
+.wa-checklist__todo { margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); overflow-wrap: anywhere; }

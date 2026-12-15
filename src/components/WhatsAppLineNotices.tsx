@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Bell, WifiOff } from 'lucide-react';
+import { MessageCircleWarning, WifiOff } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
 import { useAppStore } from '@/stores/appStore';
 import { loadLineNotices, markLineNoticeRead, type LineNotice } from '@/lib/whatsappLine/client';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
@@ -10,6 +11,8 @@ import { usePolled } from '@/lib/whatsappLine/usePolled';
 type Notice = LineNotice & { kind?: string };
 const NONE: Notice[] = [];
 const isDown = (n: Notice) => (n.kind ?? 'whatsapp_line_down') === 'whatsapp_line_down';
+const POPOVER_WIDTH = 320;
+const EDGE = 8;
 
 /**
  * The header's in-app WhatsApp notifications, shown to the people chosen in Settings wherever they
@@ -24,21 +27,29 @@ export default function WhatsAppLineNotices() {
   const navigate = useNavigate();
   const [notices, refresh] = usePolled<Notice[]>(loadLineNotices, NONE, !!currentUserId, 'line notices');
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const seen = useRef(new Set<string>());
+  const primed = useRef(false);
 
   const titleOf = (n: Notice) => (isAr ? n.title_ar : n.title_en || n.title_ar);
   const bodyOf = (n: Notice) => (isAr ? n.body_ar : n.body_en || n.body_ar) ?? '';
 
   useEffect(() => {
-    for (const n of notices) {
-      if (seen.current.has(n.id)) continue;
-      seen.current.add(n.id);
-      addToast(titleOf(n), isDown(n) ? 'error' : 'info');
-    }
-    // Only a new notice speaks: a language switch must not repeat it.
+    // Only a new notice speaks: a language switch must not repeat it. A line down always speaks, each on its own. Meta's
+    // news already waiting when the app opens is shown by the badge, not toasted again on every load; news that comes
+    // while the app is open speaks once, several at a time as one toast.
+    if (notices === NONE) return;
+    const fresh = notices.filter((n) => !seen.current.has(n.id));
+    for (const n of fresh) seen.current.add(n.id);
+    const first = !primed.current;
+    primed.current = true;
+    for (const n of fresh.filter(isDown)) addToast(titleOf(n), 'error');
+    const news = first ? [] : fresh.filter((n) => !isDown(n));
+    if (news.length === 1) addToast(titleOf(news[0]!), 'info');
+    else if (news.length > 1) addToast(isAr ? `${news.length} تنبيهات جديدة في واتساب` : `${news.length} new WhatsApp alerts`, 'info');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notices]);
 
@@ -48,7 +59,8 @@ export default function WhatsAppLineNotices() {
       const t = e.target as Node;
       if (!popRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
+    headingRef.current?.focus();
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
@@ -57,15 +69,16 @@ export default function WhatsAppLineNotices() {
   if (notices.length === 0) return null;
   const anyDown = notices.some(isDown);
   const label = isAr ? 'تنبيهات واتساب' : 'WhatsApp alerts';
-  const linkOf = (n: Notice) => (n.url?.includes('/templates') ? (isAr ? 'القوالب' : 'Templates') : (isAr ? 'الخطوط' : 'Lines'));
+  const linkOf = (n: Notice) => (n.url?.includes('/templates') ? (isAr ? 'افتح القوالب' : 'Open templates') : (isAr ? 'افتح الخطوط' : 'Open lines'));
 
   const toggle = () => {
     if (open) { setOpen(false); return; }
     const rect = btnRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setPos(document.documentElement.dir === 'rtl'
-      ? { top: rect.bottom + 8, left: Math.max(8, rect.left) }
-      : { top: rect.bottom + 8, right: Math.max(8, window.innerWidth - rect.right) });
+    // Opens from the button's own side, always kept 8px inside both edges of the screen (a 390 phone included).
+    const width = Math.min(POPOVER_WIDTH, window.innerWidth - EDGE * 2);
+    const wanted = document.documentElement.dir === 'rtl' ? rect.left : rect.right - width;
+    setPos({ top: rect.bottom + EDGE, left: Math.min(Math.max(EDGE, wanted), window.innerWidth - width - EDGE), width });
     setOpen(true);
   };
   const read = async (n: Notice) => {
@@ -83,21 +96,21 @@ export default function WhatsAppLineNotices() {
 
   return (
     <span className="relative">
-      <button ref={btnRef} type="button" onClick={toggle} aria-label={label} title={label} className="pill relative justify-center hover:bg-white/80 transition-colors min-h-9 min-w-9">
-        {anyDown ? <WifiOff size={15} className="text-red-700" /> : <Bell size={15} className="text-copper" />}
-        <span className={`absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full ${anyDown ? 'bg-red-700' : 'bg-copper'} text-white text-[11px] font-bold leading-[18px] text-center`}>{notices.length}</span>
+      <button ref={btnRef} type="button" onClick={toggle} aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} className="pill relative justify-center hover:bg-white/80 transition-colors min-h-9 min-w-9">
+        {anyDown ? <WifiOff size={15} aria-hidden="true" className="text-red-700" /> : <MessageCircleWarning size={15} aria-hidden="true" className="text-copper" />}
+        <span className={`absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full ${anyDown ? 'bg-red-700' : 'bg-copper'} text-white text-[11px] font-bold leading-[18px] text-center`} aria-hidden="true">{notices.length}</span>
       </button>
       {open && pos && createPortal(
-        <div ref={popRef} role="dialog" aria-label={label} dir={isAr ? 'rtl' : 'ltr'} style={pos} className="fixed z-50 w-80 max-w-[calc(100vw-16px)] rounded-2xl bg-white shadow-xl ring-1 ring-sand/60 overflow-hidden">
-          <h4 className="px-4 py-3 border-b border-sand/40 font-bold text-chocolate text-sm">{label}</h4>
+        <div ref={popRef} role="dialog" aria-label={label} dir={isAr ? 'rtl' : 'ltr'} style={{ top: pos.top, left: pos.left, width: pos.width }} className="fixed z-50 rounded-2xl bg-white shadow-xl ring-1 ring-sand/60 overflow-hidden">
+          <h4 ref={headingRef} tabIndex={-1} className="px-4 py-3 border-b border-sand/40 font-bold text-chocolate text-sm outline-none">{label}</h4>
           <div className="max-h-[60vh] overflow-y-auto">
             {notices.map((n) => (
               <div key={n.id} className="px-4 py-3 border-b border-sand/25 last:border-0">
                 <div className={`font-bold text-sm ${isDown(n) ? 'text-red-800' : 'text-chocolate'}`}>{titleOf(n)}</div>
                 <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{bodyOf(n)}</p>
-                <div className="flex gap-3 mt-2 text-xs">
-                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold standard-link">{linkOf(n)}</button>}
-                  <button type="button" onClick={() => void read(n)} className="text-charcoal/60 standard-link">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {n.url && <Button tone="secondary" onClick={() => go(n)}>{linkOf(n)}</Button>}
+                  <Button tone="quiet" onClick={() => void read(n)}>{isAr ? 'إخفاء التنبيه' : 'Dismiss'}</Button>
                 </div>
               </div>
             ))}

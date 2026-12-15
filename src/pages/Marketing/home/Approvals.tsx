@@ -44,6 +44,27 @@ export function requestWords(request: ApprovalRequest, ar: boolean) {
   };
 }
 
+/** Notes the system writes when it closes a request itself, said in the screen's language. A person's own note stays as written. */
+const SYSTEM_NOTES: Record<string, [string, string]> = {
+  replaced: ['حلّ محلّه طلب أحدث', 'Replaced by a newer request'],
+  'plan changed': ['تغيّرت الخطة بعد إرسالها', 'The plan changed after it was sent'],
+};
+export function decisionNote(note: string | null, ar: boolean): string | null {
+  const own = note?.trim();
+  if (!own) return null;
+  const known = SYSTEM_NOTES[own];
+  return known ? known[ar ? 0 : 1] : own;
+}
+
+/** What turning a request down does, for each kind of work. */
+const TURN_DOWN: Record<ApprovalRequest['subject'], [string, string]> = {
+  plan: ['الرفض ينهي الطلب ويعيد الخطة مسودة.', 'Turning it down ends the request and returns the plan to a draft.'],
+  content: ['الرفض ينهي الطلب ويبقى المحتوى دون اعتماد.', 'Turning it down ends the request, and the content stays unapproved.'],
+  publishing: ['الرفض ينهي الطلب ويبقى النشر دون اعتماد.', 'Turning it down ends the request, and the publishing stays unapproved.'],
+  spend: ['الرفض ينهي الطلب ولا يُعتمد المبلغ.', 'Turning it down ends the request, and the amount is not approved.'],
+  report: ['الرفض ينهي الطلب ويبقى التقرير دون اعتماد.', 'Turning it down ends the request, and the report stays unapproved.'],
+};
+
 /** Where a request opens: its plan, post or campaign. */
 function requestLink(r: ApprovalRequest): string | null {
   if (r.link) return r.link;
@@ -107,7 +128,7 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
         <ChoiceButtons label={text('قرارك', 'Your decision')} value={decision} onChange={(v) => { setDecision(v as Decision); setError(''); }}
           options={[{ value: 'approved', label: text('اعتماد', 'Approve') }, { value: 'changes', label: text('طلب تعديلات', 'Ask for changes') }, { value: 'rejected', label: text('رفض', 'Turn down') }]} />
         <TextField label={needsNote ? text('السبب *', 'Why *') : text('ملاحظة', 'Note')} value={note} onChange={setNote} textarea rows={3} optional={!needsNote}
-          hint={decision === 'rejected' ? text('الرفض ينهي الطلب ويعيد الخطة مسودة.', 'Turning it down ends the request and returns the plan to a draft.') : undefined} />
+          hint={decision === 'rejected' ? text(...TURN_DOWN[r.subject]) : undefined} />
         {error && <p className="mp-form__error" role="alert">{error}</p>}
       </div>
     </Overlay>
@@ -195,7 +216,7 @@ export function ApprovalsCard() {
                 const [la, le, tone] = REQUEST_STATUS[r.status];
                 return <li key={r.id} className="mp-approval"><span className="mp-approval__text">
                   <span className="mp-approval__title"><bdi>{requestWords(r, ar).title}</bdi> <StatusChip tone={tone}>{ar ? la : le}</StatusChip></span>
-                  <span className="mp-approval__meta">{[(ar ? r.decided_by_name : r.decided_by_name_en ?? r.decided_by_name) ?? '', r.decided_at ? whenText(r.decided_at, ar) : '', r.decision_note ?? ''].filter(Boolean).join(' · ')}</span>
+                  <span className="mp-approval__meta">{[(ar ? r.decided_by_name : r.decided_by_name_en ?? r.decided_by_name) ?? '', r.decided_at ? whenText(r.decided_at, ar) : '', decisionNote(r.decision_note, ar) ?? ''].filter(Boolean).join(' · ')}</span>
                 </span></li>;
               })}</ul>
             </details>

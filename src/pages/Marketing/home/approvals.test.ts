@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalRequest } from '@/lib/marketingPlans';
-import { requestWords } from './Approvals';
+import { decisionNote, requestWords } from './Approvals';
 
 const base = { id: 'r', subject: 'spend', title: 'حملة يقترحها الوكيل: نخيل', summary: 'ميزانية 60,000 ريال', scope: ['ميتا: 22,800 ريال'], excludes: [], reason: 'لبيع ما تبقى' } as unknown as ApprovalRequest;
 
@@ -17,5 +17,19 @@ describe('a request in the screen\'s language', () => {
     const blank = { ...base, title_en: '  ', summary_en: null, scope_en: [] } as ApprovalRequest;
     expect(requestWords(blank, false).title).toBe(base.title);
     expect(requestWords(blank, false).scope).toEqual(base.scope);
+  });
+});
+
+describe('a closed request\'s note', () => {
+  it('says the system\'s own notes in the screen\'s language', () => {
+    expect(decisionNote('replaced', false)).toBe('Replaced by a newer request');
+    expect(decisionNote('replaced', true)).toBe('حلّ محلّه طلب أحدث');
+    expect(decisionNote('plan changed', false)).toBe('The plan changed after it was sent');
+    expect(decisionNote('plan changed', true)).toBe('تغيّرت الخطة بعد إرسالها');
+  });
+  it('keeps a person\'s note as written, and has nothing for an empty one', () => {
+    expect(decisionNote('الميزانية أعلى من المتفق', false)).toBe('الميزانية أعلى من المتفق');
+    expect(decisionNote('  ', true)).toBeNull();
+    expect(decisionNote(null, true)).toBeNull();
   });
 });

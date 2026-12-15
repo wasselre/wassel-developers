@@ -235,6 +235,8 @@ async function checkStrip(browser, width, height, lang) {
   const chatDialog = page.getByRole('dialog', { name: L.title });
   await chatDialog.waitFor({ timeout: 10000 });
   const nameField = chatDialog.getByLabel(L.name);
+  for (let i = 0; i < 20 && !(await nameField.evaluate((el) => el === document.activeElement)); i += 1) await page.waitForTimeout(50);
+  if (!(await nameField.evaluate((el) => el === document.activeElement))) throw new Error(`${label}: focus does not start in the name the person has to write`);
   for (let i = 0; i < 50 && !(await nameField.inputValue()).trim(); i += 1) await page.waitForTimeout(100);
   if (!(await nameField.inputValue()).trim()) throw new Error(`${label}: the chat's name is not filled in`);
   const sendChat = chatDialog.getByRole('button', { name: L.send });

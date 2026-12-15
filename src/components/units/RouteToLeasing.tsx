@@ -28,6 +28,9 @@ export const routeToLeasingHint = (language: 'ar' | 'en') => (language === 'ar'
   ? 'لمن يبحث عن عقار للإيجار، فيصل طلبه إلى «التأجير والعقود» في إدارة الأملاك'
   : 'Looking for a place to rent: the request goes to Leasing & Contracts in Property Management');
 
+// The pop-up puts focus on the element marked for it; here, the name the person has to write (review UI-RTL-5).
+const markFirst = (node: HTMLInputElement | HTMLTextAreaElement | null) => { node?.setAttribute('data-overlay-initial-focus', ''); };
+
 export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClose, onSent }: {
   open: boolean;
   from: RouteFrom;
@@ -46,7 +49,7 @@ export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClos
   const [person, setPerson] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<{ reused: boolean } | null>(null);
+  const [sent, setSent] = useState<{ reused: boolean; noted: boolean } | null>(null);
   const [failure, setFailure] = useState<{ attempt: number; message: string } | null>(null);
 
   useEffect(() => {
@@ -58,7 +61,7 @@ export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClos
     setBusy(true);
     try {
       const answer = await api.route(from, refId, askName ? person : null, note);
-      setBusy(false); setFailure(null); setSent({ reused: answer.reused === true });
+      setBusy(false); setFailure(null); setSent({ reused: answer.reused === true, noted: !!note.trim() });
     } catch (error) {
       setBusy(false);
       setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: routeRefusalWords(error, language) }));
@@ -81,9 +84,11 @@ export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClos
     >
       <div className="route-leasing">
         {sent && (
-          <p className="route-leasing__sent" role="status">{sent.reused
-            ? t('له طلب مفتوح لدى فريق التأجير، فأضفنا ملاحظتك إليه وصار مستحقاً اليوم.', 'They already have an open request with the leasing team; your note was added and it is due today.')
-            : t('أرسلنا الطلب لفريق التأجير، وهو مستحق اليوم.', 'Sent to the leasing team; it is due today.')}</p>
+          <p className="route-leasing__sent" role="status">{!sent.reused
+            ? t('أرسلنا الطلب لفريق التأجير، وسيتابعه اليوم.', 'Sent to the leasing team; they will follow it up today.')
+            : sent.noted
+              ? t('له طلب مفتوح لدى فريق التأجير، فأضفنا ملاحظتك إليه وسيتابعونه اليوم.', 'They already have an open request with the leasing team; your note was added and they will follow it up today.')
+              : t('له طلب مفتوح لدى فريق التأجير، فنبّهناهم إليه ليتابعوه اليوم.', 'They already have an open request with the leasing team; we reminded them to follow it up today.')}</p>
         )}
         {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
         <p className="route-leasing__hint">{t(
@@ -91,7 +96,7 @@ export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClos
           'The request reaches Leasing & Contracts in Property Management with the person’s name and number, and the leasing team contacts them. If they already have an open request there, no second one is opened.',
         )}</p>
         {askName && (
-          <TextField label={t('اسم الشخص', 'Person’s name')} value={person} onChange={setPerson} maxLength={160} required autoFocus />
+          <TextField label={t('اسم الشخص', 'Person’s name')} value={person} onChange={setPerson} maxLength={160} required inputRef={markFirst} />
         )}
         <TextField
           label={t('ما الذي يبحث عنه؟ (اختياري)', 'What are they looking for? (optional)')}

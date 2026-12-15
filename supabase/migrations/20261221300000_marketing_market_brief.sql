@@ -15,11 +15,15 @@ SET LOCAL lock_timeout = '5s';
 -- («الاندلس» → «الأندلس», «حي النرجس» → «النرجس»), found through public._geo_norm_ar; our projects take the same
 -- names from the same tables. So the earlier migration's comparisons (lower = lower) hold without being rewritten.
 
--- A place name compared loosely: no «حي», no tatweel, أإآ → ا, ة → ه, ى → ي, lower case.
+-- A place name compared loosely: no «حي», no tatweel, أإآ → ا, ة → ه, ى → ي, lower case (the steps of
+-- public._geo_norm_ar, written here so the indexes below depend on nothing another migration may change, and anyone
+-- writing a district or city may evaluate them).
 CREATE FUNCTION app_private.mkt_market_place_key(p text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
-  SELECT nullif(regexp_replace(translate(public._geo_norm_ar(p), 'ى', 'ي'), '[[:space:]]+', ' ', 'g'), '')
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT nullif(regexp_replace(lower(btrim(translate(regexp_replace(regexp_replace(coalesce(p, ''), '^\s*حي\s+', ''), 'ـ', '', 'g'),
+           'أإآةى', 'اااهي'))), '[[:space:]]+', ' ', 'g'), '')
 $$;
+GRANT EXECUTE ON FUNCTION app_private.mkt_market_place_key(text) TO authenticated, service_role;
 
 -- Looked up by that key for every one of our projects on every read, so each lookup is an index scan
 -- (public.districts holds thousands of rows).
@@ -49,11 +53,11 @@ $$;
 -- The kinds of unit a text names, by whole words in groups (as the app's own matching, src/lib/matching/unitScore.ts):
 -- «فيلا دورين» is a villa, not a floor; «بنتهاوس» is not a townhouse; «شقة أرضية» is not land.
 CREATE FUNCTION app_private.mkt_market_unit_kinds(p text) RETURNS text[]
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   WITH words AS (
     SELECT DISTINCT CASE WHEN char_length(w) > 4 AND w LIKE 'ال%' THEN substr(w, 3) ELSE w END AS w
       FROM regexp_split_to_table(
-             replace(translate(public._geo_norm_ar(regexp_replace(coalesce(p, ''), '[ًٌٍَُِّْ]', '', 'g')), 'ى', 'ي'), 'تاون هاوس', 'تاونهاوس'),
+             replace(lower(translate(regexp_replace(coalesce(p, ''), '[ًٌٍَُِّْـ]', '', 'g'), 'أإآةى', 'اااهي')), 'تاون هاوس', 'تاونهاوس'),
              '[^[:alnum:]]+') w
      WHERE w <> ''),
   kinds(kind, word) AS (VALUES

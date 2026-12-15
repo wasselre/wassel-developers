@@ -128,3 +128,6 @@ know, they are not kept apart.
 
 Both lists follow the workspace bar's project: Competitors' figures count the competitors on that project; a project
 with nothing says so by name.
+
+The place-name lookup is indexed on `public.districts` and `public.cities` (`*_mkt_market_place_key`, on the
+self-contained `app_private.mkt_market_place_key`); dropping that function later needs those indexes dropped first.

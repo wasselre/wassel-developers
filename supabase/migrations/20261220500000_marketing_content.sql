@@ -593,5 +593,41 @@ GRANT EXECUTE ON FUNCTION public.app_mkt_packages(uuid, uuid, uuid), public.app_
 REVOKE ALL ON FUNCTION public.app_mkt_flags_rescan(timestamptz) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_flags_rescan(timestamptz) TO service_role;
 
+-- ---------------------------------------------------------------- the Content section's older readers
+-- The writer's and designer's setup counts and the work lists' freshness badges are definer readers from before the
+-- client layer (docs/marketing/clients.md "Release gate"): each now counts and lists only clients the caller sees, and
+-- the badges only the chosen client (payload client_id). Each patch refuses to run when its line has changed.
+DO $patch$
+DECLARE d text; n text;
+BEGIN
+  d := pg_get_functiondef('public.app_writer_setup()'::regprocedure);
+  n := replace(d, $o$FROM public.mos_writing_profiles WHERE status = 'approved'$o$,
+    $n$FROM public.mos_writing_profiles WHERE mkt_client_id = ANY (app_private.mkt_visible_clients()) AND status = 'approved'$n$);
+  IF n = d THEN RAISE EXCEPTION 'app_writer_setup: the expected line was not found'; END IF;
+  EXECUTE n;
+
+  d := pg_get_functiondef('public.app_designer_setup()'::regprocedure);
+  n := replace(replace(d,
+    $o$FROM public.mos_writing_cards WHERE step = 'approved'$o$,
+    $n$FROM public.mos_writing_cards WHERE mkt_client_id = ANY (app_private.mkt_visible_clients()) AND step = 'approved'$n$),
+    $o$FROM public.mos_design_profiles WHERE status = 'approved'$o$,
+    $n$FROM public.mos_design_profiles WHERE mkt_client_id = ANY (app_private.mkt_visible_clients()) AND status = 'approved'$n$);
+  IF position('mkt_visible_clients' IN n) = 0 OR (length(n) - length(d)) < 2 * length('mkt_client_id = ANY (app_private.mkt_visible_clients()) AND ') THEN
+    RAISE EXCEPTION 'app_designer_setup: the expected lines were not found';
+  END IF;
+  EXECUTE n;
+
+  d := pg_get_functiondef('public.app_marketing_view(text, jsonb)'::regprocedure);
+  n := replace(d, $o$RETURN (SELECT coalesce(jsonb_object_agg(c.id, app_private.mw_freshness_shown(c)), '{}'::jsonb) FROM public.mos_content c
+             WHERE c.archived_at IS NULL$o$,
+    $n$RETURN (SELECT coalesce(jsonb_object_agg(c.id, app_private.mw_freshness_shown(c)), '{}'::jsonb) FROM public.mos_content c
+             WHERE c.mkt_client_id = ANY (app_private.mkt_reader_clients(CASE WHEN p_payload->>'client_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                                                         THEN (p_payload->>'client_id')::uuid END))
+               AND c.archived_at IS NULL$n$);
+  IF n = d THEN RAISE EXCEPTION 'app_marketing_view: the freshness line was not found'; END IF;
+  EXECUTE n;
+END $patch$;
+-- CREATE OR REPLACE keeps each function's grants as they were.
+
 NOTIFY pgrst, 'reload schema';
 COMMIT;

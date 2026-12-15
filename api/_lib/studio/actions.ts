@@ -97,10 +97,12 @@ async function postsAdd({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
 }
 
 /** Past posts the team already wrote here: every approved content item with a caption. */
-async function postsImport({ svc, actor }: StudioCtx): Promise<StudioReply> {
+async function postsImport({ svc, user, body, actor }: StudioCtx): Promise<StudioReply> {
+  // Only posts of the clients the caller sees (or the one chosen): a style learns from its own client's work.
+  const clients = await shownClients(user, body.client_id);
   const rows: { id: string; data: Record<string, unknown>; target_publish_at: string | null; format: string | null }[] = [];
   for (let from = 0; ; from += 500) {
-    const r = await svc.from('mos_content').select('id, data, target_publish_at, format').is('archived_at', null).order('id').range(from, from + 499);
+    const r = await svc.from('mos_content').select('id, data, target_publish_at, format').is('archived_at', null).in('mkt_client_id', clients).order('id').range(from, from + 499);
     if (r.error) throw fail('content read', r.error);
     const page = (r.data ?? []) as typeof rows;
     rows.push(...page);
@@ -379,6 +381,16 @@ async function moveCard(svc: SupabaseClient, id: string, from: string, patch: Re
  * default leaves the style for the person to choose.
  */
 export interface ContentTarget { client_id: string; project_name: string | null; writing: string | null; design: string | null; brochure: string | null }
+/** The clients a list shows: those the caller sees, or the one they chose among them. */
+export async function shownClients(user: SupabaseClient, chosen: unknown): Promise<string[]> {
+  const r = await user.rpc('app_mkt_my_clients');
+  if (r.error) throw fail('clients read', r.error);
+  const seen = (r.data ?? []) as string[];
+  if (typeof chosen !== 'string' || !chosen) return seen;
+  if (!seen.includes(chosen)) throw new Refused(403, 'mkt_client_denied', 'لست مكلّفًا بهذا العميل.', 'You are not assigned to this client.');
+  return [chosen];
+}
+
 export async function contentTarget(user: SupabaseClient, projectId: string): Promise<ContentTarget> {
   const r = await user.rpc('app_mkt_content_target', { p_project: projectId });
   if (r.error) {

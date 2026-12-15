@@ -42,9 +42,9 @@ rows.
 default styles (`app_mkt_clients.writing_profile_id`, `design_profile_id`, `brochure_profile_id`);
 `app_private.mkt_client_style(client, kind)` returns the one to use (for the company itself, its own then the
 writer's settings, whose default must be the company's own style). An area that enqueues AI work reads it, never the
-company-wide default, for another client. Known follow-up for the writer area: `api/_lib/studio/actions.ts` still
-fills a new card's style with the company default, which the link check refuses for another client's project; it
-must use `mkt_client_style` or leave the style for the person to choose.
+company-wide default, for another client. The writer's new cards and brochures read it since the Content build
+(`docs/marketing/content.md`), which also makes the older Content readers (setup counts, freshness, the post importer,
+the studio lists and the shell's requests, calendar and publishing) follow the chosen client.
 
 **Children belong to their parent's client**: versions, events, comments and approvals of content; publications;
 ad sets, ads and Meta objects of a campaign; insights, spend and results of an account or campaign; writing posts,

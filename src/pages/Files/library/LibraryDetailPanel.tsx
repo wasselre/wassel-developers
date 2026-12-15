@@ -48,6 +48,7 @@ import { originLabel, ownerLabel, shortDate } from './labels';
 import ClassificationSelect from './ClassificationSelect';
 import LibraryBadges from './LibraryBadges';
 import UsedInPanel from '../components/UsedInPanel';
+import { MaterialVersions } from '@/pages/Marketing/content/MaterialVersions';
 
 interface Props {
   file: BusinessFileRow;
@@ -689,6 +690,8 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         )}
       </form>
 
+      {/* Marketing material only: its versions, where each is used, and the picture editor (docs/marketing/content.md). */}
+      <MaterialVersions fileId={file.id} title={file.title || file.original_name} />
       <UsedInPanel fileId={file.id} isAr={isAr} />
 
       {/* "Used in" — Phase 1's projection, promoted from flag-gated to primary

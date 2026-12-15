@@ -227,4 +227,18 @@ await check('an edited picture is a new version of the same picture, and its use
   assert.ok(usage.used_in.some((u) => u.kind === 'post' && u.id === POST_A));
 });
 
+await check('the older Content readers count and list only the clients one sees', async () => {
+  const postB = await approvedPost(PB);
+  const all = await rpc('manager', 'app_marketing_view', 'freshness', {});
+  assert.ok(POST_A in all && postB in all, 'every client the manager sees');
+  const onlyB = await rpc('manager', 'app_marketing_view', 'freshness', { client_id: B });
+  assert.ok(postB in onlyB && !(POST_A in onlyB), 'the chosen client only');
+  // The agency's role sees only its own work (mk_content_visible); whatever it sees is never client B's.
+  assert.ok(!(postB in await rpc('agency', 'app_marketing_view', 'freshness', {})), 'never another client\'s work');
+  await refused(() => rpc('agency', 'app_marketing_view', 'freshness', { client_id: B }), /mkt_client_denied/);
+  await q(`insert into mos_writing_cards(project_id,step,brief,approved_at) values($1,'approved','{}',now())`, [PB]);
+  const words = async (who) => (await rpc(who, 'app_designer_setup')).approved_words;
+  assert.ok(await words('manager') > await words('agency'), 'the designer\'s count leaves out client B for the agency');
+});
+
 console.log(`${passed} marketing content checks passed`);

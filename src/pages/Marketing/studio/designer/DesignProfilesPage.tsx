@@ -20,6 +20,7 @@ import { DesignerViewSwitch, PROFILES, StudioFilters, useLoad } from "../common"
 import { StudioCard, StudioColumns, StudioFacts, StudioGrid, useStudioAccount } from "../pieces";
 import { chipTone, DesignerHead, DrawnTile, PROFILE_STATUS, SignedPicture, Messages } from "./common";
 import { SettingsEditor } from "./ProfileSettings";
+import { useMarketingClient } from '@/lib/marketingClients';
 
 type Section = "waiting" | "approved" | "archived";
 const SECTION_OF: Record<ProfileStatus, Section> = { draft: "waiting", building: "waiting", failed: "waiting", approved: "approved", archived: "archived" };
@@ -30,8 +31,9 @@ export function DesignProfilesPage() {
   const api = useDesignerApi();
   const navigate = useNavigate();
   const canMake = useHas("marketing", "designer.make");
-  const profiles = useLoad(() => api.profiles());
-  const versions = useLoad(async () => api.currentVersions(await api.profiles()));
+  const { clientId } = useMarketingClient();
+  const profiles = useLoad(() => api.profiles(clientId), [clientId]);
+  const versions = useLoad(async () => api.currentVersions(await api.profiles(clientId)), [clientId]);
   useDesignerLive(["mos_design_profiles", "mos_design_profile_versions"], () => { void profiles.reload(); void versions.reload(); });
   const list = profiles.data ?? [];
   const inSection = (k: Section) => list.filter((p) => SECTION_OF[p.status] === k);

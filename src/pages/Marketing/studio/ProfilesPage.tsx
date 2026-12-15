@@ -24,6 +24,7 @@ import { ProfileTile } from './profiles/ProfileTile';
 import { SampleViewer } from './profiles/SampleViewer';
 import { samplesText, STATUS } from './profiles/shared';
 import './profiles.css';
+import { useMarketingClient } from '@/lib/marketingClients';
 
 type Section = 'waiting' | 'approved' | 'archived';
 const SECTION_OF: Record<ProfileStatus, Section> = { draft: 'waiting', building: 'waiting', failed: 'waiting', approved: 'approved', archived: 'archived' };
@@ -36,9 +37,10 @@ export function ProfilesPage() {
   const account = useStudioAccount();
   const navigate = useNavigate();
   const canMake = useHas("marketing", "studio.make");
-  const profiles = useLoad(() => api.profiles());
+  const { clientId } = useMarketingClient();
+  const profiles = useLoad(() => api.profiles(clientId), [clientId]);
   const versions = useLoad(async () => {
-    const rows = await api.profiles();
+    const rows = await api.profiles(clientId);
     return api.currentVersions(rows.filter((p) => p.current_version > 0).map((p) => p.id));
   });
   useWriterLive(["mos_writing_profiles", "mos_writing_profile_versions"], () => { void profiles.reload(); void versions.reload(); });

@@ -17,7 +17,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Need } from '../workspaceAccess.js';
 import { studioBrochures } from '../../../config/runtimeBindings.js';
 import { FILES_BUCKET } from '../filesBucket.js';
-import { Refused, contentTarget, type StudioCtx, type StudioReply } from './actions.js';
+import { Refused, contentTarget, shownClients, type StudioCtx, type StudioReply } from './actions.js';
+export { shownClients };
 import { notInPlan } from './designActions.js';
 
 const ok = (body: unknown, status = 200): StudioReply => ({ status, body });
@@ -161,14 +162,6 @@ async function overview({ svc, user, body }: StudioCtx): Promise<StudioReply> {
 }
 
 /** The marketing clients whose rows the caller may be shown: those they see, narrowed to the chosen one. */
-export async function shownClients(user: SupabaseClient, chosen: unknown): Promise<string[]> {
-  const r = await user.rpc('app_mkt_my_clients');
-  if (r.error) throw fail('clients read', r.error);
-  const seen = (r.data ?? []) as string[];
-  if (typeof chosen !== 'string' || !chosen) return seen;
-  if (!seen.includes(chosen)) throw new Refused(403, 'mkt_client_denied', 'لست مكلّفًا بهذا العميل.', 'You are not assigned to this client.');
-  return [chosen];
-}
 
 /* ── the library ──────────────────────────────────────────────────────── */
 

@@ -68,7 +68,8 @@ export const designerApi = {
   examples: () => pages<DesignExample>((a, b) => db().from('mos_design_learn_examples').select('*').is('archived_at', null).order('created_at', { ascending: false }).order('id').range(a, b)),
   latestRun: async () => must(await db().from('mos_design_learn_runs').select('*').order('created_at', { ascending: false }).limit(1).maybeSingle()) as DesignRun | null,
   types: async (runId: string) => must(await db().from('mos_design_types').select('*').eq('run_id', runId).is('merged_into', null).order('sort')) as DesignType[],
-  profiles: () => pages<DesignProfileRow>((a, b) => db().from('mos_design_profiles').select('*').order('profile_no').range(a, b)),
+  /** With a client id, that marketing client's only; without, every client the person sees. */
+  profiles: (clientId?: string | null) => pages<DesignProfileRow>((a, b) => { const q = db().from('mos_design_profiles').select('*'); return (clientId ? q.eq('mkt_client_id', clientId) : q).order('profile_no').range(a, b); }),
   profile: async (id: string) => {
     const p = must(await db().from('mos_design_profiles').select('*').eq('id', id).maybeSingle()) as DesignProfileRow | null;
     if (!p) return null;
@@ -83,7 +84,7 @@ export const designerApi = {
     }
     return out.filter((v) => rows.some((p) => p.id === v.profile_id && p.current_version === v.version));
   },
-  designs: () => pages<DesignRow>((a, b) => db().from('mos_designs').select('*').is('archived_at', null).order('updated_at', { ascending: false }).order('id').range(a, b)),
+  designs: (clientId?: string | null) => pages<DesignRow>((a, b) => { const q = db().from('mos_designs').select('*').is('archived_at', null); return (clientId ? q.eq('mkt_client_id', clientId) : q).order('updated_at', { ascending: false }).order('id').range(a, b); }),
   design: async (id: string) => must(await db().from('mos_designs').select('*').eq('id', id).is('archived_at', null).maybeSingle()) as DesignRow | null,
   /** The same endpoint and refusal shape as the writer's. */
   act: <T = Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}) => writerApi.act<T>(action, payload),

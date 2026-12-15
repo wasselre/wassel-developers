@@ -103,6 +103,9 @@ const MarketingRules = lazy(() => import('@/pages/Marketing/workspace/RulesPage'
 const MarketingRule = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulePage })));
 const MarketingClients = lazy(() => import('@/pages/Marketing/clients/ClientsPage').then((m) => ({ default: m.ClientsPage })));
 const MarketingClientFile = lazy(() => import('@/pages/Marketing/clients/ClientFilePage').then((m) => ({ default: m.ClientFilePage })));
+const MarketingPackages = lazy(() => import('@/pages/Marketing/content/PackagesPage').then((m) => ({ default: m.PackagesPage })));
+const MarketingOutdated = lazy(() => import('@/pages/Marketing/content/OutdatedPage').then((m) => ({ default: m.OutdatedPage })));
+const MarketingStyles = lazy(() => import('@/pages/Marketing/content/StylesPage').then((m) => ({ default: m.StylesPage })));
 const MarketingReadiness = lazy(() => import('@/pages/Marketing/workspace/ReadinessPage').then((m) => ({ default: m.ReadinessPage })));
 const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
 const CampaignDetail = lazy(() => import('@/pages/Marketing/CampaignDetail').then((m) => ({ default: m.CampaignDetail })));
@@ -658,6 +661,9 @@ export default function App() {
             <Route path="/m/content" element={<ContentTasks />} />
             <Route path="/m/my-work" element={<ContentTasks />} />
             <Route path="/m/content/:contentId" element={<ContentDetail />} />
+            <Route path="/m/packages" element={<RequirePageAccess pageId="marketing_packages"><MarketingPackages /></RequirePageAccess>} />
+            <Route path="/m/outdated" element={<RequirePageAccess pageId="marketing_outdated"><MarketingOutdated /></RequirePageAccess>} />
+            <Route path="/m/styles" element={<RequirePageAccess pageId="marketing_styles"><MarketingStyles /></RequirePageAccess>} />
             <Route element={<RequirePageAccess pageId="marketing_studio"><Outlet /></RequirePageAccess>}>
               <Route path="/m/studio" element={<WriterHome />} />
               <Route path="/m/studio/cards/:cardId" element={<WritingCardPage />} />

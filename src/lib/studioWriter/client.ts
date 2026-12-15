@@ -64,9 +64,10 @@ export interface WriterApi {
   brand(): Promise<BrandSettings>;
   company(): Promise<CompanyFacts | null>;
   saveBrand(brand: BrandSettings): Promise<BrandSettings>;
-  cards(): Promise<WritingCard[]>;
+  /** With a client id, that marketing client's only; without, every client the person sees. */
+  cards(clientId?: string | null): Promise<WritingCard[]>;
   card(id: string): Promise<WritingCard | null>;
-  profiles(): Promise<ProfileRow[]>;
+  profiles(clientId?: string | null): Promise<ProfileRow[]>;
   profile(id: string): Promise<{ profile: ProfileRow; versions: ProfileVersion[] } | null>;
   currentVersions(ids: string[]): Promise<ProfileVersion[]>;
   posts(): Promise<WritingPost[]>;
@@ -113,9 +114,9 @@ export const writerApi: WriterApi = {
     const row = must(await db().rpc('app_marketing_brand_save', { p_brand: brand, p_base_version: brand.version }));
     return { ...EMPTY_BRAND, ...(row as Partial<BrandSettings>) };
   },
-  cards: () => pages<WritingCard>((a, b) => db().from('mos_writing_cards').select('*').is('archived_at', null).order('updated_at', { ascending: false }).order('id').range(a, b)),
+  cards: (clientId) => pages<WritingCard>((a, b) => { const q = db().from('mos_writing_cards').select('*').is('archived_at', null); return (clientId ? q.eq('mkt_client_id', clientId) : q).order('updated_at', { ascending: false }).order('id').range(a, b); }),
   card: async (id) => must(await db().from('mos_writing_cards').select('*').eq('id', id).is('archived_at', null).maybeSingle()) as WritingCard | null,
-  profiles: () => pages<ProfileRow>((a, b) => db().from('mos_writing_profiles').select('*').order('profile_no').range(a, b)),
+  profiles: (clientId) => pages<ProfileRow>((a, b) => { const q = db().from('mos_writing_profiles').select('*'); return (clientId ? q.eq('mkt_client_id', clientId) : q).order('profile_no').range(a, b); }),
   profile: async (id) => {
     const p = must(await db().from('mos_writing_profiles').select('*').eq('id', id).maybeSingle()) as ProfileRow | null;
     if (!p) return null;

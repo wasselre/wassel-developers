@@ -10,6 +10,7 @@ import { useLoad } from './common';
 import { cleanNewCardDraft, saveNewCard, unsavedBriefState, type NewCardDraft } from './NewCardSave';
 import { StudioColumns, type StudioAccount } from './pieces';
 import { BriefFields, BriefPhone, Said } from './writerBrief';
+import { useMarketingClient } from '@/lib/marketingClients';
 
 export function NewCard({ account, defaultProfile, onClose }: {
   account: StudioAccount;
@@ -22,7 +23,8 @@ export function NewCard({ account, defaultProfile, onClose }: {
   const nav = useNavigate();
   const fence = useMarketingFence();
   const { busy, bind, feedback } = useMarketingAction();
-  const profiles = useLoad(() => api.profiles());
+  const { clientId } = useMarketingClient();
+  const profiles = useLoad(() => api.profiles(clientId), [clientId]);
   const brand = useLoad(async () => resolveBrand(await api.brand(), await api.company()));
   const usable = (profiles.data ?? []).filter((p) => p.status === 'approved');
   const ids = usable.map((p) => p.id);

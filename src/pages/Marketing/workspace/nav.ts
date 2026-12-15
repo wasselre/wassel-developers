@@ -59,15 +59,18 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   },
   {
     key: 'content', to: '/m/content', ar: 'المحتوى', en: 'Content', Icon: PenLine, page: 'marketing_make',
-    owns: ['/m/content', '/m/my-work', '/m/studio', '/m/library', '/m/calendar', '/m/publishing', '/m/social'],
+    owns: ['/m/content', '/m/my-work', '/m/packages', '/m/outdated', '/m/styles', '/m/studio', '/m/library', '/m/calendar', '/m/publishing', '/m/social'],
     links: [
       { to: '/m/content', ar: 'الطلبات', en: 'Requests', page: null, owns: ['/m/content', '/m/my-work'] },
       // The library comes second, so it stays in the row beside the requests on a phone (MB-BW-2).
       { to: '/m/library', ar: 'مواد تسويقية', en: 'Marketing material', page: 'marketing_library', owns: ['/m/library'] },
+      { to: '/m/packages', ar: 'الحزم', en: 'Packages', page: 'marketing_packages', owns: ['/m/packages'] },
+      { to: '/m/outdated', ar: 'مواد قديمة', en: 'Outdated', page: 'marketing_outdated', owns: ['/m/outdated'] },
       { to: '/m/studio', ar: 'الكاتب', en: 'Writer', page: 'marketing_studio', owns: ['/m/studio', '/m/studio/cards', '/m/studio/profiles', '/m/studio/learn'] },
       { to: '/m/studio/designer', ar: 'المصمم', en: 'Designer', page: 'marketing_designer', owns: ['/m/studio/designer'] },
       { to: '/m/studio/brochures', ar: 'البروشورات', en: 'Brochures', page: 'marketing_brochures', owns: ['/m/studio/brochures'] },
       { to: '/m/studio/brand', ar: 'الهوية', en: 'Brand', page: 'marketing_brand', owns: ['/m/studio/brand'] },
+      { to: '/m/styles', ar: 'الأنماط', en: 'Styles', page: 'marketing_styles', owns: ['/m/styles'] },
       { to: '/m/calendar', ar: 'التقويم', en: 'Calendar', page: 'marketing_calendar', owns: ['/m/calendar'] },
       { to: '/m/publishing', ar: 'النشر', en: 'Publishing', page: 'marketing_publishing', owns: ['/m/publishing'] },
       { to: '/m/social', ar: 'حسابات النشر', en: 'Publishing accounts', page: 'marketing_accounts', owns: ['/m/social'] },

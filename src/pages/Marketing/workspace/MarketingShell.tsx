@@ -12,6 +12,8 @@ import { loadMetaConnection } from '@/lib/metaConnection/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction } from '@/lib/marketingOS/app';
 import { loadInstagram } from '@/lib/marketingOS/instagram';
+import { useMarketingClient } from '@/lib/marketingClients';
+import { clientView } from '@/lib/marketingContent/clientView';
 import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { IconButton } from '@/components/ui/standard/Button';
@@ -71,7 +73,10 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
   const [frameRef, roomForTools] = useRoomForTools();
   const toolsBelow = narrow || !roomForTools;
   const loaded = useMarketingRead(async () => ({ instagram: await shell.instagram(), data: await shell.marketing() }));
-  const data = loaded.data?.data ?? null;
+  const all = loaded.data?.data ?? null;
+  // The client chosen in the bar narrows what every page reads from here (docs/marketing/content.md).
+  const { clientId } = useMarketingClient();
+  const data = useMemo(() => (all ? clientView(all, clientId) : null), [all, clientId]);
   const instagram = loaded.data?.instagram ?? { ready: false, connected: false, handle: '' };
   const operation = useRef(false);
   const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);

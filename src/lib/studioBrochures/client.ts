@@ -40,7 +40,8 @@ export interface BrochureOverview extends BrochureSwitch {
 }
 
 export const brochureApi = {
-  overview: () => writerApi.act<BrochureOverview>('brochure_overview'),
+  /** With a client id, that marketing client's only; without, every client the person sees. */
+  overview: (clientId?: string | null) => writerApi.act<BrochureOverview>('brochure_overview', clientId ? { client_id: clientId } : {}),
   /** The switch and the plan, for someone who may only release brochures. */
   status: () => writerApi.act<BrochureSwitch>('brochure_status'),
   waiting: () => writerApi.act<{ brochures: BrochureRow[]; covers: Record<string, string> }>('brochure_waiting'),

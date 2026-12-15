@@ -15,6 +15,7 @@ import { NewCard } from "./NewCard";
 import { StudioCard, StudioGrid, StudioSetupLine, WordsArt, useStudioAccount, type StudioAccount } from "./pieces";
 import { NoWords } from "./writerBrief";
 import "./writer.css";
+import { useMarketingClient } from '@/lib/marketingClients';
 
 const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
 
@@ -57,7 +58,8 @@ export function WriterHome() {
   const api = useWriterApi();
   const canMake = useHas("marketing", "studio.make");
   const setup = useLoad(() => api.setup());
-  const cards = useLoad(() => api.cards());
+  const { clientId } = useMarketingClient();
+  const cards = useLoad(() => api.cards(clientId), [clientId]);
   const account = useStudioAccount();
   useWriterLive(["mos_writing_cards"], () => void cards.reload());
   const [creating, setCreating] = useState(false);

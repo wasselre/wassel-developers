@@ -11,6 +11,7 @@ import { GridListSwitch, gridListPanel, StudioSetupLine, useGridList, useStudioA
 import { DesignerHead, Messages } from "./common";
 import { DesignCards } from "./DesignCards";
 import { NewDesign, type NewDesignDraft } from "./NewDesign";
+import { useMarketingClient } from '@/lib/marketingClients';
 
 type Section = "work" | "approved";
 const SECTION_OF: Record<DesignStep, Section> = { brief: "work", drawing: "work", review: "work", approved: "approved" };
@@ -27,9 +28,10 @@ export function DesignerHome() {
   const navigate = useNavigate();
   const canMake = useHas("marketing", "designer.make");
   const setup = useLoad(() => api.setup());
-  const designs = useLoad(() => api.designs());
-  const profiles = useLoad(() => api.profiles());
-  const cards = useLoad(() => writer.cards());
+  const { clientId } = useMarketingClient();
+  const designs = useLoad(() => api.designs(clientId), [clientId]);
+  const profiles = useLoad(() => api.profiles(clientId), [clientId]);
+  const cards = useLoad(() => writer.cards(clientId), [clientId]);
   useDesignerLive(["mos_designs", "mos_design_profiles"], () => { void designs.reload(); void profiles.reload(); });
   const { busy, bind, feedback, notice } = useAct();
   const account = useStudioAccount();

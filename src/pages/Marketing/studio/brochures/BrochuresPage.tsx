@@ -28,6 +28,7 @@ import { unlessOff } from './reasons';
 import { firstOpen, listBrochures, mayDo } from './rows';
 import { StyleLibrary, type LibraryActions } from './StyleLibrary';
 import './brochures.css';
+import { useMarketingClient } from '@/lib/marketingClients';
 
 type View = 'brochures' | 'library';
 
@@ -52,7 +53,8 @@ export function BrochuresPage() {
   // red: the sand note below says it once.
   const [offRefused, setOffRefused] = useState(false);
   const quiet = <T,>(read: Promise<T>, instead: T) => unlessOff(read, instead, () => setOffRefused(true));
-  const overview = useLoad(() => (canMake ? quiet(brochureApi.overview(), null) : Promise.resolve(null)), [canMake]);
+  const { clientId } = useMarketingClient();
+  const overview = useLoad(() => (canMake ? quiet(brochureApi.overview(clientId), null) : Promise.resolve(null)), [canMake, clientId]);
   // Everyone who opens the page learns whether the designer is on and in the plan.
   const status = useLoad(() => (!canMake && canRelease ? quiet(brochureApi.status(), null) : Promise.resolve(null)), [canMake, canRelease]);
   const waiting = useLoad(() => (canRelease ? quiet(brochureApi.waiting(), { brochures: [], covers: {} }) : Promise.resolve(null)), [canRelease]);

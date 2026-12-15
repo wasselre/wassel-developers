@@ -212,6 +212,27 @@ CREATE TRIGGER zz_unit_lease_keys AFTER INSERT OR UPDATE OF inventory_unit_id, s
 REVOKE ALL ON FUNCTION app_private.unit_lease_closing_sale(uuid), app_private.unit_lease_keys_trg(), app_private.unit_lease_keys_sync(uuid),
   app_private.unit_lease_keys_lease_trg(), app_private.unit_lease_keys_offers_trg(), app_private.unit_lease_keys_pm_trg() FROM PUBLIC, anon, authenticated;
 
+-- The project's own counts (inventory_counts) read the same: a leased unit is counted apart, not as open.
+CREATE OR REPLACE FUNCTION app_private.inventory_project_totals(p_project uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,app_private AS $f$
+DECLARE totals jsonb;
+BEGIN
+ IF p_project IS NULL THEN RETURN; END IF;
+ PERFORM id FROM public.records WHERE id=p_project FOR UPDATE;
+ SELECT jsonb_build_object('total',count(*),'available',count(*) FILTER(WHERE st='available'),
+   'requested_reservation',count(*) FILTER(WHERE st='requested_reservation'),'under_offer',count(*) FILTER(WHERE st='under_offer'),'open',count(*) FILTER(WHERE st IN ('available','under_offer','requested_reservation')),
+   'reserved',count(*) FILTER(WHERE st='reserved'),'sold',count(*) FILTER(WHERE st='sold'),'blocked',count(*) FILTER(WHERE st='blocked'),'leased',count(*) FILTER(WHERE st='leased'),
+   'price_range',CASE WHEN count(*) FILTER(WHERE st IN ('available','under_offer','requested_reservation') AND NULLIF(price,'') IS NOT NULL)>0 THEN
+     jsonb_build_object('min',min(NULLIF(price,'')::numeric) FILTER(WHERE st IN ('available','under_offer','requested_reservation')),'max',max(NULLIF(price,'')::numeric) FILTER(WHERE st IN ('available','under_offer','requested_reservation'))) END,
+   'area_range',CASE WHEN count(*) FILTER(WHERE st IN ('available','under_offer','requested_reservation') AND NULLIF(area,'') IS NOT NULL)>0 THEN
+     jsonb_build_object('min',min(NULLIF(area,'')::numeric) FILTER(WHERE st IN ('available','under_offer','requested_reservation')),'max',max(NULLIF(area,'')::numeric) FILTER(WHERE st IN ('available','under_offer','requested_reservation'))) END)
+ INTO totals FROM (
+   SELECT CASE WHEN data->>'sale_closed_by_lease'='true' AND data->>'unit_status' IN ('available','under_offer') THEN 'leased' ELSE data->>'unit_status' END AS st,
+          data->>'total_price' AS price, data->>'unit_area' AS area
+     FROM public.records WHERE model_id=(SELECT id FROM public.models WHERE name='units') AND inventory_id(data->'project_id')=p_project) u;
+ UPDATE public.records SET data=jsonb_set(data,'{inventory_counts}',totals),updated_at=now(),version=version+1 WHERE id=p_project AND model_id=(SELECT id FROM public.models WHERE name='all_projects') AND data->'inventory_counts' IS DISTINCT FROM totals;
+END $f$;
+
 -- The units leased today get their keys.
 DO $$ DECLARE u uuid; BEGIN
   FOR u IN SELECT DISTINCT pu.inventory_unit_id FROM public.app_pm_units pu JOIN public.app_pm_leases l ON l.pm_unit_id = pu.id

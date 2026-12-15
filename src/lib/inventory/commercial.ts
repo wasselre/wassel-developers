@@ -44,7 +44,7 @@ export const STATUS_OPTIONS: OptionView[] = [
     color: "#6B7280",
   },
   // Read, not set: the database marks a unit whose approved or active lease closes its sale offer
-  // (sale_closed_by_lease, 20261222100000_unit_parts_block_offer.sql).
+  // (sale_closed_by_lease, 20261222800000_unit_parts_block_offer.sql).
   { value: "leased", label_ar: "مؤجرة", label_en: "Leased", color: null },
 ];
 export function linkedId(value: unknown): string | null {

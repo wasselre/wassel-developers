@@ -835,8 +835,8 @@ await test('6 the reply deadline counts the workspace\'s working hours', async (
   } finally { await db.exec(original); }
 });
 
-// ---------------------------------------------------------------- the sale part and the inventory list (20261222100000)
-await load(db, '20261222100000_unit_parts_block_offer.sql');
+// ---------------------------------------------------------------- the sale part and the inventory list (20261222800000)
+await load(db, '20261222800000_unit_parts_block_offer.sql');
 // Every status the inventory list shows (src/lib/inventory/commercial.ts) and what the unit's sale part must
 // read for it. A new list status without a row here fails this check.
 const LIST_STATUSES = [...readFileSync('src/lib/inventory/commercial.ts', 'utf8').match(/COMMERCIAL_STATUSES = \[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
@@ -911,11 +911,15 @@ await test('the list\'s lease keys follow the lease, the sale with its tenant an
   assert.deepEqual(await keys(), [null, null], 'a draft lease closes nothing');
   await q(`update app_pm_leases set status='approved' where id=$1`, [draft]);
   assert.deepEqual(await keys(), [true, '2027-06-30'], 'an approved lease closes the sale');
+  const counts = async () => (await data(PJ)).inventory_counts;
+  const leasedNow = (await counts()).leased;
+  assert.ok(leasedNow >= 1, 'the project counts the leased unit apart');
   const v = await scalar(`select version from records where id=$1`, [unit]);
   await q(`update app_pm_leases set status='active' where id=$1`, [draft]);
   assert.equal(await scalar(`select version from records where id=$1`, [unit]), v, 'no rewrite when nothing changes');
   await offers(U.owner, unit, true, true, true, 'Sell with the tenant');
   assert.deepEqual(await keys(), [null, null], 'reopened with its tenant: open for sale again');
+  assert.equal((await counts()).leased, leasedNow - 1, 'and the project counts it open again');
   assert.equal((await parts(unit)).sale.state, 'available');
   await offers(U.owner, unit, true, true, false, 'Not with the tenant');
   assert.deepEqual(await keys(), [true, '2027-06-30']);

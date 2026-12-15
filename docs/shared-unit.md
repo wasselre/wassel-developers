@@ -81,7 +81,7 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
 - **Blocking is the one manual action.** It needs `projects.units_block` and a reason, and it is logged in
   `app_inventory_events`, as before. A blocked unit pauses both offers: a lease is refused with `unit_blocked`.
   The strip shows both offers as paused, beside the hold and its reason.
-- **The sale part agrees with the inventory list** (`20261222100000_unit_parts_block_offer.sql`). For each list status
+- **The sale part agrees with the inventory list** (`20261222800000_unit_parts_block_offer.sql`). For each list status
   the sale part reads: available → available; under offer («تحت العرض») → under offer, shown as «عليها عرض سعر»;
   reservation requested → reservation requested; reserved → reserved; sold → sold, or transferred once the transfer
   completes; blocked → both offers wait for the block to lift («تنتظر فك الإيقاف»), beside «الوحدة موقوفة» and its

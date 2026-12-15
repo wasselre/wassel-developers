@@ -260,7 +260,13 @@ await check('the project page\'s Marketing tab: demand and campaigns for invento
   assert.equal(forManager.facts.quotable.project_name, 'Project one');
   assert.equal(forManager.facts.current, false, 'nobody approved these facts yet');
   assert.deepEqual([forManager.plan, forManager.competition], [null, null]);
-  assert.deepEqual(forManager.read, { plan: false, competition: false }, 'not installed is not read, so the tab never says «none»');
+  // Each area is read once its own function is installed (Market's competition brief, 20261221300000; Plans' brief):
+  // not installed is not read, so the tab never says «none». Project one has no competitors, so the brief is null.
+  const installed = async (fn) => Boolean(await scalar(`select to_regprocedure($1) is not null`, [fn]));
+  assert.deepEqual(forManager.read, {
+    plan: await installed('public.app_mkt_project_plan_brief(uuid)'),
+    competition: await installed('public.app_mkt_project_competition_brief(uuid)'),
+  });
 });
 
 await check('the source rule: off until a company switches it on, changed only with its key; a named campaign becomes a touch', async () => {

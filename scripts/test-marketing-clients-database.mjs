@@ -240,7 +240,7 @@ await check('a record keeps its client; accounts and styles move only from the c
 await check('each client has its own approval path, answered in order', async () => {
   const manager = await role('manager');
   await refused(() => rpc('agency', 'app_mkt_approval_path_save', A, 'content', [{ who: 'client' }]), /access_denied/);
-  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'report', [{ who: 'client' }]), /mkt_approval_subject/);
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'invoice', [{ who: 'client' }]), /mkt_approval_subject/);
   // Nobody assigned to B may record its answer, and the team lead cannot see A: steps nobody could answer are refused.
   await rpc('manager', 'app_mkt_client_staff_save', { client_id: B, user_id: U.manager, remove: true });
   await refused(() => rpc('manager', 'app_mkt_approval_path_save', B, 'content', [{ who: 'client' }]), /mkt_approval_unreachable/);

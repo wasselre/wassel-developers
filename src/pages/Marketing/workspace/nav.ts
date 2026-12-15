@@ -87,6 +87,9 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
     owns: ['/m/results', '/m/social/results'],
     links: [
       { to: '/m/results', ar: 'النتائج والعائد', en: 'Results and return', page: 'marketing_results', owns: ['/m/results'] },
+      { to: '/m/results/sources', ar: 'المصادر', en: 'Sources', page: 'marketing_results_sources', owns: ['/m/results/sources'] },
+      { to: '/m/results/journeys', ar: 'رحلة العميل', en: 'Client journey', page: 'marketing_results_journeys', owns: ['/m/results/journeys'] },
+      { to: '/m/results/reports', ar: 'التقارير', en: 'Reports', page: 'marketing_results_reports', owns: ['/m/results/reports'] },
       { to: '/m/social/results', ar: 'نتائج المنشورات', en: 'Post results', page: 'marketing_post_results', owns: ['/m/social/results'] },
     ],
   },

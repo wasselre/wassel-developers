@@ -47,10 +47,10 @@ describe('cost per reservation: the report the page already read', () => {
     const api = fixture();
     await render(api, report(period.from, period.to, 'last', 'TEST given by the page'));
     await choose('first');
-    expect(api.report.mock.calls).toEqual([[period.from, period.to, 'first']]);
+    expect(api.report.mock.calls).toEqual([[period.from, period.to, 'first', null, null, null]]);
     expect(shown()).toContain('TEST read first');
     await choose('last');
-    expect(api.report.mock.calls).toEqual([[period.from, period.to, 'first'], [period.from, period.to, 'last']]);
+    expect(api.report.mock.calls).toEqual([[period.from, period.to, 'first', null, null, null], [period.from, period.to, 'last', null, null, null]]);
     expect(shown()).toContain('TEST read last');
     expect(shown()).not.toContain('TEST given by the page');
     await act(async () => ui.unmount());
@@ -60,7 +60,7 @@ describe('cost per reservation: the report the page already read', () => {
     for (const given of [report('2000-01-01', '2000-03-30', 'last', 'TEST another period'), report(period.from, period.to, 'first', 'TEST another model')]) {
       const api = fixture();
       await render(api, given);
-      expect(api.report.mock.calls.at(-1)).toEqual([period.from, period.to, 'last']);
+      expect(api.report.mock.calls.at(-1)).toEqual([period.from, period.to, 'last', null, null, null]);
       expect(shown()).toContain('TEST read last');
       expect(shown()).not.toContain('TEST another');
       await act(async () => ui.unmount());
@@ -70,7 +70,7 @@ describe('cost per reservation: the report the page already read', () => {
   it('reads for itself when nothing is given (Paid ads)', async () => {
     const api = fixture();
     await render(api);
-    expect(api.report).toHaveBeenCalledWith(period.from, period.to, 'last');
+    expect(api.report).toHaveBeenCalledWith(period.from, period.to, 'last', null, null, null);
     expect(shown()).toContain('TEST read last');
     await act(async () => ui.unmount());
   });

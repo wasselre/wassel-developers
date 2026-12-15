@@ -50,7 +50,12 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // The brochure designer (AI-24): makers, and the people who release brochures to be sent.
   marketing_brochures: { kind: 'marketing', key: 'studio.brochure_make', or: [['marketing', 'studio.brochure_release']] },
   marketing_library: { kind: 'marketing', key: 'assets.library' },
-  marketing_results: { kind: 'marketing', key: 'performance.view' },
+  // «النتائج» (docs/marketing/results.md): the results and return, sources, client journeys and reports, each its own key.
+  // performance.view, the older single key, still opens the results page for roles not yet given the new one.
+  marketing_results: { kind: 'marketing', key: 'performance.funnel_view', or: [['marketing', 'performance.view']] },
+  marketing_results_sources: { kind: 'marketing', key: 'performance.sources_view' },
+  marketing_results_journeys: { kind: 'marketing', key: 'performance.journey_view' },
+  marketing_results_reports: { kind: 'marketing', key: 'performance.reports_view', or: [['marketing', 'performance.reports_manage']] },
   // The workspace around the developer's journey (src/pages/Marketing/workspace/nav.ts).
   marketing_home: { kind: 'marketing', key: 'overview.view' },
   marketing_readiness: { kind: 'marketing', key: 'overview.view' },

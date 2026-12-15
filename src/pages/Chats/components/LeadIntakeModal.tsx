@@ -5,7 +5,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { saveConflictText } from '@/lib/parties/errors';
 import { normalizeWhatsAppPhone } from '@/lib/whatsappSetup/config';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
-import { HeardAboutQuestion, useHeardAboutField } from '@/pages/Sales/components/HeardAboutQuestion';
+import { HeardAboutQuestion, heardAboutMissing, saveNamedCampaign, useHeardAboutField, useSourceRule } from '@/pages/Sales/components/HeardAboutQuestion';
 
 /** Manual capture chooses the initial action BEFORE the checked client save.
  * The Sales database owns routing and creates one initial task in that transaction.
@@ -24,9 +24,16 @@ export default function LeadIntakeModal({ phone, suggestedName, lastInboundAt, o
   const [action, setAction] = useState('call'), [saving, setSaving] = useState(false);
   const [heardAbout, setHeardAbout] = useState('');
   const heardAboutField = useHeardAboutField(model);
+  // Required when the company says so (Sales settings, clients.source_rule).
+  const sourceRule = useSourceRule();
+  const [heardError, setHeardError] = useState(false);
+  const [heardCampaign, setHeardCampaign] = useState('');
   const projects = models.filter(m => m.name === 'all_projects').flatMap(m => records[m.id] ?? []);
   const save = async () => {
     if (!model || !canCreate || saving || !name.trim()) return;
+    const heardMissing = heardAboutMissing(sourceRule, heardAboutField, heardAbout);
+    setHeardError(heardMissing);
+    if (heardMissing) return;
     setSaving(true);
     try {
       const canonicalPhone = normalizeWhatsAppPhone(phone);
@@ -40,6 +47,7 @@ export default function LeadIntakeModal({ phone, suggestedName, lastInboundAt, o
       } }, { expectedVersion: null });
       // A refusal says why in the person's language (a phone already captured is the duplicate wording).
       if (result.status === 'conflict') { addToast(saveConflictText(result, ar), 'error'); return; }
+      void saveNamedCampaign(id, heardAbout, heardCampaign);
       addToast(result.status === 'queued'
         ? t('Saved locally; client linking and routing await sync.', 'حُفظ محلياً؛ الربط والتوزيع ينتظران المزامنة.')
         : t('Client saved. Sales routing determines the task assignment.', 'تم حفظ العميل. نظام المبيعات يحدد توزيع المهمة.'), result.status === 'queued' ? 'info' : 'success');
@@ -54,7 +62,8 @@ export default function LeadIntakeModal({ phone, suggestedName, lastInboundAt, o
         <label className="block text-sm">{t('Client name', 'اسم العميل')}<input className="form-input mt-1" required value={name} onChange={e => setName(e.target.value)}/></label>
         <label className="block text-sm">{t('Conversation phone', 'رقم المحادثة')}<input className="form-input mt-1" type="tel" readOnly dir="ltr" value={phone}/></label>
         <label className="block text-sm">{t('Main project interest', 'المشروع الرئيسي')}<select className="form-input mt-1" value={project} onChange={e => setProject(e.target.value)}><option value="">{t('Unresolved — review needed', 'غير محدد — يحتاج مراجعة')}</option>{projects.map(r => <option key={r.id} value={r.id}>{String(r.data.project_name ?? r.id)}</option>)}</select></label>
-        <HeardAboutQuestion clientsModel={model} value={heardAbout} onChange={setHeardAbout} />
+        <HeardAboutQuestion clientsModel={model} value={heardAbout} onChange={(v) => { setHeardAbout(v); setHeardError(false); }}
+          rule={sourceRule} showError={heardError} campaign={heardCampaign} onCampaign={setHeardCampaign} projectId={project || null} />
         <label className="block text-sm">{t('Initial action', 'الإجراء الأول')}<select className="form-input mt-1" value={action} onChange={e => setAction(e.target.value)}><option value="call">{t('Initial call', 'اتصال أول')}</option><option value="whatsapp">{t('Answer in WhatsApp', 'الرد عبر واتساب')}</option><option value="none">{t('Record only — no task', 'سجل فقط — بدون مهمة')}</option></select></label>
         <p className="text-xs text-charcoal/60">{t('This is manual capture. Choose the first action; Sales routes it using project interest and daily capacity. Existing phone matches are handled by the database.', 'إدخال يدوي: اختر البداية، ثم يوزع النظام المهمة حسب المشروع والطاقة اليومية. قاعدة البيانات تتحقق من الأرقام المسجلة مسبقاً.')}</p>
         <button disabled={saving} className="w-full rounded-xl px-4 py-3 bg-copper text-white flex items-center justify-center gap-2 disabled:opacity-50">{saving && <Loader2 size={16} className="animate-spin"/>}{t('Create client', 'إنشاء العميل')}</button>

@@ -26,7 +26,7 @@ import { salesRpc } from '@/lib/appSales/client';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 import { blocking, fullPhone, registered, useNumberAnswer, useOwnerChoices } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from './components/ColleagueClientNote';
-import { HeardAboutQuestion, useHeardAboutField } from './components/HeardAboutQuestion';
+import { HeardAboutQuestion, heardAboutMissing, saveNamedCampaign, useHeardAboutField, useSourceRule } from './components/HeardAboutQuestion';
 import { LinkedNumberNote } from './components/LinkedPersonNote';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
@@ -148,6 +148,8 @@ export interface ManualClientDraft {
   note?: string;
   /** «كيف عرفت عنا؟»; empty when it was not asked. */
   heardAbout?: string;
+  /** The campaign the client named for an exhibition, billboard or ad answer, when the company asks for it. */
+  campaign?: string;
 }
 
 const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '', budget: null, bedrooms: '', note: '', heardAbout: '' };
@@ -236,6 +238,9 @@ export default function ManualClientPage() {
   const [saved, setSaved] = useState<{ to: string; values: ManualClientDraft } | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [whenError, setWhenError] = useState<string>();
+  // «كيف عرفت عنا؟» is required when the company says so in Sales settings (clients.source_rule).
+  const sourceRule = useSourceRule();
+  const [heardError, setHeardError] = useState(false);
   const values = saved?.values ?? draft;
   const currentUserId = useAppStore((s) => s.currentUserId);
   const owner = useOwnerPreview(values.project, values.action);
@@ -265,7 +270,9 @@ export default function ManualClientPage() {
     const whenMissing = scheduled && (!draft.when || whenPast);
     setWhenError(!whenMissing ? undefined : whenPast ? t.whenPast : t.whenError);
     // G8: every box shows its error at once and the first is focused.
-    if (!form.check() || whenMissing || !model) return false;
+    const heardMissing = heardAboutMissing(sourceRule, heardAboutField, draft.heardAbout);
+    setHeardError(heardMissing);
+    if (!form.check() || whenMissing || heardMissing || !model) return false;
     setSaving(true);
     try {
       const at = new Date().toISOString();
@@ -291,6 +298,7 @@ export default function ManualClientPage() {
         return false;
       }
       setFailure(null);
+      void saveNamedCampaign(id, typed.heardAbout, typed.campaign);
       // A queued save is not visible anywhere yet, so it is said (P5.5); a saved one shows on the button (P5.1).
       if (result.status === 'queued') addToast(t.queued, 'success');
       const visible = (useAppStore.getState().records[model.id] ?? []).some((r) => r.id === id);
@@ -452,7 +460,8 @@ export default function ManualClientPage() {
                 <ChoiceButtons label={t.project} options={projectChoices.map((c) => ({ ...c, disabled: Boolean(saved) }))} value={projectValue} onChange={chooseProject} />
               </div>
             )}
-            <HeardAboutQuestion clientsModel={model} value={values.heardAbout ?? ''} onChange={(value) => update('heardAbout', value)} disabled={Boolean(saved)} />
+            <HeardAboutQuestion clientsModel={model} value={values.heardAbout ?? ''} onChange={(value) => { update('heardAbout', value); setHeardError(false); }} disabled={Boolean(saved)}
+              rule={sourceRule} showError={heardError} campaign={values.campaign ?? ''} onCampaign={(value) => update('campaign', value)} projectId={values.project || null} />
             {(budgetField || bedroomsField || noteField) && (narrow && !detailsOpen ? (
               <div>
                 <Button tone="secondary" icon={<icons.plus />} aria-expanded={false} onClick={() => setDetailsOpen(true)}>{t.addDetails}</Button>

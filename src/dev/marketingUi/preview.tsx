@@ -60,7 +60,7 @@ import { HomePage } from '@/pages/Marketing/workspace/HomePage';
 import MarketingShell from '@/pages/Marketing/workspace/MarketingShell';
 import { ProjectPage, ProjectsPage } from '@/pages/Marketing/workspace/ProjectsPage';
 import { ReadinessPage } from '@/pages/Marketing/workspace/ReadinessPage';
-import { ResultsPage } from '@/pages/Marketing/workspace/ResultsPage';
+import { RESULTS_PREVIEW_PAGES } from '@/dev/marketingResultsPreview';
 import { RulePage, RulesPage } from '@/pages/Marketing/workspace/RulesPage';
 import { KitPage } from './kit';
 import { PlatformsPage } from './platforms';
@@ -177,7 +177,7 @@ const library_ = <FilesLibraryPage basePath="/m/library" defaultView="marketing"
 // The same addresses as App.tsx, without its access wrappers (the role above decides what the menus show).
 const PAGES: Array<[string, ReactElement]> = [
   ['/m', <HomePage />], ['/m/readiness', <ReadinessPage />], ['/m/projects', <ProjectsPage />], ['/m/projects/:projectId', <ProjectPage />],
-  ['/m/results', <ResultsPage />], ['/m/rules', <RulesPage />], ['/m/rules/:ruleId', <RulePage />],
+  ...RESULTS_PREVIEW_PAGES.map(([path, , el]) => [path, el] as [string, ReactElement]), ['/m/rules', <RulesPage />], ['/m/rules/:ruleId', <RulePage />],
   ['/m/campaigns', <PaidAdsPage api={marketingStudioFixture.paidAds} />], ['/m/campaigns/:campaignId', <CampaignDetail />], ['/m/spend', <SpendPage />], ['/m/connections', <ConnectionsPage />],
   ['/m/social', <SocialAccounts load={channels} />], ['/m/publishing', <OrganicPublishing />], ['/m/calendar', <CalendarPage />], ['/m/social/results', <SocialResults api={socialResults} />],
   ['/m/library', library_], ['/m/content', <ContentTasks />], ['/m/my-work', <ContentTasks />], ['/m/content/:contentId', <ContentDetail />],

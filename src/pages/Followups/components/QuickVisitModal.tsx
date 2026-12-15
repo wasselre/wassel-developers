@@ -18,7 +18,7 @@ import { normalizePhone, splitPhone } from '@/lib/phone';
 import { saveRefusalReason } from '@/lib/parties/errors';
 import { blocking, saveColleagueVisit, useNumberAnswer, type BlockingClient } from '@/lib/appSales/colleagueClient';
 import { COLLEAGUE_TEXT, ColleagueClientNote } from '@/pages/Sales/components/ColleagueClientNote';
-import { HeardAboutQuestion, useHeardAboutField } from '@/pages/Sales/components/HeardAboutQuestion';
+import { HeardAboutQuestion, heardAboutMissing, saveNamedCampaign, useHeardAboutField, useSourceRule } from '@/pages/Sales/components/HeardAboutQuestion';
 import { LinkedNumberNote } from '@/pages/Sales/components/LinkedPersonNote';
 import { HEARD_ABOUT_FIELD } from '@/lib/clientSource';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
@@ -170,6 +170,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [heardAbout, setHeardAbout] = useState('');
+  // Required when the company says so (Sales settings, clients.source_rule); asked only of a new client.
+  const sourceRule = useSourceRule();
+  const [heardError, setHeardError] = useState(false);
+  const [heardCampaign, setHeardCampaign] = useState('');
   const [createdClientId, setCreatedClientId] = useState<string | null>(null);
   const clientsModel = models.find((m) => m.name === 'clients');
   const heardAboutField = useHeardAboutField(clientsModel);
@@ -267,7 +271,9 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     setClientError(missingClient ? t.pickClient : undefined);
     // Every box shows its error at once (the new client's name and mobile); the first is focused.
     const boxesValid = form.check();
-    if (missingClient || !boxesValid) return false;
+    const heardMissing = pickClient && newClient && !existingForPhone && !createdClientId && heardAboutMissing(sourceRule, heardAboutField, heardAbout);
+    setHeardError(heardMissing);
+    if (missingClient || !boxesValid || heardMissing) return false;
     if (pickClient && newClient && (!newName.trim() || !newE164)) return false;
     setSaving(true);
     try {
@@ -292,6 +298,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
           }
           linkedId = id;
           setCreatedClientId(id);
+          void saveNamedCampaign(id, heardAbout, heardCampaign);
         }
         const name = existingForPhone ? String(existingForPhone.data.client_name ?? newName.trim()) : newName.trim();
         visitData = { ...data, client_id: linkedId, name, phone: newE164 };
@@ -433,7 +440,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
                     )}
                     {/* Asked only of a client this visit creates. */}
                     {!taken && !existingForPhone && (
-                      <HeardAboutQuestion clientsModel={clientsModel} value={heardAbout} onChange={setHeardAbout} disabled={!!createdClientId} />
+                      <HeardAboutQuestion clientsModel={clientsModel} value={heardAbout} onChange={(v) => { setHeardAbout(v); setHeardError(false); }} disabled={!!createdClientId}
+                        rule={sourceRule} showError={heardError} campaign={heardCampaign} onCampaign={setHeardCampaign} projectId={typeof data.project_id === 'string' ? data.project_id : null} />
                     )}
                   </>
                 ) : (

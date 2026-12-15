@@ -86,7 +86,13 @@ const MarketingHome = lazy(() => import('@/pages/Marketing/workspace/HomePage').
 const MarketingProjects = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MarketingProject = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectPage })));
 const MarketingCalendar = lazy(() => import('@/pages/Marketing/workspace/CalendarPage').then((m) => ({ default: m.CalendarPage })));
-const MarketingResults = lazy(() => import('@/pages/Marketing/workspace/ResultsPage').then((m) => ({ default: m.ResultsPage })));
+const MarketingResults = lazy(() => import('@/pages/Marketing/results/FunnelPage').then((m) => ({ default: m.FunnelPage })));
+const MarketingSources = lazy(() => import('@/pages/Marketing/results/SourcesPage').then((m) => ({ default: m.SourcesPage })));
+const MarketingJourneys = lazy(() => import('@/pages/Marketing/results/JourneysPage').then((m) => ({ default: m.JourneysPage })));
+const MarketingClientJourney = lazy(() => import('@/pages/Marketing/results/JourneysPage').then((m) => ({ default: m.ClientJourneyPage })));
+const MarketingReports = lazy(() => import('@/pages/Marketing/results/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const MarketingReport = lazy(() => import('@/pages/Marketing/results/ReportsPage').then((m) => ({ default: m.ReportPage })));
+const MarketingReportIssue = lazy(() => import('@/pages/Marketing/results/IssuePage').then((m) => ({ default: m.IssuePage })));
 const MarketingRules = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulesPage })));
 const MarketingRule = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulePage })));
 const MarketingClients = lazy(() => import('@/pages/Marketing/clients/ClientsPage').then((m) => ({ default: m.ClientsPage })));
@@ -615,6 +621,12 @@ export default function App() {
             {/* `currency-letters`: the five pages Meta reviews (Connections, Campaigns, a campaign, Publishing, Post results) keep SAR and ر.س as letters, as in the videos Meta is reviewing, until Meta answers
                 (13 December 2026). Remove it with the campaign pages' own money change. */}
             <Route path="/m/results" element={<RequirePageAccess pageId="marketing_results"><MarketingResults /></RequirePageAccess>} />
+            <Route path="/m/results/sources" element={<RequirePageAccess pageId="marketing_results_sources"><MarketingSources /></RequirePageAccess>} />
+            <Route path="/m/results/journeys" element={<RequirePageAccess pageId="marketing_results_journeys"><MarketingJourneys /></RequirePageAccess>} />
+            <Route path="/m/results/journeys/:clientId" element={<RequirePageAccess pageId="marketing_results_journeys"><MarketingClientJourney /></RequirePageAccess>} />
+            <Route path="/m/results/reports" element={<RequirePageAccess pageId="marketing_results_reports"><MarketingReports /></RequirePageAccess>} />
+            <Route path="/m/results/reports/issues/:issueId" element={<RequirePageAccess pageId="marketing_results_reports"><MarketingReportIssue /></RequirePageAccess>} />
+            <Route path="/m/results/reports/:reportId" element={<RequirePageAccess pageId="marketing_results_reports"><MarketingReport /></RequirePageAccess>} />
             <Route path="/m/rules" element={<RequirePageAccess pageId="marketing_rules"><MarketingRules /></RequirePageAccess>} />
             <Route path="/m/rules/:ruleId" element={<RequirePageAccess pageId="marketing_rules"><MarketingRule /></RequirePageAccess>} />
             <Route path="/m/clients" element={<RequirePageAccess pageId="marketing_clients"><MarketingClients /></RequirePageAccess>} />

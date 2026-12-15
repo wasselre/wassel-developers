@@ -39,14 +39,15 @@ export interface CostReport {
 }
 
 export interface CostReportApi {
-  report: (from: string, to: string, model: AttributionModel, campaign?: string | null, metaCampaign?: string | null) => Promise<CostReport>;
+  /** client: a marketing client, or none for every client the person sees (20261220900000). */
+  report: (from: string, to: string, model: AttributionModel, campaign?: string | null, metaCampaign?: string | null, client?: string | null) => Promise<CostReport>;
   correct: (recordId: string, model: AttributionModel, payload: { campaign_id?: string | null; meta_campaign_id?: string | null; reason: string }) => Promise<void>;
 }
 
 const client = () => { if (!supabase) throw new Error('Supabase is not configured'); return supabase; };
 export const supabaseCostReportApi: CostReportApi = {
-  report: async (from, to, model, campaign = null, metaCampaign = null) => {
-    const { data, error } = await client().rpc('app_campaign_cost_report', { p_from: from, p_to: to, p_model: model, p_campaign: campaign, p_meta_campaign: metaCampaign });
+  report: async (from, to, model, campaign = null, metaCampaign = null, mktClient = null) => {
+    const { data, error } = await client().rpc('app_campaign_cost_report', { p_from: from, p_to: to, p_model: model, p_campaign: campaign, p_meta_campaign: metaCampaign, p_client: mktClient });
     if (error) throw new Error(error.message);
     return data as CostReport;
   },

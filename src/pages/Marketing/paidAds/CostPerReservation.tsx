@@ -21,7 +21,7 @@ import { costReportLines } from '../workspace/results';
 import { createRequestOwner } from '../workspace/requestIdentity';
 
 const TONE = { known: 'success', partial: 'attention', unknown: 'danger' } as const;
-const reportKeyOf = (from: string, to: string, model: AttributionModel) => `${from}\u0001${to}\u0001${model}`;
+const reportKeyOf = (from: string, to: string, model: AttributionModel, client: string | null = null) => `${from}\u0001${to}\u0001${model}\u0001${client ?? ''}`;
 
 /**
  * alreadyRead: a report the page has already read. /m/results reads the «last» model for its own table first; given
@@ -29,7 +29,9 @@ const reportKeyOf = (from: string, to: string, model: AttributionModel) => `${fr
  * first read. Used at mount only: a new one given later is ignored, so remount the section to pass a new one. Another
  * model, «Try again» or a correction reads afresh, as before.
  */
-export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRead }: { days: number; campaignIds?: readonly string[]; projectLabel?: string; alreadyRead?: CostReport }) {
+export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRead, client = null }: { days: number; campaignIds?: readonly string[]; projectLabel?: string; alreadyRead?: CostReport;
+  /** The frame's chosen marketing client (docs/marketing/clients.md): the report counts only its campaigns; none is every client the person sees. */
+  client?: string | null }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
@@ -42,7 +44,7 @@ export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRea
   const [errorState, setErrorState] = useState<{ key: string; body: string } | null>(null);
   const [open, setOpen] = useState<{ campaign?: string; meta?: string } | null>(null);
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
-  const reportKey = reportKeyOf(period.from, period.to, model);
+  const reportKey = reportKeyOf(period.from, period.to, model, client);
   const report = reportState?.key === reportKey ? reportState.report : null;
   const error = errorState?.key === reportKey ? errorState.body : '';
 
@@ -51,11 +53,11 @@ export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRea
     if (!ticket) return;
     given.current = null;
     setReportState(null); setErrorState(null);
-    const outcome = await requests.run(ticket, () => api.report(period.from, period.to, model));
+    const outcome = await requests.run(ticket, () => api.report(period.from, period.to, model, null, null, client));
     if (outcome.status === 'stale') return;
     if (outcome.status === 'error') { console.error('[marketing] cost per reservation', outcome.error); setErrorState({ key: reportKey, body: commerceError(outcome.error, isAr) }); return; }
     setReportState({ key: reportKey, report: outcome.value }); setErrorState(null);
-  }, [requests, api, period, reportKey, model, isAr]);
+  }, [requests, api, period, reportKey, model, isAr, client]);
   useLayoutEffect(() => {
     requests.activate(reportKey);
     return () => requests.invalidate();
@@ -115,7 +117,7 @@ export function CostPerReservation({ days, campaignIds, projectLabel, alreadyRea
       {!campaignIds && <p className="app-muted">{t(`حجوزات موقّعة في الفترة: ${report.unattributed.signed_total}، منها ${report.unattributed.signed} لم تلمسها أي حملة.`,
         `Signed reservations in the period: ${report.unattributed.signed_total}, of which ${report.unattributed.signed} no campaign touched.`)}
         {report.stamped_now > 0 ? ` ${t(`سُجّلت نسبة ${report.stamped_now} زيارة أو حجز جديد الآن.`, `${report.stamped_now} new visit(s) or reservation(s) were credited just now.`)}` : ''}</p>}
-      {shownOpen && <Behind key={`${shownOpen.campaign ?? shownOpen.meta}-${model}`} from={period.from} to={period.to} model={model} campaign={shownOpen.campaign ?? null} meta={shownOpen.meta ?? null}
+      {shownOpen && <Behind key={`${shownOpen.campaign ?? shownOpen.meta}-${model}`} from={period.from} to={period.to} model={model} campaign={shownOpen.campaign ?? null} meta={shownOpen.meta ?? null} client={client}
         campaigns={report.campaigns} isAr={isAr} onCorrected={() => void load()} />}
     </>}
   </section>;
@@ -142,8 +144,8 @@ function Line({ c, head, currency, isAr, open, onToggle }: { c: CampaignLine; he
   </tr>;
 }
 
-function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected }: {
-  from: string; to: string; model: AttributionModel; campaign: string | null; meta: string | null; campaigns: CampaignLine[]; isAr: boolean; onCorrected: () => void;
+function Behind({ from, to, model, campaign, meta, client, campaigns, isAr, onCorrected }: {
+  from: string; to: string; model: AttributionModel; campaign: string | null; meta: string | null; client: string | null; campaigns: CampaignLine[]; isAr: boolean; onCorrected: () => void;
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
@@ -152,17 +154,17 @@ function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected 
   const [canCorrect, setCanCorrect] = useState(false);
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState<string | null>(null);
-  const queryKey = `${from}\u0001${to}\u0001${model}\u0001${campaign ?? ''}\u0001${meta ?? ''}`;
+  const queryKey = `${from}\u0001${to}\u0001${model}\u0001${campaign ?? ''}\u0001${meta ?? ''}\u0001${client ?? ''}`;
   const load = useCallback(async (): Promise<boolean> => {
     const ticket = requests.begin(queryKey);
     if (!ticket) return false;
     setRows(null); setCanCorrect(false); setError(''); setFixing(null);
-    const outcome = await requests.run(ticket, () => api.report(from, to, model, campaign, meta));
+    const outcome = await requests.run(ticket, () => api.report(from, to, model, campaign, meta, client));
     if (outcome.status === 'stale') return false;
     if (outcome.status === 'error') { console.error('[marketing] reservations behind campaign', outcome.error); setError(commerceError(outcome.error, isAr)); return true; }
     setRows(outcome.value.reservations ?? []); setCanCorrect(outcome.value.can_correct); setError('');
     return true;
-  }, [requests, api, queryKey, from, to, model, campaign, meta, isAr]);
+  }, [requests, api, queryKey, from, to, model, campaign, meta, isAr, client]);
   useLayoutEffect(() => {
     requests.activate(queryKey);
     return () => requests.invalidate();

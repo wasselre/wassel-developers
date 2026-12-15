@@ -8,6 +8,8 @@ Marketing → Paid ads → «تكلفة الحجز», for roles holding `campaig
 
 For each app campaign: Meta spend over the period, people who arrived from its ads, visits, signed reservations (and how many were later cancelled), sales, and the cost per signed reservation. Meta campaigns with spend that no app campaign holds get their own line. A line opens the signed reservations behind it, read by the same rules over the same period, shown by reservation number, project and unit only (no client details).
 
+Since migration `20261220900000_marketing_results.sql` the report takes an optional marketing client (`p_client`): the cost section on Marketing → Results passes the frame's chosen client, and with none it counts every client the person sees. The wider Results section (sales value, return on spend, sources, journeys, reports) is described in [marketing/results.md](marketing/results.md).
+
 ## The definitions
 
 - **Signed reservation**: the client signed on the link (`app_reservation_signatures`, party client), or the agent attached the paper-signed form. It counts on the day it was signed. A confirmed or sold reservation was signed (confirmation requires it); if its signing time was never kept it is counted apart, "signed with no time recorded", never placed in a period by guess.

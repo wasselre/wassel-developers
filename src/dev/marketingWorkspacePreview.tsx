@@ -18,7 +18,7 @@ import MarketingShell from '../pages/Marketing/workspace/MarketingShell';
 import { HomePage } from '../pages/Marketing/workspace/HomePage';
 import { ProjectPage, ProjectsPage } from '../pages/Marketing/workspace/ProjectsPage';
 import { CalendarPage } from '../pages/Marketing/workspace/CalendarPage';
-import { ResultsPage } from '../pages/Marketing/workspace/ResultsPage';
+import { RESULTS_PREVIEW_PAGES } from './marketingResultsPreview';
 import { RulePage, RulesPage } from '../pages/Marketing/workspace/RulesPage';
 import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
@@ -516,7 +516,7 @@ function Preview() {
               <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPage /></PreviewPageAccess>} />
               <Route path="/m/market" element={<PreviewPageAccess pageId="marketing_market"><MarketPage /></PreviewPageAccess>} />
               <Route path="/m/calendar" element={<CalendarPage />} />
-              <Route path="/m/results" element={<PreviewPageAccess pageId="marketing_results"><ResultsPage /></PreviewPageAccess>} />
+              {RESULTS_PREVIEW_PAGES.map(([path, pageId, el]) => <Route key={path} path={path} element={<PreviewPageAccess pageId={pageId}>{el}</PreviewPageAccess>} />)}
               <Route path="/m/rules" element={<PreviewPageAccess pageId="marketing_rules"><RulesPage /></PreviewPageAccess>} />
               <Route path="/m/rules/:ruleId" element={<PreviewPageAccess pageId="marketing_rules"><RulePage /></PreviewPageAccess>} />
               <Route path="/m/campaigns" element={<PreviewCampaigns />} />

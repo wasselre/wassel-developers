@@ -17,7 +17,7 @@ import MarketingShell from '@/pages/Marketing/workspace/MarketingShell';
 import { HomePage } from '@/pages/Marketing/workspace/HomePage';
 import { ProjectsPage, ProjectPage } from '@/pages/Marketing/workspace/ProjectsPage';
 import { CalendarPage } from '@/pages/Marketing/workspace/CalendarPage';
-import { ResultsPage } from '@/pages/Marketing/workspace/ResultsPage';
+import { RESULTS_PREVIEW_PAGES } from '@/dev/marketingResultsPreview';
 import { RulesPage, RulePage } from '@/pages/Marketing/workspace/RulesPage';
 import { ReadinessPage } from '@/pages/Marketing/workspace/ReadinessPage';
 import { WriterHome } from '@/pages/Marketing/studio/WriterHome';
@@ -119,7 +119,7 @@ function Preview() {
     <div className={APP_FRAME_CLASS}><div className="main-content"><main className={APP_MAIN_CLASS}><Routes>
       <Route element={<MarketingShell shell={shell} api={api} costReport={report} metaConnection={workspace.metaConnection} />}>
         <Route path="/m" element={<HomePage />} /><Route path="/m/projects" element={<ProjectsPage />} /><Route path="/m/projects/:projectId" element={<ProjectPage />} />
-        <Route path="/m/calendar" element={<CalendarPage />} /><Route path="/m/results" element={<ResultsPage />} /><Route path="/m/readiness" element={<ReadinessPage />} />
+        <Route path="/m/calendar" element={<CalendarPage />} />{RESULTS_PREVIEW_PAGES.map(([path, , el]) => <Route key={path} path={path} element={el} />)}<Route path="/m/readiness" element={<ReadinessPage />} />
         <Route path="/m/rules" element={<RulesPage />} /><Route path="/m/rules/:ruleId" element={<RulePage />} />
         <Route path="/m/studio" element={<WriterHome />} /><Route path="/m/studio/cards/:cardId" element={<CardPage />} />
         <Route path="/m/studio/profiles" element={<ProfilesPage />} /><Route path="/m/studio/profiles/:profileId" element={<ProfilePage />} /><Route path="/m/studio/learn" element={<LearnPage />} /><Route path="/m/studio/brand" element={<BrandPage />} />

@@ -35,7 +35,9 @@ const CHANNEL: Record<string, [string, string]> = {
   organic: ['منشورات الحسابات', 'Organic posts'],
   referral: ['توصية', 'Referral'],
   direct: ['تواصل مباشر', 'Direct'],
-  other: ['حملة خارج المنصات', 'Offline campaign'],
+  // Campaign links and WhatsApp codes credit as `offline` (Campaigns); a named exhibition or billboard as `other`.
+  offline: ['حملة ميدانية', 'Field campaign'],
+  other: ['مصدر آخر', 'Other source'],
 };
 const ANSWER: Record<string, [string, string]> = {
   exhibition: ['معرض', 'Exhibition'],

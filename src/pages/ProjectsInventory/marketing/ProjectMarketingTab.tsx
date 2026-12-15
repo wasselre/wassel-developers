@@ -96,17 +96,21 @@ function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; 
   </Section>;
 }
 
-/** A brief's value as its kind says; unknown is said, never 0. */
+/** A brief's value as its kind says (never guessed from the label); not recorded reads «—», never 0. */
 function briefValue(it: ProjectBrief['items'][number], ar: boolean): string {
   const v = it.value;
-  if (v == null || v === '') return ar ? 'غير معروف' : 'Unknown';
-  if (it.kind === 'money' && typeof v === 'number') return moneyWords(v, 'SAR', ar ? 'ar' : 'en');
-  if (it.kind === 'percent' && typeof v === 'number') return `${num(v)}%`;
-  if (it.kind === 'period' && typeof v === 'string' && v.includes('/')) {
+  if (v == null || v === '') return '—';
+  const lang = ar ? 'ar' : 'en';
+  // A label that already names the riyal («السعر (ر.س)») carries the unit once (P13.S3.3); the value is the number alone.
+  const unitInLabel = /ر\.س|SAR/.test(ar ? it.label_ar : it.label_en);
+  let text: string;
+  if (it.kind === 'money' && typeof v === 'number') text = unitInLabel ? num(v) : moneyWords(v, 'SAR', lang);
+  else if (it.kind === 'percent' && typeof v === 'number') text = `${v > 0 ? '+' : ''}${num(v)}%`;
+  else if (it.kind === 'period' && typeof v === 'string' && v.includes('/')) {
     const [from = null, to = null] = v.split('/');
-    return ar ? `${dayWords(from, 'ar')} – ${dayWords(to, 'ar')}` : `${dayWords(from, 'en')} – ${dayWords(to, 'en')}`;
-  }
-  return typeof v === 'number' ? num(v) : v;
+    text = `${dayWords(from, lang)} – ${dayWords(to, lang)}`;
+  } else text = typeof v === 'number' ? num(v) : v;
+  return it.as_of ? `${text} (${ar ? 'في' : 'as of'} ${dayWords(it.as_of.slice(0, 10), lang)})` : text;
 }
 
 /** A short summary another Marketing area gives for the project; said plainly when there is none. */

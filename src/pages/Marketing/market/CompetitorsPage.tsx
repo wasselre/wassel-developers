@@ -4,7 +4,7 @@
  * the team records from lawful public sources (docs/marketing/market.md).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
@@ -33,7 +33,9 @@ export function CompetitorsPage() {
   const [failed, setFailed] = useState<unknown>(null);
   const [search, setSearch] = useState('');
   const [chips, setChips] = useState<string[]>([]);
-  const [ourProject, setOurProject] = useState('');
+  // A project's Marketing tab links here with ?project= to show who competes with it.
+  const [params] = useSearchParams();
+  const [ourProject, setOurProject] = useState(() => params.get('project') ?? '');
   const [adding, setAdding] = useState(false);
 
   // The archive is a chip, not a box (P13.S2: at most four figures): it reads another list from the server.

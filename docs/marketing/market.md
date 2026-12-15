@@ -99,3 +99,12 @@ Both lists filter by one of our projects: «الفرص» by the opportunity's pr
 `src/pages/CompetitorWatch`, `src/pages/MarketingIntelligence` and their `/api/marketing` routes depend on a service
 this product does not serve and on page scraping, which the lawful-data rule refuses; they stay as they are, hidden.
 `src/components/market/QualityBadge` rates listings and does not apply to a competitor's file.
+
+## On a project's Marketing tab
+
+`app_mkt_project_competition_brief(project)` (migration `20261221300000`) gives Projects & Inventory → a project →
+«التسويق» a short competition brief: competitors on the project (paired as the agent pairs them), their lowest latest
+price, our starting price, the gap, their ads in 30 days and, with `indicators_view`, the district's price per metre.
+It needs `market_watch.competitors_view` and the project's marketing client; otherwise, or with no competitor, it
+answers null. Its link opens «المنافسون» filtered to the project (`/m/market?project=`).
+

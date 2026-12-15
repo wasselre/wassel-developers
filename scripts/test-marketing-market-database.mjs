@@ -245,6 +245,18 @@ await check('closing and opening again; a manual opportunity', async () => {
   await refused(() => rpc('manager', 'app_mkt_market_opportunity_add', { action: 'campaign' }), /market_title/);
 });
 
+await check('a project\'s Marketing tab gets its competition brief, or nothing', async () => {
+  const brief = await rpc('manager', 'app_mkt_project_competition_brief', OUR);
+  assert.equal(brief.link, `/m/market?project=${OUR}`);
+  assert.ok(brief.items.length <= 6);
+  const figure = (en) => brief.items.find((x) => x.label_en === en)?.value;
+  assert.ok(figure('Competitors') >= 1);
+  assert.equal(Number(figure('Our price from')), 1000000);
+  assert.ok(figure('Their lowest price seen') != null);
+  assert.equal(await rpc('plain', 'app_mkt_project_competition_brief', OUR), null, 'without competitors_view');
+  assert.equal(await rpc('manager', 'app_mkt_project_competition_brief', uuid(999)), null, 'not one of our projects');
+});
+
 await check('the tables are read only through the functions', async () => {
   for (const t of ['app_mkt_competitors', 'app_mkt_market_observations', 'app_mkt_opportunities', 'app_mkt_market_indicators']) {
     await refused(() => asApi('manager', `select count(*) from ${t}`), /permission denied/, t);

@@ -1,8 +1,9 @@
 -- Turned-down work goes back to whoever sent it (coordinator decision, agreed with Results and Content; owner may reverse).
 --
--- Turning down a content, publishing or report request on Home's list used to close it as 'rejected', and the work sat
--- unapproved with nobody told. It now closes as 'returned', keeping the note, and the person who sent it gets a notice in
--- the Marketing workspace that links to the work, so they can fix it and send it again. A plan or a spend request turned
+-- Turning down a content, publishing or report request on Home's list used to close it as 'rejected' (or 'changes'), and
+-- the work sat unapproved with nobody told. Either answer now closes a person's request as 'returned', keeping the note,
+-- and they get a notice in the Marketing workspace that links to the work, so they can fix it and send it again; sending
+-- it again clears the notice. Work the agent sent keeps 'rejected' or 'changes': there is nobody to send it back to. A plan or a spend request turned
 -- down is unchanged ('rejected'; a plan goes back to a draft, Campaigns refuses the budget).
 --
 -- app_private.mkt_notify_returned is shared: any area that sends work back calls it (Results does for a report issue
@@ -31,10 +32,13 @@ BEGIN
     WHEN 'spend' THEN '/m/campaigns/' || p_subject_id
     WHEN 'report' THEN '/m/results/reports/issues/' || p_subject_id
   END);
+  -- One row per piece of work: an earlier, still unread return of the same work gives way to this one.
+  UPDATE public.notifications SET read_at = now()
+   WHERE user_id = p_user AND kind = 'marketing_returned' AND read_at IS NULL
+     AND dedupe_key LIKE 'mkt_returned:' || p_subject || ':' || p_subject_id || ':%';
   INSERT INTO public.notifications(user_id, workspace, kind, title_ar, title_en, body_ar, body_en, url, dedupe_key)
   VALUES (p_user, 'marketing', 'marketing_returned',
-          'أُعيد إليك للتعديل' || coalesce(': ' || left(nm, 120), ''),
-          'Returned to you for changes' || coalesce(': ' || left(nm, 120), ''),
+          coalesce(left(nm, 160), 'عمل أرسلته للاعتماد'), coalesce(left(nm, 160), 'Work you sent for approval'),
           left(note, 500), left(note, 500), url,
           'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current())
   ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
@@ -70,8 +74,11 @@ BEGIN
     final := CASE WHEN p_decision = 'changes' THEN 'changes' WHEN (st->>'done')::boolean THEN 'approved' END;
   ELSE
     -- Turned-down content, publishing or a report goes back to whoever sent it, to fix and send again.
-    final := CASE WHEN p_decision = 'rejected' AND r.subject IN ('content', 'publishing', 'report') THEN 'returned' ELSE p_decision END;
+    final := p_decision;
   END IF;
+  -- Turned down or changes asked, content, publishing or a report a person sent goes back to them, to fix and send again.
+  -- Work the agent sent has nobody to go back to, so it keeps the plain outcome.
+  IF final IN ('changes', 'rejected') AND r.subject IN ('content', 'publishing', 'report') AND NOT r.by_agent THEN final := 'returned'; END IF;
   IF final IS NOT NULL THEN
     UPDATE public.app_mkt_approval_requests SET status = final, decided_by = me, decided_at = now(), decision_note = nullif(btrim(p_note), '')
      WHERE id = r.id RETURNING * INTO r;
@@ -83,9 +90,7 @@ BEGIN
       PERFORM app_private.mkt_plan_log(r.subject_id, final, final, p_note, final = 'approved');
     END IF;
     IF final = 'returned' THEN
-      IF NOT r.by_agent THEN
-        PERFORM app_private.mkt_notify_returned(r.requested_by, r.subject, r.subject_id, r.decision_note, r.title, r.link);
-      END IF;
+      PERFORM app_private.mkt_notify_returned(r.requested_by, r.subject, r.subject_id, r.decision_note, r.title, r.link);
       -- The area that owns the work takes it back, when it defines its own hook (none does yet).
       IF to_regprocedure(format('app_private.mkt_on_request_returned_%s(uuid,uuid,text)', r.subject)) IS NOT NULL THEN
         EXECUTE format('SELECT app_private.mkt_on_request_returned_%s($1, $2, $3)', r.subject) USING r.id, r.subject_id, r.decision_note;
@@ -114,6 +119,21 @@ BEGIN
                             AND r.mkt_client_id = ANY (seen)), '[]'::jsonb),
     'me', me);
 END $$;
+
+-- Sending the work again clears its «أُعيد إليك» row for whoever sends it.
+CREATE FUNCTION app_private.mkt_returned_resent() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NEW.requested_by IS NOT NULL THEN
+    UPDATE public.notifications SET read_at = now()
+     WHERE user_id = NEW.requested_by AND kind = 'marketing_returned' AND read_at IS NULL
+       AND dedupe_key LIKE 'mkt_returned:' || NEW.subject || ':' || NEW.subject_id || ':%';
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION app_private.mkt_returned_resent() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER mkt_returned_resent AFTER INSERT ON public.app_mkt_approval_requests
+  FOR EACH ROW EXECUTE FUNCTION app_private.mkt_returned_resent();
 
 -- Home's «أُعيد إليك»: the caller's own returned work not yet marked done, newest first. Home's own key opens it; a person
 -- only ever sees their own notices.

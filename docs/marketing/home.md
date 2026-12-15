@@ -12,9 +12,15 @@ names the work, shows the note and opens the work; «تم» / Done clears it. Th
 It reads `app_mkt_returned_mine()` and clears with `app_mkt_returned_done(id)`: the caller's own unread
 `notifications` of kind `marketing_returned`, never anyone else's (20261226300000).
 
-Turning down a content, publishing or report request on the approvals list closes it as `returned` («أُعيد للتعديل»),
-keeping the note, and tells whoever sent it (not the agent, and not a person returning their own work). A plan or a spend
-request turned down stays `rejected`. Coordinator decision, owner may reverse.
+Turning down, or asking for changes on, a content, publishing or report request a person sent closes it as `returned`
+(«أُعيد للتعديل»), keeping the note, and tells them (not a person returning their own work). Sending the work again, or a
+later return of it, clears the row: one row per piece of work. Work the agent sent keeps `rejected` or `changes`, since
+nobody receives it back. A plan or a spend request turned down stays `rejected`. Coordinator decision, owner may reverse.
+
+Today no screen opens a content, publishing or report request on this list: Content returns work through its own
+workflow (and calls the shared notice below), and reports go through the client's path (Results calls it too). The
+list's returned path is ready for any area that opens such requests. Use `mkt_on_request_returned_<subject>` to act on a
+returned request; `mkt_on_request_decided` is Campaigns' single listener for every decision.
 
 ## «الاعتمادات» Approvals (`approvals.view`)
 

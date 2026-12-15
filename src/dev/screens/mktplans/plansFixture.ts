@@ -131,7 +131,7 @@ const log: AgentEntry[] = [
 ];
 
 // Work sent back to the person viewing, with a note: one returned post.
-let returned = [{ id: uuid(900), title_ar: 'أُعيد إليك للتعديل: منشور افتتاح مشروع الواحة', title_en: 'Returned to you for changes: Al Waha opening post',
+let returned = [{ id: uuid(900), title_ar: 'منشور افتتاح مشروع الواحة', title_en: 'Al Waha opening post',
   note: 'السعر في التصميم قديم؛ حدّثه إلى 1.2 مليون ثم أرسله.', url: '/m/content/' + uuid(901), at: at(0.2) }];
 
 const wait = <T,>(v: T) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(v)), 120));

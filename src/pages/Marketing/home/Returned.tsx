@@ -1,7 +1,7 @@
 /**
  * Home's «أُعيد إليك»: work sent back to the signed-in person with a note, to fix and send again. A turned-down content,
  * publishing or report request (20261226300000), or a report issue returned with changes on the client's path (Results).
- * Each says what came back and why, and opens the work; «تم» clears it from the list. Shown only while something is
+ * Each names the work, says why it came back and opens it; «تم» clears it, as does sending the work again. Shown only while something is
  * there; read with Home's own key, and a person only ever sees their own.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,7 +22,7 @@ export function ReturnedCard() {
   const [rows, setRows] = useState<ReturnedItem[] | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [doneError, setDoneError] = useState('');
+  const [doneError, setDoneError] = useState<{ id: string; message: string } | null>(null);
   const ticket = useRef(0);
   const read = useCallback(async () => {
     const mine = ++ticket.current;
@@ -40,9 +40,9 @@ export function ReturnedCard() {
   if (!canView || (!failure && !rows?.length)) return null;
 
   const done = async (id: string) => {
-    setBusy(id); setDoneError('');
+    setBusy(id); setDoneError(null);
     try { await returnedApi.done(id); setRows((was) => was?.filter((r) => r.id !== id) ?? was); }
-    catch (e) { setDoneError(plansRefusal(e, ar, ['لم يُحفظ. حاول مرة أخرى.', 'It was not saved. Try again.'])); }
+    catch (e) { setDoneError({ id, message: plansRefusal(e, ar, ['لم يُحفظ. حاول مرة أخرى.', 'It was not saved. Try again.']) }); }
     finally { setBusy(null); }
   };
   return (
@@ -53,7 +53,6 @@ export function ReturnedCard() {
             'Work you sent for approval that came back to you with a note. Open it, change it and send it again, then press Done to clear it from here.')}</p></HelpButton></div>
       </div>
       {failure ? <FailureBanner placement="in-place" attempt={failure.attempt} message={failure.message} onRetry={async () => { if (!await read()) throw new Error('marketing_home_returned_read_refused'); }} /> : (
-        <>
           <ul className="mp-agent">
             {rows!.map((r) => {
               const title = ar ? r.title_ar : r.title_en ?? r.title_ar;
@@ -65,12 +64,11 @@ export function ReturnedCard() {
                   </span>
                   {r.note && <span className="mp-agent__why" dir="auto">{r.note}</span>}
                   <span className="mp-agent__meta">{whenText(r.at, ar)}</span>
+                  {doneError?.id === r.id && <span className="mp-form__error" role="alert">{doneError.message}</span>}
                 </li>
               );
             })}
           </ul>
-          {doneError && <p className="mp-form__error" role="alert">{doneError}</p>}
-        </>
       )}
     </section>
   );

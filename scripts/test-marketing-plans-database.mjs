@@ -339,7 +339,7 @@ await check('turned-down content goes back to whoever sent it, with the note, an
   assert.equal(mine.length, 1, JSON.stringify(mine));
   assert.equal(mine[0].url, `/m/content/${post}`);
   assert.equal(mine[0].note, 'السعر في التصميم قديم');
-  assert.ok(mine[0].title_ar.includes('منشور الافتتاح') && mine[0].title_en.startsWith('Returned to you for changes'));
+  assert.equal(mine[0].title_ar, 'منشور الافتتاح');
   // Nobody else sees it, and only its owner clears it.
   assert.deepEqual(await rpc('manager', 'app_mkt_returned_mine'), []);
   await rpc('manager', 'app_mkt_returned_done', mine[0].id);
@@ -349,7 +349,24 @@ await check('turned-down content goes back to whoever sent it, with the note, an
   await rpc('writer', 'app_mkt_returned_done', mine[0].id);
   assert.deepEqual(await rpc('writer', 'app_mkt_returned_mine'), []);
   assert.ok((await rpc('manager', 'app_mkt_approvals_inbox')).decided.some((r) => r.id === req.id && r.status === 'returned'));
-  // The person who returns their own work is not told about it; work the agent sent tells no one.
+  // Asking for changes sends it back the same way; sending it again clears the row, and one piece of work keeps one row.
+  const again = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'content', subject_id: post, title: 'منشور الافتتاح' });
+  await q('update app_mkt_approval_requests set requested_by=$1 where id=$2', [U.writer, again.id]);
+  assert.equal((await rpc('manager', 'app_mkt_approval_request_decide', again.id, 'changes', 'غيّر الصورة')).status, 'returned');
+  assert.equal(await asDefiner('manager', "select app_private.mkt_notify_returned($1, 'content', $2, 'والعنوان أيضًا', 'منشور الافتتاح') as v", [U.writer, post]).then((r) => r[0].v), true);
+  const one = await rpc('writer', 'app_mkt_returned_mine');
+  assert.equal(one.length, 1, JSON.stringify(one));
+  assert.equal(one[0].note, 'والعنوان أيضًا');
+  // The writer sends it again (a copy of the request, now theirs and waiting).
+  await q(`insert into app_mkt_approval_requests select (jsonb_populate_record(null::app_mkt_approval_requests, to_jsonb(r)
+    || jsonb_build_object('id', gen_random_uuid(), 'status', 'waiting', 'requested_by', $1::uuid, 'decided_at', null, 'decided_by', null, 'decision_note', null, 'round', r.round + 1))).*
+    from app_mkt_approval_requests r where r.id = $2`, [U.writer, again.id]);
+  assert.deepEqual(await rpc('writer', 'app_mkt_returned_mine'), []);
+  // Work the agent sent has nobody to go back to: it is turned down plainly, and no one is told.
+  const byAgent = JSON.parse(await scalar(`select public.app_mkt_approval_request_open($1)::text`, [JSON.stringify({ subject: 'content', subject_id: post, title: 'من الوكيل', by_agent: true })]));
+  assert.equal((await rpc('manager', 'app_mkt_approval_request_decide', byAgent.id, 'rejected', 'لا')).status, 'rejected');
+  assert.equal(await scalar(`select count(*)::int from notifications where kind='marketing_returned' and read_at is null`), 0);
+  // The person who returns their own work is not told about it.
   const own = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'content', subject_id: post, title: 'منشور' });
   await rpc('manager', 'app_mkt_approval_request_decide', own.id, 'rejected', 'لا');
   assert.deepEqual(await rpc('manager', 'app_mkt_returned_mine'), []);

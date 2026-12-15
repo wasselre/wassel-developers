@@ -56,6 +56,9 @@ export function decisionNote(note: string | null, ar: boolean): string | null {
   return known ? known[ar ? 0 : 1] : own;
 }
 
+/** Work the agent sent has nobody to go back to. */
+const AGENT_TURN_DOWN: [string, string] = ['الرفض ينهي الطلب ولا يُعتمد العمل.', 'Turning it down ends the request, and the work is not approved.'];
+
 /** What turning a request down does, for each kind of work. */
 const TURN_DOWN: Record<ApprovalRequest['subject'], [string, string]> = {
   plan: ['الرفض ينهي الطلب ويعيد الخطة مسودة.', 'Turning it down ends the request and returns the plan to a draft.'],
@@ -128,7 +131,7 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
         <ChoiceButtons label={text('قرارك', 'Your decision')} value={decision} onChange={(v) => { setDecision(v as Decision); setError(''); }}
           options={[{ value: 'approved', label: text('اعتماد', 'Approve') }, { value: 'changes', label: text('طلب تعديلات', 'Ask for changes') }, { value: 'rejected', label: text('رفض', 'Turn down') }]} />
         <TextField label={needsNote ? text('السبب *', 'Why *') : text('ملاحظة', 'Note')} value={note} onChange={setNote} textarea rows={3} optional={!needsNote}
-          hint={decision === 'rejected' ? text(...TURN_DOWN[r.subject]) : undefined} />
+          hint={decision === 'rejected' ? text(...(r.by_agent && r.subject !== 'plan' && r.subject !== 'spend' ? AGENT_TURN_DOWN : TURN_DOWN[r.subject])) : undefined} />
         {error && <p className="mp-form__error" role="alert">{error}</p>}
       </div>
     </Overlay>

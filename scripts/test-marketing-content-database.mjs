@@ -214,6 +214,9 @@ await check('a change that lands while the update is made reopens its warning in
   const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
     [PA, card, JSON.stringify({ kind: 'words', id: old })]);
   await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where material_id=$2 and state='open'`, [update, old]);
+  // PGlite's clock can give the package and the next change the same instant; the rule compares them, so the
+  // package is dated a moment earlier, as it always is when a person prepares an update and a price moves later.
+  await q(`update app_mkt_packages set created_at = created_at - interval '1 second' where id=$1`, [update]);
   await q(`update records set data = data || '{"total_price": 860000}' where id=$1`, [U3]);
   assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1`, [card]), 0, 'the update being made is not flagged itself');
   await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);

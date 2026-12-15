@@ -186,14 +186,14 @@ export function PackagesPage() {
           <p className="mct-note">{t('التصميم يُبنى على كلمات معتمدة، فستُكتب الكلمات أولًا.', 'A design is built on approved words, so the words are written first.')}</p>
         )}
         {(wantsWords || draft.parts.includes('design')) && (
-          <FormRow>
+          <>
             <MultiSelectField label={t('الأهداف *', 'Goals *')} value={draft.goals} options={goalOptions} onChange={(v) => setDraft({ ...draft, goals: v })} />
             <Choice label={t('النشر', 'Publishing')}>
               <ChoiceButtons label={t('النشر', 'Publishing')} value={draft.purpose ?? 'paid'}
                 options={[{ value: 'paid', label: t('إعلان ممول', 'Paid ad') }, { value: 'organic', label: t('منشور عادي', 'Organic post') }]}
                 onChange={(v) => setDraft({ ...draft, purpose: v as 'paid' | 'organic' })} />
             </Choice>
-          </FormRow>
+          </>
         )}
         <p className="mct-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «شغّل الأجزاء المتوقفة».',
           'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Restart the held parts".')}</p>

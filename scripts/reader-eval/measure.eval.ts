@@ -8,7 +8,7 @@
  *   - found: at least one row names the unit: the same code (case, spaces and dashes ignored), or the same building
  *     and the same number after the building letter.
  *   - fields: for each field some file of the unit prints, the values of all rows naming the unit. Correct when they
- *     agree with the truth (numbers within 1%, floors as numbers, "G" = 0, "39-40" = 39); wrong when any row says
+ *     agree with the truth (numbers within 0.05%, floors as numbers, "G" = 0, "39-40" = 39); wrong when any row says
  *     something else; missing when no row has it. A disagreement between rows counts as wrong: the person sees two
  *     values and must choose.
  *   - matches: a unit shown in two or more files is matched when exactly one row names it and that row carries values
@@ -38,13 +38,15 @@ const OUT = process.env.READER_EVAL_OUT ?? join(__dirname, 'out', 'baseline.json
 type Truth = { code: string; building: string; floor: string; model: string; kind: string; bedrooms: number; bathrooms: number; area: number; priceBeforeTax: number; status: string; files: string[] };
 interface TruthFile { fields: string[]; printed: Record<string, string[]>; units: Truth[] }
 
-const key = (code: string): string => code.toUpperCase().replace(/[\s\-_./]/g, '');
+/** Arabic-Indic digits read as Latin ones, as the reader's own rules do (latinDigits). */
+const latin = (s: string): string => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6F0));
+const key = (code: string): string => latin(code).toUpperCase().replace(/[\s\-_./]/g, '');
 /** All the digits of a code, without leading zeros: "A-101" and "101" agree, "G.01" and "1.01" do not. */
-const numberOf = (code: string): string => code.replace(/\D/g, '').replace(/^0+/, '');
+const numberOf = (code: string): string => latin(code).replace(/\D/g, '').replace(/^0+/, '');
 /** The app writes floors in Arabic words («ارضي», «اول», «ثاني» …). */
 const ARABIC_FLOORS = ['ارضي', 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر'];
 const floorNumber = (floor: unknown): number | null => {
-  const s = String(floor ?? '').trim().toUpperCase().replace(/^ال/, '').replace(/[أإ]/g, 'ا');
+  const s = latin(String(floor ?? '')).trim().toUpperCase().replace(/^ال/, '').replace(/[أإ]/g, 'ا');
   if (!s) return null;
   if (/^(G|GF|GROUND)$/.test(s)) return 0;
   const word = ARABIC_FLOORS.indexOf(s);
@@ -57,7 +59,8 @@ const floorNumber = (floor: unknown): number | null => {
 function same(field: string, truth: unknown, value: unknown): boolean {
   if (value === null || value === undefined || value === '') return false;
   if (field === 'floor') return floorNumber(value) === Number(truth);
-  if (typeof truth === 'number') return Math.abs(Number(value) - truth) <= Math.max(0.01, Math.abs(truth) * 0.01);
+  // Within 0.05%: square feet rounded to whole feet convert to within that; a wrong digit (112.75 read 113.75) does not.
+  if (typeof truth === 'number') return Math.abs(Number(value) - truth) <= Math.max(0.01, Math.abs(truth) * 0.0005);
   if (field === 'code') return key(String(value)) === key(String(truth));
   return String(value).trim().toUpperCase() === String(truth).trim().toUpperCase();
 }
@@ -126,6 +129,16 @@ describe('Engineering Agent baseline', () => {
       const result = await readFiles({ projectId: 'eval', files: list.map(fileOf), ar: false, importMapping: async (_name, sheets) => guessMapping(sheets) });
       return { result, seconds: Math.round((Date.now() - started) / 100) / 10 };
     };
+    // READER_EVAL_ROWS: score a review table saved elsewhere (the app's draft rows, read with AI on TEST) instead of reading.
+    if (process.env.READER_EVAL_ROWS) {
+      const saved = JSON.parse(readFileSync(process.env.READER_EVAL_ROWS, 'utf8')) as Row[];
+      const fileNames = [...new Set(saved.flatMap((r) => Object.values(r.sources).map((s) => s?.fileName).filter((n): n is string => !!n)))];
+      const report = { measured: new Date().toISOString(), how: `rows from ${process.env.READER_EVAL_ROWS}`, together: score(truth, names, saved),
+        perFile: Object.fromEntries(names.map((n) => [n, score(truth, [n], saved.filter((r) => Object.values(r.sources).some((s) => s?.fileName === n)))])), fileNames };
+      mkdirSync(dirname(OUT), { recursive: true });
+      writeFileSync(OUT, `${JSON.stringify(report, null, 1)}\n`);
+      return;
+    }
     const perFile: Record<string, unknown> = {};
     for (const name of names) {
       const { result, seconds } = await read([name]);

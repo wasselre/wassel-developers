@@ -496,20 +496,22 @@ await check('the client\'s approval carries English wording; a request without i
   assert.ok(asked.scope_en.every((x) => !/[\u0600-\u06FF]/.test(x) && !x.includes('_')), JSON.stringify(asked.scope_en));
   const C = (await rpc('manager', 'app_mkt_campaign_save', { name: 'Budget in English', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
   await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 12500, reason: 'إطلاق' });
-  const br = (await q(`select r.title_en, r.scope_en from app_mkt_campaign_budget_requests b join app_mkt_approval_requests r on r.id = b.approval_request_id
+  const br = (await q(`select r.title_en, r.scope_en, r.reason, r.reason_en from app_mkt_campaign_budget_requests b join app_mkt_approval_requests r on r.id = b.approval_request_id
      where b.campaign_id=$1 and b.status='pending'`, [C]))[0];
   assert.equal(br.title_en, 'Campaign budget: Budget in English');
   assert.deepEqual(br.scope_en, ['Approved budget of SAR 12,500']);
+  // A person's reason is typed once: it is the reason in both languages.
+  assert.equal(br.reason, 'إطلاق'); assert.equal(br.reason_en, 'إطلاق');
   // The list itself: English is stored when given and read back; empty English is missing; none at all still opens.
   const C2 = (await rpc('manager', 'app_mkt_campaign_save', { name: 'طلب مباشر', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
   const opened = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب', scope: ['سطر'],
-    title_en: 'A request', summary_en: '   ', scope_en: ['A line'], excludes_en: ['Not this'] });
+    title_en: 'A request', summary_en: '   ', scope_en: ['A line'], excludes_en: ['Not this'], reason: 'لأن', reason_en: 'Because' });
   assert.equal(opened.title_en, 'A request'); assert.equal(opened.summary_en, null);
-  assert.deepEqual(opened.scope_en, ['A line']); assert.deepEqual(opened.excludes_en, ['Not this']);
+  assert.deepEqual(opened.scope_en, ['A line']); assert.deepEqual(opened.excludes_en, ['Not this']); assert.equal(opened.reason_en, 'Because');
   const read = (await rpc('owner', 'app_mkt_approvals_inbox', null)).waiting.find((r) => r.id === opened.id);
   assert.equal(read?.title_en, 'A request');
   const plain = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب بلا إنجليزي' });
-  assert.equal(plain.status, 'waiting'); assert.equal(plain.title_en, null); assert.deepEqual(plain.scope_en, []);
+  assert.equal(plain.status, 'waiting'); assert.equal(plain.title_en, null); assert.deepEqual(plain.scope_en, []); assert.equal(plain.reason_en, null);
   // The seven-argument opener stays for any caller of it.
   assert.ok(await scalar(`select to_regprocedure('app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean)') is not null`));
   assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean,jsonb)', 'execute')`), false);

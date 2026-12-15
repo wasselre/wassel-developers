@@ -28,9 +28,9 @@ import { whenText } from '../plans/PlansPage';
 type Decision = 'approved' | 'changes' | 'rejected';
 
 /** A request may carry its wording in English as well (20261224100000); without it, the English screen shows the Arabic. */
-type Worded = ApprovalRequest & { title_en?: string | null; summary_en?: string | null; scope_en?: string[] | null; excludes_en?: string[] | null };
+type Worded = ApprovalRequest & { title_en?: string | null; summary_en?: string | null; scope_en?: string[] | null; excludes_en?: string[] | null; reason_en?: string | null };
 
-/** A request's title, summary, scope and what it leaves out, in the screen's language where the request has it. */
+/** A request's title, summary, scope, what it leaves out and why, in the screen's language where the request has it. */
 export function requestWords(request: ApprovalRequest, ar: boolean) {
   const r = request as Worded;
   const en = (own: string | null | undefined, arabic: string | null) => (!ar && own?.trim() ? own.trim() : arabic);
@@ -40,6 +40,7 @@ export function requestWords(request: ApprovalRequest, ar: boolean) {
     summary: en(r.summary_en, r.summary),
     scope: list(r.scope_en, r.scope),
     excludes: list(r.excludes_en, r.excludes),
+    reason: en(r.reason_en, r.reason),
   };
 }
 
@@ -90,7 +91,7 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
           {words.excludes.length > 0 && <div><h3 className="mp-form__group">{text('ما لا يشمله', 'What it does not approve')}</h3>
             <ul className="mp-decide__list">{words.excludes.map((x) => <li key={x} dir="auto">{x}</li>)}</ul></div>}
         </div>
-        {r.reason && <p className="mp-form__hint"><strong>{text('السبب: ', 'Why: ')}</strong><span dir="auto">{r.reason}</span></p>}
+        {words.reason && (r.plan || words.reason !== words.summary) && <p className="mp-form__hint"><strong>{text('السبب: ', 'Why: ')}</strong><span dir="auto">{words.reason}</span></p>}
         {r.state.path && r.state.steps.length > 0 && (
           <ol className="mp-path" aria-label={text('مسار الاعتماد', 'Approval path')}>
             {r.state.steps.map((st, i) => (

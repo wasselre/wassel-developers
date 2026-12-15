@@ -73,6 +73,8 @@ export function ProjectPage() {
   const w = useWorkspace();
   const canApprove = useHas('marketing', 'facts.approve');
   const canInventory = useHas('inventory', 'projects.view');
+  // The project's «التسويق» tab in Projects & Inventory, for whoever may open it from either workspace (docs/marketing/results.md).
+  const canProjectTab = useHas('marketing', 'performance.project_tab_view') || useHas('inventory', 'projects.marketing_view');
   const canOpen = useCanOpen();
   const [requests] = useState(() => createRequestOwner<string>());
   const [actions] = useState(() => createRequestOwner<string>());
@@ -168,7 +170,9 @@ export function ProjectPage() {
       <Link className="app-back" to={s.href('/m/projects')}>{text('→ المشاريع', '← Projects')}</Link>
       <div className="mw-section-head">
         <MarketingPageTitle>{name}</MarketingPageTitle>
-        {canInventory && <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>}
+        {canInventory && (canProjectTab
+          ? <Link className="app-btn" to={`/projects-inventory/projects?detail=${projectId}&tab=marketing`}>{text('تبويب التسويق في المشروع', 'The project’s Marketing tab')} <ArrowUpRight size={14} aria-hidden /></Link>
+          : <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>)}
       </div>
 
       {errorNotice}

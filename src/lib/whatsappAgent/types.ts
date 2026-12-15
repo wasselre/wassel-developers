@@ -93,6 +93,8 @@ export interface AgentContext {
     inside_team_hours?: boolean;
     /** When a person last gave this chat back; a handover is held back for a while after it. */
     resumed_at?: string | null;
+    /** The company also rents out homes (it has a Property Management workspace): the assistant may ask buy or rent. */
+    renting?: boolean;
     session: string;
     chat_wid: string;
     client_id: string;
@@ -207,8 +209,10 @@ export type AgentAction = {
     note: string;
     /** False when nobody needs to act: a declined broker, or someone who is not buying. */
     task?: boolean;
-    /** not_buying only: the customer wants to rent, so the server also opens a renting enquiry in Property Management. */
+    /** not_buying only: the customer looks for a home to rent, so the server opens a renting enquiry in Property Management. */
     intent?: 'rent';
+    /** With intent rent: the customer's own words, for the enquiry's notes. */
+    customer_words?: string;
 } | {
     kind: 'visit_request';
     project_id: string | null;

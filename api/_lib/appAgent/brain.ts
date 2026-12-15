@@ -82,10 +82,10 @@ export const NOT_BUYING_LINE: Record<Language, string> = {
     ar: 'شكراً لتواصلك. هذا الرقم مخصص لخدمة الراغبين في شراء المنازل، ووصّلنا رسالتك للفريق.',
     en: 'Thanks for reaching out. This line is for home buyers; we have passed your message to the team.',
 };
-/** The same, for someone who wants to rent: their request goes to the team (and to Property Management, runtime.ts). */
+/** The same, for someone looking for a home to rent from a company that rents (Property Management, runtime.ts). */
 export const RENTING_LINE: Record<Language, string> = {
-    ar: 'شكراً لتواصلك. وصّلنا طلبك للإيجار إلى الفريق، وسيتواصلون معك.',
-    en: 'Thanks for reaching out. We have passed your rental request to the team, who will contact you.',
+    ar: 'شكراً لتواصلك. وصّلنا طلبك لفريق التأجير، وسيتواصل معك.',
+    en: 'Thanks for reaching out. We have passed your request to our leasing team, who will contact you.',
 };
 const notBuyingSent = (ctx: AgentContext) => ctx.messages.some(m => m.role === 'agent' && [...Object.values(NOT_BUYING_LINE), ...Object.values(RENTING_LINE)].some(line => m.text.trim() === line));
 
@@ -316,7 +316,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     const signal = AbortSignal.timeout(limits.deadlineMs);
     // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
     // for every company), tool guidance (same while the tool list is), then this company's settings.
-    const system = joinPromptParts([coreRules(), toolGuidance(cameBack ? AGENT_TOOLS.filter(t => t.name !== 'end_conversation') : AGENT_TOOLS), companyPart(settings, company, rules)]);
+    const system = joinPromptParts([coreRules(), toolGuidance(cameBack ? AGENT_TOOLS.filter(t => t.name !== 'end_conversation') : AGENT_TOOLS), companyPart(settings, company, rules, ctx.renting === true)]);
     const wireTools = (cameBack ? WIRE_TOOLS.filter(t => t.name !== 'end_conversation') : WIRE_TOOLS) as typeof WIRE_TOOLS;
     let rewritten = false;
     const finish = (reply: string): AgentPlan => {

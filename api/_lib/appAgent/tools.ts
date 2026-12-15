@@ -14,12 +14,22 @@ const searchProperties = {
     zone: { type: 'string', enum: ['north', 'south', 'east', 'west', 'center'] },
 };
 /** Words of someone buying a home, for themselves or to invest (folded Arabic, or English). */
-export const BUYER_WORDS = /(اشتري|اشترى|نشتري|بشتري|ودي اشتري|شراء|للشراء|استثمار|استثماري|استثمر|نستثمر|مستثمر|عائد|تملك|اتملك|invest|investor|investment|buy|buying|purchase)/;
+export const BUYER_WORDS = /(اشتري|اشترى|نشتري|بشتري|ودي اشتري|شراء|للشراء|استثمار|استثماري|استثمر|نستثمر|مستثمر|عائد|تملك|اتملك|تمليك|invest|investor|investment|buy|buying|purchase)/;
 /** Buying words that are not negated: "I want to rent, not buy" (replay C085 #6) is not buyer talk. */
 export function buyerTalk(text: string): boolean {
     const t = fold(text).replace(/\b(?:not|don'?t|no|never)\s+(?:to\s+)?(?:\w+\s+)?(?:buy\w*|purchas\w*|invest\w*)/g, ' ')
         .replace(/(?:^|\s)(?:مو|مب|مش|ما|لا|بدون|غير|ماابي|مابي|ماابغى|مابغى)\s+(?:ابي\s+|ابغى\s+|ب)?(?:اشتري|نشتري|شراء|للشراء|استثمار|استثمر)/g, ' ');
     return BUYER_WORDS.test(t);
+}
+/** Renting words (the shared list and the spoken forms it misses), when the customer is not buying (review F1). */
+const MORE_RENT_WORDS = /(تاجير|استئجار|استيجار|ااجر|نستاجر|(?:^|\s)اجر(?:\s|$))/;
+/** A landlord letting their own place, or a current tenant: not someone looking to rent (review F1). */
+const NOT_A_RENTER = /(عندي\s+\S+(?:\s+\S+)?\s+لل?ايجار|ابي\s+ا?اجر\s+\S*ي\b|ابغى\s+ا?اجر\s+\S*ي\b|اجر\s+(?:شقتي|بيتي|فيلتي|عمارتي|محلي)|مستاجر\s+عندكم|انا\s+مستاجر|سداد\s+الايجار|دفع\s+الايجار|\brent\s+out\b|\blet\s+(?:out\s+)?my\b|\bmy\s+tenant|\bi\s+am\s+(?:a|your)\s+tenant|\bi'?m\s+(?:a|your)\s+tenant)/;
+export function renterTalk(text: string): boolean {
+    const t = fold(text);
+    if (buyerTalk(text) || NOT_A_RENTER.test(t))
+        return false;
+    return RENT_WORDS.test(text) || RENT_WORDS.test(t) || MORE_RENT_WORDS.test(t);
 }
 /** A one-word name that is only a later word of a longer project name («الرمز» for «ربوة الرمز»). */
 export function partialName(query: string, name: string): boolean {
@@ -46,7 +56,7 @@ export const AGENT_TOOLS = [
     tool('book_visit', 'Ask the team to confirm an agreed exact local date and time: a request, not a booking.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
     tool('record_visit', 'Record a visit the customer says happened, for review.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
     tool('propose_preferences', 'Propose changes to ONE known profile, for rep review.', { profile_id: { type: 'string' }, unit_code:{type:'string'}, changes: { type: 'object' }, customer_evidence: { type: 'string' } }, ['profile_id', 'changes', 'customer_evidence']),
-    tool('handoff_to_rep', 'Hand the chat to a person for one of these reasons, quoting the customer. The server decides from the company settings.', { reason: { type: 'string', enum: [...HANDOFF_REASONS] }, note: { type: 'string' }, customer_evidence: { type: 'string' } }, ['reason', 'note', 'customer_evidence']),
+    tool('handoff_to_rep', 'Hand the chat to a person for one of these reasons, quoting the customer. The server decides from the company settings.', { reason: { type: 'string', enum: [...HANDOFF_REASONS] }, note: { type: 'string' }, customer_evidence: { type: 'string' }, intent: { type: 'string', enum: ['rent'], description: 'not_buying only, when the company rents: the customer looks for a home to rent' } }, ['reason', 'note', 'customer_evidence']),
     // v2 tools (10 Dec): each ends in something real for the team, or a sent file.
     tool('similar_units', 'Closest AVAILABLE units to one that is sold, reserved or does not fit (unit_id or unit_code): same project first, then the same district or city. send_units may send them.', { project_id: { type: 'string' }, unit_id: { type: 'string' }, unit_code: { type: 'string' }, budget_max: { type: 'number' } }, ['project_id']),
     tool('send_brochure', 'Stage the project brochure PDF; without a file it returns the brochure link to write instead.', { project_id: { type: 'string' }, resend_requested: { type: 'boolean' }, customer_evidence: { type: 'string' } }, ['project_id']),
@@ -139,9 +149,9 @@ export class TurnTools {
      * A person takes over. Questions and preference proposals survive, because a person
      * needs them; staged sends do not. task false closes the chat with nobody to act.
      */
-    handover(reason: string, note: string, task = true, intent?: 'rent'): void {
+    handover(reason: string, note: string, task = true, intent?: 'rent', words?: string): void {
         this.actions.splice(0, this.actions.length, ...this.actions.filter(a => a.kind === 'question' || a.kind === 'preferences' || a.kind === 'visit_request' || a.kind === 'reserve_request' || a.kind === 'callback_request' || a.kind === 'lead_status' || a.kind === 'financing'));
-        this.actions.push({ kind: 'handoff', reason, note, ...(task ? {} : { task: false }), ...(intent ? { intent } : {}) });
+        this.actions.push({ kind: 'handoff', reason, note, ...(task ? {} : { task: false }), ...(intent ? { intent, ...(words ? { customer_words: words } : {}) } : {}) });
         this.stopped = true;
     }
     /** The estimate was given to a customer asking about financing itself: the rep follows up (once per turn). */
@@ -540,10 +550,11 @@ export class TurnTools {
                 // Replay of 100 real chats (9 Dec): job seekers, vendors and partners got the same refusal 71 times in
                 // 10 chats while nobody on the team was told. The chat now goes to a person as a task (the team
                 // decides who answers it), and the brain sends one fixed line, once.
-                // Shared unit (owner, 15 Dec 2026, docs/shared-unit.md Inquiries): someone who wants to rent also gets a
-                // renting enquiry in Property Management «التأجير والعقود», on the same person (runtime.ts).
-                const renting = RENT_WORDS.test(recent) || RENT_WORDS.test(fold(recent));
-                this.handover('not_buying', note, true, renting ? 'rent' : undefined);
+                // Shared unit (owner, 15 Dec 2026, docs/shared-unit.md Inquiries): in a company that rents, someone looking
+                // for a home to rent goes to Property Management «التأجير والعقود» (runtime.ts). The model says so (it
+                // tells a renter from a tenant or a landlord); the customer's own words must say it too.
+                const renting = this.ctx.renting === true && input.intent === 'rent' && renterTalk(recent);
+                this.handover('not_buying', note, true, renting ? 'rent' : undefined, renting ? evidence : undefined);
                 return { status: 'staged', human_required: true, reply: 'The server sends one fixed short line; your reply is not used.' };
             }
             if (reason !== 'other') {

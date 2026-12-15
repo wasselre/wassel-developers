@@ -53,12 +53,14 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     }>(svc, 'app_wa_agent_context', { p_job: job.id, p_token: job.token });
     const policy = await rpc<{ settings: unknown; rules?: unknown; inside_team_hours: boolean; resumed_at: string | null }>(svc, 'app_wa_agent_turn_policy', { p_job: job.id, p_token: job.token });
     // An older database sends no rules: readAssistantRules gives today's defaults.
-    const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), rules: readAssistantRules(policy.rules), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at };
+    const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), rules: readAssistantRules(policy.rules), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at, renting: await companyRents(svc) };
     // Uncovered messages this turn could not show the model: never silent, and folded after the turn.
     const { cut, gap } = historyFor(context.messages, readMemory(context.memory), config.maxHistory);
     if (cut || gap)
         logMemory('history_cut', { job: job.id, cut, older_hidden: gap });
     const plan = await planAgentTurn(context, generate);
+    // A renter goes to Property Management before the turn is saved, so the hand-over knows who owns them (review F3).
+    await routeRentInquiry(svc, context, plan);
     const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
     // CONFIRM-STOP (api/_lib/whatsappStop.ts, the WhatsApp gateway's work): the one place the assistant's own stop is
     // confirmed to the customer. `stopped` is false when the customer had already come back after that message.
@@ -66,8 +68,6 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
     if (result?.stopped && asked)
         await confirmStop(context.session, context.chat_wid, asked);
-    if (result?.committed)
-        await routeRentInquiry(svc, context, plan);
     if (result?.committed && context.messages.length > MEMORY_WINDOW) {
         const work: MemoryWork = budgetMs => updateChatMemory(svc, job, context, memoryGenerate, entity, budgetMs);
         if (later)
@@ -77,24 +77,49 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     }
     return result;
 }
+const ROUTE_LIMIT_MS = 5_000;
+/** Whether this company also rents out homes: it has a Property Management workspace (app_private.pm_ws). */
+export async function companyRents(svc: SupabaseClient): Promise<boolean> {
+    try {
+        const { data, error } = await svc.from('app_workspaces').select('id').eq('kind', 'property').limit(1);
+        if (error)
+            throw new Error(error.message);
+        return (data?.length ?? 0) > 0;
+    }
+    catch (error) {
+        // Unknown means no: the assistant then never promises a renting team (review F2).
+        console.warn('[appAgent] could not tell whether the company rents:', error instanceof Error ? error.message : String(error));
+        return false;
+    }
+}
 /**
- * A customer who wants to rent (the turn handed the chat over as not_buying with intent rent) also gets a renting
- * enquiry in Property Management «التأجير والعقود», on the same person: the chat's Sales client, else its phone
- * (shared unit, docs/shared-unit.md Inquiries). The database finds an open enquiry before opening one. It never fails
- * the saved turn: a refusal (no Property Management workspace, say) keeps today's handover alone.
+ * Someone looking for a home to rent (the turn hands the chat over as not_buying with intent rent, only in a company
+ * that rents) gets a renting enquiry in Property Management «التأجير والعقود», on the same person: the chat's Sales
+ * client, else its phone (shared unit, docs/shared-unit.md Inquiries). It runs before the turn is saved:
+ *   - opened: Property Management owns the renter, so the hand-over stops being a Sales task (one owner, review F3);
+ *   - refused or failed: the Sales task stays, its note saying why, so a person still answers.
+ * A repeat is harmless: the database reuses an open enquiry. It never fails the turn.
  */
 export async function routeRentInquiry(svc: SupabaseClient, context: Pick<AgentContext, 'client_id' | 'chat_wid'>, plan: Pick<AgentPlan, 'actions'>, route = routeInquiry): Promise<void> {
     const handoff = plan.actions.find(a => a.kind === 'handoff' && a.reason === 'not_buying' && a.intent === 'rent');
     if (!handoff || handoff.kind !== 'handoff')
         return;
-    const phone = /^\d{6,15}(?=@)/.exec(context.chat_wid)?.[0] ?? null;
+    // A phone only from a phone chat id (`…@c.us`, `…@s.whatsapp.net`); a hidden-number id (`@lid`) gives none.
+    const phone = /^(\d{6,15})@(?:c\.us|s\.whatsapp\.net)$/.exec(context.chat_wid)?.[1] ?? null;
+    const words = handoff.customer_words?.trim();
     try {
-        const routed = await route(svc, { intent: 'rent', person: { clientId: context.client_id || null, phone }, source: 'whatsapp', note: handoff.note || null });
-        console.info('[appAgent] renting inquiry routed:', routed.route);
+        // A short limit: the reply waits for this call (review RV F2).
+        await Promise.race([
+            route(svc, { intent: 'rent', person: { clientId: context.client_id || null, phone }, source: 'whatsapp', note: words ? `«${words}»` : handoff.note || null }),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout: routing took too long')), ROUTE_LIMIT_MS)),
+        ]);
+        handoff.task = false;
+        handoff.note = `${handoff.note} (renting enquiry opened in Property Management)`.trim();
     }
     catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn('[appAgent] renting inquiry not routed:', message.split(':')[0]);
+        const code = (error instanceof Error ? error.message : String(error)).split(':')[0]!.slice(0, 60);
+        console.warn('[appAgent] renting inquiry not routed:', code);
+        handoff.note = `${handoff.note} (renting enquiry not opened: ${code})`.trim();
     }
 }
 export function assertAgentActivated(): void {

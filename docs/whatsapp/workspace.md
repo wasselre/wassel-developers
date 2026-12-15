@@ -108,17 +108,27 @@ kind of person, then replays the migration.
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 
 The rule is in `docs/shared-unit.md` (Inquiries): a buying inquiry goes to Sales and a renting one to Property
-Management «التأجير والعقود», both on the same person.
-- The assistant asks "buy or rent?" in one short question when it cannot tell (`prompt.ts`).
-- Someone who wants to rent is handed to the team as `not_buying` with `intent: 'rent'` (`tools.ts`). That means
-  renting words and no buying talk; buying to rent out stays a buyer.
-- They get one fixed line, «شكراً لتواصلك. وصّلنا طلبك للإيجار إلى الفريق، وسيتواصلون معك.», instead of the
-  non-buyer's (`brain.ts` `RENTING_LINE`).
-- After the turn is saved, `routeRentInquiry` (`runtime.ts`) calls `routeInquiry`
-  (`api/_lib/units/inquiryRoute.ts`) with the chat's client and phone, so Property Management gets the enquiry.
-- The database reuses an open enquiry instead of opening a second one.
-- A refusal, such as a company with no Property Management workspace, is logged and leaves the handover as it is.
+Management «التأجير والعقود», both on the same person. In the assistant (`api/_lib/appAgent`):
+
+- **Only a company that rents.** `companyRents` (`runtime.ts`) checks for a Property Management workspace (an
+  unknown answer counts as no). Only then does the prompt's company part carry the RENTING block (`prompt.ts`), and
+  only then is a renting hand-over possible. A company that only sells behaves as before.
+- **The model decides, the words confirm.** The model asks "buy or rent?" in one short question when it cannot tell.
+  For someone looking for a home to rent it calls `handoff_to_rep` with reason `not_buying` and `intent: 'rent'`.
+  `tools.ts` keeps the intent only when the customer's own words are renter talk (`renterTalk`). Current tenants,
+  landlords letting their own place, rent payments and buyers (buying to rent out included) are excluded.
+- **One fixed line,** «شكراً لتواصلك. وصّلنا طلبك لفريق التأجير، وسيتواصل معك.» (`brain.ts` `RENTING_LINE`), then
+  silence, as for other non-buyers.
+- **One owner.** Before the turn is saved, `routeRentInquiry` calls `routeInquiry` (`api/_lib/units/inquiryRoute.ts`)
+  with the chat's client and phone (none for a hidden-number chat), the customer's own words as the notes, and a
+  5-second limit.
+  - Opened: the hand-over is no longer a Sales task; its note says the enquiry is in Property Management.
+  - Refused or failed: the Sales task stays, and its note gives the reason code.
+  - A repeat reuses the open enquiry.
 - Tests: `api/_lib/appAgent/rentInquiry.test.ts`.
+
+Coordinator decisions, owner may reverse: the Sales task is dropped once Property Management has the renter (the
+chat itself stays in Sales); a company without Property Management never asks buy or rent.
 
 ## Known follow-ups
 

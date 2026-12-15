@@ -68,10 +68,13 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   return r.data as T;
 }
 
+/** A project filter from the address: only a project id narrows the list; anything else (a hand-typed «all») means every project. */
+const projectOf = (id: string | null) => (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null);
+
 export const contentApi = {
-  packages: (clientId: string | null, projectId: string | null) => rpc<PackageRow[]>('app_mkt_packages', { p_client: clientId, p_project: projectId || null, p_id: null }),
+  packages: (clientId: string | null, projectId: string | null) => rpc<PackageRow[]>('app_mkt_packages', { p_client: clientId, p_project: projectOf(projectId), p_id: null }),
   flags: (clientId: string | null, projectId: string | null, openOnly = true) =>
-    rpc<MaterialFlags>('app_mkt_material_flags', { p_client: clientId, p_project: projectId || null, p_open_only: openOnly }),
+    rpc<MaterialFlags>('app_mkt_material_flags', { p_client: clientId, p_project: projectOf(projectId), p_open_only: openOnly }),
   styles: (clientId: string | null) => rpc<StylesOverview>('app_mkt_styles', { p_client: clientId }),
   setDefaultStyle: (clientId: string, kind: StyleKind, profileId: string | null) =>
     rpc<{ profile_id: string | null }>('app_mkt_style_default_set', { p_client: clientId, p_kind: kind, p_profile: profileId }),

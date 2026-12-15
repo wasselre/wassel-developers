@@ -30,6 +30,15 @@ export function OutdatedLine() {
   const canSee = useHas('marketing', 'content.outdated_view');
   const read = useLoad(() => (canSee ? contentApi.flags(clientId, s.project || null, true) : Promise.resolve(null)), [canSee, clientId, s.project]);
   const waiting = read.data?.flags.filter((f) => f.state === 'open').length ?? 0;
+  // A failed read is said, never hidden: no line would read as «nothing is outdated».
+  if (read.error && !read.data) {
+    return (
+      <div className="mct-line mct-line--quiet" role="status">
+        <span>{ar ? 'تعذّر التحقق من المواد التي تحتاج تحديثًا.' : 'Could not check which materials need an update.'}</span>
+        <StandardLink to={`/m/outdated${location.search}`} tap>{ar ? 'فتحها' : 'Open them'}</StandardLink>
+      </div>
+    );
+  }
   if (!waiting) return null;
   return (
     <div className="mct-line" role="status">

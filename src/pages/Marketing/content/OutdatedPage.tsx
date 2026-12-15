@@ -143,7 +143,7 @@ export function OutdatedPage() {
                               <span className="mct-row__side">
                                 <StatusChip tone={tone}>{t(sa, se)}</StatusChip>
                                 {f.state !== 'open' && f.state !== 'preparing' && f.state !== 'ready' ? null : canUpdate && <>
-                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state === 'ready' ? t('التحديث جاهز للاعتماد؛ بعده يُغلق التنبيه، أو يعود إن تغيّرت المادة مرة أخرى.', 'The update is ready for approval; then the warning closes, or comes back if the material changed again.')
+                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state === 'ready' ? t('التحديث جاهز للاعتماد؛ بعد اعتماده يُغلق التنبيه، أو يعود إن تغيّرت المادة مرة أخرى.', 'The update is ready for approval; then the warning closes, or comes back if the material changed again.')
                                     : f.state !== 'open' ? t('التحديث قيد التجهيز؛ افتحه لمتابعته.', 'The update is being prepared; open it to follow it.')
                                     : busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
                                     {t('جهّز التحديث', 'Prepare the update')}

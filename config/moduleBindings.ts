@@ -459,6 +459,7 @@ export const modulesConfig = {
         "marketing_readiness",
         "marketing_results",
         "marketing_rules",
+        "marketing_clients",
         "marketing_studio",
         "market_automation",
         "settings_content_intelligence",

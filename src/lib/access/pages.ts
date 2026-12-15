@@ -57,6 +57,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // The Content section's landing: the requests (content.view), the writer (studio.view) or the designer (designer.view).
   marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view'], ['marketing', 'studio.brochure_make'], ['marketing', 'studio.brochure_release']] },
   marketing_rules: { kind: 'marketing', key: 'rules.view' },
+  marketing_clients: { kind: 'marketing', key: 'mkt_clients.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   // The Sales row opens with any key one of its sections opens with (src/pages/Sales/SalesWorkspace.tsx), never with
   // membership alone: a workspace's default role makes everyone a member (coordinator, 2026-12-08).

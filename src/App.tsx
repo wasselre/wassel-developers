@@ -90,6 +90,8 @@ const MarketingCalendar = lazy(() => import('@/pages/Marketing/workspace/Calenda
 const MarketingResults = lazy(() => import('@/pages/Marketing/workspace/ResultsPage').then((m) => ({ default: m.ResultsPage })));
 const MarketingRules = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulesPage })));
 const MarketingRule = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulePage })));
+const MarketingClients = lazy(() => import('@/pages/Marketing/clients/ClientsPage').then((m) => ({ default: m.ClientsPage })));
+const MarketingClientFile = lazy(() => import('@/pages/Marketing/clients/ClientFilePage').then((m) => ({ default: m.ClientFilePage })));
 const MarketingReadiness = lazy(() => import('@/pages/Marketing/workspace/ReadinessPage').then((m) => ({ default: m.ReadinessPage })));
 const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
 const CampaignDetail = lazy(() => import('@/pages/Marketing/CampaignDetail').then((m) => ({ default: m.CampaignDetail })));
@@ -615,6 +617,8 @@ export default function App() {
             <Route path="/m/results" element={<RequirePageAccess pageId="marketing_results"><MarketingResults /></RequirePageAccess>} />
             <Route path="/m/rules" element={<RequirePageAccess pageId="marketing_rules"><MarketingRules /></RequirePageAccess>} />
             <Route path="/m/rules/:ruleId" element={<RequirePageAccess pageId="marketing_rules"><MarketingRule /></RequirePageAccess>} />
+            <Route path="/m/clients" element={<RequirePageAccess pageId="marketing_clients"><MarketingClients /></RequirePageAccess>} />
+            <Route path="/m/clients/:clientId" element={<RequirePageAccess pageId="marketing_clients"><MarketingClientFile /></RequirePageAccess>} />
             <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><PaidAdsPage /></div></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><div className="contents currency-letters"><CampaignDetail /></div></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />

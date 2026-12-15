@@ -294,7 +294,7 @@ function useNames() {
   const ar = useStandardLanguage() === 'ar';
   const [names, setNames] = useState<Awaited<NonNullable<typeof namesCache>> | null>(null);
   useEffect(() => {
-    namesCache ??= Promise.all([marketingClientsApi.roles(), marketingClientsApi.staffCandidates().catch(() => [] as PersonOption[])])
+    namesCache ??= Promise.all([marketingClientsApi.roles().catch(() => []), marketingClientsApi.staffCandidates().catch(() => [] as PersonOption[])])
       .then(([roles, people]) => ({ roles: new Map(roles.map((r) => [r.id, r])), people: new Map(people.map((p) => [p.user_id, p])) }));
     let live = true;
     namesCache.then((n) => { if (live) setNames(n); }).catch(() => { namesCache = null; });

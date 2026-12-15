@@ -121,7 +121,8 @@ export const marketingClientsApi = {
     call<ApprovalStep[]>('app_mkt_approval_path_save', { p_client: clientId, p_subject: subject, p_steps: steps }),
   roles: async (): Promise<{ id: string; name_ar: string | null; name_en: string | null }[]> => {
     if (!supabase) throw new Error('backend_unavailable');
-    const { data, error } = await supabase.from('app_workspace_roles').select('id, name_ar, name_en, sort, workspace:app_workspaces!inner(kind)')
+    // Roles and workspaces are linked twice (a role's workspace, a workspace's default role): name the link, or the read fails.
+    const { data, error } = await supabase.from('app_workspace_roles').select('id, name_ar, name_en, sort, workspace:app_workspaces!app_workspace_roles_workspace_id_fkey!inner(kind)')
       .eq('workspace.kind', 'marketing').order('sort');
     if (error) throw error;
     return (data ?? []).map((r) => ({ id: r.id as string, name_ar: r.name_ar as string | null, name_en: r.name_en as string | null }));

@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261217900000_whatsapp_workspace.sql (owner, 2026-12-15: WhatsApp is its own workspace).
+// Local PGlite checks for 20261218400000_whatsapp_workspace.sql (owner, 2026-12-15: WhatsApp is its own workspace).
 // Before and after the migration, every person's answer for every moved key, asked under its old workspace, is read
 // and must not change; the new keys in the WhatsApp workspace answer the same; the chats section opens for whoever
 // had the Sales chats; the conversation keys stay in Sales; Sales twins follow their Sales role from then on; a

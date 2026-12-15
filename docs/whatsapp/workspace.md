@@ -50,7 +50,7 @@ The Settings home card «خطوط واتساب» opens the lines section.
 
 ## Permissions
 
-Migration `20261217900000_whatsapp_workspace.sql` changes no one's access.
+Migration `20261218400000_whatsapp_workspace.sql` changes no one's access.
 
 Seventeen keys moved, and `app_private.permission_moves` records each move.
 - Twelve Sales keys moved to new names:

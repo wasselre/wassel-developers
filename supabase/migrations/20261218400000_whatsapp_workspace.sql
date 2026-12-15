@@ -287,7 +287,7 @@ BEGIN
   INSERT INTO public.app_access_audit(actor_user_id, workspace_id, action, payload)
   SELECT NULL, wa_ws, 'workspace_split', jsonb_build_object(
     'from', jsonb_build_array('sales', 'technical'),
-    'note', 'WhatsApp setup and campaigns moved from Sales and Technical (migration 20261217900000)',
+    'note', 'WhatsApp setup and campaigns moved from Sales and Technical (migration 20261218400000)',
     'sales_twins', sales_twins, 'technical_twins', tech_twins,
     'technical_holders_not_active_in_sales', to_jsonb(held_out),
     'grants', coalesce((SELECT jsonb_agg(jsonb_build_object('workspace', w.kind, 'role', sr.key, 'role_name', sr.name_en, 'key', rp.permission_key, 'scope', rp.scope) ORDER BY w.kind, sr.sort, rp.permission_key)

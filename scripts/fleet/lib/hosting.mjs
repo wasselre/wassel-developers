@@ -58,7 +58,7 @@ export async function vercel(path, { method = 'GET', body, token = process.env.V
   return data;
 }
 
-export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry = {} }) {
+export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry = {}, cloudTickSecret }) {
   // Test-ring companies follow main; everyone else takes staged releases (scripts/fleet/rollout.mjs).
   const releaseBranch = branchFor(slug, registry);
   const supabaseUrl = hostedOrigin(ref);
@@ -77,6 +77,8 @@ export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey,
       plain('SUPABASE_ANON_KEY', anonKey),
       plain('VITE_SUPABASE_ANON_KEY', anonKey),
       secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
+      // The official lines' timer, the same value as the company vault's (lib/cloudTick.mjs).
+      ...(cloudTickSecret ? [secret('APP_WA_CLOUD_TICK_SECRET', cloudTickSecret)] : []),
     ],
   };
 }
@@ -122,12 +124,13 @@ export async function deployHosting({
   anonKey,
   serviceRoleKey,
   registry,
+  cloudTickSecret,
   request = vercel,
 }) {
   if (!registry || typeof registry !== 'object' || Array.isArray(registry)) {
     throw new Error('deployHosting requires an explicit registry argument.');
   }
-  const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry });
+  const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry, cloudTickSecret });
   const projectName = `wd-${slug}`;
   const host = new URL(origin).hostname;
   let project;

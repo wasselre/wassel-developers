@@ -22,6 +22,7 @@ import { continueRelease, DECISION_KINDS, decide, readHealth, startRelease } fro
 import { readOnly } from './lib/apply.mjs';
 import { checkRoles } from './lib/roles.mjs';
 import { runSql } from './lib/supabase.mjs';
+import { ensureCloudTick } from './lib/cloudTick.mjs';
 
 const args = process.argv.slice(2);
 const has = (name) => args.includes(`--${name}`);
@@ -72,6 +73,7 @@ async function dependencies({ allowFileFallback = false, records = recordsFor() 
     sha: git('rev-parse', 'HEAD'),
     who: process.env.GITHUB_ACTOR || git('config', 'user.name') || 'unknown',
     runFor: (company) => (sql) => runSql(company.ref, sql),
+    ensureCloudTick: (company) => ensureCloudTick({ ref: company.ref, projectName: company.hosting ?? `wd-${company.slug}`, run: runSql }),
     served,
     smoke,
     checkRoles,

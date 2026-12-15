@@ -168,6 +168,17 @@ export async function continueRelease(deps) {
   for (const company of others) {
     const entry = record.companies[company.slug] ?? (record.companies[company.slug] = { ref: company.ref, result: 'waiting' });
     if (entry.result === 'ok' || entry.waves) continue;
+    // A standard step of every company: the official lines' timer secret in its vault and deployment (lib/cloudTick.mjs),
+    // set before the release branch moves so the deployment it starts reads it. Never stored in the record.
+    if (deps.ensureCloudTick && !entry.cloudTick) {
+      try {
+        entry.cloudTick = { at: deps.now().toISOString(), ...(await deps.ensureCloudTick(company)) };
+      } catch (error) {
+        entry.result = 'stopped';
+        return stop(deps, record, `${company.slug}: the official lines' timer secret could not be set; no later company was touched`,
+          { reasons: [error instanceof Error ? error.message : String(error)] });
+      }
+    }
     const run = deps.runFor(company);
     const check = await checkCompany({ run, chain: deps.chain, accepted: deps.accepted, ref: company.ref });
     entry.before = summary(check);

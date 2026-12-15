@@ -286,8 +286,12 @@ test('hosting follows main for test-ring companies and release for every other c
     steps: [step], registry,
     ensureKeys: async () => ({ anonKey: 'anon', serviceRoleKey: 'service' }),
     deployHosting: async (options) => { forwarded = options; return { projectName: 'wd-new-test', releaseBranch: 'main' }; },
+    cloudTickSecret: async () => ({ value: 't'.repeat(43), created: true }),
     sink: async () => {}, log: () => {},
   });
+  // The official lines' timer secret reaches the deployment as an encrypted variable.
+  assert.equal(forwarded.cloudTickSecret, 't'.repeat(43));
+  assert.deepEqual(hostingEnvironment(forwarded).variables.filter((v) => v.key === 'APP_WA_CLOUD_TICK_SECRET').map((v) => v.type), ['encrypted']);
   assert.equal(forwarded.registry.companies['new-test'].ring, 'test');
   assert.equal(registry.companies['new-test'], undefined, 'the supplied registry is not mutated');
   assert.equal(hostingEnvironment(forwarded).releaseBranch, 'main');
@@ -316,6 +320,7 @@ test('registered test companies keep their ring without --ring and changes requi
       steps: [hosting, registryStep], registry,
       ensureKeys: async () => ({ anonKey: 'anon', serviceRoleKey: 'service' }),
       deployHosting: async (options) => { forwarded = options; return { projectName: `wd-${slug}`, releaseBranch: 'main' }; },
+      cloudTickSecret: async () => ({ value: 't'.repeat(43), created: false }),
       upsertCompany: async (entry) => { saved = entry; },
       sink: async () => {}, log: () => {},
     });
@@ -1435,4 +1440,28 @@ test('owner onboarding never generates or persists a sign-in link', () => {
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
     for (const term of forbidden) assert.equal(source.includes(term), false, `${file} contains ${term}`);
   }
+});
+
+test('the official lines\' timer secret: the vault keeps its own, a company without one gets one, and the deployment the same', async () => {
+  const { ensureCloudTick, vaultCloudTickSecret } = await import('./lib/cloudTick.mjs');
+  const sql = [];
+  let held = [{ value: 'k'.repeat(43) }];
+  const run = async (ref, query) => { sql.push([ref, query]); return query.startsWith('SELECT') ? held : []; };
+  assert.deepEqual(await vaultCloudTickSecret('fakecompanyref000001', run), { value: 'k'.repeat(43), created: false });
+  assert.equal(sql.length, 1, 'a held secret is never rewritten');
+  held = [];
+  const made = await vaultCloudTickSecret('fakecompanyref000001', run, () => 'n'.repeat(43));
+  assert.deepEqual(made, { value: 'n'.repeat(43), created: true });
+  assert.match(sql[2][1], /vault\.create_secret/);
+  assert.match(sql[2][1], /whatsapp_cloud_tick_secret/);
+  const calls = [];
+  const request = async (path, options) => { calls.push({ path, options }); return path.startsWith('/v9/') ? { id: 'prj_1' } : { failed: [] }; };
+  held = [{ value: 'k'.repeat(43) }];
+  const result = await ensureCloudTick({ ref: 'fakecompanyref000001', projectName: 'wd-demo1', run, request });
+  assert.deepEqual(result, { vault: 'kept', deployment: 'set' });
+  assert.equal(JSON.stringify(result).includes('k'.repeat(43)), false, 'the value is never returned');
+  assert.equal(calls[1].path, '/v10/projects/prj_1/env?upsert=true');
+  assert.deepEqual(calls[1].options.body, [{ key: 'APP_WA_CLOUD_TICK_SECRET', value: 'k'.repeat(43), type: 'encrypted', target: ['production', 'preview'] }]);
+  await assert.rejects(ensureCloudTick({ ref: 'fakecompanyref000001', projectName: 'wd-demo1', run,
+    request: async (path) => (path.startsWith('/v9/') ? { id: 'prj_1' } : { failed: [{ error: { key: 'x' } }] }) }), /rejected APP_WA_CLOUD_TICK_SECRET/);
 });

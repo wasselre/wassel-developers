@@ -5,8 +5,10 @@ import { nodeRoute } from '../_lib/whatsappCloud/nodeRoute.js';
  *
  * The official lines' timer. The database schedules it every minute while there is due work
  * (app-whatsapp-cloud-tick, migration 20261103210200) and this company's vault holds the same
- * secret. One round: flow steps that are due, then broadcast messages, then templates still
- * under Meta's review or six hours old (their changes raise Meta alerts, migration 20261222400000), then official lines whose health is six hours old. Each part stops at its own time budget and leaves the rest for the
+ * secret. One round: flow steps that are due, then broadcast messages, then the templates of
+ * each account that is due (in use by a scheduled broadcast or an active flow every 15 minutes, just before a broadcast
+ * sends, in Meta's review, or six hours old; their changes raise Meta alerts, migration 20261222400000; a failing account
+ * waits an hour), then official lines whose health is six hours old. Each part stops at its own time budget and leaves the rest for the
  * next minute.
  */
 
@@ -14,7 +16,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { jsonOk, jsonError } from '../_lib/auth.js';
 import { sendDueBroadcasts } from '../_lib/whatsappCloud/broadcasts.js';
 import { runDueFlows } from '../_lib/whatsappCloud/flows.js';
-import { syncTemplates, templatesDue } from '../_lib/whatsappCloud/templates.js';
+import { syncDueTemplates } from '../_lib/whatsappCloud/templates.js';
 import { refreshDueHealth } from '../_lib/whatsappCloud/activation.js';
 import { whatsappCloudCapability } from '../../src/lib/isolation/whatsappCloud.js';
 
@@ -43,7 +45,7 @@ async function handler(req: Request): Promise<Response> {
   const flows = await part('flows', () => runDueFlows(100));
   const broadcasts = await part('broadcasts', () => sendDueBroadcasts(60_000, 50));
   const templates = whatsappCloudCapability.templateManagementEnabled
-    ? await part('templates', async () => ((await templatesDue()) ? syncTemplates() : 0))
+    ? await part('templates', () => syncDueTemplates())
     : 0;
   // Lines and health: open lines whose facts from Meta are six hours old are read again (docs/whatsapp/workspace.md).
   const health = await part('health', () => refreshDueHealth(10));

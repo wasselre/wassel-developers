@@ -486,19 +486,32 @@ are in the sales agreement); the estimate uses the recorded list rate and says s
 **Every company, from its own reads (review BW-3; coordinator decision 15 Dec, owner may reverse).** Meta sends
 account and template changes only to the app's one default webhook, the test company's. So migration
 `20261222400000_whatsapp_meta_alerts_from_reads.sql` also raises the alerts from the reads each company already makes
-on the official lines' timer: its templates (now read every six hours as well as while one is in Meta's review,
-`app_whatsapp_templates_due`) and its numbers' health (every six hours). A read that finds a template paused,
+on the official lines' timer: its templates and its numbers' health (every six hours). Templates are read per
+account (`app_whatsapp_templates_due_accounts`): every 15 minutes while a scheduled broadcast or an active flow uses
+one, again in the 5 minutes before a scheduled broadcast sends, every 10 minutes while one is in Meta's review, and
+every six hours otherwise, so a pause on a template in use is found within a quarter of an hour. One read is one
+paged list call per account. An account whose read fails waits an hour, and the others are read meanwhile. A read that finds a template paused,
 disabled, rejected, approved, flagged or back in use, its quality low or back, or its type changed; or a number's
 quality low or back, its daily limit lowered or raised, or its display name approved or rejected, tells the same
 people in the same words as the webhook would. The webhook stays as the faster source where it arrives.
 
 Told once per change: `app_whatsapp_meta_state` keeps the last known value of each template or number and aspect.
 Whichever source moves it first tells; the other finds it already there and keeps its event untold
-(`already_told`). A read's first sight of a value tells nobody, so a company is not sent its history on release.
-Medium number quality moves the value without an alert (Meta flags a number only when it is low). A number's own
+(`already_told`). A read's first sight of a value tells nobody, so a company is not sent its history on release
+(a change that is real at that first read, such as a template stored approved that Meta has since paused, is told).
+The app's own edits are not Meta's answers: sending a template for review moves its known status to "in review"
+without an alert, so Meta's answer to the edit (approved, or rejected again) is told once, from either source; a type
+the person chose while editing is not told as Meta's. Quality is told against the last known value (an edit empties
+the row's own): low, and back only after a known low. Medium number quality never tells and never hides a known low,
+so low, medium, high says "back" once and high, medium, high says nothing. A number's own
 status (connected, banned, restricted) stays with the line-down alert; account-level changes (`account_update`,
 `account_review_update`, `account_alerts`) have no read and still come from the webhook only, so for now only the
 test company receives those. A failing alert never stops a read from being stored.
+
+The timer runs at a company only once its vault and deployment hold the timer secret. `new-company.mjs` sets it for
+every new company and each fleet rollout sets it for every company it releases to (`docs/fleet/releases.md`), so a
+customer company gets these alerts with the release the owner rolls out to it; until then, only when someone opens
+its templates or lines. The test company has it.
 
 Migration `20261222300000_whatsapp_meta_alerts.sql`, `api/_lib/whatsappCloud/metaAlerts.ts`. Meta's signed webhook
 changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` hands each one to

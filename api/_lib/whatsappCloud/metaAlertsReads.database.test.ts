@@ -53,11 +53,34 @@ describe('Meta alerts from each company\'s own reads (migration 20261222400000)'
     expect(await told()).toEqual(['القالب «launch» (ar) أوقفته ميتا مؤقتًا']);
     await readTemplate({ status: 'APPROVED' });
     expect((await told())[1]).toBe('القالب «launch» (ar) عاد صالحًا للاستخدام');
-    // The app's own "sent for review" is not Meta's answer.
+    // The app's own "sent for review" is not Meta's answer, but Meta's answer to it is told once.
     await readTemplate({ status: 'PENDING' });
     expect(await told()).toHaveLength(2);
     await readTemplate({ status: 'APPROVED' });
-    expect(await told()).toHaveLength(2);
+    await readTemplate({ status: 'APPROVED' });
+    expect((await told()).slice(2)).toEqual(['القالب «launch» (ar) اعتمدته ميتا']);
+  });
+
+  it('Meta\'s answer to a resubmitted template is told once, from either source; a type chosen while editing is not an alert', async () => {
+    await readTemplate({ status: 'REJECTED' });
+    // The person fixes it, changes its type and sends it again: nothing to tell.
+    await readTemplate({ status: 'PENDING', category: 'UTILITY' });
+    expect(await told()).toEqual(['القالب «launch» (ar) رفضته ميتا']);
+    await readTemplate({ status: 'REJECTED' });
+    expect(await told()).toEqual(['القالب «launch» (ar) رفضته ميتا', 'القالب «launch» (ar) رفضته ميتا']);
+    // Again, with the webhook first this time: told by the webhook, the read after it says nothing.
+    await readTemplate({ status: 'PENDING' });
+    expect(await record('message_template_status_update',
+      { event: 'APPROVED', message_template_id: '900001', message_template_name: 'launch', message_template_language: 'ar' }))
+      .toMatchObject({ recorded: true, alert: true });
+    await readTemplate({ status: 'APPROVED' });
+    expect(await told()).toHaveLength(3);
+    // An edit empties the row's quality: "back" is still told against the low that was known.
+    await readTemplate({ quality_score: 'RED' });
+    await q("update app_whatsapp_templates set quality_score = null where template_id = '900001'");
+    await readTemplate({ quality_score: 'GREEN' });
+    expect((await told()).slice(3)).toEqual(['القالب «launch» (ar): جودة منخفضة', 'القالب «launch» (ar): عادت جودته عالية']);
+    await readTemplate({ category: 'MARKETING' });
   });
 
   it('the webhook first, then the read of the same change: told once; and the other way round', async () => {
@@ -87,11 +110,15 @@ describe('Meta alerts from each company\'s own reads (migration 20261222400000)'
     await readNumber({ quality_rating: 'GREEN' });
     expect((await told()).filter((t) => t.endsWith('عادت جودته'))).toEqual(['الرقم +15551945085: عادت جودته']);
     expect(await told()).toHaveLength(4);
+    // High, medium, high: never told low, so never told "back".
+    await readNumber({ quality_rating: 'YELLOW' });
+    await readNumber({ quality_rating: 'GREEN' });
+    expect(await told()).toHaveLength(4);
   });
 
   it('a first read of a value tells nobody, and an alert never stops a read from being stored', async () => {
     await q("insert into app_whatsapp_templates(template_id, waba_id, name, language, category, status, synced_at) values ('900002', $1, 'news', 'ar', 'MARKETING', 'APPROVED', now())", [SIGNUP_WABA]);
-    await q("update app_whatsapp_templates set quality_score = 'GREEN' where template_id = '900002'");
+    await q("update app_whatsapp_templates set quality_score = 'RED' where template_id = '900002'");
     expect(await told()).toEqual([]);
     // With the notification path broken, the read is still stored.
     await db.exec('ALTER FUNCTION app_private.lz_notify RENAME TO lz_notify_away');
@@ -101,15 +128,34 @@ describe('Meta alerts from each company\'s own reads (migration 20261222400000)'
     } finally { await db.exec('ALTER FUNCTION app_private.lz_notify_away RENAME TO lz_notify'); }
   });
 
-  it('templates are due every six hours for an open line, and the timer wakes for them', async () => {
-    expect(await service(() => scalar<boolean>('select public.app_whatsapp_templates_due()'))).toBe(false);
-    await q("update app_whatsapp_templates set synced_at = now() - interval '7 hours' where template_id = '900001'");
-    expect(await service(() => scalar<boolean>('select public.app_whatsapp_templates_due()'))).toBe(true);
-    await expect(q("select count(*) from app_whatsapp_meta_state")).resolves.toBeTruthy();
+  it('templates are read per account: in use every 15 minutes, before a send, six hours otherwise; a failure waits an hour', async () => {
+    const due = async () => (await service(() => q<Record<string, string>>('select * from public.app_whatsapp_templates_due_accounts()'))).map((r) => Object.values(r)[0]);
+    await q("update app_whatsapp_templates set synced_at = now() - interval '20 minutes'");
+    expect(await due()).toEqual([]);
+    // A scheduled broadcast tomorrow uses it: read every 15 minutes.
+    await q(`insert into app_whatsapp_broadcasts(name, session_name, template_name, template_language, status, scheduled_at)
+      values ('Launch', 'app_cloud_a', 'launch', 'ar', 'scheduled', now() + interval '1 day')`);
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    await q("update app_whatsapp_templates set synced_at = now() - interval '7 minutes'");
+    expect(await due()).toEqual([]);
+    // About to send: read again right before.
+    await q("update app_whatsapp_broadcasts set scheduled_at = now() + interval '2 minutes'");
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    await q('delete from app_whatsapp_broadcasts');
+    // Six hours old: due; a failed read holds the account an hour, a good one clears it.
+    await q("update app_whatsapp_templates set synced_at = now() - interval '7 hours'");
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    expect(await service(() => scalar<boolean>('select public.app_whatsapp_cloud_due()'))).toBe(true);
+    await service(() => q('select public.app_whatsapp_templates_read($1, false)', [SIGNUP_WABA]));
+    expect(await due()).toEqual([]);
+    await service(() => q('select public.app_whatsapp_templates_read($1, true)', [SIGNUP_WABA]));
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    await q("update app_whatsapp_templates set synced_at = now()");
     await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${PEOPLE.owner}',false);`);
     try {
       await expect(q('select * from app_whatsapp_meta_state')).rejects.toThrow(/permission denied/);
-      await expect(q('select public.app_whatsapp_templates_due()')).rejects.toThrow(/permission denied/);
+      await expect(q('select * from public.app_whatsapp_templates_due_accounts()')).rejects.toThrow(/permission denied/);
+      await expect(q("select public.app_whatsapp_templates_read('x', true)")).rejects.toThrow(/permission denied/);
     } finally { await db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`); }
   });
 });

@@ -118,11 +118,32 @@ export async function syncTemplates(wabaId?: string, given?: string): Promise<nu
   return count;
 }
 
-/** Due for a read: one in Meta's review for ten minutes, or an open line's templates six hours old (Meta alerts). */
-export async function templatesDue(): Promise<boolean> {
-  const { data, error } = await getServiceSupabase().rpc('app_whatsapp_templates_due');
+/**
+ * The timer's template reads (Meta alerts, migration 20261222400000): each account the database says is due (in use by
+ * a scheduled broadcast or an active flow, about to send, in review, or six hours old) is read on its own, so one failing
+ * account neither stops the others nor is called again for an hour.
+ */
+export async function syncDueTemplates(): Promise<{ read: number; failed: number }> {
+  const db = getServiceSupabase();
+  const { data, error } = await db.rpc('app_whatsapp_templates_due_accounts');
   if (error) throw new Error(`Templates: ${error.message}`);
-  return data === true;
+  const accounts = ((data ?? []) as unknown[]).map((row) => (typeof row === 'string' ? row : String(Object.values(row as object)[0] ?? '')))
+    .filter((account) => account.length > 0);
+  let read = 0;
+  let failed = 0;
+  for (const account of accounts) {
+    let ok = true;
+    try {
+      read += await syncTemplates(account);
+    } catch (cause) {
+      ok = false;
+      failed += 1;
+      console.warn('[whatsapp-cloud] template read failed', account, cause instanceof Error ? cause.message : cause);
+    }
+    const { error: markError } = await db.rpc('app_whatsapp_templates_read', { p_waba: account, p_ok: ok });
+    if (markError) console.warn('[whatsapp-cloud] template read not marked', account, markError.message);
+  }
+  return { read, failed };
 }
 
 /** Meta reviews a media header from a sample it holds: the file goes up through Resumable Upload for a handle. */

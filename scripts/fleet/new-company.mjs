@@ -17,6 +17,7 @@ import { api, hostedOrigin, runSql } from './lib/supabase.mjs';
 import { ensureProject } from './lib/project.mjs';
 import { readCompanySecretsAsync, writeCompanySecretsAsync } from './lib/secrets.mjs';
 import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
+import { vaultCloudTickSecret } from './lib/cloudTick.mjs';
 import { branchFor } from './lib/testCompanies.mjs';
 import { partyProblems } from './lib/aiBilling.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
@@ -183,9 +184,11 @@ async function edgeFunctionsStep(ctx) {
 async function hostingStep(ctx) {
   if (ctx.skipHosting) return { status: 'skipped', detail: '--skip-hosting' };
   const { anonKey, serviceRoleKey } = await ctx.keys();
+  // The official lines' timer: the vault's secret (created once) goes to the deployment too (lib/cloudTick.mjs).
+  const cloudTick = await (ctx.cloudTickSecret ?? vaultCloudTickSecret)(ctx.ref, ctx.runSql);
   ctx.hosting = await ctx.deployHosting({
     slug: ctx.slug, ref: ctx.ref, origin: ctx.origin, anonKey, serviceRoleKey,
-    registry: ctx.registry, request: ctx.hostingRequest,
+    registry: ctx.registry, request: ctx.hostingRequest, cloudTickSecret: cloudTick.value,
   });
   ctx.reachableOrigin = ctx.hosting.reachableOrigin ?? ctx.reachableOrigin;
   return `${ctx.hosting.projectName}; Vercel project and environment configured`;
@@ -424,7 +427,7 @@ function dryRunPlan(step, options) {
     'ai-billing': `set invoice prefix ${invoicePrefix(options.slug)}; a missing Wassel issuer needs attention`,
     subscription: `activate the base_${options.edition} subscription when supported`,
     'edge-functions': `deploy available Edge Functions (${FUNCTIONS.join(', ')}); missing directories are listed`,
-    hosting: `configure Vercel project wd-${options.slug}; address ${options.slug}.app.wassel.re; ${process.env.VERCEL_TOKEN ? 'VERCEL_TOKEN is present' : 'VERCEL_TOKEN is missing: use the signed-in Vercel CLI'}`,
+    hosting: `configure Vercel project wd-${options.slug}; address ${options.slug}.app.wassel.re; the official lines' timer secret (vault and deployment); ${process.env.VERCEL_TOKEN ? 'VERCEL_TOKEN is present' : 'VERCEL_TOKEN is missing: use the signed-in Vercel CLI'}`,
     'ai-keys': 'link team shared AI keys before deployment; missing shared values need attention',
     deployment: `deploy ${branchFor(options.slug, registryForOnboarding({}, options))} to production, then require a verified domain, correct DNS and an unexpired certificate`,
     registry: 'add the complete active company to fleet/companies.json',
@@ -489,6 +492,7 @@ export async function runOnboarding(options, dependencies = {}) {
     api: callApi,
     ensureProject: dependencies.ensureProject ?? ensureProject,
     deployHosting: dependencies.deployHosting ?? deployHosting,
+    cloudTickSecret: dependencies.cloudTickSecret,
     deployProduction: dependencies.deployProduction ?? deployProduction,
     hostingRequest: dependencies.hostingRequest,
     hostingNow: dependencies.hostingNow,

@@ -11,13 +11,33 @@ How a change reaches every company, what stops it, and how each company's databa
 | Look first | `node scripts/fleet/rollout.mjs --dry-run` | Every company is checked, read-only. Nothing changes and nothing is recorded. |
 | Start | `node scripts/fleet/rollout.mjs` | Requires the latest record to be `released` or `closed`. Every company is checked first, read-only; then every test company is migrated and read back, and the release **pauses**. |
 | Check | (a person) | Open the test company and check the change. |
-| Continue | `node scripts/fleet/rollout.mjs --continue` | Runs at the record's saved SHA. Each other company is checked, migrated and compared with the test company; the first problem stops the release. |
+| Continue | `node scripts/fleet/rollout.mjs --continue` | Runs at the record's saved SHA. Each other company gets the official lines' timer secret (below), then is checked, migrated and compared with the test company; the first problem stops the release. |
 | Decide | `node scripts/fleet/rollout.mjs --decide "<what and why>" --decide-kind retry\|forward-fix\|rollback\|abandon` | Records a typed decision. Retry unlocks continue only after the latest stop; the other kinds close the release. |
 | Status | `node scripts/fleet/rollout.mjs --status [--json]` | The latest release and each company's result, or JSON only for workflow checkout. |
 
 One company on its own: `node scripts/fleet/apply-chain.mjs --ref <ref> --check` shows what is pending and every reason it would stop, read-only. Without `--check` it applies.
 
 The Management API commands above need `SUPABASE_ACCESS_TOKEN`. The rollout also needs a clean `main` that is pushed, as before. For the test-only connector path without a token, see "Applying through a SQL runner (no token)" below.
+
+## The official lines' timer secret, a standard step
+
+The official WhatsApp lines' timer (`app-whatsapp-cloud-tick`) runs at a company only when its vault holds
+`whatsapp_cloud_tick_secret` and its deployment holds the same value as `APP_WA_CLOUD_TICK_SECRET`. It drives flows,
+broadcasts and the template and line-health reads that raise Meta alerts at every company (migration
+`20261222400000`, `docs/whatsapp/workspace.md` "Meta alerts"). So both are a standard step, with no person
+(`scripts/fleet/lib/cloudTick.mjs`):
+
+- **A new company:** `new-company.mjs`'s hosting step creates the vault secret once and gives the deployment the same value.
+- **Every other company, at each rollout:** `--continue` sets it just before migrating that company: it keeps the
+  vault's value when there is one (never rotated), creates one when there is none, and writes it to the company's
+  Vercel project, which reads it from the deployment that moving `release` starts. A failure stops the release at
+  that company, like a failed migration; `--continue` after a retry decision sets it again. The record shows only
+  whether the vault's value was kept or created, never the value.
+- **The test company** follows `main`, not a rollout: its vault and deployment have held the secret since 3 Dec
+  (the timer is answered 200).
+
+Customer companies therefore get the timer, and the alerts with it, when the owner rolls a release out to them. Each
+post still needs work due and the company's official-lines module on; the route still opens only with its own switches.
 
 ## What stops a release
 

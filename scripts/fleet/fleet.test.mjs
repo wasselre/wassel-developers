@@ -287,6 +287,26 @@ describe.each(RECORD_STORES)('the staged rollout with %s records', (_store, make
     expect(pushed).toEqual([]);
   });
 
+  it('every other company gets the official lines\' timer secret before it is migrated; a failure stops there', async () => {
+    const { pushed, deps } = await fleet();
+    const set = [];
+    deps.ensureCloudTick = async (company) => { set.push(company.slug); return { vault: 'created', deployment: 'set' }; };
+    await startRelease(deps);
+    expect(set).toEqual([]);
+    const done = await continueRelease(deps);
+    expect(set).toEqual(['mena']);
+    expect(done.companies.mena.cloudTick).toMatchObject({ vault: 'created', deployment: 'set' });
+    expect(pushed).toEqual([SHA]);
+
+    const again = await fleet();
+    again.deps.ensureCloudTick = async () => { throw new Error('Vercel 403'); };
+    await startRelease(again.deps);
+    const stopped = await continueRelease(again.deps);
+    expect(stopped.stopped).toMatchObject({ reason: "mena: the official lines' timer secret could not be set; no later company was touched", reasons: ['Vercel 403'] });
+    expect(await again.mena.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
+    expect(again.pushed).toEqual([]);
+  });
+
   it('the test company may not change while it is being checked', async () => {
     const { test, pushed, deps } = await fleet();
     await startRelease(deps);

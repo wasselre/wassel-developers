@@ -12,12 +12,17 @@
 -- Kept in app_whatsapp_meta_events and told through the same notification path as before (lz_notify, kind
 -- whatsapp_meta_alert, the people in «من يُبلَّغ عن الخطوط»).
 --
--- Templates are read again every six hours as well as while one is in review (app_whatsapp_templates_due), so a pause
--- or a quality drop on an approved template is found within that time. A number's own status (connected, banned,
+-- Templates are read per account (app_whatsapp_templates_due_accounts): every 15 minutes while a scheduled broadcast or
+-- an active flow uses one of them, within the 5 minutes before a scheduled broadcast sends, every 10 minutes while one
+-- is in Meta's review, and every 6 hours otherwise. An account whose read failed waits an hour (templates_error_at),
+-- so one failing account neither stops the others nor makes the timer call Meta every minute.
+-- The app's own edits are not Meta's answers: sending a template for review moves its known status to PENDING without
+-- an alert (so Meta's answer to the edit is told once), and a type chosen while editing is not a type Meta changed.
+-- A number's own status (connected, banned,
 -- restricted) stays with the line-down alert (app_whatsapp_line_observe), not here; account-level changes
 -- (account_update, account_review_update, account_alerts) have no read and come from the webhook only.
 --
--- Backward compatible: one table, functions and two AFTER UPDATE triggers that never fail the write they follow.
+-- Backward compatible: one table, one nullable column, functions and two AFTER UPDATE triggers that never fail the write they follow.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -39,15 +44,22 @@ RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE v_value text := nullif(upper(btrim(coalesce(p_value, ''))), '');
 BEGIN
-  IF p_subject IS NULL OR v_value IS NULL OR v_value IN ('UNKNOWN', 'NA') THEN RETURN false; END IF;
+  IF p_subject IS NULL OR char_length(p_subject) NOT BETWEEN 3 AND 120 OR v_value IS NULL OR v_value IN ('UNKNOWN', 'NA') THEN RETURN false; END IF;
   INSERT INTO public.app_whatsapp_meta_state(subject, aspect, value)
-  VALUES (p_subject, p_aspect, nullif(upper(btrim(coalesce(p_before, ''))), ''))
+  VALUES (p_subject, p_aspect, left(nullif(upper(btrim(coalesce(p_before, ''))), ''), 80))
   ON CONFLICT (subject, aspect) DO NOTHING;
   UPDATE public.app_whatsapp_meta_state SET value = left(v_value, 80), changed_at = now()
    WHERE subject = p_subject AND aspect = p_aspect AND value IS DISTINCT FROM left(v_value, 80);
   RETURN FOUND;
 END $$;
 REVOKE ALL ON FUNCTION app_private.wa_meta_state_move(text, text, text, text) FROM PUBLIC, anon, authenticated;
+
+-- The known value, or NULL.
+CREATE OR REPLACE FUNCTION app_private.wa_meta_state_of(p_subject text, p_aspect text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT value FROM public.app_whatsapp_meta_state WHERE subject = p_subject AND aspect = p_aspect
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_meta_state_of(text, text) FROM PUBLIC, anon, authenticated;
 
 -- A number's subject: its Meta id when the company holds a line with that phone, else the phone itself.
 CREATE OR REPLACE FUNCTION app_private.wa_meta_number_subject(p_waba text, p_phone text) RETURNS text
@@ -147,7 +159,13 @@ BEGIN
     ELSE NULL;
   END CASE;
   IF v_subject IS NOT NULL AND v_aspect IS NOT NULL AND nullif(v_new, '') IS NOT NULL THEN
-    v_moved := app_private.wa_meta_state_move(v_subject, v_aspect, v_new, NULL);
+    BEGIN
+      v_moved := app_private.wa_meta_state_move(v_subject, v_aspect, v_new, NULL);
+    EXCEPTION WHEN OTHERS THEN
+      -- The known value could not be kept: tell as before rather than lose the change.
+      RAISE WARNING 'app_whatsapp_meta_event_record: % (%:%)', SQLERRM, v_subject, v_aspect;
+      v_moved := true;
+    END;
   END IF;
   RETURN app_private.wa_meta_event_keep(p_waba, p_field, p_value, p_at, v_key, v_moved);
 END $$;
@@ -172,24 +190,44 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE v_subject text := 'template:' || NEW.template_id;
   v_names jsonb := jsonb_build_object('message_template_id', NEW.template_id, 'message_template_name', NEW.name,
     'message_template_language', NEW.language);
+  v_review boolean := upper(coalesce(NEW.status, '')) IN ('PENDING', 'IN_APPEAL', 'PENDING_DELETION');
+  v_kept text;
 BEGIN
   BEGIN
-    -- A status this app set itself (sent for review: PENDING) is not Meta's answer; Meta's answers are kept.
-    IF NEW.status IS DISTINCT FROM OLD.status AND upper(NEW.status) NOT IN ('PENDING', 'IN_APPEAL', 'PENDING_DELETION') THEN
-      PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'status', OLD.status, NEW.status,
-        'message_template_status_update', v_names || jsonb_build_object('event',
-          CASE WHEN upper(NEW.status) = 'APPROVED' AND upper(coalesce(OLD.status, '')) IN ('PAUSED', 'DISABLED', 'FLAGGED') THEN 'REINSTATED'
-               ELSE upper(NEW.status) END));
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF v_review THEN
+        -- Sent for review (the app's edit) or in Meta's review: not an answer. The known status moves to PENDING
+        -- without an alert, so Meta's answer (approved, or rejected again) is a change and is told once.
+        PERFORM app_private.wa_meta_state_move(v_subject, 'status', 'PENDING', OLD.status);
+      ELSE
+        v_kept := coalesce(app_private.wa_meta_state_of(v_subject, 'status'), upper(OLD.status));
+        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'status', OLD.status, NEW.status,
+          'message_template_status_update', v_names || jsonb_build_object('event',
+            CASE WHEN upper(NEW.status) = 'APPROVED' AND v_kept IN ('PAUSED', 'DISABLED', 'FLAGGED') THEN 'REINSTATED'
+                 ELSE upper(NEW.status) END));
+      END IF;
     END IF;
-    IF NEW.quality_score IS DISTINCT FROM OLD.quality_score THEN
-      PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'quality', OLD.quality_score, NEW.quality_score,
-        'message_template_quality_update', v_names || jsonb_build_object('new_quality_score', upper(NEW.quality_score),
-          'previous_quality_score', upper(coalesce(OLD.quality_score, ''))));
+    IF NEW.quality_score IS DISTINCT FROM OLD.quality_score AND nullif(upper(NEW.quality_score), 'UNKNOWN') IS NOT NULL THEN
+      -- Told against what was last known (an edit empties the row's own value), and only once something was known:
+      -- a first reading tells nobody.
+      v_kept := coalesce(app_private.wa_meta_state_of(v_subject, 'quality'), nullif(upper(OLD.quality_score), 'UNKNOWN'));
+      IF v_kept IS NULL THEN
+        PERFORM app_private.wa_meta_state_move(v_subject, 'quality', NEW.quality_score, NULL);
+      ELSE
+        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'quality', v_kept, NEW.quality_score,
+          'message_template_quality_update', v_names || jsonb_build_object('new_quality_score', upper(NEW.quality_score),
+            'previous_quality_score', v_kept));
+      END IF;
     END IF;
     IF NEW.category IS DISTINCT FROM OLD.category AND upper(coalesce(OLD.category, '')) NOT IN ('', 'UNKNOWN') THEN
-      PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'category', OLD.category, NEW.category,
-        'template_category_update', v_names || jsonb_build_object('new_category', upper(NEW.category),
-          'previous_category', upper(OLD.category)));
+      IF v_review THEN
+        -- The person chose the type while editing; Meta did not change it.
+        PERFORM app_private.wa_meta_state_move(v_subject, 'category', NEW.category, OLD.category);
+      ELSE
+        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'category', OLD.category, NEW.category,
+          'template_category_update', v_names || jsonb_build_object('new_category', upper(NEW.category),
+            'previous_category', upper(OLD.category)));
+      END IF;
     END IF;
   EXCEPTION WHEN OTHERS THEN
     -- An alert must never stop the templates from being stored.
@@ -213,13 +251,18 @@ BEGIN
     -- Quality: Meta flags a number when its quality is low (RED) and lifts the flag when it is back; medium is a
     -- step on the way and moves the known value without an alert.
     IF NEW.quality_rating IS DISTINCT FROM OLD.quality_rating THEN
-      v_new := upper(NEW.quality_rating); v_old := upper(coalesce(OLD.quality_rating, ''));
-      IF v_new = 'RED' OR (v_new = 'GREEN' AND v_old IN ('RED', 'YELLOW')) THEN
-        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'quality', OLD.quality_rating, NEW.quality_rating,
-          'phone_number_quality_update', jsonb_build_object('display_phone_number', v_phone,
-            'event', CASE v_new WHEN 'RED' THEN 'FLAGGED' ELSE 'UNFLAGGED' END));
-      ELSE
-        PERFORM app_private.wa_meta_state_move(v_subject, 'quality', NEW.quality_rating, OLD.quality_rating);
+      -- Told against what was last known: low after something known, and back to high only after a known low. Medium
+      -- never overwrites a known low, so low, medium, high says "back" once and high, medium, high says nothing.
+      v_new := upper(NEW.quality_rating);
+      v_old := coalesce(app_private.wa_meta_state_of(v_subject, 'quality'), nullif(upper(OLD.quality_rating), ''));
+      IF v_new = 'RED' AND v_old IS NOT NULL THEN
+        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'quality', v_old, 'RED',
+          'phone_number_quality_update', jsonb_build_object('display_phone_number', v_phone, 'event', 'FLAGGED'));
+      ELSIF v_new = 'GREEN' AND v_old = 'RED' THEN
+        PERFORM app_private.wa_meta_read_change(NEW.waba_id, v_subject, 'quality', v_old, 'GREEN',
+          'phone_number_quality_update', jsonb_build_object('display_phone_number', v_phone, 'event', 'UNFLAGGED'));
+      ELSIF NOT (v_new = 'YELLOW' AND v_old = 'RED') THEN
+        PERFORM app_private.wa_meta_state_move(v_subject, 'quality', v_new, v_old);
       END IF;
     END IF;
     IF NEW.messaging_limit IS DISTINCT FROM OLD.messaging_limit
@@ -248,20 +291,54 @@ DROP TRIGGER IF EXISTS wa_meta_number_read ON public.app_whatsapp_cloud_lines;
 CREATE TRIGGER wa_meta_number_read AFTER UPDATE OF quality_rating, messaging_limit, name_status ON public.app_whatsapp_cloud_lines
   FOR EACH ROW EXECUTE FUNCTION app_private.wa_meta_number_read();
 
--- ---------------------------------------------------------------- templates read every six hours
--- Due: one in Meta's review and not read for ten minutes (as before), or an open line's templates not read for six hours.
-CREATE OR REPLACE FUNCTION public.app_whatsapp_templates_due() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.app_whatsapp_templates t WHERE t.status IN ('PENDING', 'IN_APPEAL') AND t.synced_at < now() - interval '10 minutes')
-      OR EXISTS (SELECT 1 FROM public.app_whatsapp_templates t
-                   JOIN public.app_whatsapp_cloud_lines l ON l.waba_id = t.waba_id
-                   JOIN public.app_whatsapp_connections c ON c.session_name = l.session_name AND c.provider = 'meta_cloud' AND c.pairing_enabled
-                  WHERE t.synced_at < now() - interval '6 hours')
-$$;
-REVOKE ALL ON FUNCTION public.app_whatsapp_templates_due() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_whatsapp_templates_due() TO service_role;
+-- ---------------------------------------------------------------- when templates are read
+ALTER TABLE public.app_whatsapp_cloud_lines ADD COLUMN IF NOT EXISTS templates_error_at timestamptz;
 
--- The official lines' timer (20261218700000) also wakes for templates six hours old.
+-- The accounts whose templates are due for a read (see the header), each once however many lines it has.
+CREATE OR REPLACE FUNCTION public.app_whatsapp_templates_due_accounts() RETURNS SETOF text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  WITH open AS (
+    SELECT l.waba_id, l.session_name, l.templates_error_at FROM public.app_whatsapp_cloud_lines l
+      JOIN public.app_whatsapp_connections c ON c.session_name = l.session_name AND c.provider = 'meta_cloud' AND c.pairing_enabled
+  ), accounts AS (
+    SELECT waba_id FROM open GROUP BY waba_id
+    HAVING NOT bool_or(templates_error_at IS NOT NULL AND templates_error_at > now() - interval '1 hour')
+  ), in_use AS (
+    -- A template a scheduled or sending broadcast uses, on its line's account; "soon" within 5 minutes of sending.
+    SELECT o.waba_id, b.template_name AS name, b.template_language AS language,
+           (b.status = 'scheduled' AND b.scheduled_at <= now() + interval '5 minutes') AS soon
+      FROM public.app_whatsapp_broadcasts b JOIN open o ON o.session_name = b.session_name
+     WHERE b.status IN ('scheduled', 'sending')
+    UNION ALL
+    -- A template step of an active flow, on the accounts of the lines it runs on (none named: every line).
+    SELECT o.waba_id, n->>'name', n->>'language', false
+      FROM public.app_whatsapp_flows f
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(f.published_graph->'nodes') = 'array'
+                                                   THEN f.published_graph->'nodes' ELSE '[]'::jsonb END) n
+      JOIN open o ON cardinality(f.sessions) = 0 OR o.session_name = ANY (f.sessions)
+     WHERE f.status = 'active' AND n->>'type' = 'template'
+  )
+  SELECT a.waba_id FROM accounts a
+   WHERE EXISTS (SELECT 1 FROM public.app_whatsapp_templates t WHERE t.waba_id = a.waba_id AND (
+            (t.status IN ('PENDING', 'IN_APPEAL') AND t.synced_at < now() - interval '10 minutes')
+         OR t.synced_at < now() - interval '6 hours'
+         OR EXISTS (SELECT 1 FROM in_use u WHERE u.waba_id = t.waba_id AND u.name = t.name AND u.language = t.language
+                      AND t.synced_at < now() - CASE WHEN u.soon THEN interval '5 minutes' ELSE interval '15 minutes' END)))
+   ORDER BY a.waba_id
+$$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_templates_due_accounts() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_templates_due_accounts() TO service_role;
+
+-- A read's outcome for an account: a failure holds it an hour, a success clears that.
+CREATE OR REPLACE FUNCTION public.app_whatsapp_templates_read(p_waba text, p_ok boolean) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  UPDATE public.app_whatsapp_cloud_lines SET templates_error_at = CASE WHEN p_ok THEN NULL ELSE now() END
+   WHERE waba_id = p_waba AND (NOT p_ok OR templates_error_at IS NOT NULL)
+$$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_templates_read(text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_templates_read(text, boolean) TO service_role;
+
+-- The official lines' timer (20261218700000) also wakes for templates due (above).
 CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_due() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT app_private.module_on('whatsapp_official') AND (
@@ -269,7 +346,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
               AND (r.wake_at <= now() OR r.held_input IS NOT NULL) AND NOT app_private.whatsapp_line_held(r.session_name))
       OR EXISTS (SELECT 1 FROM public.app_whatsapp_broadcasts b WHERE b.status IN ('scheduled', 'sending') AND b.scheduled_at <= now()
               AND NOT app_private.whatsapp_line_held(b.session_name))
-      OR public.app_whatsapp_templates_due()
+      OR EXISTS (SELECT 1 FROM public.app_whatsapp_templates_due_accounts())
       OR EXISTS (SELECT 1 FROM public.app_whatsapp_cloud_health_due()))
 $$;
 

@@ -9,7 +9,8 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.app_whatsapp_flow_runs ADD COLUMN IF NOT EXISTS marketing_skipped integer NOT NULL DEFAULT 0;
 DO $c$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'app_whatsapp_flow_runs_marketing_skipped_check') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'app_whatsapp_flow_runs_marketing_skipped_check'
+                 AND conrelid = 'public.app_whatsapp_flow_runs'::regclass) THEN
     ALTER TABLE public.app_whatsapp_flow_runs ADD CONSTRAINT app_whatsapp_flow_runs_marketing_skipped_check CHECK (marketing_skipped >= 0);
   END IF;
 END $c$;

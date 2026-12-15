@@ -77,4 +77,3 @@ describe('broadcast estimate keeps the wallet fields and adds Meta’s list rate
     expect(await scalar<number>("select count(*) from pg_proc where proname = 'app_whatsapp_broadcast_spend_month'")).toBe(1);
   });
 });
-

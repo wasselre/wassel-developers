@@ -60,6 +60,7 @@ describe('buy or rent', () => {
     ['انا مستأجر عندكم والمكيف خربان', false], ['متى موعد سداد الإيجار', false], ['عندي عمارة للإيجار ابيكم تسوقونها', false],
     ['ابي أأجر شقتي', false], ['I want to rent out my flat', false], ['ما ابي ايجار ابي تمليك', false], ['ابي اشتري شقة وأأجرها', false],
     ['ابغى اقدم على وظيفة', false],
+    ['ابي أبيع شقتي وعليها مستأجر', false], ['نقدم خدمات إدارة الأملاك والإيجار', false], ['ابي اجدد عقد الايجار', false],
   ])('renterTalk(%s) = %s', (said, expected) => {
     expect(renterTalk(said)).toBe(expected);
   });

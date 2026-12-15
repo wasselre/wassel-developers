@@ -24,7 +24,7 @@ export function buyerTalk(text: string): boolean {
 /** Renting words (the shared list and the spoken forms it misses), when the customer is not buying (review F1). */
 const MORE_RENT_WORDS = /(تاجير|استئجار|استيجار|ااجر|نستاجر|(?:^|\s)اجر(?:\s|$))/;
 /** A landlord letting their own place, or a current tenant: not someone looking to rent (review F1). */
-const NOT_A_RENTER = /(عندي\s+\S+(?:\s+\S+)?\s+لل?ايجار|ابي\s+ا?اجر\s+\S*ي\b|ابغى\s+ا?اجر\s+\S*ي\b|اجر\s+(?:شقتي|بيتي|فيلتي|عمارتي|محلي)|مستاجر\s+عندكم|انا\s+مستاجر|سداد\s+الايجار|دفع\s+الايجار|\brent\s+out\b|\blet\s+(?:out\s+)?my\b|\bmy\s+tenant|\bi\s+am\s+(?:a|your)\s+tenant|\bi'?m\s+(?:a|your)\s+tenant)/;
+const NOT_A_RENTER = /(عندي\s+\S+(?:\s+\S+)?\s+لل?ايجار|ابي\s+ا?اجر\s+\S*ي\b|ابغى\s+ا?اجر\s+\S*ي\b|اجر\s+(?:شقتي|بيتي|فيلتي|عمارتي|محلي)|مستاجر\s+عندكم|انا\s+مستاجر|عليها\s+مستاجر|خدمات\s+.{0,30}الايجار|اجدد\s+(?:عقد\s+)?الايجار|تجديد\s+(?:عقد\s+)?الايجار|سداد\s+الايجار|دفع\s+الايجار|\brent\s+out\b|\blet\s+(?:out\s+)?my\b|\bmy\s+tenant|\bi\s+am\s+(?:a|your)\s+tenant|\bi'?m\s+(?:a|your)\s+tenant)/;
 export function renterTalk(text: string): boolean {
     const t = fold(text);
     if (buyerTalk(text) || NOT_A_RENTER.test(t))

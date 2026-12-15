@@ -210,7 +210,7 @@ a.mp-rowline__name { text-decoration: none; }
 .mp-agent__entry:last-child { border-block-end: 0; }
 .mp-agent__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-8); }
 .mp-agent__what { min-width: 0; overflow-wrap: anywhere; font-weight: var(--standard-weight-medium); color: var(--standard-shade); }
-.mp-agent__head > .standard-button { flex: none; }
+.mp-agent__head > .standard-button-wrap { flex: none; }
 .mp-agent__what a { color: var(--standard-shade); }
 .mp-agent__why { font-size: var(--standard-text-14); line-height: var(--standard-line-paragraph); color: var(--standard-earth); }
 .mp-agent__meta { font-size: var(--standard-text-13); color: var(--standard-earth); }

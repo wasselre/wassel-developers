@@ -130,8 +130,8 @@ const log: AgentEntry[] = [
     reason_en: 'The cost per interested lead is 22% under target.', subject: 'spend', subject_id: uuid(30), project_id: P1, project_name: 'مشروع الواحة', request_id: uuid(701), request_status: 'approved', link: `/m/campaigns/${uuid(30)}`, at: at(3), mkt_client_id: CLIENT },
 ];
 
-// Work sent back to the person viewing, with a note: one returned post.
-let returned = [{ id: uuid(900), title_ar: 'منشور افتتاح مشروع الواحة', title_en: 'Al Waha opening post',
+// Work sent back to the person viewing, with a note: one returned post, its name long and unbroken so a phone row must wrap it.
+let returned = [{ id: uuid(900), title_ar: 'منشور افتتاح مشروع الواحة AlWahaGardenVillasOpeningReelFinalCutVertical2027', title_en: 'Al Waha opening post AlWahaGardenVillasOpeningReelFinalCutVertical2027',
   note: 'السعر في التصميم قديم؛ حدّثه إلى 1.2 مليون ثم أرسله.', url: '/m/content/' + uuid(901), at: at(0.2) }];
 
 const wait = <T,>(v: T) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(v)), 120));

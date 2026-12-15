@@ -30,15 +30,17 @@ INSERT INTO public.app_mkt_eng_tick_state(id) VALUES (true) ON CONFLICT (id) DO 
 ALTER TABLE public.app_mkt_eng_tick_state ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_mkt_eng_tick_state FROM PUBLIC, anon, authenticated;
 
--- A comment the AI was sent but did not read is not sent again for 10 minutes, and after 3 tries it is left for a
--- person to read by hand. Additive columns; existing rows start untried.
+-- The timer does not resend a comment for 10 minutes after a try, and gives up after the AI answered 3 times without
+-- reading it (a failed call only delays it). A person's own read from the analysis page takes every unread item.
+-- Additive columns; existing rows start untried.
 ALTER TABLE public.app_mkt_eng_items
   ADD COLUMN IF NOT EXISTS read_tries smallint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS read_tried_at timestamptz;
 
 CREATE FUNCTION app_private.mkt_eng_readable(i public.app_mkt_eng_items) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT i.read_tries < 3 AND (i.read_tried_at IS NULL OR i.read_tried_at <= now() - interval '10 minutes')
+  SELECT auth.uid() IS NOT NULL
+      OR (i.read_tries < 3 AND (i.read_tried_at IS NULL OR i.read_tried_at <= now() - interval '10 minutes'))
 $$;
 REVOKE ALL ON FUNCTION app_private.mkt_eng_readable(public.app_mkt_eng_items) FROM PUBLIC, anon, authenticated;
 
@@ -71,14 +73,14 @@ BEGIN
        ORDER BY i.sent_at DESC LIMIT lim) q), '[]'::jsonb));
 END $$;
 
--- The server marks what it sent to the AI (after the call answered or failed, never after a budget refusal).
--- Only unread items move; a reading saved in the same call already took them out.
-CREATE FUNCTION public.app_mkt_eng_read_tried(p_ids uuid[]) RETURNS integer
+-- The server marks what it sent to the AI: after the call answered, a try (p_counts); after it failed, only the
+-- time, so an outage delays reading and never gives up on it. Never after a budget refusal. Only unread items move.
+CREATE FUNCTION public.app_mkt_eng_read_tried(p_ids uuid[], p_counts boolean DEFAULT true) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE n int;
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'service_only' USING ERRCODE = 'WS403'; END IF;
-  UPDATE public.app_mkt_eng_items SET read_tries = least(read_tries + 1, 100), read_tried_at = now()
+  UPDATE public.app_mkt_eng_items SET read_tries = CASE WHEN p_counts THEN least(read_tries + 1, 100) ELSE read_tries END, read_tried_at = now()
    WHERE id = ANY ((coalesce(p_ids, '{}'::uuid[]))[1:40]) AND read_by IS NULL AND direction = 'in';
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
@@ -140,9 +142,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.app_mkt_eng_due(), public.app_mkt_eng_tick_note(jsonb), public.app_mkt_eng_tick_claim(),
-  public.app_mkt_eng_read_tried(uuid[]), public.app_mkt_eng_timer_ready() FROM PUBLIC, anon, authenticated;
+  public.app_mkt_eng_read_tried(uuid[], boolean), public.app_mkt_eng_timer_ready() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_eng_due(), public.app_mkt_eng_tick_note(jsonb), public.app_mkt_eng_tick_claim(),
-  public.app_mkt_eng_read_tried(uuid[]) TO service_role;
+  public.app_mkt_eng_read_tried(uuid[], boolean) TO service_role;
 GRANT EXECUTE ON FUNCTION public.app_mkt_eng_timer_ready() TO authenticated, service_role;
 
 DO $cron$

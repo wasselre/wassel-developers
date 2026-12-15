@@ -180,19 +180,20 @@ async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string
   const batch = data as { remaining: number; items: { id: string; body: string; platform: string; kind: string; post: string; project: string | null }[] };
   if (!batch.items.length) return { read: 0, asked: 0, remaining: 0 };
   const ids = batch.items.map((i) => i.id);
-  // What was sent and is still unread waits 10 minutes and is given up after 3 tries (app_mkt_eng_read_tried), so a
-  // comment the AI never reads cannot spend the budget again and again. A budget refusal sent nothing.
-  const tried = () => writer.rpc('app_mkt_eng_read_tried', { p_ids: ids });
+  // What was sent and is still unread waits 10 minutes before the timer resends it, and the timer gives up after the
+  // AI answered 3 times without reading it (app_mkt_eng_read_tried), so it cannot spend the budget again and again.
+  // A failed call only delays it; a budget refusal sent nothing.
+  const tried = (counts: boolean) => writer.rpc('app_mkt_eng_read_tried', { p_ids: ids, p_counts: counts });
   let result: import('zod').infer<typeof ReadingsSchema>;
   try {
     result = await structured(client, cap.readModel, READ_SYSTEM, ReadingsSchema, readPrompt(batch.items), 8_000);
   } catch (err) {
-    if (!isAiBudgetRefusal(err)) await tried();
+    if (!isAiBudgetRefusal(err)) await tried(false);
     throw err;
   }
   const readings = keepAsked(result.readings, new Set(ids));
   const { data: n, error: applyError } = await writer.rpc('app_mkt_eng_analysis_apply', { p_readings: readings });
-  await tried();
+  await tried(true);
   if (applyError) return dbError(applyError);
   return { read: Number(n ?? 0), asked: ids.length, remaining: Math.max(0, batch.remaining - batch.items.length) };
 }

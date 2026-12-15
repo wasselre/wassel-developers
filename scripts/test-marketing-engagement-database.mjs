@@ -313,12 +313,14 @@ await check('the timer: due only with work, rests when told, and people cannot r
   // A comment the AI was sent but did not read: not offered again for 10 minutes, given up after 3 tries.
   await rpc('manager', 'app_mkt_eng_settings_save', { analysis_on_arrival: true });
   await service('app_mkt_eng_tick_note', { switch_on: true, synced: true, sync_on_seconds: 0, read_rest_seconds: 0 });
-  await refused(() => asApi('manager', `select public.app_mkt_eng_read_tried('{}'::uuid[])`), /permission denied|service_only/);
+  await refused(() => asApi('manager', `select public.app_mkt_eng_read_tried('{}'::uuid[], true)`), /permission denied|service_only/);
   const batch = await service('app_mkt_eng_analysis_batch', {});
   const ids = batch.items.map((i) => i.id);
   assert.ok(ids.length > 0);
   await db.exec(`SET ROLE service_role`);
-  try { await q(`select public.app_mkt_eng_read_tried($1::uuid[])`, [ids]); } finally { await reset(); }
+  // A failed call: only delays.
+  try { await q(`select public.app_mkt_eng_read_tried($1::uuid[], false)`, [ids]); } finally { await reset(); }
+  assert.equal(Number((await q(`select max(read_tries) n from app_mkt_eng_items where id = any($1::uuid[])`, [ids]))[0].n), 0, 'a failure is not a try');
   assert.equal((await service('app_mkt_eng_analysis_batch', {})).items.length, 0, 'just tried: not offered again');
   assert.equal(await service('app_mkt_eng_due'), false, 'just tried: no work');
   await q(`update app_mkt_eng_items set read_tried_at = now() - interval '11 minutes' where id = any($1::uuid[])`, [ids]);
@@ -326,6 +328,10 @@ await check('the timer: due only with work, rests when told, and people cannot r
   await q(`update app_mkt_eng_items set read_tries = 3 where id = any($1::uuid[])`, [ids]);
   assert.equal((await service('app_mkt_eng_analysis_batch', {})).items.length, 0, 'given up after 3 tries');
   assert.equal(await service('app_mkt_eng_due'), false);
+  // A person's own read still takes them.
+  await rpc('manager', 'app_mkt_eng_settings_save', { analysis_enabled: true });
+  const mine = await rpc('manager', 'app_mkt_eng_analysis_batch', {});
+  assert.ok(ids.every((id) => mine.items.some((i) => i.id === id)), 'a person\'s read takes given-up items');
   const job = await q(`select schedule, command from cron.job where jobname = 'app-mkt-eng-tick'`).catch(() => []);
   if (job.length) {
     assert.equal(job[0].schedule, '30 seconds');

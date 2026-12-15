@@ -1,0 +1,427 @@
+// Local PGlite checks for the shared unit (migration 20261218300000_shared_unit.sql, docs/shared-unit.md,
+// owner-approved rules research/shared-unit/APPROVED-RULES.md). Every rule of section 3 has its check,
+// on the real Sales chain (reservations, deals, transfers) and the real Property Management chain.
+// Synthetic data only; nothing is sent anywhere.
+// Run with: node scripts/test-shared-unit-database.mjs
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync } from 'node:fs';
+import { bootLeadToKeys, FEATURE, load, U } from './lib/lead-to-keys-database.mjs';
+
+const db = await bootLeadToKeys();
+for (const file of FEATURE) if (existsSync('supabase/migrations/' + file)) await load(db, file);
+await load(db, '_workspace_kinds.sql');
+// The WhatsApp assistant's two functions PM's leasing migration patches; that chain is not loaded here.
+await db.exec(`
+  CREATE FUNCTION app_private.wa_agent_block(p_phone text, p_chat text, p_at timestamptz, p_a boolean, p_b boolean) RETURNS text LANGUAGE plpgsql AS $f$
+  DECLARE c record; BEGIN
+ IF c.status='paused' THEN RETURN 'paused'; END IF;
+  RETURN NULL; END $f$;
+  CREATE FUNCTION app_private.wa_agent_followup_tick(p_n integer) RETURNS integer LANGUAGE plpgsql AS $f$
+  DECLARE why text; BEGIN IF why IN ('human','paused','opted_out','reply_cap') THEN RETURN 1; END IF; RETURN 0; END $f$;`);
+for (const s of ['_property_management_foundations.sql', '_property_management_portfolio.sql', '_property_management_leasing.sql',
+  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql']) await load(db, s);
+// What the real chain has and this one does not, as the Finance checks add it.
+await db.exec(`
+  CREATE OR REPLACE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+    $f$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $f$;
+  CREATE TABLE IF NOT EXISTS public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ADD COLUMN IF NOT EXISTS confidentiality text, ADD COLUMN IF NOT EXISTS document_type text;`);
+for (const name of readdirSync('supabase/migrations').filter((n) => n.includes('_shared_groundwork')).sort()) await load(db, name.slice(14));
+for (const s of ['_pm_fixes_intake.sql', '_pm_fixes_r9.sql', '_pm_routing.sql']) await load(db, s);
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
+
+// What the roles held before this feature, to prove nobody's access changes.
+const grantsBefore = await q(`select role_id, permission_key, scope from app_workspace_role_permissions order by 1, 2`);
+await load(db, '20261218300000_shared_unit.sql');
+
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const PM = await scalar(`select id from app_workspaces where kind='property'`);
+const role = async (ws, key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [ws, key]);
+await as(U.owner);
+const access = async (ws, action, payload) => scalar('select public.app_access_save($1,$2,$3)', [ws, action, JSON.stringify(payload)]);
+await access(SALES, 'member_save', { user_id: U.manager, role_ids: [await role(SALES, 'manager')] });
+await access(SALES, 'member_save', { user_id: U.yusuf, role_ids: [await role(SALES, 'agent')] });
+await access(SALES, 'member_save', { user_id: U.nora, role_ids: [await role(SALES, 'agent')] });
+await access(PM, 'member_save', { user_id: U.lead, role_ids: [await role(PM, 'leasing_agent')] });
+await reset();
+await q(`update app_capacity set per_day = 1000`);
+
+const model = async (name) => scalar('select id from models where name=$1', [name]);
+const data = async (id) => scalar('select data from records where id=$1', [id]);
+const insert = async (name, d, id = crypto.randomUUID()) => {
+  await q('insert into records(id,model_id,data) values($1,$2,$3)', [id, await model(name), JSON.stringify(d)]);
+  return id;
+};
+let phoneSeq = 0;
+const nextPhone = () => '05514' + String(10000 + ++phoneSeq);
+const client = async (owner) => insert('clients', { client_name: 'Synthetic buyer ' + (phoneSeq + 1), phone_number: nextPhone(), initial_action: 'none', client_owner: owner });
+const inv = async (user, action, unit, tx, payload = {}) => asUser(user, () => scalar('select public.app_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify(payload)]));
+const generate = async (user, unitId, clientId) => {
+  const price = (await data(unitId)).total_price;
+  return asUser(user, () => scalar('select public.app_generate_reservation($1,$2,$3,$4)', [crypto.randomUUID(), unitId, JSON.stringify({
+    client_id: clientId, sales_rep: user, agreed_price: price, reservation_amount: 999, reservation_days: 30, payment_status: 'pending',
+    document_fields: { client_id_number: '1000000001', client_phone: '0551234567' } }), JSON.stringify({ type: 'doc', content: [] })]));
+};
+const deal = async (user, action, tx, payload = {}) => asUser(user, () => scalar('select public.app_deal_action($1,$2,$3)', [action, tx, JSON.stringify(payload)]));
+const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
+{
+  const f = await asUser(U.manager, () => scalar('select public.app_reservation_form_get()'));
+  await asUser(U.manager, () => scalar('select public.app_reservation_form_save($1,$2)', [JSON.stringify({ ...f.form, title: 'Synthetic reservation form',
+    terms: ['Synthetic term'], bank: { name: 'Synthetic bank', account_name: 'Synthetic developer', iban: 'SA' + '0'.repeat(22) }, fee: 999, days: 30,
+    signatory: { name: 'Synthetic Signatory', title: 'Manager' }, signature_image: PNG }), f.version]));
+}
+const DEV = await insert('developers', { name: 'Synthetic Developer Co' }).catch(async () => {
+  await q(`insert into models(name) values('developers') on conflict do nothing`);
+  return insert('developers', { name: 'Synthetic Developer Co' });
+});
+const PJ = await insert('all_projects', { project_name: 'Synthetic shared project', developer: DEV });
+let unitSeq = 0;
+const PLAN = { plan: 'Ten sixty thirty', down: 10, before_handover: 60, on_handover: 30, after_handover: 0 };
+const mkUnit = async (extra = {}) => insert('units', { project_id: PJ, unit_number: 'S' + (++unitSeq), total_price: 900000, unit_status: 'available', unit_type: 'شقة', payment_plans: [PLAN], ...extra });
+const file = async (tx, owner, mime = 'application/pdf') => {
+  const id = crypto.randomUUID();
+  await q(`insert into files(id,mime_type,record_id,uploaded_by_user_id,storage_path) values($1,$2,$3,$4,$5)`, [id, mime, tx, owner, 'synthetic/' + id]);
+  return id;
+};
+/** A request sent and signed; `paid` adds the payment receipt (a firm commitment). */
+const request = async (unit, { owner = U.yusuf, paid = true } = {}) => {
+  const c = await client(owner);
+  const tx = (await generate(owner, unit, c)).transaction_id;
+  await inv(owner, 'mark_reservation_sent', unit, tx, { channel: 'other' });
+  await inv(owner, 'attach_reservation_file', unit, tx, { kind: 'signed_document', file_id: await file(tx, owner) });
+  if (paid) await inv(owner, 'attach_reservation_file', unit, tx, { kind: 'payment_evidence', file_id: await file(tx, owner, 'image/jpeg') });
+  return { c, tx, owner, unit };
+};
+const setData = async (id, patch) => {
+  await db.exec(`select set_config('app.inventory_action','on',false)`);
+  try { await q('update records set data = data || $2::jsonb where id = $1', [id, JSON.stringify(patch)]); }
+  finally { await db.exec(`select set_config('app.inventory_action','off',false)`); }
+};
+const parts = async (unit, view = 'inventory', user = U.owner) => asUser(user, () => scalar('select public.app_unit_parts($1,null,$2)', [unit, view]));
+const offers = async (user, unit, sale, rent, withTenant = false, reason = null) =>
+  asUser(user, () => scalar('select public.app_unit_offers_set($1,$2,$3,$4,$5)', [unit, sale, rent, withTenant, reason]));
+const pmUnitOf = async (unit) => scalar(`select id from app_pm_units where inventory_unit_id=$1 and status='active'`, [unit]);
+let leaseSeq = 0;
+/** A lease on the PM unit, written as PM's own steps write it (straight to the table, so the triggers decide). */
+const lease = async (pmUnit, status, { ends = '2027-03-31', starts = '2026-04-01' } = {}) => scalar(
+  `insert into app_pm_leases(workspace_id, pm_unit_id, number, status, starts_on, ends_on) values($1,$2,$3,$4,$5,$6) returning id`,
+  [PM, pmUnit, 'L-SU-' + (++leaseSeq), status, starts, ends]);
+const code = async (promise) => { try { await promise; return null; } catch (e) { await reset(); return String(e.message).split(':')[0]; } };
+
+let passed = 0;
+async function test(label, body) {
+  try { await body(); await reset(); console.log('ok ' + label); passed++; }
+  catch (e) { console.error('FAIL ' + label + '\n  ' + e.message, e.where ?? ''); await reset(); process.exitCode = 1; }
+}
+
+// ================================================================ migration and access
+await test('migration: nobody loses access, and each new key goes exactly to the roles that held the access it follows', async () => {
+  const after = await q(`select role_id, permission_key, scope from app_workspace_role_permissions order by 1, 2`);
+  const key = (r) => `${r.role_id}|${r.permission_key}|${r.scope}`;
+  const afterSet = new Set(after.map(key));
+  for (const r of grantsBefore) assert.ok(afterSet.has(key(r)), 'kept ' + key(r));
+  const NEW = { 'projects.unit_parts_view': 'projects.view', 'projects.units_offer': 'projects.edit', 'projects.units_block': 'projects.edit',
+    'deals.unit_parts_view': 'deals.view', 'deals.management_offer': 'deals.view', 'pm.unit_parts.view': 'pm.properties.view' };
+  const added = after.filter((r) => !grantsBefore.some((b) => key(b) === key(r)));
+  for (const r of added) assert.ok(NEW[r.permission_key], 'only the new keys are added: ' + r.permission_key);
+  for (const [k, from] of Object.entries(NEW)) {
+    const holders = new Set(grantsBefore.filter((r) => r.permission_key === from).map((r) => r.role_id));
+    const got = new Set(after.filter((r) => r.permission_key === k).map((r) => r.role_id));
+    assert.deepEqual([...got].sort(), [...holders].sort(), k + ' follows ' + from);
+  }
+  for (const k of Object.keys(NEW)) assert.ok(await scalar('select label_ar from app_permission_catalog where key=$1', [k]), k + ' has an Arabic label');
+});
+
+await test('migration: old fields stay as they were and read as the parts', async () => {
+  const unit = await mkUnit();
+  await setData(unit, { unit_status: 'requested_reservation' });
+  const p = await parts(unit);
+  assert.equal(p.sale.state, 'reservation_requested');
+  assert.equal(p.sale.legacy_status, 'requested_reservation');
+  assert.equal((await data(unit)).unit_status, 'requested_reservation', 'the inventory status is not rewritten');
+  assert.equal(p.rent.state, 'not_for_rent');
+  assert.equal(p.condition.state, 'ready');
+  assert.equal(p.owner.kind, 'developer');
+  assert.equal(p.owner.developer.name, 'Synthetic Developer Co');
+});
+
+// ================================================================ the owner chooses
+await test('3.1 the owner chooses per unit: for sale, for rent or both, under its own permission, and logged', async () => {
+  const unit = await mkUnit();
+  let p = await parts(unit);
+  assert.deepEqual([p.offers.for_sale, p.offers.for_rent], [true, false], 'a developer unit is for sale until chosen otherwise');
+  assert.equal(await code(offers(U.nora, unit, true, true)), 'permission_required');
+  p = await offers(U.owner, unit, true, true);
+  assert.equal(p.sale.state, 'available');
+  assert.equal(p.rent.state, 'available', 'both offers can be open at once');
+  assert.ok(await pmUnitOf(unit), 'renting puts the unit in Property Management, its facts still in Inventory');
+  p = await offers(U.owner, unit, false, true, false, 'Owner keeps it to rent');
+  assert.equal(p.sale.state, 'not_for_sale');
+  const ev = await q(`select kind, before, after, reason, actor_id from app_unit_events where unit_id=$1 and kind='offers_changed' order by id`, [unit]);
+  assert.equal(ev.length, 2);
+  assert.equal(ev[1].reason, 'Owner keeps it to rent');
+  assert.equal(ev[1].actor_id, U.owner);
+  assert.equal(await code(generate(U.yusuf, unit, await client(U.yusuf))), 'unit_not_for_sale');
+});
+
+// ================================================================ first firm commitment wins
+await test('3.2 a paid reservation closes the rent offer; a lease cannot then be signed', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const r = await request(unit, { paid: true });
+  const p = await parts(unit);
+  assert.equal(p.rent.state, 'not_for_rent');
+  assert.equal(p.rent.closed_by, 'paid_reservation');
+  assert.equal(await code(lease(pmu, 'approved')), 'unit_committed_to_sale');
+  assert.ok(await lease(pmu, 'draft'), 'a lease draft is not a commitment');
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  assert.equal((await parts(unit)).rent.closed_by, 'reserved');
+});
+
+await test('3.2 an inquiry or an unpaid request closes nothing; the signed lease then wins over it', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const r = await request(unit, { paid: false });
+  assert.equal((await parts(unit)).rent.state, 'available', 'an unpaid request does not close the rent offer');
+  await lease(pmu, 'approved', { ends: '2027-03-31' });
+  const p = await parts(unit);
+  assert.equal(p.rent.state, 'leased');
+  assert.equal(p.rent.until, '2027-03-31');
+  assert.equal(await code(inv(U.yusuf, 'attach_reservation_file', unit, r.tx, { kind: 'payment_evidence', file_id: await file(r.tx, U.yusuf, 'image/jpeg') })), 'unit_leased');
+  assert.equal(await code(generate(U.nora, unit, await client(U.nora))), 'unit_leased');
+});
+
+await test('3.2 a cancelled reservation reopens the other offer', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  assert.equal((await parts(unit)).rent.state, 'not_for_rent');
+  await inv(U.manager, 'cancel_reservation', unit, r.tx, { reason: 'Client withdrew', refund_amount: 0 }).catch(async () =>
+    inv(U.owner, 'cancel_reservation', unit, r.tx, { reason: 'Client withdrew', refund_amount: 0 }));
+  assert.equal((await data(r.tx)).reservation_status, 'cancelled');
+  const p = await parts(unit);
+  assert.equal(p.rent.state, 'available');
+  assert.equal(p.sale.state, 'available');
+  assert.ok(await lease(await pmUnitOf(unit), 'approved'), 'a lease can be signed again');
+});
+
+await test('3.2 two commitments at once: the reservation and the lease serialise on one unit lock', async () => {
+  const src = await scalar(`select pg_get_functiondef('app_private.unit_sale_gate(uuid,text)'::regprocedure)`);
+  const rent = await scalar(`select pg_get_functiondef('app_private.unit_rent_gate(uuid)'::regprocedure)`);
+  assert.match(src, /unit_commit_lock\(p_unit\)/);
+  assert.match(rent, /unit_commit_lock\(inv\)/);
+});
+
+// ================================================================ the sale moves ownership
+let T = {};
+await test('3.3 at transfer the buyer becomes the owner, the unit leaves the developer\'s offers, and the buyer is asked about management', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  await deal(U.yusuf, 'set_method', r.tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', r.tx, { status: 'completed', deed_number: 'D-SU-1', date: '2026-12-01' });
+  const p = await parts(unit, 'sales');
+  assert.equal(p.sale.state, 'transferred');
+  assert.equal(p.owner.kind, 'buyer');
+  assert.equal(p.owner.client_id, r.c);
+  assert.deepEqual([p.offers.for_sale, p.offers.for_rent], [false, false]);
+  assert.equal(p.rent.state, 'not_for_rent', 'the unit leaves the developer\'s stock for rent');
+  assert.equal(p.management.buyer_question.answer, null, 'the question waits for an answer');
+  const ev = await q(`select before, after from app_unit_events where unit_id=$1 and kind='owner_changed'`, [unit]);
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].before.kind, 'developer');
+  assert.equal(ev[0].after.since, '2026-12-01');
+  assert.equal(await code(offers(U.owner, unit, true, false)), 'unit_transferred');
+  T = { unit, r };
+});
+
+await test('3.3 «هل يرغب المشتري أن ندير وحدته؟» yes makes the owner and a draft management agreement in PM, once', async () => {
+  const transfer = await scalar(`select transfer_id from app_unit_management_offers where unit_id=$1`, [T.unit]);
+  assert.equal(await code(asUser(U.outsider, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'yes']))), 'permission_required');
+  const out = await asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'yes']));
+  assert.ok(out.agreement_id);
+  const agr = await q(`select a.status, a.owner_party_id, p.client_id from app_pm_agreements a join app_pm_parties p on p.id=a.owner_party_id where a.id=$1`, [out.agreement_id]);
+  assert.equal(agr[0].status, 'draft', 'PM approves it as any agreement');
+  assert.equal(agr[0].client_id, T.r.c, 'the owner is the same person as the Sales buyer');
+  const own = await q(`select share::int, effective_from::text from app_pm_ownership where pm_unit_id=$1 and party_id=$2`, [out.pm_unit_id, out.party_id]);
+  assert.deepEqual(own, [{ share: 100, effective_from: '2026-12-01' }]);
+  const p = await parts(T.unit, 'property', U.owner);
+  assert.equal(p.management.pending, true);
+  assert.equal(p.offers.for_rent, true, 'the new owner\'s managed unit is for rent');
+  assert.equal(await code(asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'no']))), 'already_answered');
+  const roles = await asUser(U.owner, () => scalar('select public.app_person_roles($1,$2)', ['client', T.r.c]));
+  assert.ok(roles.roles.includes('buyer') && roles.roles.includes('owner'), 'a buyer becomes an owner: ' + roles.roles);
+});
+
+await test('3.3 a no is recorded and makes nothing in PM', async () => {
+  const unit = await mkUnit();
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  await deal(U.yusuf, 'set_method', r.tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', r.tx, { status: 'completed', deed_number: 'D-SU-2' });
+  const transfer = await scalar(`select transfer_id from app_unit_management_offers where unit_id=$1`, [unit]);
+  const out = await asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2,$3)', [transfer, 'no', 'Lives in it himself']));
+  assert.equal(out.answer, 'no');
+  assert.equal(await pmUnitOf(unit), null);
+  assert.equal(await scalar(`select reason from app_unit_events where unit_id=$1 and kind='management_offer_answered'`, [unit]), 'Lives in it himself');
+});
+
+// ================================================================ sale with a tenant
+await test('3.4 a leased unit can still be sold: Sales sees «مؤجرة حتى …», the lease carries over and rent from the transfer goes to the buyer', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const landlord = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'organisation','Synthetic Developer Co') returning id`, [PM]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-01-01')`, [PM, pmu, landlord]);
+  const leaseId = await lease(pmu, 'active', { ends: '2027-03-31' });
+  let p = await parts(unit, 'sales');
+  assert.equal(p.sale.state, 'not_for_sale');
+  assert.equal(p.sale.closed_by, 'leased', 'the signed lease closed the sale offer');
+  assert.equal(p.owner.kind, 'managed_landlord');
+  assert.equal(await code(generate(U.yusuf, unit, await client(U.yusuf))), 'unit_leased');
+  p = await offers(U.owner, unit, true, true, true, 'Owner sells with the tenant');
+  assert.equal(p.sale.state, 'available');
+  assert.equal(p.sale.with_tenant, true);
+  assert.equal(p.rent.state, 'leased');
+  assert.equal(p.rent.until, '2027-03-31', 'Sales sees the lease end');
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  await deal(U.yusuf, 'set_method', r.tx, { payment_method: 'cash' });
+  await deal(U.yusuf, 'transfer_step', r.tx, { status: 'completed', deed_number: 'D-SU-3', date: '2026-12-10' });
+  assert.equal(await scalar(`select status from app_pm_leases where id=$1`, [leaseId]), 'active', 'the lease carries over unchanged');
+  const owners = await q(`select p.client_id, o.share::int, o.effective_from::text, o.effective_to::text from app_pm_ownership o join app_pm_parties p on p.id=o.party_id
+    where o.pm_unit_id=$1 order by o.effective_from`, [pmu]);
+  assert.deepEqual(owners, [{ client_id: null, share: 100, effective_from: '2026-01-01', effective_to: '2026-12-09' },
+    { client_id: r.c, share: 100, effective_from: '2026-12-10', effective_to: null }], 'rent from the transfer date belongs to the buyer');
+  const carried = await q(`select details from app_unit_events where unit_id=$1 and kind='lease_carried_over'`, [unit]);
+  assert.equal(carried[0].details.lease_id, leaseId);
+  assert.equal(carried[0].details.rent_to_buyer_from, '2026-12-10');
+  p = await parts(unit, 'property');
+  assert.equal(p.owner.kind, 'buyer');
+  assert.equal(p.rent.state, 'leased');
+});
+
+// ================================================================ maintenance pauses both offers
+await test('3.5 maintenance or "not usable" pauses both offers until the unit is ready again', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  await q(`update app_pm_units set readiness='repair' where id=$1`, [pmu]);
+  let p = await parts(unit);
+  assert.equal(p.condition.state, 'under_maintenance');
+  assert.equal(p.sale.paused, true);
+  assert.equal(p.rent.paused, true);
+  assert.equal(await code(generate(U.yusuf, unit, await client(U.yusuf))), 'unit_paused');
+  assert.equal(await code(lease(pmu, 'approved')), 'unit_paused');
+  await q(`update app_pm_units set readiness='blocked' where id=$1`, [pmu]);
+  assert.equal((await parts(unit)).condition.state, 'not_usable');
+  await q(`update app_pm_units set readiness='ready' where id=$1`, [pmu]);
+  const req = await scalar(`insert into app_pm_requests(workspace_id, pm_unit_id, source, title, blocks_letting) values($1,$2,'staff','Water leak',true) returning id`, [PM, pmu]);
+  assert.equal((await parts(unit)).condition.state, 'under_maintenance', 'an open repair that stops letting pauses too');
+  await q(`update app_pm_requests set status='completed' where id=$1`, [req]);
+  p = await parts(unit);
+  assert.equal(p.condition.state, 'ready');
+  assert.equal(p.sale.paused, false);
+  assert.ok((await generate(U.yusuf, unit, await client(U.yusuf))).transaction_id, 'ready again: the sale takes requests');
+});
+
+// ================================================================ price changes feed Marketing
+await test('3.6 a price change is an event Marketing\'s outdated-materials warnings read', async () => {
+  const unit = await mkUnit();
+  const since = await scalar('select now()');
+  await setData(unit, { total_price: 950000 });
+  await setData(unit, { unit_number: 'renamed' });
+  await offers(U.owner, unit, true, true);
+  await q(`update app_pm_units set asking_rent=60000 where id=$1`, [await pmUnitOf(unit)]).catch(() => null);
+  const changes = await asUser(U.owner, () => scalar('select public.app_unit_price_changes($1,$2)', [since, PJ]));
+  const sale = changes.filter((c) => c.unit_id === unit && c.kind === 'price_changed');
+  assert.equal(sale.length, 1, 'only the price, not other edits');
+  assert.equal(sale[0].before.total_price, 900000);
+  assert.equal(sale[0].after.total_price, 950000);
+  assert.equal(sale[0].project_id, PJ);
+  assert.equal(await code(asUser('00000000-0000-4000-8000-000000009999', () => scalar('select public.app_unit_price_changes($1)', [since]))), 'sign_in_required');
+});
+
+// ================================================================ blocking
+await test('2 blocking is the one manual action: its own permission, a reason, and logged', async () => {
+  const unit = await mkUnit();
+  await q(`delete from app_workspace_role_permissions where permission_key='projects.units_block'`);
+  const inventoryWs = await scalar(`select id from app_workspaces where kind='inventory'`);
+  const editor = await role(inventoryWs, 'manager');
+  assert.ok(editor, 'the inventory workspace has its manager role');
+  if (editor) await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values($1,'projects.edit','all') on conflict do nothing`, [editor]);
+  if (editor) await asUser(U.owner, () => access(inventoryWs, 'member_save', { user_id: U.service, role_ids: [editor] }));
+  if (editor) assert.equal(await code(inv(U.service, 'block', unit, null, { notes: 'Owner hold' })), 'Approved administrator access required', 'projects.edit alone no longer blocks');
+  assert.match(String(await code(inv(U.owner, 'block', unit, null, {}))), /reason/);
+  await inv(U.owner, 'block', unit, null, { notes: 'Held for the owner\'s family' });
+  const p = await parts(unit);
+  assert.equal(p.hold.blocked, true);
+  assert.equal(p.hold.reason, 'Held for the owner\'s family');
+  assert.equal(await scalar(`select count(*)::int from app_inventory_events where unit_id=$1 and action='block'`, [unit]), 1);
+});
+
+// ================================================================ people and inquiries
+await test('4 one person record: a Sales client who rents is the same person, with the tenant and buyer roles from their records', async () => {
+  const c = await client(U.yusuf);
+  const routed = await asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3,$4)', ['rent', JSON.stringify({ client_id: c }), null, 'sales']));
+  assert.equal(routed.route, 'property');
+  const party = await q(`select client_id from app_pm_parties where id=$1`, [routed.party_id]);
+  assert.equal(party[0].client_id, c, 'the PM person is linked to the Sales client');
+  const again = await asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3,$4)', ['rent', JSON.stringify({ client_id: c }), null, 'sales']));
+  assert.equal(again.enquiry_id, routed.enquiry_id, 'an open enquiry is reused, not doubled');
+  assert.equal(again.person_id, routed.person_id);
+  const links = await q(`select kind from app_person_links where person_id=$1 order by kind`, [routed.person_id]);
+  assert.deepEqual(links.map((l) => l.kind), ['client', 'pm_party']);
+  const roles = await asUser(U.owner, () => scalar('select public.app_person_roles($1,$2)', ['client', c]));
+  assert.deepEqual(roles.roles, []);
+  const pmu = await scalar(`select id from app_pm_units limit 1`);
+  const l = await scalar(`insert into app_pm_leases(workspace_id, pm_unit_id, number, status, imported) values($1,$2,'L-SU-T','active',true) returning id`, [PM, pmu]);
+  await q(`insert into app_pm_lease_parties(lease_id, party_id, role) values($1,$2,'tenant')`, [l, routed.party_id]);
+  assert.ok((await asUser(U.owner, () => scalar('select public.app_person_roles($1,$2)', ['client', c]))).roles.includes('tenant'));
+  assert.ok(await scalar(`select count(*)::int from app_person_links where kind='developer' and ref_id=$1`, [DEV]), 'the developer is a record of the same kind');
+});
+
+await test('5 inquiries: buying goes to Sales, renting to PM «التأجير والعقود», on the same person; the agent uses the same route', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const phone = '0551999001';
+  await db.exec('SET ROLE service_role');
+  const rent = await scalar('select public.app_inquiry_route_agent($1,$2,$3)', ['rent', JSON.stringify({ name: 'Synthetic renter', phone }), unit]);
+  await reset();
+  assert.equal(rent.route, 'property');
+  const enq = await q(`select source, pm_unit_id, status from app_pm_enquiries where id=$1`, [rent.enquiry_id]);
+  assert.deepEqual(enq[0], { source: 'whatsapp', pm_unit_id: await pmUnitOf(unit), status: 'new' });
+  const buy = await asUser(U.yusuf, () => scalar('select public.app_inquiry_route($1,$2,$3,$4)', ['buy', JSON.stringify({ phone }), unit, 'phone']));
+  assert.equal(buy.route, 'sales');
+  assert.equal(await code(asUser(U.yusuf, () => scalar('select public.app_inquiry_route($1,$2)', ['rent', JSON.stringify({ name: 'x', phone })]))), 'permission_required');
+  assert.ok(await asUser(U.lead, () => scalar('select public.app_inquiry_route($1,$2)', ['rent', JSON.stringify({ name: 'Synthetic renter', phone })])), 'a leasing agent routes renting');
+  assert.equal(await code(asUser(U.yusuf, () => scalar('select public.app_inquiry_route_agent($1,$2)', ['rent', JSON.stringify({ name: 'x' })]))), 'permission denied for function app_inquiry_route_agent');
+  assert.equal(await scalar(`select count(*)::int from app_unit_events where unit_id=$1 and kind='inquiry_routed'`, [unit]), 2);
+});
+
+// ================================================================ the strip's access
+await test('6 the strip is read under each workspace\'s own key; a rent part shows in Sales and PM alike', async () => {
+  const unit = await mkUnit();
+  const held = await q(`delete from app_workspace_role_permissions where permission_key='projects.unit_parts_view' returning role_id, permission_key, scope`);
+  assert.equal(await code(parts(unit, 'inventory', U.outsider)), 'permission_required', 'without the key the line is refused');
+  for (const r of held) await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values($1,$2,$3)`, [r.role_id, r.permission_key, r.scope]);
+  assert.ok(await parts(unit, 'inventory', U.outsider), 'with it, as before');
+  assert.equal(await code(parts(unit, 'property', U.yusuf)), 'permission_required');
+  const p = await parts(unit, 'sales', U.yusuf);
+  assert.equal(p.sale.state, 'available');
+  assert.equal(p.can.offers, false);
+  assert.equal(await code(parts(unit, 'property', U.owner)), 'permission_required', 'a unit not in PM has no PM line');
+  await offers(U.owner, unit, true, true);
+  assert.equal((await parts(unit, 'property', U.owner)).rent.state, 'available');
+});
+
+console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

@@ -167,7 +167,7 @@ async function unitPlans(sb: SupabaseClient, projectId: string): Promise<{ unitT
   const rows: { data: Record<string, unknown> }[] = [];
   for (let from = 0; ; from += 500) {
     const r = await sb.from('records').select('id, data').eq('model_id', model).eq('data->>project_id', projectId)
-      .eq('data->>unit_status', 'available').order('id').range(from, from + 499);
+      .eq('data->>sale_status', 'available').order('id').range(from, from + 499);
     if (r.error) throw new Error(`units of ${projectId} read failed: ${r.error.message}`);
     rows.push(...(r.data as { data: Record<string, unknown> }[]));
     if (r.data.length < 500) break;

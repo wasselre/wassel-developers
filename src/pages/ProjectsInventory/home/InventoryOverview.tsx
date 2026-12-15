@@ -21,7 +21,7 @@ import type { InventoryNav } from './types';
 import { useReturnFocus } from './returnFocus';
 
 type Totals = ReturnType<typeof inventoryTotals>;
-type StatusKey = 'available' | 'under_offer' | 'requested_reservation' | 'reserved' | 'sold' | 'blocked';
+type StatusKey = 'available' | 'under_offer' | 'requested_reservation' | 'reserved' | 'sold' | 'blocked' | 'leased' | 'under_repair' | 'not_usable';
 
 interface AttentionItem {
   id: string;
@@ -188,7 +188,10 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
         ? <Num>{t.unitsCount(row.totals.total)}</Num>
         : countCell(row, row.totals.total, '', t.unitsOf(row.name))),
     },
-    ...STATUS_OPTIONS.map((s): DataColumn<ComparisonRow> => ({
+    // The statuses the property side sets (leased, under repair, not fit for use) take a column only when a project
+    // shown has such a unit, so the comparison keeps its room at 1366.
+    ...STATUS_OPTIONS.filter((s) => !['leased', 'under_repair', 'not_usable'].includes(s.value)
+      || rows.some((row) => row.totals[s.value as StatusKey] > 0)).map((s): DataColumn<ComparisonRow> => ({
       key: s.value,
       label: statusLabel(s.value, language),
       kind: 'number',

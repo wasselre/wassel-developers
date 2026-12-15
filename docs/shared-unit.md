@@ -97,6 +97,23 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   live in carries `sale_paused_for_repair`, kept from the PM unit's readiness and its open repairs that stop letting.
   The list shows an available or under-offer unit with it as «تحت الصيانة», not open for sale; a lease comes first.
   The project's `inventory_counts` count `leased` and `under_repair` apart the same way.
+- **One sale status everywhere** (`20261223500000_unit_sale_status_everywhere.sql`). `app_private.unit_list_status(data)`
+  is the one reading of whether a unit is for sale: available, under_offer, requested_reservation, reserved, sold,
+  blocked, leased, under_repair, not_usable or unknown. The database stores it on every unit record as the server key
+  `sale_status`, rewritten on every save with the keys it reads. `commercialStatus` reads it in the browser, and
+  workers filter on `data->>'sale_status'`. `app_private.unit_offered(data)` (sale_status available) decides what
+  is offered to anyone: the WhatsApp assistant's catalogue, its unit checks and media; the broker portal; tracked
+  links; project material; the company website. Deals, reservation requests, home, Property Management's unit
+  search, project rollups, the public project pages, market counts, Marketing's sold-out warnings and the project's
+  `inventory_counts` read it too. The assistant tells a client only sold, reserved or "not available now"; a tenant
+  is never mentioned. `scripts/product/check-unit-status.mjs` (verify and CI) fails on any new read of the raw
+  `unit_status` for availability.
+  - A reservation request made before a repair opened reads under_repair (or not_usable) and is not counted open.
+    A new request on such a unit is refused by the sale gate (`unit_paused`), as before.
+  - **Not fit for use** (coordinator decision, 2026-12-15, polish RP-2/UI-P5B-2): a unit whose PM readiness is
+    blocked carries `sale_paused_unfit` beside `sale_paused_for_repair` and reads `not_usable`,
+    «غير صالحة للاستخدام» / "Not fit for use", not «تحت الصيانة»: it may be waiting for a decision, not a repair,
+    and «للسكن» would be wrong for a shop or an office.
 - The check reads the list's statuses from `src/lib/inventory/commercial.ts`, so a new status fails it until it has
   its reading.
 ## People

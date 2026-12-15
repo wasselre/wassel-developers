@@ -92,6 +92,7 @@ jobs:
       - run: node scripts/product/check-screens.mjs
       - run: node --test scripts/product/check-screens.test.mjs
       - run: node scripts/product/check-modules.mjs
+      - run: node scripts/product/check-unit-status.mjs
       - run: node scripts/product/check-json-imports.mjs
       - name: Module tests for both editions
         run: |

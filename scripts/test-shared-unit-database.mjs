@@ -838,6 +838,7 @@ await test('6 the reply deadline counts the workspace\'s working hours', async (
 // ---------------------------------------------------------------- the sale part and the inventory list (20261222800000)
 await load(db, '20261222800000_unit_parts_block_offer.sql');
 await load(db, '20261223100000_unit_repair_pause_list.sql');
+await load(db, '20261223500000_unit_sale_status_everywhere.sql');
 // Every status the inventory list shows (src/lib/inventory/commercial.ts) and what the unit's sale part must
 // read for it. A new list status without a row here fails this check.
 const LIST_STATUSES = [...readFileSync('src/lib/inventory/commercial.ts', 'utf8').match(/COMMERCIAL_STATUSES = \[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
@@ -851,6 +852,7 @@ const SALE_FOR = {
   // Not stored statuses: the list reads them from the keys the database keeps.
   leased: { state: 'not_for_sale', paused: false },
   under_repair: { state: 'available', paused: true },
+  not_usable: { state: 'available', paused: true },
 };
 
 await test('the sale part agrees with the inventory list for every unit status', async () => {
@@ -861,20 +863,22 @@ await test('the sale part agrees with the inventory list for every unit status',
     if (status === 'blocked') await inv(U.owner, 'block', unit, null, { notes: 'Synthetic hold' });
     else if (status === 'leased') await lease(await pmUnitOf(unit), 'active');
     else if (status === 'under_repair') await q(`update app_pm_units set readiness='repair' where id=$1`, [await pmUnitOf(unit)]);
+    else if (status === 'not_usable') await q(`update app_pm_units set readiness='blocked' where id=$1`, [await pmUnitOf(unit)]);
     else await setData(unit, { unit_status: status });
     const row = await data(unit);
-    assert.equal(row.sale_closed_by_lease === true ? 'leased' : row.sale_paused_for_repair === true ? 'under_repair' : row.unit_status, status, `${status}: what the list reads`);
+    assert.equal(row.sale_status, status, `${status}: the sale_status the list reads`);
+    assert.equal(await scalar(`select app_private.unit_list_status(data) from records where id=$1`, [unit]), status);
     const p = await parts(unit);
     assert.equal(p.sale.state, SALE_FOR[status].state, `${status}: sale state`);
     assert.equal(p.sale.paused, SALE_FOR[status].paused, `${status}: sale paused`);
-    assert.equal(p.sale.legacy_status, ['leased', 'under_repair'].includes(status) ? 'available' : status);
+    assert.equal(p.sale.legacy_status, ['leased', 'under_repair', 'not_usable'].includes(status) ? 'available' : status);
     if (status === 'leased') assert.equal(p.sale.closed_by, 'leased');
     // Open for sale on the list ⇔ open and not paused in the part.
     const listOpen = ['available', 'under_offer', 'requested_reservation'].includes(status);
     const partOpen = ['available', 'under_offer'].includes(p.sale.state) && !p.sale.paused;
     if (status !== 'requested_reservation') assert.equal(partOpen, listOpen, `${status}: open for sale on both`);
     assert.equal(p.hold.blocked, status === 'blocked', `${status}: hold`);
-    if (status === 'under_repair') await q(`update app_pm_units set readiness='ready' where id=$1`, [await pmUnitOf(unit)]);
+    if (status === 'under_repair' || status === 'not_usable') await q(`update app_pm_units set readiness='ready' where id=$1`, [await pmUnitOf(unit)]);
     if (status === 'blocked') {
       assert.equal(p.rent.paused, true, 'a block pauses the rent offer too');
       assert.equal(p.hold.reason, 'Synthetic hold');
@@ -954,6 +958,34 @@ await test('the list\'s repair key follows readiness and open repairs that stop 
   assert.equal(await key(), null, 'the repair is done');
   await setData(unit, { sale_paused_for_repair: true });
   assert.equal(await key(), null, 'a person cannot set it');
+});
+
+await test('one sale status: every reader offers only what the list calls available', async () => {
+  const read = async (d) => (await q(`select app_private.unit_list_status($1::jsonb) s, app_private.unit_offered($1::jsonb) o`, [JSON.stringify(d)]))[0];
+  const cases = [
+    [{ unit_status: 'available' }, 'available', true],
+    [{ unit_status: 'متاحة' }, 'available', true],
+    [{ unit_status: 'under_construction', management_hold: true }, 'available', true],
+    [{ unit_status: 'available', sale_closed_by_lease: true }, 'leased', false],
+    [{ unit_status: 'under_offer', sale_paused_for_repair: true }, 'under_repair', false],
+    [{ unit_status: 'available', management_hold: true }, 'blocked', false],
+    [{ unit_status: 'under_offer' }, 'under_offer', false],
+    [{ unit_status: 'محجوزة' }, 'reserved', false],
+    [{ unit_status: 'مباع' }, 'sold', false],
+    [{ unit_status: 'whatever' }, 'unknown', false],
+  ];
+  for (const [d, status, offered] of cases) assert.deepEqual(await read(d), { s: status, o: offered }, JSON.stringify(d));
+  const unit = await mkUnit();
+  await setData(unit, { unit_status: 'available', sale_status: 'sold' });
+  assert.equal((await data(unit)).sale_status, 'available', 'kept by the server, never by a save');
+  await offers(U.owner, unit, true, true);
+  await setData(unit, { unit_status: 'requested_reservation' });
+  await q(`update app_pm_units set readiness='repair' where id=$1`, [await pmUnitOf(unit)]);
+  assert.equal((await data(unit)).sale_status, 'under_repair', 'a request made before the repair is not counted open');
+  await q(`update app_pm_units set readiness='ready' where id=$1`, [await pmUnitOf(unit)]);
+  assert.equal((await data(unit)).sale_status, 'requested_reservation');
+  await setData(unit, { unit_status: 'متاح' });
+  assert.equal((await scalar(`select (app_private.unit_parts($1)->'sale'->>'state')`, [unit])), 'available', 'the sale part reads imported Arabic as the list does');
 });
 
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

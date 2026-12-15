@@ -120,16 +120,20 @@ export function ProjectsList({ views, units, projectId, onProjectChange, onOpen,
     </div>
   );
 
-  // Every status with its count, as the old card; each pair stays on one line.
-  const statusLine = (totals: Totals) => (
+  // The statuses the project has, with their counts (all of them at 0 shows «متاحة 0»); each pair stays on one line.
+  const statusLine = (totals: Totals) => {
+    const count = (value: string) => totals[value as keyof Totals] as number;
+    const present = STATUS_OPTIONS.filter((s) => count(s.value) > 0);
+    return (
     <span className="inventory-status-line">
-      {STATUS_OPTIONS.map((s) => (
+      {(present.length ? present : STATUS_OPTIONS.slice(0, 1)).map((s) => (
         <span key={s.value} className="inventory-nowrap">
-          {isAr ? s.label_ar : s.label_en} <Num>{number(totals[s.value as keyof Totals] as number)}</Num>
+          {isAr ? s.label_ar : s.label_en} <Num>{number(count(s.value))}</Num>
         </span>
       ))}
     </span>
-  );
+    );
+  };
   const columns: DataColumn<ProjectRow>[] = [
     { key: 'name', label: t.project, kind: 'text', primary: true, phone: 'title', render: (row) => <span>{row.name}</span> },
     { key: 'total', label: t.total, kind: 'number', phone: 'number', value: (row) => row.totals.total, render: (row) => <Num>{narrow ? t.unitsCount(row.totals.total) : number(row.totals.total)}</Num> },

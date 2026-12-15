@@ -45,7 +45,7 @@ export async function addAvailableUnitFacts(sb: SupabaseClient, f: ProjectFacts)
   const rows: Record<string, unknown>[] = [];
   for (let from = 0; ; from += 500) {
     const r = await sb.from('records').select('id, data').eq('model_id', model).eq('data->>project_id', f.projectId)
-      .eq('data->>unit_status', 'available').order('id').range(from, from + 499);
+      .eq('data->>sale_status', 'available').order('id').range(from, from + 499);
     if (r.error) throw new Error(`units of ${f.projectId} read failed: ${r.error.message}`);
     const page = (r.data ?? []) as { data: Record<string, unknown> }[];
     rows.push(...page.map((x) => x.data));

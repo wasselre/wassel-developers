@@ -1,3 +1,4 @@
+import { AnsweredUnusable, countsAsTry } from './analysis.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   accountForPost, commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, parseMetaWebhook, replyRequest, send,
@@ -220,5 +221,15 @@ describe('the timer (app-mkt-eng-tick)', () => {
     const on = { ...marketingEngagementCapability, platforms: { ...marketingEngagementCapability.platforms, tiktok: { reply: true } } };
     expect(tiktokEngagementOn({ [ENGAGEMENT_PLATFORMS_ENV]: 'true' }, on)).toBe(true);
     expect(tiktokEngagementOn({}, on)).toBe(false);
+  });
+});
+
+describe('what counts as one of the timer\'s tries', () => {
+  it('an answer counts, a paid but unusable answer counts, no answer only delays, a person never counts', () => {
+    expect(countsAsTry(true, null)).toBe(true);
+    expect(countsAsTry(true, new AnsweredUnusable('cut_off'))).toBe(true);
+    expect(countsAsTry(true, new Error('ECONNRESET'))).toBe(false);
+    expect(countsAsTry(false, null)).toBe(false);
+    expect(countsAsTry(false, new AnsweredUnusable('refused'))).toBe(false);
   });
 });

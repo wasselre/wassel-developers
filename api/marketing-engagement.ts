@@ -32,7 +32,7 @@ import {
   commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, replyRequest, send, type IngestThread,
   accountForPost, type SyncAccount, type SyncPost,
 } from './_lib/engagement/platforms.js';
-import { DIGEST_SYSTEM, DigestSchema, digestPrompt, keepAsked, READ_SYSTEM, readPrompt, ReadingsSchema, type DigestInput } from './_lib/engagement/analysis.js';
+import { AnsweredUnusable, countsAsTry, DIGEST_SYSTEM, DigestSchema, digestPrompt, keepAsked, READ_SYSTEM, readPrompt, ReadingsSchema, type DigestInput } from './_lib/engagement/analysis.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 120, regions: ['bom1'] };
 
@@ -161,10 +161,10 @@ async function structured<T>(client: Anthropic, model: string, system: string, s
     output_config: { format: zodOutputFormat(schema as never) },
     messages: [{ role: 'user', content: [{ type: 'text', text }] }],
   } as Anthropic.MessageCreateParamsNonStreaming);
-  if (res.stop_reason === 'refusal') throw new Error('refused');
-  if (res.stop_reason === 'max_tokens') throw new Error('cut_off');
+  if (res.stop_reason === 'refusal') throw new AnsweredUnusable('refused');
+  if (res.stop_reason === 'max_tokens') throw new AnsweredUnusable('cut_off');
   const out = res.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-  return schema.parse(JSON.parse(out));
+  try { return schema.parse(JSON.parse(out)); } catch { throw new AnsweredUnusable('unreadable'); }
 }
 
 const filters = (body: Body) => ({ client_id: id(body.clientId), project_id: id(body.projectId),
@@ -174,26 +174,27 @@ const filters = (body: Body) => ({ client_id: id(body.clientId), project_id: id(
  * One batch: read, ask, save. The batch is read under the caller (their clients and inbox) or the scheduler; the
  * readings are always saved by the server (`writer`, the service role): only ids from that batch are saved.
  */
-async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>, writer: SupabaseClient = db): Promise<{ read: number; asked: number; remaining: number } | Response> {
+async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>, writer: SupabaseClient = db, timer = false): Promise<{ read: number; asked: number; remaining: number } | Response> {
   const { data, error } = await db.rpc('app_mkt_eng_analysis_batch', { p });
   if (error) return dbError(error);
   const batch = data as { remaining: number; items: { id: string; body: string; platform: string; kind: string; post: string; project: string | null }[] };
   if (!batch.items.length) return { read: 0, asked: 0, remaining: 0 };
   const ids = batch.items.map((i) => i.id);
   // What was sent and is still unread waits 10 minutes before the timer resends it, and the timer gives up after the
-  // AI answered 3 times without reading it (app_mkt_eng_read_tried), so it cannot spend the budget again and again.
-  // A failed call only delays it; a budget refusal sent nothing.
-  const tried = (counts: boolean) => writer.rpc('app_mkt_eng_read_tried', { p_ids: ids, p_counts: counts });
+  // AI answered 3 of the timer's own calls without reading it (app_mkt_eng_read_tried), so it cannot spend the budget
+  // again and again. An answer that was paid for but unusable counts; a call that got no answer (network, timeout,
+  // overload) only delays; a budget refusal sent nothing. A person's own read never counts toward the timer's tries.
+  const tried = (err: unknown) => writer.rpc('app_mkt_eng_read_tried', { p_ids: ids, p_counts: countsAsTry(timer, err) });
   let result: import('zod').infer<typeof ReadingsSchema>;
   try {
     result = await structured(client, cap.readModel, READ_SYSTEM, ReadingsSchema, readPrompt(batch.items), 8_000);
   } catch (err) {
-    if (!isAiBudgetRefusal(err)) await tried(false);
+    if (!isAiBudgetRefusal(err)) await tried(err);
     throw err;
   }
   const readings = keepAsked(result.readings, new Set(ids));
   const { data: n, error: applyError } = await writer.rpc('app_mkt_eng_analysis_apply', { p_readings: readings });
-  await tried(true);
+  await tried(null);
   if (applyError) return dbError(applyError);
   return { read: Number(n ?? 0), asked: ids.length, remaining: Math.max(0, batch.remaining - batch.items.length) };
 }
@@ -328,7 +329,7 @@ async function tick(req: Request): Promise<Response> {
     try {
       // Up to 3 batches, none started 50 s after the request began (polling counts), so the call ends well inside 120 s.
       for (let round = 0; round < 3 && Date.now() - started < 50_000; round += 1) {
-        const out = await readBatch(db, client, {}, db);
+        const out = await readBatch(db, client, {}, db, true);
         if (out instanceof Response) { read = 'failed'; break; }
         readCount += out.read;
         // A batch the AI answered without a single reading rests like a failure.

@@ -84,3 +84,16 @@ export function keepAsked(readings: Readings['readings'], asked: Set<string>): R
   const seen = new Set<string>();
   return readings.filter((r) => asked.has(r.id) && !seen.has(r.id) && seen.add(r.id));
 }
+
+/** The model answered (and the call was paid for), but the answer cannot be used: refused, cut off or unreadable. */
+export class AnsweredUnusable extends Error {
+  constructor(message: string) { super(message); this.name = 'AnsweredUnusable'; }
+}
+
+/**
+ * Whether a read counts toward the timer's 3 tries: only the timer's own calls, and only when the model answered
+ * (`err` null: answered, items left unread; or an unusable answer). A call that got no answer only delays.
+ */
+export function countsAsTry(timer: boolean, err: unknown): boolean {
+  return timer && (err === null || err instanceof AnsweredUnusable);
+}

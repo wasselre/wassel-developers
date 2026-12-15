@@ -1,5 +1,6 @@
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { statusTone } from '@/lib/inventory/commercial';
 import { money, moneyRounded } from '@/components/ui/standard/format';
 import { bestUnitBy, type UnitView } from '@/lib/projects/unitView';
 
@@ -22,7 +23,7 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
   const rows: { label: string; render: (u: UnitView) => React.ReactNode; bestId?: string | null }[] = [
     { label: isAr ? 'رمز المطور' : 'Dev. code', render: (u) => u.developerCode ?? dash },
     { label: isAr ? 'النوع' : 'Type', render: (u) => (u.type ? (isAr ? u.type.label_ar : u.type.label_en) : dash) },
-    { label: isAr ? 'الحالة' : 'Status', render: (u) => (u.status ? <StatusChip tone={u.status.value === "sold" ? "quiet" : "sand"}>{isAr ? u.status.label_ar : u.status.label_en}</StatusChip> : dash) },
+    { label: isAr ? 'الحالة' : 'Status', render: (u) => (u.status ? <StatusChip tone={statusTone(u.status.value)}>{isAr ? u.status.label_ar : u.status.label_en}</StatusChip> : dash) },
     { label: isAr ? 'السعر' : 'Price', render: (u) => SAR(u.totalPrice, isAr) ?? dash, bestId: cheapestId },
     { label: isAr ? 'المساحة' : 'Area', render: (u) => (u.area !== null ? `${u.area} m²` : dash), bestId: largestId },
     { label: isAr ? 'سعر المتر' : 'Price/m²', render: (u) => (u.pricePerM2 === null ? dash : moneyRounded(u.pricePerM2, isAr ? 'ar' : 'en')), bestId: bestPerM2Id },

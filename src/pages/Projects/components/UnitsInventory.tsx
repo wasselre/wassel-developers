@@ -32,7 +32,7 @@ import UnitFilterPrefsPrompt from './UnitFilterPrefsPrompt';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { saveConflictText, saveRefusalReason } from '@/lib/parties/errors';
 import { buildInventoryTablePdf } from '@/lib/inventory/inventoryPdf';
-import { isOpenForSale, linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
+import { isOpenForSale, linkedId, STATUS_OPTIONS, statusTone } from '@/lib/inventory/commercial';
 
 interface UnitsInventoryProps {
   projectId?: string;
@@ -697,7 +697,7 @@ function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientI
             { key: 'floor', label: isAr ? 'الطابق' : 'Floor', kind: 'text', value: ({ unit }) => unit.floor ? isAr ? unit.floor.label_ar : unit.floor.label_en : '—' },
             { key: 'price', label: isAr ? 'سعر القائمة' : 'List price', kind: 'money', phone: 'number', value: ({ unit }) => unit.totalPrice },
             { key: 'status', label: clientId ? isAr ? 'الحالة وخيارات العميل' : 'Status and client options' : isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: ({ unit }) => ({ label: unit.status ? isAr ? unit.status.label_ar : unit.status.label_en : '—' }),
-              render: ({ unit }) => <span className="inventory-control-actions">{unit.status && <StatusChip tone={unit.status.value === 'sold' ? 'quiet' : 'sand'}>{isAr ? unit.status.label_ar : unit.status.label_en}</StatusChip>}{clientId && savedUnitStatus.get(unit.id) && <StatusChip tone={savedUnitStatus.get(unit.id) === 'eliminated' ? 'quiet' : 'success'}>{savedUnitStatus.get(unit.id) === 'eliminated' ? isAr ? 'مستبعدة' : 'Eliminated' : isAr ? 'ضمن الخيارات' : 'In options'}</StatusChip>}</span> },
+              render: ({ unit }) => <span className="inventory-control-actions">{unit.status && <StatusChip tone={statusTone(unit.status.value)}>{isAr ? unit.status.label_ar : unit.status.label_en}</StatusChip>}{clientId && savedUnitStatus.get(unit.id) && <StatusChip tone={savedUnitStatus.get(unit.id) === 'eliminated' ? 'quiet' : 'success'}>{savedUnitStatus.get(unit.id) === 'eliminated' ? isAr ? 'مستبعدة' : 'Eliminated' : isAr ? 'ضمن الخيارات' : 'In options'}</StatusChip>}</span> },
           ])} rowActions={({ unit }) => !clientId || (!optionsPending && savedUnitStatus.get(unit.id)) ? [] : [{ key: 'save', label: isAr ? 'حفظ الوحدة ضمن خيارات العميل' : 'Save unit to client options', text: isAr ? 'حفظ' : 'Save', icon: <ListPlus size={20} />, busy: savingUnitId === unit.id || optionsPending,
             disabledReason: optionsPending ? isAr ? 'جارٍ تحميل خيارات العميل.' : 'Loading client options.' : undefined, onClick: () => { void handleSaveUnit(unit); } }]} />
       )}

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, FileText, Loader2, Ch
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { Button as StandardButton, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { statusTone } from '@/lib/inventory/commercial';
 import { money, moneyRounded, number } from '@/components/ui/standard/format';
 import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import { useAppStore } from '@/stores/appStore';
@@ -201,7 +202,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           {!place && projectName && <p className="unit-card__project">{projectName}</p>}
           {!place && codeLine && <p className="unit-card__project"><bdi>{codeLine}</bdi></p>}
           <div className="unit-card__chips">
-            {!stripShown && <StatusChip tone={unit.status?.value === 'sold' ? 'quiet' : 'sand'}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>}
+            {!stripShown && <StatusChip tone={statusTone(unit.status?.value)}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>}
             {unit.type && <StatusChip tone="quiet">{lab(unit.type)}</StatusChip>}
           </div>
           <p className="unit-card__price">{unit.totalPrice !== null ? <><bdi>{SAR(unit.totalPrice, isAr)}</bdi>{calc('total_price_calculated')}</> : L('لم يُحدد السعر', 'No price yet')}</p>

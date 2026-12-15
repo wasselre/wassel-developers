@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { AppModel, AppRecord } from "@/types";
-import { inventoryTotals, activeOffer, activeReservation, commercialStatus, isOpenForSale } from "./commercial";
+import { inventoryTotals, activeOffer, activeReservation, commercialStatus, isOpenForSale, statusTone } from "./commercial";
 import { resolveProjectView } from "@/lib/projects/projectView";
 const record = (data: Record<string, unknown>) =>
   ({ id: "fixture", model_id: "units", data }) as AppRecord;
@@ -126,5 +126,12 @@ describe("commercial inventory", () => {
       priceRange: null,
       areaRange: null,
     });
+  });
+});
+
+describe("statusTone", () => {
+  it("shows open, waiting, closed and stopped units apart, as the unit strip does", () => {
+    expect(["available", "under_offer", "requested_reservation", "reserved", "under_repair", "sold", "leased", "blocked", "not_usable", undefined]
+      .map((s) => statusTone(s))).toEqual(["success", "sand", "sand", "sand", "sand", "quiet", "quiet", "danger", "danger", "sand"]);
   });
 });

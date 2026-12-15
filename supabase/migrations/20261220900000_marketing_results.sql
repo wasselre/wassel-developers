@@ -87,19 +87,40 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- spend that is not Meta's import
--- Extension point for the campaigns area: spend recorded on a campaign's non-Meta executions (offline, other
--- platforms) whose dates fall inside the period. An execution reaching outside the period is not counted, so the
--- campaign's spend is partial, never made up. Replace this body to add other sources of spend.
+-- Spend outside Meta's import: other ad platforms, and offline costs a person recorded. When the campaigns area's
+-- app_private.mkt_campaign_spend exists (migration 20261220100000_marketing_campaigns), its per-platform spend for the
+-- period is used, a platform counted known only when that function says so; campaigns it does not cover, and every
+-- campaign before it exists, fall back to spend recorded on the campaign's non-Meta executions whose dates fall inside
+-- the period. The function is looked up when it runs, so either migration may land first and neither overwrites the
+-- other. A platform's period spend is placed on the period's first day: a month split shows it in that month.
 CREATE FUNCTION app_private.mkt_results_other_spend(p_from date, p_to date)
 RETURNS TABLE(campaign_id uuid, platform text, day date, amount numeric, inside boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE
+  shared boolean := to_regprocedure('app_private.mkt_campaign_spend(uuid,date,date,text)') IS NOT NULL;
+  covered uuid[] := '{}';
+BEGIN
+  IF shared THEN
+    IF to_regclass('public.app_ad_platform_objects') IS NOT NULL THEN
+      EXECUTE $q$SELECT coalesce(array_agg(DISTINCT o.campaign_ref::uuid), '{}') FROM public.app_ad_platform_objects o
+                 WHERE o.campaign_ref ~ '^[0-9a-f-]{36}$'$q$ INTO covered;
+    END IF;
+    RETURN QUERY EXECUTE $q$
+      SELECT c.id, k.key, $1, nullif(k.value->>'spend', '')::numeric, (k.value->>'status') = 'known'
+        FROM public.mos_campaigns c
+        CROSS JOIN LATERAL jsonb_each(coalesce(app_private.mkt_campaign_spend(c.id, $1, $2, 'covered')->'platforms', '{}'::jsonb)) k
+       WHERE k.key <> 'meta' AND nullif(k.value->>'spend', '') IS NOT NULL$q$ USING p_from, p_to;
+  END IF;
+  RETURN QUERY
   SELECT e.campaign_id, coalesce(nullif(lower(e.platform), ''), 'other'), e.starts_on, e.spend,
          e.starts_on >= p_from AND coalesce(e.ends_on, e.starts_on) <= p_to
     FROM public.mos_campaign_executions e
    WHERE e.archived_at IS NULL AND e.spend IS NOT NULL AND e.campaign_id IS NOT NULL AND e.starts_on IS NOT NULL
      AND e.starts_on <= p_to AND coalesce(e.ends_on, e.starts_on) >= p_from
      AND coalesce(e.platform_campaign_id, '') !~ '^[0-9]{5,25}$'
-     AND lower(coalesce(e.platform, '')) NOT IN ('meta', 'facebook', 'instagram', 'messenger', 'whatsapp_ads') $$;
+     AND lower(coalesce(e.platform, '')) NOT IN ('meta', 'facebook', 'instagram', 'messenger', 'whatsapp_ads')
+     AND NOT (shared AND e.campaign_id = ANY (covered));
+END $$;
 
 -- ---------------------------------------------------------------- the events behind every number
 -- In the cohort view a later step is credited to how the client arrived (first) or to the last touch known when

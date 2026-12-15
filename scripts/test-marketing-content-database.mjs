@@ -415,6 +415,14 @@ await check('a returned row is named by its first titled piece and counts the ot
   await q(`update mos_content set archived_at=now() where row_id=$1 and title='Garden villas story'`, [row]);
   await returnRow(3);
   assert.equal((await q(`select name from pg_temp.return_calls`))[1].name, 'Garden villas reel (+1)', 'an archived piece is not counted');
+  await q(`update mos_content set archived_at=now() where id=$1`, [named]);
+  await q(`update mos_content set title='Garden villas post' where row_id=$1 and title=''`, [row]);
+  await returnRow(5);
+  assert.equal((await q(`select name from pg_temp.return_calls`))[2].name, 'Garden villas post', 'an archived piece neither names the row nor is counted');
+  await q(`update mos_content set archived_at=null where id=$1`, [named]);
+  await q(`update mos_content set title=repeat('V', 200) where row_id=$1 and title='Garden villas post'`, [row]);
+  await returnRow(7);
+  assert.match((await q(`select name from pg_temp.return_calls`))[3].name, /^V{150} \(\+1\)$/, 'a long title keeps its count');
 });
 
 await check('the older Content readers count and list only the clients one sees', async () => {

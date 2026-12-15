@@ -43,8 +43,10 @@ BEGIN
     -- A row has no title of its own: its first piece that has one names it, and the link opens the row.
     SELECT mc.id, mc.title INTO content_id, content_title FROM public.mos_content mc
      WHERE mc.row_id = NEW.subject_id
-     ORDER BY (NULLIF(btrim(mc.title), '') IS NULL), mc.row_order NULLS LAST, mc.id LIMIT 1;
-    SELECT count(*)::int INTO pieces FROM public.mos_content mc WHERE mc.row_id = NEW.subject_id AND mc.archived_at IS NULL;
+     ORDER BY (mc.archived_at IS NOT NULL), (NULLIF(btrim(mc.title), '') IS NULL), mc.row_order NULLS LAST, mc.id LIMIT 1;
+    -- The other live pieces, whichever piece names the row.
+    SELECT count(*)::int + 1 INTO pieces FROM public.mos_content mc
+     WHERE mc.row_id = NEW.subject_id AND mc.archived_at IS NULL AND mc.id <> content_id;
   END IF;
   IF content_id IS NULL THEN
     RETURN NULL;
@@ -53,7 +55,8 @@ BEGIN
     -- One name serves both languages of the notice, so the other pieces are counted as «+N».
     PERFORM app_private.mkt_notify_returned(NEW.assignee_user_id, 'content', content_id, returned.note,
       CASE WHEN NULLIF(btrim(content_title), '') IS NULL THEN NULL
-           WHEN pieces > 1 THEN btrim(content_title) || ' (+' || (pieces - 1) || ')'
+           -- The helper keeps 160 characters: a long title is shortened so the count survives.
+           WHEN pieces > 1 THEN left(btrim(content_title), 150) || ' (+' || (pieces - 1) || ')'
            ELSE btrim(content_title) END, NULL);
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'marketing return notice skipped for task %: %', NEW.id, SQLERRM;

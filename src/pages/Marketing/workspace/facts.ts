@@ -134,7 +134,7 @@ export function factValue(key: string, value: unknown, ar: boolean, names?: Fact
 export const changeLines = (changes: FactChange[] | null | undefined, ar: boolean, names?: FactNames) =>
   (changes ?? []).map((c) => {
     const was = factValue(c.key, c.before, ar, names), now = factValue(c.key, c.after, ar, names);
-    if (was === now) return `${factLabel(c.key, ar)}: ${ar ? 'تغيّرت قيمته' : 'its value changed'}`;
+    if (was === now) return `${factLabel(c.key, ar)}: ${ar ? 'تغيّرت القيمة' : 'value changed'}`;
     return `${factLabel(c.key, ar)}: ${was}${ar ? ' ← ' : ' → '}${now}`;
   });
 

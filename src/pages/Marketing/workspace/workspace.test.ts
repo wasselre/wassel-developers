@@ -210,8 +210,8 @@ describe('facts as a developer reads them', () => {
       .toEqual(['Available unit prices: SAR\u00a0850,000 – 1,200,000 → SAR\u00a0900,000 – 1,200,000']);
     expect(changeLines(null, true)).toEqual([]);
     // Two values nothing names would read alike: the line says the value changed instead.
-    expect(changeLines([{ key: 'construction_status', before: 'roof_works', after: 'mep_works' }], true)).toEqual(['حالة البناء: تغيّرت قيمته']);
-    expect(changeLines([{ key: 'construction_status', before: 'roof_works', after: 'mep_works' }], false)).toEqual(['Construction: its value changed']);
+    expect(changeLines([{ key: 'construction_status', before: 'roof_works', after: 'mep_works' }], true)).toEqual(['حالة البناء: تغيّرت القيمة']);
+    expect(changeLines([{ key: 'construction_status', before: 'roof_works', after: 'mep_works' }], false)).toEqual(['Construction: value changed']);
   });
   it('writes a rule condition in words', () => {
     expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR\u00a040.00 over the last 7 days');

@@ -1,7 +1,7 @@
 -- Campaigns polish (coordinator decision, owner may reverse), after the reviews of 20261224100000:
 --  * the client's approval keeps no English reason when there is none (a person types the reason once), so the
 --    English screen shows the reason as typed instead of storing the Arabic in the English columns;
---  * a title or summary longer than the list keeps ends with «…» instead of stopping mid-word;
+--  * a title or summary longer than the list keeps ends with «…» to show it goes on;
 --  * the campaigns list's changes waiting for a decision name their platform.
 -- Nothing else changes: who may ask or decide, the amounts, 'unopened' when the list refuses, by_agent.
 BEGIN;

@@ -55,7 +55,10 @@ export function OutdatedPage() {
   const [whyError, setWhyError] = useState('');
   const [dropping, setDropping] = useState<MaterialFlag | null>(null);
   // One price change flags every material of the project: «still holds» can say so once for all of them.
-  const [forSiblings, setForSiblings] = useState(true);
+  // Off by default: confirming a fact for other materials is a choice the person makes, with their names in front of them.
+  const [forSiblings, setForSiblings] = useState(false);
+  // Warnings already settled in this dialog, so a retry after a partial failure sends only the rest.
+  const [settled, setSettled] = useState<string[]>([]);
   const { confirmCost, costDialog } = useAiCostConfirm();
   const [goalFor, setGoalFor] = useState<MaterialFlag | null>(null);
   const [goals, setGoals] = useState<string[]>([]);
@@ -68,6 +71,7 @@ export function OutdatedPage() {
   }), [flags]);
   const shown = flags.filter((f) => BOX_OF[f.state] === box);
   // Other warnings from the same change that this person may also settle (a post's needs content.recheck).
+  const nameOf = (f: MaterialFlag) => f.title?.trim() || t(...KIND_NAMES[f.material_kind]);
   const siblings = holding ? flags.filter((f) => f.id !== holding.id && f.state === 'open' && f.project_id === holding.project_id
     && f.reason === holding.reason && (f.unit_type ?? '') === (holding.unit_type ?? '') && (f.material_kind !== 'post' || canRecheck)) : [];
 
@@ -139,14 +143,15 @@ export function OutdatedPage() {
                               <span className="mct-row__side">
                                 <StatusChip tone={tone}>{t(sa, se)}</StatusChip>
                                 {f.state !== 'open' && f.state !== 'preparing' && f.state !== 'ready' ? null : canUpdate && <>
-                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state !== 'open' ? t('التحديث قيد التجهيز؛ افتحه لمتابعته.', 'The update is being prepared; open it to follow it.')
+                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state === 'ready' ? t('التحديث جاهز للاعتماد؛ يُغلق التنبيه بعد اعتماده.', 'The update is ready for approval; the warning closes once it is approved.')
+                                    : f.state !== 'open' ? t('التحديث قيد التجهيز؛ افتحه لمتابعته.', 'The update is being prepared; open it to follow it.')
                                     : busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
                                     {t('جهّز التحديث', 'Prepare the update')}
                                   </Button>
                                   <ActionsMenu compact ariaLabel={t(`إجراءات أخرى: ${name}`, `More actions: ${name}`)} items={[
-                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setForSiblings(true); setHolding(f); },
-                                      disabledReason: reasonBusy ?? (f.state !== 'open' ? t('ينتظر التنبيه تحديثه.', 'The warning waits for its update.') : undefined) ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
-                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy ?? (f.state !== 'open' ? t('ينتظر التنبيه تحديثه.', 'The warning waits for its update.') : undefined) },
+                                    { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setForSiblings(false); setSettled([]); setHolding(f); },
+                                      disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ يُغلق حين يُعتمد.', 'An update is in progress; the warning closes once it is approved.') : undefined) ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
+                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ يُغلق حين يُعتمد.', 'An update is in progress; the warning closes once it is approved.') : undefined) },
                                   ]} />
                                 </>}
                                 {(f.state === 'preparing' || f.state === 'ready') && f.update_package_id && (
@@ -167,21 +172,34 @@ export function OutdatedPage() {
           onClick: async () => {
             const f = holding; if (!f) return;
             setWhyError('');
+            const all = [f, ...(forSiblings ? siblings : [])];
+            const done = [...settled];
             try {
-              await contentApi.decideFlag(f.id, 'still_true', why.trim());
-              if (forSiblings) for (const other of siblings) await contentApi.decideFlag(other.id, 'still_true', why.trim());
-              setHolding(null); await read.reload();
+              for (const x of all) {
+                if (done.includes(x.id)) continue;
+                await contentApi.decideFlag(x.id, 'still_true', why.trim());
+                done.push(x.id); setSettled([...done]);
+              }
+              setHolding(null); setSettled([]); await read.reload();
+            } catch (e) {
+              const left = all.filter((x) => !done.includes(x.id)).map(nameOf);
+              const why2 = failureText(e, lang, ['', '']);
+              setWhyError(done.length === 0
+                ? failureText(e, lang, ['لم يُحفظ القرار. ما كتبته ما زال هنا؛ أعد المحاولة.', 'The decision was not saved. What you wrote is still here; try again.'])
+                : t(`حُفظ القرار لـ${done.length === 1 ? 'مادة واحدة' : done.length === 2 ? 'مادتين' : `${done.length} مواد`}، ولم يُحفظ بعد لـ: ${left.join('، ')}. أعد المحاولة لحفظ الباقي فقط.${why2 ? ` ${why2}` : ''}`,
+                  `Saved for ${done.length}; not yet for: ${left.join(', ')}. Try again to save only the rest.${why2 ? ` ${why2}` : ''}`));
             }
-            catch (e) { setWhyError(failureText(e, lang, ['لم يُحفظ القرار. ما كتبته ما زال هنا؛ أعد المحاولة.', 'The decision was not saved. What you wrote is still here; try again.'])); }
           } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setHolding(null), initialFocus: true }}>
         <p className="mct-note">{holding ? flagReason(holding, lang) : ''}</p>
         <TextField label={t('لماذا ما زالت صحيحة؟ *', 'Why does it still hold? *')} textarea rows={3} value={why} onChange={setWhy} maxLength={300}
           placeholder={t('مثال: المنشور لا يذكر السعر', 'For example: the post does not mention the price')} />
         {siblings.length > 0 && (
-          <Switch label={siblings.length === 1 ? t('والمادة الأخرى من التغيير نفسه', 'And the other material from the same change')
-            : t(`والمواد الأخرى من التغيير نفسه (${siblings.length})`, `And the other materials from the same change (${siblings.length})`)}
-            description={t('يُحفظ السبب نفسه لها، فلا تكتبه لكل مادة.', 'The same reason is saved for them, so you need not write it for each material.')}
+          <Switch label={siblings.length === 1 ? t(`احفظ القرار نفسه لـ«${nameOf(siblings[0]!)}»`, `Save the same decision for "${nameOf(siblings[0]!)}"`)
+            : t('احفظ القرار نفسه لمواد التغيير نفسه', 'Save the same decision for the other materials of this change')}
+            description={siblings.length === 1
+              ? t('تأثرت بالتغيير نفسه، ويُحفظ لها السبب نفسه.', 'It was affected by the same change, and the same reason is saved for it.')
+              : t(`وهي: ${siblings.map(nameOf).join('، ')}. يُحفظ لها السبب نفسه.`, `They are: ${siblings.map(nameOf).join(', ')}. The same reason is saved for them.`)}
             checked={forSiblings} onChange={setForSiblings} />
         )}
         {whyError && <p className="mct-error" role="alert">{whyError}</p>}

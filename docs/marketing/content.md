@@ -85,9 +85,10 @@ For each warning a person with `content.outdated_update` either:
 - records that it **still holds** («ما زالت صحيحة», with the reason, 3 to 300 characters). For a post this is the
   post's own facts check, so it also needs `content.recheck` (the key the post's page asks for) and a post the person
   sees: `app_mkt_flag_post_confirm` records the same `facts_confirmed` event as «ما زالت صحيحة» on the
-  post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`);. One price change flags every material of the project, so the dialog offers a switch (on by default)
-  to save the same reason for the other open warnings from the same change (same project, reason and unit type) that the
-  person may settle; each is still its own decision through `flag_decide`; or
+  post's page, and that event settles the post's open warnings from either place (`zz_mkt_flag_post_confirmed`). One price change flags every material of the project, so the dialog offers a switch
+  (off by default, naming the materials) to save the same reason for the other open warnings from the same change (same
+  project, reason and unit type) that the person may settle. Each is still its own `flag_decide`; if one fails, the
+  dialog names what was saved and what was not, and a retry sends only the rest; or
 - records that it is **no longer used** («لم تعد مستخدمة»): it is not warned about again.
 
 A compact line on «الحزم» says how many materials wait for a decision.

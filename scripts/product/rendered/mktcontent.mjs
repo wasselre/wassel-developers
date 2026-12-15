@@ -115,11 +115,11 @@ async function main() {
       // A package that waits moves on by its own button, after the likely cost.
       await open('/m/packages');
       await page.getByRole('button', { name: /عرض نهاية السنة/ }).first().click();
-      await page.getByRole('button', { name: t('Restart the held parts', 'شغّل الأجزاء المتوقفة') }).click();
+      await page.getByRole('button', { name: t('Start the held parts', 'شغّل الأجزاء المتوقفة') }).click();
       await page.getByRole('dialog').last().getByRole('button').filter({ hasText: /متابعة|Continue|موافق|نعم|Go ahead|ابدأ|Start/ }).first().click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
       assert((await page.evaluate(() => window.__calls?.map((c) => c.method) ?? [])).includes('advancePackage'), 'Moving the package on sent nothing.');
-      await page.getByRole('button', { name: t('Restart the held parts', 'شغّل الأجزاء المتوقفة') }).waitFor();
+      await page.getByRole('button', { name: t('Start the held parts', 'شغّل الأجزاء المتوقفة') }).waitFor();
       await page.waitForTimeout(300);
       await layout('package-advanced');
 
@@ -155,7 +155,7 @@ async function main() {
       await more.first().click(); await page.locator('[role=menuitem]:visible', { hasText: t('It still holds', 'ما زالت صحيحة') }).click();
       await dialog().waitFor(); await layout('still-holds');
       // The other open warning from the same change can take the same reason.
-      await dialog().getByRole('switch', { name: new RegExp(t('same change', 'التغيير نفسه')) }).waitFor();
+      await dialog().getByRole('switch', { name: new RegExp(t('Save the same decision', 'احفظ القرار نفسه')) }).waitFor();
       await dialog().getByRole('textbox').fill(t('The post does not mention the price', 'المنشور لا يذكر السعر'));
       await dialog().getByRole('button', { name: t('Save the decision', 'حفظ القرار') }).click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -167,8 +167,12 @@ async function main() {
       await dialog().getByRole('button', { name: t('Close the warning', 'إغلاق التنبيه') }).click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: new RegExp(t('Settled', 'حُسمت')) }).click(); await layout('settled');
+      // Rows with an update in progress keep their actions, greyed with the reason.
+      await page.getByRole('button', { name: new RegExp(t('Updates in progress', 'تحديثات قيد العمل')) }).click(); await layout('outdated-working');
 
       // Choosing a default style.
+      // One client: the three styles side by side on a computer, stacked on the phone.
+      await open('/m/styles', 'client=00000000-0000-4000-8000-000000000002'); await layout('styles-one-client');
       await open('/m/styles');
       await page.getByRole('radio', { name: t('Short and lively', 'حماسي قصير') }).first().click();
       await page.getByRole('status').filter({ hasText: t('Saved', 'حُفظ') }).first().waitFor(); await layout('style-chosen');

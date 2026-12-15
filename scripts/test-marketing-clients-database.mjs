@@ -271,6 +271,12 @@ await check('each client has its own approval path, answered in order', async ()
   await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: designer }, { who: 'client' }]);
   st = await rpc('manager', 'app_mkt_approval_state', 'content', post);
   assert.equal(st.next_step, 1);
+  // The new step can be answered (as a system owner here): the work never sticks on the old answer.
+  st = await rpc('owner', 'app_mkt_approval_decide', 'content', post, 'approved', null);
+  assert.equal(st.next_step, 2);
+  await q(`delete from app_mkt_approvals where subject_id=$1 and step->>'role_id'=$2`, [post, designer]);
+  const agencyRole = await role('external_agency');
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: agencyRole }]), /mkt_approval_steps/);
   await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: manager }, { who: 'client' }]);
   st = await rpc('manager', 'app_mkt_approval_state', 'content', post);
   assert.equal(st.next_step, 2, 'the same step again keeps its answer');

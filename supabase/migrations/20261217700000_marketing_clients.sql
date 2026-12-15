@@ -224,9 +224,10 @@ CREATE TABLE public.app_mkt_approvals (
   decision text NOT NULL CHECK (decision IN ('approved', 'changes')),
   note text,
   decided_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
-  decided_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (subject, subject_id, round, step_no)
+  decided_at timestamptz NOT NULL DEFAULT now()
 );
+-- One answer per step of a round; a path changed mid-round asks its new step again, so the step is part of the key.
+CREATE UNIQUE INDEX app_mkt_approvals_one_answer ON public.app_mkt_approvals(subject, subject_id, round, step_no, md5(step::text));
 CREATE INDEX app_mkt_approvals_subject ON public.app_mkt_approvals(subject, subject_id);
 CREATE INDEX app_mkt_approvals_client ON public.app_mkt_approvals(client_id);
 
@@ -1004,6 +1005,10 @@ BEGIN
             OR EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
                         WHERE st.client_id = p_client AND (s->>'role_id')::uuid IN (SELECT app_private.user_role_ids(ws, st.user_id)))))) THEN
       RAISE EXCEPTION 'mkt_approval_unreachable: This approver cannot see this client; assign them to it first' USING ERRCODE = 'WS422';
+    END IF;
+    -- The External agency role prepares work and approves none of it.
+    IF s->>'who' = 'role' AND EXISTS (SELECT 1 FROM public.app_workspace_roles r WHERE r.id = (s->>'role_id')::uuid AND r.key = 'external_agency') THEN
+      RAISE EXCEPTION 'mkt_approval_steps: The External agency role approves nothing' USING ERRCODE = 'WS422';
     END IF;
     IF s->>'who' = 'client' AND NOT EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
                                              WHERE st.client_id = p_client AND app_private.user_scope(ws, st.user_id, 'mkt_clients.client_answer') <> 'none') THEN

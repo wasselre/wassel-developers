@@ -117,6 +117,11 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
   const { language, w } = useSalesWords();
   const list = useListState('sales', { extras: [...EXTRAS], pageSize: PAGE_SIZE });
   const [selected, setSelected] = useState<string[]>([]);
+  const sizeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of data.items) counts.set(row.size ?? NO_SIZE, (counts.get(row.size ?? NO_SIZE) ?? 0) + 1);
+    return counts;
+  }, [data.items]);
   const { today, items, owners, brokersVisible } = data;
   const view = (BOXES as readonly string[]).includes(list.view) ? list.view as Box : '';
   const extra = (name: typeof EXTRAS[number]) => list.extras[name] ?? '';
@@ -240,7 +245,10 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
   const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
   const choices: Record<typeof EXTRAS[number], { label: string; options: { value: string; label: string }[] }> = {
     stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.stage[stage] }))] },
-    size: { label: w.sizeFilter, options: [{ value: '', label: w.allSizes }, ...SIZES.map((size) => ({ value: size, label: w.sizes[size] })), { value: NO_SIZE, label: w.noSize }] },
+    // Each size with how many companies have it, so «لم يُقدَّر» shows how much is still unknown.
+    size: { label: w.sizeFilter, options: [{ value: '', label: w.allSizes },
+      ...SIZES.map((size) => ({ value: size, label: w.sizeOption(w.sizes[size], sizeCounts.get(size) ?? 0) })),
+      { value: NO_SIZE, label: w.sizeOption(w.noSize, sizeCounts.get(NO_SIZE) ?? 0) }] },
     region: { label: w.regionFilter, options: [{ value: '', label: w.allRegions }, ...places.regions] },
     city: { label: w.cityFilter, options: [{ value: '', label: w.allCities }, ...places.cities] },
     district: { label: w.districtFilter, options: [{ value: '', label: w.allDistricts }, ...places.districts] },

@@ -75,8 +75,8 @@ const PERMISSIONS: HqPermission[] = [
   { key: 'hq.sales.manage', labelEn: 'Work on sales companies', labelAr: 'متابعة شركات المبيعات' },
   { key: 'hq.sales.brokers.view', labelEn: 'See brokers and their commission', labelAr: 'عرض الوسطاء وعمولاتهم' },
   { key: 'hq.sales.brokers.manage', labelEn: 'Manage brokers and their commission', labelAr: 'إدارة الوسطاء وعمولاتهم' },
-  { key: 'hq.sales.visits', labelEn: 'Plan and record your own sales visits', labelAr: 'تخطيط زياراتك للشركات وتسجيلها' },
-  { key: 'hq.sales.visits.all', labelEn: 'See everyone\'s visit plans', labelAr: 'عرض خطط الزيارات للجميع' },
+  { key: 'hq.sales.visits', labelEn: 'Plan your company visits', labelAr: 'تخطيط زياراتك للشركات' },
+  { key: 'hq.sales.visits.all', labelEn: 'See everyone\'s visit plans', labelAr: 'عرض خطط زيارات الجميع' },
 ];
 
 const WEBSITE_REQUESTS: HqWebsiteRequest[] = [

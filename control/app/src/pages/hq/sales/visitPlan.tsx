@@ -17,6 +17,8 @@ export type VisitPlanner = {
   tomorrow: string;
   /** The company's place in the person's plan for today or tomorrow (today first), if any. */
   of: (prospectId: string) => MyVisit | null;
+  /** Whether it is in tomorrow's plan (a company visited today may be planned again for tomorrow). */
+  onTomorrow: (prospectId: string) => boolean;
   add: (prospects: { id: string; name: string }[], tomorrow: boolean) => Promise<void>;
   remove: (visit: MyVisit, name: string) => Promise<void>;
 };
@@ -25,7 +27,7 @@ export function useVisitPlanner(source: HqSource, data: SalesList | null, refres
   const { w } = useSalesWords();
   const can = useCan(VISITS);
   const { run } = useUndoableAction();
-  const { show } = useUndo();
+  const { show, announce } = useUndo();
   const today = data?.today ?? '';
   const tomorrow = today ? nextDay(today) : '';
   const byProspect = useMemo(() => {
@@ -33,6 +35,7 @@ export function useVisitPlanner(source: HqSource, data: SalesList | null, refres
     for (const visit of data?.myVisits ?? []) if (!map.has(visit.prospectId) || visit.day === today) map.set(visit.prospectId, visit);
     return map;
   }, [data, today]);
+  const tomorrowSet = useMemo(() => new Set((data?.myVisits ?? []).filter((visit) => visit.day === tomorrow).map((visit) => visit.prospectId)), [data, tomorrow]);
 
   const add = async (prospects: { id: string; name: string }[], later: boolean) => {
     const day = later ? tomorrow : today;
@@ -41,7 +44,8 @@ export function useVisitPlanner(source: HqSource, data: SalesList | null, refres
       const answer = await addVisits(source, day, prospects.map((prospect) => prospect.id));
       const ids = answer.ids ?? [];
       refresh();
-      if (ids.length === 0) { show({ message: w.addedTo(0, later), undo: () => undefined }); return; }
+      // Nothing new: a plain notice, with nothing to undo.
+      if (ids.length === 0) { announce(w.alreadyPlanned(prospects.length, later)); return; }
       show({ message: w.addedTo(answer.added, later), undo: async () => { await Promise.all(ids.map((id) => removeVisit(source, id))); refresh(); } });
     } catch (error) {
       onFailure(error);
@@ -56,18 +60,28 @@ export function useVisitPlanner(source: HqSource, data: SalesList | null, refres
     }).catch(onFailure);
   };
 
-  return { can, today, tomorrow, of: (id) => byProspect.get(id) ?? null, add, remove };
+  return { can, today, tomorrow, of: (id) => byProspect.get(id) ?? null, onTomorrow: (id) => tomorrowSet.has(id), add, remove };
 }
 
-/** Moves a planned company between today and tomorrow (with «تراجع»). */
+/**
+ * Moves a planned company between today and tomorrow (with «تراجع»). The move keeps the row, so «تراجع» moves that row
+ * back; when the other day already had the company, the moved row went, and «تراجع» plans it again on its day.
+ */
 export function useVisitMover(source: HqSource, refresh: () => void, onFailure: (error: unknown) => void) {
   const { w } = useSalesWords();
   const { run } = useUndoableAction();
-  return (visit: { id: string; day: string; name: string }, to: string, toTomorrow: boolean) => run({
-    action: async () => { await moveVisit(source, visit.id, to); refresh(); },
-    undo: async () => { await moveVisit(source, visit.id, visit.day); refresh(); },
-    message: toTomorrow ? w.movedTomorrow(visit.name) : w.movedToday(visit.name),
-  }).catch(onFailure);
+  return (visit: { id: string; day: string; name: string; prospectId: string }, to: string, toTomorrow: boolean) => {
+    let answer: { id?: string; merged?: boolean } = {};
+    return run({
+      action: async () => { answer = await moveVisit(source, visit.id, to); refresh(); },
+      undo: async () => {
+        if (answer.merged) await addVisits(source, visit.day, [visit.prospectId]);
+        else await moveVisit(source, answer.id ?? visit.id, visit.day);
+        refresh();
+      },
+      message: toTomorrow ? w.movedTomorrow(visit.name) : w.movedToday(visit.name),
+    }).catch(onFailure);
+  };
 }
 
 /** A company's plan buttons, on its map card: add for today (or tomorrow), or say it is planned and take it out. */
@@ -83,6 +97,10 @@ export function PlanButtons({ planner, prospect }: { planner: VisitPlanner; pros
           <CalendarCheck aria-hidden="true" size={18} className="text-brand-copper" />{label}
         </span>
         {visit.status === 'planned' && <Button tone="quiet" onClick={() => { void planner.remove(visit, prospect.name); }}>{w.removeFromPlan}</Button>}
+        {/* Visited today: it may still go in tomorrow's plan. */}
+        {visit.status === 'visited' && !planner.onTomorrow(prospect.id) && (
+          <Button tone="quiet" aria-label={w.addTomorrowLong} onClick={() => { void planner.add([prospect], true); }}>{w.addTomorrow}</Button>
+        )}
       </div>
     );
   }

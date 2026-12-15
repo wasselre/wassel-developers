@@ -19,9 +19,10 @@ import './placesMap.css';
 /**
  * color: the pin's own colour (a CSS colour); approx: drawn outlined, for a place known only roughly (HQ sales);
  * alone: never gathered with other pins (a marker that already stands for many, such as a city's companies);
- * marked: carries a small check badge (HQ sales: a company in the person's plan of visits).
+ * marked: carries a small check badge (HQ sales: a company in the person's plan of visits);
+ * label: the pin's name read aloud, when it should say more than the name (a marked pin says why).
  */
-export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean; alone?: boolean; marked?: boolean }
+export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean; alone?: boolean; marked?: boolean; label?: string }
 /** The district names a map writes for some cities. */
 export type DistrictNames = (cityIds: string[], isAr: boolean) => Promise<LabelCandidate[]>;
 /** The company app's names, read only when a map asks for a city's names: HQ, which has none, never loads them. */
@@ -101,7 +102,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   const backToPin = useCallback((id: string) => { quiet.current = true; pinNodes.current.get(id)?.button.focus({ preventScroll: true }); quiet.current = false; }, []);
   const focusCard = () => requestAnimationFrame(() => cardRef.current?.focus({ preventScroll: true }));
 
-  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}:${pin.alone ? 1 : 0}:${pin.marked ? 1 : 0}`).join('|');
+  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}:${pin.alone ? 1 : 0}:${pin.marked ? 1 : 0}:${pin.label ?? ''}`).join('|');
   const selected = pins.find((pin) => pin.id === selectedId) ?? null;
   useEffect(() => { if (selectedId && !pins.some((pin) => pin.id === selectedId)) closeCard(); }, [pinsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -169,7 +170,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
         if (pin.color) button.style.setProperty('--pin', pin.color);
         if (pin.approx) holder.classList.add('place-pin--approx');
         if (pin.marked) holder.classList.add('place-pin--marked');
-        button.setAttribute('aria-label', pin.name);
+        button.setAttribute('aria-label', pin.label ?? pin.name);
         button.addEventListener('mouseenter', () => {
           if (!canHover()) return;
           if (holder.parentElement) holder.parentElement.style.zIndex = '5';

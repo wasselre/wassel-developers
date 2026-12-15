@@ -7,6 +7,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { createFakeHqSource } from '../app/src/data/fakeHq';
 import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, type SalesList } from '../app/src/data/sales';
 import { DataList } from '@/components/ui/standard/DataList';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { readMapsPoint } from '@/lib/urlUtils';
 import type { HqSource } from '../app/src/data/hq';
 import { ControlI18nProvider, type Language } from '../app/src/i18n';
@@ -23,13 +24,13 @@ vi.mock('@/lib/map/arcgisKey', () => ({ isArcgisKeyConfigured: () => mapKeys.esr
 vi.mock('@/lib/mapsLoader', async (original) => ({ ...await original<typeof import('@/lib/mapsLoader')>(), isMapsKeyConfigured: () => false }));
 vi.mock('@/components/map/PlacesMap', async () => {
   const { useEffect, useState, createElement: h } = await import('react');
-  type Pin = { id: string; name: string; color?: string; approx?: boolean; marked?: boolean };
+  type Pin = { id: string; name: string; color?: string; approx?: boolean; marked?: boolean; label?: string };
   return {
     default: function StandInMap({ pins, focus, renderCard }: { pins: Pin[]; focus: { id: string } | null; renderCard: (id: string) => unknown }) {
       const [open, setOpen] = useState<string | null>(null);
       useEffect(() => { if (focus) setOpen(focus.id); }, [focus]);
       return h('div', { 'data-map': 'stand-in' },
-        ...pins.map((pin) => h('button', { key: pin.id, type: 'button', 'data-pin': pin.id, 'data-approx': pin.approx ? 'yes' : 'no', 'data-color': pin.color, 'data-marked': pin.marked ? 'yes' : 'no', onClick: () => setOpen(pin.id) }, pin.name)),
+        ...pins.map((pin) => h('button', { key: pin.id, type: 'button', 'data-pin': pin.id, 'data-approx': pin.approx ? 'yes' : 'no', 'data-color': pin.color, 'data-marked': pin.marked ? 'yes' : 'no', 'aria-label': pin.label ?? pin.name, onClick: () => setOpen(pin.id) }, pin.name)),
         open ? h('div', { 'data-card': open }, renderCard(open) as never) : null);
     },
   };
@@ -467,7 +468,7 @@ describe('company size', () => {
     let renderer = await render({ name: 'sales' }, source, ALL, 'en', '?sales-x-size=very_large');
     await settle(renderer, () => rowNames(renderer).length === large.length);
     expect(new Set(rowNames(renderer))).toEqual(new Set(large.map((row) => row.name)));
-    expect(shown(renderer)).toContain('Size: Very large');
+    expect(shown(renderer)).toContain(`Very large (${large.length})`);
     await act(async () => renderer.unmount());
     renderer = await render({ name: 'sales' }, source, ALL, 'en', '?sales-x-size=none');
     await settle(renderer, () => rowNames(renderer).length === none.length);
@@ -503,10 +504,11 @@ describe('visit plan', () => {
     await click(renderer, "Add to today's visits");
     await settle(renderer, "Added a company to today's visits");
     await settle(renderer, () => pin().props['data-marked'] === 'yes');
+    expect(pin().props['aria-label']).toBe(`${company.name}, in the plan`);
     expect(textOf(renderer.root.find((node) => node.props['data-card'] === company.id))).toContain("In today's visits");
     const today = (await loadVisits(source, data.today)).items.map((item) => item.prospectId);
     expect(today).toContain(company.id);
-    await click(renderer, 'Remove from the plan');
+    await click(renderer, 'Take it out of the plan');
     await settle(renderer, () => pin().props['data-marked'] === 'no');
   }, 60000);
 
@@ -521,6 +523,9 @@ describe('visit plan', () => {
     expect(list.props.selectionActions.map((action: { label: string }) => action.label)).toEqual(["Add to today's visits", "Add to tomorrow's visits"]);
     await act(async () => { list.props.selectionActions[1].onClick(chosen.map((row) => ({ id: row.id, name: row.name }))); });
     await settle(renderer, "Added 3 companies to tomorrow's visits");
+    // The same ones again: a plain notice that they are there already.
+    await act(async () => { renderer.root.findByType(DataList).props.selectionActions[1].onClick(chosen.map((row) => ({ id: row.id, name: row.name }))); });
+    await settle(renderer, "These companies are already in tomorrow's visits");
     const tomorrow = (await loadVisits(source, new Date(Date.parse(`${data.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10))).items;
     for (const row of chosen) expect(tomorrow.map((item) => item.prospectId)).toContain(row.id);
   }, 60000);
@@ -554,6 +559,40 @@ describe('visit plan', () => {
     expect(first).toBeTruthy();
   }, 60000);
 
+  it('shows «Record the visit» greyed with the reason without the companies key, and records a company not reached', async () => {
+    const source = createFakeHqSource();
+    await loadSales(source);
+    let renderer = await render({ name: 'sales', view: 'visits' }, source, ['hq.sales.view', 'hq.sales.visits']);
+    await settle(renderer, 'Visited 0 of 4');
+    expect(shown(renderer)).toContain('Recording needs the permission to work on sales companies');
+    await act(async () => renderer.unmount());
+    renderer = await render({ name: 'sales', view: 'visits' }, source, PLANNING);
+    await settle(renderer, 'Not visited');
+    const leftover = renderer.root.find((node) => node.props.id === 'sales-leftover-title').parent!.parent!;
+    await act(async () => { leftover.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')[0]!.props.onClick(); });
+    await settle(renderer, 'Record the visit to');
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Went yesterday after all');
+    await click(renderer, 'Save the contact');
+    await settle(renderer, (text) => !text.includes('Not visited'));
+  }, 60000);
+
+  it('names who grants the plan when the key is missing', async () => {
+    const source = createFakeHqSource({ keys: ['hq.sales.view', 'hq.sales.manage'] });
+    await loadSales(source);
+    const visits = await import('../app/src/pages/hq/sales/VisitsView');
+    stubBrowser();
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(<ControlI18nProvider initialLanguage="en"><StandardLanguageProvider language="en"><HqAccessProvider value={['hq.sales.view']}><UndoProvider>
+        <visits.default source={source} navigate={() => undefined} />
+      </UndoProvider></HqAccessProvider></StandardLanguageProvider></ControlI18nProvider>);
+    });
+    mounted.push(renderer!);
+    await settle(renderer!, 'You do not have access to the visit plan.');
+    expect(shown(renderer!)).toContain('Whoever manages HQ users grants it on the Users page.');
+    expect(shown(renderer!)).not.toContain('Day of the plan');
+  }, 60000);
+
   it('lets those who see everyone\'s plans read a colleague\'s, without its buttons', async () => {
     const source = createFakeHqSource();
     await loadSales(source);
@@ -563,13 +602,16 @@ describe('visit plan', () => {
     const colleague = picker.props.options[1].value as string;
     await act(async () => { picker.props.onChange(colleague); });
     await settle(renderer, "This is a colleague's plan, to read only.");
-    expect(shown(renderer)).toContain('Visited 0 of 2');
+    expect(shown(renderer)).toContain('0 of 2 visits done');
     expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')).toHaveLength(0);
   }, 60000);
 
   it('orders stops nearest first and splits a long route into links of ten stops', () => {
     const at = (lat: number) => ({ officeLat: lat, officeLng: 46, approxLat: null, approxLng: null });
     expect(nearestFirst([at(24.9), at(24.1), null as never].filter(Boolean), { lat: 24, lng: 46 }).map((visit) => visit.officeLat)).toEqual([24.1, 24.9]);
+    // A company known only by its city's centre goes last, however near the centre is.
+    const cityOnly = { officeLat: null, officeLng: null, approxLat: 24.01, approxLng: 46, approxOf: 'city' as const };
+    expect(nearestFirst([at(24.9), cityOnly], { lat: 24, lng: 46 })).toEqual([at(24.9), cityOnly]);
     const points = Array.from({ length: 12 }, (_, i) => ({ lat: 24 + i / 100, lng: 46 }));
     const urls = routeUrls(points);
     expect(urls).toHaveLength(2);

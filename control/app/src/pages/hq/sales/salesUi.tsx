@@ -136,15 +136,17 @@ export function Pairs({ items }: { items: { label: string; value: ReactNode; wid
  * The four states a sales screen draws before its content (S2 loading, S3 failed, S4 no access, a record that is gone);
  * S1 (empty) and S5 (saved) are the screen's own. Null when the data is ready.
  */
-export function SalesState<T>({ state, onRetry, loading, failed, denied, missing, variant = 'list' }: {
+export function SalesState<T>({ state, onRetry, loading, failed, denied, deniedHint, missing, variant = 'list' }: {
   state: LoadState<T>; onRetry: () => void; loading: string; failed: string; denied: string;
+  /** Who grants the missing key, when it is not the section's own. */
+  deniedHint?: string;
   missing?: { message: string; action: { label: string; onClick: () => void } }; variant?: LoadingVariant;
 }) {
   const { t } = useHqText();
   const { w } = useSalesWords();
   if (state.kind === 'loading') return <LoadingShapes variant={variant} label={loading} />;
   if (state.kind === 'error') return <FailedState message={failed} onRetry={onRetry} />;
-  if (state.kind === 'denied') return <NoAccessState message={denied} grantedBy={w.grantedBy} />;
+  if (state.kind === 'denied') return <NoAccessState message={denied} grantedBy={deniedHint ?? w.grantedBy} />;
   if (state.kind === 'secondFactor') {
     return <Empty title={t('secondFactorTitle')} hint={t('secondFactorHint')} icon={<ShieldX aria-hidden="true" className="mx-auto text-brand-copper" size={24} strokeWidth={2} />} />;
   }

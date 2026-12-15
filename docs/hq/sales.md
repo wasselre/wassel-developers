@@ -44,8 +44,10 @@ middle of the pipeline with no contact for more than 14 days, or never).
 | `hq.sales.manage` | add and edit companies, log contacts (with a voice note), change stages, add and edit people, set the location and value, add and delete files, start a transcription |
 | `hq.sales.brokers.view` | also see the brokers, the referral card and each commission |
 | `hq.sales.brokers.manage` | add and edit brokers and referrals, and record a commission paid |
-| `hq.sales.visits` | plan their own visits (today up to 30 days ahead), see «زيارات اليوم» and record a planned visit (recording also needs `hq.sales.manage`) |
-| `hq.sales.visits.all` | read anyone's plan (no changes to it) |
+| `hq.sales.visits` («تخطيط زياراتك للشركات») | plan their own visits (today up to 30 days ahead) and see «زيارات اليوم»; recording a visit also needs `hq.sales.manage` (without it «سجّل الزيارة» is greyed with the reason) |
+| `hq.sales.visits.all` («عرض خطط زيارات الجميع») | read anyone's plan (no changes to it) |
+
+Every visit call also needs `hq.sales.view`.
 
 `20261216100000` seeds `hq.sales.visits` to every role that holds `hq.sales.manage` and `hq.sales.visits.all` to
 every role that holds `hq.users.manage`, so the release keeps today's sellers able to plan.
@@ -236,38 +238,45 @@ Every company has a size: صغيرة جدًا، صغيرة، متوسطة، كب
   small, 3–5 small, 6–9 medium, 10–14 large, 15 or more very large. Wafi licence counts were tried and dropped: very
   large companies also hold one or two. The page shows «(تقدير)» beside an estimated size.
 - **A person's choice** (`size_from = 'person'`, the company's details editor) is kept: neither a re-import nor a
-  change in projects overwrites it; clearing it lets the file or the estimate take over again.
+  change in projects overwrites it. Clearing it (saving no size) sets `size_from` back to empty, so the file's class or
+  the estimate takes over again at once.
 - The trigger `hq_sales_prospects_size` keeps it current; the migration backfills every row.
 
 Live Control on 15 Dec 2026 (read only): from the file 171 (very small 38, small 57, medium 28, large 16, very large
 32); estimated 46 (22, 10, 7, 5, 2); **695 «لم يُقدَّر»**, because the companies with no size class also have no project
 count, so the estimate cannot reach them. The list's size filter (in «فلاتر أخرى», shared with the map) has the five
-sizes and «لم يُقدَّر».
+sizes and «لم يُقدَّر», each with its count («لم يُقدَّر (695)»).
 
 ## زيارات اليوم (the daily visit plan, owner, 15 Dec 2026)
 
 A seller's own list of companies to visit on a day (`hq_sales_visits`: one row per person, day and company, with its
 order and `planned | visited | dropped`).
 
-- **Adding**: the map card's «أضف لزيارات اليوم» / «للغد» (once planned it says so, with «إزالة من الخطة»), or select
-  several rows in the list and use the bar's two actions. Planned companies carry a calendar mark beside their name and
-  a copper check on their pin; adding is undone from the notice.
+- **Adding**: the map card's «أضفها إلى زيارات اليوم» / «للغد» (once planned it says so, with «أزلها من الخطة»; once
+  visited today it still offers «للغد»), or select several rows in the list and use the bar's two actions. Planned
+  companies carry a calendar mark beside their name and a copper check on their pin (read aloud as «…، في الخطة»);
+  adding is undone from the notice; adding ones already there says so, with nothing to undo.
 - **The view** (`/sales?view=visits`, shown with either key): اليوم / غدًا; each company with its place, stage and next
-  step, «الاتجاهات» (Google directions to the office, else to the district or city centre, said as approximate),
-  «اتصال» (the company's phone, else a contact's) and «سجّل الزيارة», which opens the company's contact window as a
-  visit; saving it (`hq_sales_activity_add` with `visitId`) marks the visit done with its outcome in one transaction.
-  «رتّب حسب موقعي» orders the remaining ones nearest first from where the person is (the browser asks); otherwise the
-  plan's order. «افتح المسار كاملًا» opens the remaining stops in Google Maps, split into links of ten stops (each
-  later link starts at the previous one's last stop); stops with no place are left out and said so.
+  step, «سجّل الزيارة» across the card and under it «الاتجاهات» (Google directions to the office, else to the
+  district or city centre; the place line says when it is approximate) and «اتصال» (the company's phone, else a
+  contact's). Recording opens the company's contact window as a visit; saving it (`hq_sales_activity_add` with
+  `visitId`, only for a visit planned for today or an earlier day) marks the visit done with its outcome in one
+  transaction. «رتّب حسب موقعي» orders the remaining ones nearest first from where the person is (the browser asks);
+  otherwise the plan's order. «افتح المسار كاملًا» opens the remaining stops in Google Maps, split into links of ten
+  stops (each later link starts at the previous one's last stop). Companies with no place, or known only by their
+  city's centre, are left out of the route and put last when sorting, and the view says how many.
+- **Moving** between today and tomorrow (the card's menu) keeps the visit's row, so «تراجع» moves the same row back;
+  when the other day already has the company, the moved row goes and «تراجع» plans it again.
 - **لم تتم زيارتها**: on today, what was planned in the past seven days and neither visited nor planned again today;
-  «انقلها لليوم» or «احذفها», both undoable.
+  «سجّل الزيارة» (it was visited after all), «انقلها لليوم» or «أزلها من القائمة», the last two undoable.
 - **Others' plans**: with `hq.sales.visits.all` a picker lists the people with a plan within a week either side; their
-  plan is read only.
+  plan is read only and its wording does not speak for them («تمت 0 من 4 زيارات»).
 
 Calls: `hq_sales_visits(p_day, p_user)`, `hq_sales_visit_add(p_day, p_prospects)`, `hq_sales_visit_remove(p_id)`,
 `hq_sales_visit_move(p_id, p_day)`, `hq_sales_visit_drop(p_id, p_undo)`; `hq_sales_list` returns the caller's
-`myVisits` for today and tomorrow. Release: migration `20261216100000_hq_sales_visits_size.sql` through the control
-chain; nothing else.
+`myVisits` for today and tomorrow. Release order: first the migration `20261216100000_hq_sales_visits_size.sql`
+through the control chain, then the HQ build through the push to `main` (the new screens call the new functions and
+read `size`, so the build must not go live before the migration).
 
 ## Sample mode
 

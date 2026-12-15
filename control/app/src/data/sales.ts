@@ -342,7 +342,9 @@ export const loadVisits = (source: HqSource, day: string, user: string | null = 
 export const addVisits = (source: HqSource, day: string, prospects: string[]) =>
   call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects });
 export const removeVisit = (source: HqSource, id: string) => call<Saved>(source, 'hq_sales_visit_remove', { p_id: id });
-export const moveVisit = (source: HqSource, id: string, day: string) => call<Saved>(source, 'hq_sales_visit_move', { p_id: id, p_day: day });
+/** Keeps the row's id; `merged` when that day already had the company, whose row (`id`) stays. */
+export const moveVisit = (source: HqSource, id: string, day: string) =>
+  call<Saved & { merged?: boolean }>(source, 'hq_sales_visit_move', { p_id: id, p_day: day });
 /** Lets a company not reached leave «لم تتم زيارتها»; undo brings it back. */
 export const dropVisit = (source: HqSource, id: string, undo = false) => call<Saved>(source, 'hq_sales_visit_drop', { p_id: id, p_undo: undo });
 
@@ -367,14 +369,20 @@ export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng
   return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+type Placed = Pick<SalesVisit, 'officeLat' | 'officeLng' | 'approxLat' | 'approxLng'> & { approxOf?: SalesVisit['approxOf'] };
+
+/** Where a visit stands in a route: its office or its district's centre; a city's centre is too far off to drive to. */
+export function routePoint(visit: Placed): { lat: number; lng: number } | null {
+  const point = visitPoint(visit);
+  return point && !(point.approx && visit.approxOf === 'city') ? point : null;
+}
+
 /**
- * The visits in walking order from a starting point: each next stop the nearest to the last (those without a place keep
- * their plan order at the end).
+ * The visits in driving order from a starting point: each next stop the nearest to the last (those with no place, or
+ * only their city's, keep their plan order at the end).
  */
-export function nearestFirst<T extends Pick<SalesVisit, 'officeLat' | 'officeLng' | 'approxLat' | 'approxLng'>>(
-  visits: T[], from: { lat: number; lng: number },
-): T[] {
-  const placed = visits.map((visit) => ({ visit, point: visitPoint(visit) }));
+export function nearestFirst<T extends Placed>(visits: T[], from: { lat: number; lng: number }): T[] {
+  const placed = visits.map((visit) => ({ visit, point: routePoint(visit) }));
   const left = placed.filter((entry) => entry.point);
   const order: T[] = [];
   let at = from;

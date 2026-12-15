@@ -11,6 +11,7 @@ const ADMIN = '00000000-0000-4000-8000-000000000601';
 const SELLER = '00000000-0000-4000-8000-000000000602';
 const OTHER = '00000000-0000-4000-8000-000000000603';
 const VIEWER = '00000000-0000-4000-8000-000000000604';
+const PLANNER = '00000000-0000-4000-8000-000000000605';
 const db = new PGlite();
 
 async function as(user, sql, params = []) {
@@ -80,14 +81,16 @@ beforeAll(async () => {
   ])])).rows[0].r;
   for (const file of files.filter((name) => name >= '20261216100000')) await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
   await db.exec(`
-    INSERT INTO auth.users VALUES ('${SELLER}'), ('${OTHER}'), ('${VIEWER}');
+    INSERT INTO auth.users VALUES ('${SELLER}'), ('${OTHER}'), ('${VIEWER}'), ('${PLANNER}');
     INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES
       ('${SELLER}', 'seller@example.test', 'Seller Example'), ('${OTHER}', 'other@example.test', 'Other Example'),
-      ('${VIEWER}', 'viewer@example.test', NULL);
+      ('${VIEWER}', 'viewer@example.test', NULL), ('${PLANNER}', 'planner@example.test', 'Planner Without View');
     INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES
       ('${SELLER}', 'hq.sales.view'), ('${SELLER}', 'hq.sales.manage'), ('${SELLER}', 'hq.sales.visits'),
       ('${OTHER}', 'hq.sales.view'), ('${OTHER}', 'hq.sales.manage'), ('${OTHER}', 'hq.sales.visits'),
-      ('${VIEWER}', 'hq.sales.view');
+      ('${VIEWER}', 'hq.sales.view'),
+      -- Visit keys without the section itself: every visit call is refused.
+      ('${PLANNER}', 'hq.sales.visits'), ('${PLANNER}', 'hq.sales.visits.all');
   `);
 }, 120_000);
 
@@ -119,9 +122,9 @@ describe('size', () => {
     const list = await call(VIEWER, 'hq_sales_list');
     expect(list.items.find((row) => row.id === id)).toMatchObject({ size: 'medium', sizeFrom: 'person' });
     expect((await call(VIEWER, 'hq_sales_prospect', id)).prospect).toMatchObject({ size: 'medium', sizeFrom: 'person' });
-    // A person may clear it too; it stays theirs (empty) after that.
+    // Clearing it hands it back: the file's class (now «كبير جدا»), else the estimate from the projects.
     await call(SELLER, 'hq_sales_prospect_save', id, { size: null });
-    expect(await sizeOf(id)).toEqual({ size: null, size_from: 'person' });
+    expect(await sizeOf(id)).toEqual({ size: 'very_large', size_from: 'file' });
     await refusal(call(SELLER, 'hq_sales_prospect_save', id, { size: 'huge' }), '22023', 'invalid_request', 'size');
   });
 
@@ -190,6 +193,27 @@ describe('visits', () => {
     expect(kind).toBe('visit');
     await refusal(call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Again', visitId: id }), 'P0002', 'visit_not_found');
     await refusal(call(SELLER, 'hq_sales_visit_remove', id), '22023', 'visit_done');
+    // Not before its day: tomorrow's visit cannot be recorded today; a past day's one can.
+    const b = await idOf('A-0002');
+    await call(SELLER, 'hq_sales_visit_add', await plusDays(1), [b]);
+    const [{ id: later }] = (await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items;
+    await refusal(call(SELLER, 'hq_sales_activity_add', b, { kind: 'visit', outcome: 'Early', visitId: later }), 'P0002', 'visit_not_found');
+    const past = (await db.query(`INSERT INTO public.hq_sales_visits(user_id, day, prospect_id, position)
+      VALUES ($1, control_private.hq_today() - 2, $2, 1) RETURNING id`, [SELLER, b])).rows[0].id;
+    await call(SELLER, 'hq_sales_activity_add', b, { kind: 'visit', outcome: 'Late but done', visitId: past });
+    expect((await db.query(`SELECT status FROM public.hq_sales_visits WHERE id = $1`, [past])).rows[0].status).toBe('visited');
+  });
+
+  it('refuses every visit call without the section itself', async () => {
+    const a = await idOf('A-0001');
+    const day = await today();
+    const id = (await db.query(`INSERT INTO public.hq_sales_visits(user_id, day, prospect_id, position)
+      VALUES ($1, control_private.hq_today(), $2, 1) RETURNING id`, [PLANNER, a])).rows[0].id;
+    for (const attempt of [
+      call(PLANNER, 'hq_sales_visits', day, null), call(PLANNER, 'hq_sales_visits', day, SELLER),
+      call(PLANNER, 'hq_sales_visit_add', day, [a]), call(PLANNER, 'hq_sales_visit_remove', id),
+      call(PLANNER, 'hq_sales_visit_move', id, await plusDays(1)), call(PLANNER, 'hq_sales_visit_drop', id, false),
+    ]) await refusal(attempt, '42501', 'permission_required', 'hq.sales.view');
   });
 
   it('lists what was not reached in the last week, moves it to today or drops it', async () => {
@@ -210,9 +234,21 @@ describe('visits', () => {
     expect(plan.items.map((item) => item.prospectId)).toEqual([a]);
     expect(plan.leftover).toEqual([]);
     await refusal(call(SELLER, 'hq_sales_visit_move', plan.items[0].id, await plusDays(-1)), '22023', 'invalid_request', 'day');
-    // Moving onto a day that has it already makes them one.
+    // A move keeps the row's id, so «تراجع» moves the same row back.
+    const moved = plan.items[0].id;
+    expect(await call(SELLER, 'hq_sales_visit_move', moved, await plusDays(1))).toEqual({ ok: true, id: moved, merged: false });
+    expect(await call(SELLER, 'hq_sales_visit_move', moved, day)).toEqual({ ok: true, id: moved, merged: false });
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).items.map((item) => item.id)).toEqual([moved]);
+    // A dropped row of that company on the day gives way to the moved one.
     await call(SELLER, 'hq_sales_visit_add', await plusDays(1), [a]);
-    await call(SELLER, 'hq_sales_visit_move', plan.items[0].id, await plusDays(1));
+    const [{ id: there }] = (await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items;
+    await call(SELLER, 'hq_sales_visit_drop', there, false);
+    expect(await call(SELLER, 'hq_sales_visit_move', moved, await plusDays(1))).toEqual({ ok: true, id: moved, merged: false });
+    expect((await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items.map((item) => item.id)).toEqual([moved]);
+    // One still planned there stays; the moved one goes, and the answer says so.
+    await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    const [{ id: back }] = (await call(SELLER, 'hq_sales_visits', day, null)).items;
+    expect(await call(SELLER, 'hq_sales_visit_move', back, await plusDays(1))).toEqual({ ok: true, id: moved, merged: true });
     expect((await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items).toHaveLength(1);
     expect((await call(SELLER, 'hq_sales_visits', day, null)).items).toHaveLength(0);
   });

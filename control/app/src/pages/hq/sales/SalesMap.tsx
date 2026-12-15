@@ -70,7 +70,7 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
   const cityName = (group: SalesCityGroup) => named(group.cityAr, group.cityEn, language);
   const pins: PlacePin[] = useMemo(() => [
     ...places.pins.map((pin) => ({ id: pin.row.id, lat: pin.lat, lng: pin.lng, name: pin.row.name, color: stageColour(pin.row.stage), approx: pin.approx !== null,
-      marked: Boolean(planner?.can && planner.of(pin.row.id)) })),
+      ...(planner?.can && planner.of(pin.row.id) ? { marked: true, label: w.pinPlanned(pin.row.name) } : {}) })),
     ...cities.map((group) => ({ id: group.id, lat: group.lat, lng: group.lng, name: w.cityGroup(cityName(group), String(group.rows.length)), color: CITY_COLOUR, approx: true, alone: true })),
   ], [places, cities, language, data.myVisits]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMissing, setShowMissing] = useState(false);

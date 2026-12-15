@@ -80,8 +80,8 @@ REVOKE ALL ON public.hq_sales_visits FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.hq_sales_visits TO service_role;
 
 INSERT INTO public.fleet_permission_catalog(key, label_en, label_ar) VALUES
-  ('hq.sales.visits', 'Plan and record your own sales visits', 'تخطيط زياراتك للشركات وتسجيلها'),
-  ('hq.sales.visits.all', 'See everyone''s visit plans', 'عرض خطط الزيارات للجميع')
+  ('hq.sales.visits', 'Plan your company visits', 'تخطيط زياراتك للشركات'),
+  ('hq.sales.visits.all', 'See everyone''s visit plans', 'عرض خطط زيارات الجميع')
 ON CONFLICT (key) DO NOTHING;
 
 -- Those who work on the companies plan their own visits; those who manage HQ's users see everyone's plans.
@@ -416,7 +416,8 @@ BEGIN
     deal_value_sar = CASE WHEN p_fields ? 'dealValueSar'
       THEN control_private.hq_sales_amount(p_fields, 'dealValueSar', 999999999999.99) ELSE x.deal_value_sar END,
     size = CASE WHEN p_fields ? 'size' THEN v_size ELSE x.size END,
-    size_from = CASE WHEN p_fields ? 'size' THEN 'person' ELSE x.size_from END,
+    -- A size a person chose is theirs; clearing it (null) hands it back to the file's class or the estimate.
+    size_from = CASE WHEN p_fields ? 'size' THEN CASE WHEN v_size IS NULL THEN NULL ELSE 'person' END ELSE x.size_from END,
     updated_at = now()
   WHERE x.id = v_before.id
   RETURNING * INTO v_after;
@@ -453,12 +454,14 @@ BEGIN
   v_kind := control_private.hq_sales_in(control_private.hq_sales_text(p_activity, 'kind', 20),
     ARRAY['call', 'whatsapp', 'email', 'meeting', 'demo', 'visit', 'other'], 'kind');
   IF v_kind IS NULL THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'kind'; END IF;
-  -- A visit from the caller's own plan: it must be theirs, for this company and not done yet; the contact is a visit.
+  -- A visit from the caller's own plan: it must be theirs, for this company, not done yet and planned for today or an
+  -- earlier day (a company not reached last week may still be recorded); the contact is a visit.
   IF coalesce(jsonb_typeof(p_activity -> 'visitId'), 'null') <> 'null' THEN
     PERFORM control_private.hq_guard('hq.sales.visits');
     v_visit := control_private.hq_sales_uuid(p_activity, 'visitId');
     PERFORM 1 FROM public.hq_sales_visits v
     WHERE v.id = v_visit AND v.user_id = auth.uid() AND v.prospect_id = p_prospect AND v.status = 'planned'
+      AND v.day <= control_private.hq_today()
     FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'visit_not_found' USING ERRCODE = 'P0002'; END IF;
     v_kind := 'visit';
@@ -530,6 +533,8 @@ DECLARE
   v_all boolean := control_private.can('hq.sales.visits.all');
   v_today date := control_private.hq_today();
 BEGIN
+  -- Every visit call also needs the section itself.
+  PERFORM control_private.hq_guard('hq.sales.view');
   IF v_user = auth.uid() AND NOT v_all THEN
     PERFORM control_private.hq_guard('hq.sales.visits');
   ELSE
@@ -570,6 +575,7 @@ CREATE FUNCTION public.hq_sales_visit_add(p_day date, p_prospects uuid[]) RETURN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE v_today date := control_private.hq_today(); v_next integer; v_ids jsonb;
 BEGIN
+  PERFORM control_private.hq_guard('hq.sales.view');
   PERFORM control_private.hq_guard('hq.sales.visits');
   IF p_day IS NULL OR p_day < v_today OR p_day > v_today + 30 THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'day';
@@ -600,6 +606,7 @@ CREATE FUNCTION public.hq_sales_visit_remove(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE v public.hq_sales_visits;
 BEGIN
+  PERFORM control_private.hq_guard('hq.sales.view');
   PERFORM control_private.hq_guard('hq.sales.visits');
   SELECT * INTO v FROM public.hq_sales_visits x WHERE x.id = p_id AND x.user_id = auth.uid() FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'visit_not_found' USING ERRCODE = 'P0002'; END IF;
@@ -608,12 +615,14 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', p_id);
 END $$;
 
--- Moves a company not yet visited to another day of the caller's plan (today or later), at its end. When that day
--- already has it, the two become one.
+-- Moves a company not yet visited to another day of the caller's plan (today or later), at its end, keeping its id
+-- (so «تراجع» moves the same row back). A row of that company that day which was dropped gives way; one still planned
+-- or already visited stays, the moved one goes, and the answer says so (merged, with the staying row's id).
 CREATE FUNCTION public.hq_sales_visit_move(p_id uuid, p_day date) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE v public.hq_sales_visits; v_today date := control_private.hq_today(); v_there public.hq_sales_visits; v_next integer;
 BEGIN
+  PERFORM control_private.hq_guard('hq.sales.view');
   PERFORM control_private.hq_guard('hq.sales.visits');
   IF p_day IS NULL OR p_day < v_today OR p_day > v_today + 30 THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'day';
@@ -625,14 +634,13 @@ BEGIN
   SELECT coalesce(max(x.position), 0) + 1 INTO v_next FROM public.hq_sales_visits x WHERE x.user_id = auth.uid() AND x.day = p_day;
   SELECT * INTO v_there FROM public.hq_sales_visits x
   WHERE x.user_id = auth.uid() AND x.day = p_day AND x.prospect_id = v.prospect_id FOR UPDATE;
-  IF FOUND THEN
+  IF FOUND AND v_there.status <> 'dropped' THEN
     DELETE FROM public.hq_sales_visits WHERE id = v.id;
-    UPDATE public.hq_sales_visits SET status = 'planned', position = v_next, updated_at = now()
-    WHERE id = v_there.id AND status = 'dropped';
-    RETURN jsonb_build_object('ok', true, 'id', v_there.id);
+    RETURN jsonb_build_object('ok', true, 'id', v_there.id, 'merged', true);
   END IF;
+  IF FOUND THEN DELETE FROM public.hq_sales_visits WHERE id = v_there.id; END IF;
   UPDATE public.hq_sales_visits SET day = p_day, position = v_next, status = 'planned', updated_at = now() WHERE id = v.id;
-  RETURN jsonb_build_object('ok', true, 'id', v.id);
+  RETURN jsonb_build_object('ok', true, 'id', v.id, 'merged', false);
 END $$;
 
 -- Lets a company the caller did not reach leave the «لم تتم زيارتها» list, without moving it anywhere; p_undo brings it
@@ -640,6 +648,7 @@ END $$;
 CREATE FUNCTION public.hq_sales_visit_drop(p_id uuid, p_undo boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
+  PERFORM control_private.hq_guard('hq.sales.view');
   PERFORM control_private.hq_guard('hq.sales.visits');
   UPDATE public.hq_sales_visits SET status = CASE WHEN p_undo THEN 'planned' ELSE 'dropped' END, updated_at = now()
   WHERE id = p_id AND user_id = auth.uid() AND status = CASE WHEN p_undo THEN 'dropped' ELSE 'planned' END;

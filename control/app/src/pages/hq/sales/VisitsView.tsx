@@ -2,9 +2,11 @@
 // where they are when they allow it, each with its directions, a call and «سجّل الزيارة» (a contact of kind visit that
 // marks it done); the whole route in Google Maps; and what was planned in the past week and not reached. Those who see
 // everyone's plans pick a person and read theirs. Companies are added from the map's card or the list (visitPlan.tsx).
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CalendarCheck, Navigation, Phone, Route } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
+import { ButtonLink } from '@/components/ui/standard/ButtonLink';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
@@ -16,7 +18,7 @@ import { icons } from '@/components/ui/standard/icons';
 import { phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
-  SALES_MANAGE, addVisits, directionsUrl, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, routeUrls, visitPoint,
+  SALES_MANAGE, addVisits, directionsUrl, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, routePoint, routeUrls, visitPoint,
   type SalesDetail, type SalesVisit, type SalesVisitPlan,
 } from '../../../data/sales';
 import { useCan } from '../access';
@@ -32,11 +34,7 @@ export function riyadhToday(now = new Date()): string {
 }
 
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
-const buttonLink = 'standard-button standard-button--secondary no-underline';
-/** A link drawn as the standard secondary button: the same content and icon spans `Button` uses. */
-function LinkContent({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <span className="standard-button__content"><span className="standard-button__icon" aria-hidden="true">{icon}</span><span>{children}</span></span>;
-}
+const nameButton = 'min-h-11 rounded px-0.5 text-start font-bold text-brand-shade hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper lg:min-h-10';
 
 export default function VisitsView({ source, navigate, onPlanChanged, today: givenToday }: {
   source: HqSource; navigate: Navigate;
@@ -46,12 +44,17 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
 }) {
   const { language, w } = useSalesWords();
   const canLog = useCan(SALES_MANAGE);
+  const narrow = useNarrowScreen();
   const today = givenToday ?? riyadhToday();
   const [which, setWhich] = useState<'today' | 'tomorrow'>('today');
   const [person, setPerson] = useState<string | null>(null);
   const day = which === 'today' ? today : nextDay(today);
   const [state, reload, , refresh] = useLoad<SalesVisitPlan>(() => loadVisits(source, day, person), [source, day, person]);
   const plan = state.kind === 'ready' ? state.data : null;
+  // The day switch and the person picker stay while another day or person loads, but not before the first plan or
+  // without access.
+  const lastPlan = useRef<SalesVisitPlan | null>(null);
+  if (plan) lastPlan.current = plan;
   const failure = useSaveFailure();
   const { run } = useUndoableAction();
   const changed = () => { refresh(); onPlanChanged?.(); };
@@ -89,7 +92,8 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
   const open = useMemo(() => items.filter((item) => item.status === 'planned'), [items]);
   const done = useMemo(() => items.filter((item) => item.status === 'visited'), [items]);
   const ordered = useMemo(() => (here ? nearestFirst(open, here) : open), [open, here]);
-  const stops = ordered.map(visitPoint).filter((point): point is NonNullable<typeof point> => Boolean(point));
+  // A company known only by its city is not a stop to drive to: it stays out of the route (and last when sorting).
+  const stops = ordered.map(routePoint).filter((point): point is NonNullable<typeof point> => Boolean(point));
   const routes = routeUrls(stops);
   const placeless = ordered.length - stops.length;
   const own = plan?.own ?? true;
@@ -126,29 +130,31 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
     message: w.dropped(visit.name),
   }).catch(failure.report);
 
-  const people = plan?.people ?? null;
-  const top = (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+  const people = lastPlan.current?.people ?? null;
+  const showTop = lastPlan.current !== null && state.kind !== 'denied';
+  const top = showTop && (
+    <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
       <div className="flex flex-wrap items-end gap-3">
-        <ChoiceButtons label={w.dayLabel} value={which} onChange={(value) => setWhich(value === 'tomorrow' ? 'tomorrow' : 'today')}
-          options={[{ value: 'today', label: w.today }, { value: 'tomorrow', label: w.tomorrow }]} />
+        <div className="shrink-0">
+          <ChoiceButtons label={w.dayLabel} value={which} onChange={(value) => setWhich(value === 'tomorrow' ? 'tomorrow' : 'today')}
+            options={[{ value: 'today', label: w.today }, { value: 'tomorrow', label: w.tomorrow }]} />
+        </div>
         {people && people.length > 1 && (
-          <div className="min-w-56">
+          <div className="min-w-56 shrink-0">
             {/* The caller comes first in the list the database gives. */}
             <SelectField label={w.wholePlan} value={person ?? people[0]!.id} onChange={(value) => setPerson(value === people[0]!.id ? null : value)}
               options={people.map((one, index) => ({ value: one.id, label: index === 0 ? w.me : ownerName(people, one.id, w.noName) ?? '—' }))} />
           </div>
         )}
       </div>
-      {items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+      {items.length > 0 && (open.length > 1 || routes.length > 0) && (
+        // On a phone the two sit side by side in one compact row.
+        <div className={narrow ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap items-center gap-2 lg:ms-auto'}>
           {open.length > 1 && (here
-            ? <Button tone="quiet" onClick={() => setHere(null)}>{w.planOrder}</Button>
-            : <Button tone="secondary" icon={<Navigation aria-hidden="true" />} busy={locating === 'busy'} onClick={locate}>{locating === 'busy' ? w.locating : w.sortByMe}</Button>)}
+            ? <Button tone="quiet" fullWidth={narrow} onClick={() => setHere(null)}>{w.planOrder}</Button>
+            : <Button tone="secondary" fullWidth={narrow} icon={<Navigation aria-hidden="true" />} busy={locating === 'busy'} onClick={locate}>{locating === 'busy' ? w.locating : w.sortByMe}</Button>)}
           {routes.map((url, index) => (
-            <a key={url} className={buttonLink} href={url} target="_blank" rel="noreferrer">
-              <LinkContent icon={<Route />}>{routes.length === 1 ? w.openRoute : w.routePart(index + 1, routes.length)}</LinkContent>
-            </a>
+            <ButtonLink key={url} href={url} outside fullWidth={narrow} icon={<Route />}>{routes.length === 1 ? w.openRoute : w.routePart(index + 1, routes.length)}</ButtonLink>
           ))}
         </div>
       )}
@@ -159,7 +165,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
     <div className="flex flex-col gap-4">
       {failure.banner}
       {top}
-      <SalesState state={state} onRetry={reload} loading={w.loadingVisits} failed={w.visitsFailed} denied={w.noVisitsAccess} />
+      <SalesState state={state} onRetry={reload} loading={w.loadingVisits} failed={w.visitsFailed} denied={w.noVisitsAccess} deniedHint={w.visitsGrantedBy} />
       {plan && (
         <>
           {!own && <p className="m-0 text-base text-brand-earth" role="note">{w.readOnlyPlan}</p>}
@@ -173,24 +179,24 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
             </div>
           ) : (
             <section aria-labelledby="sales-visits-title" className="flex flex-col gap-3">
-              <h2 id="sales-visits-title" className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-bold text-brand-shade">
-                <span>{which === 'today' ? w.visits : w.inTomorrow}</span>
-                <span className="text-base font-normal text-brand-earth" role="status">
-                  {w.progress(done.length, items.length)}{here && open.length > 1 ? ` · ${w.sortedByMe}` : ''}
-                </span>
-              </h2>
+              {/* The tab already says it; the heading is for screen readers' outline only. */}
+              <h2 id="sales-visits-title" className="sr-only">{w.visitsTitle(which === 'tomorrow')}</h2>
+              <p className="m-0 text-base font-bold text-brand-shade" role="status">
+                {own ? w.progress(done.length, items.length) : w.progressOther(done.length, items.length)}{here && open.length > 1 ? ` · ${w.sortedByMe}` : ''}
+              </p>
               {(routes.length > 1 || (routes.length > 0 && placeless > 0)) && (
                 <p className="m-0 text-base text-brand-earth">{[routes.length > 1 ? w.routeSplit : '', placeless > 0 ? w.routeLeftOut(placeless) : ''].filter(Boolean).join(' ')}</p>
               )}
               <ol className="m-0 grid list-none gap-3 p-0 lg:grid-cols-2">
                 {[...ordered, ...done].map((visit, index) => {
                   const point = visitPoint(visit);
+                  const links = [directionsUrl(visit) ? 'directions' : '', visit.phone ? 'call' : ''].filter(Boolean).length;
                   const directions = directionsUrl(visit);
                   const where = place(visit);
                   const menu: ActionsMenuItem[] = own && canPlan && visit.status === 'planned' ? [
                     which === 'today'
-                      ? { key: 'tomorrow', label: w.moveTomorrow, onClick: () => void move({ id: visit.id, day: visit.day, name: visit.name }, nextDay(today), true) }
-                      : { key: 'today', label: w.moveToday, onClick: () => void move({ id: visit.id, day: visit.day, name: visit.name }, today, false) },
+                      ? { key: 'tomorrow', label: w.moveTomorrow, onClick: () => void move(visit, nextDay(today), true) }
+                      : { key: 'today', label: w.moveToday, onClick: () => void move(visit, today, false) },
                     { key: 'remove', label: w.removeFromPlan, onClick: () => void removeItem(visit) },
                   ] : [];
                   return (
@@ -199,7 +205,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                         <div className="flex items-start justify-between gap-2">
                           <h3 id={`sales-visit-${visit.id}`} className="m-0 flex min-w-0 items-center gap-2 text-lg font-bold leading-8 text-brand-shade">
                             {visit.status === 'planned' && <span aria-hidden="true" className="inline-grid size-7 shrink-0 place-items-center rounded-full bg-brand-sand text-sm font-bold text-brand-shade">{index + 1}</span>}
-                            <button type="button" className="min-h-10 rounded px-0.5 text-start font-bold text-brand-shade hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper"
+                            <button type="button" className={nameButton}
                               onClick={() => navigate({ name: 'salesCompany', id: visit.prospectId })}><bdi>{visit.name}</bdi></button>
                           </h3>
                           {menu.length > 0 && <ActionsMenu items={menu} compact ariaLabel={w.visitMore(visit.name)} />}
@@ -215,17 +221,20 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                             ? (visit.outcome && <p className="m-0 whitespace-pre-line text-base text-brand-shade"><bdi>{visit.outcome}</bdi></p>)
                             : visit.nextStep && <p className="m-0 text-base text-brand-shade"><span className="font-bold">{w.colNext}: </span><bdi>{visit.nextStep}</bdi></p>}
                           {visit.status === 'planned' && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {own && canLog && <Button tone="main" busy={opening === visit.id} onClick={() => void record(visit)}>{w.recordVisit}</Button>}
+                            // «سجّل الزيارة» across the card; directions and the call side by side under it.
+                            <div className="mt-auto grid grid-cols-2 gap-2">
+                              {own && canPlan && (
+                                <div className="col-span-2">
+                                  <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={canLog ? undefined : w.recordNeedsManage}
+                                    onClick={() => void record(visit)}>{w.recordVisit}</Button>
+                                </div>
+                              )}
                               {directions && (
-                                <a className={buttonLink} href={directions} target="_blank" rel="noreferrer">
-                                  <LinkContent icon={<Navigation />}>{point?.approx ? w.directionsApprox : w.directions}</LinkContent>
-                                </a>
+                                <ButtonLink href={directions} outside fullWidth className={links === 1 ? 'col-span-2' : undefined} icon={<Navigation />}>{w.directions}</ButtonLink>
                               )}
                               {visit.phone && (
-                                <a className={buttonLink} href={`tel:${visit.phone.replace(/\s/g, '')}`} aria-label={`${w.callCompany} ${phoneText(visit.phone)}`}>
-                                  <LinkContent icon={<Phone />}>{w.callCompany}</LinkContent>
-                                </a>
+                                <ButtonLink href={`tel:${visit.phone.replace(/\s/g, '')}`} fullWidth className={links === 1 ? 'col-span-2' : undefined}
+                                  aria-label={`${w.callCompany} ${phoneText(visit.phone)}`} icon={<Phone />}>{w.callCompany}</ButtonLink>
                               )}
                             </div>
                           )}
@@ -241,18 +250,21 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
             <section aria-labelledby="sales-leftover-title" className="flex flex-col gap-3 rounded-3xl border border-brand-sand bg-white p-4">
               <div>
                 <h2 id="sales-leftover-title" className="m-0 text-lg font-bold text-brand-shade">{w.leftoverTitle} <span className="text-brand-earth">{plan.leftover.length}</span></h2>
-                <p className="m-0 mt-1 text-base text-brand-earth">{w.leftoverHint}</p>
+                <p className="m-0 mt-1 text-base text-brand-earth">{own ? w.leftoverHint : w.leftoverHintOther}</p>
               </div>
               <ul className="m-0 flex list-none flex-col p-0">
                 {plan.leftover.map((visit) => (
                   <li key={visit.id} className="flex flex-col gap-2 border-b border-brand-earth/10 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <button type="button" className="rounded px-0.5 text-start text-base font-bold text-brand-shade hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper"
+                      <button type="button" className={`${nameButton} text-base`}
                         onClick={() => navigate({ name: 'salesCompany', id: visit.prospectId })}><bdi>{visit.name}</bdi></button>
                       <p className="m-0 text-sm text-brand-earth">{w.plannedFor(formatDate(visit.day, new Date(), language))}</p>
                     </div>
                     {own && canPlan && (
                       <div className="flex flex-wrap gap-2">
+                        {/* Visited after all, only not recorded: record it on its own day. */}
+                        <Button tone="main" busy={opening === visit.id} disabledReason={canLog ? undefined : w.recordNeedsManage}
+                          onClick={() => void record(visit)}>{w.recordVisit}</Button>
                         <Button tone="secondary" onClick={() => void leftoverToToday(visit)}>{w.moveToday}</Button>
                         <Button tone="quiet" onClick={() => void dropLeftover(visit)}>{w.dropIt}</Button>
                       </div>

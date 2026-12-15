@@ -11,7 +11,7 @@ import { TextField } from '@/components/ui/standard/Field';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { standardLinkClassName } from '@/components/ui/standard/Link';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BarChart3, ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
@@ -86,6 +86,23 @@ function forgetLinkedTemplate() {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
+/** The open results sheet is kept in the address (?results=<id>), so Back from a conversation finds it again. */
+function resultsInAddress(): string | null {
+  return typeof window === 'undefined' || !window.location ? null : new URLSearchParams(window.location.search ?? '').get('results');
+}
+function keepResults(id: string | null) {
+  if (typeof window === 'undefined' || !window.location || !window.history) return;
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set('results', id); else { url.searchParams.delete('results'); url.searchParams.delete('group'); }
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+/** Riyadh wall time for the picker («YYYY-MM-DDTHH:mm»), or '' for a time already past (no daylight saving there). */
+function riyadhPickerTime(at: string | null): string {
+  const time = at ? Date.parse(at) : NaN;
+  return Number.isFinite(time) && time > Date.now() ? new Date(time + 3 * 3_600_000).toISOString().slice(0, 16) : '';
+}
+
 /** Opens the Templates tab in place (the router listens to history changes). */
 function openTemplatesTab() {
   window.history.pushState({}, '', TEMPLATES_TAB);
@@ -109,9 +126,15 @@ export default function BroadcastsPage() {
   const [when, setWhen] = useState('');
   const [review, setReview] = useState<Review | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [resultsFor, setResultsFor] = useState<CloudBroadcast | null>(null);
+  const [resultsFor, setResultsForState] = useState<CloudBroadcast | null>(null);
+  const setResultsFor = (broadcast: CloudBroadcast | null) => { keepResults(broadcast?.id ?? null); setResultsForState(broadcast); };
+  const [askedResults, setAskedResults] = useState(resultsInAddress);
   const [message, setMessage] = useState<{ ok: boolean; text: string; attempt: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The draft as it was opened, so a copy or a return to drafts never silently replaces unsaved changes (UI-1).
+  const [opened, setOpened] = useState('');
+  const [reveal, setReveal] = useState(0);
+  const formArea = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
 
   const fail = (error: unknown) => setMessage((last) => ({ ok: false, text: templateSendError(error, ar), attempt: (last?.attempt ?? 0) + 1 }));
@@ -123,6 +146,14 @@ export default function BroadcastsPage() {
     void loadOfficialLines().then(setLines).catch((error: unknown) => console.error('[broadcasts] lines:', error));
     void loadHeldLines().then(setHeldLines).catch((error: unknown) => console.error('[broadcasts] paused lines:', error));
   }, [reload]);
+
+  // Back from a conversation opened in the results: the same broadcast's results open again.
+  useEffect(() => {
+    if (!askedResults || !loaded) return;
+    setAskedResults(null);
+    const found = broadcasts.find((broadcast) => broadcast.id === askedResults && broadcast.status !== 'draft');
+    if (found) setResultsForState(found); else keepResults(null);
+  }, [askedResults, loaded, broadcasts]);
 
   // «Use in a broadcast» on the Templates tab opens this tab with ?template=<name>&lang=<code>: start a new broadcast
   // with that template picked, when it is approved and its line is here; otherwise the link is ignored.
@@ -161,7 +192,15 @@ export default function BroadcastsPage() {
     catch (error) { fail(error); }
     finally { setBusy(false); }
   };
-  const edit = (next: Draft) => { setReach(null); setOptedOut(0); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
+  const edit = (next: Draft) => { setReach(null); setOptedOut(0); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); setOpened(JSON.stringify(next)); };
+  const changed = !!draft && JSON.stringify(draft) !== opened;
+  // Opened from a row's menu: bring the form into view with its name field focused.
+  useEffect(() => {
+    if (!reveal) return;
+    const area = formArea.current;
+    area?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    area?.querySelector<HTMLInputElement>('.broadcasts-form input')?.focus({ preventScroll: true });
+  }, [reveal]);
   const update = (next: Draft) => { setDraft(next); setReview(null); };
   const filled = draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0;
   const shown = templateMessage(chosen?.components ?? null);
@@ -197,15 +236,22 @@ export default function BroadcastsPage() {
   };
 
   // A copy starts as a new draft with the same line, template, values and audience; nothing is saved until Save.
-  const duplicate = (broadcast: CloudBroadcast) => edit({
-    name: t(`Copy of ${broadcast.name}`, `نسخة من ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
-    template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
-    audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days },
-  });
+  const duplicate = (broadcast: CloudBroadcast) => {
+    edit({
+      name: t(`Copy of ${broadcast.name}`, `نسخة من ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
+      template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
+      audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days },
+    });
+    setMessage({ ok: true, text: t('A copy, not saved yet. Save it or review the cost to schedule it.', 'نسخة لم تُحفظ بعد. احفظها أو راجع التكلفة لجدولتها.'), attempt: 0 });
+    setReveal((value) => value + 1);
+  };
   // A scheduled broadcast that has not started goes back to drafts and opens for editing.
   const unschedule = (broadcast: CloudBroadcast) => void run(async () => {
     const back = await unscheduleBroadcast(broadcast.id, broadcast.version);
     edit({ ...back });
+    // The time it had stays picked while it is still ahead (BW-7).
+    setWhen(riyadhPickerTime(broadcast.scheduled_at));
+    setReveal((value) => value + 1);
   }, t('Back in drafts. Edit it, then review the cost and schedule it again.', 'عادت إلى المسودات. عدّلها ثم راجع التكلفة وجدولها من جديد.'));
   const startedOrDue = (broadcast: CloudBroadcast) => broadcast.status === 'sending' || (!!broadcast.scheduled_at && Date.parse(broadcast.scheduled_at) <= Date.now());
   const rowActions = (broadcast: CloudBroadcast): ActionsMenuItem[] => {
@@ -214,12 +260,16 @@ export default function BroadcastsPage() {
     const items: ActionsMenuItem[] = [];
     if (draftRow) items.push({ key: 'results', label: t('Results', 'النتائج'), onClick: () => setResultsFor(broadcast), disabledReason: t('A draft has no results yet.', 'لا نتائج للمسودة بعد.') });
     if (canSend) {
-      if (!draftRow) items.push({ key: 'open', label: t('Open', 'فتح'), onClick: () => edit({ ...broadcast }), disabledReason: t('Only a draft opens for editing. A scheduled one goes back to drafts first.', 'تُفتح المسودة وحدها للتعديل. أعد المجدولة إلى المسودات أولاً.') });
-      items.push({ key: 'copy', label: t('Duplicate', 'نسخ'), onClick: () => duplicate(broadcast), disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : undefined });
+      if (!draftRow) items.push({ key: 'open', label: t('Open', 'فتح'), onClick: () => edit({ ...broadcast }),
+        disabledReason: broadcast.status === 'scheduled' && !startedOrDue(broadcast)
+          ? t('Only a draft opens for editing. Take it back to drafts first.', 'تُفتح المسودة وحدها للتعديل. أعدها إلى المسودات أولاً.')
+          : t('It has gone out or was stopped, so it cannot be edited. Duplicate it to send one like it.', 'أُرسلت أو أُوقفت فلا تُعدَّل. انسخها لإرسال مثلها.') });
+      const openDraft = changed ? t('Save or close the open draft first.', 'احفظ المسودة المفتوحة أو أغلقها أولاً.') : undefined;
+      items.push({ key: 'copy', label: t('Duplicate', 'نسخ'), onClick: () => duplicate(broadcast), disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : openDraft });
       if (!draftRow) items.push({ key: 'unschedule', label: t('Back to drafts', 'إعادة إلى المسودات'), onClick: () => unschedule(broadcast),
         disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.')
           : broadcast.status !== 'scheduled' ? t('Only a scheduled broadcast goes back to drafts.', 'تعود المجدولة وحدها إلى المسودات.')
-            : startedOrDue(broadcast) ? t('Its time has come, so sending may have started. Stop it instead.', 'حان موعدها وقد يكون الإرسال بدأ. أوقفها بدلاً من ذلك.') : undefined });
+            : startedOrDue(broadcast) ? t('Its time has come, so sending may have started. Stop it instead.', 'حان موعدها وقد يكون الإرسال بدأ. أوقفها بدلاً من ذلك.') : openDraft });
       items.push({ key: 'cancel', label: t('Cancel', 'إلغاء'), onClick: () => setConfirmation({ id: broadcast.id, action: 'cancel' }),
         disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : draftRow ? undefined : t('Only a draft can be cancelled.', 'تُلغى المسودة وحدها.') });
       items.push({ key: 'stop', label: t('Stop', 'إيقاف'), onClick: () => setConfirmation({ id: broadcast.id, action: 'stop' }),
@@ -246,6 +296,7 @@ export default function BroadcastsPage() {
           </div>}
         </div>
         {!capability.broadcastsEnabled && <p className="broadcasts-line broadcasts-line--sand" role="status">{t('Broadcasts are not switched on for your company yet. Drafts remain available; sending waits until they are.', 'الرسائل الجماعية ليست مفعّلة لشركتك بعد. تبقى المسودات متاحة، وينتظر الإرسال تفعيلها.')}</p>}
+        <div ref={formArea} className="broadcasts-form-area">
         {message && !message.ok && <div className="mb-3"><FailureBanner message={message.text} attempt={message.attempt} onClose={() => setMessage(null)} /></div>}
         {message?.ok && <p className="broadcasts-line broadcasts-line--success" role="status">{message.text}</p>}
 
@@ -322,6 +373,7 @@ export default function BroadcastsPage() {
             </div>
           </div>}
         </div>}
+        </div>
 
         {!loaded ? <LoadingShapes variant="list" rows={3} delay={0} label={t('Loading broadcasts', 'جارٍ تحميل الرسائل الجماعية')} />
           : broadcasts.length === 0 ? <EmptyLine message={t('No broadcasts yet. Each one you schedule shows here with its results.', 'لا توجد رسائل جماعية بعد. تظهر هنا كل رسالة تجدولها مع نتائجها.')} />
@@ -351,7 +403,8 @@ export default function BroadcastsPage() {
                 <div className="broadcasts-row__actions">
                   {broadcast.status === 'draft'
                     ? canSend && <Button tone="secondary" icon={<FolderOpen />} disabled={busy} onClick={() => edit({ ...broadcast })}>{t('Open', 'فتح')}</Button>
-                    : <Button tone="secondary" icon={<BarChart3 />} onClick={() => setResultsFor(broadcast)}>{t('Results', 'النتائج')}</Button>}
+                    : <Button tone="secondary" icon={<BarChart3 />} onClick={() => setResultsFor(broadcast)}
+                      disabledReason={broadcast.status === 'cancelled' && broadcast.total === 0 ? t('Cancelled before sending, so it has no results.', 'أُلغيت قبل الإرسال، فلا نتائج لها.') : undefined}>{t('Results', 'النتائج')}</Button>}
                   <ActionsMenu ariaLabel={t(`More actions for ${broadcast.name}`, `إجراءات أخرى لـ ${broadcast.name}`)} items={rowActions(broadcast)} />
                 </div>
                 {confirmation?.id === broadcast.id && <div className="broadcasts-row__more">

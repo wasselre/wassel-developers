@@ -300,25 +300,30 @@ components, media headers, buttons, authentication templates, supported language
 permission as the list: `whatsapp.broadcasts.view` or `.send`, and only the recipients whose conversation the person
 can open (the recipients' row rule).
 
-- **Four boxes:** delivered, read and replied as a share of those Meta took (sent, delivered or read), then how many
-  it did not reach, with how many were not sent at all. «ردّوا» counts a customer who wrote in that conversation after
-  the broadcast reached them.
+- **Four boxes, which are also the filters:** delivered, read and replied as a share of those Meta took (sent,
+  delivered or read), then how many it did not reach. A pressed box filters the list; pressed again, it shows all.
+  «الرد» counts a customer's first message in that conversation within 7 days of the send and before the next
+  broadcast sent to them, so one answer never counts twice; a customer who asked to stop after it was sent did not
+  answer it. When the person may open only some of the conversations, a line says the figures cover those.
 - **The list:** one row per customer: name (or number), state, number, when the latest thing happened, and a note:
-  why it was not reached, or when they wrote back (one note keeps a phone card to three facts). The groups are the filter chips with their counts (all, waiting, sent, delivered,
-  read, replied, not delivered, not sent; waiting and not sent show only when they hold someone). Search by name or by
+  why it was not reached, or when they wrote back (one note keeps a phone card to three facts). The chips hold only the groups no box shows, with their counts (all, sent,
+  waiting and not sent; the last two only when they hold someone). Search by name or by
   digits of the number. 50 rows at a time, more as the list ends. A row opens the conversation in «المحادثات» for
   someone who may open it.
 - **Why it failed, in plain words** (`src/lib/whatsappCloud/broadcastResults.ts`): Meta's codes from its error-code
   page (https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes, read 15 Dec 2026), our own
   refusals before Meta (line not active, line refused) and the skips (asked to stop, record closed, stopped,
-  template changed). A code we have no words for shows its number, so support can look it up.
+  template changed). A code we have no words for shows its number, so support can look it up. No reason promises a
+  retry: the app has no «send again to those not reached» yet (proposed as the next small piece).
+- **Back from a conversation:** the open sheet and its group stay in the address (`?results=<id>&group=<group>`), so
+  Back finds them again.
 - **Data** (migration `20261219600000_whatsapp_broadcast_results.sql`):
   - Each recipient keeps when Meta said it was delivered, read or failed. The time is Meta's own when the receipt
     carries one (`p_at`, never later than now). A read with no delivery receipt counts as delivered at the read's
     time. A send refused before Meta is stamped failed by a trigger.
   - `app_whatsapp_broadcast_report` and `app_whatsapp_broadcast_recipient_list` run as the caller.
   - Who wrote back comes from `app_private.wa_broadcast_replied_at`, which reads the chat history for those rows only.
-    It answers only a holder of a broadcasts key, and gives a time, never a message.
+    It runs as the caller, so the chat history, the other broadcasts and the stops are read under their own rules.
 - **Copy and edit before sending:**
   - «نسخ» starts a new draft with the same line, template, values and audience. Nothing is saved until «حفظ».
   - «إعادة إلى المسودات» takes a scheduled broadcast back to drafts and opens it for editing, while its time has not
@@ -327,7 +332,12 @@ can open (the recipients' row rule).
       service-only `app_whatsapp_broadcast_unschedule` under the claim's lock.
     - It is refused once anyone was taken, or on a stale version.
     - It drops the waiting rows; the audience is chosen again when the broadcast is scheduled again.
-    - It releases the wallet hold (wallet-paid Meta only).
+    - It releases the wallet hold (wallet-paid Meta only), with one retry; a release that still fails is logged with
+      its reference. Each scheduling holds under its own reference (`wa_bcast:<id>:<suffix>`), because a released
+      reference cannot be opened again.
+    - The time it had stays picked while it is still ahead.
+  - «نسخ» and «إعادة إلى المسودات» are greyed while an open draft has unsaved changes, and bring the form into view
+    with the name field focused.
 - **Opted out:** the audience line says how many it leaves out because they asked to stop.
 - **Known limit:** `ListControls`' «المزيد» sheets cannot open over another sheet (the shared `Overlay` opens one at
   a time unless the inner one replaces), so the results sheet keeps every group in the row on a phone (`phoneViews`).

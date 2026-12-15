@@ -215,15 +215,17 @@ async function checkBroadcasts(page, origin, width, lang) {
   const resultBoxes = sheet.locator('.standard-key-figure');
   await resultBoxes.first().waitFor({ state: 'visible' });
   const shares = await resultBoxes.evaluateAll((items) => items.map((item) => item.querySelector('.standard-key-figure__value')?.textContent?.trim()));
-  if (JSON.stringify(shares) !== JSON.stringify(['97', '70', '20', '6'])) throw new Error(`${label}: the result boxes are ${JSON.stringify(shares)}`);
+  if (JSON.stringify(shares) !== JSON.stringify(['97%', '70%', '20%', '6'])) throw new Error(`${label}: the result boxes are ${JSON.stringify(shares)}`);
   const sheetWords = await sheet.textContent();
-  for (const part of ar ? ['الوصول (%)', 'القراءة (%)', 'الرد (%)', 'لم تصل', 'ولم تُرسل إلى 2'] : ['Delivered (%)', 'Read (%)', 'Replied (%)', 'Not delivered', '2 more not sent']) {
+  for (const part of ar ? ['الوصول', 'القراءة', 'الرد', 'لم تصل', '197 من 204 أُرسلت', 'ردّ 41 بعد وصولها', 'لم تُرسل'] : ['Delivered', 'Read', 'Replied', 'Not delivered', '197 of 204 sent', '41 wrote after it reached them', 'Not sent']) {
     if (!sheetWords.includes(part)) throw new Error(`${label}: the results do not say «${part}»`);
   }
   if (/[٠-٩]/.test(sheetWords)) throw new Error(`${label}: Arabic-Indic digits in the results`);
-  // Every group is a chip in the row, phone included (no «المزيد» sheet over this sheet).
+  // The boxes are the filters; the chips hold only the other groups, all in the row (no «المزيد» sheet over this sheet).
   if (await sheet.getByRole('button', { name: ar ? 'المزيد' : 'More', exact: true }).count()) throw new Error(`${label}: the result groups fold into a sheet that cannot open here`);
-  await sheet.getByRole('button', { name: ar ? /^لم تصل/ : /^Not delivered/ }).first().click();
+  const failedBox = sheet.locator('.standard-key-figure').filter({ hasText: ar ? 'لم تصل' : 'Not delivered' });
+  await failedBox.click();
+  if (await failedBox.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the «not delivered» box does not show it is the filter`);
   await sheet.getByText(ar ? 'لم ترسلها ميتا كي لا تكثر الرسائل التسويقية' : 'Meta held back this marketing message', { exact: false }).first().waitFor({ state: 'visible' });
   await sheet.getByRole('searchbox').fill('Maria');
   await sheet.getByText('Maria Santos', { exact: false }).first().waitFor({ state: 'visible' });

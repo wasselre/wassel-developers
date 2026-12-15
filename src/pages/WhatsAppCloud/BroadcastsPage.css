@@ -271,3 +271,6 @@
 /* Paid messages card. */
 .broadcasts-spend__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .broadcasts-spend__note { margin-block-start: var(--standard-space-12); }
+
+/* A phone number never breaks across lines in the results list. */
+.broadcast-results__number { white-space: nowrap; }

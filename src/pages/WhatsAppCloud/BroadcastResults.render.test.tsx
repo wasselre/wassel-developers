@@ -58,18 +58,38 @@ describe('a broadcast\'s results', () => {
   it('shows delivery, reading and replies as shares of those it reached, and the ones it did not reach', async () => {
     await mount();
     const items = f.figures!.items as Array<{ key: string; value: unknown; hint?: string; tone?: string }>;
-    expect(items.map((item) => [item.key, item.value])).toEqual([['delivered', 97], ['read', 70], ['replied', 14], ['failed', 14]]);
+    expect(items.map((item) => [item.key, item.value])).toEqual([['delivered', '97%'], ['read', '70%'], ['replied', '14%'], ['failed', 14]]);
     expect(items[0]!.hint).toBe('210 of 216 sent');
-    expect(items[3]).toMatchObject({ tone: 'danger', hint: '10 more not sent' });
+    expect(items[2]!.hint).toBe('31 wrote after it reached them');
+    expect(items[3]).toMatchObject({ tone: 'danger' });
   });
 
-  it('offers each group with its count and leaves out empty waiting groups', async () => {
+  it('filters by a box, and keeps as chips only the groups no box shows, so no count is said twice', async () => {
     await mount();
     const views = f.controls!.views as Array<{ key: string; count: number }>;
-    expect(views.map((view) => `${view.key}:${view.count}`)).toEqual(['all:240', 'reached:216', 'delivered:210', 'read:152', 'replied:31', 'failed:14', 'skipped:10']);
-    await act(async () => { (f.controls!.onViewChange as (key: string) => void)('failed'); });
+    expect(views.map((view) => `${view.key}:${view.count}`)).toEqual(['all:240', 'reached:216', 'skipped:10']);
+    const box = () => (f.figures!.items as Array<{ key: string; selected?: boolean; onSelect: () => void }>).find((item) => item.key === 'failed')!;
+    await act(async () => { box().onSelect(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(f.recipients).toHaveBeenLastCalledWith('b-1', 'failed', '', 0, 50);
+    expect(box().selected).toBe(true);
+    await act(async () => { box().onSelect(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(f.recipients).toHaveBeenLastCalledWith('b-1', 'all', '', 0, 50);
+  });
+
+  it('says when the figures cover only the conversations this person may open', async () => {
+    await act(async () => { renderer = create(<BroadcastResults broadcast={{ id: 'b-1', name: 'Open house', total: 300 }} onClose={() => undefined} />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(JSON.stringify(renderer!.toJSON())).toContain('These figures cover the 240 of 300 recipients whose conversations you can open.');
+  });
+
+  it('keeps the rows shown when more fail to load, with a retry under them', async () => {
+    await mount();
+    f.recipients.mockRejectedValueOnce(new Error('down'));
+    await act(async () => { await (f.list!.onLimitChange as (limit: number) => Promise<void>)(100); });
+    expect((f.list!.rows as unknown[]).length).toBe(2);
+    expect(JSON.stringify(renderer!.toJSON())).toContain('More recipients could not be loaded. The ones shown stay. Try again.');
   });
 
   it('gives each row its name or number, why it failed or when they wrote back, and a link to the conversation', async () => {

@@ -24,6 +24,8 @@ beforeAll(async () => {
   await prepareSignupDatabase(db);
   await db.exec(readFileSync('supabase/migrations/20261219600000_whatsapp_broadcast_results.sql', 'utf8'));
   chatsModel = await scalar<string>("select id from models where name='chats'");
+  // As on a company: signed-in people read the chat history under its row rules (the foundation leaves the grant out).
+  await db.exec('GRANT SELECT ON public.chat_messages TO authenticated');
 }, 120_000);
 
 afterAll(async () => { await db?.close(); });
@@ -144,12 +146,47 @@ describe('report and list', () => {
     expect(await list('%')).toEqual([]);
   });
 
-  it('shows nothing to someone without a broadcasts key, and no reply time through the helper', async () => {
+  it('shows nothing to someone without a broadcasts key', async () => {
     expect(await as(PEOPLE.other, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [b]))).toMatchObject({ total: 0 });
     expect(await as(PEOPLE.other, () => q('select * from public.app_whatsapp_broadcast_recipient_list($1)', [b]))).toEqual([]);
-    const ahmad = uuid(9200);
-    expect(await as(PEOPLE.other, () => scalar('select app_private.wa_broadcast_replied_at($1, $2)', [ahmad, '2026-12-01T09:00:00Z']))).toBeNull();
-    expect(await as(PEOPLE.owner, () => scalar('select app_private.wa_broadcast_replied_at($1, $2)', [ahmad, '2026-12-01T09:00:00Z']))).not.toBeNull();
+  });
+
+  it('runs the reply helper with the caller\'s own rights, not the owner\'s', async () => {
+    expect(await scalar(`select prosecdef from pg_proc where proname = 'wa_broadcast_replied_at'`)).toBe(false);
+  });
+});
+
+describe('what counts as a reply', () => {
+  const replied = (record: string, wid: string, since: string) => as(PEOPLE.owner, () => scalar<Date | null>(
+    'select app_private.wa_broadcast_replied_at($1, $2, $3)', [record, wid, since]));
+  const write = (id: string, c: { id: string; wid: string }, at: string) =>
+    q(`insert into chat_messages(id, chat_wid, conversation_record_id, flow, body, date) values ($1,$2,$3,'in','hi',$4)`, [id, c.wid, c.id, at]);
+
+  it('counts a message within 7 days, not one weeks later', async () => {
+    const late = await chat(9400, 'Late');
+    await write('in.late', late, '2026-12-09T10:00:00Z');
+    expect(await replied(late.id, late.wid, '2026-12-01T09:00:00Z')).toBeNull();
+    await write('in.ontime', late, '2026-12-07T10:00:00Z');
+    expect((await replied(late.id, late.wid, '2026-12-01T09:00:00Z'))?.toISOString()).toBe('2026-12-07T10:00:00.000Z');
+  });
+
+  it('gives an answer to the latest broadcast before it, never to two', async () => {
+    const c = await chat(9401, 'Weekly');
+    const first = await broadcast(9030);
+    const second = await broadcast(9031);
+    await recipient(first, c, 'Weekly', 'delivered', { sent_at: '2026-12-01T09:00:00Z' });
+    await recipient(second, c, 'Weekly', 'delivered', { sent_at: '2026-12-03T09:00:00Z' });
+    await write('in.weekly', c, '2026-12-03T12:00:00Z');
+    expect(await replied(c.id, c.wid, '2026-12-01T09:00:00Z')).toBeNull();
+    expect(await replied(c.id, c.wid, '2026-12-03T09:00:00Z')).not.toBeNull();
+  });
+
+  it('does not count a customer who asked to stop after it was sent', async () => {
+    const c = await chat(9402, 'Stopped');
+    await write('in.stop', c, '2026-12-01T10:00:00Z');
+    expect(await replied(c.id, c.wid, '2026-12-01T09:00:00Z')).not.toBeNull();
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source, opted_out_at) values ($1,$2,'keyword','2026-12-01T10:00:01Z')`, [c.wid, c.id]);
+    expect(await replied(c.id, c.wid, '2026-12-01T09:00:00Z')).toBeNull();
   });
 });
 
@@ -177,6 +214,15 @@ describe('back to drafts', () => {
     await expect(unschedule(done, 1)).rejects.toThrow('broadcast_not_scheduled');
     await expect(unschedule(uuid(9999), 1)).rejects.toThrow('broadcast_not_found');
     expect(await scalar('select status from app_whatsapp_broadcasts where id=$1', [started])).toBe('scheduled');
+  });
+
+  it('opens a new hold under a new reference when it is scheduled again', async () => {
+    const b = await broadcast(9025, 'scheduled', { scheduled_at: '2099-01-01T00:00:00Z', version: 1, hold: 'wa_bcast:first' });
+    await unschedule(b, 1);
+    await as(null, () => q('select public.app_whatsapp_broadcast_hold($1, $2, $3)', [b, 4, `wa_bcast:${b}:second`]));
+    expect(await scalar('select wallet_hold_ref from app_whatsapp_broadcasts where id=$1', [b])).toBe(`wa_bcast:${b}:second`);
+    const other = await broadcast(9026, 'draft');
+    await expect(as(null, () => q('select public.app_whatsapp_broadcast_hold($1, $2, $3)', [other, 4, `wa_bcast:${b}:x`]))).rejects.toThrow(/must name this broadcast/);
   });
 
   it('is for the service only: a person goes through the endpoint, which releases the hold', async () => {

@@ -317,6 +317,30 @@ describe('campaign results, copies and going back to drafts', () => {
     expect(reason(1)).toBe('Only a scheduled broadcast goes back to drafts.');
   });
 
+  it('will not copy over a draft with unsaved changes, and says why', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done' }, { ...draft, id: 'd2', name: 'Open me' }]);
+    const view = await mount();
+    const menus = () => view.root.findAllByType(ActionsMenu);
+    await click(view, 'Open');
+    const name = view.root.find((node) => node.type === 'input' && node.props.value === 'Open me');
+    await act(async () => { name.props.onChange({ target: { value: 'Open me now' }, currentTarget: { value: 'Open me now' } }); });
+    expect(menus()[0]!.props.items.find((entry: ActionsMenuItem) => entry.key === 'copy').disabledReason).toBe('Save or close the open draft first.');
+  });
+
+  it('says a copy is not saved yet', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done' }]);
+    const view = await mount();
+    await act(async () => { item(view, 'copy').onClick?.(); });
+    expect(text(view.root)).toContain('A copy, not saved yet.');
+  });
+
+  it('greys «Results» for a broadcast cancelled before anyone got it', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'cancelled', total: 0 }]);
+    const view = await mount();
+    const results = view.root.find((node) => typeof node.type !== 'string' && node.props.icon !== undefined && text(node).includes('Results'));
+    expect(results.props.disabledReason).toBe('Cancelled before sending, so it has no results.');
+  });
+
   it('shows how many the audience leaves out because they asked to stop', async () => {
     f.audienceCount.mockResolvedValue({ count: 40, opted_out: 3 });
     const view = await mount();

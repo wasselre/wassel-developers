@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { whatsappCloudCapability, type CloudBinding } from '../../../src/lib/isolation/whatsappCloud.js';
 import { WHATSAPP_OFFICIAL_METERS, waWalletHoldOpen, waWalletHoldRelease, walletAccepted, type WalletClient } from '../whatsappBilling.js';
 import { HaberchatError } from '../whatsappTypes.js';
@@ -47,7 +48,9 @@ export async function scheduleCloudBroadcast(
   service: WalletClient,
   binding: CloudBinding = whatsappCloudCapability,
 ): Promise<unknown> {
-  const ref = `wa_bcast:${input.id}`;
+  // Each scheduling holds under its own reference: after going back to drafts the old one is released, and the wallet
+  // keeps a released reference, so reusing it would answer «already open» and hold nothing.
+  const ref = `wa_bcast:${input.id}:${randomUUID().slice(0, 8)}`;
   let held = false;
   if (binding.walletMetaBillingEnabled) {
     const estimate = await estimateCloudBroadcast(input.id, caller, binding);
@@ -55,7 +58,7 @@ export async function scheduleCloudBroadcast(
     const result = await waWalletHoldOpen(service, WHATSAPP_OFFICIAL_METERS.marketing, estimate.total_sar, ref);
     if (!walletAccepted(result)) throw new HaberchatError(402, 'The wallet refused this broadcast hold. Nothing was scheduled.', { code: 'WALLET_HOLD_REFUSED' });
     held = true;
-    const { error } = await service.rpc('app_whatsapp_broadcast_hold', { p_id: input.id, p_amount: estimate.total_sar });
+    const { error } = await service.rpc('app_whatsapp_broadcast_hold', { p_id: input.id, p_amount: estimate.total_sar, p_ref: ref });
     if (error) {
       await waWalletHoldRelease(service, ref, 'broadcast_hold_not_recorded').catch(() => ({ ok: false }));
       throw new Error(`Broadcast hold could not be recorded: ${error.message}`);
@@ -85,8 +88,9 @@ const UNSCHEDULE_REFUSALS: Record<string, [number, string, string]> = {
 /**
  * A scheduled broadcast that has not started goes back to drafts so it can be edited before it is sent. The caller
  * holds whatsapp.broadcasts.send (the endpoint checks it); the function runs as the service under the claim's lock and
- * hands back the wallet hold (wallet-paid Meta only), which is released here. A failed release is logged, not
- * thrown: the broadcast is already a draft and the hold expires on its own.
+ * hands back the wallet hold (wallet-paid Meta only), which is released here, with one retry. A release that still
+ * fails is logged with its reference, not thrown: the broadcast is already a draft, and the hold (which has no expiry)
+ * must be released from the log.
  */
 export async function unscheduleCloudBroadcast(input: { id: string; version: number }, service: WalletClient): Promise<unknown> {
   const { data, error } = await service.rpc('app_whatsapp_broadcast_unschedule', { p_id: input.id, p_version: input.version });
@@ -98,7 +102,9 @@ export async function unscheduleCloudBroadcast(input: { id: string; version: num
   const result = object(data);
   const hold = typeof result.hold === 'string' && result.hold ? result.hold : null;
   if (hold) {
-    const released = await waWalletHoldRelease(service, hold, 'broadcast_unscheduled').catch(() => null);
+    const release = () => waWalletHoldRelease(service, hold, 'broadcast_unscheduled').catch(() => null);
+    let released = await release();
+    if (!walletAccepted(released)) released = await release();
     if (!walletAccepted(released)) console.error(`[whatsapp-cloud] broadcast ${input.id} hold ${hold} was not released after going back to drafts`);
   }
   return result.broadcast;

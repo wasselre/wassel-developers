@@ -52,25 +52,29 @@ DROP TRIGGER IF EXISTS wa_broadcast_failed_at ON public.app_whatsapp_broadcast_r
 CREATE TRIGGER wa_broadcast_failed_at BEFORE UPDATE OF status ON public.app_whatsapp_broadcast_recipients
   FOR EACH ROW WHEN (NEW.status = 'failed') EXECUTE FUNCTION app_private.wa_broadcast_failed_at();
 
--- When the customer first wrote in that conversation after the broadcast reached them, or null. Service-side: the
--- chat history has its own rules, so the readers below call it only for recipient rows the caller already sees,
--- and it answers only someone holding a broadcasts key. It gives a time, never a message.
-CREATE OR REPLACE FUNCTION app_private.wa_broadcast_replied_at(p_record uuid, p_since timestamptz)
-RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+-- When the customer answered this broadcast, or null: their first message in that conversation after it was sent,
+-- within 7 days and before the next broadcast sent to them, so one answer never counts for two broadcasts and a
+-- message months later is not an answer. A customer who asked to stop after it was sent did not answer it.
+-- Runs as the caller: the chat history, the other broadcasts and the stops are read under their own rules.
+CREATE OR REPLACE FUNCTION app_private.wa_broadcast_replied_at(p_record uuid, p_wid text, p_since timestamptz)
+RETURNS timestamptz LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT min(m.date) FROM public.chat_messages m
    WHERE p_record IS NOT NULL AND p_since IS NOT NULL
-     AND (app_private.has('whatsapp', 'whatsapp.broadcasts.view') OR app_private.has('whatsapp', 'whatsapp.broadcasts.send'))
-     AND m.conversation_record_id = p_record AND m.flow = 'in' AND m.date > p_since;
+     AND m.conversation_record_id = p_record AND m.flow = 'in' AND m.date > p_since
+     AND m.date <= least(p_since + interval '7 days', coalesce(
+           (SELECT min(n.sent_at) FROM public.app_whatsapp_broadcast_recipients n WHERE n.chat_wid = p_wid AND n.sent_at > p_since),
+           'infinity'::timestamptz))
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_wid AND o.opted_out_at > p_since);
 $$;
-REVOKE ALL ON FUNCTION app_private.wa_broadcast_replied_at(uuid, timestamptz) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION app_private.wa_broadcast_replied_at(uuid, timestamptz) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION app_private.wa_broadcast_replied_at(uuid, text, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_broadcast_replied_at(uuid, text, timestamptz) TO authenticated, service_role;
 
 -- The recipients of a broadcast in the result groups the page shows. 'reached' is everyone Meta took (sent,
 -- delivered or read); delivered includes read. Runs as the caller.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_broadcast_report(p_broadcast uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   WITH r AS (
-    SELECT x.status, x.chat_record_id, x.sent_at FROM public.app_whatsapp_broadcast_recipients x WHERE x.broadcast_id = p_broadcast
+    SELECT x.status, x.chat_record_id, x.chat_wid, x.sent_at FROM public.app_whatsapp_broadcast_recipients x WHERE x.broadcast_id = p_broadcast
   )
   SELECT jsonb_build_object(
     'total', count(*),
@@ -78,7 +82,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog,
     'reached', count(*) FILTER (WHERE status IN ('sent', 'delivered', 'read')),
     'delivered', count(*) FILTER (WHERE status IN ('delivered', 'read')),
     'read', count(*) FILTER (WHERE status = 'read'),
-    'replied', count(*) FILTER (WHERE status IN ('sent', 'delivered', 'read') AND app_private.wa_broadcast_replied_at(chat_record_id, sent_at) IS NOT NULL),
+    'replied', count(*) FILTER (WHERE status IN ('sent', 'delivered', 'read') AND app_private.wa_broadcast_replied_at(chat_record_id, chat_wid, sent_at) IS NOT NULL),
     'failed', count(*) FILTER (WHERE status = 'failed'),
     'skipped', count(*) FILTER (WHERE status = 'skipped'))
   FROM r;
@@ -99,7 +103,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_p
            nullif(regexp_replace(coalesce(p_search, ''), '\D', '', 'g'), '') AS digits
   ), base AS (
     SELECT x.chat_record_id, x.chat_wid, x.name, x.status, x.error, x.sent_at, x.delivered_at, x.read_at, x.failed_at, x.updated_at,
-           CASE WHEN x.status IN ('sent', 'delivered', 'read') THEN app_private.wa_broadcast_replied_at(x.chat_record_id, x.sent_at) END AS replied_at
+           CASE WHEN x.status IN ('sent', 'delivered', 'read') THEN app_private.wa_broadcast_replied_at(x.chat_record_id, x.chat_wid, x.sent_at) END AS replied_at
       FROM public.app_whatsapp_broadcast_recipients x, q
      WHERE x.broadcast_id = p_broadcast
        AND (q.words IS NULL OR x.name ILIKE '%' || replace(replace(replace(q.words, '\', '\\'), '%', '\%'), '_', '\_') || '%'
@@ -151,5 +155,23 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_broadcast_unschedule(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_broadcast_unschedule(uuid, integer) TO service_role;
+
+-- Each scheduling holds under its own reference: a broadcast taken back to drafts and scheduled again must open a
+-- new hold, because a released hold keeps its reference and the wallet would answer it as already open.
+DROP FUNCTION IF EXISTS public.app_whatsapp_broadcast_hold(uuid, numeric);
+CREATE OR REPLACE FUNCTION public.app_whatsapp_broadcast_hold(p_id uuid, p_amount numeric, p_ref text DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NOT app_private.whatsapp_cloud_module_on() THEN
+    RAISE EXCEPTION 'Official WhatsApp is not enabled' USING ERRCODE = 'WS409';
+  END IF;
+  IF p_amount IS NULL OR p_amount < 0 THEN RAISE EXCEPTION 'A nonnegative broadcast estimate is required'; END IF;
+  IF p_ref IS NOT NULL AND p_ref NOT LIKE 'wa_bcast:' || p_id::text || '%' THEN RAISE EXCEPTION 'The hold reference must name this broadcast'; END IF;
+  UPDATE public.app_whatsapp_broadcasts SET wallet_hold_ref = coalesce(p_ref, 'wa_bcast:' || id::text), wallet_hold_amount = p_amount
+   WHERE id = p_id AND status = 'draft' AND wallet_hold_ref IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'A broadcast hold can only open once on a draft'; END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_broadcast_hold(uuid, numeric, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_broadcast_hold(uuid, numeric, text) TO service_role;
 
 COMMIT;

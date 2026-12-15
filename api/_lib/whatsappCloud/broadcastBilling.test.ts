@@ -40,7 +40,12 @@ describe('broadcast wallet boundary', () => {
     expect(db.calls.map((call) => call.name)).toEqual([
       'app_whatsapp_broadcast_estimate', 'app_wallet_hold_open', 'app_whatsapp_broadcast_hold', 'app_whatsapp_broadcast_schedule',
     ]);
-    expect(db.calls[1]?.args).toMatchObject({ p_service: 'whatsapp_official_marketing', p_amount_sar: 0.6, p_ref: `wa_bcast:${input.id}` });
+    expect(db.calls[1]?.args).toMatchObject({ p_service: 'whatsapp_official_marketing', p_amount_sar: 0.6, p_ref: expect.stringMatching(new RegExp(`^wa_bcast:${input.id}:[0-9a-f]{8}$`)) });
+    // The same reference is recorded on the broadcast, and a second scheduling gets a new one.
+    expect(db.calls[2]?.args.p_ref).toBe(db.calls[1]?.args.p_ref);
+    const again = backend();
+    await scheduleCloudBroadcast(input, again, again, { ...whatsappCloudCapability, walletMetaBillingEnabled: true });
+    expect(again.calls[1]?.args.p_ref).not.toBe(db.calls[1]?.args.p_ref);
   });
 
   it('releases the hold when scheduling fails', async () => {

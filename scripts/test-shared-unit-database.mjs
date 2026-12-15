@@ -810,4 +810,29 @@ await test('6 a fair window before «متأخرة»: due now, a reply deadline f
   await asUser(U.owner, () => scalar(`select public.app_pm_settings_save('{"enquiry_reply_minutes": 60}'::jsonb)`));
 });
 
+await test('6 a person who chases an unanswered enquiry stays late; after an answer, a fresh deadline', async () => {
+  const c = await client(U.yusuf);
+  const r = await toLeasing(U.yusuf, 'client', c);
+  await q(`update app_pm_enquiries set reply_due_at = now() - interval '30 minutes', next_step_at = now() - interval '90 minutes' where id=$1`, [r.enquiry_id]);
+  await toLeasing(U.yusuf, 'client', c, null, 'Still waiting');
+  assert.ok(await scalar(`select reply_due_at < now() from app_pm_enquiries where id=$1`, [r.enquiry_id]), 'the first deadline stands');
+  await q(`update app_pm_enquiries set status = 'contacted' where id=$1`, [r.enquiry_id]);
+  await toLeasing(U.yusuf, 'client', c, null, 'A new question');
+  assert.ok(await scalar(`select reply_due_at > now() from app_pm_enquiries where id=$1`, [r.enquiry_id]), 'answered already: a fresh deadline');
+});
+
+await test('6 the reply deadline counts the workspace\'s working hours', async () => {
+  // Working hours come from the workspace's duty schedules (ws_add_covered, as Sales counts a new lead's deadline);
+  // here a stand-in that answers "the next opening plus the minutes" proves the deadline is read from it.
+  const original = await scalar(`select pg_get_functiondef('app_private.ws_add_covered(uuid,text,timestamptz,numeric)'::regprocedure)`);
+  await db.exec(`CREATE OR REPLACE FUNCTION app_private.ws_add_covered(p_ws uuid, p_coverage text, p_at timestamptz, p_minutes numeric) RETURNS timestamptz
+    LANGUAGE sql STABLE AS $f$ SELECT date_trunc('day', p_at) + interval '1 day 8 hours' + make_interval(mins => p_minutes::integer) $f$;`);
+  try {
+    const c = await client(U.yusuf);
+    const r = await toLeasing(U.yusuf, 'client', c);
+    assert.ok(await scalar(`select reply_due_at = date_trunc('day', created_at) + interval '1 day 9 hours' from app_pm_enquiries where id=$1`, [r.enquiry_id]),
+      'the deadline is 60 minutes into the next opening, not an hour on the clock');
+  } finally { await db.exec(original); }
+});
+
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

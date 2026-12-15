@@ -128,7 +128,8 @@ Someone in Sales sends a person looking to rent to «التأجير والعقو
   client; an open activity shows a new send at once.
 - **Late:** a routed enquiry is due now («استفسارات حان موعدها») and gets a reply deadline: the property setting
   «دقائق الرد على استفسار إيجار جديد» (default 60, 0 to 1440) counted in the workspace's working hours, as Sales counts
-  a new lead's deadline, or on the clock where no hours are set. Asked again, it gets a fresh deadline. «التأجير
+  a new lead's deadline, or on the clock where no hours are set. Asked again before anyone has answered, the first deadline
+  stands, so a person who chases stays late; asked again after an answer, it gets a fresh one. «التأجير
   والعقود» shows it «متأخرة» only once its next step and that deadline have both passed.
 - **Refused before anything opens:** a chat with no number and no client (the action is hidden there), a client with no
   phone (`no_phone`). The answer holds only the route, the enquiry and whether it was reused, never a client or

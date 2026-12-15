@@ -9,7 +9,7 @@
 --    deadline, reply_due_at: the property setting enquiry_reply_minutes (default 60, 0 to 1440) counted in the
 --    workspace's working hours, the way Sales counts a new lead's deadline (ws_add_covered); on the clock when the
 --    workspace has no hours set. The leasing list returns it; an enquiry reads late only once both its next step and
---    its reply deadline have passed. Asked again: a fresh deadline.
+--    its reply deadline have passed. Asked again before anyone answered: the first deadline stands; after: a fresh one.
 --
 -- Backward compatible: one table, one nullable column, one setting with a default; functions keep their signatures
 -- (app_private.inquiry_route is the body of 20261218800000 with the deadline and the handoff; app_pm_leasing is the
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS public.app_client_leasing_handoffs (
   enquiry_id uuid,
   by_user_id uuid,
   at timestamptz NOT NULL DEFAULT now(),
-  source text NOT NULL CHECK (source IN ('chat', 'client', 'assistant')),
+  source text NOT NULL CHECK (source IN ('chat', 'client', 'assistant', 'other')),
   note text CHECK (note IS NULL OR length(note) <= 2000),
   reused boolean NOT NULL DEFAULT false
 );
@@ -176,7 +176,10 @@ BEGIN
         notes = CASE WHEN app_private.pm_text(p_note, 2000) IS NULL THEN notes
                      -- The newest words are kept when the notes are full (review BW R2-1).
                      ELSE right(coalesce(notes || E'\n\n', '') || app_private.pm_text(p_note, 2000), 2000) END,
-        next_step_at = least(coalesce(next_step_at, now()), now()), reply_due_at = due,
+        next_step_at = least(coalesce(next_step_at, now()), now()),
+        -- Not answered yet: the first deadline stands, so a person who chases stays late (review BW-P3-5); answered
+        -- already: a fresh one for the new question.
+        reply_due_at = CASE WHEN status = 'new' THEN coalesce(reply_due_at, due) ELSE due END,
         version = version + 1, updated_at = now(), updated_by = coalesce(p_actor, updated_by)
      WHERE id = enq.id RETURNING * INTO enq;
     PERFORM app_private.pm_log('enquiry', enq.id, 'enquiry_routed_again', pmu, jsonb_build_object('intent', 'rent', 'source', src, 'note_added', app_private.pm_text(p_note, 2000) IS NOT NULL), NULL,
@@ -190,7 +193,7 @@ BEGIN
   -- so a chat whose number belongs to someone else's client tells nobody's activity about it.
   IF client IS NOT NULL AND (p_actor IS NULL OR coalesce(app_private.sales_client_scope(client, 'clients.view'), false)) THEN
     INSERT INTO public.app_client_leasing_handoffs(client_id, enquiry_id, by_user_id, source, note, reused)
-    VALUES (client, enq.id, p_actor, CASE WHEN p_actor IS NULL THEN 'assistant' WHEN src = 'sales' THEN 'client' ELSE 'chat' END,
+    VALUES (client, enq.id, p_actor, CASE WHEN p_actor IS NULL THEN 'assistant' WHEN src = 'sales' THEN 'client' WHEN src = 'whatsapp' THEN 'chat' ELSE 'other' END,
             app_private.pm_text(p_note, 2000), reused);
   END IF;
   RETURN jsonb_build_object('route', 'property', 'enquiry_id', enq.id, 'reused', reused, 'party_id', x.id, 'client_id', client, 'person_id', person);

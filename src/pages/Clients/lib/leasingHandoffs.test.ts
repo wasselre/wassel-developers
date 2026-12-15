@@ -12,5 +12,6 @@ describe('leasingHandoffMoments', () => {
     expect(m.line).toBe('From the chat · Added to the request already open with the leasing team');
     expect(leasingHandoffMoments([{ id: 9, at: 'x', by: null, source: 'client', note: null, reused: false }], 'ar')[0].line).toBeNull();
     expect(leasingHandoffMoments([{ id: 10, at: 'x', by: null, source: 'assistant', note: null, reused: false }], 'ar')[0].line).toBe('حوّله مساعد واتساب');
+    expect(leasingHandoffMoments([{ id: 11, at: 'x', by: null, source: 'other', note: null, reused: false }], 'ar')[0].line).toBeNull();
   });
 });

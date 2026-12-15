@@ -480,6 +480,7 @@ export const modulesConfig = {
         "marketing_connections",
         "marketing_designer",
         "marketing_engagement",
+        "marketing_engagement_analysis",
         "marketing_home",
         "marketing_intelligence",
         "marketing_library",
@@ -509,7 +510,9 @@ export const modulesConfig = {
       ],
       "apiPrefixes": [
         "/api/connect/",
-        "/api/marketing-studio"
+        "/api/marketing-studio",
+        "/api/marketing-engagement",
+        "/api/webhook/marketing-engagement"
       ],
       "permissionPrefixes": [
         {

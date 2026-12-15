@@ -22,7 +22,7 @@ SET LOCAL lock_timeout = '5s';
 
 -- ---------------------------------------------------------------- permissions
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort, module) VALUES
-  ('engagement.inbox', 'marketing', true, false, 'Read comments and messages in the inbox (own: assigned to me; team: my team''s and unassigned; all)',
+  ('engagement.inbox', 'marketing', true, false, 'Read comments and messages in the inbox (own: assigned to me, team: my team''s and unassigned, or all)',
      'قراءة التعليقات والرسائل في الوارد (الخاص: المسندة إليّ، الفريق: مسندة لفريقي وغير المسندة، الكل)', 60, 'marketing'),
   ('engagement.reply', 'marketing', false, false, 'Reply to comments and messages on the platform, in the company''s name',
      'الرد على التعليقات والرسائل في المنصة باسم الشركة', 61, 'marketing'),
@@ -689,13 +689,15 @@ BEGIN
     'comment_external_id', i.external_id, 'post_external_id', t.post_external_id);
 END $$;
 
--- Up to 40 incoming items not read yet, for the AI reading. Only while the company's switch is on.
+-- Up to 40 incoming items not read yet, for the AI reading. Only while the company's switch is on. The scheduler (the
+-- service role, no person) reads only while reading on arrival is on too.
 CREATE FUNCTION public.app_mkt_eng_analysis_batch(p jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE lim int := least(greatest(coalesce((p->>'limit')::int, 40), 1), 40);
+DECLARE lim int := least(greatest(coalesce((p->>'limit')::int, 40), 1), 40); st public.app_mkt_eng_settings;
 BEGIN
-  PERFORM app_private.mkt_require('engagement.analysis_run');
-  IF NOT coalesce((SELECT s.analysis_enabled FROM public.app_mkt_eng_settings s WHERE s.singleton), false) THEN
+  IF auth.uid() IS NOT NULL THEN PERFORM app_private.mkt_require('engagement.analysis_run'); END IF;
+  SELECT * INTO st FROM public.app_mkt_eng_settings WHERE singleton;
+  IF NOT coalesce(st.analysis_enabled, false) OR (auth.uid() IS NULL AND NOT coalesce(st.analysis_on_arrival, false)) THEN
     RAISE EXCEPTION 'mkt_eng_analysis_off: Reading opinions with AI is off for this company' USING ERRCODE = 'WS409';
   END IF;
   IF nullif(p->>'client_id', '') IS NOT NULL THEN PERFORM app_private.mkt_require_client((p->>'client_id')::uuid); END IF;
@@ -718,7 +720,7 @@ CREATE FUNCTION public.app_mkt_eng_analysis_apply(p_readings jsonb) RETURNS inte
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE r jsonb; i public.app_mkt_eng_items; t public.app_mkt_eng_threads; n int := 0; touched uuid[] := '{}';
 BEGIN
-  PERFORM app_private.mkt_require('engagement.analysis_run');
+  IF auth.uid() IS NOT NULL THEN PERFORM app_private.mkt_require('engagement.analysis_run'); END IF;
   IF jsonb_typeof(p_readings) <> 'array' OR jsonb_array_length(p_readings) > 40 THEN
     RAISE EXCEPTION 'mkt_eng_readings: At most 40 readings at a time' USING ERRCODE = 'WS422';
   END IF;
@@ -738,6 +740,22 @@ BEGIN
   END LOOP;
   PERFORM app_private.mkt_eng_thread_refresh(x) FROM unnest(touched) x;
   RETURN n;
+END $$;
+
+-- What a summary reads: the period's counts (app_mkt_eng_analysis) and up to 80 of its comments and messages, the
+-- negative and the questions first, then the newest.
+CREATE FUNCTION public.app_mkt_eng_digest_sample(p jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE d_from date := (p->>'from')::date; d_to date := (p->>'to')::date;
+BEGIN
+  PERFORM app_private.mkt_require('engagement.analysis_run');
+  IF nullif(p->>'client_id', '') IS NOT NULL THEN PERFORM app_private.mkt_require_client((p->>'client_id')::uuid); END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('body', left(x.body, 400), 'sentiment', x.sentiment, 'topics', to_jsonb(x.topics), 'platform', x.platform)) FROM (
+    SELECT i.body, i.sentiment, i.topics, t.platform FROM public.app_mkt_eng_items i JOIN public.app_mkt_eng_threads t ON t.id = i.thread_id
+     WHERE i.direction = 'in' AND NOT i.removed AND btrim(i.body) <> ''
+       AND t.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND app_private.mkt_eng_matches(t, p - 'assigned' - 'sentiment' - 'topic' - 'buying')
+       AND (i.sent_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN d_from AND d_to
+     ORDER BY (i.sentiment = 'negative') DESC NULLS LAST, i.is_question DESC, i.sent_at DESC LIMIT 80) x), '[]'::jsonb);
 END $$;
 
 CREATE FUNCTION public.app_mkt_eng_digest_save(p jsonb) RETURNS jsonb
@@ -913,7 +931,7 @@ REVOKE ALL ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb),
   public.app_mkt_eng_analysis(jsonb), public.app_mkt_eng_assign(uuid, uuid), public.app_mkt_eng_set_status(uuid, text),
   public.app_mkt_eng_label(uuid, text, text[], boolean, boolean), public.app_mkt_eng_to_sales(jsonb), public.app_mkt_eng_settings_save(jsonb),
   public.app_mkt_eng_reply_prepare(uuid, text, uuid), public.app_mkt_eng_hide_prepare(uuid, boolean), public.app_mkt_eng_analysis_batch(jsonb),
-  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_save(jsonb), public.app_mkt_eng_ingest(jsonb),
+  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_sample(jsonb), public.app_mkt_eng_digest_save(jsonb), public.app_mkt_eng_ingest(jsonb),
   public.app_mkt_eng_send_result(uuid, text, text, text), public.app_mkt_eng_hide_result(uuid, boolean, text),
   public.app_mkt_eng_sync_targets(text) FROM PUBLIC, anon;
 
@@ -921,7 +939,7 @@ GRANT EXECUTE ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(json
   public.app_mkt_eng_analysis(jsonb), public.app_mkt_eng_assign(uuid, uuid), public.app_mkt_eng_set_status(uuid, text),
   public.app_mkt_eng_label(uuid, text, text[], boolean, boolean), public.app_mkt_eng_to_sales(jsonb), public.app_mkt_eng_settings_save(jsonb),
   public.app_mkt_eng_reply_prepare(uuid, text, uuid), public.app_mkt_eng_hide_prepare(uuid, boolean), public.app_mkt_eng_analysis_batch(jsonb),
-  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_save(jsonb) TO authenticated, service_role;
+  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_sample(jsonb), public.app_mkt_eng_digest_save(jsonb) TO authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.app_mkt_eng_ingest(jsonb), public.app_mkt_eng_send_result(uuid, text, text, text),
   public.app_mkt_eng_hide_result(uuid, boolean, text), public.app_mkt_eng_sync_targets(text) FROM authenticated;

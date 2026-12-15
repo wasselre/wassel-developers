@@ -277,6 +277,7 @@
         "marketing_connections",
         "marketing_designer",
         "marketing_engagement",
+        "marketing_engagement_analysis",
         "marketing_home",
         "marketing_intelligence",
         "marketing_library",
@@ -304,7 +305,7 @@
         "settings_marketing",
         "settings_marketing_ops"
       ],
-      "apiPrefixes": ["/api/connect/", "/api/marketing-studio"],
+      "apiPrefixes": ["/api/connect/", "/api/marketing-studio", "/api/marketing-engagement", "/api/webhook/marketing-engagement"],
       "permissionPrefixes": [
         { "kind": "marketing", "prefix": "assets." },
         { "kind": "marketing", "prefix": "attribution." },

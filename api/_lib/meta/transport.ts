@@ -6,6 +6,7 @@ import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/polic
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode, spendingOn, spendsMoney, validManagementPayload } from '../../../src/lib/metaConnection/management.js';
 import { permitsMetaOrganic } from '../social/adapters/meta.js';
+import { permitsMarketingEngagement } from '../../../src/lib/isolation/marketingEngagement.js';
 
 /**
  * An official line's message or template change, or a sign-up step (subscribing its account to the
@@ -35,7 +36,7 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) and an official
     // line's messages (src/lib/isolation/whatsappCloud.ts) are messages, not advertising changes.
-    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !(await permitsOfficialLine(url, method)) && !(await permitsMetaOrganic(url, method))) {
+    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !(await permitsOfficialLine(url, method)) && !(await permitsMetaOrganic(url, method)) && !permitsMarketingEngagement(url, method)) {
       if (managedNode(url,method)) {
         if (!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
         const change: Record<string, unknown> = {};

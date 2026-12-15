@@ -96,6 +96,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/platform-data/deletion.ts': 'machine-only: timestamped HMAC from the connect relay (key derived from APP_CONNECT_STATE_SECRET) forwarding a platform\'s data deletion request; no person uses it',
   'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',
   'api/webhook/whatsapp-cloud.ts': 'webhook: signed by Meta (APP_WA_CLOUD_APP_SECRET)',
+  'api/webhook/marketing-engagement.ts': 'webhook: signed by Meta (APP_MKT_ENGAGEMENT_META_APP_SECRET); served only while metaWebhookEnabled is on',
   'api/webhook/maqsam-call.ts': 'webhook: switched off, always answers 503',
   'api/ai-billing/moyasar-webhook.ts': 'webhook: only a trigger; the payment is read back from Moyasar with the secret key before anything is credited (switched off)',
   'api/billing/moyasar-webhook.ts': 'webhook: shared token, then only a trigger; the wallet payment is read back from Moyasar before anything is credited (switched off)',

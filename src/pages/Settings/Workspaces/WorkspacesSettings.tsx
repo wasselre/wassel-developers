@@ -108,7 +108,7 @@ function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSetti
   const canBrokerRules = useHas('brokers', 'brokerage.settings');
   // The assistant and the line alerts live in the WhatsApp workspace (owner, 2026-12-15), under its own keys.
   const canAssistant = useHas('whatsapp', 'whatsapp.assistant.view');
-  const canLineAlerts = useHas('whatsapp', 'whatsapp.alerts.manage');
+  const canLineAlerts = useHas('whatsapp', 'whatsapp.alerts.recipients');
 
   useEffect(() => { void load(); }, [load]);
   const configurable = (me?.workspaces ?? []).filter((w) => w.can_configure);

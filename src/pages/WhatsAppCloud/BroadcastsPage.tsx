@@ -383,8 +383,8 @@ export default function BroadcastsPage() {
               {reachFailed && <Button tone="quiet" onClick={() => setReachAttempt((value) => value + 1)}>{t('Try again', 'أعد المحاولة')}</Button>}
               {reach !== null && optedOut > 0 && !draft.audience.resend_of && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}
               {reach !== null && withoutConsent > 0 && <span className="broadcasts-reach__out" data-reach-no-consent>{consentRequired
-                ? t(`A marketing message: ${count(withoutConsent, false)} left out who have not agreed to marketing`, `رسالة تسويقية: يُستبعد ${count(withoutConsent, true)} لم يوافقوا على التسويق`)
-                : t(`A marketing message: ${count(withoutConsent, false)} left out who turned marketing off in WhatsApp`, `رسالة تسويقية: يُستبعد ${count(withoutConsent, true)} أوقفوا التسويق من واتساب`)}</span>}</span></p>
+                ? t(`Left out, not agreed to marketing: ${count(withoutConsent, false)}`, `مستبعدون لعدم الموافقة على التسويق: ${count(withoutConsent, true)}`)
+                : t(`Left out, marketing refused or turned off in WhatsApp: ${count(withoutConsent, false)}`, `مستبعدون لا يرغبون في التسويق أو أوقفوه من واتساب: ${count(withoutConsent, true)}`)}</span>}</span></p>
           </div>
           <div className="broadcasts-actions">
             <Button tone={review ? 'secondary' : 'main'} icon={<Send />} disabled={busy} disabledReason={missing || undefined} onClick={prepareReview}>{t('Review cost', 'مراجعة التكلفة')}</Button>

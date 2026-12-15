@@ -11,6 +11,8 @@ import { TextField } from '@/components/ui/standard/Field';
 import { standardText, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useHas } from '@/lib/access/useAccess';
+import { Button } from '@/components/ui/standard/Button';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { howLabel, loadConsent, recordConsent, RECORDABLE_HOWS, withdrawConsent, type ConsentHow, type ConsentState } from '@/lib/whatsappCloud/consent';
 import { loadMarketingOff, loadStopEntry } from '@/lib/whatsappCloud/stopList';
 import { whenText } from './chatFormat';
@@ -25,7 +27,12 @@ const TEXT = {
     none: 'لا توجد موافقة مسجّلة، فلا تصله الرسائل التسويقية. رسائل الخدمة تصله كالمعتاد.',
     noneOptional: 'لا توجد موافقة مسجّلة. تصله الرسائل التسويقية الآن لأن الشركة لا تشترط موافقة مسجّلة، وتتوقف عنه إن اشترطتها.',
     withdrawn: 'سُحبت موافقته على الرسائل التسويقية',
-    stopped: 'طلب العميل إيقاف الرسائل. لا تُسجَّل موافقة حتى يرسل كلمة البدء أو تُعاد رسائله من سطر الإيقاف.',
+    stopped: 'طلب العميل إيقاف الرسائل. لا تُسجَّل موافقة حتى يرسل كلمة البدء أو تضغط «إعادة الرسائل التلقائية» أعلى المحادثة.',
+    withdrawnOff: 'لا تصله الرسائل التسويقية حتى تُسجَّل موافقته من جديد، وإن كانت الشركة لا تشترط الموافقة.',
+    declined: 'سُجّل أن العميل لا يرغب في الرسائل التسويقية',
+    decline: 'لا يرغب في الرسائل التسويقية',
+    declineHint: 'إذا قال العميل إنه لا يريد رسائل تسويقية. تصله رسائل الخدمة كالمعتاد.',
+    saved: 'حُفظ.',
     marketingOff: 'أوقف العميل الرسائل التسويقية من واتساب، فلا تصله حتى يعيد تفعيلها.',
     agreedTo: 'وافق على',
     how: 'كيف وافق',
@@ -46,7 +53,12 @@ const TEXT = {
     none: 'No agreement is recorded, so marketing messages do not reach them. Service messages do as usual.',
     noneOptional: 'No agreement is recorded. Marketing messages reach them now because the company does not require one, and would stop if it did.',
     withdrawn: 'Their agreement to marketing messages was withdrawn',
-    stopped: 'The customer asked to stop messages. No agreement can be recorded until they send the start word or their messages are started again from the stop line.',
+    stopped: 'The customer asked to stop messages. No agreement can be recorded until they send the start word or you press «Start automatic messages again» at the top of the chat.',
+    withdrawnOff: 'Marketing messages do not reach them until an agreement is recorded again, even though the company does not require one.',
+    declined: 'Recorded that the customer does not want marketing messages',
+    decline: 'Does not want marketing',
+    declineHint: 'If the customer said they do not want marketing messages. Service messages still reach them.',
+    saved: 'Saved.',
     marketingOff: 'The customer turned marketing messages off in WhatsApp, so they do not reach them until they turn them back on.',
     agreedTo: 'Agreed to',
     how: 'How they agreed',
@@ -67,7 +79,9 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   const language = useStandardLanguage();
   const ar = language === 'ar';
   const t = TEXT[language];
-  const canManage = useHas('whatsapp', 'whatsapp.consent.manage');
+  // The WhatsApp key, or the Sales key a salesperson holds for chats they can open (the database checks the chat).
+  const canManage = useHas('whatsapp', 'whatsapp.consent.manage') || useHas('sales', 'conversations.consent_record');
+  const [saved, setSaved] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -75,25 +89,29 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   const [wording, setWording] = useState<string>(t.wordingDefault);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const declining = useRef(false);
   const [failure, setFailure] = useState<{ attempt: number; message: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setLoadFailed(false);
+    setLoaded(null);
     void Promise.all([loadConsent(chatWid), loadStopEntry(chatWid), loadMarketingOff(chatWid)])
       .then(([consent, stop, off]) => { if (alive) setLoaded({ consent, stopped: !!stop, marketingOff: !!off }); })
       .catch((error: unknown) => { console.error('[consent] load:', error); if (alive) setLoadFailed(true); });
     return () => { alive = false; };
   }, [open, chatWid, attempt]);
 
-  const close = () => { if (!running.current) { setFailure(null); onClose(); } };
+  const close = () => { if (!running.current) { setFailure(null); setSaved(false); onClose(); } };
   // A recorded agreement, active, that a stop or WhatsApp's marketing-off does not override. Not `consent.agreed`:
   // while the company requires no agreement that is true for everyone who has not stopped.
   const opted = loaded?.consent.opt_in ?? null;
   const agreed = !!loaded && !!opted && !opted.withdrawn_at && !loaded.stopped && !loaded.marketingOff;
   const canRecord = canManage && !!loaded && !agreed && !loaded.stopped && !loaded.marketingOff;
   const canWithdraw = canManage && agreed;
+  // While the company requires no agreement, a customer with no record can be marked as not wanting marketing.
+  const canDecline = canManage && !!loaded && !opted && loaded.consent.required === false && !loaded.stopped && !loaded.marketingOff;
 
   const act = async () => {
     if (running.current) return;
@@ -101,12 +119,13 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
     setBusy(true);
     let problem: string | null = null;
     try {
-      if (canWithdraw) await withdrawConsent(chatWid);
+      if (canWithdraw || declining.current) await withdrawConsent(chatWid);
       else await recordConsent(chatWid, how, wording.trim());
     } catch (error) {
       problem = failureWords(error, ar);
     }
     running.current = false;
+    declining.current = false;
     setBusy(false);
     if (problem) {
       const message = problem;
@@ -114,8 +133,10 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
       return;
     }
     setFailure(null);
+    setSaved(true);
     setAttempt((value) => value + 1);
   };
+  const decline = () => { declining.current = true; void act(); };
 
   const optIn = loaded?.consent.opt_in ?? null;
   const wordingTooShort = wording.trim().length < 3;
@@ -133,7 +154,7 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
     >
       <div className="flex flex-col gap-3" data-marketing-consent>
         {loadFailed ? <FailureBanner placement="in-place" message={t.loadFailed} attempt={attempt + 1} onRetry={() => setAttempt((value) => value + 1)} />
-          : !loaded ? <p className="chats-stop-line__ask" role="status">{t.loading}</p>
+          : !loaded ? <LoadingShapes variant="list" rows={2} delay={0} label={t.loading} />
           : loaded.stopped ? <p className="chats-stop-line__ask">{t.stopped}</p>
           : loaded.marketingOff ? <p className="chats-stop-line__ask">{t.marketingOff}</p>
           : agreed && optIn ? <>
@@ -142,13 +163,19 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
             {canWithdraw && <p className="chats-stop-line__ask">{t.withdrawHint}</p>}
           </>
           : <>
-            <p className="chats-stop-line__ask">{optIn?.withdrawn_at ? <>{t.withdrawn} <span aria-hidden="true">·</span> <bdi>{whenText(optIn.withdrawn_at, language)}</bdi></> : loaded.consent.required === false ? t.noneOptional : t.none}</p>
+            <p className="chats-stop-line__ask">{optIn?.withdrawn_at ? <>{optIn.how === 'declined' ? t.declined : t.withdrawn} <span aria-hidden="true">·</span> <bdi>{whenText(optIn.withdrawn_at, language)}</bdi></> : loaded.consent.required === false ? t.noneOptional : t.none}</p>
+            {optIn?.withdrawn_at && loaded.consent.required === false && <p className="chats-stop-line__ask">{t.withdrawnOff}</p>}
+            {canDecline && <div className="flex flex-col items-start gap-1">
+              <p className="chats-stop-line__ask">{t.declineHint}</p>
+              <Button tone="secondary" onClick={decline} busy={busy && declining.current} disabledReason={busy ? runningText : undefined} data-consent-decline>{t.decline}</Button>
+            </div>}
             {canRecord && <>
               <ChoiceButtons label={t.how} options={RECORDABLE_HOWS.map((value) => ({ value, label: howLabel(value, ar) }))} value={how} onChange={(value) => setHow(value as ConsentHow)} />
               <TextField label={t.wording} value={wording} onChange={setWording} textarea rows={2} maxLength={500} hint={t.wordingHint} required />
             </>}
             {!canManage && <p className="chats-stop-line__ask">{t.viewOnly}</p>}
           </>}
+        {saved && loaded && !failure && <p className="chats-stop-line__ask" role="status" data-consent-saved>{t.saved}</p>}
         {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       </div>
     </Overlay>

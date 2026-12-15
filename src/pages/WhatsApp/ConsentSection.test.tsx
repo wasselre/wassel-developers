@@ -40,12 +40,12 @@ afterEach(() => { act(() => view?.unmount()); view = null; vi.unstubAllGlobals()
 describe('ConsentSection: the recorded-agreement setting', () => {
   it('while off, says how many have no agreement on record, and turning it on asks first with that number', async () => {
     await mount();
-    expect(all()).toContain('412 customers have no agreement on record');
+    expect(all()).toContain('Customers with no agreement on record: 412');
     const toggle = view!.root.findAll((n) => n.type === 'button' && n.props.role === 'switch')[0]
       ?? view!.root.findAll((n) => n.type === 'input' && n.props.type === 'checkbox')[0]!;
     await act(async () => { (toggle.props.onClick ?? toggle.props.onChange)({ target: { checked: true }, currentTarget: { checked: true } }); });
     expect(all()).toContain('Require a recorded agreement?');
-    expect(all()).toContain('412 customers without one will stop receiving them');
+    expect(all()).toContain('Customers they will stop reaching: 412');
     expect(f.saveMode).not.toHaveBeenCalled();
     await act(async () => { button('Require an agreement')!.props.onClick(); });
     expect(f.saveMode).toHaveBeenCalledWith(true, 3);
@@ -55,7 +55,7 @@ describe('ConsentSection: the recorded-agreement setting', () => {
     f.mode.mockResolvedValue({ require_opt_in: true, without_record: 412, version: 3 });
     f.canManage = false;
     await mount();
-    expect(all()).not.toContain('have no agreement on record');
+    expect(all()).not.toContain('no agreement on record:');
     expect(all()).toContain('Changing it needs its own permission');
   });
 });

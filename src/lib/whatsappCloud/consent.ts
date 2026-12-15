@@ -4,7 +4,7 @@
 // checks the WhatsApp consent keys and the conversation.
 import { cloudDatabase } from './client';
 
-export type ConsentHow = 'chat' | 'call' | 'in_person' | 'written' | 'keyword';
+export type ConsentHow = 'chat' | 'call' | 'in_person' | 'written' | 'keyword' | 'declined';
 export const RECORDABLE_HOWS: ConsentHow[] = ['chat', 'call', 'in_person', 'written'];
 
 export interface OptIn {
@@ -115,6 +115,7 @@ export function howLabel(how: string, ar: boolean, view: ConsentView = 'agreed')
     in_person: ['In person', 'حضوريًا'],
     written: ['In writing', 'كتابيًا'],
     keyword: ['Sent the start word', 'أرسل كلمة البدء'],
+    declined: ['Does not want marketing', 'لا يرغب في التسويق'],
     person: ['By a team member', 'من أحد الفريق'],
     stop: ['Asked to stop', 'طلب الإيقاف'],
     meta: ['Turned off in WhatsApp', 'أوقفها من واتساب'],

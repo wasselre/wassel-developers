@@ -91,6 +91,7 @@ function StopWordsCard({ ar }: { ar: boolean }) {
           locked={DEFAULT_OPT_OUT_PHRASES} disabled={!canManage} disabledReason={noManage} onChange={(phrases) => { setSaved(false); setDraft({ ...draft, phrases }); }} />
         <WordList t={t} heading={t('Stop when the whole message is', 'إيقاف إذا كانت الرسالة كلها')} label={t('Add a word', 'أضف كلمة')} words={draft.exact}
           locked={BUILT_IN_OPT_OUT_EXACT} disabled={!canManage} disabledReason={noManage} onChange={(exact) => { setSaved(false); setDraft({ ...draft, exact }); }} />
+        <p className="settings-std__desc">{t('These are the same words as in the WhatsApp assistant\'s settings: a change here shows there too.', 'هذه الكلمات نفسها في إعدادات مساعد واتساب، وما يتغيّر هنا يظهر هناك.')}</p>
         {canManage && <div className="flex gap-2">
           <Button tone="main" onClick={save} busy={saving} result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)}
             disabledReason={changed ? undefined : t('Nothing to save: add or remove a word first.', 'لا شيء للحفظ: أضف كلمة أو احذفها أولاً.')}>{t('Save the words', 'حفظ الكلمات')}</Button>
@@ -148,14 +149,14 @@ function ConsentModeCard({ ar, onChanged }: { ar: boolean; onChanged: () => void
       onChange={(next) => setAsking(next)} />
     {!canManage && <p className="settings-std__desc">{t('Changing it needs its own permission, which you do not have.', 'تغييره يحتاج صلاحية خاصة لا تملكها.')}</p>}
     {!mode.require_opt_in && n > 0 && <p className="wa-banner wa-banner--sand" role="status" data-consent-without-record>
-      {t(`${count(n, false)} customers have no agreement on record. They receive marketing messages now and would not once a recorded agreement is required.`,
-        `${count(n, true)} عميلًا ليس لديهم موافقة مسجّلة. تصلهم الرسائل التسويقية الآن، ولن تصلهم إذا اشترطت الموافقة المسجّلة.`)}</p>}
+      {t(`Customers with no agreement on record: ${count(n, false)}. Marketing messages reach them now, and would not once a recorded agreement is required.`,
+        `عملاء بلا موافقة مسجّلة: ${count(n, true)}. تصلهم الرسائل التسويقية الآن، ولن تصلهم إذا اشترطت الموافقة المسجّلة.`)}</p>}
     {problem && <FailureBanner message={problem.message} attempt={problem.attempt} onClose={() => setProblem(null)} />}
     <ConfirmAction open={asking !== null} onClose={() => setAsking(null)}
       title={asking ? t('Require a recorded agreement?', 'اشتراط موافقة مسجّلة؟') : t('Stop requiring a recorded agreement?', 'إيقاف اشتراط الموافقة المسجّلة؟')}
       consequence={asking
-        ? t(`Marketing broadcasts and flow steps will reach only customers with an agreement on record. ${count(n, false)} customers without one will stop receiving them, including in broadcasts already scheduled.`,
-          `الرسائل التسويقية في الحملات والردود الآلية ستصل فقط لمن لديه موافقة مسجّلة. ${count(n, true)} عميلًا بلا موافقة ستتوقف عنهم، ومنها الحملات المجدولة.`)
+        ? t(`Marketing messages, in campaigns and flows and in campaigns already scheduled, will reach only customers with an agreement on record. Customers they will stop reaching: ${count(n, false)}.`,
+          `لن تصل الرسائل التسويقية، في الحملات والردود الآلية ومنها الحملات المجدولة، إلا لمن لديه موافقة مسجّلة. عدد من ستتوقف عنهم: ${count(n, true)}.`)
         : t('Marketing messages will reach every customer who has not asked to stop or turned marketing off in WhatsApp, with or without an agreement on record.',
           'ستصل الرسائل التسويقية كل عميل لم يطلب الإيقاف ولم يوقف التسويق من واتساب، سواء كانت لديه موافقة مسجّلة أم لا.')}
       actionLabel={asking ? t('Require an agreement', 'اشتراط الموافقة') : t('Stop requiring it', 'إيقاف الاشتراط')}
@@ -230,7 +231,7 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
 
   return <div className="grid min-w-0 gap-6" dir={ar ? 'rtl' : 'ltr'} data-consent-section>
     <section className="settings-std__section" aria-labelledby="wa-consent-people">
-      <h2 id="wa-consent-people" className="settings-std__title">{t('Customers and consent', 'العملاء والموافقات')}</h2>
+      <h2 id="wa-consent-people" className="settings-std__title">{t('Contacts and consent', 'جهات الاتصال والموافقات')}</h2>
       <p className="settings-std__desc">{t('Who agreed to marketing, how and when, and who asked to stop. Imported customers are not counted as agreed. Service messages reach everyone who has not asked to stop.',
         'من وافق على التسويق وكيف ومتى، ومن طلب الإيقاف. العملاء المستوردون لا يُعدّون موافقين. ورسائل الخدمة تصل كل من لم يطلب الإيقاف.')}</p>
       <ConsentModeCard ar={ar} onChanged={() => { void load(); }} />

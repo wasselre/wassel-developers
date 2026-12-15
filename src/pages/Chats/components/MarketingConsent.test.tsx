@@ -87,6 +87,7 @@ describe('MarketingConsent', () => {
     expect(all()).toContain('Marketing messages reach them now because the company does not require one');
     expect(button('Record the agreement')).toBeTruthy();
     expect(button('Withdraw the agreement')).toBeUndefined();
+    expect(button('Does not want marketing')).toBeTruthy();
   });
 
   it('shows the state but no action without the manage key, in Arabic', async () => {

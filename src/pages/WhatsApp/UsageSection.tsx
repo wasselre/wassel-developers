@@ -48,9 +48,9 @@ export default function UsageSection({ ar }: { ar: boolean }) {
   const overview = data?.overview;
 
   const figures: KeyFigureItem[] = useMemo(() => overview ? [
-    { key: 'employee', label: t('Employee lines', 'خطوط الموظفين'), value: num(overview.seats.employee),
+    { key: 'employee', label: t('Employee lines today', 'خطوط الموظفين اليوم'), value: num(overview.seats.employee),
       hint: t(`${num(overview.seats.employee_connected)} connected`, `المتصل منها ${num(overview.seats.employee_connected)}`) },
-    { key: 'official', label: t('Official numbers', 'الأرقام الرسمية'), value: num(overview.seats.official), hint: t('Numbers on Meta', 'أرقام لدى ميتا') },
+    { key: 'official', label: t('Official numbers today', 'الأرقام الرسمية اليوم'), value: num(overview.seats.official), hint: t('Numbers on Meta', 'أرقام لدى ميتا') },
     { key: 'paid', label: t('Paid Meta messages', 'رسائل مدفوعة لدى ميتا'), value: num(overview.paid_total),
       hint: t(`Free: ${num(overview.free_total)}`, `المجانية: ${num(overview.free_total)}`) },
     { key: 'estimate', label: t('Estimated Meta cost', 'التكلفة التقديرية لدى ميتا'), kind: 'text',

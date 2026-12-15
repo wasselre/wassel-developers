@@ -182,6 +182,44 @@ describe('consent to marketing (migration 20261222100000)', () => {
     expect((await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_of($1)', [a.wid])))).toMatchObject({ agreed: false, required: true });
   });
 
+  it('off, a withdrawal or a "does not want marketing" record still leaves the customer out', async () => {
+    const [a, b, c] = [await customer(), await customer(), await customer()];
+    await agree(a);
+    await mode(false);
+    try {
+      await as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_withdraw($1)', [a.wid]));
+      // No record at all: the person records that the customer does not want marketing.
+      const declined = await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_withdraw($1)', [b.wid]));
+      expect(declined).toMatchObject({ how: 'declined', withdrawn_how: 'person' });
+      await expect(as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_withdraw($1)', [b.wid]))).rejects.toThrow(/Already recorded/);
+      const tag = await tagged([a, b, c]);
+      expect(await reach(tag, 'launch')).toMatchObject({ count: 1, without_consent: 2, consent_required: false });
+      // Agreeing later replaces the refusal.
+      await agree(b);
+      expect(await reach(tag, 'launch')).toMatchObject({ count: 2 });
+    } finally { await mode(true); }
+  });
+
+  it('a salesperson who sends in chats records consent with the Sales key, without the WhatsApp keys', async () => {
+    const senders = await scalar<number>("select count(*)::int from app_workspace_role_permissions where permission_key='conversations.send'");
+    expect(await scalar<number>("select count(*)::int from app_workspace_role_permissions where permission_key='conversations.consent_record'")).toBe(senders);
+    // A Sales role that sends in chats and holds no WhatsApp key.
+    const sales = await scalar<string>("select id from app_workspaces where kind='sales'");
+    const seller = await scalar<string>(`select r.id from app_workspace_roles r join app_workspace_role_permissions p on p.role_id = r.id
+      where r.workspace_id = $1 and p.permission_key = 'conversations.send' and r.key <> 'manager' limit 1`, [sales]);
+    await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [sales, 'member_save', JSON.stringify({ user_id: PEOPLE.agent, role_ids: [seller] })]));
+    expect(await as(PEOPLE.agent, () => scalar<boolean>("select app_private.has('whatsapp','whatsapp.consent.manage')"))).toBe(false);
+    const c = await customer([PEOPLE.agent]);
+    const holds = await as(PEOPLE.agent, () => scalar<boolean>("select app_private.has('sales','conversations.consent_record')"));
+    if (holds) {
+      await as(PEOPLE.agent, () => q('select public.app_whatsapp_consent_record($1,$2,$3)', [c.wid, 'call', 'Offers on new projects']));
+      expect(await scalar<string>('select recorded_by::text from app_whatsapp_opt_ins where chat_wid=$1', [c.wid])).toBe(PEOPLE.agent);
+    } else {
+      await expect(as(PEOPLE.agent, () => q('select public.app_whatsapp_consent_record($1,$2,$3)', [c.wid, 'call', 'Offers on new projects']))).rejects.toThrow(/permission/);
+    }
+    expect(holds).toBe(true);
+  });
+
   it('STOP withdraws it, START records it, and a person cannot record one over a stop', async () => {
     const c = await customer();
     await agree(c);

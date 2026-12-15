@@ -420,8 +420,14 @@ nothing on release. While it is off the section shows how many conversations hav
 Keys, both WhatsApp kind, module Sales (`config/modules.json`, as `whatsapp.inbox.`):
 - `whatsapp.consent.view`: opens the section and the chat's «الموافقة على التسويق». Seeded to roles that hold
   `whatsapp.inbox.view`, `broadcasts.view` or `broadcasts.send`.
-- `whatsapp.consent.manage`: records and withdraws an agreement, and edits the company's stop words. Seeded to roles
-  that hold `broadcasts.send`, and to WhatsApp roles that follow a Sales role holding `conversations.send`.
+- `whatsapp.consent.manage`: records and withdraws an agreement, edits the company's stop words and the setting.
+  Seeded to roles that hold `broadcasts.send`, and to WhatsApp roles that follow a Sales role holding
+  `conversations.send`.
+- Sales `conversations.consent_record` (review BW-2): records or withdraws an agreement from a chat the person may open,
+  so a salesperson who gets the customer's yes on a call records it. Seeded to every role holding `conversations.send`.
+
+A withdrawal, or a person's record that a customer with no agreement does not want marketing (`how = 'declined'`, the
+chat's «لا يرغب في الرسائل التسويقية» while the setting is off), leaves the customer out in both modes (review BW-1).
 
 The record, `app_whatsapp_opt_ins` (one row per conversation), keeps how (`chat`, `call`, `in_person`, `written`,
 `keyword`), the words the customer agreed to (3–500 characters, required except for the start word), who recorded it
@@ -476,6 +482,13 @@ Coordinator decisions (owner may reverse): seats are counted from the lines the 
 are in the sales agreement); the estimate uses the recorded list rate and says so, with the rates in its help.
 
 ## Meta alerts (step 3, eighth piece)
+
+**Limit today (review BW-3, 15 Dec):** Meta sends account and template changes only to the app's one default webhook
+address, which points at the test company (`docs/whatsapp/official-platform.md`, webhook routing). So these alerts
+reach the test company only; another company's changes arrive nowhere and are not alerted. Until routing sends each
+change to its company (or the same alerts are raised from the template and line-health reads each company already
+makes on its timers), a customer company is not told in the app when Meta pauses a template or lowers a number's
+quality. Open follow-up, recorded in the handoff.
 
 Migration `20261222300000_whatsapp_meta_alerts.sql`, `api/_lib/whatsappCloud/metaAlerts.ts`. Meta's signed webhook
 changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` hands each one to

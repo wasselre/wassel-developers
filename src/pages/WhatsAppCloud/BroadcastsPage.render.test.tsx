@@ -415,6 +415,6 @@ describe('campaign results, copies and going back to drafts', () => {
     await open(view);
     expect(f.audienceCount.mock.lastCall?.[1]).toEqual({ session: draft.session_name, name: draft.template_name, language: draft.template_language });
     expect(text(view.root)).toContain('Customers: 12');
-    expect(text(view.root)).toContain('A marketing message: 28 left out who have not agreed to marketing');
+    expect(text(view.root)).toContain('Left out, not agreed to marketing: 28');
   });
 });

@@ -70,7 +70,7 @@ WITH first_receipt AS (
   SELECT DISTINCT ON (e.message_id) e.line, coalesce(e.happened_at, e.created_at)::date AS day,
     e.pricing_category AS category, (e.billable IS TRUE AND e.meter IS NOT NULL) AS billable
     FROM public.app_whatsapp_usage_events e
-   ORDER BY e.message_id, coalesce(e.happened_at, e.created_at), e.created_at
+   ORDER BY e.message_id, e.created_at
 )
 INSERT INTO public.app_whatsapp_usage(line, kind, day, meta_marketing, meta_utility, meta_authentication, meta_service, billable_count)
 SELECT line, 'official', day,
@@ -120,13 +120,17 @@ BEGIN
     INTO v_employee, v_employee_paired, v_official
     FROM public.app_whatsapp_connections c LEFT JOIN public.app_whatsapp_cloud_lines l ON l.session_name = c.session_name;
 
-  -- Paid messages this month, each once, by the category Meta gave it (as the broadcast spend reads them).
+  -- Paid messages this month, each once, by the category Meta gave it, in the month of its first stored receipt
+  -- (as the daily rows count it), so a message sent on the last day and read on the next counts in one month only.
   WITH messages AS (
     SELECT e.message_id, max(e.pricing_category) AS category,
-      bool_or(e.billable IS TRUE) AS paid, bool_and(e.billable IS FALSE) AS free
+      bool_or(e.billable IS TRUE) AS paid, bool_and(e.billable IS FALSE) AS free,
+      (array_agg(coalesce(e.happened_at, e.created_at) ORDER BY e.created_at))[1] AS first_at
       FROM public.app_whatsapp_usage_events e
-     WHERE coalesce(e.happened_at, e.created_at) >= v_from AND coalesce(e.happened_at, e.created_at) < v_to
+     WHERE coalesce(e.happened_at, e.created_at) >= v_from - interval '3 days' AND coalesce(e.happened_at, e.created_at) < v_to + interval '3 days'
      GROUP BY e.message_id
+  ), month_messages AS (
+    SELECT * FROM messages WHERE first_at >= v_from AND first_at < v_to
   )
   SELECT jsonb_build_object(
       'marketing', count(*) FILTER (WHERE paid AND category = 'marketing'),
@@ -134,7 +138,7 @@ BEGIN
       'authentication', count(*) FILTER (WHERE paid AND category = 'authentication'),
       'other', count(*) FILTER (WHERE paid AND coalesce(category, '') NOT IN ('marketing', 'utility', 'authentication'))),
     count(*) FILTER (WHERE free)
-    INTO v_paid, v_free FROM messages;
+    INTO v_paid, v_free FROM month_messages;
 
   v_rates := jsonb_build_object('marketing', app_private.wa_meta_list_rate_sar('marketing'),
     'utility', app_private.wa_meta_list_rate_sar('utility'), 'authentication', app_private.wa_meta_list_rate_sar('authentication'));

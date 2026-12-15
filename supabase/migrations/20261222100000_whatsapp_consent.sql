@@ -15,9 +15,13 @@
 --   * A broadcast whose template is MARKETING takes only agreed customers: the audience (its count, the estimate and
 --     scheduling: consent_required), and the claim again at each turn ('no_consent'). A flow's marketing step skips
 --     the others (api/_lib/whatsappCloud/flows.ts, app_whatsapp_marketing_consent).
---   * Two keys: whatsapp.consent.view (the section) and whatsapp.consent.manage (record or withdraw an agreement, set
---     the stop words). Seeded so no one loses what they had: view to whoever sees chats or campaigns here, manage to
---     whoever sends campaigns and to the twins of Sales roles that send in chats (they could already undo a stop).
+--   * Three keys: whatsapp.consent.view (the section), whatsapp.consent.manage (record or withdraw an agreement, set
+--     the stop words and the company setting), and Sales conversations.consent_record (record or withdraw one from a
+--     chat the person may open, for salespeople who get the customer's agreement on a call or in the chat). Seeded so
+--     no one loses what they had: view to whoever sees chats or campaigns here, manage to whoever sends campaigns and to
+--     the twins of Sales roles that send in chats, consent_record to every Sales role that sends in chats.
+--   * A withdrawn agreement (or a person's record that the customer does not want marketing) leaves them out in both
+--     modes of the setting, as a stop does.
 --
 -- Backward compatible and replayable: new tables and functions, guarded seeding, text patches skipped once applied.
 -- No company data is written. Imported or existing customers are not marked as agreed (decision 2).
@@ -56,12 +60,34 @@ BEGIN
   ON CONFLICT (role_id, permission_key) DO NOTHING;
 END $consent$;
 
+DO $consent_record$
+DECLARE v_module_col boolean := EXISTS (SELECT 1 FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'app_permission_catalog' AND column_name = 'module');
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.app_permission_catalog WHERE key = 'conversations.consent_record') THEN
+    RETURN;
+  END IF;
+  INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+    ('conversations.consent_record', 'sales', false, false,
+     'Record or withdraw a customer''s agreement to marketing from a chat they can open',
+     'تسجيل موافقة العميل على التسويق أو سحبها من المحادثة',
+     coalesce((SELECT c.sort + 1 FROM public.app_permission_catalog c WHERE c.key = 'conversations.send'), 999));
+  IF v_module_col THEN
+    EXECUTE $sql$UPDATE public.app_permission_catalog n SET module = o.module FROM public.app_permission_catalog o
+     WHERE n.key = 'conversations.consent_record' AND o.key = 'conversations.send'$sql$;
+  END IF;
+  INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
+  SELECT DISTINCT rp.role_id, 'conversations.consent_record', 'all' FROM public.app_workspace_role_permissions rp
+   WHERE rp.permission_key = 'conversations.send'
+  ON CONFLICT (role_id, permission_key) DO NOTHING;
+END $consent_record$;
+
 -- ---------------------------------------------------------------- the record
 CREATE TABLE IF NOT EXISTS public.app_whatsapp_opt_ins (
   chat_wid text PRIMARY KEY CHECK (length(chat_wid) BETWEEN 3 AND 120),
   chat_record_id uuid,
   -- How they agreed: in the chat, on a call, in person, in writing (a signed form), or by sending the START word.
-  how text NOT NULL CHECK (how IN ('chat', 'call', 'in_person', 'written', 'keyword')),
+  how text NOT NULL CHECK (how IN ('chat', 'call', 'in_person', 'written', 'keyword', 'declined')),
   -- What they agreed to, in the words they were given. A START word needs none.
   wording text CHECK (wording IS NULL OR length(btrim(wording)) BETWEEN 3 AND 500),
   recorded_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
@@ -69,7 +95,9 @@ CREATE TABLE IF NOT EXISTS public.app_whatsapp_opt_ins (
   withdrawn_at timestamptz,
   withdrawn_how text CHECK (withdrawn_how IN ('person', 'stop')),
   withdrawn_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
-  CONSTRAINT app_whatsapp_opt_ins_wording CHECK (how = 'keyword' OR wording IS NOT NULL),
+  -- 'declined': no agreement ever, a person recorded that the customer does not want marketing (always withdrawn).
+  CONSTRAINT app_whatsapp_opt_ins_wording CHECK (how IN ('keyword', 'declined') OR wording IS NOT NULL),
+  CONSTRAINT app_whatsapp_opt_ins_declined CHECK (how <> 'declined' OR withdrawn_at IS NOT NULL),
   CONSTRAINT app_whatsapp_opt_ins_withdrawn CHECK ((withdrawn_at IS NULL) = (withdrawn_how IS NULL))
 );
 CREATE INDEX IF NOT EXISTS app_whatsapp_opt_ins_record_idx ON public.app_whatsapp_opt_ins(chat_record_id);
@@ -149,8 +177,9 @@ GRANT EXECUTE ON FUNCTION app_private.wa_consent_required() TO authenticated, se
 -- Agreed to marketing now. Runs as the caller: a person learns it only for a conversation they may open.
 CREATE OR REPLACE FUNCTION app_private.wa_marketing_consent(p_chat_wid text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT (NOT app_private.wa_consent_required()
-          OR EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid AND i.withdrawn_at IS NULL))
+  SELECT (EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid AND i.withdrawn_at IS NULL)
+          OR (NOT app_private.wa_consent_required()
+              AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid AND i.withdrawn_at IS NOT NULL)))
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_chat_wid)
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = p_chat_wid AND m.back_at IS NULL)
 $$;
@@ -180,7 +209,7 @@ CREATE OR REPLACE FUNCTION app_private.wa_consent_set(p_chat_wid text, p_agree b
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_by uuid := app_private.app_user_id(); v_record uuid; r public.app_whatsapp_opt_ins;
 BEGIN
-  IF v_by IS NULL OR NOT app_private.has('whatsapp', 'whatsapp.consent.manage') THEN
+  IF v_by IS NULL OR NOT (app_private.has('whatsapp', 'whatsapp.consent.manage') OR app_private.has('sales', 'conversations.consent_record')) THEN
     RAISE EXCEPTION 'Recording consent needs its own permission' USING ERRCODE = '42501';
   END IF;
   v_record := (app_private.wa_chat_records(p_chat_wid))[1];
@@ -200,7 +229,16 @@ BEGIN
   ELSE
     UPDATE public.app_whatsapp_opt_ins SET withdrawn_at = now(), withdrawn_how = 'person', withdrawn_by = v_by
      WHERE chat_wid = p_chat_wid AND withdrawn_at IS NULL RETURNING * INTO r;
-    IF NOT FOUND THEN RAISE EXCEPTION 'No agreement to withdraw' USING ERRCODE = 'WS404'; END IF;
+    IF NOT FOUND THEN
+      -- No agreement on record: the customer does not want marketing. Kept as a declined row, which leaves them out
+      -- while the company does not require an agreement too.
+      IF EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid) THEN
+        RAISE EXCEPTION 'Already recorded as not wanting marketing' USING ERRCODE = 'WS409';
+      END IF;
+      INSERT INTO public.app_whatsapp_opt_ins(chat_wid, chat_record_id, how, recorded_by, opted_in_at, withdrawn_at, withdrawn_how, withdrawn_by)
+      VALUES (p_chat_wid, v_record, 'declined', v_by, now(), now(), 'person', v_by)
+      RETURNING * INTO r;
+    END IF;
   END IF;
   RETURN to_jsonb(r);
 END $$;
@@ -303,10 +341,11 @@ $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_consent_of(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_consent_of(text) TO authenticated;
 
--- The setting, and while it is off how many conversations the person may open have no agreement on record and
--- have not asked to stop (they receive marketing now and would not once it is on).
+-- The setting, and how many of the company's conversations have no agreement on record and are not left out
+-- otherwise (no stop, no withdrawal, marketing not off at WhatsApp): they receive marketing now and would not once it
+-- is on. Company-wide, since the setting is (a count only, read as the definer).
 CREATE OR REPLACE FUNCTION public.app_whatsapp_consent_mode() RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_required boolean := app_private.wa_consent_required(); v_without integer;
 BEGIN
   IF NOT (app_private.has('whatsapp', 'whatsapp.consent.view') OR app_private.has('whatsapp', 'whatsapp.consent.manage')) THEN
@@ -315,8 +354,9 @@ BEGIN
   SELECT count(DISTINCT r.data->>'wid') INTO v_without
     FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'chats'
    WHERE r.data->>'wid' LIKE '%@c.us'
-     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = r.data->>'wid' AND i.withdrawn_at IS NULL)
-     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = r.data->>'wid');
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = r.data->>'wid')
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = r.data->>'wid')
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = r.data->>'wid' AND m.back_at IS NULL);
   RETURN jsonb_build_object('require_opt_in', v_required, 'without_record', v_without,
     'version', coalesce(app_private.wa_consent_settings_version(), 0));
 END $$;

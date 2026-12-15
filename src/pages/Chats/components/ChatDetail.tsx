@@ -466,7 +466,8 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   const [showConsent, setShowConsent] = useState(false);
   const canConsentView = useHas('whatsapp', 'whatsapp.consent.view');
   const canConsentManage = useHas('whatsapp', 'whatsapp.consent.manage');
-  const canConsent = canConsentView || canConsentManage;
+  const canConsentRecord = useHas('sales', 'conversations.consent_record');
+  const canConsent = canConsentView || canConsentManage || canConsentRecord;
   const canRouteToLeasing = useCanRouteToLeasing();
   // "Log an interaction" — record an off-task call/visit result.
   const [showLogInteraction, setShowLogInteraction] = useState(false);

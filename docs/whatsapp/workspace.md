@@ -223,7 +223,38 @@ pricing), read 15 Dec 2026.
 - Tests: `OfficialConnectChecklist.render.test.tsx`, `OfficialSignupButton.render.test.tsx`, and the rendered check
   `scripts/product/rendered/whatsapp-lines.mjs`.
 
-Next piece of this step: templates.
+## Templates (step 3, fourth piece)
+
+Templates (`src/pages/WhatsAppCloud/TemplatesPanel.tsx`, the editor `TemplateEditor.tsx`, its rules `templateDraft.ts`)
+offer every part Meta's message templates take. Facts from Meta's developer documentation (message templates,
+components, media headers, buttons, authentication templates, supported languages), read 15 Dec 2026.
+
+- **Writing:** a header (none, text with one value, a picture, a video or a document), the message with an example for
+  each `{{n}}`, a footer, and up to 10 buttons: reply, link (two at most; an address may end in `{{1}}`), call (one) and
+  offer code (one, marketing only). Kinds: service, marketing and verification code; a verification-code template's
+  message is Meta's own, with an optional safety note, a code lifetime (1 to 90 minutes) and the copy button's words.
+  18 of Meta's languages. The send button says, under it, the first thing Meta would refuse (W7).
+- **Editing:** an approved, rejected or paused template is edited in place and goes back to Meta's review
+  (`POST /{template-id}`); its name and language stay, and an approved one keeps its kind (Meta allows an approved edit
+  once a day and 10 times a month). One in review waits for Meta's answer; one Meta disabled is copied instead.
+  **Copy** opens a new template from an existing one with a new name.
+- **Header files:** the file goes up through Meta's Resumable Upload as the sample Meta reviews (`sample.jpg/png/mp4/
+  pdf`, each name with its own type) and is kept in this company's private `whatsapp-templates` bucket (migration
+  `20261219100000`), so every send carries it from a 24-hour signed link. A template made at Meta has no kept file:
+  Broadcasts greys it with «يحتاج ملف العنوان», and editing it here with its file fixes that. Coordinator decision,
+  owner may reverse: files up to 3 MB (the file travels in one request; Meta itself takes more).
+- **Sending:** `sendCloudTemplate` reads the template's parts (`src/lib/whatsappCloud/templateParts.ts`) and fills the
+  header file or value, the body, each link's ending and the offer code; a verification-code template takes the code
+  alone. The sender's values stay one list with the body first, so lists saved before keep their meaning; chats,
+  broadcasts and flow steps name each value («نهاية رابط الزر 1», «رمز العرض»).
+- **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
+  and the quality Meta gives.
+- **Egress:** a template's edit names only the template, so the transport and egress guards bind it to a template
+  synced from an open line's account (`cloudTemplateApproved`). Same permission as before (Sales `templates.manage`).
+- Tests: `templateParts.test.ts`, `templateDraft.test.ts`, `templateEdit.test.ts`, `transportTemplates.test.ts`,
+  `SettingsPanels.render.test.tsx`, and the rendered check `scripts/product/rendered/whatsapp-templates.mjs`.
+
+Next piece of this step: campaign per-recipient results.
 
 Meta's alerts as in-app notices come with «usage and alerts».
 

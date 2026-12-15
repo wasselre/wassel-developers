@@ -106,7 +106,7 @@ describe('WhatsApp settings panels', () => {
     const open = view.root.find((node) => node.type === 'button' && text(node).includes('New template'));
     await act(async () => { open.props.onClick(); });
     const captions = view.root.findAll((node) => node.type === 'span' && node.props['aria-hidden'] === 'true').map(text);
-    expect(captions).toEqual(expect.arrayContaining(['Account', 'Kind', 'Language']));
+    expect(captions).toEqual(expect.arrayContaining(['Account', 'Kind', 'Header']));
   });
 
   it('switches the account choice to a search picker above seven accounts', async () => {
@@ -114,7 +114,8 @@ describe('WhatsApp settings panels', () => {
     const view = await mount(<TemplatesPanel />);
     const open = view.root.find((node) => node.type === 'button' && text(node).includes('New template'));
     await act(async () => { open.props.onClick(); });
-    expect(text(view.root.find((node) => node.props['data-testid'] === 'search-picker'))).toBe('8');
+    // The account and the language (18 of Meta's languages) are both searched.
+    expect(view.root.findAll((node) => node.props['data-testid'] === 'search-picker').map(text)).toEqual(['8', '18']);
   });
 
   it('names the language in Arabic and words the consequence of a non-approved template for its current state', async () => {

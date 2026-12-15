@@ -254,7 +254,7 @@ export default function NodeEditor({ node, graph, tags, templates, ar, isStart, 
           </Field>
           {chosen && <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-2 text-xs" dir="auto">{templateBody(chosen).text}</p>}
           {Array.from({ length: count }, (_, i) => (
-            <Text key={i} label={`{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')) })} />
+            <Text key={i} label={chosen ? templateBody(chosen).label(i, ar) : `{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')) })} />
           ))}
         </>
       );

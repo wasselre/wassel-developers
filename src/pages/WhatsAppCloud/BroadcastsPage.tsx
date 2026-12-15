@@ -21,6 +21,7 @@ import {
   saveBroadcast, scheduleBroadcast, templateBody,
   type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
+import { templateLayout } from '@/lib/whatsappCloud/templateParts';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
@@ -253,7 +254,7 @@ export default function BroadcastsPage() {
           </div>
           {paramCount > 0 && <Group label={t("Template values: write {{name|customer}} to put the customer's name", 'قيم القالب: اكتب {{name|عميلنا}} ليظهر اسم العميل')}>
             <div className="broadcasts-form__row broadcasts-form__row--3">{Array.from({ length: paramCount }, (_, index) => (
-              <TextField key={index} label={t(`Value {{${index + 1}}}`, `القيمة {{${index + 1}}}`)} required value={draft.params[index] ?? ''}
+              <TextField key={index} label={chosen ? templateBody(chosen).label(index, ar) : `{{${index + 1}}}`} required value={draft.params[index] ?? ''}
                 onChange={(value) => { const params = [...draft.params]; params[index] = value; update({ ...draft, params }); }} />
             ))}</div>
           </Group>}
@@ -401,7 +402,9 @@ export function TemplatePicker({ ar, loaded, templates, chosen, onChoose }: {
     {others > 0 && <p className="broadcasts-quiet mb-2">{t(`Only approved templates can be sent. ${count(others, false)} more are shown greyed with Meta's reason.`, `يُرسل القالب المعتمد وحده. ${count(others, true)} أخرى ظاهرة باهتة مع سبب ميتا.`)}</p>}
     {shown.length === 0 ? <EmptyLine message={t('No template matches this search.', 'لا يوجد قالب يطابق البحث.')} action={{ label: t('Clear search', 'مسح البحث'), onClick: () => setSearch('') }} />
       : <div className="broadcasts-templates" role="radiogroup" aria-label={label}>{shown.map((template) => {
-        const ok = template.status === 'APPROVED';
+        // A file header sends the file kept for it; one made at Meta has none until it is edited in Templates.
+        const fileless = templateLayout(template.components).headerMedia !== null && !template.header_file;
+        const ok = template.status === 'APPROVED' && !fileless;
         const category = CATEGORY[template.category?.toUpperCase()];
         const state = NOT_READY[template.status] ?? [template.status, template.status];
         const preview = templateBody(template).text;
@@ -411,7 +414,8 @@ export function TemplatePicker({ ar, loaded, templates, chosen, onChoose }: {
             <bdi dir="ltr" className="broadcasts-template__name" title={template.name}>{template.name}</bdi>
             <StatusChip tone="quiet">{languageName(template.language, ar)}</StatusChip>
             {category && <StatusChip tone="sand">{ar ? category[1] : category[0]}</StatusChip>}
-            {!ok && <StatusChip tone={template.status === 'REJECTED' ? 'danger' : 'quiet'}>{ar ? state[1] : state[0]}</StatusChip>}
+            {template.status !== 'APPROVED' && <StatusChip tone={template.status === 'REJECTED' ? 'danger' : 'quiet'}>{ar ? state[1] : state[0]}</StatusChip>}
+            {template.status === 'APPROVED' && fileless && <StatusChip tone="quiet">{t('Header file needed', 'يحتاج ملف العنوان')}</StatusChip>}
           </span>
           <span className="broadcasts-template__preview" dir="auto">{preview || t('No text: media or buttons only.', 'بلا نص: وسائط أو أزرار فقط.')}</span>
         </button>;

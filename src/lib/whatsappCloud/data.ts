@@ -4,6 +4,7 @@
 
 import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
 import { cloudDatabase, cloudFetch } from './client';
+import { fieldLabel, templateFields, templateLayout } from './templateParts';
 
 function db() {
   const client = cloudDatabase();
@@ -26,8 +27,10 @@ export interface CloudTemplate {
   language: string;
   category: string;
   status: string;
-  components: Array<{ type?: string; text?: string; format?: string; buttons?: Array<{ type?: string; text?: string }>; example?: { body_text?: string[][]; header_text?: string[] } }>;
+  components: Array<{ type?: string; text?: string; format?: string; buttons?: Array<{ type?: string; text?: string; url?: string; phone_number?: string; example?: unknown; otp_type?: string }>; example?: { body_text?: string[][]; header_text?: string[] } }>;
   quality_score: string | null;
+  /** The kept file a media header sends with (migration 20261219100000); absent before it. */
+  header_file?: string | null;
   rejected_reason: string | null;
   synced_at: string;
 }
@@ -42,19 +45,32 @@ export function refreshTemplates(): Promise<{ count: number }> {
   return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'sync' } });
 }
 
-export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }): Promise<CloudTemplate> {
-  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft } });
+/** A media header's file, read in the browser: `{ type, data (base64), name }`. */
+export interface TemplateHeaderFile { type: string; data: string; name?: string }
+
+export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_file: headerFile } : {}) } });
+}
+
+/** Sends a template's new wording back to Meta's review; its name and language stay. */
+export function editTemplate(templateId: string, draft: { category?: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'edit', template_id: templateId, draft, ...(headerFile ? { header_file: headerFile } : {}) } });
 }
 
 export function deleteTemplate(template: CloudTemplate): Promise<{ deleted: boolean }> {
   return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'delete', waba_id: template.waba_id, name: template.name, template_id: template.template_id } });
 }
 
-/** The body's text, and how many {{n}} values it takes. */
-export function templateBody(template: CloudTemplate): { text: string; params: number } {
+/**
+ * The body's text, and how many values a sender fills: the body's {{n}}, then the header's, each link's ending and the
+ * offer code (src/lib/whatsappCloud/templateParts.ts). `label(i, ar)` names each one for the person filling it.
+ */
+export function templateBody(template: CloudTemplate): { text: string; params: number; label: (index: number, ar: boolean) => string } {
   const body = template.components.find((c) => (c.type ?? '').toUpperCase() === 'BODY')?.text ?? '';
-  const numbers = [...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
-  return { text: body, params: numbers.length > 0 ? Math.max(...numbers) : 0 };
+  const layout = templateLayout(template.components);
+  const fields = templateFields(layout);
+  const authText = layout.otp !== null && !body ? '{{1}} is your verification code.' : body;
+  return { text: authText, params: fields.length, label: (index, ar) => (fields[index] ? fieldLabel(fields[index]!, ar, layout) : `{{${index + 1}}}`) };
 }
 
 export function sendTemplate(args: { session: string; phone: string; name: string; language: string; params: string[]; reference: string }) {

@@ -1,0 +1,15 @@
+/* The template editor (TemplateEditor.tsx): the form beside its preview on a wide screen, under it on a phone. */
+.wa-tpl { container: wa-tpl / inline-size; display: grid; gap: var(--standard-space-16); padding: var(--standard-space-16); margin-block-end: var(--standard-space-24); border: 1px solid var(--standard-sand); border-radius: var(--standard-radius-16); min-width: 0; }
+@container (min-width: 900px) { .wa-tpl { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.wa-tpl__form { display: grid; align-content: start; gap: var(--standard-space-12); min-width: 0; }
+.wa-tpl__preview { display: grid; align-content: start; min-width: 0; }
+.wa-tpl__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-12); min-width: 0; }
+@container wa-tpl (min-width: 560px) { .wa-tpl__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wa-tpl__grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.wa-tpl__captioned { display: grid; gap: var(--standard-space-8); min-width: 0; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.wa-tpl__file { display: grid; gap: var(--standard-space-8); min-width: 0; }
+.wa-tpl__buttons { display: grid; gap: var(--standard-space-12); min-width: 0; }
+.wa-tpl__head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--standard-space-8); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.wa-tpl__button { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-8); align-items: end; padding: var(--standard-space-12); border: 1px solid var(--standard-sand); border-radius: var(--standard-radius-12); min-width: 0; }
+@container wa-tpl (min-width: 560px) { .wa-tpl__button { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
+.wa-tpl__button-kind { grid-column: 1 / -1; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.wa-tpl__add, .wa-tpl__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }

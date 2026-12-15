@@ -214,7 +214,7 @@ function TemplateSender({ chat, ar, onClose }: { chat: OfficialChat; ar: boolean
         <div className="space-y-3">
           {Array.from({ length: body?.params ?? 0 }, (_, i) => (
             <label key={i} className="grid gap-1 text-xs font-semibold text-charcoal/70">
-              {`{{${i + 1}}}`}
+              {body?.label(i, ar) ?? `{{${i + 1}}}`}
               <input className="form-input" value={params[i] ?? ''} onChange={(e) => { const next = [...params]; next[i] = e.target.value; setParams(next); }} />
             </label>
           ))}

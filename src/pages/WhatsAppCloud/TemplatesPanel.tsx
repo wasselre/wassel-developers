@@ -5,70 +5,43 @@
 // Layout (design standard P13, owner rule 16): the four boxes are the list's filters
 // (all / approved / in review / rejected or stopped), one row of search and kind chips, then
 // the list: a table on a computer, cards on a phone. A row opens the template as WhatsApp
-// shows it; «Use» takes it to a broadcast. A new template is written beside its live preview.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+// shows it; «Use» takes it to a broadcast. A template is written, edited or copied in TemplateEditor,
+// beside its live preview.
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
-import { createTemplate, deleteTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { createTemplate, deleteTemplate, editTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { templateLayout } from '@/lib/whatsappCloud/templateParts';
+import TemplateEditor from './TemplateEditor';
+import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, LANGUAGES, type Draft } from './templateDraft';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import { qualityLabel, rejectionLabel } from './format';
 import { TemplatePhone, templateMessage } from './TemplatePhone';
 import { Button } from '@/components/ui/standard/Button';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { DataList, type DataColumn, type DataRowAction } from '@/components/ui/standard/DataList';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
-import { TextField } from '@/components/ui/standard/Field';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { formatDate, formatFull, formatTime, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
-
-/** A visible caption over a choice group. Not a Field: its <label> would pass a click to the first choice. */
-function Captioned({ caption, children }: { caption: string; children: ReactNode }) {
-  return (
-    <div className="grid min-w-0 gap-1.5 text-sm font-bold text-(--standard-earth)">
-      <span aria-hidden="true">{caption}</span>
-      {children}
-    </div>
-  );
-}
 
 /** ConfirmAction shows only UserFacingError text; keep the server's reason, as the page error did before. */
 export function asUserFacing(err: unknown): UserFacingError {
   return err instanceof UserFacingError ? err : new UserFacingError(err instanceof Error ? err.message : String(err));
 }
 
-interface Draft {
-  wabaId: string;
-  name: string;
-  category: 'MARKETING' | 'UTILITY';
-  language: 'ar' | 'en';
-  header: string;
-  body: string;
-  examples: string[];
-  footer: string;
-  buttons: string[];
-}
-
-const REGIONS: Record<string, [string, string]> = { US: ['US', 'أمريكية'], GB: ['UK', 'بريطانية'], SA: ['Saudi', 'سعودية'] };
-
 /** «Arabic», «English (US)»: Meta's language code in words. */
 export function languageName(code: string, ar: boolean): string {
-  const [base = '', region] = code.split('_');
-  const names: Record<string, [string, string]> = { ar: ['Arabic', 'العربية'], en: ['English', 'الإنجليزية'] };
-  const name = names[base];
-  if (!name) return code || (ar ? 'غير محددة' : 'unknown');
-  if (!region) return ar ? name[1] : name[0];
-  const place = REGIONS[region];
-  return `${ar ? name[1] : name[0]} (${place ? (ar ? place[1] : place[0]) : region})`;
+  const known = LANGUAGES.find((l) => l.code === code);
+  if (known) return ar ? known.ar : known.en;
+  return code || (ar ? 'غير محددة' : 'unknown');
 }
 
 export function statusLabel(status: string, ar: boolean): string {
@@ -101,18 +74,6 @@ export function figureOf(status: string): Exclude<Figure, 'all'> {
   if (status === 'APPROVED') return 'approved';
   if (status === 'PENDING' || status === 'IN_APPEAL') return 'review';
   return 'stopped';
-}
-
-/** Meta's template parts from the form; the body's {{n}} values need an example each. */
-export function templateComponents(draft: Draft): unknown[] {
-  const components: unknown[] = [];
-  if (draft.header.trim()) components.push({ type: 'HEADER', format: 'TEXT', text: draft.header.trim() });
-  const params = [...draft.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].length;
-  components.push({ type: 'BODY', text: draft.body.trim(), ...(params > 0 ? { example: { body_text: [draft.examples.slice(0, params)] } } : {}) });
-  if (draft.footer.trim()) components.push({ type: 'FOOTER', text: draft.footer.trim() });
-  const buttons = draft.buttons.map((b) => b.trim()).filter(Boolean);
-  if (buttons.length > 0) components.push({ type: 'BUTTONS', buttons: buttons.map((text) => ({ type: 'QUICK_REPLY', text })) });
-  return components;
 }
 
 /** When Meta was last asked, short enough for a box's hint line: the time today, else the day. */
@@ -154,7 +115,7 @@ export default function TemplatesPanel() {
   const accounts = useMemo(() => [...new Map(lines.map((l) => [l.waba_id, l])).values()], [lines]);
   /** A line of the account to show the template from: one with a name at Meta before one without. */
   const lineOf = (wabaId: string) => lines.find((l) => l.waba_id === wabaId && l.verified_name) ?? lines.find((l) => l.waba_id === wabaId);
-  const params = draft ? [...draft.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].length : 0;
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const counts = useMemo(() => {
     const c = { all: all.length, approved: 0, review: 0, stopped: 0 };
     for (const tpl of all) c[figureOf(tpl.status)] += 1;
@@ -162,10 +123,15 @@ export default function TemplatesPanel() {
   }, [all]);
   const lastSync = useMemo(() => all.reduce<string | null>((latest, tpl) => (!latest || tpl.synced_at > latest ? tpl.synced_at : latest), null), [all]);
   const presentKinds = useMemo(() => ['UTILITY', 'MARKETING', 'AUTHENTICATION'].filter((k) => all.some((tpl) => tpl.category === k)), [all]);
+  // One chip per account when the company has more than one: a template belongs to its account's lines.
+  const presentAccounts = useMemo(() => accounts.filter((a) => all.some((tpl) => tpl.waba_id === a.waba_id)), [accounts, all]);
   const query = search.trim().toLowerCase();
+  const chosenKinds = kinds.filter((k) => !k.startsWith('waba:'));
+  const chosenAccounts = kinds.filter((k) => k.startsWith('waba:')).map((k) => k.slice(5));
   const rows: Row[] = all
     .filter((tpl) => figure === 'all' || figureOf(tpl.status) === figure)
-    .filter((tpl) => kinds.length === 0 || kinds.includes(tpl.category))
+    .filter((tpl) => chosenKinds.length === 0 || chosenKinds.includes(tpl.category))
+    .filter((tpl) => chosenAccounts.length === 0 || chosenAccounts.includes(tpl.waba_id))
     .filter((tpl) => !query || tpl.name.toLowerCase().includes(query) || templateBody(tpl).text.toLowerCase().includes(query))
     .map((tpl) => ({ ...tpl, id: tpl.template_id, preview: templateBody(tpl).text.replace(/\s+/g, ' ').trim() }));
 
@@ -173,22 +139,37 @@ export default function TemplatesPanel() {
     setBusy(true); setError(null); setNotice(null);
     try { await work(); setNotice(done); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   };
+  const problem = draft ? fileProblem ?? draftProblem(draft, ar) : null;
   const submit = () => {
-    if (!draft) return;
-    if (!/^[a-z0-9_]{1,512}$/.test(draft.name)) { setError(t('The name takes small English letters, digits and underscores.', 'الاسم من حروف إنجليزية صغيرة وأرقام وشرطة سفلية.')); return; }
-    if (!draft.body.trim() || draft.body.length > 1024) { setError(t('Write the message body, up to 1,024 characters.', 'اكتب نص الرسالة، حتى 1,024 حرفاً.')); return; }
-    if (draft.examples.slice(0, params).some((e) => !e.trim())) { setError(t('Give an example for each {{n}} value; Meta reviews with them.', 'اكتب مثالاً لكل قيمة {{n}}؛ تراجع ميتا القالب بها.')); return; }
+    if (!draft || problem) return;
+    const file = draft.headerFile ? { type: draft.headerFile.type, data: draft.headerFile.data, name: draft.headerFile.name } : null;
     void act(async () => {
-      await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: templateComponents(draft) });
+      if (draft.templateId) {
+        await editTemplate(draft.templateId, { ...(draft.status === 'APPROVED' ? {} : { category: draft.category }), components: draftComponents(draft) }, file);
+      } else {
+        await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: draftComponents(draft) }, file);
+      }
       setDraft(null);
     }, t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'));
   };
+  const open = (next: Draft) => { setFileProblem(null); setError(null); setNotice(null); setViewing(null); setDraft(next); };
+  /** Meta takes edits for an approved, rejected or paused template; one in review waits for Meta's answer. */
+  const editReason = (tpl: CloudTemplate) => (!capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
+    : draft ? t('Finish the open template first.', 'أكمل القالب المفتوح أولاً.')
+    : ['APPROVED', 'REJECTED', 'PAUSED'].includes(tpl.status) ? undefined
+    : tpl.status === 'DISABLED' ? t('Meta disabled this template; copy it into a new one.', 'عطّلت ميتا هذا القالب؛ انسخه إلى قالب جديد.')
+    : t('Meta is still reviewing it; edit it once Meta answers.', 'ما زالت ميتا تراجعه؛ عدّله بعد ردها.'));
+  const copyReason = () => (!capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
+    : draft ? t('Finish the open template first.', 'أكمل القالب المفتوح أولاً.') : undefined);
 
   const mayRefresh = capability.templateManagementEnabled || capability.templateSendingEnabled;
   const createReason = !capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
     : accounts.length === 0 ? t('Connect an official line first.', 'اربط خطاً رسمياً أولاً.') : undefined;
-  const startDraft = () => setDraft({ wabaId: accounts[0]?.waba_id ?? '', name: '', category: 'UTILITY', language: 'ar', header: '', body: '', examples: [], footer: '', buttons: [] });
-  const useReason = (tpl: CloudTemplate) => (tpl.status === 'APPROVED' ? undefined : t('Only approved templates can be sent.', 'يُرسل القالب المعتمد فقط.'));
+  const startDraft = () => open(emptyDraft(accounts[0]?.waba_id ?? ''));
+  /** A file header sends its kept file; one made at Meta has none until it is edited here with its file. */
+  const fileMissing = (tpl: CloudTemplate) => templateLayout(tpl.components).headerMedia !== null && !tpl.header_file;
+  const useReason = (tpl: CloudTemplate) => (tpl.status !== 'APPROVED' ? t('Only approved templates can be sent.', 'يُرسل القالب المعتمد فقط.')
+    : fileMissing(tpl) ? t('Its header file is not kept here: edit the template and choose the file.', 'ملف العنوان غير محفوظ هنا: عدّل القالب واختر الملف.') : undefined);
   /** Opens New broadcast with this template picked (Broadcasts reads template and lang). */
   const useTemplate = (tpl: CloudTemplate) => navigate(`/settings/whatsapp?${new URLSearchParams({ tab: 'broadcasts', template: tpl.name, lang: tpl.language })}`);
 
@@ -206,9 +187,16 @@ export default function TemplatesPanel() {
     { key: 'language', label: t('Language', 'اللغة'), kind: 'text', phone: 'fact', value: (r) => languageName(r.language, ar) },
     { key: 'category', label: t('Kind', 'النوع'), kind: 'text', phone: 'fact', value: (r) => categoryLabel(r.category, ar) },
     { key: 'status', label: t('Meta status', 'حالة ميتا'), kind: 'status', phone: 'chip', value: (r) => ({ label: statusLabel(r.status, ar), tone: statusTone(r.status) }) },
+    { key: 'quality', label: t('Quality', 'الجودة'), kind: 'text', phone: 'fact', value: (r) => (r.quality_score ? qualityLabel(r.quality_score, ar) : '—') },
+    ...(presentAccounts.length > 1 ? [{ key: 'account', label: t('Account', 'الحساب'), kind: 'text' as const, phone: 'fact' as const, value: (r: Row) => lineOf(r.waba_id)?.verified_name ?? r.waba_id }] : []),
   ];
   // «Use» sits in the template's sheet, where a template that is not approved yet shows why it can't be sent.
+  const original = (r: Row) => all.find((tpl) => tpl.template_id === r.template_id) ?? r;
   const rowActions = (r: Row): DataRowAction[] => [
+    ...(canManage && capability.templateManagementEnabled ? [
+      { key: 'edit', label: t('Edit', 'تعديل'), icon: <Pencil size={18} />, disabledReason: editReason(r), onClick: () => open(draftFrom(original(r), false)) },
+      { key: 'copy', label: t('Copy', 'نسخ'), icon: <Copy size={18} />, disabledReason: copyReason(), onClick: () => open(draftFrom(original(r), true)) },
+    ] : []),
     ...(canManage && capability.templateManagementEnabled ? [{ key: 'delete', label: t('Delete', 'حذف'), icon: <Trash2 size={18} />, opensDialog: true, onClick: () => setRemoving(all.find((tpl) => tpl.template_id === r.template_id) ?? r) }] : []),
   ];
 
@@ -234,69 +222,8 @@ export default function TemplatesPanel() {
         {notice && <p role="status" className="mb-3 rounded-xl bg-(--standard-success-surface) px-3 py-2 text-sm text-(--standard-success)">{notice}</p>}
 
         {draft && (
-          <div className="mb-5 grid gap-4 rounded-2xl border border-sand/70 p-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <div className="grid min-w-0 content-start gap-3">
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {accounts.length > 7 ? (
-                  <SearchPicker label={t('Account', 'الحساب')} recentKey="whatsapp-template-account" value={draft.wabaId}
-                    options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name, keywords: a.waba_id }))}
-                    onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
-                ) : (
-                  <Captioned caption={t('Account', 'الحساب')}>
-                    <ChoiceButtons label={t('Account', 'الحساب')} value={draft.wabaId}
-                      options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name }))}
-                      onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
-                  </Captioned>
-                )}
-                <TextField label={t('Name for Meta', 'الاسم لدى ميتا')} required dir="ltr" value={draft.name}
-                  hint={<bdi dir="ltr">a-z 0-9 _</bdi>}
-                  onChange={(value) => setDraft({ ...draft, name: value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
-                <Captioned caption={t('Kind', 'النوع')}>
-                  <ChoiceButtons label={t('Kind', 'النوع')} value={draft.category}
-                    options={[
-                      { value: 'UTILITY', label: t('Service', 'خدمة') },
-                      { value: 'MARKETING', label: t('Marketing', 'تسويق') },
-                    ]}
-                    onChange={(category) => setDraft({ ...draft, category: category as Draft['category'] })} />
-                </Captioned>
-                <Captioned caption={t('Language', 'اللغة')}>
-                  <ChoiceButtons label={t('Language', 'اللغة')} value={draft.language}
-                    options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
-                    onChange={(language) => setDraft({ ...draft, language: language as Draft['language'] })} />
-                </Captioned>
-              </div>
-              <TextField label={t('Message', 'الرسالة')} required textarea rows={4} maxLength={1024} value={draft.body}
-                hint={t('{{1}}, {{2}} for values that change', '{{1}} و{{2}} للقيم المتغيرة')}
-                onChange={(body) => setDraft({ ...draft, body })} />
-              {params > 0 && (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {Array.from({ length: params }, (_, i) => (
-                    <TextField key={i} required label={t(`Example for {{${i + 1}}}`, `مثال لـ {{${i + 1}}}`)} value={draft.examples[i] ?? ''}
-                      onChange={(value) => { const examples = [...draft.examples]; examples[i] = value; setDraft({ ...draft, examples }); }} />
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <TextField label={t('Title', 'العنوان')} optional maxLength={60} value={draft.header} onChange={(header) => setDraft({ ...draft, header })} />
-                <TextField label={t('Footer', 'التذييل')} optional maxLength={60} value={draft.footer} onChange={(footer) => setDraft({ ...draft, footer })} />
-              </div>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {[0, 1, 2].map((i) => (
-                  <TextField key={i} label={t(`Reply button ${i + 1}`, `زر رد ${i + 1}`)} optional maxLength={25} value={draft.buttons[i] ?? ''}
-                    onChange={(value) => { const buttons = [...draft.buttons]; buttons[i] = value; setDraft({ ...draft, buttons }); }} />
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button busy={busy} icon={<Send size={18} />} onClick={submit}>{t('Send for review', 'إرسال للمراجعة')}</Button>
-                <Button tone="secondary" onClick={() => setDraft(null)}>{t('Cancel', 'إلغاء')}</Button>
-              </div>
-            </div>
-            <div className="grid min-w-0 content-start gap-1.5">
-              <span className="text-sm font-bold text-(--standard-earth)">{t('How the customer sees it', 'كما يراه العميل')}</span>
-              <TemplatePhone {...templateMessage(templateComponents(draft) as CloudTemplate['components'])} rtl={draft.language === 'ar'} line={lineOf(draft.wabaId)} fallbackName={t('Your company', 'شركتك')}
-                label={t('How the customer sees it', 'كما يراه العميل')} emptyText={draft.language === 'ar' ? 'تظهر رسالتك هنا.' : 'Your message shows here.'} />
-            </div>
-          </div>
+          <TemplateEditor ar={ar} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
+            problem={problem} onSubmit={submit} onCancel={() => { setDraft(null); setFileProblem(null); }} onFileProblem={setFileProblem} />
         )}
 
         {templates !== null && all.length === 0 ? (
@@ -316,7 +243,10 @@ export default function TemplatesPanel() {
             <ListControls
               search={search} onSearchChange={setSearch}
               searchLabel={t('Search templates', 'بحث في القوالب')} searchPlaceholder={t('Name or words', 'الاسم أو كلمات من الرسالة')}
-              quickFilters={presentKinds.length > 1 ? presentKinds.map((k) => ({ key: k, label: categoryLabel(k, ar) })) : []}
+              quickFilters={[
+                ...(presentKinds.length > 1 ? presentKinds.map((k) => ({ key: k, label: categoryLabel(k, ar) })) : []),
+                ...(presentAccounts.length > 1 ? presentAccounts.map((a) => ({ key: `waba:${a.waba_id}`, label: a.verified_name ?? a.session_name })) : []),
+              ]}
               activeFilters={kinds} onActiveFiltersChange={setKinds}
               outsideFiltersOn={figure === 'all' ? 0 : 1}
               totalShownElsewhere
@@ -342,13 +272,18 @@ export default function TemplatesPanel() {
               {viewing.quality_score && <><span aria-hidden="true">·</span><span>{t('Quality', 'الجودة')}: {qualityLabel(viewing.quality_score, ar)}</span></>}
             </div>
             {viewing.rejected_reason && <p className="rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(viewing.rejected_reason, ar)}</p>}
-            <TemplatePhone {...templateMessage(viewing.components)} rtl={viewing.language.startsWith('ar')} line={lineOf(viewing.waba_id)} fallbackName={t('Your company', 'شركتك')}
+            {fileMissing(viewing) && <p className="rounded-xl bg-sand/40 px-3 py-2 text-sm text-(--standard-earth)">{useReason(viewing)}</p>}
+            <TemplatePhone {...templateMessage(viewing.components)} rtl={isRtl(viewing.language)} line={lineOf(viewing.waba_id)} fallbackName={t('Your company', 'شركتك')}
               label={t('How the customer sees it', 'كما يراه العميل')} emptyText="—" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-(--standard-earth)">{t('Checked with Meta', 'آخر تحديث من ميتا')} {formatFull(new Date(viewing.synced_at), new Date(), ar ? 'ar' : 'en')}</p>
               {/* On a phone a row has no buttons of its own, so delete sits here; the sheet closes before the question opens (one pop-up at a time). */}
               {canManage && capability.templateManagementEnabled && (
+                <div className="flex flex-wrap gap-2">
+                <Button tone="secondary" icon={<Pencil size={18} />} disabledReason={editReason(viewing)} onClick={() => open(draftFrom(viewing, false))}>{t('Edit', 'تعديل')}</Button>
+                <Button tone="secondary" icon={<Copy size={18} />} disabledReason={copyReason()} onClick={() => open(draftFrom(viewing, true))}>{t('Copy into a new template', 'نسخ إلى قالب جديد')}</Button>
                 <Button tone="quiet" icon={<Trash2 size={18} />} onClick={() => { const tpl = viewing; setViewing(null); setRemoving(all.find((x) => x.template_id === tpl.template_id) ?? tpl); }}>{t('Delete template', 'حذف القالب')}</Button>
+                </div>
               )}
             </div>
           </div>

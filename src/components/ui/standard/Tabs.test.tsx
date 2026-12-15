@@ -35,6 +35,13 @@ describe('Tabs', () => {
     expect(html).toContain('محتوى التفاصيل');
   });
 
+  it('keeps a pending count\'s place with an empty pill and no figure', () => {
+    const pending = items.map((item) => ({ ...item, count: undefined, countPending: true }));
+    const html = renderToStaticMarkup(<Tabs label="أقسام العميل" items={pending} selectedKey="details" onChange={() => undefined} />);
+    expect(html.match(/standard-tabs__count--pending/g)?.length).toBeGreaterThan(0);
+    expect(html).not.toMatch(/standard-tabs__count">\d/);
+  });
+
   it('moves with arrow keys', () => {
     const onChange = vi.fn();
     act(() => { renderer = create(<Tabs label="أقسام العميل" items={items.slice(0, 3)} selectedKey="details" onChange={onChange} />); });

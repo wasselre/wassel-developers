@@ -191,7 +191,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
           check={() => void run(index, () => services.check(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}
           pause={() => setPausing(true)}
           owner={canAssignOwner && line.purpose === 'sales' && line.version > 0 && savedPurpose[line.session_name] === 'sales'
-            ? <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
+            ? <LineOwnerPicker draft={line} ar={ar} lines={lines} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
             : null} />
       </div>}
       {/* Resuming takes opening the line and a check with Meta, not one click, so pausing asks first and says what waits

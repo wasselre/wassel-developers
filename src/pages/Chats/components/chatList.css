@@ -11,3 +11,13 @@
 /* UI-CH-4 (P8.3): the lines are one row that swipes sideways when they do not fit, never a second row of chips. */
 .chats-line-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .chats-line-chips > * { flex: none; }
+
+/* A filter's count while the chats are sorted: its place, empty, so the chip keeps its width (review UI-3). */
+.chats-list__count-pending {
+  display: inline-block;
+  inline-size: 1.5ch;
+  block-size: 1em;
+  vertical-align: middle;
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-cream);
+}

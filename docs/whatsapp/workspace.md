@@ -628,6 +628,9 @@ chat itself stays in Sales); a company without Property Management never asks bu
   which needs workspace settings access (403 for the WhatsApp manager, RV 15 Dec). Nothing else is granted. The cards
   that open together share one read; a failed read says so with a retry and keeps the stored owner shown as set, and an
   empty Sales workspace says where salespeople are added.
-- Left for the polish batch: a fixed-width placeholder for tab counts while sorting (review UI-3); listing «الكل» before
-  the answer (UI-2); marking members who already own a line; the conversation view showing an inbox-only person's
-  linked client. `app_whatsapp_chat_clients` stays off the read replica list: it is a POST with up to 1000 ids.
+- Polish (16 Dec): while sorting, tabs and filters keep an empty pill in place of each count, so nothing widens when
+  the figures land. After a chat changes the list asks at once and once more 4 seconds later, because the follow-up
+  moves after the chat is saved. The owner picker names a stored owner who is no longer active in Sales, shows which
+  lines a salesperson already owns, and gives the full Settings path to add salespeople.
+- Still open: listing «الكل» before the answer (UI-2); the conversation view showing an inbox-only person's linked
+  client. `app_whatsapp_chat_clients` stays off the read replica list: it is a POST with up to 1000 ids.

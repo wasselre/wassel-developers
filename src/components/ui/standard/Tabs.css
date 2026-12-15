@@ -85,6 +85,14 @@
   background: var(--standard-white);
 }
 
+/* A count still being worked out: the pill's place, empty, so the tab does not widen when the figure lands. */
+.standard-tabs__count--pending {
+  display: inline-block;
+  inline-size: 24px;
+  block-size: 1.25em;
+  opacity: 0.6;
+}
+
 .standard-tabs__panel {
   min-width: 0;
   padding-block-start: var(--standard-space-16);

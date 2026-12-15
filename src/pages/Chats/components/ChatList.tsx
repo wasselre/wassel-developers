@@ -599,6 +599,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
               label: item.label,
               // No figure until the chats are sorted: a count that moves once access loads reads as a change.
               count: classifying ? undefined : item.count,
+              countPending: classifying,
               content: item.key === tab ? (
                 <>
                   {/* Open / Waiting / Closed (Clients tab only) */}
@@ -606,7 +607,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                     <div className="chats-list__filters" role="group" aria-label={t.filter}>
                       {clientFilters.map((f) => (
                         <FilterChip key={f.id} pressed={clientFilter === f.id} onChange={() => setClientFilter(f.id)}>
-                          {f.label}{!classifying && <> <Num>{f.count}</Num></>}
+                          {f.label} {classifying ? <span className="chats-list__count-pending" aria-hidden="true" /> : <Num>{f.count}</Num>}
                         </FilterChip>
                       ))}
                     </div>

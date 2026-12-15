@@ -100,6 +100,20 @@ describe('useChatClientStates', () => {
     expect(view.seen.at(-1)!.get(A)).toEqual({ live: true, waiting: false });
   });
 
+  it('asks once more a few seconds after a change, since the follow-up moves after the chat is saved', async () => {
+    f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: false }], error: null });
+    const view = mount({ missing: [A], ready: true, every: false, fresh: 't1' });
+    await settle();
+    f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: false }], error: null });
+    f.rpc.mockResolvedValueOnce({ data: [{ client_id: A, waiting: true }], error: null });
+    view.update({ missing: [A], ready: true, every: false, fresh: 't2' });
+    await settle();
+    expect(view.seen.at(-1)!.get(A)).toEqual({ live: true, waiting: false });
+    await settle(4000);
+    expect(f.rpc).toHaveBeenCalledTimes(3);
+    expect(view.seen.at(-1)!.get(A)).toEqual({ live: true, waiting: true });
+  });
+
   it('a link that appears after the list settled counts as live while it is asked, never as loading (review BW-4)', async () => {
     const view = mount({ missing: [], ready: true, every: false });
     await settle();

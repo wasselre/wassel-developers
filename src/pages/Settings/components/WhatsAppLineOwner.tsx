@@ -43,8 +43,10 @@ export type SavedLineOwner = Pick<WhatsAppDraft, 'owner_user_id' | 'version'>;
 
 /** The salesperson this sales line belongs to (Sales managers). Project sends from their tasks go out on it.
  *  `disabled` while another step of the line runs; `onBusyChange` tells the card while the owner is being saved, so its line steps wait. */
-export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyChange }: {
-  draft: WhatsAppDraft; ar: boolean; onSaved: (saved: SavedLineOwner) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void;
+export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyChange, lines = [] }: {
+  draft: WhatsAppDraft; ar: boolean;
+  /** The other lines on this page, so a salesperson who already owns one says which (owner polish, 16 Dec). */
+  lines?: readonly Pick<WhatsAppDraft, 'session_name' | 'owner_user_id' | 'label_ar' | 'label_en' | 'expected_phone'>[]; onSaved: (saved: SavedLineOwner) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void;
 }) {
   const [members, setMembers] = useState<LineOwnerChoice[] | 'loading' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -77,7 +79,12 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
   const NONE = '__none__';
   const options = [
     { value: NONE, label: ar ? 'بلا صاحب' : 'No owner' },
-    ...people.map((m) => ({ value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '' })),
+    ...people.map((m) => {
+      const owns = lines.filter((line) => line.owner_user_id === m.user_id && line.session_name !== draft.session_name)
+        .map((line) => (ar ? line.label_ar || line.label_en : line.label_en || line.label_ar) || line.expected_phone || '').filter(Boolean);
+      return { value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '',
+        description: owns.length ? (ar ? `${owns.length === 1 ? 'يملك الخط' : 'يملك الخطوط'}: ${owns.join('، ')}` : `Owns: ${owns.join(', ')}`) : undefined };
+    }),
   ];
   return <div className="grid gap-1.5 max-w-md">
     <SearchPicker
@@ -89,14 +96,16 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
       disabled={busy || disabled || !people.length}
       // The stored owner is never shown as unavailable while the list loads or after it failed (review UI-1).
       valueLabel={members === 'loading' ? (ar ? 'جارٍ تحميل موظفي المبيعات…' : 'Loading salespeople…')
-        : members === 'failed' ? (ar ? 'محدَّد، وتعذّر عرض اسمه' : 'Set; the name could not load') : undefined}
+        : members === 'failed' ? (ar ? 'محدَّد، وتعذّر عرض اسمه' : 'Set; the name could not load')
+        // A stored owner who left Sales or was deactivated is not in the list: say so rather than «الاختيار غير متاح».
+        : (ar ? 'صاحب الخط لم يعد نشطًا في المبيعات' : 'The owner is no longer active in Sales')}
       noRecent
     />
     {members === 'failed' && <FailureBanner placement="in-place" attempt={attempt}
       message={ar ? 'تعذّر تحميل موظفي المبيعات، فلا يمكن تغيير صاحب الخط الآن.' : 'The salespeople could not load, so the line owner cannot be changed now.'} onRetry={retry} />}
     {Array.isArray(members) && members.length === 0 && <p className="text-sm text-brand-earth">{ar
-      ? 'لا يوجد موظفو مبيعات نشطون بعد. أضفهم من الإعدادات ← مساحات العمل ← المبيعات ← الأعضاء.'
-      : 'There are no active salespeople yet. Add them in Settings → Workspaces → Sales → Members.'}</p>}
+      ? 'لا يوجد موظفو مبيعات نشطون بعد. أضفهم من الإعدادات ← الفريق والصلاحيات ← مساحات العمل ← المبيعات ← الأعضاء.'
+      : 'There are no active salespeople yet. Add them in Settings → Team & access → Workspaces → Sales → Members.'}</p>}
     <p className="text-sm text-brand-earth">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>
     {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-green-800' : 'text-red-700'}`}>{msg.text}</p>}
   </div>;

@@ -19,6 +19,7 @@ export const CHAT_CLIENTS_BATCH = 1000;
 const ANSWER_WAIT_MS = 8000;
 const RETRY_MS = 5000;
 const SETTLE_MS = 400;
+const FOLLOW_UP_MS = 4000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The client id a chat links to, stored as a string or a one-item list. */
@@ -71,6 +72,7 @@ export function useChatClientStates(missing: readonly string[], ready: boolean, 
   const seq = useRef(0);
   const applied = useRef(0);
   const retried = useRef(false);
+  const settled = useRef(false);
 
   // Nothing to ask is an answer too: a link that appears later is then provisional, not a reason to show loading.
   useEffect(() => { if (ready && !asking) setAnswer((prev) => prev ?? new Map()); }, [ready, asking]);
@@ -78,21 +80,30 @@ export function useChatClientStates(missing: readonly string[], ready: boolean, 
   useEffect(() => {
     if (!asking) return;
     const asked = key.split(',');
-    const mine = ++seq.current;
-    const apply = (states: Map<string, ChatClientState>) => {
-      if (mine < applied.current) return;
-      applied.current = mine;
-      setAnswer((prev) => new Map([...(prev ?? []), ...states]));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const ask = (onFail: (err: unknown, stale: boolean) => void) => {
+      const mine = ++seq.current;
+      return askChatClients(asked).then((states) => {
+        if (mine < applied.current) return;
+        applied.current = mine;
+        settled.current = true;
+        setAnswer((prev) => new Map([...(prev ?? []), ...states]));
+      }, (err: unknown) => onFail(err, mine < applied.current));
     };
-    const giveUp = setTimeout(() => setAnswer((prev) => prev ?? assumeLive(asked)), ANSWER_WAIT_MS);
-    const start = setTimeout(() => {
-      askChatClients(asked).then(apply, (err: unknown) => {
+    // A chat changes before its follow-up does (the reply is saved, then the intake moves the follow-up), so a change
+    // is asked about once at once and once more a few seconds later (business review, 16 Dec).
+    const followUp = settled.current;
+    timers.push(setTimeout(() => setAnswer((prev) => prev ?? assumeLive(asked)), ANSWER_WAIT_MS));
+    timers.push(setTimeout(() => {
+      void ask((err, stale) => {
         console.error('[chats] linked clients not read:', err);
-        apply(assumeLive(asked));
-        if (!retried.current) { retried.current = true; setTimeout(() => setRetry((n) => n + 1), RETRY_MS); }
-      }).finally(() => clearTimeout(giveUp));
-    }, SETTLE_MS);
-    return () => clearTimeout(start);
+        // A newer answer already landed: a failure never overwrites it with a guess.
+        if (!stale) setAnswer((prev) => new Map([...assumeLive(asked), ...(prev ?? [])]));
+        if (!retried.current) { retried.current = true; timers.push(setTimeout(() => setRetry((n) => n + 1), RETRY_MS)); }
+      });
+    }, SETTLE_MS));
+    if (followUp) timers.push(setTimeout(() => { void ask(() => undefined); }, FOLLOW_UP_MS));
+    return () => { for (const timer of timers) clearTimeout(timer); };
   }, [asking, key, freshness, retry]);
 
   return useMemo(() => {

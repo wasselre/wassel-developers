@@ -12,6 +12,8 @@ export interface TabItem {
   key: string;
   label: string;
   count?: number;
+  /** The count is still being worked out: a quiet empty pill keeps the tab's width, so nothing jumps when it lands. */
+  countPending?: boolean;
   content: ReactNode;
   disabled?: boolean;
 }
@@ -163,6 +165,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
       >
         <span>{item.label}</span>
         {item.count !== undefined && (!narrow || inSheet) && <Num className="standard-tabs__count">{item.count}</Num>}
+        {item.count === undefined && item.countPending && (!narrow || inSheet) && <span className="standard-tabs__count standard-tabs__count--pending" aria-hidden="true" />}
       </button>
     );
   };

@@ -92,6 +92,13 @@ describe('WhatsApp line setup', () => {
 });
 
 describe('line owners (S7 BW-S7-6, UI-S7-4)', () => {
+  it('names a stored owner who is no longer in Sales, never as an unavailable selection', async () => {
+    f.canAssign = true;
+    const s = services();
+    s.loadLines = vi.fn(async () => [line({ owner_user_id: 'user_gone' })] as never);
+    const out = await text(s);
+    expect(out).toContain('The owner is no longer active in Sales');
+  });
   it('says the salespeople could not load, offers a retry, and never shows a stored owner as unavailable (review UI-1)', async () => {
     f.canAssign = true;
     f.choicesFail = true;

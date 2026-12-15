@@ -139,7 +139,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
           onConfirm={() => void lineStep(index, () => services.activate(draft.session_name), ar ? 'تم تأكيد الرقم المرتبط، والخط مفعّل للرسائل.' : 'The linked number was confirmed and the line is active for messages.')}
           onPause={() => void lineStep(index, () => services.setPairing(draft, false), ar ? 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.' : 'The line is paused and out of messaging. It can be edited now.')}
           owner={canAssignOwner && draft.purpose === 'sales' && draft.version > 0 && savedPurpose[draft.session_name] === 'sales'
-            ? <LineOwnerPicker draft={draft} ar={ar} disabled={!!saving} onBusyChange={(on) => setOwnerSaving(on ? draft.session_name : null)} onSaved={(saved) => change(index, saved)} />
+            ? <LineOwnerPicker draft={draft} ar={ar} lines={drafts} disabled={!!saving} onBusyChange={(on) => setOwnerSaving(on ? draft.session_name : null)} onSaved={(saved) => change(index, saved)} />
             : null} />)}
       </div>
       <div className="wa-lines__col">
@@ -301,7 +301,7 @@ function LineOwnersView({ services, ar }: { services: SetupServices; ar: boolean
       <div className="wa-card__head"><div className="wa-card__title"><Phone aria-hidden="true"/><h3>{(ar ? line.label_ar : line.label_en) || (line.provider === 'meta_cloud' ? (ar ? 'خط رسمي' : 'Official line') : (ar ? 'خط وصل' : 'Wassel line'))}</h3>
         <bdi className="wa-card__phone" dir="ltr">{line.expected_phone ?? (ar ? 'بلا رقم بعد' : 'No number yet')}</bdi></div>
         <StatusChip tone="sand">{line.provider === 'meta_cloud' ? (ar ? 'رسمي' : 'Official') : (ar ? 'خط وصل' : 'Wassel line')}</StatusChip></div>
-      <LineOwnerPicker draft={line} ar={ar} onSaved={(saved) => setOwner(line.session_name, saved)} />
+      <LineOwnerPicker draft={line} ar={ar} lines={lines ?? []} onSaved={(saved) => setOwner(line.session_name, saved)} />
     </div>)}
   </section>;
 }

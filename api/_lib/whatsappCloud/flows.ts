@@ -295,17 +295,17 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
   // A live answer opens Meta's 24-hour window; one kept through a pause is judged by when the customer really wrote.
   const resumed = run.last_error === 'line_paused';
   const open = input.type === 'reply' && !resumed ? true : await windowOpen(run.session_name, run.chat_wid, now);
-  if (resumed && !open) {
-    // After a pause longer than Meta's window the flow cannot write freely: a person takes the conversation, where it
-    // shows as waiting for a reply, rather than the run failing unseen (review BW-H2).
-    await release(run.id, leaseToken, { status: 'handed_off', last_error: 'line_paused_window_closed', ended_at: now.toISOString(), wake_at: null });
-    return;
-  }
   let state = run.state;
   let next: FlowInput = input;
   for (let i = 0; i < STEPS_PER_TURN; i += 1) {
     const step = stepFlow(graph, state, { now, timeZone: TIME_ZONE, contact: { name: run.contact_name, phone: phoneOf(run.chat_wid) }, tags, windowOpen: open }, next);
     next = { type: 'none' };
+    if (resumed && step.halt === 'failed' && step.error === 'window_closed') {
+      // After a pause longer than Meta's window a free-form step cannot go (a template still can, and did): a person
+      // takes the conversation, where it shows as waiting for a reply, rather than the run failing unseen (BW-H2).
+      await release(run.id, leaseToken, { status: 'handed_off', state, last_error: 'line_paused_window_closed', ended_at: now.toISOString(), wake_at: null });
+      return;
+    }
     for (const action of step.actions) {
       if (!(await stillMine(run, leaseToken, now))) return;
       const applied = await applyAction({ ...run, state }, line, action, tags);

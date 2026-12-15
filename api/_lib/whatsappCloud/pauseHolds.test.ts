@@ -86,12 +86,27 @@ describe('a paused line holds its flow run', () => {
   });
 
   it('after a pause longer than 24 hours, a person takes the conversation instead of the run failing unseen', async () => {
-    f.rows = { app_whatsapp_flow_runs: { ...run, last_error: 'line_paused', held_input: { type: 'reply', text: 'نعم', choiceId: null } }, app_whatsapp_flows: { id: 'f1', status: 'active', published_graph: { version: 1, start: null, nodes: [] } } };
+    f.rows = { app_whatsapp_flow_runs: { ...run, status: 'running', last_error: 'line_paused', state: { node: 'txt', waiting: null, vars: {}, steps: 0 } },
+      app_whatsapp_flows: { id: 'f1', status: 'active', published_graph: { version: 1, start: 'txt', nodes: [{ id: 'txt', type: 'text', text: 'مرحبا', next: null }] } } };
     f.lists = { chat_messages: [{ date: new Date(Date.now() - 30 * 3_600_000).toISOString() }] };
     f.line.mockResolvedValue({ ...paused, open: true, active: true });
-    await advanceRun('r1', 't1', { type: 'reply', text: 'نعم', choiceId: null });
+    await advanceRun('r1', 't1', { type: 'none' });
     expect(f.updates.find((u) => u.table === 'app_whatsapp_flow_runs')!.patch).toMatchObject({ status: 'handed_off', last_error: 'line_paused_window_closed', held_input: null });
     expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('after a long pause a template still goes (Meta allows it), then a free-form step goes to a person', async () => {
+    const graph = { version: 1, start: 'tpl', nodes: [
+      { id: 'tpl', type: 'template', name: 'visit_reminder', language: 'ar', params: [], next: 'txt' },
+      { id: 'txt', type: 'text', text: 'مرحبا', next: null },
+    ] };
+    f.rows = { app_whatsapp_flow_runs: { ...run, status: 'running', last_error: 'line_paused', state: { node: 'tpl', waiting: null, vars: {}, steps: 0 } }, app_whatsapp_flows: { id: 'f1', status: 'active', published_graph: graph } };
+    f.lists = { chat_messages: [{ date: new Date(Date.now() - 30 * 3_600_000).toISOString() }] };
+    f.line.mockResolvedValue({ ...paused, open: true, active: true });
+    f.send.mockResolvedValue({ ok: true, messageId: 'wamid.1', id: 'wamid.1' });
+    await advanceRun('r1', 't1', { type: 'none' });
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'handed_off', last_error: 'line_paused_window_closed' });
   });
 
   it('on resuming, the timer hands the kept answer to the run, once', async () => {

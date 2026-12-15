@@ -80,7 +80,7 @@ export default function BusinessProfileCard({ ar, session, services = liveServic
     const size = await pictureSize(file);
     if (size && (size.width !== size.height || size.width < PROFILE_PICTURE_MIN_PX)) {
       setFailure(pictureFailure(t(`Choose a square picture at least ${PROFILE_PICTURE_MIN_PX} px wide; this one is ${size.width} × ${size.height}.`,
-        `اختر صورة مربعة لا يقل عرضها عن ${PROFILE_PICTURE_MIN_PX} بكسل، فهذه ${size.width} × ${size.height}.`)));
+        `اختر صورة مربعة لا يقل عرضها عن ${PROFILE_PICTURE_MIN_PX} بكسل، ومقاس هذه الصورة \u2066${size.width} × ${size.height}\u2069.`)));
       return;
     }
     try {
@@ -109,7 +109,7 @@ export default function BusinessProfileCard({ ar, session, services = liveServic
   };
 
   const shown = picture?.url ?? draft?.profile_picture_url ?? null;
-  const blocked = !changed && !justSaved ? t('Nothing has changed', 'لا تغييرات') : changed ? problem ?? undefined : undefined;
+  const blocked = !changed ? t('Nothing has changed', 'لا تغييرات') : problem ?? undefined;
   const cardFailure = failure && !failure.picture ? failure : null;
   return <article className="wa-card wa-profile" aria-labelledby="wa-profile-title">
     <div className="wa-card__head">

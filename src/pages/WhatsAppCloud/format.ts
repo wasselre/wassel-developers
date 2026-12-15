@@ -150,7 +150,7 @@ export function profileVerticals(ar: boolean, current = ''): { value: string; la
 export function profileProblem(profile: { about: string; email: string; websites: string[] }, ar: boolean): string | null {
   if (!profile.about.trim()) return ar ? 'اكتب النبذة أولاً.' : 'Write the about line first.';
   if (profile.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email.trim())) return ar ? 'البريد الإلكتروني غير صحيح.' : 'The email is not valid.';
-  if (profile.websites.some((w) => w.trim() && !/^https?:\/\/\S+$/i.test(w.trim()))) return ar ? `اكتب الموقع كاملاً يبدأ بـ ${ltr('https://')}` : 'Write the website in full, starting with https://';
+  if (profile.websites.some((w) => w.trim() && !/^https?:\/\/\S+$/i.test(w.trim()))) return ar ? `اكتب عنوان الموقع كاملاً، بدءاً بـ ${ltr('https://')}` : 'Write the website in full, starting with https://';
   return null;
 }
 
@@ -187,6 +187,6 @@ export function profileFailure(code: string | null, ar: boolean, phase: 'read' |
       if (phase === 'save' && withPicture && code === 'REQUEST_REFUSED') return profileFailure('PICTURE_REFUSED', ar, phase, true);
   }
   return { retry: true, picture: false, text: phase === 'read'
-    ? t("Meta's profile could not be read. Try again; if it keeps failing, check the number with Meta.", 'تعذّرت قراءة الملف من ميتا. أعد المحاولة، وإن تكرر فتحقق من الرقم مع ميتا.')
+    ? t("Meta's profile could not be read. Try again; if it keeps failing, check the number with Meta.", 'تعذّرت قراءة الملف من ميتا. أعد المحاولة، وإن تكرر الخطأ فتحقق من الرقم مع ميتا.')
     : t('Meta did not save the profile. Your entries are kept; check them against what Meta allows and try again.', 'لم تحفظ ميتا الملف. ما كتبته باقٍ، فراجع البيانات وأعد المحاولة.') };
 }

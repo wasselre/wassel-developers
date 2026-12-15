@@ -69,7 +69,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 /** A project filter from the address: only a project id narrows the list; anything else (a hand-typed «all») means every project. */
-const projectOf = (id: string | null) => (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null);
+export const projectOf = (id: string | null | undefined): string | null => (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null);
 
 export const contentApi = {
   packages: (clientId: string | null, projectId: string | null) => rpc<PackageRow[]>('app_mkt_packages', { p_client: clientId, p_project: projectOf(projectId), p_id: null }),

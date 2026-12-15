@@ -9,7 +9,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { useMarketingClient } from '@/lib/marketingClients';
-import { contentApi, type NewPackage, type PackagePart, type PackageRow, type StylesOverview } from '@/lib/marketingContent/api';
+import { contentApi, projectOf, type NewPackage, type PackagePart, type PackageRow, type StylesOverview } from '@/lib/marketingContent/api';
 import { failureText, packageState, partState, PART_NAMES, when, type PartStage } from '@/lib/marketingContent/words';
 import { POST_GOALS } from '@/lib/studioWriter/core';
 import { Button } from '@/components/ui/standard/Button';
@@ -60,7 +60,7 @@ export function PackagesPage() {
   }, { replace: true });
 
   const [asking, setAsking] = useState(false);
-  const [draft, setDraft] = useState<NewPackage>({ ...EMPTY, project_id: s.project });
+  const [draft, setDraft] = useState<NewPackage>({ ...EMPTY, project_id: projectOf(s.project) ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
@@ -90,7 +90,7 @@ export function PackagesPage() {
         : wantsWords && !draft.goals.length ? t('اختر هدفًا واحدًا على الأقل للكلمات.', 'Choose at least one goal for the words.')
           : undefined;
 
-  const openAsk = () => { setDraft({ ...EMPTY, project_id: s.project }); setError(''); setAsking(true); };
+  const openAsk = () => { setDraft({ ...EMPTY, project_id: projectOf(s.project) ?? '' }); setError(''); setAsking(true); };
   async function ask() {
     // The package starts AI work: its likely cost is shown first (docs/ai-billing.md), for its largest part.
     const feature = draft.parts.includes('brochure') && draft.parts.length === 1 ? 'brochure_design' : draft.parts.includes('design') ? 'image_design' : 'studio_writer';

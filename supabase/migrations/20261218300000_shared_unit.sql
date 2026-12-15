@@ -216,10 +216,37 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 -- in Property Management. From then on the unit is the buyer's, and the sale holds nothing back.
 CREATE FUNCTION app_private.unit_sale_finished(p_unit uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  WITH sold_res AS (SELECT r.* FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
+     WHERE app_private.inventory_id(r.data->'unit_id') = p_unit AND r.data->>'reservation_status' = 'sold'
+     ORDER BY r.updated_at DESC LIMIT 1)
   SELECT (app_private.unit_transfer(p_unit)).id IS NOT NULL
       OR ((SELECT data->>'unit_status' FROM public.records WHERE id = p_unit) = 'sold'
-          AND EXISTS (SELECT 1 FROM public.app_pm_ownership o WHERE o.pm_unit_id = (app_private.unit_pm(p_unit)).id
-                       AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today()))) $$;
+          AND EXISTS (SELECT 1 FROM public.app_pm_ownership o JOIN public.app_pm_parties y ON y.id = o.party_id
+                       LEFT JOIN sold_res sr ON true
+                       WHERE o.pm_unit_id = (app_private.unit_pm(p_unit)).id AND o.effective_from <= app_private.pm_today()
+                         AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today())
+                         -- The buyer, not the seller: the sold reservation's client, or an owner who took over on or
+                         -- after the sale. With no sold reservation on record (data from before), a person or a
+                         -- Sales client rather than the developer's organisation.
+                         AND CASE WHEN sr.id IS NOT NULL
+                           THEN y.client_id = app_private.inventory_id(sr.data->'client_id')
+                             OR o.effective_from >= coalesce((sr.data->>'sold_at')::timestamptz, sr.updated_at)::date
+                           ELSE y.client_id IS NOT NULL OR y.kind = 'person' END)) $$;
+
+-- After a finished sale the rent offer is the new owner's, decided in PM: an active or draft management
+-- agreement signed by today's owner offers the unit for rent, whatever the buyer said at the deed.
+CREATE OR REPLACE FUNCTION app_private.unit_offers_of(p_unit uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  WITH base AS (SELECT coalesce(
+    (SELECT jsonb_build_object('for_sale', o.for_sale, 'for_rent', o.for_rent, 'sale_with_tenant', o.sale_with_tenant, 'chosen', true, 'version', o.version)
+       FROM public.app_unit_offers o WHERE o.unit_id = p_unit),
+    jsonb_build_object('for_sale', true, 'for_rent', (app_private.unit_pm(p_unit)).id IS NOT NULL, 'sale_with_tenant', false, 'chosen', false, 'version', 0)) AS v)
+  SELECT CASE WHEN app_private.unit_sale_finished(p_unit) AND EXISTS (
+      SELECT 1 FROM public.app_pm_agreements a JOIN public.app_pm_agreement_units au ON au.agreement_id = a.id
+        JOIN public.app_pm_ownership o ON o.pm_unit_id = au.pm_unit_id AND o.party_id = a.owner_party_id
+       WHERE au.pm_unit_id = (app_private.unit_pm(p_unit)).id AND a.status IN ('active', 'draft')
+         AND o.effective_from <= app_private.pm_today() AND (o.effective_to IS NULL OR o.effective_to >= app_private.pm_today()))
+    THEN v || jsonb_build_object('for_rent', true) ELSE v END FROM base $$;
 
 -- An open sale commitment: reserved, sold and not yet handed over, or a request with a payment receipt.
 -- A finished sale is not one: the buyer's own unit may be let (spec 3.3).
@@ -511,7 +538,8 @@ BEGIN
   INSERT INTO public.app_person_links(person_id, kind, ref_id) VALUES (p_person, p_kind, p_ref) ON CONFLICT (kind, ref_id) DO NOTHING;
   SELECT person_id INTO held FROM public.app_person_links WHERE kind = p_kind AND ref_id = p_ref;
   IF held = p_person THEN RETURN held; END IF;
-  SELECT id INTO keep FROM public.app_people WHERE id IN (held, p_person) ORDER BY created_at, id LIMIT 1;
+  -- The earlier person stays; made in the same moment, the one the record already belonged to.
+  SELECT id INTO keep FROM public.app_people WHERE id IN (held, p_person) ORDER BY created_at, (id = held) DESC LIMIT 1;
   drop_ := CASE WHEN keep = held THEN p_person ELSE held END;
   UPDATE public.app_person_links SET person_id = keep WHERE person_id = drop_;
   UPDATE public.app_people k SET name = coalesce(k.name, d.name), phone = coalesce(k.phone, d.phone) FROM public.app_people d WHERE k.id = keep AND d.id = drop_;
@@ -632,15 +660,23 @@ BEGIN
           'effective_from', since::text, 'note', 'Buyer at the ownership transfer in Sales'), 'system');
         moved := 'moved';
       END IF;
-      -- The seller's management of this unit ends the day before the buyer owns it. An agreement that
-      -- also covers other units stays, and PM is told to take this unit out of it (spec 3.3, 3.4).
-      FOR a IN SELECT g.* FROM public.app_pm_agreements g JOIN public.app_pm_agreement_units gu ON gu.agreement_id = g.id AND gu.pm_unit_id = pmu.id
-          WHERE g.status = 'active' AND g.owner_party_id <> x.id AND coalesce(g.ends_on, 'infinity'::date) >= since FOR UPDATE OF g LOOP
+    END IF;
+    -- The seller's management of this unit ends the day before the buyer owns it, also while PM still
+    -- confirms who the buyer is. An agreement that also covers other units stays, and PM is told to take
+    -- this unit out of it (spec 3.3, 3.4).
+    FOR a IN SELECT g.* FROM public.app_pm_agreements g JOIN public.app_pm_agreement_units gu ON gu.agreement_id = g.id AND gu.pm_unit_id = pmu.id
+          WHERE g.status = 'active' AND g.owner_party_id IS DISTINCT FROM x.id AND coalesce(g.ends_on, 'infinity'::date) >= since FOR UPDATE OF g LOOP
         IF (SELECT count(*) FROM public.app_pm_agreement_units gu WHERE gu.agreement_id = a.id) = 1 THEN
           UPDATE public.app_pm_agreements SET status = 'ended', ends_on = greatest(a.starts_on, since - 1), ended_at = now(),
             end_reason = 'Sold: the buyer owns the unit from ' || since::text, version = version + 1, updated_at = now() WHERE id = a.id;
           PERFORM app_private.pm_log('agreement', a.id, 'agreement_ended', pmu.id, jsonb_build_object('ends_on', greatest(a.starts_on, since - 1), 'for', 'transfer'),
             'Sold: the buyer owns the unit from ' || since::text, 'system');
+          -- As PM's own end step: no authority, no marketing.
+          IF (SELECT marketing FROM public.app_pm_units WHERE id = pmu.id) IN ('approved', 'published', 'paused') THEN
+            UPDATE public.app_pm_units SET marketing = 'withdrawn', version = version + 1, updated_at = now() WHERE id = pmu.id;
+            PERFORM app_private.pm_log('unit', pmu.id, 'marketing_changed', pmu.id, jsonb_build_object('to', 'withdrawn', 'agreement_ended', a.id),
+              'Sold: the buyer owns the unit from ' || since::text, 'system');
+          END IF;
           INSERT INTO public.app_unit_events(unit_id, pm_unit_id, kind, details) VALUES (unit, pmu.id, 'agreement_ended_at_sale',
             jsonb_build_object('agreement_id', a.id, 'number', a.number, 'ends_on', greatest(a.starts_on, since - 1), 'transfer_id', NEW.id));
         ELSE
@@ -649,8 +685,7 @@ BEGIN
           PERFORM app_private.pm_log('agreement', a.id, 'agreement_unit_sold', pmu.id, jsonb_build_object('from', since, 'transfer_id', NEW.id),
             'Sold: take this unit out of the agreement from ' || since::text, 'system');
         END IF;
-      END LOOP;
-    END IF;
+    END LOOP;
     lease := app_private.unit_rent_firm(pmu.id);
     IF lease.id IS NOT NULL THEN
       INSERT INTO public.app_unit_events(unit_id, pm_unit_id, kind, details)
@@ -799,7 +834,8 @@ BEGIN
       -- The PM person with the buyer's phone is the buyer, unless they are tied to another Sales client:
       -- then PM confirms who the buyer is first, rather than a second record for one person.
       IF phone_ IS NOT NULL THEN
-        SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_ ORDER BY z.created_at, z.id LIMIT 1;
+        SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_
+         ORDER BY (z.client_id IS NULL) DESC, z.created_at, z.id LIMIT 1;
         IF x.id IS NOT NULL AND x.client_id IS NOT NULL AND x.client_id <> mo.client_id THEN
           RAISE EXCEPTION 'buyer_needs_pm_confirmation: Property Management confirms who the buyer is first: their phone belongs to another person there'
             USING ERRCODE = 'WS409';
@@ -893,7 +929,7 @@ BEGIN
     UPDATE public.app_pm_parties SET client_id = client, version = version + 1, updated_at = now() WHERE id = x.id RETURNING * INTO x;
   END IF;
   person := coalesce(person, app_private.person_of('pm_party', x.id, nm, phone_));
-  PERFORM app_private.person_link(person, 'pm_party', x.id);
+  person := app_private.person_link(person, 'pm_party', x.id);
   pmu := CASE WHEN p_unit IS NOT NULL THEN (app_private.unit_pm(p_unit)).id END;
   SELECT * INTO enq FROM public.app_pm_enquiries e WHERE e.workspace_id = ws AND e.party_id = x.id AND e.status IN ('new', 'contacted', 'viewing')
      AND e.pm_unit_id IS NOT DISTINCT FROM pmu ORDER BY e.created_at DESC LIMIT 1;

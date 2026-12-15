@@ -40,7 +40,11 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
     sale, and a transfer. These count as a firm rent commitment: an approved or active lease. An inquiry, a visit or
     an unpaid reservation request does not count.
   - Only an open sale commitment closes renting. A finished sale holds nothing back: the transfer is done, or a sold
-    unit already has its buyer recorded as a PM owner (`unit_sale_finished`). The buyer's own unit can then be let.
+    unit already has its buyer recorded as a PM owner (`unit_sale_finished`). For older data, that is the sold
+    reservation's client or an owner who took over on or after the sale; the seller still listed as owner does not
+    count. The buyer's own unit can then be let.
+  - After a finished sale, renting is the new owner's choice through PM: a yes at the deed offers it, and so does a
+    later active or draft management agreement signed by today's owner, even after a no.
   - A reservation whose receipt already made it firm is not asked again when it is confirmed, even if a repair or an
     untick came in between.
   - An open sale commitment closes renting: `zz_unit_lease_gate` refuses `unit_committed_to_sale`. A signed lease
@@ -54,7 +58,8 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
     person who already has the buyer's phone, and no other Sales client, is the buyer. If the phone belongs to someone
     tied to another client, the move is left to PM's own `buyer_owner_add`, and a yes to the question below is refused
     with `buyer_needs_pm_confirmation` until PM confirms.
-  - The seller's management of the unit ends the day before the transfer (`agreement_ended_at_sale`). An agreement
+  - The seller's management of the unit ends the day before the transfer (`agreement_ended_at_sale`), and the unit
+    comes off PM's market as PM's own end step does; this holds also while PM still confirms who the buyer is. An agreement
     that also covers other units stays, and PM is told to take this unit out of it (`agreement_needs_split`).
   - The change is logged as `owner_changed`.
   - The sale then asks «هل يرغب المشتري أن ندير وحدته؟». The answer goes through `app_unit_management_offer`, which

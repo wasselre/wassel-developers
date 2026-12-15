@@ -446,6 +446,22 @@ await test('3.3 after the buyer\'s yes the unit is theirs to let: PM signs a new
   assert.equal(p.sale.state, 'transferred');
 });
 
+await test('3.3 a buyer who said no at the deed can still ask PM later: PM\'s agreement with them offers the unit for rent', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  await sellAndTransfer(unit, 'D-SU-R4');
+  const transfer = await scalar(`select transfer_id from app_unit_management_offers where unit_id=$1`, [unit]);
+  await asUser(U.yusuf, () => scalar('select public.app_unit_management_offer($1,$2)', [transfer, 'no']));
+  assert.equal(await code(lease(pmu, 'approved')), 'unit_not_for_rent', 'no agreement yet: not offered');
+  const buyer = await scalar(`select party_id from app_pm_ownership where pm_unit_id=$1 and effective_to is null`, [pmu]);
+  assert.ok(buyer, 'the transfer made the buyer the PM owner');
+  const ma = await scalar(`insert into app_pm_agreements(workspace_id, number, owner_party_id, starts_on) values($1,'MA-SU-LATER',$2,'2026-12-20') returning id`, [PM, buyer]);
+  await q(`insert into app_pm_agreement_units(agreement_id, pm_unit_id) values($1,$2)`, [ma, pmu]);
+  assert.equal((await parts(unit, 'property')).rent.state, 'available');
+  assert.ok(await lease(pmu, 'approved'), 'six months later PM lets it');
+});
+
 await test('3.3 a unit sold before this change, its buyer already a PM owner, still takes a new tenant', async () => {
   const unit = await mkUnit();
   await offers(U.owner, unit, false, true);
@@ -459,6 +475,36 @@ await test('3.3 a unit sold before this change, its buyer already a PM owner, st
   await offers(U.owner, other, true, true);
   await setData(other, { unit_status: 'sold' });
   assert.equal(await code(lease(await pmUnitOf(other), 'approved')), 'unit_committed_to_sale', 'sold with no owner handed over yet still holds');
+});
+
+await test('3.2 a sold unit not yet handed over stays committed while the developer is still its PM owner', async () => {
+  // Today «sell» completes the transfer itself: the buyer owns it, and renting waits for the buyer's choice.
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const dev = await scalar(`insert into app_pm_parties(workspace_id, kind, name_en) values($1,'person','Synthetic developer owner') returning id`, [PM]);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-01-01')`, [PM, pmu, dev]);
+  const r = await request(unit, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', unit, r.tx);
+  await deal(U.yusuf, 'set_method', r.tx, { payment_method: 'cash' });
+  await inv(U.owner, 'sell', unit, r.tx, { deed_number: 'D-SU-R5' });
+  assert.notEqual(await scalar(`select party_id from app_pm_ownership where pm_unit_id=$1 and effective_to is null`, [pmu]), dev, 'the developer no longer owns it');
+  assert.equal(await code(lease(pmu, 'approved')), 'unit_not_for_rent', 'the buyer has not offered it for rent');
+  // Older data: sold with no transfer record, the developer still PM's owner. The sale still holds.
+  const old = await mkUnit();
+  await offers(U.owner, old, true, true);
+  const opm = await pmUnitOf(old);
+  await q(`insert into app_pm_ownership(workspace_id, pm_unit_id, party_id, share, effective_from) values($1,$2,$3,100,'2026-01-01')`, [PM, opm, dev]);
+  const o = await request(old, { paid: true });
+  await inv(U.yusuf, 'confirm_reservation', old, o.tx);
+  // Written as older data was, around today's sale guards.
+  await db.exec(`set session_replication_role = replica`);
+  try {
+    await q(`update records set data = data || '{"reservation_status":"sold","sold_at":"2026-11-01T09:00:00Z"}'::jsonb where id=$1`, [o.tx]);
+    await q(`update records set data = data || '{"unit_status":"sold"}'::jsonb where id=$1`, [old]);
+  } finally { await db.exec(`set session_replication_role = origin`); }
+  assert.equal(await code(lease(opm, 'approved')), 'unit_committed_to_sale', 'the seller as owner is not the buyer');
+  assert.equal((await parts(old, 'property')).rent.closed_by, 'sold');
 });
 
 await test('3.3 the seller\'s management of the unit ends the day before the transfer; the buyer\'s agreement can then start', async () => {
@@ -508,6 +554,7 @@ await test('4 two person records found to be one merge into the earlier, keeping
   assert.equal(routed.party_id, party, 'the PM person with the phone is reused');
   const people = await q(`select distinct person_id from app_person_links where (kind='client' and ref_id=$1) or (kind='pm_party' and ref_id=$2)`, [c, party]);
   assert.deepEqual(people.map((x) => x.person_id), [first], 'the client and the PM person are one person, the earlier one');
+  assert.equal(routed.person_id, first, 'the inquiry answers with the person that stayed');
 });
 
 await test('3.2 a paid reservation already won: a repair or an untick afterwards does not stop its confirmation', async () => {

@@ -193,7 +193,7 @@ export function refusalWords(error: unknown, language: StandardLanguage): string
     no_property_workspace: ['التأجير والإدارة يحتاجان مساحة عمل إدارة الأملاك، وهي غير مفعّلة.', 'Renting and managing need the Property Management workspace, which is not on.'],
     already_answered: ['أُجيب عن هذا السؤال من قبل.', 'This question was already answered.'],
     not_found: ['لم نجد هذا الإفراغ. ربما ليس ضمن ما تراه.', 'This transfer was not found. It may be outside what you can see.'],
-    buyer_needs_pm_confirmation: ['رقم جوال المشتري مسجّل لشخص آخر في إدارة الأملاك، فلتؤكد إدارة الأملاك أولاً من هو المشتري.', 'The buyer’s phone belongs to another person in Property Management. Property Management confirms who the buyer is first.'],
+    buyer_needs_pm_confirmation: ['رقم جوال المشتري مسجّل لشخص آخر في إدارة الأملاك، ويلزم أن تؤكد إدارة الأملاك أولاً من هو المشتري.', 'The buyer’s phone belongs to another person in Property Management. Property Management confirms who the buyer is first.'],
     unit_blocked: ['الوحدة موقوفة في المشاريع والوحدات، وتنتظر عروضها حتى يُفك إيقافها.', 'This unit is blocked in Projects & Inventory; its offers wait until it is released.'],
   };
   const hit = words[code];

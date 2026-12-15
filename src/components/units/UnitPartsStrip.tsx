@@ -137,8 +137,8 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, 
         <div className="unit-parts__question" role="group" aria-labelledby="unit-parts-question">
           <p id="unit-parts-question" className="unit-parts__question-title">{t('هل يرغب المشتري أن ندير وحدته؟', 'Does the buyer want us to manage the unit?')}</p>
           <p className="unit-parts__question-why">{t(
-            'اكتمل الإفراغ. إن وافق سجّلناه مالكاً في إدارة الأملاك وأعددنا له مسودة اتفاقية إدارة لتعتمدها.',
-            'The transfer is complete. If yes, we add the buyer as an owner in Property Management and draft a management agreement for it to approve.',
+            'اكتمل الإفراغ. إن وافق سجّلناه مالكاً في إدارة الأملاك وأعددنا له مسودة اتفاقية إدارة تعتمدها إدارة الأملاك.',
+            'The transfer is complete. If yes, we add the buyer as an owner in Property Management and draft a management agreement for Property Management to approve.',
           )}</p>
           <div className="unit-parts__question-actions">
             <Button tone="main" onClick={() => setAnswer('yes')}>{t('نعم، جهّز اتفاقية الإدارة', 'Yes, draft the agreement')}</Button>

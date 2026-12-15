@@ -9,7 +9,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { requestKey } from '@/lib/propertyManagement/api';
 import {
-  EjarApiContext, readinessText, type EjarApi, type EjarBuildingRead, type EjarPartyRead, type EjarReadyRead, type EjarUnitRead, type LeaseReadiness,
+  EjarApiContext, readinessLine, readinessText, type EjarApi, type EjarBuildingRead, type EjarPartyRead, type EjarReadyRead, type EjarUnitRead, type LeaseReadiness,
 } from '@/lib/propertyManagement/ejar';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -224,7 +224,7 @@ export function EjarReadyForm({ loaded, title, onClose, reload, onSaved, today =
       {groups.elsewhere.length > 0 && <PmCard title={t('يُستكمل في مكان آخر', 'Completed elsewhere')}>
         <ul className="pm-standard__form">{groups.elsewhere.map((i, n) => <li key={`${i.code}-${n}`}>
           <StatusChip tone={i.level === 'error' ? 'danger' : 'sand'}>{i.level === 'error' ? t('ناقص', 'Missing') : t('تنبيه', 'Warning')}</StatusChip>{' '}
-          {readinessText(i.code, isAr)} {t(...elsewhereWords(i))}
+          {readinessLine(i, isAr)} {t(...elsewhereWords(i))}
         </li>)}</ul>
       </PmCard>}
       {!fillable && groups.elsewhere.length === 0 && <div><Button tone="secondary" onClick={onClose}>{t('العودة إلى العقد', 'Back to the lease')}</Button></div>}

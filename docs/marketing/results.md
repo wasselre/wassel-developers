@@ -92,7 +92,7 @@ made needs no answer.
   - The journeys list keeps its page in the address, so Back returns to it.
 - The project's «التسويق» tab is for marketing people too (coordinator, 15 Dec; owner may reverse). Roles belong to one
   workspace, so Marketing has its own key, `performance.project_tab_view`, seeded to the Marketing roles holding
-  `performance.funnel_view` (migration `20261221500000`). The reader `app_mkt_project_marketing` and the project page
+  `performance.funnel_view` (migration `20261221700000`). The reader `app_mkt_project_marketing` and the project page
   accept it or Projects & Inventory's `projects.marketing_view`. The page itself still opens only for someone who can
   open Projects & Inventory.
 - Polish (daily batch): the period and the filters share one row on a computer; the English choices are shorter

@@ -121,6 +121,11 @@ Someone in Sales sends a person looking to rent to «التأجير والعقو
   open enquiry per person. A new enquiry is due now, so it shows in Property Management's «استفسارات حان موعدها». A
   repeat while it is open adds the new note to it, makes it due again, is logged (`enquiry_routed_again`) and is told
   to the person who sent it. These two apply to the assistant's routing as well.
+- **In Sales:** the client's activity shows «حُوّل لفريق التأجير», with who sent it, when and the note, and says when it
+  went to the request already open (`app_client_leasing_handoffs`, migration `20261218900000`; read by whoever can see
+  the client). A chat with no client the sender can see records nothing on a client.
+- **Late:** in «التأجير والعقود» an enquiry reads «متأخرة» an hour after its next step, the hour a new lead waits in
+  Sales before its alarm, so one that has just arrived is due, not late.
 - **Refused before anything opens:** a chat with no number and no client (the action is hidden there), a client with no
   phone (`no_phone`). The answer holds only the route, the enquiry and whether it was reused, never a client or
   person id.

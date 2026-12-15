@@ -7,6 +7,7 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 import { useAppStore } from '@/stores/appStore';
+import { leasingHandoffMoments, loadLeasingHandoffs, type LeasingHandoff } from '../../lib/leasingHandoffs';
 import { loadRetirements, retirementMoments, type Retirement, type RetirementMoment } from '../../lib/retirements';
 import { when } from './tabParts';
 import { CorrectOutcomeButton } from '../outcome/CorrectOutcomeButton';
@@ -50,6 +51,13 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
     void loadRetirements(view.id).then((list) => { if (current) setRetirements(Array.isArray(list) ? list : []); }, () => undefined);
     return () => { current = false; };
   }, [view.id, view.isRetired]);
+  // Each time they were sent to the leasing team; where it can't be read (no Property Management), nothing is added.
+  const [handoffs, setHandoffs] = useState<LeasingHandoff[]>([]);
+  useEffect(() => {
+    let current = true;
+    void loadLeasingHandoffs(view.id).then((list) => { if (current) setHandoffs(Array.isArray(list) ? list : []); }, () => undefined);
+    return () => { current = false; };
+  }, [view.id]);
   // Follow-ups say what they are (type, status, result, why, what came next)
   // and sit on the day they were done, cancelled or are due.
   const items = useMemo<Row[]>(() => {
@@ -60,13 +68,13 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
       const followup = describeFollowup(rec.data, isAr, rec.updated_at);
       return { ...item, followup, data: rec.data, date: followup.dateISO ?? item.date };
     });
-    for (const moment of retirementMoments(retirements, language)) {
+    for (const moment of [...retirementMoments(retirements, language), ...leasingHandoffMoments(handoffs, language)]) {
       const by = ctx.users.find((u) => u.id === moment.by);
-      rows.push({ id: moment.key, modelId: '', modelName: 'retirement', typeLabel: moment.title, date: moment.at, ownerName: by ? (isAr ? by.name_ar || by.name_en : by.name_en || by.name_ar) : null, status: null, summary: moment.line, href: '', moment });
+      rows.push({ id: moment.key, modelId: '', modelName: moment.key.startsWith('leasing-') ? 'leasing' : 'retirement', typeLabel: moment.title, date: moment.at, ownerName: by ? (isAr ? by.name_ar || by.name_en : by.name_en || by.name_ar) : null, status: null, summary: moment.line, href: '', moment });
     }
     const t = (r: Row) => { const v = r.date ? Date.parse(r.date) : NaN; return Number.isNaN(v) ? -Infinity : v; };
     return rows.sort((a, b) => t(b) - t(a));
-  }, [ctx, view.id, isAr, language, retirements]);
+  }, [ctx, view.id, isAr, language, retirements, handoffs]);
   // «رجوع» points right in Arabic, so "open" points left (B5.4).
   const Chevron = isAr ? ChevronLeft : ChevronRight;
   // A model that links to clients still loading after boot (client options

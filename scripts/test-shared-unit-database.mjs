@@ -730,4 +730,42 @@ await test('5 from a chat with no client: the chat\'s number and the name given;
   assert.ok((await scalar(`select notes from app_pm_enquiries where id=$1`, [viaChat.enquiry_id])).endsWith('Newest request'));
 });
 
+// ---------------------------------------------------------------- the handoff in Sales' activity (20261218900000)
+if (!(await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='can_see_client'`)))
+  await db.exec(`CREATE FUNCTION app_private.can_see_client(p_client uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, app_private, pg_temp AS $f$ SELECT coalesce(app_private.sales_client_scope(p_client, 'clients.view'), false) $f$;`);
+await load(db, '20261218900000_route_to_leasing_timeline.sql');
+const handoffs = (user, c) => asUser(user, () => scalar('select public.app_client_leasing_handoffs($1)', [c]));
+
+await test('6 the client\'s activity says «حُوّل لفريق التأجير»: who, when, the note, and a repeat; only for those who see the client', async () => {
+  const c = await client(U.yusuf);
+  const first = await toLeasing(U.yusuf, 'client', c, null, 'Wants a flat near the metro');
+  await toLeasing(U.yusuf, 'client', c);
+  const list = await handoffs(U.yusuf, c);
+  assert.equal(list.length, 2);
+  const [latest, earliest] = list;
+  assert.equal(earliest.by, U.yusuf);
+  assert.equal(earliest.source, 'client');
+  assert.equal(earliest.note, 'Wants a flat near the metro');
+  assert.equal(earliest.reused, false);
+  assert.equal(latest.reused, true);
+  assert.equal(latest.note, null);
+  assert.ok(Date.parse(earliest.at) <= Date.parse(latest.at));
+  assert.equal(await scalar(`select enquiry_id from app_client_leasing_handoffs where id=$1`, [earliest.id]), first.enquiry_id);
+  await assert.rejects(handoffs(U.nora, c), /Permission required/, 'another agent does not read it');
+  // From the client's chat: recorded on the client, as a chat.
+  const own = await insert('chats', { wid: '9665' + String(Date.now()).slice(-8) + '@c.us', client_link: c });
+  await toLeasing(U.yusuf, 'chat', own, null, 'From the chat');
+  assert.equal((await handoffs(U.yusuf, c))[0].source, 'chat');
+  // A chat with no client records nothing on any client.
+  const before = await scalar(`select count(*)::int from app_client_leasing_handoffs`);
+  const phone = nextPhone();
+  const loose = await insert('chats', { wid: '966' + phone.slice(1) + '@c.us', phone, name: 'Synthetic loose chat', client_link: null });
+  await toLeasing(U.manager, 'chat', loose, 'Synthetic loose renter');
+  assert.equal(await scalar(`select count(*)::int from app_client_leasing_handoffs`), before);
+  // Refused routes leave nothing.
+  assert.equal(await code(toLeasing(U.nora, 'client', c)), 'client_out_of_scope');
+  assert.equal(await scalar(`select count(*)::int from app_client_leasing_handoffs`), before);
+});
+
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

@@ -132,6 +132,6 @@ describe("commercial inventory", () => {
 describe("statusTone", () => {
   it("shows open, waiting, closed and stopped units apart, as the unit strip does", () => {
     expect(["available", "under_offer", "requested_reservation", "reserved", "under_repair", "sold", "leased", "blocked", "not_usable", undefined]
-      .map((s) => statusTone(s))).toEqual(["success", "sand", "sand", "sand", "sand", "quiet", "quiet", "danger", "danger", "sand"]);
+      .map((s) => statusTone(s))).toEqual(["success", "sand", "sand", "sand", "sand", "quiet", "quiet", "danger", "danger", "quiet"]);
   });
 });

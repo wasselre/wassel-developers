@@ -4,9 +4,11 @@
  * waiting for approval. Opened by project_files.view; approving needs project_files.approve.
  * Row security decides every project, unit and file counted (app_project_material).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Clock, ExternalLink, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, ExternalLink, Loader2, XCircle } from 'lucide-react';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useInventoryState } from '@/lib/inventory/client';
 import { useHas } from '@/lib/access/useAccess';
 import { signViewUrl } from '@/lib/files/client';
 import { fetchFileLinkedRecords, searchBusinessFiles } from '@/lib/files/library';
@@ -39,36 +41,50 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
   const txt: Txt = (ar, en) => (isAr ? ar : en);
   const canApprove = useHas('inventory', 'project_files.approve');
   const [rows, setRows] = useState<ProjectMaterialRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // A failed read shows a plain sentence with its retry (P5.3); the database's own words are not for people.
+  const [failed, setFailed] = useState(0);
+  const [waitingFailed, setWaitingFailed] = useState(0);
   const [gapsOnly, setGapsOnly] = useState(true);
 
   const [waiting, setWaiting] = useState<BusinessFileRow[] | null>(null);
   const [waitingLinks, setWaitingLinks] = useState<Map<string, FileLinkedRecord[]>>(new Map());
-  const [waitingError, setWaitingError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const loadStarted = useRef(0);
+  /** Reads both lists; resolves true when both arrived. */
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setWaitingError(null);
+    loadStarted.current = Date.now();
+    let ok = true;
     try {
       setRows(await fetchProjectMaterial());
-    } catch (e) {
-      setError(refusalText(e));
+      setFailed(0);
+    } catch {
+      ok = false;
+      setFailed((n) => n + 1);
     }
     try {
       const res = await searchBusinessFiles({ filters: { waiting: true, shelf: ['project'] }, pageSize: 100 });
       setWaiting(res.rows);
       setWaitingLinks(await fetchFileLinkedRecords(res.rows.map((r) => r.id), isAr));
-    } catch (e) {
-      setWaitingError(refusalText(e));
-    } finally {
-      setLoading(false);
+      setWaitingFailed(0);
+    } catch {
+      ok = false;
+      setWaitingFailed((n) => n + 1);
     }
+    return ok;
   }, [isAr]);
+  const retry = async () => { if (!(await load())) throw new Error('still failing'); };
   useEffect(() => { void load(); }, [load]);
+
+  // The page's one «تحديث» (Projects & Inventory's toolbar) refreshes this tab too: once its refresh ends, read again,
+  // unless this tab already read during it (its first open starts both at once).
+  const inventoryLoading = useInventoryState((s) => s.loading);
+  const refreshStarted = useRef(0);
+  useEffect(() => {
+    if (inventoryLoading) { refreshStarted.current = Date.now(); return; }
+    if (refreshStarted.current && loadStarted.current < refreshStarted.current - 250) void load();
+  }, [inventoryLoading, load]);
 
   const shown = useMemo(
     () => (rows ?? []).filter((r) => !gapsOnly || materialGaps(r).length > 0),
@@ -111,15 +127,14 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
             )}
           </p>
         </div>
-        <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-sand/50 bg-white px-3 py-2 text-sm font-semibold text-charcoal/80 hover:border-copper/40 disabled:opacity-50"
-          onClick={() => void load()} disabled={loading}>
-          {loading ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RefreshCw size={14} aria-hidden />}
-          {txt('تحديث', 'Refresh')}
-        </button>
       </div>
 
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {!rows && !error && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" aria-hidden />{txt('جارٍ التحميل…', 'Loading…')}</p>}
+      {failed > 0 && (rows
+        ? <FailureBanner attempt={failed} onRetry={retry} onClose={() => setFailed(0)}
+            message={txt('تعذّر تحديث مواد المشاريع. ما تراه هو آخر ما وصل.', 'Project material could not be refreshed. What you see is the last that arrived.')} />
+        : <FailureBanner placement="in-place" attempt={failed} onRetry={retry}
+            message={txt('تعذّر تحميل مواد المشاريع.', 'Project material could not load.')} />)}
+      {!rows && failed === 0 && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" aria-hidden />{txt('جارٍ التحميل…', 'Loading…')}</p>}
 
       {rows && (
         <div className="space-y-2">
@@ -133,9 +148,9 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
             </label>
           </div>
           {shown.length === 0 ? (
-            <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-              {rows.length === 0 ? txt('لا توجد مشاريع تراها.', 'There are no projects you can see.') : txt('كل المشاريع مكتملة المواد.', 'Every project has its material.')}
-            </p>
+            rows.length === 0
+              ? <p className="text-sm text-charcoal/60">{txt('لا توجد مشاريع تراها.', 'There are no projects you can see.')}</p>
+              : <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{txt('كل المشاريع مكتملة المواد.', 'Every project has its material.')}</p>
           ) : (
             <>
             <div className="space-y-3 sm:hidden">
@@ -215,7 +230,9 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
             ? txt('ملفات أضافها من لا يعتمدها. اعتمدها للعملاء أو أبقها للموظفين.', 'Files added by someone who cannot approve them. Approve them for clients, or keep them for staff.')
             : txt('هذه الملفات تبقى للموظفين حتى يعتمدها مدير المخزون.', 'These stay staff only until the inventory manager approves them.')}
         </p>
-        {waitingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{waitingError}</p>}
+        {waitingFailed > 0 && <FailureBanner attempt={waitingFailed} onRetry={retry} onClose={() => setWaitingFailed(0)}
+          message={txt('تعذّر تحميل الملفات التي تنتظر الاعتماد.', 'The files waiting for approval could not load.')} />}
+        {!waiting && waitingFailed === 0 && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" aria-hidden />{txt('جارٍ التحميل…', 'Loading…')}</p>}
         {actionError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />{actionError}</p>}
         {waiting && waiting.length === 0 && <p className="text-sm text-charcoal/50">{txt('لا شيء ينتظر.', 'Nothing is waiting.')}</p>}
         {waiting && waiting.length > 0 && (

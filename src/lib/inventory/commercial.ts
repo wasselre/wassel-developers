@@ -14,37 +14,38 @@ export const COMMERCIAL_STATUSES = [
   "not_usable",
 ] as const;
 export type CommercialStatus = (typeof COMMERCIAL_STATUSES)[number];
+// No colours here: a unit status chip takes its tone from statusTone() (design standard P11.1).
 export const STATUS_OPTIONS: OptionView[] = [
   {
     value: "available",
     label_ar: "متاحة",
     label_en: "Available",
-    color: "#10B981",
+    color: null,
   },
   {
     value: "under_offer",
     label_ar: "تحت العرض",
     label_en: "Under Offer",
-    color: "#F59E0B",
+    color: null,
   },
   {
     value: "requested_reservation",
     label_ar: "طلب حجز",
     label_en: "Requested reservation",
-    color: "#F59E0B",
+    color: null,
   },
   {
     value: "reserved",
     label_ar: "حجز مؤكد",
     label_en: "Confirmed reservation",
-    color: "#3B82F6",
+    color: null,
   },
-  { value: "sold", label_ar: "مباعة", label_en: "Sold", color: "#8B5CF6" },
+  { value: "sold", label_ar: "مباعة", label_en: "Sold", color: null },
   {
     value: "blocked",
     label_ar: "موقوفة",
     label_en: "Blocked",
-    color: "#6B7280",
+    color: null,
   },
   // Read, not set: the database marks a unit whose approved or active lease closes its sale offer
   // (sale_closed_by_lease, 20261222800000_unit_parts_block_offer.sql).
@@ -55,13 +56,14 @@ export const STATUS_OPTIONS: OptionView[] = [
   { value: "not_usable", label_ar: "غير صالحة للاستخدام", label_en: "Not fit for use", color: null },
 ];
 // The chip tone of a unit's sale status (design standard P11.1), as the unit strip shows it: open in green,
-// waiting in sand, closed quiet, stopped in danger.
+// waiting in sand, closed quiet, stopped in danger; a status it does not know stays quiet.
 export function statusTone(status: string | null | undefined): StatusTone {
   switch (status) {
     case "available": return "success";
     case "sold": case "leased": return "quiet";
     case "blocked": case "not_usable": return "danger";
-    default: return "sand";
+    case "under_offer": case "requested_reservation": case "reserved": case "under_repair": return "sand";
+    default: return "quiet";
   }
 }
 export function linkedId(value: unknown): string | null {

@@ -111,3 +111,11 @@ Each item has `kind` (`count`, `money` in riyals, `percent`) and, for a seen pri
 `market_watch.competitors_view` and the project's marketing client; otherwise, or with no competitor, it
 answers null. Its link opens «المنافسون» filtered to the project (`/m/market?project=`).
 
+## How our projects are read
+
+The agent, the brief and the «ينافس مشروعنا» filter read our projects as the records hold them (`mkt_market_our_projects`,
+replaced in `20261221300000` after the TEST check found the first version read fields records do not have): price from
+`available_price_range.min`, else `price_range.min`, else an older flat `min_price`; city and district from
+`location.city` / `location.district` ids in `cities` / `districts`; unit types from the `unit_types` keys, spoken in
+Arabic too (`apartment` meets «شقق»). A leading «حي» is dropped from district names on both sides, so «حي الملقا» meets
+«الملقا».

@@ -62,6 +62,11 @@ const project = async (n, data) => {
   return id;
 };
 const LINK = 'https://example.com/seen';
+// Real project records: place as location ids into cities/districts («حي …»), price as price_range, unit types as keys.
+const RIYADH = uuid(901); const MALQA = uuid(902);
+await q(`insert into cities(id,name_ar,name_en) values($1,'الرياض','Riyadh')`, [RIYADH]);
+await q(`insert into districts(id,name_ar,name_en) values($1,'حي الملقا','Al Malqa')`, [MALQA]);
+const place = { location: { city: RIYADH, district: [MALQA] } };
 
 // «الخطط» and the agent's log come from the Plans section's own migration (docs/marketing/plans.md). Until that file is
 // in the chain this check stands in the few columns Market writes to; once it is, its real tables are used.
@@ -106,13 +111,13 @@ await check('every feature has its key, seeded from the work it follows', async 
 
 let C1; let CP1; let OUR;
 await check('a competitor and its project are added, and the list reads them', async () => {
-  OUR = await project(501, { city: 'الرياض', district: 'الملقا', min_price: '1,000,000' });
+  OUR = await project(501, { ...place, price_range: { min: 1000000, max: 1400000 }, unit_types: ['apartment'], project_type: 'general' });
   await refused(() => rpc('plain', 'app_mkt_market_competitor_save', { name_ar: 'منافس' }), /access_denied/);
   C1 = (await rpc('manager', 'app_mkt_market_competitor_save', { name_ar: 'شركة المنافس', kind: 'developer', website: 'competitor.example',
     accounts: [{ platform: 'instagram', url: 'instagram.com/competitor' }], cities: ['الرياض'] })).id;
   await refused(() => rpc('manager', 'app_mkt_market_competitor_save', { name_ar: 'شركة المنافس' }), /market_competitor_exists/);
   await refused(() => rpc('manager', 'app_mkt_market_competitor_save', { name_ar: 'x', website: 'not a link' }), /market_link/);
-  CP1 = (await rpc('manager', 'app_mkt_market_project_save', { competitor_id: C1, name: 'مشروع المنافس', city: 'الرياض', district: 'الملقا',
+  CP1 = (await rpc('manager', 'app_mkt_market_project_save', { competitor_id: C1, name: 'مشروع المنافس', city: 'الرياض', district: 'حي الملقا',
     unit_types: ['شقق'], stage: 'off_plan' })).id;
   const list = await rpc('manager', 'app_mkt_market_competitors', null, false);
   assert.equal(list.figures.competitors, 1);
@@ -164,7 +169,7 @@ await check('the agent finds a price gap once, against our project in the same d
     source_url: LINK, price_from: 850000, observed_on: daysAgo(2) });
   assert.equal((await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).opportunities.filter((o) => o.kind === 'competitor_cheaper').length, 1, 'a price seen again');
   // Their apartments are not compared with our villas, linked or in the same district.
-  const villas = await project(502, { city: 'الرياض', district: 'الملقا', min_price: '3,000,000', project_type: 'فلل سكنية' });
+  const villas = await project(502, { ...place, available_price_range: { min: 3000000, max: 3500000 }, unit_types: ['villa'] });
   const CV = (await rpc('manager', 'app_mkt_market_project_save', { competitor_id: C1, name: 'شقق المنافس', district: 'الملقا', unit_types: ['شقق'], our_project_ids: [villas] })).id;
   await rpc('manager', 'app_mkt_market_observation_add', { competitor_id: C1, project_id: CV, kind: 'price', source_key: 'competitor_website',
     source_url: LINK, price_from: 2000000, observed_on: daysAgo(2) });

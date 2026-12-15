@@ -114,8 +114,9 @@ function CompetitorFile({ id }: { id: string }) {
       tags={[{ key: 'kind', label: say(COMPETITOR_KINDS[file.kind], ar) }, ...(archived ? [{ key: 'archived', label: t('مؤرشف', 'Archived') }] : []),
         ...(client ? [{ key: 'client', label: clientName(client, ar) }] : [])]}
       primary={{ label: t('سجّل ما رأيته', 'Record what you saw'), onClick: () => setDialog({ kind: 'observation' }), disabledReason: recordReason }}
-      secondary={{ label: t('إضافة مشروع', 'Add project'), onClick: () => setDialog({ kind: 'project' }), disabledReason: manageReason ?? (archived ? t('أعد المنافس من الأرشيف أولًا.', 'Bring the competitor back first.') : undefined) }}
       menu={[
+        { key: 'project', label: t('إضافة مشروع', 'Add project'), onClick: () => setDialog({ kind: 'project' }),
+          disabledReason: manageReason ?? (archived ? t('أعد المنافس من الأرشيف أولًا.', 'Bring the competitor back first.') : undefined) },
         { key: 'edit', label: t('تعديل البيانات', 'Edit details'), onClick: () => setDialog({ kind: 'competitor' }), disabledReason: manageReason },
         { key: 'archive', label: archived ? t('إخراجه من الأرشيف', 'Bring back') : t('أرشفة المنافس', 'Archive'), onClick: () => void archive(!archived), disabledReason: manageReason },
         { key: 'sources', label: t('المصادر المعتمدة', 'Approved sources'), onClick: () => navigate(href('/m/market/sources')) },
@@ -259,7 +260,7 @@ function CompetitorFile({ id }: { id: string }) {
             ))}
           </ul>
         )}
-        {file.note && <p className="mk-card__body">{file.note}</p>}
+        {file.note && <dl className="mk-facts"><div><dt>{t('ملاحظة', 'Note')}</dt><dd>{file.note}</dd></div></dl>}
       </section>
       {file.opportunities && (
         <section className="mk-section" aria-labelledby="mk-opps">

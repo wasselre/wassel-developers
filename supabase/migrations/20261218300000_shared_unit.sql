@@ -230,16 +230,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                          -- Sales client rather than the developer's organisation.
                          AND CASE WHEN sr.id IS NOT NULL
                            THEN y.client_id = app_private.inventory_id(sr.data->'client_id')
-                             OR o.effective_from >= app_private.ts_or(sr.data->>'sold_at', sr.updated_at)::date
+                             OR o.effective_from >= coalesce(app_private.pm_date(left(sr.data->>'sold_at', 10)), sr.updated_at::date)
                            ELSE y.client_id IS NOT NULL OR y.kind = 'person' END)) $$;
 
 -- The day the buyer owns the unit: the transfer date, else the sale date of older data.
 CREATE FUNCTION app_private.unit_handover_on(p_unit uuid) RETURNS date
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT coalesce(
+    -- The date the transfer step itself used, as it stored it with the buyer's question.
+    (SELECT mo.transfer_date FROM public.app_unit_management_offers mo WHERE mo.unit_id = p_unit ORDER BY mo.transfer_date DESC LIMIT 1),
     (SELECT coalesce(app_private.pm_date(t.data->>'transfer_date'), app_private.pm_date(t.data->>'last_step_date'), t.updated_at::date)
        FROM (SELECT (app_private.unit_transfer(p_unit)).*) t WHERE t.id IS NOT NULL),
-    (SELECT app_private.ts_or(r.data->>'sold_at', r.updated_at)::date FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
+    (SELECT coalesce(app_private.pm_date(left(r.data->>'sold_at', 10)), r.updated_at::date) FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
       WHERE app_private.inventory_id(r.data->'unit_id') = p_unit AND r.data->>'reservation_status' = 'sold' ORDER BY r.updated_at DESC LIMIT 1),
     '-infinity'::date) $$;
 

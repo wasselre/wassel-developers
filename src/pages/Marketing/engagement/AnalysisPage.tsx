@@ -76,6 +76,7 @@ export function AnalysisPage() {
     try { await api.summarise(query); await analysis.reload(); } catch (e) { fail(e); } finally { setWorking(null); }
   };
   const n = (count: number, ar: [string, string, string, string], en: [string, string]) => counted(count, ar, en, language);
+  const negativeHint = (k: number) => text(k === 1 ? 'منها واحدة سلبية' : k === 2 ? 'منها اثنتان سلبيتان' : `منها ${k} سلبية`, `${k} negative`);
   const offReason = !can.analysis_run ? text('يحتاج صلاحية «قراءة الآراء بالذكاء الاصطناعي».', 'Needs the "Read opinions with AI" permission.')
     : !on ? text('قراءة الآراء بالذكاء الاصطناعي متوقفة لشركتك.', 'Reading opinions with AI is off for your company.') : undefined;
   const readReason = offReason ?? (a && a.unread === 0 ? text('قُرئ كل ما كُتب في هذه الفترة.', 'Everything written in this period is read.') : undefined);
@@ -89,7 +90,7 @@ export function AnalysisPage() {
       hint: a.unread ? text(`لم يُقرأ منه ${a.unread}`, `${a.unread} not read yet`) : text(`في ${n(a.conversations, ['محادثة واحدة', 'محادثتين', 'محادثات', 'محادثة'], ['conversation', 'conversations'])}`, `In ${n(a.conversations, ['', '', '', ''], ['conversation', 'conversations'])}`) },
     { key: 'positive', label: text('إيجابي', 'Positive'), value: a.sentiment.positive, hint: text(`${share(a.sentiment.positive)}% مما قُرئ`, `${share(a.sentiment.positive)}% of those read`) },
     { key: 'negative', label: text('سلبي', 'Negative'), value: a.sentiment.negative, tone: a.sentiment.negative ? 'danger' : 'default', hint: text(`${share(a.sentiment.negative)}% مما قُرئ`, `${share(a.sentiment.negative)}% of those read`) },
-    { key: 'buying', label: text('اهتمام بالشراء', 'Buying interest'), value: a.buying_threads, hint: text(a.sent_to_sales ? `أُرسل منهم ${a.sent_to_sales} إلى المبيعات` : 'لم يُرسل أحد منهم إلى المبيعات بعد', `${a.sent_to_sales} sent to Sales`) },
+    { key: 'buying', label: text('اهتمام بالشراء', 'Buying interest'), value: a.buying_threads, hint: text(!a.sent_to_sales ? 'لم يُرسل أحد منهم إلى المبيعات بعد' : a.sent_to_sales === 1 ? 'أُرسل واحد منهم إلى المبيعات' : a.sent_to_sales === 2 ? 'أُرسل اثنان منهم إلى المبيعات' : `أُرسل منهم ${a.sent_to_sales} إلى المبيعات`, `${a.sent_to_sales} sent to Sales`) },
   ] : [];
 
   const inbox = (extra: string) => `/m/engagement?eng-view=all&${extra}`;
@@ -129,7 +130,7 @@ export function AnalysisPage() {
                     <p className="eng-digest">{ar ? a.digest.summary_ar : a.digest.summary_en}</p>
                     {a.digest.points.length > 0 && <ul className="eng-points">{a.digest.points.map((p, i) => (
                       <li key={i}><StatusChip tone={sentimentTone(p.sentiment)}>{topicWord(p.topic, language)}</StatusChip> <span>{ar ? p.ar : p.en}</span></li>))}</ul>}
-                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')}، وقُرئ فيه ${a.digest.item_count} من التعليقات والرسائل.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} comments and messages.`)}</p>
+                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')} من قراءة ${counted(a.digest.item_count, ['تعليق أو رسالة واحدة', 'تعليقين أو رسالتين', 'تعليقات ورسائل', 'تعليقًا ورسالة'], ['', ''], 'ar')}.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} ${a.digest.item_count === 1 ? 'comment or message' : 'comments and messages'}.`)}</p>
                   </> : <EmptyLine message={text('لم يُكتب ملخص لهذه الفترة بعد.', 'No summary for this period yet.')}
                     action={can.analysis_run ? { label: text('كتابة ملخص الفترة', 'Write the period\'s summary'), onClick: () => void write(), disabledReason: writeReason } : undefined} />}
                 </section>
@@ -156,16 +157,16 @@ export function AnalysisPage() {
                 <section className="eng-card" aria-label={text('المواضيع', 'Topics')}>
                   {a.topics.length ? <BarList label={text('عمّ يتحدثون', 'What they talk about')} items={a.topics.map((t) => ({ key: t.topic, label: topicWord(t.topic, language), value: t.total,
                     tone: t.negative > t.positive ? 'danger' as const : 'shade' as const,
-                    hint: t.negative ? text(`منها ${t.negative} سلبية`, `${t.negative} negative`) : undefined }))} />
+                    hint: t.negative ? negativeHint(t.negative) : undefined }))} />
                     : <EmptyLine message={text('تظهر المواضيع بعد قراءة الآراء.', 'Topics show once opinions are read.')} />}
                 </section>
                 <section className="eng-card" aria-label={text('المنصات', 'Platforms')}>
                   <BarList label={text('حسب المنصة', 'By platform')} items={a.platforms.map((p) => ({ key: p.platform, label: platformWord(p.platform, language), value: p.total, tone: 'shade' as const,
-                    hint: p.negative ? text(`منها ${p.negative} سلبية`, `${p.negative} negative`) : undefined }))} />
+                    hint: p.negative ? negativeHint(p.negative) : undefined }))} />
                 </section>
                 {!s.project && a.projects.length > 0 && <section className="eng-card" aria-label={text('المشاريع', 'Projects')}>
                   <BarList label={text('حسب المشروع', 'By project')} items={a.projects.map((p) => ({ key: p.project_id, label: p.name ?? '—', value: p.total, tone: 'shade' as const,
-                    hint: p.negative ? text(`منها ${p.negative} سلبية`, `${p.negative} negative`) : undefined }))} />
+                    hint: p.negative ? negativeHint(p.negative) : undefined }))} />
                 </section>}
                 <section className="eng-card" aria-labelledby="eng-negatives">
                   <h2 id="eng-negatives" className="eng-card__title">{text('آراء سلبية', 'Negative opinions')}</h2>

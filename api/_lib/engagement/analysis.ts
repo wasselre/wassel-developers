@@ -49,7 +49,17 @@ Write two separate texts, each written natively in its own language, not transla
 
 Then give up to six points: each a topic from the list (price, payment, location, design, quality, delivery, availability, service, trust, other), the overall feeling on it, and one sentence in Arabic (ar) and one in English (en) saying what people said, ideally with what they asked for. Lead with what needs action (repeated complaints, unanswered questions, buying interest).
 
-Report only what the sample and counts show. Give numbers as given. Never invent a quote, a number or a cause. If the sample is small, say so.`;
+Report only what the sample and counts show. Give numbers as given. Never invent a number or a cause. If the sample is small, say so.
+
+The report is read by the whole team, so it speaks about people only in general. Never quote anyone word for word, and never name, describe or point to a single person (no names, handles, numbers, emails or details that tell who wrote it). Say what people said in your own words.`;
+
+/** Takes out what tells who wrote a comment before it goes to the model: emails, handles, phone and long numbers. */
+export function scrub(text: string): string {
+  return text
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+    .replace(/@[\p{L}\p{N}_.]{2,}/gu, '[handle]')
+    .replace(/[+٠-٩0-9][٠-٩0-9 \-]{6,}[٠-٩0-9]/g, '[number]');
+}
 
 export interface DigestInput {
   from: string; to: string;
@@ -61,7 +71,7 @@ export interface DigestInput {
 }
 
 export function digestPrompt(input: DigestInput): string {
-  const lines = input.sample.slice(0, 80).map((s, i) => `${i + 1}. [${s.platform}] [${s.sentiment ?? 'unread'}] [${s.topics.join(', ') || '-'}] ${s.body.replace(/\s+/g, ' ').slice(0, 400)}`);
+  const lines = input.sample.slice(0, 80).map((s, i) => `${i + 1}. [${s.platform}] [${s.sentiment ?? 'unread'}] [${s.topics.join(', ') || '-'}] ${scrub(s.body.replace(/\s+/g, ' ')).slice(0, 400)}`);
   return [
     `Period: ${input.from} to ${input.to}.`,
     `Comments and messages: ${input.total} (read ${input.read}, not read yet ${input.unread}).`,

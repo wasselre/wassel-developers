@@ -137,6 +137,11 @@ export interface Digest {
 
 export interface AnalysisQuery { from: string; to: string; client_id?: string | null; project_id?: string | null; platform?: string | null }
 
+export interface SyncStatus {
+  synced_at: string | null;
+  platforms: Record<string, { posts?: number; no_account?: number; failed?: number; error?: string }>;
+}
+
 /** A refusal with the database's or the server's reason, for the screen to put in plain words. */
 export class EngagementError extends Error {
   constructor(message: string, readonly reason: string | null, readonly status: number | null = null) { super(message); this.name = 'EngagementError'; }
@@ -182,6 +187,8 @@ export const engagementApi = {
   me: () => rpc<EngagementMe>('app_mkt_eng_me', {}),
   /** The timer answered with its switch on within 2 hours: reading on arrival works for this company. */
   timerReady: () => rpc<boolean>('app_mkt_eng_timer_ready', {}),
+  /** The timer's last poll, per platform: posts read and those no connected account matched. */
+  syncStatus: () => rpc<SyncStatus>('app_mkt_eng_sync_status', {}),
   inbox: (q: InboxQuery) => rpc<InboxPage>('app_mkt_eng_inbox', { p: clean(q) }),
   thread: (id: string) => rpc<ThreadDetail>('app_mkt_eng_thread', { p_thread: id }),
   /** People who work the inbox; for a thread, the people it may be given to (inbox and its client). */

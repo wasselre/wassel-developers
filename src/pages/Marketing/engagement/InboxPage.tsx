@@ -17,6 +17,7 @@ import { BOX, ENGAGEMENT_PLATFORMS, KIND, SENTIMENT, listTime, personName, platf
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useStudio } from '../StudioWorkspace';
 import { useCanOpen } from '../workspace/context';
+import { useHas } from '@/lib/access/useAccess';
 import { NO_ME, useEngagementApi, useEngagementMe } from './shared';
 import './engagement.css';
 
@@ -107,10 +108,17 @@ export function InboxPage() {
   }, [api, current, more, query, queryKey, list, language]);
 
   const [peopleList, setPeopleList] = useState<{ id: string; name: string }[]>([]);
+  const [peopleFailed, setPeopleFailed] = useState<{ message: string; attempt: number } | null>(null);
+  const [peopleTry, setPeopleTry] = useState(0);
   useEffect(() => {
     if (!can.inbox || (me.data?.inbox_scope ?? 'none') === 'own') return;
-    void api.people().then((rows) => setPeopleList(rows.map((p) => ({ id: p.user_id, name: personName(p, language) ?? '' }))), () => undefined);
-  }, [api, can.inbox, me.data?.inbox_scope, language]);
+    let alive = true;
+    void api.people().then(
+      (rows) => { if (alive) { setPeopleFailed(null); setPeopleList(rows.map((p) => ({ id: p.user_id, name: personName(p, language) ?? '' }))); } },
+      (error) => { if (alive) setPeopleFailed((b) => ({ message: reasonText(error, language), attempt: (b?.attempt ?? 0) + 1 })); });
+    return () => { alive = false; };
+  }, [api, can.inbox, me.data?.inbox_scope, language, peopleTry]);
+  const canConnect = useHas('marketing', 'marketing.connections_manage');
 
   if (me.loading && !me.data) return <div className="mw-page"><LoadingShapes variant="list" label={text('جارٍ تحميل الوارد', 'Loading the inbox')} /></div>;
   if (me.error && !me.data) return <div className="mw-page"><FailedState message={reasonText(me.error, language)} onRetry={() => void me.reload()} /></div>;
@@ -122,7 +130,7 @@ export function InboxPage() {
   }
   const accounts = me.data?.accounts ?? [];
   if (accounts.length === 0) {
-    const connect = canOpen('/m/social');
+    const connect = canOpen('/m/social') && canConnect;
     return <div className="mw-page"><h1 className="standard-visually-hidden">{title}</h1>
       <EmptyState icon={InboxIcon} message={text('حين تربط حسابات شركتك على المنصات، تصلك هنا تعليقاتها ورسائلها في صندوق واحد.',
         'Once your company\'s accounts are connected, their comments and messages arrive here in one inbox.')}
@@ -207,6 +215,8 @@ export function InboxPage() {
           {others.length > 0 && <SelectField label={text('مسندة إلى', 'Assigned to')} value={ex.person}
             options={[{ value: '', label: text('أي شخص', 'Anyone') }, ...others.map((p) => ({ value: p.id, label: p.name }))]} onChange={setPerson} />}
         </div>} />
+      {peopleFailed && <FailureBanner message={text(`لم تُحمَّل أسماء الزملاء لتصفية «مسندة إلى». ${peopleFailed.message}`, `Colleagues' names for the "Assigned to" filter did not load. ${peopleFailed.message}`)}
+        attempt={peopleFailed.attempt} onRetry={() => setPeopleTry((n) => n + 1)} onClose={() => setPeopleFailed(null)} />}
       {moreFailed && <FailureBanner message={text(`لم تُحمَّل بقية المحادثات. ${moreFailed.message}`, `The rest of the conversations did not load. ${moreFailed.message}`)}
         attempt={moreFailed.attempt} onRetry={() => loadMore(moreFailed.limit)} onClose={() => setMoreFailed(null)} />}
       {failure ? <FailedState message={reasonText(failure, language)} onRetry={() => void load()} />

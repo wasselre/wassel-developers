@@ -81,6 +81,8 @@ The route answers only with `tickEnabled` on in `src/lib/isolation/marketingEnga
 
 The settings switch «قراءة التعليقات والرسائل فور وصولها» opens only while `tickEnabled` is on and `app_mkt_eng_timer_ready()` says the timer answered with its switch on within 2 hours (so the bearer and the vault secret are set for this company). Until then it shows off and says the Wassel team switches it on.
 
+After each poll the timer keeps the counts per platform (`app_mkt_eng_sync_status`, for people who can see the section); the settings card names the posts no connected account matched, so the company knows which account to connect.
+
 Switching the timer on (TEST first; a reviewed capability change): set `tickEnabled`, set `APP_MKT_ENGAGEMENT_TICK_SECRET` on the deployment, and put the same value in the company's vault as `mkt_eng_tick_secret` (and `app_origin` if missing).
 
 ## Platforms (all off)
@@ -121,3 +123,11 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 - A summary needs inbox scope all.
 - The 24-hour window on Meta messages follows Meta's policy. No message tags are used.
 - The inbox scope: own sees what is assigned to me; team sees my team's and the unassigned; all sees everything.
+
+## Polish (15 Dec 2026, migration `20261221600000_marketing_engagement_polish.sql`)
+
+- The number a person gave is taken only from that person's own words: items carry the platform's author id (`author_external_id`), and the hint matches it to the thread's person; older items without the id keep the name rule.
+- The period summary speaks of people only in general: emails, handles and phone numbers are taken out of the sample before it reaches the model, and the model is told never to quote or name anyone.
+- Counts read as Arabic for one and two («منها واحدة سلبية», «أُرسل واحد منهم»); the summary line says how many comments and messages it was written from.
+- The inbox says when colleagues' names for «مسندة إلى» did not load, with a retry; the empty inbox offers to connect accounts only to people with `marketing.connections_manage`.
+- The settings platforms table scrolls inside its own frame; a failed timer readiness check shows a retry.

@@ -340,4 +340,24 @@ await check('the timer: due only with work, rests when told, and people cannot r
   }
 });
 
+await check('polish: the number is the person\'s own by platform id; the last poll\'s counts are kept for the section', async () => {
+  // Someone else with the same display name answers under the comment and gives a number: not the person's.
+  const r = await comment(COMPANY_PAGE, 'c-ph', [
+    { external_id: 'c-ph', direction: 'in', body: 'كم السعر؟', author_name: 'محمد', author_external_id: 'p-c-ph', sent_at: at(1) },
+    { external_id: 'c-ph-2', direction: 'in', body: 'اتصل على 0559876543', author_name: 'محمد', author_external_id: 'someone-else', parent_external_id: 'c-ph', sent_at: at(2) },
+  ]);
+  assert.equal((await rpc('manager', 'app_mkt_eng_thread', r.thread_id)).phone_hint ?? null, null, 'another person\'s number is not taken');
+  await comment(COMPANY_PAGE, 'c-ph', [{ external_id: 'c-ph-3', direction: 'in', body: 'رقمي 0551112223', author_name: 'محمد', author_external_id: 'p-c-ph', sent_at: at(3) }]);
+  assert.equal((await rpc('manager', 'app_mkt_eng_thread', r.thread_id)).phone_hint, await scalar(`select public.ksa_phone_canon('0551112223')`));
+  // The timer's last poll.
+  await service('app_mkt_eng_tick_note', { switch_on: true, synced: true, sync_on_seconds: 0, read_rest_seconds: 0, last_sync: { tiktok: { posts: 4, no_account: 2, failed: 0 } } });
+  const st = await rpc('manager', 'app_mkt_eng_sync_status');
+  assert.equal(st.platforms.tiktok.no_account, 2);
+  await service('app_mkt_eng_tick_note', { switch_on: true, synced: false, sync_on_seconds: 0, read_rest_seconds: 0 });
+  assert.equal((await rpc('manager', 'app_mkt_eng_sync_status')).platforms.tiktok.no_account, 2, 'kept until the next poll');
+  const plainMe = await rpc('plain', 'app_mkt_eng_me').then(() => 'allowed', (e) => e.message);
+  const plainSync = await rpc('plain', 'app_mkt_eng_sync_status').then(() => 'allowed', (e) => e.message);
+  assert.equal(plainSync === 'allowed', plainMe === 'allowed', `sync status follows the section: me ${plainMe}, sync ${plainSync}`);
+});
+
 console.log(`${passed} marketing engagement checks passed`);

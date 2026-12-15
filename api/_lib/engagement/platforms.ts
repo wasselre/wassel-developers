@@ -17,6 +17,8 @@ export interface IngestItem {
   direction: 'in' | 'out';
   body?: string;
   author_name?: string | null;
+  /** Who wrote it, by the platform's own id: the phone hint takes only the thread's person's own words. */
+  author_external_id?: string | null;
   sent_at?: string | null;
   removed?: boolean;
   hidden?: boolean;
@@ -88,7 +90,7 @@ export function parseMetaWebhook(body: unknown, account: (platform: 'facebook' |
           items: [{
             external_id: id, parent_external_id: parent && parent !== post ? parent : null, direction: ours ? 'out' : 'in',
             ...(verb === 'remove' ? { removed: true } : verb === 'hide' ? { hidden: true } : verb === 'unhide' ? { hidden: false } : { body: str(v.message) ?? '' }),
-            author_name: str(from.name), sent_at: iso(v.created_time),
+            author_name: str(from.name), author_external_id: str(from.id), sent_at: iso(v.created_time),
           }],
         });
       }
@@ -102,7 +104,7 @@ export function parseMetaWebhook(body: unknown, account: (platform: 'facebook' |
           platform, kind: 'comment', connection_id: connection, external_thread_id: parent ?? id, post_external_id: str(rec(v.media).id),
           person_external_id: ours ? null : str(from.id), person_handle: ours ? null : str(from.username), person_name: ours ? null : str(from.username),
           items: [{ external_id: id, parent_external_id: parent, direction: ours ? 'out' : 'in', body: str(v.text) ?? '', author_name: str(from.username),
-            sent_at: iso(entry.time) }],
+            author_external_id: str(from.id), sent_at: iso(entry.time) }],
         });
       }
     }
@@ -116,7 +118,7 @@ export function parseMetaWebhook(body: unknown, account: (platform: 'facebook' |
       if (!person) continue;
       out.push({
         platform, kind: 'message', connection_id: connection, external_thread_id: `${accountId}:${person}`, person_external_id: person,
-        items: [{ external_id: mid, direction: ours ? 'out' : 'in', body: str(msg.text) ?? (arr(msg.attachments).length ? '📎' : ''), sent_at: iso(m.timestamp),
+        items: [{ external_id: mid, direction: ours ? 'out' : 'in', author_external_id: ours ? accountId : person, body: str(msg.text) ?? (arr(msg.attachments).length ? '📎' : ''), sent_at: iso(m.timestamp),
           ...(msg.is_deleted === true ? { removed: true } : {}) }],
       });
     }
@@ -243,7 +245,7 @@ export function parseComments(platform: IngestThread['platform'], body: unknown,
   const add = (top: string, person: { id: string | null; name: string | null; handle?: string | null }, item: IngestItem) => {
     const t = threads.get(top) ?? { platform, kind: 'comment' as const, connection_id: ctx.connectionId, external_thread_id: top, post_external_id: ctx.post, items: [] };
     if (item.direction === 'in' && item.external_id === top) { t.person_external_id = person.id; t.person_name = person.name; t.person_handle = person.handle ?? null; }
-    t.items.push(item);
+    t.items.push({ ...item, author_external_id: person.id });
     threads.set(top, t);
   };
   const b = rec(body);

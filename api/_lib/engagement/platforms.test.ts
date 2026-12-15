@@ -1,4 +1,4 @@
-import { AnsweredUnusable, countsAsTry } from './analysis.js';
+import { AnsweredUnusable, countsAsTry, DIGEST_SYSTEM, digestPrompt, scrub } from './analysis.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   accountForPost, commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, parseMetaWebhook, replyRequest, send,
@@ -231,5 +231,16 @@ describe('what counts as one of the timer\'s tries', () => {
     expect(countsAsTry(true, new Error('ECONNRESET'))).toBe(false);
     expect(countsAsTry(false, null)).toBe(false);
     expect(countsAsTry(false, new AnsweredUnusable('refused'))).toBe(false);
+  });
+});
+
+describe('the digest speaks of people only in general', () => {
+  it('takes emails, handles and numbers out of the sample and tells the model not to quote or name anyone', () => {
+    expect(scrub('كلموني على 0551234567 أو ٠٥٥١٢٣٤٥٦٧ أو a.b@x.com وتابعوا @reem.d')).toBe('كلموني على [number] أو [number] أو [email] وتابعوا [handle]');
+    expect(scrub('السعر 950 ألف للدور الثاني')).toBe('السعر 950 ألف للدور الثاني');
+    expect(DIGEST_SYSTEM).toMatch(/Never quote anyone word for word/);
+    const prompt = digestPrompt({ from: '2026-12-01', to: '2026-12-15', total: 1, read: 1, unread: 0, sentiment: { positive: 0, neutral: 1, negative: 0 }, topics: [],
+      questions: 0, buying: 0, sample: [{ platform: 'instagram', sentiment: 'neutral', topics: [], body: 'رقمي +966 55 123 4567' }] } as never);
+    expect(prompt).not.toMatch(/123/);
   });
 });

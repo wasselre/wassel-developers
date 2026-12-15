@@ -65,6 +65,10 @@
 .eng-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-16); align-items: start; }
 .eng-settings > .eng-card--wide, .eng-settings > .standard-failure-banner { grid-column: 1 / -1; }
 .eng-platforms td, .eng-platforms th { white-space: nowrap; }
+/* The platforms table scrolls inside its own frame when the card is narrower than its columns (1366 and phones). */
+.eng-table-frame { max-width: 100%; min-width: 0; overflow-x: auto; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
+.eng-table-frame:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.eng-table-frame .app-table { min-width: 100%; }
 
 @media (max-width: 767px) {
   .eng-grid, .eng-settings { grid-template-columns: minmax(0, 1fr); }

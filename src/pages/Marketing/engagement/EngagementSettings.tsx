@@ -5,7 +5,7 @@ import { Switch } from '@/components/ui/standard/Field';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { marketingEngagementCapability, type EngagementAction } from '@/lib/isolation/marketingEngagement';
-import { ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
+import { counted, ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
 import { useEngagementApi, useEngagementMe, useRead } from './shared';
 import './engagement.css';
 
@@ -22,7 +22,11 @@ export function EngagementSettings() {
   const api = useEngagementApi();
   const me = useEngagementMe();
   // Asked only while the timer is switched on in the code; otherwise there is nothing to ask.
-  const timerReady = useRead(() => api.timerReady(), 'timer-ready', marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled);
+  const timerSwitch = marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled;
+  const timerReady = useRead(() => api.timerReady(), 'timer-ready', timerSwitch);
+  const [timerHidden, setTimerHidden] = useState(false);
+  const [timerAttempt, setTimerAttempt] = useState(1);
+  const syncStatus = useRead(() => api.syncStatus(), 'sync-status', timerSwitch);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
 
@@ -40,7 +44,8 @@ export function EngagementSettings() {
   };
   // The timer's switch in the code, and the timer answering for this company within 2 hours (its bearer and vault
   // secret are set): until both hold, reading on arrival would not run, so the switch stays shut and shows off.
-  const timerOn = marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled && timerReady.data === true;
+  const timerOn = timerSwitch && timerReady.data === true;
+  const unmatched = Object.entries(syncStatus.data?.platforms ?? {}).filter(([, r]) => (r.no_account ?? 0) > 0);
   const arrives = settings.analysis_on_arrival && settings.analysis_enabled && timerOn;
   const ask = text('يغيّره من يملك صلاحية «تعديل إعدادات التفاعل».', 'Someone with the "Change Engagement settings" permission changes this.');
   const actionName: Record<EngagementAction, [string, string]> = {
@@ -62,7 +67,10 @@ export function EngagementSettings() {
           onChange={(v) => void save('analysis_enabled', v)} />
         <Switch label={text('قراءة التعليقات والرسائل فور وصولها', 'Read comments and messages as they arrive')} checked={arrives}
           disabled={!timerOn || !can.settings || !settings.analysis_enabled || busy !== null}
-          description={!timerOn
+          description={timerSwitch && timerReady.loading && timerReady.data === null
+            ? text('جارٍ التحقق من جاهزية القراءة الفورية…', 'Checking whether reading on arrival is ready…')
+            : timerSwitch && timerReady.error ? text('تعذّر التحقق من جاهزية القراءة الفورية.', 'Could not check whether reading on arrival is ready.')
+            : !timerOn
             ? text('لم يُفعَّل لشركتك بعد: يفعّله فريق وصل. وحتى ذلك الحين تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
               'Not on for your company yet: the Wassel team switches it on. Until then, opinions are read when someone asks on the opinion analysis page.')
             : !can.settings ? ask
@@ -70,11 +78,14 @@ export function EngagementSettings() {
                 : text('تُقرأ التعليقات والرسائل الجديدة خلال دقائق من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. وإن أوقفته تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
                   'New comments and messages are read within minutes of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
+        {timerSwitch && Boolean(timerReady.error) && !timerHidden && (
+          <FailureBanner message={reasonText(timerReady.error, language)} attempt={timerAttempt}
+            onRetry={() => { setTimerAttempt((n) => n + 1); void timerReady.reload(); }} onClose={() => setTimerHidden(true)} />)}
       </section>
       <section className="eng-card eng-card--wide" aria-labelledby="eng-set-platforms">
         <h2 id="eng-set-platforms" className="eng-card__title">{text('المنصات', 'Platforms')}</h2>
         <p className="eng-line">{text('ما يعمل في كل منصة. يفعّله فريق وصل لشركتك بعد موافقة المنصة.', 'What works on each platform. The Wassel team switches it on for your company once the platform approves.')}</p>
-        <div className="app-table-wrap">
+        <div className="eng-table-frame" tabIndex={0} role="region" aria-label={text('ما يعمل في كل منصة', 'What works on each platform')}>
           <table className="app-table eng-platforms">
             <caption className="standard-visually-hidden">{text('ما يعمل في كل منصة', 'What works on each platform')}</caption>
             <thead><tr><th scope="col">{text('المنصة', 'Platform')}</th>{ACTIONS.map((a) => <th key={a} scope="col">{text(...actionName[a])}</th>)}</tr></thead>
@@ -82,6 +93,10 @@ export function EngagementSettings() {
               <tr key={p}><th scope="row">{platformWord(p, language)}</th>{ACTIONS.map((a) => <td key={a}>{state(p, a)}</td>)}</tr>))}</tbody>
           </table>
         </div>
+        {unmatched.map(([p, r]) => (
+          <p key={p} className="eng-line">{text(
+            `${platformWord(p, 'ar')}: ${counted(r.no_account ?? 0, ['منشور واحد لم يُعرف', 'منشوران لم يُعرفا', 'منشورات لم يُعرف', 'منشورًا لم يُعرف'], ['', ''], 'ar')} أيُّ حساب متصل نشره، فلم تُقرأ تعليقاته في آخر مرور. اربط الحساب الذي نُشر منه.`,
+            `${platformWord(p, 'en')}: ${r.no_account} ${r.no_account === 1 ? 'post was' : 'posts were'} not matched to a connected account, so their comments were not read on the last pass. Connect the account they were posted from.`)}</p>))}
       </section>
     </div>
   );

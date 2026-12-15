@@ -342,7 +342,7 @@ async function tick(req: Request): Promise<Response> {
       if (read === 'failed') console.error('[marketing-engagement] tick read', err instanceof Error ? err.message : String(err));
     }
   }
-  await note({ switchOn: true, polled: pollDue, pollingOn: polling.length > 0, read });
+  await note({ switchOn: true, polled: pollDue, pollingOn: polling.length > 0, read, lastSync: synced });
   return jsonOk({ synced, read: { state: read, count: readCount } });
 }
 

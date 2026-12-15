@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261220500000_marketing_content.sql (docs/marketing/content.md): the Content section's
+// Local PGlite checks for 20261220500000_marketing_content.sql and 20261221900000_marketing_content_reopen_order.sql (docs/marketing/content.md): the Content section's
 // packages, outdated-materials warnings, picture versions and client styles, every reader filtered by client, and
 // nobody's access changed. On every migration of the repository. Synthetic data only: no environment files, remote
 // database or provider calls.
@@ -214,13 +214,30 @@ await check('a change that lands while the update is made reopens its warning in
   const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
     [PA, card, JSON.stringify({ kind: 'words', id: old })]);
   await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where material_id=$2 and state='open'`, [update, old]);
-  // PGlite's clock can give the package and the next change the same instant; the rule compares them, so the
-  // package is dated a moment earlier, as it always is when a person prepares an update and a price moves later.
-  await q(`update app_mkt_packages set created_at = created_at - interval '1 second' where id=$1`, [update]);
+  // The clock does not decide (20261221900000): even a package dated after the change, the change counted after
+  // the update was asked for reopens the warning.
+  await q(`update app_mkt_packages set created_at = created_at + interval '1 hour' where id=$1`, [update]);
   await q(`update records set data = data || '{"total_price": 860000}' where id=$1`, [U3]);
   assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1`, [card]), 0, 'the update being made is not flagged itself');
   await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);
   assert.deepEqual((await q(`select state, update_package_id from app_mkt_material_flags where material_id=$1`, [old])), [{ state: 'open', update_package_id: null }]);
+});
+
+await check('a change counted before the update was asked for is answered by it, whatever the clocks say', async () => {
+  const old = await approvedCard(PA);
+  await q(`update records set data = data || '{"total_price": 850000}' where id=$1`, [U3]);
+  await q(`update records set data = data || '{"total_price": 845000}' where id=$1`, [U3]);
+  const [flag] = await q(`select id, change_seq from app_mkt_material_flags where material_id=$1 and state='open'`, [old]);
+  assert.equal(flag.change_seq, 2, 'each change counts once');
+  const card = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
+  const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
+    [PA, card, JSON.stringify({ kind: 'words', id: old })]);
+  await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where id=$2`, [update, flag.id]);
+  assert.equal(await scalar(`select prepared_seq::int from app_mkt_material_flags where id=$1`, [flag.id]), 2, 'asking records the count it answers');
+  // A transaction clock that ran behind: the change looks newer than the package, yet it was counted before.
+  await q(`update app_mkt_packages set created_at = created_at - interval '1 hour' where id=$1`, [update]);
+  await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);
+  assert.deepEqual(await q(`select state, prepared_seq::int from app_mkt_material_flags where id=$1`, [flag.id]), [{ state: 'updated', prepared_seq: 2 }]);
 });
 
 await check('one ad gives one warning, work being made is warned too, and dismissed work is not warned again', async () => {

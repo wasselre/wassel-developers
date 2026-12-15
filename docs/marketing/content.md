@@ -70,7 +70,11 @@ What is flagged, one warning per piece of work:
 - a post covers the words and the design it was made from; a campaign is flagged only while it has no approved post;
 - never retired material: what an approved update replaced («حُدِّثت») or what was marked no longer used;
 - never the parts of an update still being made: a change that lands meanwhile reopens the warning it answers when that
-  update is approved, instead of closing it.
+  update is approved, instead of closing it. "Meanwhile" is commit order, not the clock (`20261221900000`): each warning
+  counts its changes (`change_seq`), asking for an update records the count it answers (`prepared_seq`, trigger
+  `ac_mkt_flag_prepared_seq`), and the approval reopens the warning when the count grew. Both write the same warning row,
+  so its lock orders them; a change committed between asking and the words being written is counted as later, which can
+  only ask a person once more. Warnings asked for before that release keep the older time rule.
 
 One open warning per material and reason gathers every later change of the same kind (`changes`, `change_count`), so
 ten price edits are one warning. A trigger failure is logged as a warning and never stops the unit's own save.

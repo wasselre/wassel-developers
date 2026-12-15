@@ -60,7 +60,7 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
       setData(await api.budget(clientId, { from: range.from, to: range.to }));
     } catch (e) {
       // Without the permission the section is simply not there; the page above it still shows the statement.
-      if (e instanceof CampaignError && e.code === 'access_denied') { setHidden(true); return; }
+      if (e instanceof CampaignError && (e.code === 'access_denied' || e.code === 'backend_unavailable')) { setHidden(true); return; }
       console.error('[marketing] budget', e);
       setFailed(true);
     }

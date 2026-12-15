@@ -405,6 +405,7 @@ const ERRORS: Words = {
   rules_reminder_days: ['أيام التذكير حتى ستة أرقام صحيحة من 0 إلى 60.', 'Reminder days are up to six whole numbers from 0 to 60.'],
   rules_notice_days: ['أيام الإشعار من 0 إلى 365.', 'Notice days are 0 to 365.'],
   rules_next_tenant_days: ['أيام عرض الوحدة قبل أن تفرغ من 0 إلى 365.', 'The days before a unit is free are 0 to 365.'],
+  rules_enquiry_reply_minutes: ['دقائق الرد على استفسار الإيجار من 0 إلى 1440.', 'The minutes to answer a renting enquiry are 0 to 1440.'],
   // Deposits.
   lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
   // Daily money (docs/pm-daily-money.md).

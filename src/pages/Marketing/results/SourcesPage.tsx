@@ -8,10 +8,9 @@ import { BarList } from '@/components/ui/standard/Charts';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { countAr, useResultsApi, num, sourceWords, type ResultsLine } from '@/lib/marketingResults';
-import { MarketingFilterRow } from '../MarketingFilterRow';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { ResultsTable } from './ResultsTable';
-import { controlFilters, CoverageNote, isNoAccess, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
+import { CoverageNote, PeriodChoice, isNoAccess, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
 
 export function SourcesPage() {
   const marketingResultsApi = useResultsApi();
@@ -26,7 +25,7 @@ export function SourcesPage() {
         'لكل عميل جديد في الفترة مصدران: أول ما جاء منه، وآخر ما تواصل منه حتى اليوم. المصدر حملة أو إعلان مسجّل، وإن لم يُسجَّل شيء فما قاله العميل عن «كيف عرفت عنا؟». الأرقام تتبع هؤلاء العملاء حتى اليوم، فيُحسب البيع لمصدره ولو جاء بعد أشهر.',
         'Each new client in the period has two sources: what they first came from, and what last touched them to date. A source is a recorded campaign or ad, or, when nothing is recorded, what the client said to «How did you hear about us?». The numbers follow these clients to today, so a sale counts for its source even months later.')} />
   );
-  const filters = <MarketingFilterRow label={t('تصفية المصادر', 'Filter sources')} filters={controlFilters(c, lang)} onClear={c.clear} />;
+  const filters = <div className="mr-controls"><PeriodChoice c={c} lang={lang} /></div>;
   if (load.state === 'failed') {
     return <div className="mw-page mr-page">{head}{filters}{isNoAccess(load.error)
       ? <NoAccessState message={refusal(load.error, lang, ['', ''])} />
@@ -37,7 +36,7 @@ export function SourcesPage() {
   const bars = (rows: ResultsLine[], label: string) => <BarList label={label} format={(v) => num(v)} valueLabel={t('عملاء', 'Clients')}
     items={rows.filter((r) => r.interested > 0).map((r) => {
       const w = sourceWords(r.key, lang);
-      return { key: r.key, label: w.label, value: r.interested, tone: r.key === 'not_recorded' ? 'quiet' as const : 'earth' as const,
+      return { key: r.key, label: w.label, value: r.interested, tone: r.key === 'not_recorded' ? 'quiet' as const : 'shade' as const,
         hint: r.sales ? t(`المبيعات: ${num(r.sales)}`, `Sales: ${num(r.sales)}`) : w.hint ?? undefined };
     })} />;
   const moved = s.pairs.filter((p) => p.first !== p.last).slice(0, 8);

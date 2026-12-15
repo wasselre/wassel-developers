@@ -48,3 +48,4 @@ a.mr-row:hover, a.mr-row:focus-visible { background: var(--standard-cream); }
   .mr-issue .mr-section > .standard-field, .mr-issue .mr-steps, .mr-issue .mr-actions, .mr-issue [role='alert'] { display: none; }
   .mr-print { gap: 12px; }
 }
+.mr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8) var(--standard-space-16); }

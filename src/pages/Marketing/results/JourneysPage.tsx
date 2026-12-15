@@ -14,7 +14,7 @@ import {
 } from '@/lib/marketingResults';
 import { MarketingFilterRow, type MarketingFilter } from '../MarketingFilterRow';
 import { MarketingPageHead } from '../MarketingPageHead';
-import { controlFilters, isNoAccess, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
+import { isNoAccess, PeriodChoice, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
 
 const PAGE = 50;
 type Step = JourneysReport['step'];
@@ -55,8 +55,8 @@ export function JourneysPage() {
         'كيف وصل كل عميل وإلى أين وصل: أول مصدر، وآخر ما تواصل منه، والزيارة، والحجز الموقّع، والبيع ومدته. «المسارات الأكثر» تجمع العملاء حسب أول مصدر وآخر خطوة بلغوها. اسم العميل يظهر لمن يرى العميل في المبيعات فقط.',
         'How each client arrived and how far they went: first source, what last touched them, the visit, the signed reservation, the sale and how long it took. «Most common paths» groups clients by first source and the last step they reached. A client’s name shows only to someone who sees the client in Sales.')} />
   );
-  const filters = <MarketingFilterRow label={t('تصفية الرحلات', 'Filter journeys')} filters={[...controlFilters(c, lang), stepFilter]}
-    onClear={() => { setOffset(0); c.clear(); setStep('any'); }} />;
+  const filters = <div className="mr-controls"><PeriodChoice c={c} lang={lang} /><MarketingFilterRow label={t('تصفية الرحلات', 'Filter journeys')} filters={[stepFilter]}
+    onClear={() => { setOffset(0); c.clear(); setStep('any'); }} /></div>;
   if (load.state === 'failed') {
     return <div className="mw-page mr-page">{head}{filters}{isNoAccess(load.error)
       ? <NoAccessState message={refusal(load.error, lang, ['', ''])} />

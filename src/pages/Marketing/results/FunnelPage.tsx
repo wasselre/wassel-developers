@@ -19,7 +19,7 @@ import { MarketingPageHead } from '../MarketingPageHead';
 import { CostPerReservation } from '../paidAds/CostPerReservation';
 import { lineLabel } from './labels';
 import { ResultsTable } from './ResultsTable';
-import { controlFilters, CoverageNote, isNoAccess, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
+import { controlFilters, CoverageNote, PeriodChoice, isNoAccess, refusal, Section, useLang, useLoad, useResultsControls, type Lang } from './shared';
 
 const GROUPS: ResultsGroup[] = ['campaign', 'source', 'project', 'month'];
 
@@ -50,8 +50,11 @@ export function FunnelPage() {
         'From new interested clients to visits, signed reservations, sales and their value, then spend and the return on it. Every number comes from Sales records; spend comes from Meta’s imported numbers and the spend recorded on campaigns. What is not known stays unknown and never becomes zero. «What happened in the period» counts each step on its day; «The period’s clients to date» follows the clients who arrived in the period to today, so a sale counts for its campaign even months later.')} />
   );
   const filters = (
-    <MarketingFilterRow label={t('تصفية النتائج', 'Filter results')} filters={controlFilters(c, lang, { basis: true, model: true })}
+    <div className="mr-controls">
+      <PeriodChoice c={c} lang={lang} />
+      <MarketingFilterRow label={t('تصفية النتائج', 'Filter results')} filters={controlFilters(c, lang, { basis: true, model: true })}
       onClear={c.clear} />
+    </div>
   );
 
   if (load.state === 'failed') {
@@ -125,7 +128,7 @@ export function Funnel({ report, lang }: { report: ResultsReport; lang: Lang }) 
   ];
   return <>
     <BarList label={ar ? 'من الاهتمام إلى البيع' : 'From interest to sale'} format={(v) => num(v)}
-      items={steps.map((s) => ({ key: s.key, label: s.label, value: s.value, tone: s.key === 'sales' ? 'success' : 'earth',
+      items={steps.map((s) => ({ key: s.key, label: s.label, value: s.value, tone: s.key === 'sales' ? 'success' : 'shade',
         hint: s.from === null ? undefined : rateWords(rate(s.from, s.value)) }))} />
     {report.basis === 'period' && <p className="mr-quiet">{ar
       ? 'في «ما حدث في الفترة» تُعدّ كل خطوة في يومها، فقد يزيد البيع على حجوزات الفترة. لمسار العملاء أنفسهم اختر «عملاء الفترة حتى اليوم».'
@@ -138,6 +141,6 @@ export function Months({ report, lang }: { report: ResultsReport; lang: Lang }) 
   const rows = [...report.rows].filter((r) => /^\d{4}-\d{2}$/.test(r.key)).sort((a, b) => a.key.localeCompare(b.key));
   return <ColumnChart label={ar ? 'المهتمون الجدد كل شهر' : 'New interested clients each month'} format={(v) => num(v)}
     categories={rows.map((r) => ({ key: r.key, label: monthWords(r.key, lang).split(' ')[0] ?? r.key, fullLabel: monthWords(r.key, lang) }))}
-    series={[{ key: 'interested', label: ar ? 'مهتمون جدد' : 'New interested', tone: 'earth' }]}
+    series={[{ key: 'interested', label: ar ? 'مهتمون جدد' : 'New interested', tone: 'shade' }]}
     values={Object.fromEntries(rows.map((r) => [r.key, { interested: r.interested }]))} />;
 }

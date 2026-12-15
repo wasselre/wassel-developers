@@ -54,12 +54,12 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
         {demandMonths.length > 0 && <Section title={t('الطلب كل شهر', 'Demand each month')}>
           <ColumnChart label={t('المهتمون الجدد بالمشروع كل شهر', 'New clients interested in the project each month')} format={(v) => num(v)}
             categories={demandMonths.map((d) => ({ key: d.month, label: monthWords(d.month, lang).split(' ')[0] ?? d.month, fullLabel: monthWords(d.month, lang) }))}
-            series={[{ key: 'interested', label: t('مهتمون جدد', 'New interested'), tone: 'earth' }]}
+            series={[{ key: 'interested', label: t('مهتمون جدد', 'New interested'), tone: 'shade' }]}
             values={Object.fromEntries(demandMonths.map((d) => [d.month, { interested: d.interested }]))} />
         </Section>}
         {m.demand.sources_90_days.length > 0 && <Section title={t('من أين جاء المهتمون (90 يومًا)', 'Where the interested came from (90 days)')}>
           <BarList label={t('مصادر المهتمين بالمشروع', 'Sources of the project’s interested clients')} format={(v) => num(v)}
-            items={m.demand.sources_90_days.map((s) => ({ key: s.key, label: sourceLabel(s.key, lang), value: s.clients, tone: s.key === 'not_recorded' ? 'quiet' as const : 'earth' as const }))} />
+            items={m.demand.sources_90_days.map((s) => ({ key: s.key, label: sourceLabel(s.key, lang), value: s.clients, tone: s.key === 'not_recorded' ? 'quiet' as const : 'shade' as const }))} />
         </Section>}
       </div>}
       {m.campaigns && <Section title={t('الحملات', 'Campaigns')}>

@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { riyadhDay } from '@/lib/deals/deals';
 import { coverageDay } from '@/lib/paidAds/coverage';
@@ -43,7 +44,7 @@ export function refusal(reason: unknown, lang: Lang, fallback: [string, string])
 }
 export const isNoAccess = (reason: unknown) => refusalCode(reason) === 'permission_required';
 
-export const PERIOD_DAYS = [30, 90, 180, 365] as const;
+export const PERIOD_DAYS = [30, 90, 180] as const;
 const read = (search: string, key: string) => new URLSearchParams(search).get(key);
 
 export interface ResultsControls {
@@ -61,30 +62,35 @@ export interface ResultsControls {
   link: (path: string) => string;
 }
 
-/** The choices every view shares, read from and written to the address. */
+/**
+ * The choices every view shares, read from and written to the address. A choice shows at once: the page keeps what was
+ * chosen until the address (which the router updates a moment later, as a transition) says the same.
+ */
+type Choices = { days: string | null; basis: string | null; model: string | null };
+const choicesOf = (search: string): Choices => ({ days: read(search, 'days'), basis: read(search, 'basis'), model: read(search, 'model') });
 export function useResultsControls(): ResultsControls {
   const location = useLocation();
   const navigate = useNavigate();
   const s = useStudio();
   const { clientId } = useMarketingClient();
-  const asked = Number(read(location.search, 'days'));
+  const [chosen, setChosen] = useState<{ search: string; choices: Choices } | null>(null);
+  const choices = chosen?.choices ?? choicesOf(location.search);
+  useEffect(() => { setChosen(null); }, [location.search]);
+  const asked = Number(choices.days);
   const days = (PERIOD_DAYS as readonly number[]).includes(asked) ? asked : 90;
-  const basis: ResultsBasis = read(location.search, 'basis') === 'cohort' ? 'cohort' : 'period';
-  const model: ResultsModel = read(location.search, 'model') === 'first' ? 'first' : 'last';
+  const basis: ResultsBasis = choices.basis === 'cohort' ? 'cohort' : 'period';
+  const model: ResultsModel = choices.model === 'first' ? 'first' : 'last';
   const today = riyadhDay(new Date());
   const { from, to } = useMemo(() => lastDays(days, today), [days, today]);
-  const set = useCallback((key: 'days' | 'basis' | 'model', value: string | null) => {
+  const write = useCallback((next: Choices) => {
     const params = new URLSearchParams(location.search);
-    if (value === null) params.delete(key); else params.set(key, value);
+    (Object.keys(next) as (keyof Choices)[]).forEach((k) => { const v = next[k]; if (v === null) params.delete(k); else params.set(k, v); });
     const q = params.toString();
+    setChosen({ search: location.search, choices: next });
     navigate({ pathname: location.pathname, search: q ? `?${q}` : '' }, { replace: true });
   }, [location.pathname, location.search, navigate]);
-  const clear = useCallback(() => {
-    const params = new URLSearchParams(location.search);
-    ['days', 'basis', 'model'].forEach((k) => params.delete(k));
-    const q = params.toString();
-    navigate({ pathname: location.pathname, search: q ? `?${q}` : '' }, { replace: true });
-  }, [location.pathname, location.search, navigate]);
+  const set = useCallback((key: 'days' | 'basis' | 'model', value: string | null) => write({ ...choices, [key]: value }), [choices, write]);
+  const clear = useCallback(() => write({ days: null, basis: null, model: null }), [write]);
   const link = useCallback((path: string) => {
     const params = new URLSearchParams(location.search);
     const q = params.toString();
@@ -93,14 +99,10 @@ export function useResultsControls(): ResultsControls {
   return { days, basis, model, from, to, client: clientId, project: s.project || null, set, clear, link };
 }
 
-/** The period, and (where the view uses them) the basis and the model, as compact filters in one row. */
+/** The basis and the model, where the view uses them, as compact filters in one row; the period is PeriodChoice. */
 export function controlFilters(c: ResultsControls, lang: Lang, parts: { basis?: boolean; model?: boolean } = {}): MarketingFilter[] {
   const ar = lang === 'ar';
-  const out: MarketingFilter[] = [{
-    key: 'days', label: ar ? 'الفترة' : 'Period', value: String(c.days), home: '90',
-    options: PERIOD_DAYS.map((d) => ({ value: String(d), label: ar ? (d === 365 ? 'آخر سنة' : `آخر ${d} يومًا`) : (d === 365 ? 'Last year' : `Last ${d} days`) })),
-    onChange: (v) => c.set('days', v === '90' ? null : v),
-  }];
+  const out: MarketingFilter[] = [];
   if (parts.basis) out.push({
     key: 'basis', label: ar ? 'طريقة العد' : 'Counting', value: c.basis,
     options: [
@@ -118,6 +120,13 @@ export function controlFilters(c: ResultsControls, lang: Lang, parts: { basis?: 
     onChange: (v) => c.set('model', v === 'last' ? null : v),
   });
   return out;
+}
+
+/** The period as the standard choice buttons, «آخر 90 يومًا» at first (fix-mkt-chips, P1.2). */
+export function PeriodChoice({ c, lang }: { c: ResultsControls; lang: Lang }) {
+  const ar = lang === 'ar';
+  return <ChoiceButtons label={ar ? 'الفترة' : 'Period'} value={String(c.days)} onChange={(v) => c.set('days', v === '90' ? null : v)}
+    options={PERIOD_DAYS.map((d) => ({ value: String(d), label: ar ? `آخر ${d} يومًا` : `Last ${d} days` }))} />;
 }
 
 export type Load<T> = { state: 'loading' } | { state: 'failed'; error: unknown } | { state: 'ready'; value: T };

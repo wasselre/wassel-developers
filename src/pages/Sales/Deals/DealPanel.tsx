@@ -22,7 +22,7 @@ import { inventoryAction } from '@/lib/inventory/client';
 import ReservationGates, { ReservationGateActionsContext } from '@/pages/ProjectsInventory/ReservationGates';
 import {
   CLIENT_EVENTS, DealsApiContext, dealFlags, dealStage, eventLabel, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
-  riyadhDay, type DealAction, type DealFlag, type DealRow, type DealStage, type FinancingStatus,
+  riyadhDay, UNIT_OFF_SALE, type DealAction, type DealFlag, type DealRow, type DealStage, type FinancingStatus,
 } from '@/lib/deals/deals';
 import { dealError, dealMoneyError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
@@ -51,10 +51,10 @@ import '@/pages/Sales/Brokers/brokersStandard.css';
 export interface DealFiles { upload: (file: File, reservation: AppRecord) => Promise<string>; open: (fileId: string) => Promise<void> }
 
 const words = (e: unknown, isAr: boolean) => dealError(e, isAr);
-const DANGER_FLAGS = new Set<DealFlag>(['unit_taken', 'hold_ended']);
+const DANGER_FLAGS = new Set<DealFlag>(['unit_taken', 'unit_paused', 'hold_ended']);
 /** Where each thing a deal waits for is done on the record (U1): a flag chip takes the person there. */
 const FLAG_SECTION: Record<DealFlag, string> = {
-  unit_taken: 'deal-reservation', expiring: 'deal-reservation', hold_ended: 'deal-reservation', not_sent: 'deal-reservation', awaiting_confirmation: 'deal-reservation',
+  unit_taken: 'deal-reservation', unit_paused: 'deal-reservation', expiring: 'deal-reservation', hold_ended: 'deal-reservation', not_sent: 'deal-reservation', awaiting_confirmation: 'deal-reservation',
   refund_pending: 'deal-money', choose_method: 'deal-method', financing_stale: 'deal-financing', financing_decision: 'deal-financing',
   transfer_overdue: 'deal-transfer', handover_unplanned: 'deal-handover', handover_overdue: 'deal-handover',
 };
@@ -151,6 +151,8 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const stepsReason = !canWrite ? t('لا تملك تعديل هذه الصفقة.', 'You cannot change this deal.') : holdEnded ? t('انتهت مدة الحجز؛ يمدّدها مدير المبيعات أولاً.', 'The hold has ended; a sales manager extends it first.') : undefined;
   // A request whose unit another reservation won (Nuzul audit I02).
   const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold');
+  // Leased, under repair, unfit or held since the request (the state carries the unit's sale status).
+  const unitOffSale = live.status === 'draft' && !unitTaken && UNIT_OFF_SALE.has(state?.unit_status ?? ''); // unit-status-ok: app_deal_action's sale status
   const reservation: AppRecord = stored ?? ({ id: row.id, model_id: rmId, data: r, created_at: row.created_at, updated_at: row.updated_at, version: 1 } as unknown as AppRecord);
   const upload = async (file: File) => files.upload(file, reservation);
   const openFile = (id: string) => { void files.open(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', words)))); };
@@ -169,6 +171,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   // U1 / BW-1: the next step right after the header: what to do, why, and a way to it.
   const next: { title: string; section: string } | null = !state || stage === 'completed' || stage === 'closed' ? null
     : unitTaken ? { title: t('ألغِ هذا الطلب أو احجز للعميل وحدة أخرى', 'Cancel this request or reserve another unit for the client'), section: 'deal-reservation' }
+    : unitOffSale ? { title: t('انتظر عودة الوحدة للبيع أو احجز للعميل وحدة أخرى', 'Wait for the unit to be back on sale, or reserve another unit for the client'), section: 'deal-reservation' }
       : stage === 'refund' ? { title: money?.state ? MONEY_STATE[money.state].waiting?.[isAr ? 0 : 1] ?? '' : '', section: 'deal-money' }
         : holdEnded ? { title: state.can_extend ? t('مدّد الحجز', 'Extend the hold') : t('اطلب تمديد الحجز من مدير المبيعات', 'Ask a sales manager to extend the hold'), section: 'deal-reservation' }
           : stage === 'requested' ? { title: t('أكمل خطوات الحجز وأكّده', 'Finish the reservation steps and confirm it'), section: 'deal-reservation' }
@@ -233,6 +236,9 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
             {unitTaken && <p role="alert" className="brokers-note brokers-note--danger">
               {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب وقرار المبلغ إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
                 'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason and the decision on what the client paid, or reserve another unit for them.')}</p>}
+            {unitOffSale && <p role="alert" className="brokers-note brokers-note--danger">
+              {t('الوحدة متوقفة عن البيع الآن (مؤجرة أو تحت الصيانة أو غير صالحة للاستخدام أو موقوفة)، فلا يمكن تأكيد هذا الطلب حتى تعود للبيع. لا تطلب من العميل دفعًا الآن، أو احجز له وحدة أخرى.',
+                'The unit is off sale for now (leased, under repair, not fit for use or blocked), so this request cannot be confirmed until it is back on sale. Do not ask the client to pay now, or reserve another unit for them.')}</p>}
             <div className="brokers-legacy" data-legacy="reservation-gates">
               {(live.status === 'cancelled' || live.status === 'expired') && <Facts items={[
                 { label: t('الحالة', 'Status'), value: live.status === 'cancelled' ? t('أُلغي الحجز', 'Cancelled') : t('انتهت مدته', 'Expired') },

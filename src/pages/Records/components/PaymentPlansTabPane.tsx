@@ -18,6 +18,7 @@ import SendPaymentPlansModal from '@/pages/Chats/components/SendPaymentPlansModa
 import { arabicCount, type ArabicNoun } from '@/lib/arabicCount';
 
 const PLANS: ArabicNoun = { one: 'خطة واحدة', two: 'خطتان', few: 'خطط', many: 'خطة', other: 'خطة', zero: 'لا خطط' };
+const enCount = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const UNITS: ArabicNoun = { one: 'وحدة واحدة', two: 'وحدتين', few: 'وحدات', many: 'وحدة', other: 'وحدة' };
 
 /**
@@ -188,10 +189,10 @@ export default function PaymentPlansTabPane({
             {isProject
               ? isAr
                 ? `${arabicCount(rows.length, PLANS)} · أقل دفعة مقدمة ${entryDown}% · محسوبة من ${arabicCount(unitsOfProject.length, UNITS)}`
-                : `${rows.length} plans available · entry down payment ${entryDown}% · rolled up from ${unitsOfProject.length} units`
+                : `${enCount(rows.length, 'plan')} · entry down payment ${entryDown}% · rolled up from ${enCount(unitsOfProject.length, 'unit')}`
               : isAr
                 ? `${arabicCount(rows.length, PLANS)} لهذه الوحدة · أقل دفعة مقدمة ${entryDown}%`
-                : `${rows.length} plans on this unit · entry down payment ${entryDown}%`}
+                : `${enCount(rows.length, 'plan')} on this unit · entry down payment ${entryDown}%`}
           </p>
           {/* Off-plan disclosure — a payment plan is a timing conversation, so
               the status sits next to it here too, not only on the sent copy. */}

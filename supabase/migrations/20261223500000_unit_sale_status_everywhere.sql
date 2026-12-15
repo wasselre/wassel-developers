@@ -23,9 +23,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     -- A legacy construction status is never read as a hold (as commercialStatus in src/lib/inventory/commercial.ts).
     WHEN d->>'unit_status' = 'blocked'
       OR (coalesce(d->>'management_hold', 'false') = 'true' AND coalesce(d->>'unit_status', '') <> 'under_construction') THEN 'blocked'
-    WHEN d->>'unit_status' IN ('available', 'under_construction', 'متاح', 'متاحة', 'under_offer') AND d->>'sale_closed_by_lease' = 'true' THEN 'leased'
-    -- A repair or an unfit unit pauses the sale, a request not yet firm included: confirming it is refused
-    -- (unit_sale_gate), so the list does not count it open.
+    -- A lease closes the sale; a repair or an unfit unit pauses it. A request not yet firm is included in both:
+    -- confirming it is refused (unit_sale_gate: unit_leased, unit_paused), so the list does not count it open.
+    WHEN d->>'unit_status' IN ('available', 'under_construction', 'متاح', 'متاحة', 'under_offer', 'requested_reservation')
+         AND d->>'sale_closed_by_lease' = 'true' THEN 'leased'
     WHEN d->>'unit_status' IN ('available', 'under_construction', 'متاح', 'متاحة', 'under_offer', 'requested_reservation')
          AND d->>'sale_paused_for_repair' = 'true' THEN CASE WHEN d->>'sale_paused_unfit' = 'true' THEN 'not_usable' ELSE 'under_repair' END
     WHEN d->>'unit_status' = 'under_offer' THEN 'under_offer'
@@ -34,7 +35,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN d->>'unit_status' IN ('reserved', 'محجوز', 'محجوزة') THEN 'reserved'
     WHEN d->>'unit_status' IN ('sold', 'مباع', 'مباعة') THEN 'sold'
     ELSE 'unknown' END $$;
-REVOKE ALL ON FUNCTION app_private.unit_list_status(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.unit_list_status(jsonb) FROM PUBLIC, anon;
+-- A pure reading of the row the caller already has; unit_offered, which the caller's own material read runs
+-- (20261109100000_library_reach.sql), calls it as the signed-in person.
+GRANT EXECUTE ON FUNCTION app_private.unit_list_status(jsonb) TO authenticated;
 
 -- Offered to buyers, brokers, the assistant and the website: open for sale and held for nobody.
 CREATE OR REPLACE FUNCTION app_private.unit_offered(d jsonb) RETURNS boolean
@@ -111,7 +115,7 @@ END $f$;
 -- The patcher: replace text in a function's definition, everywhere it occurs; a missing text is an error.
 CREATE FUNCTION pg_temp.patch(p_name text, p_old text, p_new text, p_regex boolean DEFAULT false) RETURNS void
 LANGUAGE plpgsql AS $$
-DECLARE f oid; def text; nd text;
+DECLARE f oid; def text; nd text; found boolean := false;
 BEGIN
   FOR f IN SELECT p.oid FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
             WHERE s.nspname IN ('public', 'app_private') AND p.proname = p_name LOOP
@@ -119,7 +123,9 @@ BEGIN
     nd := CASE WHEN p_regex THEN regexp_replace(def, p_old, p_new, 'g') ELSE replace(def, p_old, p_new) END;
     IF nd = def THEN RAISE EXCEPTION '%: text not found: %', p_name, left(p_old, 140); END IF;
     EXECUTE nd;
+    found := true;
   END LOOP;
+  IF NOT found THEN RAISE NOTICE '%: not present, left alone', p_name; END IF;
 END $$;
 
 -- The sale part reads imported "available" as the list does.
@@ -161,6 +167,16 @@ SELECT pg_temp.patch(n, $p$'status', u.data->>'unit_status'$p$, $p$'status', app
 SELECT pg_temp.patch('app_deal_action', $p$'unit_status', (SELECT data->>'unit_status' FROM public.records WHERE id$p$,
   $p$'unit_status', (SELECT app_private.unit_list_status(data) FROM public.records WHERE id$p$);
 
+-- New reservation requests (the website, the assistant): one on a unit not for sale is unit_unavailable.
+SELECT pg_temp.patch('reservation_request_create', $p$coalesce(u.data->>'management_hold', 'false') <> 'true'
+              AND u.data->>'unit_status' IN ('available', 'under_offer', 'requested_reservation')$p$,
+  $p$app_private.unit_list_status(u.data) IN ('available', 'under_offer', 'requested_reservation')$p$);
+-- Marketing's price-change warnings: only a unit on offer counts.
+SELECT pg_temp.patch('mkt_flag_price_trg', $p$coalesce(nullif(r.data->>'unit_status', ''), 'available') <> 'available'$p$,
+  $p$NOT app_private.unit_offered(r.data)$p$);
+-- The PM unit record's "developer's sales status".
+SELECT pg_temp.patch('pm_unit_facts', $p$'sales_status', r.data->>'unit_status')$p$, $p$'sales_status', app_private.unit_list_status(r.data))$p$);
+
 -- Home and Property Management's unit search.
 SELECT pg_temp.patch('app_home_period', $p$coalesce(un.data->>'unit_status', 'available') IN ($p$, $p$app_private.unit_list_status(un.data) IN ($p$);
 SELECT pg_temp.patch('app_pm_inventory_search', $p$'sales_status', r.data->>'unit_status'$p$, $p$'sales_status', app_private.unit_list_status(r.data)$p$);
@@ -173,21 +189,41 @@ SELECT pg_temp.patch('wassell_market_area_stats',
   $p$app_private.unit_list_status(un.data) = 'available'$p$, true);
 
 -- Every unit gets its sale_status now, before the sold-out warnings start reading it (so none fires for the
--- backfill itself).
-DO $$ DECLARE was text := current_setting('app.inventory_action', true); BEGIN
+-- backfill itself). The two project triggers skip these rows (app.shared_unit_backfill, as unit_sale_gate does),
+-- and each project is counted and touched once at the end, so the cost grows with the units, not their square.
+-- Every unit's version moves once: devices fetch the units again on their next catch-up.
+SELECT pg_temp.patch('inventory_rollup_trigger', $p$BEGIN
+ IF (SELECT name FROM public.models$p$, $p$BEGIN
+ IF current_setting('app.shared_unit_backfill', true) = 'on' THEN RETURN NULL; END IF;
+ IF (SELECT name FROM public.models$p$);
+SELECT pg_temp.patch('tg_records_touch_project_on_unit_change', $p$BEGIN
+  IF TG_OP = 'DELETE' THEN$p$, $p$BEGIN
+  IF current_setting('app.shared_unit_backfill', true) = 'on' THEN RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END; END IF;
+  IF TG_OP = 'DELETE' THEN$p$);
+DO $$ DECLARE was text := current_setting('app.inventory_action', true); sys text := current_setting('wassell.system_write', true);
+  p uuid; touch boolean := to_regprocedure('public._touch_project(text,uuid)') IS NOT NULL;
+BEGIN
   PERFORM set_config('app.inventory_action', 'on', true);
+  PERFORM set_config('app.shared_unit_backfill', 'on', true);
+  PERFORM set_config('wassell.system_write', 'unit_sale_status', true);
   UPDATE public.records SET data = data
    WHERE model_id = (SELECT id FROM public.models WHERE name = 'units')
      AND (data->>'sale_status' IS DISTINCT FROM app_private.unit_list_status(data) OR data->>'sale_paused_for_repair' = 'true');
+  PERFORM set_config('app.shared_unit_backfill', '', true);
+  PERFORM set_config('wassell.system_write', coalesce(sys, ''), true);
   PERFORM set_config('app.inventory_action', coalesce(was, ''), true);
+  FOR p IN SELECT DISTINCT app_private.inventory_id(data->'project_id') FROM public.records
+            WHERE model_id = (SELECT id FROM public.models WHERE name = 'units') AND app_private.inventory_id(data->'project_id') IS NOT NULL LOOP
+    PERFORM app_private.inventory_project_totals(p);
+    IF touch THEN EXECUTE 'SELECT public._touch_project($1::text, public._rollups_all_projects_model_id())' USING p; END IF;
+  END LOOP;
 END $$;
 
 -- Marketing's sold-out warnings follow the sale status: a unit leased or paused leaves its type's stock.
 SELECT pg_temp.patch('mkt_flag_sold_out_trg', $p$data->>'unit_status'$p$, $p$data->>'sale_status'$p$);
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_mkt_flag_sold_out' AND tgrelid = 'public.records'::regclass) THEN
-    DROP TRIGGER zz_mkt_flag_sold_out ON public.records;
-    CREATE TRIGGER zz_mkt_flag_sold_out AFTER UPDATE OF data ON public.records FOR EACH ROW
+    CREATE OR REPLACE TRIGGER zz_mkt_flag_sold_out AFTER UPDATE OF data ON public.records FOR EACH ROW
       WHEN ((old.data ->> 'sale_status') IS DISTINCT FROM (new.data ->> 'sale_status')) EXECUTE FUNCTION app_private.mkt_flag_sold_out_trg();
   END IF;
 END $$;

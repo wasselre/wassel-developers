@@ -975,6 +975,8 @@ await test('one sale status: every reader offers only what the list calls availa
     [{ unit_status: 'whatever' }, 'unknown', false],
   ];
   for (const [d, status, offered] of cases) assert.deepEqual(await read(d), { s: status, o: offered }, JSON.stringify(d));
+  assert.equal(await asUser(U.owner, () => scalar(`select app_private.unit_offered('{"unit_status":"available"}'::jsonb)`)), true,
+    'a signed-in person reads it, as the material read does');
   const unit = await mkUnit();
   await setData(unit, { unit_status: 'available', sale_status: 'sold' });
   assert.equal((await data(unit)).sale_status, 'available', 'kept by the server, never by a save');
@@ -986,6 +988,9 @@ await test('one sale status: every reader offers only what the list calls availa
   assert.equal((await data(unit)).sale_status, 'requested_reservation');
   await setData(unit, { unit_status: 'متاح' });
   assert.equal((await scalar(`select (app_private.unit_parts($1)->'sale'->>'state')`, [unit])), 'available', 'the sale part reads imported Arabic as the list does');
+  await setData(unit, { unit_status: 'requested_reservation' });
+  await lease(await pmUnitOf(unit), 'active');
+  assert.equal((await data(unit)).sale_status, 'leased', 'a request made before a lease is not counted open');
 });
 
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

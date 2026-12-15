@@ -160,7 +160,7 @@ export function conditionWords(p: UnitParts, language: StandardLanguage): Words 
   switch (p.condition.state) {
     case 'under_construction': return { text: t('تحت الإنشاء', 'Under construction'), tone: 'sand' };
     case 'under_maintenance': return { text: t('تحت الصيانة', 'Under repair'), tone: 'sand' };
-    case 'not_usable': return { text: t('لا يصلح للسكن الآن', 'Not fit to live in now'), tone: 'danger' };
+    case 'not_usable': return { text: t('لا يصلح للاستخدام الآن', 'Not fit for use now'), tone: 'danger' };
     default: return { text: t('جاهز', 'Ready'), tone: 'success' };
   }
 }

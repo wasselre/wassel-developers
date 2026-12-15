@@ -299,6 +299,8 @@ export const plansApi = {
   attach: (p: { plan_id: string; content_ids?: string[]; batch_id?: string; move?: boolean; detach?: boolean }) => call<{ attached?: number; detached?: number }>('app_mkt_plan_attach', { p }),
   send: (id: string, note?: string | null) => call<ApprovalRequest>('app_mkt_plan_send', { p_id: id, p_note: note ?? null }),
   suggest: (p: PlanInput) => call<PlanFile>('app_mkt_plan_suggest', { p }),
+  /** Of these projects, the ones that belong to the client. */
+  clientProjects: (client: string, projects: string[]) => call<string[]>('app_mkt_plan_client_projects', { p_client: client, p_projects: projects }),
 };
 
 export const approvalsApi = {
@@ -309,6 +311,7 @@ export const approvalsApi = {
 };
 
 export const agentLogApi = {
-  list: (q: { client: string | null; area?: AgentArea | null; before?: string | null; limit?: number }) =>
-    call<AgentLog>('app_mkt_agent_log_list', { p_client: q.client, p_area: q.area ?? null, p_before: q.before ?? null, p_limit: q.limit ?? 30 }),
+  list: (q: { client: string | null; project?: string | null; area?: AgentArea | null; before?: string | null; limit?: number }) =>
+    call<AgentLog>('app_mkt_agent_log_list', { p_client: q.client, p_area: q.area ?? null, p_before: q.before ?? null, p_limit: q.limit ?? 30,
+      ...(q.project ? { p_project: q.project } : {}) }),
 };

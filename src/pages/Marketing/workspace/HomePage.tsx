@@ -21,6 +21,7 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { AgentLogCard } from '../home/AgentLog';
 import { ApprovalsCard } from '../home/Approvals';
+import { OpportunitiesCard } from '../home/Opportunities';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useAssetUrls } from '../lib/assetUrls';
 import { displayNumber } from '../lib/displayNumber';
@@ -317,6 +318,7 @@ export function HomePage() {
         <div className="mw-home__col">
           {!narrow && <WeekPosts posts={posts} today={today} />}
           {startBeside && start}
+          <OpportunitiesCard />
           <AgentLogCard />
           {readiness && <ReadinessSummary readiness={readiness} steps={steps.length === 1 ? steps : []} />}
         </div>

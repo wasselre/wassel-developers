@@ -33,7 +33,7 @@ export function AgentLogCard() {
   const read = useCallback(async (before?: string) => {
     const mine = ++ticket.current;
     try {
-      const log = await agentLogApi.list({ client: clientId, before: before ?? null, limit: PAGE });
+      const log = await agentLogApi.list({ client: clientId, project: s.project || null, before: before ?? null, limit: PAGE });
       if (mine !== ticket.current) return true;
       setEntries((was) => (before ? [...(was ?? []), ...log.entries] : log.entries));
       if (!before) setSince(log.since_yesterday);
@@ -45,7 +45,7 @@ export function AgentLogCard() {
       if (mine === ticket.current) setFailure((was) => ({ message: plansRefusal(e, ar, ['تعذّر تحميل سجل الوكيل.', 'The agent’s log could not be loaded.']), attempt: (was?.attempt ?? 0) + 1 }));
       return false;
     }
-  }, [clientId, ar]);
+  }, [clientId, s.project, ar]);
   useEffect(() => { if (!canView) return undefined; setEntries(null); void read(); return () => { ticket.current += 1; }; }, [read, canView]);
   if (!canView) return null;
 

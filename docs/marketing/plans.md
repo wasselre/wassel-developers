@@ -20,6 +20,11 @@ All four live in `app_mkt_plans` with `kind`; stages in `app_mkt_plan_stages`, s
 work in `app_mkt_plan_items`, every change in `app_mkt_plan_changes` (with a snapshot when the plan was approved or sent,
 so a version can be compared with today).
 
+A plan belongs to one marketing client, so with more than one client New plan offers only the chosen client's projects:
+`app_mkt_plan_client_projects(client, projects)` (`plans.view` and sight of that client) keeps those of the given
+projects that belong to the client. Changing the client drops projects that are not its own; `app_mkt_plan_save` still
+refuses a project of another client. The rendered check is `scripts/product/rendered/marketing-plans.mjs`.
+
 ## Each piece of work belongs to one plan, and its money counts once
 
 - A post (`mos_content.mkt_plan_id`), a campaign (`mos_campaigns.mkt_plan_id`) or a line of work belongs to exactly one plan.

@@ -3,7 +3,7 @@
  * and goal. The same form asks the agent for a draft instead: it fills stages, shares, pace and themes, each with its
  * reason, and nothing is sent or approved until a person does it.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FormRow, MoneyField, TextField } from '@/components/ui/standard/Field';
@@ -50,7 +50,24 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
     else if (k === 'launch') { setStartsOn(next); setEndsOn(monthEnd(addMonths(next, 5))); }
   };
   const annuals = useMemo(() => plans.filter((p) => p.kind === 'annual' && !p.archived_at && (!client || p.mkt_client_id === client)), [plans, client]);
-  const projectOptions = s.data.projects.map((p) => ({ value: p.id, label: p.project_name }));
+  // With more than one client, only the chosen client's projects are offered (the server refuses a mix anyway).
+  const [owned, setOwned] = useState<{ client: string; ids: string[] } | null>(null);
+  const allIds = useMemo(() => s.data.projects.map((p) => p.id), [s.data.projects]);
+  useEffect(() => {
+    if (!manyClients || !client) return undefined;
+    let live = true;
+    plansApi.clientProjects(client, allIds)
+      .then((ids) => { if (live) setOwned({ client, ids }); })
+      .catch((e: unknown) => { console.error('[marketing] client projects', e); if (live) setOwned({ client, ids: allIds }); });
+    return () => { live = false; };
+  }, [manyClients, client, allIds]);
+  const ownIds = !manyClients || !client ? null : owned?.client === client ? owned.ids : [];
+  useEffect(() => {
+    if (!ownIds) return;
+    if (project && !ownIds.includes(project)) setProject('');
+    if (projects.some((id) => !ownIds.includes(id))) setProjects((was) => was.filter((id) => ownIds.includes(id)));
+  }, [ownIds, project, projects]);
+  const projectOptions = s.data.projects.filter((p) => !ownIds || ownIds.includes(p.id)).map((p) => ({ value: p.id, label: p.project_name }));
 
   const input = (): PlanInput => ({
     kind,

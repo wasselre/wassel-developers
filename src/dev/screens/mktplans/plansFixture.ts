@@ -139,7 +139,11 @@ setPlansPreviewRpc(async (fn, args = {}) => {
     case 'app_mkt_plan_file': return wait(file(String(args.p_id)));
     case 'app_mkt_plan_version': return wait({ version: 2, kind: 'approved', at: at(10), snapshot: { ...file(LAUNCH), budget: 360_000, starts_on: on(1, 20) } });
     case 'app_mkt_approvals_inbox': return wait({ waiting: plans[SEASON]!.status === 'pending' ? [request] : [], decided: [decided], me: uuid(4) });
-    case 'app_mkt_agent_log_list': return wait({ entries: args.p_before ? [] : log, since_yesterday: 2 });
+    case 'app_mkt_agent_log_list': {
+      const mine = args.p_project ? log.filter((e) => e.project_id === args.p_project) : log;
+      return wait({ entries: args.p_before ? [] : mine, since_yesterday: mine.length });
+    }
+    case 'app_mkt_plan_client_projects': return wait(args.p_projects ?? []);
     case 'app_mkt_plan_move': {
       const plan = plans[String(args.p_id)]!; const shift = (Date.parse(String(args.p_starts_on)) - Date.parse(plan.starts_on)) / 86_400_000;
       plan.starts_on = String(args.p_starts_on); plan.ends_on = iso(new Date(Date.parse(plan.ends_on) + shift * 86_400_000)); return wait(file(plan.id));

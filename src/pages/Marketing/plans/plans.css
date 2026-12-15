@@ -122,7 +122,7 @@ a.mp-rowline__name { text-decoration: none; }
 .mp-rowline--total .mp-rowline__name, .mp-rowline--total .mp-rowline__money { font-weight: var(--standard-weight-bold); }
 .mp-meter { display: flex; gap: 2px; block-size: 12px; border-radius: var(--standard-radius-chip); background: var(--standard-cream); overflow: hidden; }
 .mp-meter__part { block-size: 100%; background: var(--standard-sand); }
-.mp-meter__part--launch { background: var(--standard-earth); }
+.mp-meter__part--launch { background: var(--standard-shade); } /* earth is for the main button only (B3.2) */
 .mp-meter__part--seasonal { background: var(--standard-copper); }
 .mp-meter__part--monthly { background: var(--standard-sand); }
 
@@ -159,7 +159,7 @@ a.mp-rowline__name { text-decoration: none; }
   text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-day__entry--post { background: var(--standard-sand); }
 .mp-day__entry--post[data-loose] { background: var(--standard-white); outline: 1px dashed var(--standard-copper); outline-offset: -1px; }
-.mp-day__entry--campaign { background: var(--standard-earth); color: var(--standard-white); }
+.mp-day__entry--campaign { background: var(--standard-cream); box-shadow: inset 0 0 0 1px var(--standard-earth); color: var(--standard-shade); }
 .mp-day__entry--item { background: var(--standard-cream); border: 1px solid var(--standard-border-14); }
 .mp-day__more { font-size: var(--standard-text-13); color: var(--standard-earth); }
 .mp-agenda { display: grid; }

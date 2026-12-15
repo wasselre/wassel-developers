@@ -1,4 +1,4 @@
-# Marketing → «الرئيسية» Home: approvals and the agent's log
+# Marketing → «الرئيسية» Home: approvals, market opportunities and the agent's log
 
 Home (`/m`, `overview.view`) keeps its figures, «ما ينتظرك», the week's posts, the projects' journeys and readiness. Two
 cards join them, each filtered by the marketing client chosen at the top of Marketing and by the project filter.
@@ -29,8 +29,17 @@ can withdraw it.
 
 Every action of the marketing agent with its reason and outcome: done, proposed (and the decision on it, when it sent a
 request), held for a person, or failed. The title counts what it did since yesterday. Only the agent writes the log
-(`app_mkt_agent_note`, service role); people read it through `app_mkt_agent_log_list(client, area, before, limit)`,
-newest first, with «أقدم» for the rest.
+(`app_mkt_agent_note`, service role); people read it through
+`app_mkt_agent_log_list(client, area, before, limit, project)`, newest first, with «أقدم» for the rest. The chosen
+client and project narrow it, and its count since yesterday follows the same filter (migration `20261222400000`).
+
+## «فرص السوق» Market opportunities (Market's `market_watch.opportunities_view`)
+
+The newest four open opportunities from Market (`docs/marketing/market.md`), read with Market's own reader
+`app_mkt_market_opportunities(client, 'open')`: what it is, the action it proposes (content request, draft campaign,
+plan change), why, the competitor and project, and when. The chosen client narrows the read; the chosen project keeps
+that project's opportunities and those about no project. Deciding one happens on Market's page; the card only links
+there. It is hidden without the Market permission or the Market module, and adds no permission of its own.
 
 ## Permissions
 

@@ -335,6 +335,19 @@ await check('other areas keep their approval subjects', async () => {
   if (await scalar("select to_regclass('public.app_mkt_report_issues') is not null")) assert.ok(def.includes("'report'"));
 });
 
+await check('the agent\'s log reads by project, and a new plan is offered its client\'s projects only', async () => {
+  await rpc('manager', 'app_mkt_plan_suggest', { kind: 'launch', name: 'إطلاق للسجل', project_id: P1, starts_on: '2027-10-01', ends_on: '2027-12-31' });
+  const forP1 = (await rpc('manager', 'app_mkt_agent_log_list', null, null, null, 30, P1)).entries;
+  assert.ok(forP1.length >= 1 && forP1.every((e) => e.project_id === P1), JSON.stringify(forP1.map((e) => e.project_id)));
+  const all = (await rpc('manager', 'app_mkt_agent_log_list')).entries;
+  assert.ok(all.length > forP1.length, 'without a project every entry shows');
+  // P1 belongs to the company's own client; the agency client A owns none of them.
+  assert.deepEqual(await rpc('manager', 'app_mkt_plan_client_projects', DEFAULT, [P1, P2]), [P1, P2]);
+  const A = await scalar(`select id from app_mkt_clients where name_ar='عميل أ'`);
+  assert.deepEqual(await rpc('manager', 'app_mkt_plan_client_projects', A, [P1, P2]), []);
+  await refused(() => rpc('plain', 'app_mkt_plan_client_projects', A, [P1]), /mkt_client_denied|access_denied/);
+});
+
 await check('archiving a plan frees its posts and campaigns', async () => {
   await rpc('manager', 'app_mkt_plan_archive', SEASON, 'ألغي الموسم');
   assert.equal(await scalar('select mkt_plan_id from mos_campaigns where id=$1', [CAMP]), null);

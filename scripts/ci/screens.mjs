@@ -61,7 +61,7 @@ export const SLOW = {
   'property.mjs (computer_ar_work)': 293, 'property.mjs (computer_ar_money)': 387, 'property.mjs (computer_ar_leasing)': 452,
   'property.mjs (computer_en_work)': 291, 'property.mjs (computer_en_money)': 395, 'property.mjs (computer_en_leasing)': 444,
   'public-pages.mjs': 251, 'people-plan.mjs': 220, 'procurement-depth.mjs': 194,
-  'marketing.mjs': 193, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
+  'marketing.mjs': 193, 'marketing-plans.mjs': 90 /* est. */, 'finance-payees.mjs': 170, 'website.mjs': 156, 'hr-jobs.mjs': 150 /* est. */,
   'hr-settings.mjs': 143, 'account.mjs': 142, 'workspace-settings.mjs': 142, 'finance-costs.mjs': 138,
   'hr-availability.mjs': 133, 'hr-pay.mjs': 132, 'finance.mjs': 129, 'clientpage.mjs': 128, 'finance-exports.mjs': 126,
   'home.mjs': 124, 'company-admin.mjs': 121, 'forms.mjs': 121, 'files.mjs': 120, 'calling-onboarding.mjs': 118,

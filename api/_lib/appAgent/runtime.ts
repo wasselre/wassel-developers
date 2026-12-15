@@ -17,7 +17,6 @@ import { confirmStop } from '../whatsappStop.js';
 import { cloudLineForSend } from '../whatsappCloud/lines.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
-import { routeInquiry } from '../units/inquiryRoute.js';
 export async function rpc<T>(svc: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
     const { data, error } = await svc.rpc(name, args);
     if (error)
@@ -59,8 +58,8 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     if (cut || gap)
         logMemory('history_cut', { job: job.id, cut, older_hidden: gap });
     const plan = await planAgentTurn(context, generate);
-    // A renter goes to Property Management before the turn is saved, so the hand-over knows who owns them (review F3).
-    await routeRentInquiry(svc, context, plan);
+    // A renter goes to Property Management when the turn is saved, after its checks (wa_agent_commit, 20261228500000):
+    // opened before, the new contact made the save refuse the turn and the customer got no answer (scenario lab, 16 Dec).
     // The customer message this turn answered: a stop in the plan is dated by it, also when the turn itself is refused.
     const asked = [...context.messages].reverse().find(m => m.role === 'customer')?.id;
     const result = await rpc<{ committed: boolean; reason?: string; stopped?: boolean }>(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: asked ? { ...plan, answered_message_id: asked } : plan });
@@ -79,7 +78,6 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     }
     return result;
 }
-const ROUTE_LIMIT_MS = 5_000;
 /** Whether this company also rents out homes: it has a Property Management workspace (app_private.pm_ws). */
 export async function companyRents(svc: SupabaseClient): Promise<boolean> {
     try {
@@ -92,36 +90,6 @@ export async function companyRents(svc: SupabaseClient): Promise<boolean> {
         // Unknown means no: the assistant then never promises a renting team (review F2).
         console.warn('[appAgent] could not tell whether the company rents:', error instanceof Error ? error.message : String(error));
         return false;
-    }
-}
-/**
- * Someone looking for a home to rent (the turn hands the chat over as not_buying with intent rent, only in a company
- * that rents) gets a renting enquiry in Property Management «التأجير والعقود», on the same person: the chat's Sales
- * client, else its phone (shared unit, docs/shared-unit.md Inquiries). It runs before the turn is saved:
- *   - opened: Property Management owns the renter, so the hand-over stops being a Sales task (one owner, review F3);
- *   - refused or failed: the Sales task stays, its note saying why, so a person still answers.
- * A repeat is harmless: the database reuses an open enquiry. It never fails the turn.
- */
-export async function routeRentInquiry(svc: SupabaseClient, context: Pick<AgentContext, 'client_id' | 'chat_wid'>, plan: Pick<AgentPlan, 'actions'>, route = routeInquiry): Promise<void> {
-    const handoff = plan.actions.find(a => a.kind === 'handoff' && a.reason === 'not_buying' && a.intent === 'rent');
-    if (!handoff || handoff.kind !== 'handoff')
-        return;
-    // A phone only from a phone chat id (`…@c.us`, `…@s.whatsapp.net`); a hidden-number id (`@lid`) gives none.
-    const phone = /^(\d{6,15})@(?:c\.us|s\.whatsapp\.net)$/.exec(context.chat_wid)?.[1] ?? null;
-    const words = handoff.customer_words?.trim();
-    try {
-        // A short limit: the reply waits for this call (review RV F2).
-        await Promise.race([
-            route(svc, { intent: 'rent', person: { clientId: context.client_id || null, phone }, source: 'whatsapp', note: words ? `«${words}»` : handoff.note || null }),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout: routing took too long')), ROUTE_LIMIT_MS)),
-        ]);
-        handoff.task = false;
-        handoff.note = `${handoff.note} (renting enquiry opened in Property Management)`.trim();
-    }
-    catch (error) {
-        const code = (error instanceof Error ? error.message : String(error)).split(':')[0]!.slice(0, 60);
-        console.warn('[appAgent] renting inquiry not routed:', code);
-        handoff.note = `${handoff.note} (renting enquiry not opened: ${code})`.trim();
     }
 }
 export function assertAgentActivated(): void {

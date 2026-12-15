@@ -1,14 +1,13 @@
 /**
  * Buy or rent? (shared unit, owner 15 Dec 2026, docs/whatsapp/workspace.md): in a company that also rents, a customer
- * looking for a home to rent is handed over with intent rent, gets the renting line, and the server opens a renting
- * enquiry in Property Management on the same person; the hand-over then stops being a Sales task. Synthetic data only.
+ * looking for a home to rent is handed over with intent rent and gets the renting line. The save opens the renting
+ * enquiry in Property Management (wa_agent_commit, 20261228500000): scripts/test-assistant-renting-database.mjs checks it
+ * on every migration. Synthetic data only.
  */
 import { describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AgentAction, AgentContext } from '../../../src/lib/whatsappAgent/types.js';
+import type { AgentContext } from '../../../src/lib/whatsappAgent/types.js';
 import { renterTalk, TurnTools } from './tools.js';
 import { NOT_BUYING_LINE, RENTING_LINE, planAgentTurn, type Generate } from './brain.js';
-import { routeRentInquiry } from './runtime.js';
 import { companyPart, coreRules } from './prompt.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 
@@ -22,7 +21,6 @@ const call = (name: string, input: Record<string, unknown>) => ({ type: 'tool_us
 const text = (t: string) => ({ type: 'text' as const, text: t });
 const sequence = (...content: Array<Awaited<ReturnType<Generate>>['content']>): Generate =>
   vi.fn(async () => ({ content: content.shift() ?? [text('<no_reply>')], usage: { input_tokens: 1, output_tokens: 1 } }));
-const svc = {} as SupabaseClient;
 const rent = (said: string) => call('handoff_to_rep', { reason: 'not_buying', note: 'Wants to rent', customer_evidence: said, intent: 'rent' });
 
 describe('buy or rent', () => {
@@ -68,25 +66,5 @@ describe('buy or rent', () => {
   it('buying to rent out stays a buyer', async () => {
     const said = 'ابي اشتري شقة وأأجرها';
     await expect(new TurnTools(ctx(said)).execute('handoff_to_rep', { reason: 'not_buying', note: 'x', customer_evidence: said, intent: 'rent' })).rejects.toThrow(/buyer/);
-  });
-
-  it('routed: Property Management owns the renter and the Sales task is dropped; refused: the task stays with the reason', async () => {
-    const handoff = (): AgentAction => ({ kind: 'handoff', reason: 'not_buying', note: 'Wants to rent', intent: 'rent', customer_words: 'ابي استأجر شقة' });
-    const plan = { actions: [handoff()] };
-    const route = vi.fn(async () => ({ route: 'property' as const, enquiry_id: 'e', party_id: 'p', client_id: 'client-1', person_id: null }));
-    await routeRentInquiry(svc, { client_id: 'client-1', chat_wid: '966500000001@c.us' }, plan, route);
-    expect(route).toHaveBeenCalledWith(svc, { intent: 'rent', person: { clientId: 'client-1', phone: '966500000001' }, source: 'whatsapp', note: '«ابي استأجر شقة»' });
-    expect(plan.actions[0]).toMatchObject({ task: false, note: expect.stringContaining('Property Management') });
-
-    const refusedPlan = { actions: [handoff()] };
-    const refused = vi.fn(async () => { throw new Error('no_property_workspace: Renting needs the Property Management workspace'); });
-    await expect(routeRentInquiry(svc, { client_id: 'client-1', chat_wid: '966500000001@lid' }, refusedPlan, refused)).resolves.toBeUndefined();
-    expect(refused).toHaveBeenCalledWith(svc, expect.objectContaining({ person: { clientId: 'client-1', phone: null } }));
-    expect(refusedPlan.actions[0]).not.toHaveProperty('task', false);
-    expect(refusedPlan.actions[0]).toMatchObject({ note: expect.stringContaining('no_property_workspace') });
-
-    const none = vi.fn();
-    await routeRentInquiry(svc, { client_id: 'client-1', chat_wid: 'x@c.us' }, { actions: [{ kind: 'handoff', reason: 'not_buying', note: 'Job' }] }, none);
-    expect(none).not.toHaveBeenCalled();
   });
 });

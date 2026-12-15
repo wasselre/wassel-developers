@@ -35,7 +35,7 @@ export const BUILT_IN_SIGNALS: ReadonlyArray<[SignalTrigger, RegExp]> = [
   ['person_ask', /(?:ابي|ابغي|ابغى|اريد|ودي|ممكن) (?:اكلم|اتكلم|اتحدث|موظف|مندوب|احد)|كلموني|اتصلوا علي|اتصل علي|تواصلوا معي|رقم (?:المبيعات|الموظف)|(?:speak|talk) (?:to|with) (?:a |an |your )?(?:person|human|agent|someone|sales)|call me|real person/],
   ['complaint', /شكوي|اشتكي|مو راضي|غير راضي|خدمه سيئه|تاخرتوا علي|\bcomplain|terrible service|unacceptable/],
   ['negotiation', /اخر سعر|تخفيض|تنزل(?:ون)? السعر|نتفاوض|تفاوض علي السعر|\bnegotiate|lower the price|best price/],
-  ['reservation', /(?:ابي|ابغي|ابغى|اريد) احجز|كيف ادفع|عربون|رقم الحساب|\b(?:i want to|how do i|can i) (?:reserve|pay)\b|pay the deposit/],
+  ['reservation', /(?:ابي|ابغي|ابغى|اريد) احجز|كيف ادفع|عربون|رقم الحساب|\b(?:i want to|i(?: would|'d) like to|how do i|can i) (?:reserve|pay)\b|pay the deposit/],
   ['financing', /اهليه التمويل|(?:هل|كم).{0,20}(?:يوافق|يمولني|اهليتي).{0,20}(?:البنك|تمويل)|(?:bank|mortgage) approval|do i qualify/],
   ['on_site', /(?:انا|وصلت)(?: الحين)? (?:في|عند|الي) (?:المشروع|الموقع)|في الطريق لكم|جايكم الحين|\bi(?:'m| am) (?:here|at the (?:site|project)|on (?:the|my) way)/],
   ['multi_unit', /وحدتين|ثلاث وحدات|كذا وحده|عده وحدات|(?:two|several|multiple) units/],
@@ -55,6 +55,14 @@ export const timedCallAsk = (raw: string): boolean => {
 };
 
 export const BUILT_IN_BROKER = /وسيط عقاري|سمسار|مسوق عقاري|مكتب عقار|معي عميل|عندي عميل|لدي عميل|عمولتي|عموله للوسيط|\breal estate (?:agent|broker)\b|\bbroker\b|\bmy client\b|broker commission/;
+
+/**
+ * The reserve words alone, of the reservation signal above: «ابي أحجز», "I would like to reserve". Its payment and
+ * deposit words («كيف ادفع», «عربون», «رقم الحساب», "how do I pay", "pay the deposit") are not here: a person answers
+ * those. Matched on folded text.
+ */
+const RESERVE_ASK = /(?:ابي|ابغي|ابغى|اريد) احجز|\b(?:i want to|i(?: would|'d) like to|can i) reserve\b/;
+export const asksToReserve = (raw: string): boolean => RESERVE_ASK.test(foldForTopics(raw));
 
 /** A few of the built-in words, shown on the screen so a manager knows what is already covered. Display only. */
 export const BUILT_IN_EXAMPLES: Record<SignalTrigger | 'broker', { ar: string[]; en: string[] }> = {

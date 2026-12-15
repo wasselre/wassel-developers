@@ -13,7 +13,7 @@ import {
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
 import { isStopConfirmation } from '../../../src/lib/whatsappAgent/builtInWords.js';
-import { DEFAULT_ASSISTANT_RULES, firstPreRule, fixedLine, greetedToday, greetingReply, isOptOutBy, refusedTopicsBy } from '../../../src/lib/whatsappAgent/rules.js';
+import { asksToReserve, DEFAULT_ASSISTANT_RULES, firstPreRule, fixedLine, greetedToday, greetingReply, isOptOutBy, refusedTopicsBy } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import { isAiBudgetRefusal } from '../aiUsage.js';
 
@@ -220,6 +220,12 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     // rep already handled must not greet mid-conversation (Stage 5 replay on real chats, 9 Dec).
     const companySpoke = ctx.messages.some(m => replied(m) || m.role === 'human') || !!ctx.memory;
     const opening = !companySpoke ? openingLine(settings, company, language, ctx.inside_team_hours ?? true) : null;
+    /** The reservation words reached the model (above): whatever it planned, the customer must reach a request or a person. */
+    let reservationToModel = false;
+    const reservationNet = () => {
+        if (reservationToModel && !tools.isStopped() && !tools.actions.some(a => a.kind === 'reserve_request' || a.kind === 'handoff'))
+            tools.handover('reservation', 'The customer asked to reserve: ' + raw.slice(0, 400));
+    };
     const make = (reply: string | null, extra: { fallback?: boolean; opening?: string | null } = {}): AgentPlan => ({
         language, opening: extra.opening ?? null, relayed_question_ids: reply && !extra.fallback ? tools.relayedAnswers : [], reply, actions: tools.actions, trace,
         guard_problems: problems, fallback: extra.fallback ?? false, model_used: modelUsed, usage,
@@ -261,11 +267,16 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     if (rule.kind === 'handover') {
         // A reservation naming a unit («ابي أحجز الشقة U-49283») becomes the reservation request itself, as
         // reserve_request makes it, before the hand-over (scenario lab, 10 Dec: the request list stayed empty).
-        if (rule.trigger === 'reservation')
-            await reserveNamedUnit(tools, ctx, raw);
-        if (!tools.isStopped())
-            tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
-        return make(fixedLine(rules, 'handover', language, company, settings));
+        const named = rule.trigger === 'reservation' && await reserveNamedUnit(tools, ctx, raw);
+        // Asking to reserve on a project, named now or already sent («أحجز شقة من اللي أرسلتها»), goes to the model, which
+        // finds the unit and asks for it with reserve_request, in either language (scenario lab, 16 Dec: E1). A bare «ابي أحجز»
+        // with nothing to reserve, and every payment or deposit question («عربون», «رقم الحساب»), still goes to a person.
+        reservationToModel = rule.trigger === 'reservation' && !named && asksToReserve(raw) && reservationHasSubject(ctx, raw);
+        if (!reservationToModel) {
+            if (!tools.isStopped())
+                tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
+            return make(fixedLine(rules, 'handover', language, company, settings));
+        }
     }
     // An image, file or video with words: nobody here can see it, so the client's rep is asked to look
     // at it (a review item), and the turn answers the words. Without words it was handed over above.
@@ -336,6 +347,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             tools.handover('high_budget', 'The stated budget is at or above the company\'s line.');
         if (!tools.isStopped() && settings.handover.triggers.includes('visit') && tools.actions.some(a => a.kind === 'visit_request'))
             tools.handover('visit', 'The customer agreed a visit; confirm it through Sales.');
+        reservationNet();
         return make(reply, { opening: lead });
     };
     try {
@@ -386,8 +398,10 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             if (notBuying)
                 return make(notBuyingSent(ctx) ? null : (notBuying.kind === 'handoff' && notBuying.intent === 'rent' ? RENTING_LINE : NOT_BUYING_LINE)[language]);
             if (reply === '<no_reply>' || !reply) {
-                if (!relayTurn)
+                if (!relayTurn) {
+                    reservationNet();
                     return make(null, { opening: lead });
+                }
                 // A relay turn exists to pass the answer on: the colleague's own words (finish marks them relayed).
                 const relayed = ctx.colleague_answers.map(a => a.answer.trim()).join('\n');
                 problems = checkAgentReply(relayed, tools, turn, settings);
@@ -434,6 +448,11 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     return make(fallbackText(language), { fallback: true, opening: refusedNow.length ? lead : null });
 }
 
+/** A reservation with something to reserve: a project named in these words, or one this chat already sent. */
+export function reservationHasSubject(ctx: AgentContext, raw: string): boolean {
+    const said = fold(raw);
+    return ctx.sent_projects.length > 0 || !!ctx.staff_sent?.projects.length || ctx.projects.some(p => !!p.name && said.includes(fold(p.name)));
+}
 /** Words that could be a unit code: letters, digits and dashes with at least two digits («U-49283», "G-101"). */
 const CODE_LIKE = /[\p{L}\d]+(?:-[\p{L}\d]+)*/gu;
 /**

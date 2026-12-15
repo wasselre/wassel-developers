@@ -293,6 +293,8 @@ describe('a filter row inside a sheet', () => {
     expect(title()).toBe('النتائج');
     await act(async () => { more().props.onClick({ preventDefault() {}, stopPropagation() {} }); });
     expect(title()).toBe('العروض الأخرى');
+    // The header's button goes back to the sheet, and says so (OWNER-UI-RULES 14, B5.4).
+    expect(renderer!.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'رجوع').length).toBeGreaterThan(0);
     const inLayer = renderer!.root.findAll((node) => node.type === 'button' && node.props['data-view-key'] === 'v5');
     expect(inLayer.length).toBeGreaterThan(0);
     await act(async () => { inLayer[inLayer.length - 1]!.props.onClick({ preventDefault() {}, stopPropagation() {} }); });

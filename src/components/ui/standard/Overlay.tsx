@@ -457,7 +457,8 @@ export function Overlay({
 
   const wide = size === 'wide';
   const presentation = narrow ? (wide ? 'full-screen' : phonePresentation) : 'dialog';
-  const pickerOpen = activeLayer?.kind === 'picker';
+  // Any layer opened inside the sheet (a picker, or a sheet that replaces the content) goes back to it: «رجوع», not ✕.
+  const layerOpen = Boolean(activeLayer);
   const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
   return createPortal(
     <div
@@ -487,8 +488,8 @@ export function Overlay({
           <h2 id={titleId}>{activeLayer?.title ?? title}</h2>
           <div className="standard-overlay__header-close">
             <IconButton
-              label={pickerOpen ? text.back : text.close}
-              icon={pickerOpen ? <BackIcon /> : <X />}
+              label={layerOpen ? text.back : text.close}
+              icon={layerOpen ? <BackIcon /> : <X />}
               disabled={blocked}
               aria-describedby={blockedReason ? closeReasonId : undefined}
               onClick={() => dismissRef.current()}

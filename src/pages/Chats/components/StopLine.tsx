@@ -19,7 +19,7 @@ const TEXT = {
     action: 'إعادة الرسائل التلقائية',
     still: 'لم يتغيّر شيء: ما زالت الرسائل التلقائية متوقفة. أعد المحاولة.',
     marketingOff: 'أوقف العميل الرسائل التسويقية من واتساب',
-    marketingUndo: 'إعادة التسويق',
+    marketingUndo: 'تفعيل التسويق',
     marketingTitle: 'إعادة الرسائل التسويقية؟',
     marketingConsequence: 'فقط إذا أعاد العميل تفعيلها في واتساب أو طلبها منك. إن بقيت موقوفة لدى واتساب يُسجَّل ذلك من جديد مع أول رسالة تسويقية. يُحفظ اسمك والوقت.',
     marketingAction: 'إعادة الرسائل التسويقية',
@@ -34,7 +34,7 @@ const TEXT = {
     action: 'Start automatic messages',
     still: 'Nothing changed: automatic messages are still stopped. Try again.',
     marketingOff: 'Customer turned off marketing messages in WhatsApp',
-    marketingUndo: 'Marketing back on',
+    marketingUndo: 'Turn marketing on',
     marketingTitle: 'Send marketing messages again?',
     marketingConsequence: 'Only if the customer turned them back on in WhatsApp or asked you for them. If they are still off at WhatsApp, that is recorded again with the first marketing message. Your name and the time are kept.',
     marketingAction: 'Send marketing again',
@@ -49,7 +49,7 @@ const AFTER_MESSAGE_MS = 3000;
  * One quiet line above the message box when this customer is on the stop list: every automatic message has ended,
  * since when, and «Undo» for a mistake (Saad, 13 Dec 2026). Writing to the customer by hand still works, so nothing
  * here touches the message box. Without a stop, the same kind of line says the customer turned off marketing messages
- * in WhatsApp (Meta's 131050; marketing broadcasts skip them), with «Marketing back on» for when they want it again.
+ * in WhatsApp (Meta's 131050; marketing broadcasts skip them), with «Turn marketing on» for when they want it again.
  * Render it with `key={chatWid}`.
  * @param newest changes whenever the conversation moves; the list is read again then, with no polling of its own.
  * @param inbound the customer's newest message; a new one is followed by one later read.

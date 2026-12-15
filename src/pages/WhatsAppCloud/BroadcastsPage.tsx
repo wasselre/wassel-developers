@@ -113,7 +113,8 @@ export default function BroadcastsPage() {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
   const canSend = useHas('sales', 'broadcasts.send');
-  const canResend = useHas('whatsapp', 'whatsapp.broadcasts.resend') && canSend;
+  const hasResendKey = useHas('whatsapp', 'whatsapp.broadcasts.resend');
+  const canResend = hasResendKey && canSend;
   const capability = cloudCapability();
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
@@ -123,6 +124,9 @@ export default function BroadcastsPage() {
   const [heldLines, setHeldLines] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reach, setReach] = useState<number | null>(null);
+  // The count could not be read: said in words with a retry (UI-3), never a «Counting…» that stays.
+  const [reachFailed, setReachFailed] = useState(false);
+  const [reachAttempt, setReachAttempt] = useState(0);
   const [optedOut, setOptedOut] = useState(0);
   const [when, setWhen] = useState('');
   const [review, setReview] = useState<Review | null>(null);
@@ -179,13 +183,19 @@ export default function BroadcastsPage() {
   useEffect(() => {
     if (!draft) return;
     const audience = draft.audience;
+    setReachFailed(false);
     if (!audience.resend_of && audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); setOptedOut(0); return; }
+    // A colleague's send-again draft, without the key: the database refuses it, the line below says why.
+    if (audience.resend_of && !hasResendKey) { setReach(null); setOptedOut(0); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
-      void audienceCount(audience).then((result) => { if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); } }).catch((error: unknown) => console.error('[broadcasts] audience:', error));
+      void audienceCount(audience).then((result) => { if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); } }).catch((error: unknown) => {
+        console.error('[broadcasts] audience:', error);
+        if (alive) { setReach(null); setReachFailed(true); }
+      });
     }, 400);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [draft?.audience]);
+  }, [draft?.audience, reachAttempt, hasResendKey]);
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setMessage(null);
@@ -195,7 +205,9 @@ export default function BroadcastsPage() {
   };
   const edit = (next: Draft) => { setReach(null); setOptedOut(0); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); setOpened(JSON.stringify(next)); };
   const changed = !!draft && JSON.stringify(draft) !== opened;
-  const resendSource = draft?.audience.resend_of ? broadcasts.find((item) => item.id === draft.audience.resend_of) ?? null : null;
+  // The earlier broadcast's name; one no longer in the loaded list is «the earlier broadcast».
+  const resendName = draft?.audience.resend_of
+    ? broadcasts.find((item) => item.id === draft.audience.resend_of)?.name ?? t('the earlier broadcast', 'الرسالة السابقة') : '';
   // Opened from a row's menu: bring the form into view with its name field focused.
   useEffect(() => {
     if (!reveal) return;
@@ -242,8 +254,8 @@ export default function BroadcastsPage() {
     edit({
       name: t(`Copy of ${broadcast.name}`, `نسخة من ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
       template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
-      audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days,
-        ...(broadcast.audience.resend_of ? { resend_of: broadcast.audience.resend_of } : {}) },
+      // A copy never carries «send again»: it starts with its own audience, so nobody is sent the same message twice.
+      audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days },
     });
     setMessage({ ok: true, text: t('A copy, not saved yet. Save it or review the cost to schedule it.', 'نسخة لم تُحفظ بعد. احفظها أو راجع التكلفة لجدولتها.'), attempt: 0 });
     setReveal((value) => value + 1);
@@ -339,8 +351,8 @@ export default function BroadcastsPage() {
           </Group>}
           {draft.audience.resend_of
             ? <Group label={t('Who receives it', 'من يستلمها')}>
-              <p className="broadcasts-quiet">{t(`Those "${resendSource?.name ?? ''}" did not reach for a reason that can pass. Customers who asked to stop since are left out.`,
-                `من لم تصلهم «${resendSource?.name ?? ''}» لسبب مؤقت، عدا من طلب الإيقاف بعدها.`)}</p>
+              <p className="broadcasts-quiet">{t(`Those "${resendName}" did not reach for a reason that can pass. Customers who asked to stop since are left out.`,
+                `من لم تصلهم «${resendName}» لسبب مؤقت، عدا من طلب الإيقاف بعدها.`)}</p>
             </Group>
             : <div className="broadcasts-form__row broadcasts-form__row--2">
             <Group label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
@@ -359,7 +371,9 @@ export default function BroadcastsPage() {
               onChange={(value) => { const digits = value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />}
             <DateTimePicker label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')} value={when} from="00:00" to="23:30" clearable optional
               onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} />
-            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{reach === null ? (draft.audience.resend_of ? t('Counting…', 'جارٍ العدّ…') : t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.')) : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
+            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{draft.audience.resend_of && !hasResendKey ? t('Sending again needs its own permission, which you do not have.', 'إعادة الإرسال تحتاج صلاحية خاصة لا تملكها.')
+                : reachFailed ? t('The customers could not be counted.', 'تعذّر عدّ العملاء.') : reach === null ? (draft.audience.resend_of ? t('Counting…', 'جارٍ العدّ…') : t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.')) : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
+              {reachFailed && <Button tone="quiet" onClick={() => setReachAttempt((value) => value + 1)}>{t('Try again', 'أعد المحاولة')}</Button>}
               {reach !== null && optedOut > 0 && !draft.audience.resend_of && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}</span></p>
           </div>
           <div className="broadcasts-actions">

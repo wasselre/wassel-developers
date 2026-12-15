@@ -944,13 +944,13 @@ async function checkLineKinds(page, origin, width, lang) {
 
 /**
  * A customer who turned off marketing messages in WhatsApp (Meta's 131050): the same quiet line with its own words and
- * «إعادة التسويق», which asks in the standard window and takes the line away when it goes through.
+ * «تفعيل التسويق», which asks in the standard window and takes the line away when it goes through.
  */
 async function checkMarketingLine(page, origin, [width, height], lang) {
   const label = `chats-marketing-line-${width}-${lang}`;
   const en = lang === 'en';
-  const words = en ? { line: 'Customer turned off marketing messages in WhatsApp', undo: 'Marketing back on', confirm: 'Send marketing again' }
-    : { line: 'أوقف العميل الرسائل التسويقية من واتساب', undo: 'إعادة التسويق', confirm: 'إعادة الرسائل التسويقية' };
+  const words = en ? { line: 'Customer turned off marketing messages in WhatsApp', undo: 'Turn marketing on', confirm: 'Send marketing again' }
+    : { line: 'أوقف العميل الرسائل التسويقية من واتساب', undo: 'تفعيل التسويق', confirm: 'إعادة الرسائل التسويقية' };
   const line = page.locator('[data-stop-line]');
   await open(page, origin, width, `?open=client&stop=marketing${en ? '&lang=en' : ''}`, height);
   await line.waitFor({ state: 'visible' });

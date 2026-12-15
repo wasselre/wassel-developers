@@ -38,6 +38,38 @@ $$;
 REVOKE ALL ON FUNCTION app_private.wa_broadcast_retryable(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION app_private.wa_broadcast_retryable(jsonb) TO authenticated, service_role;
 
+-- Asking with a resend audience without the key is refused in words (42501), not answered with nobody.
+CREATE OR REPLACE FUNCTION app_private.wa_broadcast_resend_permitted() RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NOT app_private.has('whatsapp', 'whatsapp.broadcasts.resend') THEN
+    RAISE EXCEPTION 'Sending a broadcast again needs its own permission' USING ERRCODE = '42501';
+  END IF;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION app_private.wa_broadcast_resend_permitted() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_broadcast_resend_permitted() TO authenticated, service_role;
+
+-- One recipient of the earlier broadcast that sending again would take now:
+-- * it failed for a reason that can pass;
+-- * Meta's per-customer marketing limit (131049) only a day after it held the message back, as sooner fails again;
+-- * the customer has not asked to stop since;
+-- * no other send-again of the same broadcast has it waiting, sending or reached already, so a second press or a
+--   copy never messages anyone twice. One that failed again, or was cancelled before its turn, may go again.
+-- The report counts the same people, so the button's number is what a draft would take. Runs as the caller.
+CREATE OR REPLACE FUNCTION app_private.wa_broadcast_resendable(p_source uuid, p_wid text, p_status text, p_error jsonb, p_at timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT p_status = 'failed' AND app_private.wa_broadcast_retryable(p_error)
+     AND NOT (coalesce(p_error->>'meta_code', p_error->>'code') = '131049' AND p_at > now() - interval '24 hours')
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_wid)
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_broadcast_recipients y
+       JOIN public.app_whatsapp_broadcasts b ON b.id = y.broadcast_id
+      WHERE y.chat_wid = p_wid AND y.broadcast_id <> p_source AND b.audience->>'resend_of' = p_source::text
+        AND (y.status IN ('sent', 'delivered', 'read') OR (y.status IN ('pending', 'sending') AND b.status IN ('scheduled', 'sending'))))
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_broadcast_resendable(uuid, text, text, jsonb, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_broadcast_resendable(uuid, text, text, jsonb, timestamptz) TO authenticated, service_role;
+
 -- As 20261213170000, plus the audience that names an earlier broadcast. Runs as the caller, so only the recipients
 -- and conversations the person may see are taken.
 CREATE OR REPLACE FUNCTION app_private.whatsapp_audience(p_audience jsonb)
@@ -74,18 +106,23 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_p
     FROM a
     JOIN public.app_whatsapp_broadcast_recipients x ON x.broadcast_id = a.resend_of
     JOIN public.records r ON r.id = x.chat_record_id
+    -- Retired read as the first branch reads it: whatsapp_chat_client_retired is not the caller's to run, and the
+    -- right to run a function is checked when the query is planned, for every audience.
+    CROSS JOIN LATERAL (SELECT CASE jsonb_typeof(r.data->'client_link') WHEN 'array' THEN r.data->'client_link'->>0
+      WHEN 'object' THEN coalesce(r.data->'client_link'->>'user_id', r.data->'client_link'->>'id') ELSE r.data->>'client_link' END AS id) link
+    LEFT JOIN public.records cl ON cl.id = CASE WHEN link.id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN link.id::uuid END
    WHERE a.resend AND a.resend_of IS NOT NULL
-     AND (app_private.has('whatsapp', 'whatsapp.broadcasts.resend'))
-     AND x.status = 'failed' AND app_private.wa_broadcast_retryable(x.error)
-     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = x.chat_wid)
-     AND NOT app_private.whatsapp_chat_client_retired(x.chat_record_id)
+     -- CASE keeps the refusal to resend audiences: an ordinary one never asks for the key.
+     AND CASE WHEN a.resend THEN app_private.wa_broadcast_resend_permitted() ELSE false END
+     AND app_private.wa_broadcast_resendable(a.resend_of, x.chat_wid, x.status, x.error, x.updated_at)
+     AND cl.data->>'is_retired' IS DISTINCT FROM 'true'
 $$;
 
--- As 20261219600000, plus how many it did not reach for a reason that can pass.
+-- As 20261219600000, plus how many sending again would take now (wa_broadcast_resendable).
 CREATE OR REPLACE FUNCTION public.app_whatsapp_broadcast_report(p_broadcast uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   WITH r AS (
-    SELECT x.status, x.chat_record_id, x.chat_wid, x.sent_at, x.error FROM public.app_whatsapp_broadcast_recipients x WHERE x.broadcast_id = p_broadcast
+    SELECT x.status, x.chat_record_id, x.chat_wid, x.sent_at, x.error, x.updated_at FROM public.app_whatsapp_broadcast_recipients x WHERE x.broadcast_id = p_broadcast
   )
   SELECT jsonb_build_object(
     'total', count(*),
@@ -95,7 +132,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog,
     'read', count(*) FILTER (WHERE status = 'read'),
     'replied', count(*) FILTER (WHERE status IN ('sent', 'delivered', 'read') AND app_private.wa_broadcast_replied_at(chat_record_id, chat_wid, sent_at) IS NOT NULL),
     'failed', count(*) FILTER (WHERE status = 'failed'),
-    'retryable', count(*) FILTER (WHERE status = 'failed' AND app_private.wa_broadcast_retryable(error)),
+    'retryable', count(*) FILTER (WHERE app_private.wa_broadcast_resendable(p_broadcast, chat_wid, status, error, updated_at)),
     'skipped', count(*) FILTER (WHERE status = 'skipped'))
   FROM r;
 $$;

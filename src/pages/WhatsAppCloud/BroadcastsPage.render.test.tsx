@@ -306,12 +306,47 @@ describe('campaign results, copies and going back to drafts', () => {
     expect(f.saveBroadcast.mock.calls[0]![0].audience).toMatchObject({ resend_of: draft.id });
   });
 
+  it('says when the customers could not be counted, and counts again on «Try again»', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    f.audienceCount.mockRejectedValueOnce(new Error('down'));
+    const view = await mount();
+    await open(view);
+    expect(text(view.root)).toContain('The customers could not be counted.');
+    const reach = view.root.find((node) => node.type === 'p' && String(node.props.className).includes('broadcasts-reach'));
+    await act(async () => { reach.find((node) => node.type === 'button').props.onClick({ preventDefault() {} }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(text(view.root)).toContain('Customers: 2');
+    expect(text(view.root)).not.toContain('could not be counted');
+    log.mockRestore();
+  });
+
+  it('names the earlier broadcast in words when it is not in the list', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, audience: { include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: '00000000-0000-4000-8000-000000000999' } }]);
+    const view = await mount();
+    await open(view);
+    expect(text(view.root)).toContain('Those "the earlier broadcast" did not reach');
+  });
+
   it('does not offer sending again without its own key', async () => {
     f.resend = false;
     f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done', total: 2, scheduled_at: '2026-11-10T00:00:00Z' }]);
     const view = await mount();
     await click(view, 'Results');
     expect(text(view.root)).not.toContain('Send again');
+  });
+
+  it('says a colleague\'s send-again draft needs the key, without asking for a count, and a copy of it starts its own audience', async () => {
+    f.resend = false;
+    const resendDraft = { ...draft, audience: { include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: '00000000-0000-4000-8000-000000000999' } };
+    f.loadBroadcasts.mockResolvedValue([resendDraft]);
+    f.audienceCount.mockClear();
+    const view = await mount();
+    await open(view);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(text(view.root)).toContain('Sending again needs its own permission, which you do not have.');
+    expect(f.audienceCount).not.toHaveBeenCalled();
+    await act(async () => { item(view, 'copy').onClick?.(); });
+    expect(f.audienceCount).not.toHaveBeenCalledWith(expect.objectContaining({ resend_of: expect.anything() }));
   });
 
   it('duplicates into a new unsaved draft with the same template, values and audience', async () => {

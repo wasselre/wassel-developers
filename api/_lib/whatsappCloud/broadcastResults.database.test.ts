@@ -32,8 +32,10 @@ beforeAll(async () => {
     INSERT INTO app_workspace_role_permissions(role_id, permission_key, scope)
       SELECT r.id, 'whatsapp.broadcasts.send', 'all' FROM app_workspace_roles r JOIN app_workspaces w ON w.id = r.workspace_id WHERE w.kind = 'sales' AND r.key = 'manager'
       ON CONFLICT DO NOTHING;
-    -- From 20261213170000, which this chain stops before: no client here is retired.
-    CREATE FUNCTION app_private.whatsapp_chat_client_retired(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';`);
+    -- From 20261213170000, which this chain stops before: no client here is retired, and, as there, signed-in people
+    -- may not run it (an audience that called it would fail for everyone).
+    CREATE FUNCTION app_private.whatsapp_chat_client_retired(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+    REVOKE ALL ON FUNCTION app_private.whatsapp_chat_client_retired(uuid) FROM PUBLIC, anon, authenticated;`);
   await db.exec(readFileSync('supabase/migrations/20261221100000_whatsapp_broadcast_resend.sql', 'utf8'));
   chatsModel = await scalar<string>("select id from models where name='chats'");
   // As on a company: signed-in people read the chat history under its row rules (the foundation leaves the grant out).
@@ -251,10 +253,13 @@ describe('sending again', () => {
     const rows: Array<[string, string, Record<string, unknown> | null]> = [
       ['Held', 'failed', { code: 131049 }], ['Busy', 'failed', { code: 'RATE_LIMITED', meta_code: 130429 }], ['Down', 'failed', { code: 'LINE_NOT_ACTIVE' }],
       ['Gone', 'failed', { code: 131026 }], ['NoMarketing', 'failed', { code: 131050 }], ['Reached', 'delivered', null], ['Stopped', 'failed', { code: 131049 }],
+      ['HeldToday', 'failed', { code: 131049 }],
     ];
     for (const [index, [name, status, error]] of rows.entries()) {
       people[name] = await chat(9700 + index, name);
-      await recipient(b, people[name]!, name, status, { error, sent_at: status === 'delivered' ? '2026-12-01T09:00:00Z' : null });
+      await recipient(b, people[name]!, name, status, { error, sent_at: status === 'delivered' ? '2026-12-01T09:00:00Z' : null,
+        // Meta held it back an hour ago: too soon to send again.
+        ...(name === 'HeldToday' ? { updated_at: new Date(Date.now() - 3_600_000).toISOString() } : {}) });
     }
     await q(`insert into app_whatsapp_opt_outs(chat_wid, source) values ($1, 'keyword')`, [people.Stopped!.wid]);
   });
@@ -264,7 +269,16 @@ describe('sending again', () => {
   it('takes only those not reached for a reason that can pass, leaving out who asked to stop', async () => {
     expect((await audience(PEOPLE.owner, { resend_of: b })).map((r) => r.name)).toEqual(['Busy', 'Down', 'Held']);
     const report = await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [b]));
-    expect(report).toMatchObject({ failed: 6, retryable: 4 });
+    // The button's number is who a draft would take: not who asked to stop, not Meta's limit within the day.
+    expect(report).toMatchObject({ failed: 7, retryable: 3 });
+  });
+
+  it('still counts an ordinary audience for a signed-in person (no function they may not run)', async () => {
+    const tag = uuid(9650);
+    await q(`insert into app_whatsapp_tags(id, key, label_ar, label_en) values ($1, 'fair', 'المعرض', 'Fair') on conflict do nothing`, [tag]);
+    await q(`insert into app_whatsapp_chat_tags(chat_record_id, chat_wid, tag_id) values ($1, $3, $2) on conflict do nothing`, [people.Held!.id, tag, people.Held!.wid]);
+    // The name there is the linked client's; this conversation has none, so one row with no name.
+    expect(await audience(PEOPLE.owner, { include_tags: [tag], exclude_tags: [] })).toHaveLength(1);
   });
 
   it('ignores tags and days on a resend, and a resend of nothing gives nobody', async () => {
@@ -273,9 +287,10 @@ describe('sending again', () => {
     expect(await audience(PEOPLE.owner, { resend_of: uuid(9601) })).toEqual([]);
   });
 
-  it('gives nobody to a person without the resend key', async () => {
+  it('refuses a person without the resend key in words, and never asks for it on an ordinary audience', async () => {
     expect(await as(PEOPLE.other, () => scalar('select app_private.has($1,$2)', ['whatsapp', 'whatsapp.broadcasts.resend']))).toBe(false);
-    expect(await audience(PEOPLE.other, { resend_of: b })).toEqual([]);
+    await expect(audience(PEOPLE.other, { resend_of: b })).rejects.toThrow(/needs its own permission/);
+    await expect(audience(PEOPLE.other, { include_tags: [], wrote_within_days: 30 })).resolves.toBeDefined();
   });
 
   it('seeds the key to every role that sends broadcasts, once, and keeps the owner\'s removal on a replay', async () => {
@@ -299,5 +314,21 @@ describe('sending again', () => {
     await as(PEOPLE.owner, () => q('select public.app_whatsapp_broadcast_schedule($1, null, 1)', [draft]));
     expect((await q<{ name: string }>('select name from app_whatsapp_broadcast_recipients where broadcast_id = $1 order by name', [draft])).map((r) => r.name))
       .toEqual(['Busy', 'Down', 'Held']);
+  });
+
+  it('never takes anyone twice: while the first send-again waits, after it reached them, and on a copy', async () => {
+    // The draft above is scheduled with Busy, Down and Held waiting.
+    expect(await audience(PEOPLE.owner, { resend_of: b })).toEqual([]);
+    expect(await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_report($1)', [b]))).toMatchObject({ retryable: 0 });
+    const again = uuid(9602);
+    await q(`update app_whatsapp_broadcast_recipients set status = case name when 'Busy' then 'delivered' when 'Down' then 'failed' else 'sent' end,
+      error = case name when 'Down' then '{"code":"LINE_NOT_ACTIVE"}'::jsonb end where broadcast_id = $1`, [again]);
+    await q(`update app_whatsapp_broadcasts set status = 'done' where id = $1`, [again]);
+    // Down failed again, so it may go once more; the others were reached.
+    expect((await audience(PEOPLE.owner, { resend_of: b })).map((r) => r.name)).toEqual(['Down']);
+    // A cancelled send-again before their turn gives them back.
+    await q(`update app_whatsapp_broadcasts set status = 'cancelled' where id = $1`, [again]);
+    await q(`update app_whatsapp_broadcast_recipients set status = 'pending', error = null where broadcast_id = $1`, [again]);
+    expect((await audience(PEOPLE.owner, { resend_of: b })).map((r) => r.name)).toEqual(['Busy', 'Down', 'Held']);
   });
 });

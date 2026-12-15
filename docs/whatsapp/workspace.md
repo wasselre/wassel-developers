@@ -356,7 +356,8 @@ turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_priv
 
 - Its own permission, `whatsapp.broadcasts.resend` (WhatsApp workspace), seeded when the key is first added to every
   role that holds `whatsapp.broadcasts.send`, so the release changes no one's access; a replay never gives back a grant
-  the owner took away. The action is hidden without it, and the audience gives nobody to a person without it.
+  the owner took away. The action is hidden without it; a resend audience asked for without it is refused in words
+  (42501, `wa_broadcast_resend_permitted`), and a draft opened by such a person says so instead of counting.
 - The action opens a new, unsaved draft «إعادة إرسال: <name>» with the same line, template and values. Its audience is
   `{"resend_of": "<id>"}`: tags and days are not used and not shown. Saving, the cost review and scheduling are those of
   any broadcast, and the recipients are taken when it is scheduled, as the person may see them then, leaving out anyone
@@ -364,6 +365,14 @@ turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_priv
 - Greyed while the broadcast still sends («انتظر حتى ينتهي إرسال هذه الرسالة.»), and while another draft is open with
   unsaved changes.
 - A failure that will not pass (not on WhatsApp, turned off marketing, template or account problems) is never sent again.
+- Nobody twice (`app_private.wa_broadcast_resendable`, which the report's number uses too): a recipient that another
+  send-again of the same broadcast has waiting, sending or reached is not taken again; one it failed again, or one a
+  cancelled send-again never reached, may be. Meta's per-customer marketing limit (131049) is taken only a day after
+  it held the message back. A copy of a send-again draft does not keep «send again».
+- The audience reads «retired» from the linked client row, as the ordinary branch does: `whatsapp_chat_client_retired`
+  is not the caller's to run, and Postgres checks that when it plans the query, for every audience.
+- Known gap, from before this piece: the cost estimate (`app_whatsapp_broadcast_estimate`) runs with its owner's rights,
+  so its count may be higher than what scheduling takes as the person. The schedule's own count is the real one.
 
 ### Marketing turned off at WhatsApp (migration `20261221200000`)
 
@@ -375,11 +384,13 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   and the cost estimate still include them (they are taken out at their turn, and Meta charges only what it delivers).
 - The conversation shows one quiet line above the message box (in `StopLine`, under a full stop, which covers it):
   «أوقف العميل الرسائل التسويقية من واتساب · <time>».
-- Back in: the customer's START (a keyword row in `app_whatsapp_opt_backs`), or a person through «إعادة التسويق» and
+- Back in: the customer's START (a keyword row in `app_whatsapp_opt_backs`), or a person through «تفعيل التسويق» and
   its confirmation (`app_wa_marketing_back`): the same access that undoes a stop, Sales `conversations.send` on a
   conversation they can open (coordinator decision, owner may reverse: no key of its own, because it is the same act as
   undoing a stop). Their name and the time are kept. A later 131050 turns it off again.
-- Read under row security: broadcasts holders, or a conversations holder who can open the conversation.
+- Read under row security: a holder of broadcasts or conversations access, only for a conversation they can open.
+- Known gap: automated flows (`flows.ts`) neither record nor skip it; Meta refuses those steps, so they fail rather
+  than reach anyone.
 
 Next piece of this step: consent.
 

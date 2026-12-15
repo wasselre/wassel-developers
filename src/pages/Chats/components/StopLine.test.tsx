@@ -231,7 +231,7 @@ describe('marketing turned off at WhatsApp', () => {
     f.language = 'ar';
     await mount();
     expect(all()).toContain('أوقف العميل الرسائل التسويقية من واتساب');
-    expect(button('إعادة التسويق')).toBeTruthy();
+    expect(button('تفعيل التسويق')).toBeTruthy();
   });
 
   it('shows only the stop when both are there: the stop covers marketing', async () => {
@@ -246,7 +246,7 @@ describe('marketing turned off at WhatsApp', () => {
     f.load.mockResolvedValue(null);
     f.marketing.mockResolvedValue(off);
     await mount();
-    await press('Marketing back on');
+    await press('Turn marketing on');
     expect(dialogs()).toHaveLength(1);
     expect(overlay().title).toBe('Send marketing messages again?');
     expect(all()).toContain('Only if the customer turned them back on in WhatsApp');
@@ -262,7 +262,7 @@ describe('marketing turned off at WhatsApp', () => {
     f.marketing.mockResolvedValue(off);
     f.marketingBack.mockResolvedValue(false);
     await mount();
-    await press('Marketing back on');
+    await press('Turn marketing on');
     await press('Send marketing again');
     expect(all()).toContain('Nothing changed: marketing messages are still off. Try again.');
     expect(lines()).toHaveLength(1);
@@ -274,6 +274,6 @@ describe('marketing turned off at WhatsApp', () => {
     f.marketing.mockResolvedValue(off);
     await mount();
     expect(lines()).toHaveLength(1);
-    expect(button('Marketing back on')).toBeUndefined();
+    expect(button('Turn marketing on')).toBeUndefined();
   });
 });

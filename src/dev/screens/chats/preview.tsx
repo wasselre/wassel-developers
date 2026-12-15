@@ -54,7 +54,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?stop=1               the customer stopped automatic messages: the line above the message box (?stop=view: for a
  *                         person who may not send, so without «تراجع»); ?fail=undo refuses the undo; ?stop=marketing: the
- *                         customer turned off marketing messages in WhatsApp instead (Meta's 131050), with «إعادة التسويق»
+ *                         customer turned off marketing messages in WhatsApp instead (Meta's 131050), with «تفعيل التسويق»
  *   ?late=1               the records and messages arrive a moment after the page, as on a slow connection
  *   ?linked=one|two      with ?open=: the open chat is a person's linked to one client, or to two
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send

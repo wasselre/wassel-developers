@@ -32,8 +32,9 @@ GRANT SELECT ON public.app_whatsapp_marketing_off TO authenticated;
 GRANT ALL ON public.app_whatsapp_marketing_off TO service_role;
 DROP POLICY IF EXISTS app_whatsapp_marketing_off_read ON public.app_whatsapp_marketing_off;
 CREATE POLICY app_whatsapp_marketing_off_read ON public.app_whatsapp_marketing_off FOR SELECT TO authenticated
-  USING ((SELECT app_private.has('sales', 'broadcasts.view') OR app_private.has('sales', 'broadcasts.send'))
-         OR ((SELECT app_private.has('sales', 'conversations.view')) AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = chat_record_id)));
+  -- Only for a conversation the person may open, whatever else they hold (as the broadcast recipients are).
+  USING ((SELECT app_private.has('sales', 'broadcasts.view') OR app_private.has('sales', 'broadcasts.send') OR app_private.has('sales', 'conversations.view'))
+         AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = chat_record_id));
 
 -- Meta's 131050 on a recipient, from the send (meta_code) or a receipt (code).
 CREATE OR REPLACE FUNCTION app_private.wa_marketing_off_record() RETURNS trigger
@@ -90,6 +91,10 @@ CREATE OR REPLACE FUNCTION app_private.wa_marketing_back_person(p_chat_wid text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE v_found boolean;
 BEGIN
+  -- The public wrapper checks the conversation; this checks the permission again, as it runs with the owner's rights.
+  IF NOT app_private.has('sales', 'conversations.send') THEN
+    RAISE EXCEPTION 'Conversation permission required' USING ERRCODE = '42501';
+  END IF;
   UPDATE public.app_whatsapp_marketing_off SET back_at = now(), back_how = 'person', back_by = app_private.app_user_id()
    WHERE chat_wid = p_chat_wid AND back_at IS NULL;
   v_found := FOUND;

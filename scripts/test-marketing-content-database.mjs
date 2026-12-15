@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261220500000_marketing_content.sql, 20261221900000_marketing_content_reopen_order.sql and 20261226500000_marketing_content_return_notice.sql (docs/marketing/content.md): the Content section's
+// Local PGlite checks for 20261220500000_marketing_content.sql, 20261221900000_marketing_content_reopen_order.sql, 20261226500000_marketing_content_return_notice.sql and 20261227300000_marketing_content_return_notice_count.sql (docs/marketing/content.md): the Content section's
 // packages, outdated-materials warnings, picture versions and client styles, every reader filtered by client, and
 // nobody's access changed. On every migration of the repository. Synthetic data only: no environment files, remote
 // database or provider calls.
@@ -393,6 +393,28 @@ await check('work the workflow sends back reaches its person as a notice with th
   await task(5, { step: 'approve', who: U.manager, status: 'done', result: 'changes_requested', note: 'Once more' });
   await reopen(6, { step: 'check' });
   assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 11, 'without the helper the return still runs');
+});
+
+await check('a returned row is named by its first titled piece and counts the others', async () => {
+  await db.exec(`create table if not exists pg_temp.return_calls(u uuid, subject text, subject_id uuid, note text, name text, link text);
+    truncate pg_temp.return_calls;
+    create or replace function app_private.mkt_notify_returned(p_user uuid, p_subject text, p_subject_id uuid, p_note text, p_name text default null, p_link text default null)
+    returns boolean language sql as $f$ insert into pg_temp.return_calls values (p_user, p_subject, p_subject_id, p_note, p_name, p_link) returning true $f$;`);
+  const row = await raw(`insert into mos_content_rows(id,kind) values($1,'general_row') returning id`, [uuid(950)]);
+  const piece = (title, order) => scalar(`insert into mos_content(title,content_type_id,project_id,row_id,row_order) values($1,$2,$3,$4,$5) returning id`, [title, TYPE, PA, row, order]);
+  await piece('', 1); const named = await piece('Garden villas reel', 2); await piece('Garden villas story', 3);
+  const returnRow = async (round) => {
+    await q(`insert into workflow_role_tasks(subject_table,subject_id,step_key,role_key,round,assignee_user_id,status,result,note,closed_at)
+      values('mos_content_rows',$1,'approve','manager',$2,$3,'done','changes_requested','Fix the price',now())`, [row, round, U.manager]);
+    await q(`insert into workflow_role_tasks(subject_table,subject_id,step_key,role_key,round,assignee_user_id,status)
+      values('mos_content_rows',$1,'write','writer',$2,$3,'open')`, [row, round + 1, U.writer]);
+    await q(`update workflow_role_tasks set status='done', result='approved', closed_at=now() where subject_id=$1 and status='open'`, [row]);
+  };
+  await returnRow(1);
+  assert.deepEqual((await q(`select subject_id, name from pg_temp.return_calls`))[0], { subject_id: named, name: 'Garden villas reel (+2)' });
+  await q(`update mos_content set archived_at=now() where row_id=$1 and title='Garden villas story'`, [row]);
+  await returnRow(3);
+  assert.equal((await q(`select name from pg_temp.return_calls`))[1].name, 'Garden villas reel (+1)', 'an archived piece is not counted');
 });
 
 await check('the older Content readers count and list only the clients one sees', async () => {

@@ -141,7 +141,7 @@ Coordinator decisions, owner may reverse:
 Turning work down at an approval step (`changes_requested`) reopens it at an earlier step for whoever did that step
 before, with the note kept (`data.revision.note`, the round's `rejected_note`). Since 20261226500000 that person also
 gets the shared Marketing notice «أُعيد إليك» on Home (Plans and Home's `app_private.mkt_notify_returned`), with the
-note, the content's title and a link to `/m/content/<id>` (for a row, its first piece with a title; the link opens the
-row). The trigger `zz_mkt_content_return_notice` fires only on the first task of a round, and only when the round before
+note, the content's title and a link to `/m/content/<id>` (for a row, its first piece with a title and «(+N)» for its other
+live pieces since 20261227300000, a number because one name serves both languages; the link opens the row). The trigger `zz_mkt_content_return_notice` fires only on the first task of a round, and only when the round before
 closed `changes_requested`; it calls the helper only once it exists, and a failing notice never fails the return. The
 later steps of the reopened round (the approver included), a manual revision and a normal later round send nothing.

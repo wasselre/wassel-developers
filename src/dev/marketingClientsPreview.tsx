@@ -96,7 +96,7 @@ Object.assign(marketingClientsApi, {
   saveClient: (p: Record<string, unknown>) => save(p).then(() => {
     const added = client(`c-${clients.length}`, String(p.name_ar ?? '') || null, String(p.name_en ?? '') || null, []);
     added.identities = [identity(`i-${clients.length}`, added.id, added.name_ar, added.name_en, { is_main: true })];
-    files[added.id] = files['c-nakheel'];
+    files[added.id] = files['c-nakheel']!;
     clients = [...clients, added];
     return added;
   }),

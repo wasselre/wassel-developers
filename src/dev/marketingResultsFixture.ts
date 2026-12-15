@@ -104,6 +104,7 @@ const project: ProjectMarketing = {
     link: '/m/plans' },
   competition: null,
   read: { plan: true, competition: true },
+  units: { total: 8, available: 7, open: 7, requested: 1 },
   can: { results: true, facts: true, plans: true, market: true, campaigns: true },
 };
 

@@ -165,8 +165,7 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
                 : key === 'reader'
                   ? <ProjectReader key={project.id} projectId={project.id} language={language} />
                   : key === 'marketing'
-                    ? <ProjectMarketingTab key={project.id} projectId={project.id} language={language}
-                      units={{ total: totals.total, available: totals.available, requested: totals.requested_reservation, open: totals.open }} />
+                    ? <ProjectMarketingTab key={project.id} projectId={project.id} language={language} />
                   : <div className="inventory-legacy"><FilesTab record={project.raw} isAr={isAr} /></div>,
         }))}
       />

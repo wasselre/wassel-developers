@@ -240,6 +240,8 @@ export interface ProjectMarketing {
   facts?: ProjectFacts | null;
   plan?: ProjectBrief | null;
   competition?: ProjectBrief | null;
+  /** The project's units as the shared unit reads them (sale part of app_unit_parts); only with the facts. */
+  units?: { total: number; available: number; open: number; requested: number } | null;
   can?: { results: boolean; facts: boolean; plans: boolean; market: boolean; campaigns: boolean };
   /** Whether Plans and Market watch answered (their summary is installed and did not fail); null then means «none». */
   read?: { plan: boolean; competition: boolean };

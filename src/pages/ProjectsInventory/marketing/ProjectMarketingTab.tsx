@@ -20,10 +20,10 @@ import { factLabel, factValue, orderFacts } from '@/pages/Marketing/workspace/fa
 import { ResultsTable } from '@/pages/Marketing/results/ResultsTable';
 import { isNoAccess, refusal, Section, useLoad } from '@/pages/Marketing/results/shared';
 
-/** The project's units as Projects & Inventory counts them on the same page (`inventoryTotals`), so the tab and the list agree. */
+/** The project's units as the shared unit reads them (app_unit_parts' sale part), the source the inventory list follows too. */
 export type TabUnitCounts = { total: number; available: number; requested: number; open: number };
 
-export function ProjectMarketingTab({ projectId, language, units }: { projectId: string; language: StandardLanguage; units?: TabUnitCounts }) {
+export function ProjectMarketingTab({ projectId, language }: { projectId: string; language: StandardLanguage }) {
   const api = useResultsApi();
   const lang = language === 'ar' ? 'ar' : 'en';
   const ar = lang === 'ar';
@@ -42,7 +42,7 @@ export function ProjectMarketingTab({ projectId, language, units }: { projectId:
   return (
     <div className="pm-marketing">
       <p className="mr-quiet">{t(`يسوّقه: ${clientName(m.client ?? undefined, ar)}`, `Marketed for: ${clientName(m.client ?? undefined, ar)}`)}</p>
-      {can.facts && m.facts && <FactsSection facts={m.facts} units={units} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
+      {can.facts && m.facts && <FactsSection facts={m.facts} units={m.units ?? undefined} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
       {can.plans && m.read?.plan && <BriefSection title={t('الخطة التسويقية', 'Marketing plan')} brief={m.plan ?? null} ar={ar}
         empty={t('لا خطة لهذا المشروع بعد.', 'No plan for this project yet.')} aside={open(m.plan?.link ?? `/m/plans${q}`)} />}
       {can.market && m.read?.competition && <BriefSection title={t('المقارنة بالمنافسين', 'Against competitors')} brief={m.competition ?? null} ar={ar}
@@ -103,7 +103,7 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
     return label ? String(label) : null;
   };
   const keys = orderFacts(Object.keys(facts.quotable ?? {})).filter((k) => k !== 'project_name');
-  // The units line counts the project's own units the way the project's list does, never the number stored on the
+  // The units line counts the project's units from the shared unit (the list's source too), never the number stored on the
   // project record, which goes stale («8 available of 8» while one was requested).
   const units = counted && counted.total > 0
     ? t(`${num(counted.available)} متاحة من ${num(counted.total)}${counted.requested === 1 ? '، ووحدة واحدة عليها طلب حجز' : counted.requested ? `، و${num(counted.requested)} عليها طلب حجز` : ''}`,

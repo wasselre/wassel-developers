@@ -255,7 +255,12 @@ await check('the project page\'s Marketing tab: demand and campaigns for invento
   assert.equal(forInventory.results, null);
   assert.equal(forInventory.can.results, false);
   assert.equal((await rpc('inv', 'app_mkt_project_marketing', P2)).visible, false, 'client A\'s project stays with client A');
+  // Units counted by the shared unit's sale part: a block pauses the offer, a request is counted apart.
+  const unitsModel = await scalar(`select id from models where name='units'`);
+  for (const status of ['available', 'available', 'under_offer', 'requested_reservation', 'blocked', 'sold'])
+    await record(unitsModel, { project_id: P1, unit_status: status }, '2026-01-01');
   const forManager = await rpc('manager', 'app_mkt_project_marketing', P1);
+  assert.deepEqual(forManager.units, { total: 6, available: 2, open: 3, requested: 1 });
   assert.equal(forManager.can.results, true);
   assert.ok(forManager.results.last_90_days.totals);
   assert.equal(forManager.results.cohort_year, undefined, 'no year the tab never shows');

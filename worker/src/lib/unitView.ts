@@ -25,6 +25,7 @@ const OFF_SALE: Record<string, OptionView> = {
   leased: { value: 'leased', label_ar: 'مؤجرة', label_en: 'Leased', color: null },
   under_repair: { value: 'under_repair', label_ar: 'تحت الصيانة', label_en: 'Under repair', color: null },
   not_usable: { value: 'not_usable', label_ar: 'غير صالحة للاستخدام', label_en: 'Not fit for use', color: null },
+  blocked: { value: 'blocked', label_ar: 'موقوفة', label_en: 'Blocked', color: null },
 };
 
 export interface UnitView {

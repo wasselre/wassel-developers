@@ -51,6 +51,13 @@ import '@/pages/Sales/Brokers/brokersStandard.css';
 export interface DealFiles { upload: (file: File, reservation: AppRecord) => Promise<string>; open: (fileId: string) => Promise<void> }
 
 const words = (e: unknown, isAr: boolean) => dealError(e, isAr);
+/** Why the unit is off sale, from its sale status (unit_paused). */
+const OFF_SALE_WHY: Record<string, [string, string]> = {
+  leased: ['الوحدة مؤجرة الآن', 'The unit is leased now'],
+  under_repair: ['الوحدة تحت الصيانة الآن', 'The unit is under repair now'],
+  not_usable: ['الوحدة غير صالحة للاستخدام الآن', 'The unit is not fit for use now'],
+  blocked: ['الوحدة موقوفة الآن', 'The unit is blocked now'],
+};
 const DANGER_FLAGS = new Set<DealFlag>(['unit_taken', 'unit_paused', 'hold_ended']);
 /** Where each thing a deal waits for is done on the record (U1): a flag chip takes the person there. */
 const FLAG_SECTION: Record<DealFlag, string> = {
@@ -153,6 +160,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold');
   // Leased, under repair, unfit or held since the request (the state carries the unit's sale status).
   const unitOffSale = live.status === 'draft' && !unitTaken && UNIT_OFF_SALE.has(state?.unit_status ?? ''); // unit-status-ok: app_deal_action's sale status
+  const offSaleWhy = OFF_SALE_WHY[state?.unit_status ?? '']; // unit-status-ok: app_deal_action's sale status
   const reservation: AppRecord = stored ?? ({ id: row.id, model_id: rmId, data: r, created_at: row.created_at, updated_at: row.updated_at, version: 1 } as unknown as AppRecord);
   const upload = async (file: File) => files.upload(file, reservation);
   const openFile = (id: string) => { void files.open(id).catch((e) => setFailure((c) => nextFailure(c, refusalText(e, isAr, 'load', words)))); };
@@ -237,8 +245,10 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
               {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب وقرار المبلغ إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
                 'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason and the decision on what the client paid, or reserve another unit for them.')}</p>}
             {unitOffSale && <p role="alert" className="brokers-note brokers-note--danger">
-              {t('الوحدة متوقفة عن البيع الآن (مؤجرة أو تحت الصيانة أو غير صالحة للاستخدام أو موقوفة)، فلا يمكن تأكيد هذا الطلب حتى تعود للبيع. لا تطلب من العميل دفعًا الآن، أو احجز له وحدة أخرى.',
-                'The unit is off sale for now (leased, under repair, not fit for use or blocked), so this request cannot be confirmed until it is back on sale. Do not ask the client to pay now, or reserve another unit for them.')}</p>}
+              {t(`${offSaleWhy?.[0] ?? 'الوحدة متوقفة عن البيع الآن'}، فلا يمكن تأكيد هذا الطلب حتى تعود للبيع. `, `${offSaleWhy?.[1] ?? 'The unit is off sale for now'}, so this request cannot be confirmed until it is back on sale. `)}
+              {row.receipt_at
+                ? t('وصل إيصال دفع العميل: ألغِ الطلب مع ذكر السبب وقرار المبلغ، أو احجز له وحدة أخرى.', 'The client\'s payment receipt is in: cancel the request with a reason and the decision on what the client paid, or reserve another unit for them.')
+                : t('لا تطلب من العميل أي دفعة الآن، ويمكنك أن تحجز له وحدة أخرى.', 'Do not ask the client for any payment now; you can reserve another unit for them instead.')}</p>}
             <div className="brokers-legacy" data-legacy="reservation-gates">
               {(live.status === 'cancelled' || live.status === 'expired') && <Facts items={[
                 { label: t('الحالة', 'Status'), value: live.status === 'cancelled' ? t('أُلغي الحجز', 'Cancelled') : t('انتهت مدته', 'Expired') },

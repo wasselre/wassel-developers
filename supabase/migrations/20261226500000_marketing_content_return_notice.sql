@@ -24,8 +24,14 @@ BEGIN
   IF to_regprocedure('app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)') IS NULL THEN
     RETURN NULL;
   END IF;
-  -- Only a task the previous round's decision sent back: a manual revision or a later round of
-  -- normal work is not "sent back to you".
+  -- Only the task the previous round's decision reopened: the first task of its round (later steps
+  -- of that round keep its number), when the round before closed 'changes_requested'. A manual
+  -- revision or a later round of normal work is not "sent back to you".
+  IF EXISTS (SELECT 1 FROM public.workflow_role_tasks x
+              WHERE x.subject_table = NEW.subject_table AND x.subject_id = NEW.subject_id
+                AND x.round = NEW.round AND x.id <> NEW.id) THEN
+    RETURN NULL;
+  END IF;
   SELECT wt.note INTO returned
     FROM public.workflow_role_tasks wt
    WHERE wt.subject_table = NEW.subject_table AND wt.subject_id = NEW.subject_id AND wt.id <> NEW.id
@@ -38,8 +44,10 @@ BEGIN
   IF NEW.subject_table = 'mos_content' THEN
     SELECT mc.id, mc.title INTO content_id, content_title FROM public.mos_content mc WHERE mc.id = NEW.subject_id;
   ELSE
+    -- A row has no title of its own: its first piece that has one names it, and the link opens the row.
     SELECT mc.id, mc.title INTO content_id, content_title FROM public.mos_content mc
-     WHERE mc.row_id = NEW.subject_id ORDER BY mc.row_order NULLS LAST, mc.id LIMIT 1;
+     WHERE mc.row_id = NEW.subject_id
+     ORDER BY (NULLIF(btrim(mc.title), '') IS NULL), mc.row_order NULLS LAST, mc.id LIMIT 1;
   END IF;
   IF content_id IS NULL THEN
     RETURN NULL;

@@ -378,16 +378,21 @@ await check('work the workflow sends back reaches its person as a notice with th
   await reopen(3);
   const [call] = await calls();
   assert.deepEqual([call.u, call.subject, call.subject_id, call.note, call.name, call.link], [U.writer, 'content', post, 'Use the new price', 'Villa launch', null]);
+  await opened(3, { step: 'approve', who: U.manager });
+  assert.equal((await calls()).length, 1, 'later steps of the reopened round send nothing, the approver included');
+  await q(`update workflow_role_tasks set status='done', result='approved', closed_at=now() where subject_id=$1 and status='open'`, [post]);
   await reopen(4, { who: null });
   assert.equal((await calls()).length, 1, 'no person, no notice');
   await db.exec(`create or replace function app_private.mkt_notify_returned(p_user uuid, p_subject text, p_subject_id uuid, p_note text, p_name text default null, p_link text default null)
     returns boolean language plpgsql as $f$ begin raise exception 'helper down'; end $f$;`);
-  await reopen(3, { step: 'design', who: U.agency });
-  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 7, 'a failing notice never fails the return');
+  await task(4, { step: 'approve', who: U.manager, status: 'done', result: 'changes_requested', note: 'Again' });
+  await reopen(5, { step: 'design', who: U.agency });
+  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 9, 'a failing notice never fails the return');
   assert.equal(await scalar(`select has_function_privilege('authenticated','app_private.mkt_content_return_notice_trg()','execute')`), false);
   await db.exec(`drop function app_private.mkt_notify_returned(uuid,text,uuid,text,text,text)`);
-  await reopen(3, { step: 'check' });
-  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 8, 'without the helper the return still runs');
+  await task(5, { step: 'approve', who: U.manager, status: 'done', result: 'changes_requested', note: 'Once more' });
+  await reopen(6, { step: 'check' });
+  assert.equal(await scalar(`select count(*)::int from workflow_role_tasks where subject_id=$1`, [post]), 11, 'without the helper the return still runs');
 });
 
 await check('the older Content readers count and list only the clients one sees', async () => {

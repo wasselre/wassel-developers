@@ -291,6 +291,17 @@ await check('a sold unit\'s final price is not a marketing change, and a type on
   assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where reason='type_sold_out' and unit_type='villa' and state='open'`), 0);
 });
 
+await check('a lease or a hold on the last villa on offer sells the type out until it ends', async () => {
+  // The keys the shared unit's triggers keep (20261223500000_unit_sale_status_everywhere.sql), written directly here.
+  const open = () => scalar(`select count(*)::int from app_mkt_material_flags where reason='type_sold_out' and unit_type='villa' and state='open'`);
+  for (const [on, off] of [['{"sale_closed_by_lease": true}', '{"sale_closed_by_lease": false}'], ['{"management_hold": true}', '{"management_hold": false}']]) {
+    await q(`update records set data = data || $2::jsonb where id=$1`, [uuid(1002), on]);
+    assert.ok(await open() > 0, `${on} closes the last villa on offer`);
+    await q(`update records set data = data || $2::jsonb where id=$1`, [uuid(1002), off]);
+    assert.equal(await open(), 0, `${off} puts it back on offer`);
+  }
+});
+
 await check('«still holds» on a post is the post\'s own facts check, from either place', async () => {
   const flag = await scalar(`select id from app_mkt_material_flags where material_kind='post' and material_id=$1 and state='open' limit 1`, [POST_A]);
   assert.ok(flag, 'the post is flagged');

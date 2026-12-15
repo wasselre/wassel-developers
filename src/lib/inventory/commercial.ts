@@ -13,6 +13,8 @@ export const COMMERCIAL_STATUSES = [
   "not_usable",
 ] as const;
 export type CommercialStatus = (typeof COMMERCIAL_STATUSES)[number];
+// Amber marks a unit waiting, not sellable now: under offer, a request, or a repair pause (as the strip shows it).
+const WAITING = "#F59E0B";
 export const STATUS_OPTIONS: OptionView[] = [
   {
     value: "available",
@@ -24,13 +26,13 @@ export const STATUS_OPTIONS: OptionView[] = [
     value: "under_offer",
     label_ar: "تحت العرض",
     label_en: "Under Offer",
-    color: "#F59E0B",
+    color: WAITING,
   },
   {
     value: "requested_reservation",
     label_ar: "طلب حجز",
     label_en: "Requested reservation",
-    color: "#F59E0B",
+    color: WAITING,
   },
   {
     value: "reserved",
@@ -49,9 +51,9 @@ export const STATUS_OPTIONS: OptionView[] = [
   // (sale_closed_by_lease, 20261222800000_unit_parts_block_offer.sql).
   { value: "leased", label_ar: "مؤجرة", label_en: "Leased", color: null },
   // Read, not set: under repair, both offers wait (sale_paused_for_repair, 20261223100000).
-  { value: "under_repair", label_ar: "تحت الصيانة", label_en: "Under repair", color: null },
+  { value: "under_repair", label_ar: "تحت الصيانة", label_en: "Under repair", color: WAITING },
   // Read, not set: not fit for use (PM readiness blocked), not necessarily being repaired (sale_paused_unfit, 20261223500000).
-  { value: "not_usable", label_ar: "غير صالحة للاستخدام", label_en: "Not fit for use", color: null },
+  { value: "not_usable", label_ar: "غير صالحة للاستخدام", label_en: "Not fit for use", color: WAITING },
 ];
 export function linkedId(value: unknown): string | null {
   return typeof value === "string"

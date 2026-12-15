@@ -6,7 +6,12 @@
 --     (Sales or this workspace); the customer's START word records it too. Their STOP, or a person, withdraws it.
 --     app_whatsapp_consent_log keeps every change, never rewritten.
 --   * Agreed (app_private.wa_marketing_consent): an opt-in not withdrawn, no stop, and marketing not turned off at
---     WhatsApp (Meta's 131050).
+--     WhatsApp (Meta's 131050). The opt-in is needed only while the company setting «اشتراط موافقة مسجلة للرسائل
+--     التسويقية» (app_whatsapp_consent_settings.require_opt_in) is on; a stop and Meta's 131050 count in both modes.
+--     Its first value (coordinator, 15 Dec; owner may choose the other): on for a company with no WhatsApp line or
+--     conversation yet (a new company built from this chain), off for one that already has them, so no running
+--     company's marketing audience drops to nothing the day it is released. The section shows, while it is off, how
+--     many conversations have no agreement on record.
 --   * A broadcast whose template is MARKETING takes only agreed customers: the audience (its count, the estimate and
 --     scheduling: consent_required), and the claim again at each turn ('no_consent'). A flow's marketing step skips
 --     the others (api/_lib/whatsappCloud/flows.ts, app_whatsapp_marketing_consent).
@@ -116,10 +121,36 @@ DROP TRIGGER IF EXISTS wa_consent_logged ON public.app_whatsapp_opt_ins;
 CREATE TRIGGER wa_consent_logged AFTER INSERT OR UPDATE ON public.app_whatsapp_opt_ins
   FOR EACH ROW EXECUTE FUNCTION app_private.wa_consent_logged();
 
+-- ---------------------------------------------------------------- the company setting
+CREATE TABLE IF NOT EXISTS public.app_whatsapp_consent_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  require_opt_in boolean NOT NULL,
+  version integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid
+);
+ALTER TABLE public.app_whatsapp_consent_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_whatsapp_consent_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_whatsapp_consent_settings TO service_role;
+-- On for a company that has no WhatsApp line or conversation yet, off for one that has (see the header).
+INSERT INTO public.app_whatsapp_consent_settings(id, require_opt_in)
+SELECT true, NOT (EXISTS (SELECT 1 FROM public.app_whatsapp_connections)
+  OR EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'chats'))
+ON CONFLICT (id) DO NOTHING;
+
+-- Whether marketing needs a recorded agreement. No row reads as on.
+CREATE OR REPLACE FUNCTION app_private.wa_consent_required() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce((SELECT require_opt_in FROM public.app_whatsapp_consent_settings WHERE id), true)
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_consent_required() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_consent_required() TO authenticated, service_role;
+
 -- Agreed to marketing now. Runs as the caller: a person learns it only for a conversation they may open.
 CREATE OR REPLACE FUNCTION app_private.wa_marketing_consent(p_chat_wid text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid AND i.withdrawn_at IS NULL)
+  SELECT (NOT app_private.wa_consent_required()
+          OR EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid AND i.withdrawn_at IS NULL))
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = p_chat_wid)
      AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_marketing_off m WHERE m.chat_wid = p_chat_wid AND m.back_at IS NULL)
 $$;
@@ -266,11 +297,49 @@ GRANT EXECUTE ON FUNCTION public.app_whatsapp_consent_list(text, text, integer, 
 -- One conversation's state, for the chat.
 CREATE OR REPLACE FUNCTION public.app_whatsapp_consent_of(p_chat_wid text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT jsonb_build_object('agreed', app_private.wa_marketing_consent(p_chat_wid),
+  SELECT jsonb_build_object('agreed', app_private.wa_marketing_consent(p_chat_wid), 'required', app_private.wa_consent_required(),
     'opt_in', (SELECT to_jsonb(i) FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = p_chat_wid))
 $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_consent_of(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_consent_of(text) TO authenticated;
+
+-- The setting, and while it is off how many conversations the person may open have no agreement on record and
+-- have not asked to stop (they receive marketing now and would not once it is on).
+CREATE OR REPLACE FUNCTION public.app_whatsapp_consent_mode() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_required boolean := app_private.wa_consent_required(); v_without integer;
+BEGIN
+  IF NOT (app_private.has('whatsapp', 'whatsapp.consent.view') OR app_private.has('whatsapp', 'whatsapp.consent.manage')) THEN
+    RAISE EXCEPTION 'Permission required' USING ERRCODE = '42501';
+  END IF;
+  SELECT count(DISTINCT r.data->>'wid') INTO v_without
+    FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'chats'
+   WHERE r.data->>'wid' LIKE '%@c.us'
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_ins i WHERE i.chat_wid = r.data->>'wid' AND i.withdrawn_at IS NULL)
+     AND NOT EXISTS (SELECT 1 FROM public.app_whatsapp_opt_outs o WHERE o.chat_wid = r.data->>'wid');
+  RETURN jsonb_build_object('require_opt_in', v_required, 'without_record', v_without,
+    'version', coalesce(app_private.wa_consent_settings_version(), 0));
+END $$;
+CREATE OR REPLACE FUNCTION app_private.wa_consent_settings_version() RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT version FROM public.app_whatsapp_consent_settings WHERE id
+$$;
+REVOKE ALL ON FUNCTION app_private.wa_consent_settings_version() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_consent_settings_version() TO authenticated;
+CREATE OR REPLACE FUNCTION public.app_whatsapp_consent_mode_save(p_require boolean, p_version integer) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NOT app_private.has('whatsapp', 'whatsapp.consent.manage') THEN RAISE EXCEPTION 'Changing this setting needs its own permission' USING ERRCODE = '42501'; END IF;
+  IF p_require IS NULL THEN RAISE EXCEPTION 'A choice is required' USING ERRCODE = 'WS422'; END IF;
+  INSERT INTO public.app_whatsapp_consent_settings(id, require_opt_in) VALUES (true, true) ON CONFLICT (id) DO NOTHING;
+  UPDATE public.app_whatsapp_consent_settings SET require_opt_in = p_require, version = version + 1, updated_at = now(),
+         updated_by = app_private.app_user_id()
+   WHERE id AND version = coalesce(p_version, 0);
+  IF NOT FOUND THEN RAISE EXCEPTION 'version_mismatch' USING ERRCODE = 'WS409'; END IF;
+  RETURN jsonb_build_object('require_opt_in', p_require, 'version', app_private.wa_consent_settings_version());
+END $$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_consent_mode(), public.app_whatsapp_consent_mode_save(boolean, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_consent_mode(), public.app_whatsapp_consent_mode_save(boolean, integer) TO authenticated;
 
 -- ---------------------------------------------------------------- the stop words
 -- The company's own words beside the built-in ones (the assistant's rule settings, 20261116410000): read and saved
@@ -359,6 +428,7 @@ BEGIN
     SELECT count(*) INTO v_count FROM app_private.whatsapp_audience(coalesce(p_audience, '{}'::jsonb) || '{"consent_required":true}'::jsonb);
   ELSE v_count := v_all; END IF;
   RETURN jsonb_build_object('count', v_count, 'matched', v_all, 'without_consent', v_all - v_count, 'marketing', v_marketing,
+    'consent_required', app_private.wa_consent_required(),
     'opted_out', (SELECT count(*) FROM public.app_whatsapp_opt_outs));
 END $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_broadcast_reach(jsonb, text, text, text) FROM PUBLIC, anon;

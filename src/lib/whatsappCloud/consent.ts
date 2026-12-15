@@ -23,6 +23,15 @@ export interface ConsentState {
   /** Agreed now: recorded, not withdrawn, no stop, marketing not turned off at WhatsApp. */
   agreed: boolean;
   opt_in: OptIn | null;
+  /** The company setting «اشتراط موافقة مسجلة للرسائل التسويقية»: off, marketing needs no recorded agreement. */
+  required: boolean;
+}
+
+export interface ConsentMode {
+  require_opt_in: boolean;
+  /** Conversations the person may open with no agreement on record and no stop. */
+  without_record: number;
+  version: number;
 }
 
 export type ConsentView = 'agreed' | 'withdrawn' | 'stopped' | 'marketing_off';
@@ -79,6 +88,14 @@ export function withdrawConsent(chatWid: string): Promise<OptIn> {
 export async function loadConsentList(view: ConsentView, search: string, offset: number, limit = 50): Promise<ConsentList> {
   const answer = await rpc<ConsentList>('app_whatsapp_consent_list', { p_view: view, p_search: search.trim() || null, p_limit: limit, p_offset: offset });
   return { rows: answer.rows ?? [], counts: { ...{ agreed: 0, withdrawn: 0, stopped: 0, marketing_off: 0 }, ...answer.counts } };
+}
+
+export function loadConsentMode(): Promise<ConsentMode> {
+  return rpc('app_whatsapp_consent_mode');
+}
+
+export function saveConsentMode(require: boolean, version: number): Promise<{ require_opt_in: boolean; version: number }> {
+  return rpc('app_whatsapp_consent_mode_save', { p_require: require, p_version: version });
 }
 
 export function loadStopWords(): Promise<StopWords> {

@@ -23,6 +23,7 @@ const TEXT = {
     loadFailed: 'تعذّر تحميل الموافقة.',
     agreed: 'وافق العميل على الرسائل التسويقية',
     none: 'لا توجد موافقة مسجّلة، فلا تصله الرسائل التسويقية. رسائل الخدمة تصله كالمعتاد.',
+    noneOptional: 'لا توجد موافقة مسجّلة. تصله الرسائل التسويقية الآن لأن الشركة لا تشترط موافقة مسجّلة، وتتوقف عنه إن اشترطتها.',
     withdrawn: 'سُحبت موافقته على الرسائل التسويقية',
     stopped: 'طلب العميل إيقاف الرسائل. لا تُسجَّل موافقة حتى يرسل كلمة البدء أو تُعاد رسائله من سطر الإيقاف.',
     marketingOff: 'أوقف العميل الرسائل التسويقية من واتساب، فلا تصله حتى يعيد تفعيلها.',
@@ -43,6 +44,7 @@ const TEXT = {
     loadFailed: 'The consent could not be loaded.',
     agreed: 'The customer agreed to marketing messages',
     none: 'No agreement is recorded, so marketing messages do not reach them. Service messages do as usual.',
+    noneOptional: 'No agreement is recorded. Marketing messages reach them now because the company does not require one, and would stop if it did.',
     withdrawn: 'Their agreement to marketing messages was withdrawn',
     stopped: 'The customer asked to stop messages. No agreement can be recorded until they send the start word or their messages are started again from the stop line.',
     marketingOff: 'The customer turned marketing messages off in WhatsApp, so they do not reach them until they turn them back on.',
@@ -86,7 +88,10 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   }, [open, chatWid, attempt]);
 
   const close = () => { if (!running.current) { setFailure(null); onClose(); } };
-  const agreed = loaded?.consent.agreed === true;
+  // A recorded agreement, active, that a stop or WhatsApp's marketing-off does not override. Not `consent.agreed`:
+  // while the company requires no agreement that is true for everyone who has not stopped.
+  const opted = loaded?.consent.opt_in ?? null;
+  const agreed = !!loaded && !!opted && !opted.withdrawn_at && !loaded.stopped && !loaded.marketingOff;
   const canRecord = canManage && !!loaded && !agreed && !loaded.stopped && !loaded.marketingOff;
   const canWithdraw = canManage && agreed;
 
@@ -137,7 +142,7 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
             {canWithdraw && <p className="chats-stop-line__ask">{t.withdrawHint}</p>}
           </>
           : <>
-            <p className="chats-stop-line__ask">{optIn?.withdrawn_at ? <>{t.withdrawn} <span aria-hidden="true">·</span> <bdi>{whenText(optIn.withdrawn_at, language)}</bdi></> : t.none}</p>
+            <p className="chats-stop-line__ask">{optIn?.withdrawn_at ? <>{t.withdrawn} <span aria-hidden="true">·</span> <bdi>{whenText(optIn.withdrawn_at, language)}</bdi></> : loaded.consent.required === false ? t.noneOptional : t.none}</p>
             {canRecord && <>
               <ChoiceButtons label={t.how} options={RECORDABLE_HOWS.map((value) => ({ value, label: howLabel(value, ar) }))} value={how} onChange={(value) => setHow(value as ConsentHow)} />
               <TextField label={t.wording} value={wording} onChange={setWording} textarea rows={2} maxLength={500} hint={t.wordingHint} required />

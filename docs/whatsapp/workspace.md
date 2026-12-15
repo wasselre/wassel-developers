@@ -406,8 +406,16 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
 ## Consent (step 3, sixth piece)
 
 Section «جهات الاتصال والموافقات» (`/whatsapp-workspace/consent`, page `whatsapp_consent`). Migration
-`20261222100000_whatsapp_consent.sql`. Owner decision 2: imported customers are not counted as agreed. Marketing
-reaches only customers with an agreement on record. Service messages are not affected.
+`20261222100000_whatsapp_consent.sql`. Owner decision 2: imported customers are not counted as agreed. Service
+messages are not affected.
+
+Company setting «اشتراط موافقة مسجلة للرسائل التسويقية» (`app_whatsapp_consent_settings.require_opt_in`, changed in
+this section with `whatsapp.consent.manage`, after a confirmation that names how many would stop receiving marketing).
+On: marketing reaches only customers with an agreement on record. Off: marketing reaches everyone who has not asked to
+stop and has not turned marketing off in WhatsApp (Meta's 131050); a stop and 131050 count in both modes. First value
+(coordinator decision 15 Dec, owner may reverse): on for a company that had no WhatsApp line or conversation when the
+migration ran (a new company), off for one that had them, so a running company's marketing audience does not drop to
+nothing on release. While it is off the section shows how many conversations have no agreement on record and no stop.
 
 Keys, both WhatsApp kind, module Sales (`config/modules.json`, as `whatsapp.inbox.`):
 - `whatsapp.consent.view`: opens the section and the chat's «الموافقة على التسويق». Seeded to roles that hold

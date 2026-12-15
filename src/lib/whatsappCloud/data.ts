@@ -359,6 +359,8 @@ export interface AudienceReach {
   /** With a template: everyone the audience matches, and how many a marketing template leaves out for no agreement. */
   matched?: number;
   without_consent?: number;
+  /** Whether the company requires a recorded agreement; off, without_consent counts only those who turned marketing off. */
+  consent_required?: boolean;
   marketing?: boolean;
 }
 

@@ -15,6 +15,11 @@ const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 
 const LINE = 'app_cloud_a';
 
 let db: PGlite;
+let seededRequire: boolean | null = null;
+const mode = async (require: boolean) => {
+  const now = await as(PEOPLE.manager, () => scalar<{ version: number }>('select public.app_whatsapp_consent_mode()'));
+  return as(PEOPLE.manager, () => scalar('select public.app_whatsapp_consent_mode_save($1,$2)', [require, now.version]));
+};
 const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows;
 const scalar = async <T = unknown>(sql: string, args: unknown[] = []): Promise<T> => Object.values((await q<Record<string, T>>(sql, args))[0] ?? { v: null })[0] as T;
 const as = async <T>(user: string, run: () => Promise<T>): Promise<T> => {
@@ -90,6 +95,9 @@ beforeAll(async () => {
   const waRole = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'campaigns', 'الحملات', 'Campaigns') returning id`, [wa]);
   await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.consent.manage', 'all'), ($1, 'whatsapp.consent.view', 'all')`, [waRole]);
   await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [wa, 'member_save', JSON.stringify({ user_id: PEOPLE.manager, role_ids: [waRole] })]));
+  // This database already has lines and conversations, so the setting starts off; most tests run with it on.
+  seededRequire = await scalar<boolean>('select require_opt_in from app_whatsapp_consent_settings');
+  await mode(true);
 }, 180_000);
 afterAll(async () => { await db?.close(); });
 
@@ -151,6 +159,27 @@ describe('consent to marketing (migration 20261222100000)', () => {
     const u = await broadcast('reminder', [c]);
     expect(await claim()).toEqual([c.wid]);
     expect(await recipient(u, c)).toMatchObject({ status: 'sending' });
+  });
+
+  it('starts off for a company that already has conversations; off, marketing reaches all but stops and 131050', async () => {
+    expect(seededRequire).toBe(false);
+    const [a, b, c] = [await customer(), await customer(), await customer()];
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source) values ($1,$2,'keyword')`, [b.wid, b.chat]);
+    await q(`insert into app_whatsapp_marketing_off(chat_wid, chat_record_id, off_at) values ($1,$2,now())`, [c.wid, c.chat]);
+    await mode(false);
+    try {
+      const shown = await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_mode()'));
+      expect(shown.require_opt_in).toBe(false);
+      // The banner: conversations with no agreement and no stop (a and c here, among the ones the manager may open).
+      expect(Number(shown.without_record)).toBeGreaterThanOrEqual(2);
+      expect((await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_of($1)', [a.wid])))).toMatchObject({ agreed: true, required: false });
+      const tag = await tagged([a, b, c]);
+      expect(await reach(tag, 'launch')).toMatchObject({ count: 1, without_consent: 1, consent_required: false });
+      // Only the manage key changes it, and a stale version is refused.
+      await expect(as(PEOPLE.agent, () => q('select public.app_whatsapp_consent_mode_save(true, 0)'))).rejects.toThrow(/permission/i);
+      await expect(as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_mode_save(true, 0)'))).rejects.toThrow(/version_mismatch/);
+    } finally { await mode(true); }
+    expect((await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_of($1)', [a.wid])))).toMatchObject({ agreed: false, required: true });
   });
 
   it('STOP withdraws it, START records it, and a person cannot record one over a stop', async () => {

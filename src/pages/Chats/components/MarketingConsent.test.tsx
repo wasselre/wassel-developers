@@ -81,6 +81,14 @@ describe('MarketingConsent', () => {
     expect(button('Record the agreement')).toBeUndefined();
   });
 
+  it('says marketing still reaches them while the company does not require an agreement', async () => {
+    f.consent.mockResolvedValue({ agreed: true, opt_in: null, required: false });
+    await mount();
+    expect(all()).toContain('Marketing messages reach them now because the company does not require one');
+    expect(button('Record the agreement')).toBeTruthy();
+    expect(button('Withdraw the agreement')).toBeUndefined();
+  });
+
   it('shows the state but no action without the manage key, in Arabic', async () => {
     f.canManage = false; f.language = 'ar';
     await mount();

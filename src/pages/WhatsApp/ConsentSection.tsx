@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BadgeCheck, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { Switch } from '@/components/ui/standard/Field';
 import { DataList, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { ListControls, type ListView } from '@/components/ui/standard/ListControls';
@@ -20,7 +22,9 @@ import MarketingConsent from '@/pages/Chats/components/MarketingConsent';
 import { WordList } from '@/pages/Settings/WhatsAppAssistant/parts';
 import { BUILT_IN_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES } from '@/lib/whatsappAgent/rules';
 import { OPT_BACK_WORDS } from '@/lib/whatsappAgent/builtInWords';
-import { CONSENT_VIEWS, howLabel, loadConsentList, loadStopWords, saveStopWords, type ConsentRow, type ConsentView, type StopWords } from '@/lib/whatsappCloud/consent';
+import { CONSENT_VIEWS, howLabel, loadConsentList, loadConsentMode, loadStopWords, saveConsentMode, saveStopWords, type ConsentMode, type ConsentRow, type ConsentView, type StopWords } from '@/lib/whatsappCloud/consent';
+import { count } from '@/pages/WhatsAppCloud/format';
+import '@/pages/Settings/components/whatsappLines.css';
 import '@/pages/Settings/WhatsAppAssistant/assistant.css';
 
 const PAGE = 50;
@@ -96,6 +100,69 @@ function StopWordsCard({ ar }: { ar: boolean }) {
   </section>;
 }
 
+/**
+ * «اشتراط موافقة مسجلة للرسائل التسويقية» (coordinator, 15 Dec; owner may choose the other default): on for a new
+ * company, off for one that already had conversations when it arrived. While it is off, a banner says how many
+ * conversations would stop receiving marketing if it were turned on. Stops and WhatsApp's marketing-off count either way.
+ */
+function ConsentModeCard({ ar, onChanged }: { ar: boolean; onChanged: () => void }) {
+  const t = (en: string, arText: string) => (ar ? arText : en);
+  const canManage = useHas('whatsapp', 'whatsapp.consent.manage');
+  const [mode, setMode] = useState<ConsentMode | null>(null);
+  const [failed, setFailed] = useState(0);
+  const [asking, setAsking] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<{ attempt: number; message: string } | null>(null);
+
+  const load = useCallback(() => {
+    loadConsentMode().then((next) => { setMode(next); setFailed(0); })
+      .catch((error: unknown) => { console.error('[consent] mode:', error); setFailed((value) => value + 1); });
+  }, []);
+  useEffect(load, [load]);
+
+  const save = async () => {
+    if (!mode || asking === null) return;
+    try {
+      await saveConsentMode(asking, mode.version);
+      setProblem(null);
+      setAsking(null);
+      load();
+      onChanged();
+    } catch (error) {
+      const message = error instanceof Error && /version_mismatch/.test(error.message)
+        ? t('Someone changed this setting meanwhile. Nothing was saved. Look at it again and choose.', 'غيّر أحد هذا الإعداد في الأثناء. لم يُحفظ شيء. راجعه ثم اختر من جديد.')
+        : t('The setting was not saved. Try again.', 'لم يُحفظ الإعداد. أعد المحاولة.');
+      setAsking(null);
+      setProblem((current) => ({ attempt: (current?.attempt ?? 0) + 1, message }));
+    }
+  };
+
+  const label = t('Require a recorded agreement for marketing messages', 'اشتراط موافقة مسجلة للرسائل التسويقية');
+  if (failed > 0 && !mode) return <FailedState message={t('The setting could not be loaded. Nothing changed. Try again.', 'تعذّر تحميل الإعداد. لم يتغيّر شيء. أعد المحاولة.')} attempt={failed} onRetry={load} />;
+  if (!mode) return <LoadingShapes variant="list" rows={1} delay={0} label={t('Loading the setting', 'جارٍ تحميل الإعداد')} />;
+  const n = mode.without_record;
+  return <div className="grid gap-3" data-consent-mode>
+    <Switch label={label} checked={mode.require_opt_in} disabled={!canManage}
+      description={mode.require_opt_in
+        ? t('On: marketing messages reach only customers with an agreement on record.', 'مفعّل: الرسائل التسويقية تصل فقط لمن لديه موافقة مسجّلة.')
+        : t('Off: marketing messages reach every customer who has not asked to stop or turned marketing off in WhatsApp.', 'متوقف: الرسائل التسويقية تصل كل عميل لم يطلب الإيقاف ولم يوقف التسويق من واتساب.')}
+      onChange={(next) => setAsking(next)} />
+    {!canManage && <p className="settings-std__desc">{t('Changing it needs its own permission, which you do not have.', 'تغييره يحتاج صلاحية خاصة لا تملكها.')}</p>}
+    {!mode.require_opt_in && n > 0 && <p className="wa-banner wa-banner--sand" role="status" data-consent-without-record>
+      {t(`${count(n, false)} customers have no agreement on record. They receive marketing messages now and would not once a recorded agreement is required.`,
+        `${count(n, true)} عميلًا ليس لديهم موافقة مسجّلة. تصلهم الرسائل التسويقية الآن، ولن تصلهم إذا اشترطت الموافقة المسجّلة.`)}</p>}
+    {problem && <FailureBanner message={problem.message} attempt={problem.attempt} onClose={() => setProblem(null)} />}
+    <ConfirmAction open={asking !== null} onClose={() => setAsking(null)}
+      title={asking ? t('Require a recorded agreement?', 'اشتراط موافقة مسجّلة؟') : t('Stop requiring a recorded agreement?', 'إيقاف اشتراط الموافقة المسجّلة؟')}
+      consequence={asking
+        ? t(`Marketing broadcasts and flow steps will reach only customers with an agreement on record. ${count(n, false)} customers without one will stop receiving them, including in broadcasts already scheduled.`,
+          `الرسائل التسويقية في الحملات والردود الآلية ستصل فقط لمن لديه موافقة مسجّلة. ${count(n, true)} عميلًا بلا موافقة ستتوقف عنهم، ومنها الحملات المجدولة.`)
+        : t('Marketing messages will reach every customer who has not asked to stop or turned marketing off in WhatsApp, with or without an agreement on record.',
+          'ستصل الرسائل التسويقية كل عميل لم يطلب الإيقاف ولم يوقف التسويق من واتساب، سواء كانت لديه موافقة مسجّلة أم لا.')}
+      actionLabel={asking ? t('Require an agreement', 'اشتراط الموافقة') : t('Stop requiring it', 'إيقاف الاشتراط')}
+      onConfirm={save} />
+  </div>;
+}
+
 export default function ConsentSection({ ar }: { ar: boolean }) {
   const t = (en: string, arText: string) => (ar ? arText : en);
   const chatsModelId = useAppStore((state) => state.models.find((model) => model.name === 'chats')?.id ?? '');
@@ -164,8 +231,9 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
   return <div className="grid min-w-0 gap-6" dir={ar ? 'rtl' : 'ltr'} data-consent-section>
     <section className="settings-std__section" aria-labelledby="wa-consent-people">
       <h2 id="wa-consent-people" className="settings-std__title">{t('Customers and consent', 'العملاء والموافقات')}</h2>
-      <p className="settings-std__desc">{t('Marketing messages reach only customers who agreed to them, with how and when recorded. Service messages reach everyone who has not asked to stop. Imported customers are not counted as agreed.',
-        'الرسائل التسويقية تصل فقط لمن وافق عليها، مع تسجيل كيف ومتى وافق. ورسائل الخدمة تصل كل من لم يطلب الإيقاف. العملاء المستوردون لا يُعدّون موافقين.')}</p>
+      <p className="settings-std__desc">{t('Who agreed to marketing, how and when, and who asked to stop. Imported customers are not counted as agreed. Service messages reach everyone who has not asked to stop.',
+        'من وافق على التسويق وكيف ومتى، ومن طلب الإيقاف. العملاء المستوردون لا يُعدّون موافقين. ورسائل الخدمة تصل كل من لم يطلب الإيقاف.')}</p>
+      <ConsentModeCard ar={ar} onChanged={() => { void load(); }} />
       <ListControls views={views} activeView={view} onViewChange={(key) => setView(key as ConsentView)} viewsLabel={t('Consent groups', 'مجموعات الموافقة')}
         search={search} onSearchChange={setSearch} searchLabel={t('Search customers', 'البحث في العملاء')} searchPlaceholder={t('Name or number', 'الاسم أو الرقم')}
         quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} resultCount={total} totalShownElsewhere

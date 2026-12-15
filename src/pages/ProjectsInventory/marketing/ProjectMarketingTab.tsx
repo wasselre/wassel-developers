@@ -20,7 +20,10 @@ import { factLabel, factValue, orderFacts } from '@/pages/Marketing/workspace/fa
 import { ResultsTable } from '@/pages/Marketing/results/ResultsTable';
 import { isNoAccess, refusal, Section, useLoad } from '@/pages/Marketing/results/shared';
 
-export function ProjectMarketingTab({ projectId, language }: { projectId: string; language: StandardLanguage }) {
+/** The project's units as Projects & Inventory counts them on the same page (`inventoryTotals`), so the tab and the list agree. */
+export type TabUnitCounts = { total: number; available: number; requested: number; open: number };
+
+export function ProjectMarketingTab({ projectId, language, units }: { projectId: string; language: StandardLanguage; units?: TabUnitCounts }) {
   const api = useResultsApi();
   const lang = language === 'ar' ? 'ar' : 'en';
   const ar = lang === 'ar';
@@ -39,7 +42,7 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
   return (
     <div className="pm-marketing">
       <p className="mr-quiet">{t(`يسوّقه: ${clientName(m.client ?? undefined, ar)}`, `Marketed for: ${clientName(m.client ?? undefined, ar)}`)}</p>
-      {can.facts && m.facts && <FactsSection facts={m.facts} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
+      {can.facts && m.facts && <FactsSection facts={m.facts} units={units} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
       {can.plans && m.read?.plan && <BriefSection title={t('الخطة التسويقية', 'Marketing plan')} brief={m.plan ?? null} ar={ar}
         empty={t('لا خطة لهذا المشروع بعد.', 'No plan for this project yet.')} aside={open(m.plan?.link ?? `/m/plans${q}`)} />}
       {can.market && m.read?.competition && <BriefSection title={t('المقارنة بالمنافسين', 'Against competitors')} brief={m.competition ?? null} ar={ar}
@@ -81,7 +84,7 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
 }
 
 /** The facts marketing quotes, as they stand in the project now, and whether a person approved them as they stand. */
-function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; aside: ReactNode }) {
+function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFacts; units?: TabUnitCounts; ar: boolean; aside: ReactNode }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const models = useAppStore((st) => st.models);
   const records = useAppStore((st) => st.records);
@@ -100,8 +103,12 @@ function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; 
     return label ? String(label) : null;
   };
   const keys = orderFacts(Object.keys(facts.quotable ?? {})).filter((k) => k !== 'project_name');
-  const units = facts.counts?.available_units != null && facts.counts?.unit_count != null
-    ? t(`${num(Number(facts.counts.available_units))} متاحة من ${num(Number(facts.counts.unit_count))}`, `${num(Number(facts.counts.available_units))} available of ${num(Number(facts.counts.unit_count))}`) : null;
+  // The units line counts the project's own units the way the project's list does, never the number stored on the
+  // project record, which goes stale («8 available of 8» while one was requested).
+  const units = counted && counted.total > 0
+    ? t(`${num(counted.available)} متاحة من ${num(counted.total)}${counted.requested ? `، و${num(counted.requested)} عليها طلب حجز` : ''}`,
+      `${num(counted.available)} available of ${num(counted.total)}${counted.requested ? `; ${num(counted.requested)} with a reservation request` : ''}`)
+    : null;
   const approval = facts.approved_version == null ? t('لم يعتمدها أحد بعد.', 'Nobody has approved them yet.')
     : facts.current ? t(`معتمدة كما هي (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'ar')}).`, `Approved as they stand (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'en')}).`)
       : t('تغيّرت منذ آخر اعتماد، فراجعها قبل استعمالها في المحتوى.', 'They changed since they were last approved; check them before content uses them.');
@@ -109,7 +116,7 @@ function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; 
     <p className="mr-quiet">{approval}</p>
     {keys.length === 0 && !units ? <p className="mr-quiet">{t('لا معلومات في المشروع بعد.', 'The project has no facts yet.')}</p>
       : <dl className="pm-marketing__facts">
-        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
+        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, k === 'sold_out' && counted && counted.total > 0 ? counted.open === 0 : facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
         {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
       </dl>}
   </Section>;

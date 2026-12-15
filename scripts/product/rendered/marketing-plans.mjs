@@ -91,6 +91,26 @@ async function run(browser, origin, width, lang) {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     console.log(`ok marketing-plans-new-error-${tag}: a missing name shows under its field; Escape closes the dialog`);
+    // With two clients, New plan opened on a project keeps it while it asks which projects are the client's, and keeps it
+    // once the answer says it is theirs.
+    await page.goto(`${origin}${PREVIEW}?clients=two#/m/plans?project=${uuid(1)}`, { waitUntil: 'networkidle' });
+    if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
+    await page.getByRole('button', { name: t('New plan', 'خطة جديدة') }).first().click();
+    const two = page.getByRole('dialog', { name: t('New plan', 'خطة جديدة') });
+    await two.waitFor();
+    const chosen = async () => two.getByRole('radio', { name: 'مشروع الواحة' }).first().getAttribute('aria-checked');
+    assert(await chosen() === 'true', `marketing-plans-new-two-${tag}: the project the dialog opened with is not chosen`);
+    await page.waitForTimeout(1500);
+    assert(await chosen() === 'true', `marketing-plans-new-two-${tag}: the chosen project was dropped while the client's projects loaded`);
+    await measure(page, `marketing-plans-new-two-clients-${tag}`);
+    // Choosing the agency client offers its own project only, and drops the one that is not theirs.
+    await two.getByRole('radio', { name: 'أمواج للتطوير' }).click();
+    await two.getByRole('radio', { name: 'مشروع الواحة' }).waitFor({ state: 'detached', timeout: 5000 });
+    assert(await two.getByRole('radio', { name: 'مشروع النخيل' }).count() === 1, `marketing-plans-new-two-${tag}: the agency client's own project is not offered`);
+    await measure(page, `marketing-plans-new-agency-client-${tag}`);
+    await page.keyboard.press('Escape');
+    await two.waitFor({ state: 'hidden' });
+    console.log(`ok marketing-plans-new-two-${tag}: with two clients the chosen project stays chosen`);
     // Each kind of plan opens with its figures and a way back.
     for (const [kind, id] of Object.entries(PLANS)) {
       await open(`/m/plans/${id}`);

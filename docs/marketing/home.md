@@ -32,13 +32,15 @@ request), held for a person, or failed. The title counts what it did since yeste
 (`app_mkt_agent_note`, service role); people read it through
 `app_mkt_agent_log_list(client, area, before, limit, project)`, newest first, with «أقدم» for the rest. The chosen
 client and project narrow it, and its count since yesterday follows the same filter (migration `20261222400000`).
+With a project chosen, both Home cards keep only that project's entries, as Market's page does with `?project=`;
+client-wide entries (no project) show under «جميع المشاريع» (owner may reverse).
 
 ## «فرص السوق» Market opportunities (Market's `market_watch.opportunities_view`)
 
-The newest four open opportunities from Market (`docs/marketing/market.md`), read with Market's own reader
+The newest four open opportunities, counted by the reader's `counts.open` (with a project chosen, among its newest 300), from Market (`docs/marketing/market.md`), read with Market's own reader
 `app_mkt_market_opportunities(client, 'open')`: what it is, the action it proposes (content request, draft campaign,
 plan change), why, the competitor and project, and when. The chosen client narrows the read; the chosen project keeps
-that project's opportunities only, as Market's page does with `?project=`, and the links carry it. Deciding one happens
+that project's opportunities only, as Market's page does with `?project=`, and the links carry it; each row opens its opportunity on that page (`#<id>`), and «عرض الكل» is always there. Deciding one happens
 on Market's page; the card only links there. It is hidden without the Market permission or the Market module, and adds no permission of its own.
 
 ## Permissions

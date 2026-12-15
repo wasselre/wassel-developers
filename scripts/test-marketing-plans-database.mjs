@@ -346,6 +346,8 @@ await check('the agent\'s log reads by project, and a new plan is offered its cl
   const A = await scalar(`select id from app_mkt_clients where name_ar='عميل أ'`);
   assert.deepEqual(await rpc('manager', 'app_mkt_plan_client_projects', A, [P1, P2]), []);
   await refused(() => rpc('plain', 'app_mkt_plan_client_projects', A, [P1]), /mkt_client_denied|access_denied/);
+  // Anything that is not a project id is skipped, never an error.
+  assert.deepEqual(await rpc('manager', 'app_mkt_plan_client_projects', DEFAULT, [P1, '------------------------------------', 'x']), [P1]);
 });
 
 await check('archiving a plan frees its posts and campaigns', async () => {

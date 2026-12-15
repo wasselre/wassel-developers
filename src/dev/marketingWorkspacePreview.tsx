@@ -555,7 +555,8 @@ function Preview() {
 }
 
 useAppStore.setState({ language: 'ar', currentUserId: ME });
-installMarketFixture({ clients: 'single' });
+// ?clients=two adds an agency client, for the screens that change with more than one (New plan's projects).
+installMarketFixture({ clients: new URLSearchParams(location.search).get('clients') === 'two' ? true : 'single' });
 useAccessStore.setState({ me: ROLES.owner!, status: 'ready' });
 if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoot(document.getElementById('root')!).render(<Preview />);
 

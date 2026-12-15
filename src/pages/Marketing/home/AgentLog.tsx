@@ -59,7 +59,7 @@ export function AgentLogCard() {
       </div>
       {failure ? <FailureBanner placement="in-place" attempt={failure.attempt} message={failure.message} onRetry={async () => { if (!await read()) throw new Error('marketing_agent_log_read_refused'); }} />
         : entries === null ? <LoadingShapes variant="list" rows={3} label={text('جارٍ تحميل سجل الوكيل', 'Loading the agent’s log')} />
-          : entries.length === 0 ? <EmptyLine message={text('لم يفعل الوكيل شيئًا بعد.', 'The agent has not done anything yet.')} /> : (
+          : entries.length === 0 ? <EmptyLine message={s.project ? text('لم يفعل الوكيل شيئًا لهذا المشروع بعد.', 'The agent has not done anything for this project yet.') : text('لم يفعل الوكيل شيئًا بعد.', 'The agent has not done anything yet.')} /> : (
             <>
               <ul className="mp-agent">
                 {entries.map((e) => {

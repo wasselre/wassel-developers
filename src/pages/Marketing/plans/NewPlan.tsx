@@ -4,6 +4,7 @@
  * reason, and nothing is sent or approved until a person does it.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FormRow, MoneyField, TextField } from '@/components/ui/standard/Field';
@@ -51,17 +52,22 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
   };
   const annuals = useMemo(() => plans.filter((p) => p.kind === 'annual' && !p.archived_at && (!client || p.mkt_client_id === client)), [plans, client]);
   // With more than one client, only the chosen client's projects are offered (the server refuses a mix anyway).
-  const [owned, setOwned] = useState<{ client: string; ids: string[] } | null>(null);
+  // Until the answer for this client arrives (or when it fails) nothing is narrowed or dropped: "not known yet" is not
+  // "none", so the project the dialog opened with stays chosen.
+  const [owned, setOwned] = useState<{ client: string; ids: string[] | null } | null>(null);
+  const [lookup, setLookup] = useState(0);
   const allIds = useMemo(() => s.data.projects.map((p) => p.id), [s.data.projects]);
   useEffect(() => {
     if (!manyClients || !client) return undefined;
     let live = true;
     plansApi.clientProjects(client, allIds)
       .then((ids) => { if (live) setOwned({ client, ids }); })
-      .catch((e: unknown) => { console.error('[marketing] client projects', e); if (live) setOwned({ client, ids: allIds }); });
+      .catch((e: unknown) => { console.error('[marketing] client projects', e); if (live) setOwned({ client, ids: null }); });
     return () => { live = false; };
-  }, [manyClients, client, allIds]);
-  const ownIds = !manyClients || !client ? null : owned?.client === client ? owned.ids : [];
+  }, [manyClients, client, allIds, lookup]);
+  const answer = manyClients && client && owned?.client === client ? owned : null;
+  const ownIds = answer?.ids ?? null;
+  const lookupFailed = Boolean(answer && answer.ids === null);
   useEffect(() => {
     if (!ownIds) return;
     if (project && !ownIds.includes(project)) setProject('');
@@ -128,6 +134,11 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
         {kind === 'launch' && <SelectField label={text('المشروع *', 'Project *')} value={project} onChange={setProject} options={projectOptions} />}
         {(kind === 'seasonal' || kind === 'annual') && projectOptions.length > 0 && (
           <MultiSelectField label={text('المشاريع المشمولة', 'Projects included')} value={projects} onChange={setProjects} options={projectOptions} />
+        )}
+        {lookupFailed && (kind === 'launch' || kind === 'seasonal' || kind === 'annual') && (
+          <p className="mp-note" role="status">{text('تعذّر حصر المشاريع في مشاريع هذا العميل، فالقائمة تعرض كل المشاريع. لا يُحفظ مشروع لعميل آخر.',
+            'The list could not be narrowed to this client’s projects, so it shows them all. A project of another client will not save.')}{' '}
+            <Button tone="quiet" onClick={() => { setOwned(null); setLookup((n) => n + 1); }}>{text('إعادة المحاولة', 'Try again')}</Button></p>
         )}
         <FormRow>
           {kind !== 'annual' && annuals.length > 0 && (

@@ -22,7 +22,7 @@ so a version can be compared with today).
 
 A plan belongs to one marketing client, so with more than one client New plan offers only the chosen client's projects:
 `app_mkt_plan_client_projects(client, projects)` (`plans.view` and sight of that client) keeps those of the given
-projects that belong to the client. Changing the client drops projects that are not its own; `app_mkt_plan_save` still
+projects that belong to the client, and only among projects of clients the caller can see. Until it answers, nothing is narrowed or dropped; if it fails, the list shows every project with a note and a retry. Changing the client drops projects that are not its own; `app_mkt_plan_save` still
 refuses a project of another client. The rendered check is `scripts/product/rendered/marketing-plans.mjs`.
 
 ## Each piece of work belongs to one plan, and its money counts once

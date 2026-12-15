@@ -143,7 +143,13 @@ setPlansPreviewRpc(async (fn, args = {}) => {
       const mine = args.p_project ? log.filter((e) => e.project_id === args.p_project) : log;
       return wait({ entries: args.p_before ? [] : mine, since_yesterday: mine.length });
     }
-    case 'app_mkt_plan_client_projects': return wait(args.p_projects ?? []);
+    case 'app_mkt_plan_client_projects': {
+      // Slow on purpose, so a screen that waits for it is seen waiting: the company's own client owns every project, the
+      // agency client only the second.
+      const given = (args.p_projects ?? []) as string[];
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return wait(args.p_client === 'c-self' ? given : given.filter((id) => id === P2));
+    }
     case 'app_mkt_plan_move': {
       const plan = plans[String(args.p_id)]!; const shift = (Date.parse(String(args.p_starts_on)) - Date.parse(plan.starts_on)) / 86_400_000;
       plan.starts_on = String(args.p_starts_on); plan.ends_on = iso(new Date(Date.parse(plan.ends_on) + shift * 86_400_000)); return wait(file(plan.id));

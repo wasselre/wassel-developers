@@ -7,9 +7,6 @@
  */
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useAppStore } from '@/stores/appStore';
-import { rowById } from '@/lib/records/largeCollections';
-import { optionForValue } from '@/lib/optionLabels';
 import { BarList, ColumnChart } from '@/components/ui/standard/Charts';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
@@ -17,6 +14,7 @@ import type { StandardLanguage } from '@/components/ui/standard/language';
 import { clientName } from '@/lib/marketingClients';
 import { dayWords, monthWords, moneyWords, num, roasWords, sourceLabel, spendWords, useResultsApi, valueWords, type ProjectBrief, type ProjectFacts } from '@/lib/marketingResults';
 import { factLabel, factValue, orderFacts } from '@/pages/Marketing/workspace/facts';
+import { useFactNames } from '@/pages/Marketing/workspace/useFactNames';
 import { ResultsTable } from '@/pages/Marketing/results/ResultsTable';
 import { isNoAccess, refusal, Section, useLoad } from '@/pages/Marketing/results/shared';
 
@@ -86,22 +84,7 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
 /** The facts marketing quotes, as they stand in the project now, and whether a person approved them as they stand. */
 function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFacts; units?: TabUnitCounts; ar: boolean; aside: ReactNode }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  const models = useAppStore((st) => st.models);
-  const records = useAppStore((st) => st.records);
-  const placeName = (id: unknown, model: 'cities' | 'districts') => {
-    const m = models.find((x) => x.name === model);
-    const row = m ? rowById(records[m.id], id) : undefined;
-    const d = row?.data as Record<string, unknown> | undefined;
-    const name = d && (ar ? d.name_ar ?? d.display_name ?? d.name_en : d.name_en ?? d.display_name ?? d.name_ar);
-    return typeof name === 'string' && name.trim() ? name.trim() : null;
-  };
-  const projectFields = models.find((x) => x.name === 'all_projects')?.schema.sections.flatMap((section) => section.fields) ?? [];
-  const optionWord = (key: string, v: unknown) => {
-    const field = projectFields.find((f) => f.name === key);
-    const opt = field ? optionForValue(field, v) : null;
-    const label = opt && ((ar ? opt.label_ar : opt.label_en) || opt.label_ar);
-    return label ? String(label) : null;
-  };
+  const names = useFactNames();
   const keys = orderFacts(Object.keys(facts.quotable ?? {})).filter((k) => k !== 'project_name');
   // The units line counts the project's units from the shared unit (the list's source too), never the number stored on the
   // project record, which goes stale («8 available of 8» while one was requested).
@@ -122,45 +105,11 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
     <p className="mr-quiet">{approval}</p>
     {keys.length === 0 && !units ? <p className="mr-quiet">{t('لا معلومات في المشروع بعد.', 'The project has no facts yet.')}</p>
       : <dl className="pm-marketing__facts">
-        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
+        {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{factValue(k, facts.quotable[k], ar, names)}</dd></div>)}
         {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
       </dl>}
     {quotedNote && <p className="mr-quiet">{quotedNote}</p>}
   </Section>;
-}
-
-// Only a fallback for a value the project model's own options do not label (UI-1): the company's labels come first.
-const STATUS_WORDS: Record<string, [string, string]> = {
-  available: ['متاح للبيع', 'For sale'], available_on_map: ['متاح على الخارطة', 'For sale off-plan'], upcoming: ['يُطرح قريبًا', 'Coming soon'],
-  under_construction: ['تحت الإنشاء', 'Under construction'], ready: ['جاهز', 'Ready'], sold_out: ['مباع بالكامل', 'Sold out'],
-  excavation: ['أعمال الحفر', 'Excavation'], foundations: ['أعمال الأساسات', 'Foundations'], structure: ['الهيكل الإنشائي', 'Structure'],
-  finishing: ['التشطيبات', 'Finishing'], facade_installation: ['تركيب الواجهات', 'Facade installation'],
-};
-const UNIT_WORDS: Record<string, [string, string]> = {
-  apartment: ['شقق', 'Apartments'], apartments: ['شقق', 'Apartments'], villa: ['فلل', 'Villas'], villas: ['فلل', 'Villas'],
-  townhouse: ['تاون هاوس', 'Townhouses'], townhouses: ['تاون هاوس', 'Townhouses'], floor: ['أدوار', 'Full floors'], floors: ['أدوار', 'Full floors'],
-  duplex: ['دبلكس', 'Duplexes'], penthouse: ['بنتهاوس', 'Penthouses'], studio: ['استوديوهات', 'Studios'],
-};
-
-/** The tab's wording of a fact: places by their names, options by the project model's own labels; a record id or option key is never shown. */
-function tabFactValue(key: string, value: unknown, ar: boolean, placeName: (id: unknown, model: 'cities' | 'districts') => string | null,
-  optionWord: (key: string, v: unknown) => string | null): string {
-  const word = (map: Record<string, [string, string]>, v: unknown) => {
-    if (typeof v !== 'string' || !v.trim()) return null;
-    return optionWord(key, v) ?? (map[v] ? map[v][ar ? 0 : 1] : null);
-  };
-  if (key === 'location' && value && typeof value === 'object' && !Array.isArray(value)) {
-    const loc = value as Record<string, unknown>;
-    const parts = [placeName(loc.district, 'districts'), placeName(loc.city, 'cities')].filter(Boolean);
-    return parts.length ? parts.join(ar ? '، ' : ', ') : '—';
-  }
-  if (key === 'project_status' || key === 'construction_status') return word(STATUS_WORDS, value) ?? '—';
-  if (key === 'unit_types') {
-    const values = Array.isArray(value) ? value : [value];
-    const words = [...new Set(values.map((v) => word(UNIT_WORDS, v)).filter(Boolean))];
-    return words.length ? words.join(ar ? '، ' : ', ') : '—';
-  }
-  return factValue(key, value, ar);
 }
 
 /** A brief's value as its kind says (never guessed from the label); not recorded reads «—», never 0. */

@@ -48,8 +48,25 @@ export function refreshTemplates(): Promise<{ count: number }> {
 /** A media header's file, read in the browser: `{ type, data (base64), name }`. */
 export interface TemplateHeaderFile { type: string; data: string; name?: string }
 
-export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate> {
-  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_file: headerFile } : {}) } });
+/** `copyFrom` names the template a copy takes its kept header file from when no new file is chosen. */
+export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null, copyFrom: string | null = null): Promise<CloudTemplate> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_file: headerFile } : copyFrom ? { copy_from: copyFrom } : {}) } });
+}
+
+/** Keeps the header file of a template made at Meta; no review, since a send only carries a link to it. */
+export function keepTemplateFile(templateId: string, headerFile: TemplateHeaderFile): Promise<{ template_id: string; header_file: string }> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'keep_file', template_id: templateId, header_file: headerFile } });
+}
+
+/** A file header whose file is not kept here: it cannot be sent until the file is added in Templates. */
+export const templateFileMissing = (tpl: CloudTemplate) => templateLayout(tpl.components).headerMedia !== null && !tpl.header_file;
+
+/** A template send refused for a reason the person can fix, in their language; anything else keeps the server's text. */
+export function templateSendError(err: unknown, ar: boolean): string {
+  const code = (err as { code?: string | null } | null)?.code;
+  if (code === 'TEMPLATE_FILE_MISSING') return ar ? 'ملف عنوان هذا القالب غير محفوظ هنا. أضفه من مساحة واتساب ← القوالب.' : "This template's header file is not kept here. Add it in WhatsApp workspace → Templates.";
+  if (code === 'TEMPLATE_VALUES_CHANGED') return ar ? 'تغيّر القالب بعد تعبئة قيمه. املأ كل قيمه من جديد.' : 'The template changed since its values were filled in. Fill in every value again.';
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** Sends a template's new wording back to Meta's review; its name and language stay. */

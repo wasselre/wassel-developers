@@ -41,7 +41,12 @@ export async function readHeaderFile(path: string): Promise<HeaderFile> {
 
 export async function headerFileLink(path: string): Promise<string> {
   const { data, error } = await getServiceSupabase().storage.from(BUCKET).createSignedUrl(path, LINK_SECONDS);
-  if (error || !data?.signedUrl) throw new Error(`Template file: ${error?.message ?? 'no link'}`);
+  // One recipient fails, not the whole batch (review mn-2): a file gone from storage is final, anything else is retried.
+  if (error || !data?.signedUrl) {
+    const gone = /not.?found|404/i.test(error?.message ?? '');
+    throw new HaberchatError(gone ? 422 : 503, gone ? 'The header file kept for this template is gone; add it again in Templates.' : 'The header file could not be reached; it is tried again.',
+      { code: gone ? 'TEMPLATE_FILE_MISSING' : 'TEMPLATE_FILE_UNREACHABLE', retryable: !gone });
+  }
   return data.signedUrl;
 }
 

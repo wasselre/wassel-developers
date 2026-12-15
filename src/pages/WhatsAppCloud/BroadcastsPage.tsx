@@ -415,7 +415,7 @@ export function TemplatePicker({ ar, loaded, templates, chosen, onChoose }: {
             <StatusChip tone="quiet">{languageName(template.language, ar)}</StatusChip>
             {category && <StatusChip tone="sand">{ar ? category[1] : category[0]}</StatusChip>}
             {template.status !== 'APPROVED' && <StatusChip tone={template.status === 'REJECTED' ? 'danger' : 'quiet'}>{ar ? state[1] : state[0]}</StatusChip>}
-            {template.status === 'APPROVED' && fileless && <StatusChip tone="quiet">{t('Header file needed', 'يحتاج ملف العنوان')}</StatusChip>}
+            {template.status === 'APPROVED' && fileless && <StatusChip tone="quiet">{t('Header file needed: add it in Templates', 'يحتاج ملف العنوان: أضفه من القوالب')}</StatusChip>}
           </span>
           <span className="broadcasts-template__preview" dir="auto">{preview || t('No text: media or buttons only.', 'بلا نص: وسائط أو أزرار فقط.')}</span>
         </button>;

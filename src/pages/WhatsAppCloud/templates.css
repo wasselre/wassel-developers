@@ -13,3 +13,4 @@
 @container wa-tpl (min-width: 560px) { .wa-tpl__button { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
 .wa-tpl__button-kind { grid-column: 1 / -1; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .wa-tpl__add, .wa-tpl__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
+.wa-tpl__problem { color: var(--standard-danger); }

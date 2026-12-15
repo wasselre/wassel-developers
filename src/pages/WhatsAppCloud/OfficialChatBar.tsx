@@ -8,8 +8,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability, cloudDatabase } from '@/lib/whatsappCloud/client';
 import {
   lastCustomerMessageAt, liveFlowRun, loadChatTags, loadFlows, loadOfficialLines, loadTags, loadTemplates, markRead, sendTemplate, setChatTag, startFlow, stopFlowRun, templateBody,
-  type CloudFlow, type CloudTag, type CloudTemplate, type FlowRun,
-} from '@/lib/whatsappCloud/data';
+  type CloudFlow, type CloudTag, type CloudTemplate, type FlowRun, templateFileMissing, templateSendError } from '@/lib/whatsappCloud/data';
 import Modal from '@/components/ui/Modal';
 import { count } from './format';
 
@@ -188,7 +187,7 @@ function TemplateSender({ chat, ar, onClose }: { chat: OfficialChat; ar: boolean
       addToast(t('Template sent.', 'أُرسل القالب.'), 'success');
       onClose();
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      addToast(templateSendError(err, ar), 'error');
     } finally {
       setBusy(false);
     }
@@ -202,8 +201,9 @@ function TemplateSender({ chat, ar, onClose }: { chat: OfficialChat; ar: boolean
           <ul className="space-y-2">
             {templates.map((tpl) => (
               <li key={tpl.template_id}>
-                <button type="button" className="w-full rounded-xl border border-sand px-3 py-2 text-start hover:bg-sand/20" onClick={() => { setChosen(tpl); setParams([]); }}>
+                <button type="button" disabled={templateFileMissing(tpl)} className="w-full rounded-xl border border-sand px-3 py-2 text-start hover:bg-sand/20 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => { setChosen(tpl); setParams([]); }}>
                   <span dir="ltr" className="font-semibold">{tpl.name}</span> <span className="text-xs text-charcoal/60">{tpl.language}</span>
+                  {templateFileMissing(tpl) && <span className="block text-xs text-charcoal/80">{t('Header file needed: add it in WhatsApp workspace → Templates.', 'يحتاج ملف العنوان: أضفه من مساحة واتساب ← القوالب.')}</span>}
                   <p className="mt-1 line-clamp-2 text-xs text-charcoal/70" dir="auto">{templateBody(tpl).text}</p>
                 </button>
               </li>

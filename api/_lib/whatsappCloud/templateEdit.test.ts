@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   upserts: [] as Array<Record<string, unknown>>,
+  updates: [] as Array<Record<string, unknown>>,
   kept: [] as string[],
   dropped: [] as string[],
   calls: [] as Array<{ url: string; method: string; body: unknown }>,
@@ -14,6 +15,7 @@ function builder() {
   const b: Record<string, unknown> = {};
   for (const name of ['select', 'eq', 'in', 'delete', 'lt', 'limit', 'order']) b[name] = () => b;
   b.maybeSingle = async () => ({ data: f.row, error: null });
+  b.update = (row: Record<string, unknown>) => { f.updates.push(row); return { eq: async () => ({ error: null }) }; };
   b.upsert = async (row: Record<string, unknown>) => { f.upserts.push(row); return { error: null }; };
   return b;
 }
@@ -27,13 +29,13 @@ vi.mock('./templateMedia.js', () => ({
   headerFileLink: async (path: string) => `https://files.example/${path}?token=t`,
 }));
 
-const { createTemplate, editTemplate } = await import('./templates');
+const { createTemplate, editTemplate, keepTemplateFile } = await import('./templates');
 const { sendCloudTemplate } = await import('./send');
 
 beforeEach(() => {
   vi.stubEnv('APP_PROJECT_REF', 'fakeverifywhatsap001');
   vi.stubEnv('VITE_WA_CLOUD_APP_ID', '123456789012');
-  f.row = null; f.upserts = []; f.kept = []; f.dropped = []; f.calls = [];
+  f.row = null; f.upserts = []; f.updates = []; f.kept = []; f.dropped = []; f.calls = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     f.calls.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body });
     if (url.includes('/uploads?')) return Response.json({ id: 'upload:MTphdHRhY2htZW50' });
@@ -101,5 +103,33 @@ describe('sending a template with a picture header and a link ending', () => {
       { type: 'body', parameters: [{ type: 'text', text: 'Sara' }] },
       { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'a-12' }] },
     ]);
+  });
+});
+
+describe('a template made at Meta (review BW-1, BW-4, BW-5)', () => {
+  it('keeps its header file here with no call to Meta', async () => {
+    f.row = { template_id: '1234567890123', components: imageOffer, header_file: null };
+    await expect(keepTemplateFile('1234567890123', file)).resolves.toMatchObject({ header_file: '1234567890123/header.jpg' });
+    expect(f.calls).toEqual([]);
+    expect(f.updates).toEqual([{ header_file: '1234567890123/header.jpg' }]);
+  });
+
+  it('refuses a file of the wrong kind for its header', async () => {
+    f.row = { template_id: '1234567890123', components: imageOffer, header_file: null };
+    await expect(keepTemplateFile('1234567890123', { type: 'application/pdf', bytes: new Uint8Array([1]) })).rejects.toMatchObject({ status: 400 });
+    expect(f.updates).toEqual([]);
+  });
+
+  it("a copy takes the original's kept file when none is chosen", async () => {
+    f.row = { header_file: '1234567890000/header.jpg' };
+    await createTemplate('102290129340398', { name: 'spring_offer_copy', language: 'ar', category: 'MARKETING', components: imageOffer }, 'person-1', undefined, null, '1234567890000');
+    expect(f.calls[0]!.url).toContain('file_name=sample.jpg');
+  });
+
+  it('refuses an edit that turns a picture header into a video while keeping the picture', async () => {
+    f.row = { template_id: '1234567890123', waba_id: '102290129340398', name: 'spring_offer', language: 'ar', category: 'MARKETING', status: 'APPROVED', components: imageOffer, header_file: '1234567890123/header.jpg' };
+    const video = [{ type: 'HEADER', format: 'VIDEO' }, ...imageOffer.slice(1)];
+    await expect(editTemplate('1234567890123', { components: video })).rejects.toMatchObject({ status: 400 });
+    expect(f.calls).toEqual([]);
   });
 });

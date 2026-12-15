@@ -21,6 +21,8 @@ vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => ({ templat
 vi.mock('@/lib/whatsappCloud/data', () => ({
   loadTags: f.loadTags, loadChatTags: f.loadChatTags, saveTag: vi.fn(), deleteTag: f.deleteTag,
   loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines, createTemplate: vi.fn(), refreshTemplates: vi.fn(), deleteTemplate: f.deleteTemplate,
+  templateFileMissing: () => false,
+  keepTemplateFile: async () => ({}),
   templateBody: (tpl: { components: Array<{ type: string; text: string }> }) => ({ text: tpl.components.find((c) => c.type === 'BODY')?.text ?? '', params: 0 }),
 }));
 vi.mock('@/components/ui/standard/ConfirmAction', () => ({

@@ -32,13 +32,16 @@ export function templateLayout(components: readonly Part[] | null | undefined): 
   const format = (header?.format ?? '').toUpperCase();
   const buttons = part('BUTTONS')?.buttons ?? [];
   const kind = (b: { type?: string }) => (b.type ?? '').toUpperCase();
-  const otp = buttons.findIndex((b) => kind(b) === 'OTP');
+  // Meta stores a code button as a URL button to its own one-time-password address once the template is made, so a
+  // refreshed verification-code template is read by that address too (review MJ-1).
+  const isOtp = (b: { type?: string; url?: string; otp_type?: string }) => kind(b) === 'OTP' || Boolean(b.otp_type) || /^https:\/\/www\.whatsapp\.com\/otp\//.test(b.url ?? '');
+  const otp = buttons.findIndex(isOtp);
   const coupon = buttons.findIndex((b) => kind(b) === 'COPY_CODE');
   return {
     body: highest(part('BODY')?.text),
     headerText: format === 'TEXT' || (!format && header?.text) ? Math.min(1, highest(header?.text)) : 0,
     headerMedia: format === 'IMAGE' || format === 'VIDEO' || format === 'DOCUMENT' ? format : null,
-    urlEndings: buttons.flatMap((b, i) => (kind(b) === 'URL' && /\{\{\s*1\s*\}\}\s*$/.test(b.url ?? '') ? [i] : [])),
+    urlEndings: otp >= 0 ? [] : buttons.flatMap((b, i) => (kind(b) === 'URL' && /\{\{\s*1\s*\}\}\s*$/.test(b.url ?? '') ? [i] : [])),
     coupon: coupon >= 0 ? coupon : null,
     otp: otp >= 0 ? otp : null,
   };
@@ -70,7 +73,13 @@ const clip = (text: string, max: number) => (text.trim() === '' ? '-' : text.sli
 /** Meta's send components for a template, from the sender's values and the header's file, if it has one. */
 export function templateSendComponents(layout: TemplateLayout, values: readonly string[], media: { link: string; filename?: string } | null): unknown[] {
   const fields = templateFields(layout);
+  // Fewer values than the template now takes: it changed since the broadcast or flow step was saved. Sending would put
+  // «-» in a link or an offer code, so it is refused with a reason the person can act on (review BW-2).
+  if (layout.headerMedia && !media) throw new TemplateFileMissing();
+  if (values.length < fields.length) throw new TemplateValuesChanged();
   const value = (i: number) => values[i] ?? '';
+  // A link's ending, an offer code, a header value or a verification code left empty would reach the customer as «-».
+  if (fields.some((field, i) => field.kind !== 'body' && !value(i).trim())) throw new TemplateValuesChanged();
   if (layout.otp !== null) {
     const code = clip(value(0), 15);
     return [
@@ -100,6 +109,14 @@ export function templateSendComponents(layout: TemplateLayout, values: readonly 
 export class TemplateFileMissing extends Error {
   constructor() { super('This template starts with a file, and no file is kept for it. Add one in Templates.'); }
 }
+
+/** The template takes more values than were saved with the broadcast, flow step or message. */
+export class TemplateValuesChanged extends Error {
+  constructor() { super('The template changed since its values were filled in. Open the broadcast or flow step and fill its values again.'); }
+}
+
+/** Which file types each media header takes. */
+export const HEADER_FILE_TYPES: Record<HeaderMedia, readonly string[]> = { IMAGE: ['image/jpeg', 'image/png'], VIDEO: ['video/mp4'], DOCUMENT: ['application/pdf'] };
 
 /** Meta's limits on a template's buttons. */
 export const BUTTON_LIMITS = { total: 10, url: 2, phone: 1, coupon: 1 } as const;

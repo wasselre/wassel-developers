@@ -38,7 +38,7 @@ describe('a template being written', () => {
   it('names the first thing Meta would refuse', () => {
     expect(draftProblem(draft({}), false)).toBeNull();
     expect(draftProblem(draft({ header: 'IMAGE' }), false)).toMatch(/header file/);
-    expect(draftProblem(draft({ header: 'IMAGE', headerFileKept: true }), false)).toBeNull();
+    expect(draftProblem(draft({ header: 'IMAGE', headerFileKept: true, headerFileKind: 'IMAGE' }), false)).toBeNull();
     expect(draftProblem(draft({ body: '{{1}} is here', examples: ['Sara'] }), false)).toMatch(/starts or ends/);
     expect(draftProblem(draft({ body: 'Hi {{2}} there', examples: ['a', 'b'] }), false)).toMatch(/in order/);
     expect(draftProblem(draft({ examples: [''] }), true)).toBe('اكتب مثالاً لكل قيمة {{n}}؛ تراجع ميتا القالب بها.');
@@ -57,7 +57,7 @@ describe('a template back into the form', () => {
   const template = {
     template_id: '1234567890123', waba_id: '102290129340398', name: 'spring_offer', language: 'ar', category: 'MARKETING', status: 'APPROVED',
     quality_score: null, rejected_reason: null, synced_at: '', header_file: '1234567890123/header.jpg',
-    components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi {{1}}', example: { body_text: [['Sara']] } },
+    components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi {{1}}, welcome.', example: { body_text: [['Sara']] } },
       { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'See', url: 'https://example.com/u/{{1}}', example: ['https://example.com/u/a-12'] }] }],
   } as unknown as CloudTemplate;
 
@@ -69,6 +69,12 @@ describe('a template back into the form', () => {
   });
 
   it('copies into a new template that needs a new name and its own file', () => {
-    expect(draftFrom(template, true)).toMatchObject({ templateId: null, name: 'spring_offer_copy', headerFileKept: false });
+    expect(draftFrom(template, true)).toMatchObject({ templateId: null, name: 'spring_offer_copy', headerFileKept: true, copyFrom: '1234567890123' });
+  });
+
+  it('asks for a new file once the header changes kind (review M1)', () => {
+    const edit = draftFrom(template, false);
+    expect(draftProblem(edit, false)).toBeNull();
+    expect(draftProblem({ ...edit, header: 'VIDEO' }, false)).toMatch(/header file/);
   });
 });

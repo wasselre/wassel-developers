@@ -25,8 +25,13 @@ export interface Draft {
   headerExample: string;
   /** A newly chosen header file; when editing, null keeps the one already kept. */
   headerFile: HeaderFileChoice | null;
-  /** Editing a template whose header file is kept: none needs choosing again. */
+  /** Editing or copying a template whose header file is kept: none needs choosing again while the header stays this kind. */
   headerFileKept: boolean;
+  headerFileKind: HeaderKind | null;
+  /** Copying: the template whose kept file the copy reuses (review BW-4). */
+  copyFrom: string | null;
+  /** When the editor was opened: brings it into view (the panel's effect). */
+  opened?: number;
   body: string;
   examples: string[];
   footer: string;
@@ -71,7 +76,7 @@ export const variableCount = (text: string) => Math.max(0, ...[...text.matchAll(
 export function emptyDraft(wabaId: string): Draft {
   return {
     templateId: null, status: null, wabaId, name: '', category: 'UTILITY', language: 'ar',
-    header: 'NONE', headerText: '', headerExample: '', headerFile: null, headerFileKept: false,
+    header: 'NONE', headerText: '', headerExample: '', headerFile: null, headerFileKept: false, headerFileKind: null, copyFrom: null,
     body: '', examples: [], footer: '', buttons: [], securityNote: true, expiryMinutes: '', copyText: '',
   };
 }
@@ -91,7 +96,7 @@ export function draftFrom(template: CloudTemplate & { header_file?: string | nul
   const bodyExamples = (body?.example as { body_text?: string[][] } | undefined)?.body_text?.[0] ?? [];
   const headerExamples = (header?.example as { header_text?: string[] } | undefined)?.header_text ?? [];
   const buttons = part('BUTTONS')?.buttons ?? [];
-  const otp = buttons.find((b) => (b.type ?? '').toUpperCase() === 'OTP');
+  const otp = buttons.find((b) => (b.type ?? '').toUpperCase() === 'OTP' || Boolean(b.otp_type) || /^https:\/\/www\.whatsapp\.com\/otp\//.test(b.url ?? ''));
   const kind = template.category === 'AUTHENTICATION' || template.category === 'MARKETING' ? template.category : 'UTILITY';
   return {
     templateId: copy ? null : template.template_id,
@@ -104,7 +109,9 @@ export function draftFrom(template: CloudTemplate & { header_file?: string | nul
     headerText: headerKind === 'TEXT' ? header?.text ?? '' : '',
     headerExample: headerExamples[0] ?? '',
     headerFile: null,
-    headerFileKept: !copy && Boolean(template.header_file) && headerKind !== 'NONE' && headerKind !== 'TEXT',
+    headerFileKept: Boolean(template.header_file) && headerKind !== 'NONE' && headerKind !== 'TEXT',
+    headerFileKind: headerKind,
+    copyFrom: copy ? template.template_id : null,
     body: kind === 'AUTHENTICATION' ? '' : body?.text ?? '',
     examples: bodyExamples,
     footer: kind === 'AUTHENTICATION' ? '' : footer?.text ?? '',
@@ -165,6 +172,9 @@ export function draftComponents(draft: Draft): unknown[] {
   return components;
 }
 
+/** The kept file counts only while the header is still the kind it was made for (review M1 / BW-5). */
+export const keptFileFits = (draft: Draft) => draft.headerFileKept && draft.header === draft.headerFileKind;
+
 /** What may still be added, by Meta's limits. */
 export function buttonRoom(draft: Draft): Record<ButtonKind, boolean> {
   const count = (kind: ButtonKind) => draft.buttons.filter((b) => b.kind === kind).length;
@@ -181,6 +191,7 @@ export function buttonRoom(draft: Draft): Record<ButtonKind, boolean> {
 export function draftProblem(draft: Draft, ar: boolean): string | null {
   const t = (en: string, arText: string) => (ar ? arText : en);
   if (!draft.wabaId) return t('Choose the account.', 'اختر الحساب.');
+  if (!draft.name) return t('Write the name for Meta.', 'اكتب الاسم لدى ميتا.');
   if (!/^[a-z0-9_]{1,512}$/.test(draft.name)) return t('The name takes small English letters, digits and underscores.', 'الاسم من حروف إنجليزية صغيرة وأرقام وشرطة سفلية.');
   if (!LANGUAGES.some((l) => l.code === draft.language) && !draft.templateId) return t('Choose the language.', 'اختر اللغة.');
   if (draft.category === 'AUTHENTICATION') {
@@ -192,7 +203,7 @@ export function draftProblem(draft: Draft, ar: boolean): string | null {
     if (variableCount(draft.headerText) > 1) return t('The header takes one value at most, {{1}}.', 'يقبل العنوان قيمة واحدة فقط، {{1}}.');
     if (variableCount(draft.headerText) === 1 && !draft.headerExample.trim()) return t('Give an example for the header value; Meta reviews with it.', 'اكتب مثالاً لقيمة العنوان؛ تراجع ميتا القالب به.');
   }
-  if ((draft.header === 'IMAGE' || draft.header === 'VIDEO' || draft.header === 'DOCUMENT') && !draft.headerFile && !draft.headerFileKept) {
+  if ((draft.header === 'IMAGE' || draft.header === 'VIDEO' || draft.header === 'DOCUMENT') && !draft.headerFile && !keptFileFits(draft)) {
     return t('Choose the header file; Meta reviews it, and it goes with every message.', 'اختر ملف العنوان؛ تراجعه ميتا، ويُرسل مع كل رسالة.');
   }
   const body = draft.body.trim();

@@ -25,7 +25,7 @@ import {
 } from './graph.js';
 import type { CloudLineRecord } from './lines.js';
 import { tokenForLine } from './token.js';
-import { templateLayout, templateSendComponents, TemplateFileMissing } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { templateLayout, templateSendComponents, TemplateFileMissing, TemplateValuesChanged } from '../../../src/lib/whatsappCloud/templateParts.js';
 import { headerFileLink } from './templateMedia.js';
 
 /** A stored file as Meta fetches it: a short-lived signed link, as the gateway sends it. */
@@ -172,7 +172,7 @@ export async function sendCloudTemplate(
 async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[] }): Promise<unknown[]> {
   const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file')
     .eq('waba_id', line.wabaId).eq('name', template.name).eq('language', template.language).maybeSingle();
-  if (error) throw new Error(`Templates: ${error.message}`);
+  if (error) throw new HaberchatError(503, 'The template could not be read; it is tried again.', { code: 'TEMPLATE_UNREADABLE', retryable: true });
   const row = data as { components: unknown; header_file: string | null } | null;
   if (!row) {
     return template.bodyParams.length > 0
@@ -187,6 +187,7 @@ async function templateComponentsFor(line: CloudLineRecord, template: { name: st
     return templateSendComponents(layout, template.bodyParams, media);
   } catch (err) {
     if (err instanceof TemplateFileMissing) throw new HaberchatError(422, err.message, { code: 'TEMPLATE_FILE_MISSING' });
+    if (err instanceof TemplateValuesChanged) throw new HaberchatError(422, err.message, { code: 'TEMPLATE_VALUES_CHANGED' });
     throw err;
   }
 }

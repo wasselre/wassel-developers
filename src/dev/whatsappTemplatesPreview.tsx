@@ -68,6 +68,11 @@ window.fetch = async (input, init) => {
       Object.assign(row, { components: body.draft?.components, status: 'PENDING', ...(body.header_file ? { header_file: `${row.template_id}/header.mp4` } : {}) });
       return answer(row);
     }
+    if (body.action === 'keep_file') {
+      const row = rows.find((r) => r.template_id === body.template_id)!;
+      row.header_file = `${row.template_id}/header.mp4`;
+      return answer({ template_id: row.template_id, header_file: row.header_file });
+    }
     return answer({ count: rows.length });
   }
   if (url.pathname.startsWith('/api/')) return new Response(JSON.stringify({ error: 'The preview does not simulate this route.' }), { status: 404 });

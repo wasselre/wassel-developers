@@ -7,16 +7,17 @@
 // the list: a table on a computer, cards on a phone. A row opens the template as WhatsApp
 // shows it; «Use» takes it to a broadcast. A template is written, edited or copied in TemplateEditor,
 // beside its live preview.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
-import { createTemplate, deleteTemplate, editTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
-import TemplateEditor from './TemplateEditor';
-import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, LANGUAGES, type Draft } from './templateDraft';
+import TemplateEditor, { ACCEPT, HEADER_FILE_MAX, readFile } from './TemplateEditor';
+import { FileAdder } from '@/components/ui/standard/FileAdder';
+import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, keptFileFits, LANGUAGES, type Draft } from './templateDraft';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import { qualityLabel, rejectionLabel } from './format';
 import { TemplatePhone, templateMessage } from './TemplatePhone';
@@ -147,12 +148,41 @@ export default function TemplatesPanel() {
       if (draft.templateId) {
         await editTemplate(draft.templateId, { ...(draft.status === 'APPROVED' ? {} : { category: draft.category }), components: draftComponents(draft) }, file);
       } else {
-        await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: draftComponents(draft) }, file);
+        await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: draftComponents(draft) }, file,
+          !file && keptFileFits(draft) ? draft.copyFrom : null);
       }
       setDraft(null);
     }, t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'));
   };
-  const open = (next: Draft) => { setFileProblem(null); setError(null); setNotice(null); setViewing(null); setDraft(next); };
+  const editorRef = useRef<HTMLDivElement>(null);
+  // The editor opens above the list: bring it into view and to the keyboard, or a press far down the list looks dead (review M2).
+  useEffect(() => {
+    if (!draft?.opened) return;
+    // After the closing sheet hands focus back to its opener (Overlay does that on the next tick).
+    const timer = window.setTimeout(() => {
+      const node = editorRef.current;
+      node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      node?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [draft?.opened]);
+  const open = (next: Draft) => { setFileProblem(null); setError(null); setNotice(null); setViewing(null); setDraft({ ...next, opened: Date.now() }); };
+  /** A template made at Meta: its header file is kept here without a new review (review BW-1). */
+  const [keepProblem, setKeepProblem] = useState<string | null>(null);
+  const keepFile = async (tpl: CloudTemplate, files: File[]) => {
+    const kind = templateLayout(tpl.components).headerMedia;
+    const file = files[0];
+    if (!kind || !file) return;
+    if (!ACCEPT[kind].split(',').includes(file.type)) {
+      setKeepProblem(kind === 'IMAGE' ? t('The picture must be JPEG or PNG.', 'يجب أن تكون الصورة JPEG أو PNG.') : kind === 'VIDEO' ? t('The video must be MP4.', 'يجب أن يكون الفيديو MP4.') : t('The document must be a PDF.', 'يجب أن يكون المستند PDF.'));
+      return;
+    }
+    if (file.size > HEADER_FILE_MAX) { setKeepProblem(t('The file must be at most 3 MB. Choose a smaller copy.', 'يجب ألا يزيد الملف على 3 ميجابايت. اختر نسخة أصغر.')); return; }
+    setKeepProblem(null);
+    const read = await readFile(file);
+    setViewing(null);
+    await act(() => keepTemplateFile(tpl.template_id, { type: read.type, data: read.data, name: read.name }), t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
+  };
   /** Meta takes edits for an approved, rejected or paused template; one in review waits for Meta's answer. */
   const editReason = (tpl: CloudTemplate) => (!capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
     : draft ? t('Finish the open template first.', 'أكمل القالب المفتوح أولاً.')
@@ -167,9 +197,9 @@ export default function TemplatesPanel() {
     : accounts.length === 0 ? t('Connect an official line first.', 'اربط خطاً رسمياً أولاً.') : undefined;
   const startDraft = () => open(emptyDraft(accounts[0]?.waba_id ?? ''));
   /** A file header sends its kept file; one made at Meta has none until it is edited here with its file. */
-  const fileMissing = (tpl: CloudTemplate) => templateLayout(tpl.components).headerMedia !== null && !tpl.header_file;
+  const fileMissing = templateFileMissing;
   const useReason = (tpl: CloudTemplate) => (tpl.status !== 'APPROVED' ? t('Only approved templates can be sent.', 'يُرسل القالب المعتمد فقط.')
-    : fileMissing(tpl) ? t('Its header file is not kept here: edit the template and choose the file.', 'ملف العنوان غير محفوظ هنا: عدّل القالب واختر الملف.') : undefined);
+    : fileMissing(tpl) ? t('Its header file is not kept here: add it below. Meta does not review it again.', 'ملف العنوان غير محفوظ هنا: أضفه أدناه، ولن تراجعه ميتا من جديد.') : undefined);
   /** Opens New broadcast with this template picked (Broadcasts reads template and lang). */
   const useTemplate = (tpl: CloudTemplate) => navigate(`/settings/whatsapp?${new URLSearchParams({ tab: 'broadcasts', template: tpl.name, lang: tpl.language })}`);
 
@@ -222,8 +252,10 @@ export default function TemplatesPanel() {
         {notice && <p role="status" className="mb-3 rounded-xl bg-(--standard-success-surface) px-3 py-2 text-sm text-(--standard-success)">{notice}</p>}
 
         {draft && (
-          <TemplateEditor ar={ar} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
+          <div ref={editorRef} tabIndex={-1} aria-label={draft.templateId ? t('Edit template', 'تعديل القالب') : t('New template', 'قالب جديد')} className="outline-none">
+          <TemplateEditor ar={ar} fileProblem={fileProblem} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
             problem={problem} onSubmit={submit} onCancel={() => { setDraft(null); setFileProblem(null); }} onFileProblem={setFileProblem} />
+          </div>
         )}
 
         {templates !== null && all.length === 0 ? (
@@ -259,7 +291,7 @@ export default function TemplatesPanel() {
         )}
       </Panel>
 
-      <Overlay open={viewing !== null} onClose={() => setViewing(null)} title={viewing?.name ?? ''}
+      <Overlay open={viewing !== null} onClose={() => { setViewing(null); setKeepProblem(null); }} title={viewing?.name ?? ''}
         primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: () => useTemplate(viewing), disabledReason: useReason(viewing) } : undefined}
         secondary={{ label: t('Close', 'إغلاق'), onClick: () => setViewing(null) }}>
         {viewing && (
@@ -273,6 +305,17 @@ export default function TemplatesPanel() {
             </div>
             {viewing.rejected_reason && <p className="rounded-xl bg-(--standard-danger-surface) px-3 py-2 text-sm text-(--standard-danger)">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(viewing.rejected_reason, ar)}</p>}
             {fileMissing(viewing) && <p className="rounded-xl bg-sand/40 px-3 py-2 text-sm text-(--standard-earth)">{useReason(viewing)}</p>}
+            {fileMissing(viewing) && canManage && capability.templateManagementEnabled && (() => {
+              const kind = templateLayout(viewing.components).headerMedia!;
+              return (
+                <div className="grid gap-1">
+                  <FileAdder multiple={false} accept={ACCEPT[kind]} label={t('Add the header file', 'إضافة ملف العنوان')}
+                    hint={kind === 'IMAGE' ? t('JPEG or PNG · up to 3 MB', 'JPEG أو PNG · حتى 3 ميجابايت') : kind === 'VIDEO' ? t('MP4 · up to 3 MB', 'MP4 · حتى 3 ميجابايت') : t('PDF · up to 3 MB', 'PDF · حتى 3 ميجابايت')}
+                    onAdd={(files) => void keepFile(viewing, files)} />
+                  {keepProblem && <p role="alert" className="text-sm text-(--standard-danger)">{keepProblem}</p>}
+                </div>
+              );
+            })()}
             <TemplatePhone {...templateMessage(viewing.components)} rtl={isRtl(viewing.language)} line={lineOf(viewing.waba_id)} fallbackName={t('Your company', 'شركتك')}
               label={t('How the customer sees it', 'كما يراه العميل')} emptyText="—" />
             <div className="flex flex-wrap items-center justify-between gap-2">

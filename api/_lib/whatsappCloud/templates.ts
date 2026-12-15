@@ -9,7 +9,7 @@ import { cloudLines, type CloudLineRecord } from './lines.js';
 import { refusalFor } from './send.js';
 import { tokenForLine } from './token.js';
 import { cloudAppId } from '../../../src/lib/isolation/whatsappCloud.js';
-import { templateLayout } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { HEADER_FILE_TYPES, templateLayout, type HeaderMedia } from '../../../src/lib/whatsappCloud/templateParts.js';
 import { dropHeaderFiles, keepHeaderFile, readHeaderFile, type HeaderFile } from './templateMedia.js';
 
 interface MetaTemplate {
@@ -116,10 +116,27 @@ async function sampleHandle(lineToken: string, file: HeaderFile): Promise<string
   return uploaded.h;
 }
 
+/** A picture header takes a JPEG or PNG, a video an MP4, a document a PDF (review BW-5). */
+function fileFits(kind: HeaderMedia, file: HeaderFile): void {
+  if (!HEADER_FILE_TYPES[kind].includes(file.type)) {
+    throw new HaberchatError(400, kind === 'IMAGE' ? 'The header picture must be JPEG or PNG' : kind === 'VIDEO' ? 'The header video must be MP4' : 'The header document must be a PDF', { code: 'TEMPLATE_FILE_KIND' });
+  }
+}
+
+/** Keeps the file; a storage failure leaves the template recorded without one, to be added later (review BW-6). */
+async function tryKeep(templateId: string, file: HeaderFile): Promise<string | null> {
+  try { return await keepHeaderFile(templateId, file); } catch (err) {
+    console.error(`[whatsapp-cloud] template ${templateId}: header file not kept:`, err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
 /** The parts with the header's sample handle in place, when the header is a file. */
 async function withSample(components: unknown[], lineToken: string, file: HeaderFile | null): Promise<unknown[]> {
-  if (!templateLayout(components as never).headerMedia) return components;
+  const kind = templateLayout(components as never).headerMedia;
+  if (!kind) return components;
   if (!file) throw new HaberchatError(400, 'A header picture, video or document needs its file', { code: 'TEMPLATE_FILE_NEEDED' });
+  fileFits(kind, file);
   const handle = await sampleHandle(lineToken, file);
   return components.map((part) => {
     const p = part as { type?: string };
@@ -127,14 +144,23 @@ async function withSample(components: unknown[], lineToken: string, file: Header
   });
 }
 
-export async function createTemplate(wabaId: string, draft: TemplateDraft, userId: string | null, given?: string, file: HeaderFile | null = null): Promise<Record<string, unknown>> {
+/** The kept file of another template of this company, for a copy (review BW-4). */
+async function keptFileOf(templateId: string): Promise<HeaderFile | null> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('header_file').eq('template_id', templateId).maybeSingle();
+  if (error) throw new Error(`Templates: ${error.message}`);
+  const path = (data as { header_file: string | null } | null)?.header_file;
+  return path ? readHeaderFile(path) : null;
+}
+
+export async function createTemplate(wabaId: string, draft: TemplateDraft, userId: string | null, given?: string, given_file: HeaderFile | null = null, copyFrom: string | null = null): Promise<Record<string, unknown>> {
+  const file = given_file ?? (copyFrom && templateLayout(draft.components as never).headerMedia ? await keptFileOf(copyFrom) : null);
   const line = await accountLine(wabaId);
   const lineToken = await token(line, given);
   const components = await withSample(draft.components, lineToken, file);
   const body = (await call(() => createTemplateRequest({ token: lineToken }, wabaId, { ...draft, components }))) as { id?: unknown; status?: unknown; category?: unknown } | null;
   const row = templateRow(wabaId, { ...draft, components, id: body?.id, status: body?.status ?? 'PENDING', category: body?.category ?? draft.category });
   if (!row) throw new HaberchatError(502, 'Meta accepted the template but returned no id.');
-  const headerFile = file && templateLayout(components as never).headerMedia ? await keepHeaderFile(String(row.template_id), file) : null;
+  const headerFile = file && templateLayout(components as never).headerMedia ? await tryKeep(String(row.template_id), file) : null;
   const { error } = await getServiceSupabase().from('app_whatsapp_templates').upsert({ ...row, created_by: userId, header_file: headerFile }, { onConflict: 'template_id' });
   if (error) throw new Error(`Templates: ${error.message}`);
   return { ...row, header_file: headerFile };
@@ -160,15 +186,37 @@ export async function editTemplate(templateId: string, edit: { category?: Templa
   // Meta reviews the header file again: the new one, else the one kept for this template.
   const media = templateLayout(edit.components as never).headerMedia;
   const sample = media ? file ?? (row.header_file ? await readHeaderFile(row.header_file) : null) : null;
+  if (media && sample) fileFits(media, sample);
   const components = await withSample(edit.components, lineToken, sample);
   await call(() => editTemplateRequest({ token: lineToken }, templateId, { category, components }));
   const next = templateRow(row.waba_id, { id: templateId, name: row.name, language: row.language, category: category ?? row.category, status: 'PENDING', components });
   if (!next) throw new HaberchatError(502, 'The template could not be recorded.');
-  const headerFile = !media ? null : file ? await keepHeaderFile(templateId, file) : row.header_file;
-  if (row.header_file && row.header_file !== headerFile) await dropHeaderFiles([row.header_file]);
+  const headerFile = !media ? null : file ? (await tryKeep(templateId, file)) ?? row.header_file : row.header_file;
   const { error: saveError } = await db.from('app_whatsapp_templates').upsert({ ...next, header_file: headerFile }, { onConflict: 'template_id' });
   if (saveError) throw new Error(`Templates: ${saveError.message}`);
+  // Only once the row points elsewhere (review mn-3).
+  if (row.header_file && row.header_file !== headerFile) await dropHeaderFiles([row.header_file]);
   return { ...next, header_file: headerFile };
+}
+
+/**
+ * Keeps a header file for a template made at Meta, which has none here: no review, since a send only carries a link
+ * to the file (review BW-1). The file must fit the header's kind.
+ */
+export async function keepTemplateFile(templateId: string, file: HeaderFile): Promise<Record<string, unknown>> {
+  const db = getServiceSupabase();
+  const { data, error } = await db.from('app_whatsapp_templates').select('template_id, components, header_file').eq('template_id', templateId).maybeSingle();
+  if (error) throw new Error(`Templates: ${error.message}`);
+  const row = data as { components: unknown; header_file: string | null } | null;
+  if (!row) throw new HaberchatError(404, 'This template is not in the list; refresh from Meta.');
+  const kind = templateLayout(Array.isArray(row.components) ? row.components : []).headerMedia;
+  if (!kind) throw new HaberchatError(409, 'This template has no file header.', { code: 'TEMPLATE_NO_FILE_HEADER' });
+  fileFits(kind, file);
+  const path = await keepHeaderFile(templateId, file);
+  if (row.header_file && row.header_file !== path) await dropHeaderFiles([row.header_file]);
+  const { error: saveError } = await db.from('app_whatsapp_templates').update({ header_file: path }).eq('template_id', templateId);
+  if (saveError) throw new Error(`Templates: ${saveError.message}`);
+  return { template_id: templateId, header_file: path };
 }
 
 export async function deleteTemplate(wabaId: string, name: string, templateId: string | null, given?: string): Promise<void> {

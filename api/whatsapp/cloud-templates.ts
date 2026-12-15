@@ -5,6 +5,8 @@ import { isolatedHandler } from '../_lib/isolation.js';
  *   { action: 'create', waba_id, draft, header_file? }   submit a template for Meta's review; a media header brings
  *                                                        its file { type, data (base64), name? }, at most 3 MB
  *   { action: 'edit', template_id, draft, header_file? } change a template and send it back to review
+ *   { action: 'keep_file', template_id, header_file }    keep the file of a template made at Meta; no review
+ *   create may name `copy_from` (a template id): a copy reuses that template's kept header file
  *   { action: 'delete', waba_id, name, template_id? }    delete one language, or every one
  *
  * Reading templates needs no route: the inbox and Settings read app_whatsapp_templates through
@@ -16,7 +18,7 @@ import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { holdsAny, requirePermission } from '../_lib/workspaceAccess.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
 import { HaberchatError } from '../_lib/whatsappTypes.js';
-import { createTemplate, deleteTemplate, editTemplate, syncTemplates } from '../_lib/whatsappCloud/templates.js';
+import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, syncTemplates } from '../_lib/whatsappCloud/templates.js';
 import { appUserIdFor } from '../_lib/appUser.js';
 import { headerFileFrom } from '../_lib/whatsappCloud/templateMedia.js';
 import type { TemplateCategory } from '../_lib/whatsappCloud/graph.js';
@@ -50,7 +52,8 @@ async function handler(req: Request): Promise<Response> {
         // created_by references users(id). Looked up before Meta is asked, so a template is never sent for review and then left unrecorded.
         const createdBy = await appUserIdFor(user.userId);
         if (!createdBy) return jsonError(403, 'Active account required');
-        const row = await createTemplate(wabaId, { name: draft.name, language: draft.language, category, components: draft.components }, createdBy, undefined, headerFileFrom(input?.header_file));
+        const row = await createTemplate(wabaId, { name: draft.name, language: draft.language, category, components: draft.components }, createdBy, undefined, headerFileFrom(input?.header_file),
+          typeof input?.copy_from === 'string' && /^[0-9]{1,30}$/.test(input.copy_from) ? input.copy_from : null);
         return jsonOk(row, 201);
       }
       if (action === 'edit') {
@@ -61,6 +64,12 @@ async function handler(req: Request): Promise<Response> {
           return jsonError(400, 'An edit needs the template and its parts');
         }
         return jsonOk(await editTemplate(templateId, { category, components: draft.components }, undefined, headerFileFrom(input?.header_file)));
+      }
+      if (action === 'keep_file') {
+        const templateId = typeof input?.template_id === 'string' && /^[0-9]{1,30}$/.test(input.template_id) ? input.template_id : '';
+        const file = headerFileFrom(input?.header_file);
+        if (!templateId || !file) return jsonError(400, 'Keeping a file needs the template and the file');
+        return jsonOk(await keepTemplateFile(templateId, file));
       }
       if (action === 'delete') {
         const name = typeof input?.name === 'string' ? input.name : '';

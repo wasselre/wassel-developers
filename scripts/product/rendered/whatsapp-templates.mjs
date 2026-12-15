@@ -142,7 +142,7 @@ async function checkTemplates(page, origin, width, lang) {
   await page.getByRole('button', { name: w('New template', 'قالب جديد') }).first().click();
   const editor = page.locator('.wa-tpl');
   await editor.waitFor({ state: 'visible' });
-  await must(page, `${label}-new-name`, [w('The name takes small English letters', 'الاسم من حروف إنجليزية صغيرة')]);
+  await must(page, `${label}-new-name`, [w('Write the name for Meta.', 'اكتب الاسم لدى ميتا.')]);
   await editor.getByLabel(w('Name for Meta', 'الاسم لدى ميتا')).fill('spring_offer');
   await editor.getByRole('radiogroup', { name: w('Header', 'العنوان') }).getByRole('radio', { name: w('Picture', 'صورة') }).click();
   await editor.getByText(w('sent with every message', 'يُرسل مع كل رسالة'), { exact: false }).first().waitFor({ state: 'visible' });
@@ -162,11 +162,21 @@ async function checkTemplates(page, origin, width, lang) {
   // Editing a template made at Meta whose video is not kept: the sheet says so, and the editor asks for the file.
   await page.getByText('visit_reminder').first().click();
   await page.getByText(w('Its header file is not kept here', 'ملف العنوان غير محفوظ هنا'), { exact: false }).first().waitFor({ state: 'visible' });
+  // The sheet is drawn outside <main>: look on the whole page.
+  for (const words of [w('Add the header file', 'إضافة ملف العنوان'), w('Meta does not review it again', 'لن تراجعه ميتا من جديد')]) {
+    await page.getByText(words, { exact: false }).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => { throw new Error(`${label}-sheet: missing «${words}»`); });
+  }
   results.push(await checkBasics(page, `${label}-sheet`, width));
   await page.getByRole('button', { name: w('Edit', 'تعديل'), exact: true }).last().click();
   await editor.waitFor({ state: 'visible' });
   await must(page, `${label}-edit`, [w('Meta keeps the name.', 'تحتفظ ميتا بالاسم.'), w('Choose the header file', 'اختر ملف العنوان')]);
+  // The editor opened above the list comes into view and takes the keyboard (review M2).
+  await page.waitForTimeout(700);
+  if (!(await page.evaluate(() => { const r = document.querySelector('.wa-tpl')?.getBoundingClientRect(); return Boolean(r && r.top < window.innerHeight && r.bottom > 0) && document.activeElement?.contains(document.querySelector('.wa-tpl')); }))) throw new Error(`${label}-edit: the editor is not in view with focus`);
   results.push(await checkBasics(page, `${label}-edit`, width));
+  // Choosing another header kind asks for a new file (review M1).
+  await editor.getByRole('radiogroup', { name: w('Header', 'العنوان') }).getByRole('radio', { name: w('Document', 'مستند') }).click();
+  await must(page, `${label}-kind`, [w('Choose the header file', 'اختر ملف العنوان')]);
   return results.at(-1);
 }
 

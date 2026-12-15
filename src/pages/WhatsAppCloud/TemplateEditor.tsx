@@ -11,12 +11,12 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import type { CloudTemplate, OfficialLine } from '@/lib/whatsappCloud/data';
 import { TemplatePhone, templateMessage } from './TemplatePhone';
-import { buttonRoom, draftComponents, isRtl, LANGUAGES, LIMITS, variableCount, type ButtonKind, type Draft, type DraftButton, type HeaderKind, type TemplateKind } from './templateDraft';
+import { buttonRoom, draftComponents, isRtl, LANGUAGES, LIMITS, variableCount, type ButtonKind, type Draft, type DraftButton, type HeaderKind, type TemplateKind, keptFileFits } from './templateDraft';
 import './templates.css';
 
 /** 3 MB: the file goes to the server in one request (migration 20261219100000). */
 export const HEADER_FILE_MAX = 3 * 1024 * 1024;
-const ACCEPT: Record<'IMAGE' | 'VIDEO' | 'DOCUMENT', string> = { IMAGE: 'image/jpeg,image/png', VIDEO: 'video/mp4', DOCUMENT: 'application/pdf' };
+export const ACCEPT: Record<'IMAGE' | 'VIDEO' | 'DOCUMENT', string> = { IMAGE: 'image/jpeg,image/png', VIDEO: 'video/mp4', DOCUMENT: 'application/pdf' };
 const ltr = (text: string) => `⁦${text}⁩`;
 
 /** A visible caption over a choice group. Not a Field: its <label> would pass a click to the first choice. */
@@ -24,7 +24,7 @@ function Captioned({ caption, children }: { caption: string; children: ReactNode
   return <div className="wa-tpl__captioned"><span aria-hidden="true">{caption}</span>{children}</div>;
 }
 
-function readFile(file: File): Promise<{ type: string; data: string; name: string; size: number }> {
+export function readFile(file: File): Promise<{ type: string; data: string; name: string; size: number }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => { const url = String(reader.result ?? ''); resolve({ type: file.type, data: url.slice(url.indexOf(',') + 1), name: file.name, size: file.size }); };
@@ -33,7 +33,7 @@ function readFile(file: File): Promise<{ type: string; data: string; name: strin
   });
 }
 
-export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, onSubmit, onCancel, onFileProblem }: {
+export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, onSubmit, onCancel, onFileProblem }: {
   ar: boolean;
   draft: Draft;
   setDraft: (draft: Draft) => void;
@@ -45,6 +45,8 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
   onSubmit: () => void;
   onCancel: () => void;
   onFileProblem: (message: string | null) => void;
+  /** A refused file, said beside the file box as well as under the send button (review M3). */
+  fileProblem?: string | null;
 }) {
   const t = (en: string, arText: string) => (ar ? arText : en);
   const editing = draft.templateId !== null;
@@ -152,12 +154,13 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
               <div className="wa-tpl__file">
                 {draft.headerFile
                   ? <p className="wa-card__line" role="status">{t('Chosen', 'الملف المختار')}: <bdi>{draft.headerFile.name}</bdi> · {ltr(`${(draft.headerFile.size / 1024 / 1024).toFixed(1)} MB`)}</p>
-                  : draft.headerFileKept && <p className="wa-card__line" role="status">{t('The kept file stays unless you choose another.', 'يبقى الملف الحالي ما لم تختر غيره.')}</p>}
+                  : keptFileFits(draft) && <p className="wa-card__line" role="status">{t('The kept file stays unless you choose another.', 'يبقى الملف الحالي ما لم تختر غيره.')}</p>}
                 <FileAdder multiple={false} accept={ACCEPT[draft.header]} label={t('Header file', 'ملف العنوان')}
                   hint={draft.header === 'IMAGE' ? t('JPEG or PNG · up to 3 MB · sent with every message', 'JPEG أو PNG · حتى 3 ميجابايت · يُرسل مع كل رسالة')
                     : draft.header === 'VIDEO' ? t('MP4 · up to 3 MB · sent with every message', 'MP4 · حتى 3 ميجابايت · يُرسل مع كل رسالة')
                     : t('PDF · up to 3 MB · sent with every message', 'PDF · حتى 3 ميجابايت · يُرسل مع كل رسالة')}
                   onAdd={(files) => void chooseFile(files)} />
+                {fileProblem && <p className="wa-card__line wa-tpl__problem" role="alert">{fileProblem}{fileProblem.includes('3') ? ` ${t('Choose a smaller copy.', 'اختر نسخة أصغر.')}` : ''}</p>}
               </div>
             )}
             <TextField label={t('Message', 'الرسالة')} required textarea rows={4} maxLength={LIMITS.body} value={draft.body}

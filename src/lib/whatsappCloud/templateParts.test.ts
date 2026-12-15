@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fieldLabel, templateFields, templateLayout, templateSendComponents, TemplateFileMissing } from './templateParts';
+import { fieldLabel, templateFields, templateLayout, templateSendComponents, TemplateFileMissing, TemplateValuesChanged } from './templateParts';
 
 const offer = [
   { type: 'HEADER', format: 'IMAGE' },
@@ -50,5 +50,23 @@ describe("a template's parts", () => {
       { type: 'header', parameters: [{ type: 'text', text: 'the Malqa project' }] },
       { type: 'body', parameters: [{ type: 'text', text: 'Sara' }] },
     ]);
+  });
+
+  it("reads a code template as Meta stores it after review: a URL button to Meta's own address (review MJ-1)", () => {
+    const layout = templateLayout([{ type: 'BODY', text: '*{{1}}* is your verification code.' },
+      { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Copy code', url: 'https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code_expiration_minutes=10&code=otp{{1}}' }] }]);
+    expect(templateFields(layout)).toEqual([{ kind: 'code', index: 0 }]);
+    expect(templateSendComponents(layout, ['482913'], null)).toEqual([
+      { type: 'body', parameters: [{ type: 'text', text: '482913' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '482913' }] },
+    ]);
+  });
+
+  it('refuses a send whose template now takes more values than were saved, or an empty ending or code (review BW-2)', () => {
+    const file = { link: 'https://files.example/header.jpg' };
+    expect(() => templateSendComponents(templateLayout(offer), ['Sara', 'Malqa', '900,000'], file)).toThrow(TemplateValuesChanged);
+    expect(() => templateSendComponents(templateLayout(offer), ['Sara', 'Malqa', '900,000', ' ', 'SPRING'], file)).toThrow(TemplateValuesChanged);
+    // An empty body value is still Meta's to judge, as before.
+    expect(() => templateSendComponents(templateLayout(offer), ['', 'Malqa', '900,000', 'a-12', 'SPRING'], file)).not.toThrow();
   });
 });

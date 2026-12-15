@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Flag, Plus, Trash2 } from 'lucide-react';
 import { BUILDER_TYPES, linksOf, setLink, type Slot } from '@/lib/whatsappFlows/edit';
 import type { FlowChoice, FlowCondition, FlowGraph, FlowNode, FlowNodeType, NodeId } from '@/lib/whatsappFlows/types';
-import { templateBody, type CloudTag, type CloudTemplate } from '@/lib/whatsappCloud/data';
+import { templateBody, type CloudTag, type CloudTemplate, templateFileMissing } from '@/lib/whatsappCloud/data';
 import { Button, Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { nodeLabel, nodeSummary, slotLabel } from './labels';
 
@@ -249,7 +249,7 @@ export default function NodeEditor({ node, graph, tags, templates, ar, isStart, 
               onChange({ ...node, name: name ?? '', language: language ?? 'ar', params: Array.from({ length: tpl ? templateBody(tpl).params : 0 }, (_, i) => node.params[i] ?? '') });
             }}>
               <option value="">—</option>
-              {templates.filter((tpl) => tpl.status === 'APPROVED').map((tpl) => <option key={tpl.template_id} value={`${tpl.name}|${tpl.language}`}>{`${tpl.name} (${tpl.language})`}</option>)}
+              {templates.filter((tpl) => tpl.status === 'APPROVED').map((tpl) => <option key={tpl.template_id} value={`${tpl.name}|${tpl.language}`} disabled={templateFileMissing(tpl)}>{`${tpl.name} (${tpl.language})${templateFileMissing(tpl) ? (ar ? ' · يحتاج ملف العنوان' : ' · header file needed') : ''}`}</option>)}
             </select>
           </Field>
           {chosen && <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-2 text-xs" dir="auto">{templateBody(chosen).text}</p>}

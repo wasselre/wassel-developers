@@ -203,12 +203,18 @@ CREATE INDEX app_mkt_campaign_actions_rule ON public.app_mkt_campaign_actions (r
 CREATE UNIQUE INDEX app_mkt_campaign_actions_one_per_result ON public.app_mkt_campaign_actions (rule_run_id, (target->>'object')) WHERE rule_run_id IS NOT NULL;
 
 -- Read through the functions below only.
+ALTER TABLE public.app_mkt_campaign_proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_link_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_link_arrivals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_costs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_budget_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_campaign_actions ENABLE ROW LEVEL SECURITY;
 DO $t$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['app_mkt_campaign_proposals', 'app_mkt_campaign_links', 'app_mkt_campaign_link_days', 'app_mkt_campaign_link_arrivals',
     'app_mkt_campaign_costs', 'app_mkt_campaign_budget_requests', 'app_mkt_campaign_actions'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', t);
   END LOOP;

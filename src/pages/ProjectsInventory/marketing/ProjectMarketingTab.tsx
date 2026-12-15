@@ -106,9 +106,13 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
   // The units line counts the project's own units the way the project's list does, never the number stored on the
   // project record, which goes stale («8 available of 8» while one was requested).
   const units = counted && counted.total > 0
-    ? t(`${num(counted.available)} متاحة من ${num(counted.total)}${counted.requested ? `، و${num(counted.requested)} عليها طلب حجز` : ''}`,
+    ? t(`${num(counted.available)} متاحة من ${num(counted.total)}${counted.requested === 1 ? '، ووحدة واحدة عليها طلب حجز' : counted.requested ? `، و${num(counted.requested)} عليها طلب حجز` : ''}`,
       `${num(counted.available)} of ${num(counted.total)} available${counted.requested ? `; ${num(counted.requested)} reservation requested` : ''}`)
     : null;
+  // Content counts a requested unit as available (_rollup_status_is, 20261007111625); say so when the numbers differ.
+  const quoted = facts.counts?.available_units != null && Number.isFinite(Number(facts.counts.available_units)) ? Number(facts.counts.available_units) : null;
+  const quotedNote = counted && counted.total > 0 && quoted != null && quoted !== counted.available
+    ? t(`يَعُدّ المحتوى الوحدات التي عليها طلب حجز ضمن المتاحة، فيذكر ${num(quoted)}.`, `Content counts units with a reservation request as available, so it says ${num(quoted)}.`) : null;
   const approval = facts.approved_version == null ? t('لم يعتمدها أحد بعد.', 'Nobody has approved them yet.')
     : facts.current ? t(`معتمدة كما هي (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'ar')}).`, `Approved as they stand (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'en')}).`)
       : t('تغيّرت منذ آخر اعتماد، فراجعها قبل استعمالها في المحتوى.', 'They changed since they were last approved; check them before content uses them.');
@@ -119,6 +123,7 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
         {keys.map((k) => <div key={k}><dt>{factLabel(k, ar)}</dt><dd>{tabFactValue(k, facts.quotable[k], ar, placeName, optionWord)}</dd></div>)}
         {units && <div><dt>{t('الوحدات', 'Units')}</dt><dd>{units}</dd></div>}
       </dl>}
+    {quotedNote && <p className="mr-quiet">{quotedNote}</p>}
   </Section>;
 }
 

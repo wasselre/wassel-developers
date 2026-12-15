@@ -6,10 +6,11 @@
 --    scoped (own / team / all) and the database reads it: a row rule on `records` for the chats, and one on
 --    `chat_messages` for their messages, the way the Sales rules read `conversations.view`. Own and team follow the
 --    chat's client, as Sales does (the client's owner, an open follow-up or the latest result by them); team is the
---    person's Sales team, the only teams there are. A chat with no client opens only at «all».
---    Seeded so no role gains rows: a twin of a Sales role (follows_role_id) takes that role's `conversations.view`
---    scope, and loses the key where that role no longer holds it. A role made in this workspace keeps the scope the
---    owner gave it: that role (the WhatsApp manager) is the reason for the change.
+--    person's Sales team, the only teams there are. A chat with no client never opens here, at any scope, as in
+--    Sales. What the conversation reads beside its messages (line, tags, stop, consent, flows) opens with it.
+--    Seeded so no role gains rows: a twin of a Sales role, and the default role (the Sales default's twin), take that
+--    Sales role's `conversations.view` scope, and lose the key where it has none. A role made in this workspace keeps
+--    the scope the owner gave it: that role (the WhatsApp manager) is the reason for the change.
 -- 2. Meta's news about a template (approved, rejected, paused, quality, category) also goes to whoever may manage
 --    templates (`whatsapp.templates.manage`), besides the people chosen to be told (BW-4). Nobody stops getting what
 --    they get today. The key that chooses those people is renamed to say what it chooses now:
@@ -19,7 +20,7 @@
 --    and the read name the same number and tell it once.
 -- 4. A flow's marketing step skipped because the customer asked to stop is counted as such (`stop_skipped`), so the
 --    flow card says it instead of «أسباب أخرى».
--- 5. «إخفاء الكل» in the header list is one call (`app_whatsapp_line_notices_read_meta`).
+-- 5. «إخفاء الكل» in the header list is one call (`app_whatsapp_line_notices_read_meta`), up to the newest notice shown.
 -- 6. The conversation's flow-skip line also answers a holder of `whatsapp.inbox.view` (as the conversation opens to them).
 -- No company data. Replayable. Backward compatible: new rules only add rows a person may see; functions keep their
 -- names and arguments; old key names keep answering.
@@ -31,61 +32,118 @@ UPDATE public.app_permission_catalog SET scoped = true,
   label_en = 'Open the chats in the WhatsApp workspace (own, team or all)', label_ar = 'فتح المحادثات في مساحة واتساب'
  WHERE key = 'whatsapp.inbox.view';
 
--- Twins see what their Sales role sees, no more. Only where the twin still has the key; a Sales role without chats
--- takes the key from its twin (its inbox showed nothing before either).
+-- Twins see what their Sales role sees, no more: a twin of a Sales role (follows_role_id), and the workspace's default
+-- role, which 20261218400000 made the twin of the Sales default role without linking it. Each takes that Sales role's
+-- `conversations.view` scope, or loses the key where that role has none (its inbox showed nothing before either). From
+-- here the scope is set in this workspace's Roles, as every key that moved here is (coordinator decision, owner may
+-- reverse). A role made in this workspace keeps the scope the owner gave it.
+CREATE TEMP TABLE wa_inbox_twins ON COMMIT DROP AS
+  SELECT r.id AS role_id, r.follows_role_id AS sales_role_id FROM public.app_workspace_roles r WHERE r.follows_role_id IS NOT NULL
+  UNION
+  SELECT ww.default_role_id, sw.default_role_id FROM public.app_workspaces ww, public.app_workspaces sw
+   WHERE ww.kind = 'whatsapp' AND sw.kind = 'sales' AND ww.default_role_id IS NOT NULL AND sw.default_role_id IS NOT NULL;
 UPDATE public.app_workspace_role_permissions t SET scope = s.scope
-  FROM public.app_workspace_roles r, public.app_workspace_role_permissions s
- WHERE t.permission_key = 'whatsapp.inbox.view' AND r.id = t.role_id AND r.follows_role_id IS NOT NULL
-   AND s.role_id = r.follows_role_id AND s.permission_key = 'conversations.view' AND t.scope IS DISTINCT FROM s.scope;
-DELETE FROM public.app_workspace_role_permissions t USING public.app_workspace_roles r
- WHERE t.permission_key = 'whatsapp.inbox.view' AND r.id = t.role_id AND r.follows_role_id IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM public.app_workspace_role_permissions s WHERE s.role_id = r.follows_role_id AND s.permission_key = 'conversations.view');
+  FROM wa_inbox_twins tw, public.app_workspace_role_permissions s
+ WHERE t.permission_key = 'whatsapp.inbox.view' AND t.role_id = tw.role_id
+   AND s.role_id = tw.sales_role_id AND s.permission_key = 'conversations.view' AND t.scope IS DISTINCT FROM s.scope;
+DELETE FROM public.app_workspace_role_permissions t USING wa_inbox_twins tw
+ WHERE t.permission_key = 'whatsapp.inbox.view' AND t.role_id = tw.role_id
+   AND NOT EXISTS (SELECT 1 FROM public.app_workspace_role_permissions s WHERE s.role_id = tw.sales_role_id AND s.permission_key = 'conversations.view');
 
--- The person's inbox scope, and whether a client is within it (as app_private.sales_client_scope, on this key).
+-- The person's inbox, worked out once per statement as the Sales rules do (20261019130454, 20261025170000): whether
+-- they read every client's chats, and otherwise the clients within their own or team scope.
 CREATE OR REPLACE FUNCTION app_private.wa_inbox_scope() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT CASE WHEN app_private.is_foundation_administrator() THEN 'all' ELSE coalesce(app_private.can('whatsapp', 'whatsapp.inbox.view'), 'none') END
 $$;
-CREATE OR REPLACE FUNCTION app_private.wa_inbox_client(p_client uuid) RETURNS boolean
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE s text := app_private.wa_inbox_scope(); me text := app_private.sales_actor()::text; owner text; people text[];
-BEGIN
-  IF s = 'all' THEN RETURN true; END IF;
-  IF s NOT IN ('own', 'team') OR me IS NULL OR p_client IS NULL THEN RETURN false; END IF;
-  people := CASE WHEN s = 'team' THEN ARRAY(SELECT x::text FROM app_private.team_user_ids(app_private.workspace_of_kind('sales')) x) ELSE ARRAY[me] END;
-  SELECT app_private.sales_id(c.data->'client_owner') INTO owner FROM public.records c WHERE c.id = p_client;
-  IF owner = ANY(people) THEN RETURN true; END IF;
-  RETURN EXISTS (SELECT 1 FROM public.records t JOIN public.models m ON m.id = t.model_id WHERE m.name = 'followups'
-           AND app_private.sales_id(t.data->'client_id') = p_client::text AND app_private.sales_id(t.data->'sales_rep') = ANY(people)
-           AND coalesce(t.data->>'followup_status', 'open') IN ('open', 'in_progress'))
-      OR app_private.sales_latest_result_by(p_client::text, people);
-END $$;
--- A chat's client link, as stored (a uuid, or an object holding one); anything else opens nothing.
-CREATE OR REPLACE FUNCTION app_private.wa_inbox_chat(p_link jsonb) RETURNS boolean
+CREATE OR REPLACE FUNCTION app_private.wa_inbox_all() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT app_private.wa_inbox_client(CASE WHEN x ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN x::uuid END)
-    FROM (SELECT app_private.sales_id(p_link) AS x) v
+  SELECT app_private.wa_inbox_scope() = 'all'
 $$;
--- The chats model, for the rule: an array so a person with no inbox key reads nothing more.
-CREATE OR REPLACE FUNCTION app_private.wa_inbox_models(p_all boolean) RETURNS uuid[]
+-- As app_private.sales_scope_client_ids, on the inbox key: the client's owner, an open follow-up, or the latest result.
+CREATE OR REPLACE FUNCTION app_private.wa_inbox_client_ids() RETURNS SETOF text
+LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 200 SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE s text := app_private.wa_inbox_scope(); me text := app_private.sales_actor()::text; people text[];
+BEGIN
+  -- Never empty, so the caller's comparison always has a set.
+  RETURN NEXT '';
+  IF s NOT IN ('own', 'team') OR me IS NULL THEN RETURN; END IF;
+  people := CASE WHEN s = 'team'
+    THEN ARRAY(SELECT x::text FROM app_private.team_user_ids(app_private.workspace_of_kind('sales')) x)
+    ELSE ARRAY[me] END;
+  RETURN QUERY
+    SELECT c.id::text FROM public.records c
+     WHERE app_private.sales_id(c.data->'client_owner') = ANY (people)
+       AND app_private.sales_id(c.data->'client_owner') IS NOT NULL;
+  RETURN QUERY
+    SELECT app_private.sales_id(t.data->'client_id') FROM public.records t JOIN public.models m ON m.id = t.model_id
+     WHERE m.name = 'followups'
+       AND app_private.sales_id(t.data->'client_id') IS NOT NULL
+       AND app_private.sales_id(t.data->'sales_rep') = ANY (people)
+       AND coalesce(t.data->>'followup_status', 'open') IN ('open', 'in_progress');
+  RETURN QUERY
+    SELECT r.cid FROM (
+      SELECT DISTINCT app_private.sales_id(t.data->'client_id') AS cid FROM public.records t JOIN public.models m ON m.id = t.model_id
+       WHERE m.name = 'followups'
+         AND coalesce(t.data->>'followup_status', 'open') = 'completed'
+         AND coalesce(nullif(t.data->>'completed_by_user', ''), app_private.sales_id(t.data->'sales_rep')) = ANY (people)) r
+     WHERE r.cid IS NOT NULL AND app_private.sales_latest_result_by(r.cid, people);
+END $$;
+-- The chats model while the person holds the key at all; empty otherwise, so the rule costs nothing for anyone else.
+CREATE OR REPLACE FUNCTION app_private.wa_inbox_models() RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT CASE WHEN (app_private.wa_inbox_scope() = 'all') = p_all AND app_private.wa_inbox_scope() <> 'none'
+  SELECT CASE WHEN app_private.wa_inbox_scope() IN ('own', 'team', 'all')
     THEN ARRAY(SELECT m.id FROM public.models m WHERE m.name = 'chats') ELSE '{}'::uuid[] END
 $$;
-REVOKE ALL ON FUNCTION app_private.wa_inbox_scope(), app_private.wa_inbox_client(uuid), app_private.wa_inbox_chat(jsonb), app_private.wa_inbox_models(boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION app_private.wa_inbox_scope(), app_private.wa_inbox_client(uuid), app_private.wa_inbox_chat(jsonb), app_private.wa_inbox_models(boolean) TO authenticated, service_role;
+DROP FUNCTION IF EXISTS app_private.wa_inbox_models(boolean);
+DROP FUNCTION IF EXISTS app_private.wa_inbox_chat(jsonb);
+DROP FUNCTION IF EXISTS app_private.wa_inbox_client(uuid);
+REVOKE ALL ON FUNCTION app_private.wa_inbox_scope(), app_private.wa_inbox_all(), app_private.wa_inbox_client_ids(), app_private.wa_inbox_models() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION app_private.wa_inbox_scope(), app_private.wa_inbox_all(), app_private.wa_inbox_client_ids(), app_private.wa_inbox_models() TO authenticated, service_role;
 
+-- A chat opens as it does in Sales: only with a client, at «all» any client's, otherwise a client within the scope. A
+-- chat with no client (a relative, another department's line) stays where Sales keeps it (20261216125000).
 DROP POLICY IF EXISTS app_whatsapp_inbox_read ON public.records;
 CREATE POLICY app_whatsapp_inbox_read ON public.records FOR SELECT TO authenticated
-  USING (model_id = ANY ((SELECT app_private.wa_inbox_models(true))::uuid[])
-      OR (model_id = ANY ((SELECT app_private.wa_inbox_models(false))::uuid[])
-          AND app_private.wa_inbox_chat(data->'client_link')));
--- A chat's messages open with the chat: at «all» every message, otherwise those of a chat the person can read.
+  USING (model_id = ANY ((SELECT app_private.wa_inbox_models())::uuid[])
+     AND app_private.sales_id(data->'client_link') IS NOT NULL
+     AND ((SELECT app_private.wa_inbox_all())
+       OR app_private.sales_id(data->'client_link') IN (SELECT app_private.wa_inbox_client_ids())));
+-- Its messages by the chat's number, as app_sales_chat_history reads them (20261020112110).
 DROP POLICY IF EXISTS app_whatsapp_inbox_messages_read ON public.chat_messages;
 CREATE POLICY app_whatsapp_inbox_messages_read ON public.chat_messages FOR SELECT TO authenticated
-  USING ((SELECT app_private.wa_inbox_scope()) = 'all'
-      OR ((SELECT app_private.wa_inbox_scope()) IN ('own', 'team')
-          AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = chat_messages.conversation_record_id)));
+  USING ((SELECT app_private.wa_inbox_scope()) IN ('own', 'team', 'all')
+     AND EXISTS (SELECT 1 FROM public.records c
+                  WHERE c.model_id = ANY ((SELECT app_private.wa_inbox_models())::uuid[])
+                    AND (c.data->>'wid') = chat_messages.chat_wid
+                    AND app_private.sales_id(c.data->'client_link') IS NOT NULL
+                    AND ((SELECT app_private.wa_inbox_all())
+                      OR app_private.sales_id(c.data->'client_link') IN (SELECT app_private.wa_inbox_client_ids()))));
+
+-- What the open conversation reads beside its messages, each only for a chat the person can open (BW-3): its line,
+-- its tags, the customer's stop and way back, marketing off, recorded consent, the flows run with it. The Sales rules
+-- on these ask for `conversations.view`; these ask for the inbox key, never more rows than the chat itself opens.
+DO $side$
+DECLARE t record; n text;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES
+      ('app_whatsapp_chat_tags', 'chat_record_id'), ('app_whatsapp_opt_outs', 'chat_record_id'),
+      ('app_whatsapp_opt_backs', 'chat_record_id'), ('app_whatsapp_marketing_off', 'chat_record_id'),
+      ('app_whatsapp_opt_ins', 'chat_record_id'), ('app_whatsapp_flow_runs', 'chat_record_id')) v(tbl, col)
+  LOOP
+    IF to_regclass('public.' || t.tbl) IS NULL THEN CONTINUE; END IF;
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t.tbl || '_inbox_read', t.tbl);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING ((SELECT app_private.has(''whatsapp'', ''whatsapp.inbox.view'')) AND EXISTS (SELECT 1 FROM public.records r WHERE r.id = %I))',
+                   t.tbl || '_inbox_read', t.tbl, t.col);
+  END LOOP;
+  -- The lines and the tag names carry no customer: the key alone, as conversations.view opens them.
+  FOREACH n IN ARRAY ARRAY['whatsapp_numbers', 'app_whatsapp_tags'] LOOP
+    IF to_regclass('public.' || n) IS NULL THEN CONTINUE; END IF;
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', n || '_inbox_read', n);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING ((SELECT app_private.has(''whatsapp'', ''whatsapp.inbox.view'')))',
+                   n || '_inbox_read', n);
+  END LOOP;
+END $side$;
 
 -- ---------------------------------------------------------------- 2. template news, and the renamed key
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort)
@@ -106,8 +164,7 @@ INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope
 SELECT rp.role_id, 'whatsapp.alerts.recipients', rp.scope FROM public.app_workspace_role_permissions rp WHERE rp.permission_key = 'whatsapp.alerts.manage'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 INSERT INTO app_private.permission_moves(from_kind, from_key, to_kind, to_key)
-SELECT 'whatsapp', 'whatsapp.alerts.manage', 'whatsapp', 'whatsapp.alerts.recipients'
- WHERE EXISTS (SELECT 1 FROM public.app_permission_catalog WHERE key = 'whatsapp.alerts.recipients')
+VALUES ('whatsapp', 'whatsapp.alerts.manage', 'whatsapp', 'whatsapp.alerts.recipients')
 ON CONFLICT DO NOTHING;
 UPDATE app_private.permission_moves SET to_key = 'whatsapp.alerts.recipients'
  WHERE from_kind = 'technical' AND from_key = 'connections.alerts.manage' AND to_key = 'whatsapp.alerts.manage'
@@ -128,7 +185,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     SELECT u.id FROM public.users u
      WHERE p_field IN ('message_template_status_update', 'message_template_quality_update', 'template_category_update')
        AND u.is_active AND app_private.workspace_of_kind('whatsapp') IS NOT NULL
-       AND app_private.user_scope(app_private.workspace_of_kind('whatsapp'), u.id, 'whatsapp.templates.manage') <> 'none') x
+       AND app_private.user_scope(app_private.workspace_of_kind('whatsapp'), u.id, 'whatsapp.templates.manage') <> 'none'
+       -- A system owner passes every check; told only when chosen, not for every template (BW-5).
+       AND NOT EXISTS (SELECT 1 FROM public.app_system_owners o WHERE o.user_id = u.id)) x
   WHERE x.id IS NOT NULL
 $$;
 REVOKE ALL ON FUNCTION app_private.wa_meta_recipients(text) FROM PUBLIC, anon, authenticated;
@@ -228,18 +287,20 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- 5. «إخفاء الكل» in one call
--- The person's own open Meta notices; a line down closes by itself when the line is back, so it stays.
-CREATE OR REPLACE FUNCTION public.app_whatsapp_line_notices_read_meta() RETURNS integer
+-- The person's own open Meta notices up to the newest one the list showed (one that came after it stays, BW-6); a line
+-- down closes by itself when the line is back, so it stays.
+CREATE OR REPLACE FUNCTION public.app_whatsapp_line_notices_read_meta(p_through timestamptz) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE n integer;
 BEGIN
   UPDATE public.notifications SET read_at = now()
-   WHERE user_id = app_private.app_user_id() AND kind = 'whatsapp_meta_alert' AND read_at IS NULL;
+   WHERE user_id = app_private.app_user_id() AND kind = 'whatsapp_meta_alert' AND read_at IS NULL
+     AND p_through IS NOT NULL AND created_at <= p_through;
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
 END $$;
-REVOKE ALL ON FUNCTION public.app_whatsapp_line_notices_read_meta() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_whatsapp_line_notices_read_meta() TO authenticated;
+REVOKE ALL ON FUNCTION public.app_whatsapp_line_notices_read_meta(timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_line_notices_read_meta(timestamptz) TO authenticated;
 
 -- ---------------------------------------------------------------- 6. the skip line for the inbox key
 -- As 20261224500000, answering Sales conversations.view or WhatsApp inbox.view.

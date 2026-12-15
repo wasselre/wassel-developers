@@ -129,8 +129,10 @@ export default function WhatsAppLineNotices() {
   const readAll = async () => {
     if (clearing) return;
     setClearing(true);
+    // Up to the newest notice on screen: one that came in after the list was drawn stays to be seen.
+    const newest = notices.filter((x) => !isDown(x)).reduce((at, x) => (x.created_at > at ? x.created_at : at), '');
     try {
-      await markMetaNoticesRead();
+      if (newest) await markMetaNoticesRead(newest);
     } catch {
       addToast(isAr ? 'تعذّر إخفاء التنبيهات. أعد المحاولة.' : 'The alerts could not be dismissed. Try again.', 'error');
     }

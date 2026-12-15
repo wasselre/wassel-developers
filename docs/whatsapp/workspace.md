@@ -585,14 +585,22 @@ chat itself stays in Sales); a company without Property Management never asks bu
 
 ## Inbox rows and the alerts key (migration `20261225300000`, coordinator decisions RV-Q3 and BW-4, owner may reverse)
 
-- `whatsapp.inbox.view` is scoped (own / team / all) and opens chats by itself in the database, as Sales
-  `conversations.view` does: policy `app_whatsapp_inbox_read` on `records` (the chats model only;
-  `wa_inbox_client` decides own and team by the client's owner, an open follow-up or the latest result, as
-  `sales_client_scope`) and `app_whatsapp_inbox_messages_read` on `chat_messages` (every message at «all», otherwise
-  those of a chat the person can open). The screens no longer also ask for Sales `conversations.view`.
-- Seeding: a twin role takes its Sales role's `conversations.view` scope, and loses the key where its Sales role has
-  none, so no one gains a chat they could not open already. A role made in the WhatsApp workspace keeps its scope:
-  its people now open chats, which is the point (the WhatsApp manager role on TEST).
+- `whatsapp.inbox.view` is scoped (own / team / all) and opens chats by itself in the database, exactly as Sales
+  `conversations.view` does: policy `app_whatsapp_inbox_read` on `records` (chats with a client only; at «all» every
+  client's, otherwise the clients `wa_inbox_client_ids()` lists once per statement, as `sales_scope_client_ids`:
+  owner, open follow-up or latest result) and `app_whatsapp_inbox_messages_read` on `chat_messages` (by the chat's
+  number, as `app_sales_chat_history`). A chat with no client (a relative, another department's line) never opens
+  here. What the conversation reads beside its messages opens with it: policies `<table>_inbox_read` on the line
+  list, tags, stops and way back, marketing off, recorded consent and flow runs. The screens no longer also ask for
+  Sales `conversations.view`. Open replies and client people stay Sales-only (they are a salesperson's own work).
+- Seeding: a twin role, and the workspace's default role (the Sales default's unlinked twin), take their Sales role's
+  `conversations.view` scope, and lose the key where it has none, so no one gains a chat they could not open already.
+  A role made in the WhatsApp workspace keeps its scope: its people now open chats, which is the point. From then on
+  the scope is set in this workspace's Roles, apart from Sales, as every moved key is (coordinator decision, owner may
+  reverse). On TEST the WhatsApp «manager» is the Sales manager's twin («all»), so only people who are in it without
+  being in Sales manager gain.
+- Template news is not sent to system owners for holding every key; they get it when chosen. «إخفاء الكل» marks
+  read only up to the newest notice the list showed.
 - `whatsapp.alerts.manage` is renamed `whatsapp.alerts.recipients` with every grant; template news also reaches
   template managers (above). A Meta number notice that names no line's phone falls back to the account's only line.
 - A flow's skipped marketing step for a stop is counted apart (`stop_skipped`, «طلب الإيقاف N» on the flow card),

@@ -366,6 +366,7 @@ describe('the inbox key opens chat rows, and template news reaches template mana
   let wa = '';
   let twin = '';
   let waManager = '';
+  let waDefault = '';
   const chats: Record<string, string> = {};
   const seen = async (who: string) => (await as(who, () => q<{ id: string }>(
     'select id from records where id = any($1::uuid[]) order by id', [Object.values(chats)]))).map((r) => r.id);
@@ -393,7 +394,8 @@ describe('the inbox key opens chat rows, and template news reaches template mana
       CREATE OR REPLACE FUNCTION public.app_whatsapp_cloud_health_due() RETURNS SETOF text LANGUAGE sql AS $f$ SELECT NULL::text WHERE false $f$;
       CREATE OR REPLACE FUNCTION app_private.module_on(p text) RETURNS boolean LANGUAGE sql AS $f$ SELECT true $f$;
       CREATE OR REPLACE FUNCTION app_private.sales_latest_result_by(p_client text, p_people text[]) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT false $f$;
-      ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;`);
+      ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
+      GRANT EXECUTE ON FUNCTION app_private.sales_id(jsonb) TO authenticated;`);
     await db.exec(migration('20261223200000_whatsapp_meta_alerts_from_reads.sql'));
     await db.exec(migration('20261223600000_whatsapp_meta_alerts_in_app.sql'));
     wa = await scalar<string>("select id from app_workspaces where kind='whatsapp'");
@@ -416,10 +418,24 @@ describe('the inbox key opens chat rows, and template news reaches template mana
       [JSON.stringify({ client_owner: owner })]);
     const [mine, theirs] = [await client(PEOPLE.agent), await client(PEOPLE.owner)];
     for (const [name, link] of [['agents', mine], ['others', theirs], ['unlinked', null]] as const) {
+      const wid = `9665${String(seq++).padStart(8, '0')}@c.us`;
       chats[name] = await scalar<string>("insert into records(model_id, data) select id, $1::jsonb from models where name='chats' returning id",
-        [JSON.stringify({ wid: `9665${String(seq++).padStart(8, '0')}@c.us`, client_link: link, visible_to: [] })]);
-      await q(`insert into chat_messages(id, chat_wid, conversation_record_id, flow, body, date) values ($1, 'x', $2, 'in', 'hi', now())`, [`inbox.${name}`, chats[name]]);
+        [JSON.stringify({ wid, client_link: link, visible_to: [] })]);
+      // Read by the chat's number, as Sales reads them: an older message has no conversation_record_id.
+      await q(`insert into chat_messages(id, chat_wid, conversation_record_id, flow, body, date) values ($1, $2, null, 'in', 'hi', now())`, [`inbox.${name}`, wid]);
     }
+    // The workspace's default role is the Sales default's twin, unlinked, given the inbox at «all» (20261218400000);
+    // the Sales default role reads its own chats.
+    let salesDefault = await scalar<string | null>('select default_role_id from app_workspaces where id=$1', [sales]);
+    if (!salesDefault) {
+      salesDefault = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'member', 'عضو', 'Member') returning id`, [sales]);
+      await q('update app_workspaces set default_role_id=$1 where id=$2', [salesDefault, sales]);
+    }
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'conversations.view', 'own')
+      on conflict (role_id, permission_key) do update set scope = 'own'`, [salesDefault]);
+    waDefault = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'member', 'عضو', 'Member') returning id`, [wa]);
+    await q('update app_workspaces set default_role_id=$1 where id=$2', [waDefault, wa]);
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.inbox.view', 'all')`, [waDefault]);
     before.agent = [await seen(PEOPLE.agent), await messages(PEOPLE.agent)];
     before.other = [await seen(PEOPLE.other), await messages(PEOPLE.other)];
     await db.exec(migration('20261225300000_whatsapp_inbox_rows_alert_keys.sql'));
@@ -427,6 +443,8 @@ describe('the inbox key opens chat rows, and template news reaches template mana
 
   it('a twin keeps its Sales role\'s chats; the WhatsApp manager now opens every chat and its messages', async () => {
     expect(await scalar<string>("select scope from app_workspace_role_permissions where role_id=$1 and permission_key='whatsapp.inbox.view'", [twin])).toBe('own');
+    // The default role reaches everyone: it takes the Sales default's «own», not the «all» it was seeded with.
+    expect(await scalar<string>("select scope from app_workspace_role_permissions where role_id=$1 and permission_key='whatsapp.inbox.view'", [waDefault])).toBe('own');
     expect(await scalar<boolean>("select scoped from app_permission_catalog where key='whatsapp.inbox.view'")).toBe(true);
     // The agent's twin follows their Sales «own»: what they saw before, their own client's chat among it, and no more.
     expect(await seen(PEOPLE.agent)).toEqual(before.agent![0]);
@@ -435,10 +453,14 @@ describe('the inbox key opens chat rows, and template news reaches template mana
     expect(await messages(PEOPLE.agent)).toEqual(before.agent![0].map((id) => byChat[id]).sort());
     expect(before.agent![0]).toContain(chats.agents);
     expect(before.agent![0]).not.toContain(chats.unlinked);
-    // The WhatsApp manager saw none of these chats before; now all.
+    // The WhatsApp manager saw none of these chats before; now every client's chat, as a Sales «all» does. A chat with
+    // no client (a relative, another department's line) stays out, at any scope.
     expect(before.other).toEqual([[], []]);
-    expect(await seen(PEOPLE.other)).toEqual(named('agents', 'others', 'unlinked'));
-    expect(await messages(PEOPLE.other)).toEqual(['inbox.agents', 'inbox.others', 'inbox.unlinked']);
+    expect(await seen(PEOPLE.other)).toEqual(named('agents', 'others'));
+    expect(await messages(PEOPLE.other)).toEqual(['inbox.agents', 'inbox.others']);
+    // What the conversation reads beside its messages opens with it.
+    expect((await q<{ tablename: string }>("select tablename from pg_policies where policyname like '%_inbox_read' and tablename <> 'records' order by 1")).map((r) => r.tablename))
+      .toEqual(expect.arrayContaining(['app_whatsapp_flow_runs', 'app_whatsapp_marketing_off', 'app_whatsapp_opt_ins']));
     // Without the key: nothing more than before.
     await q("delete from app_workspace_role_permissions where role_id=$1 and permission_key='whatsapp.inbox.view'", [waManager]);
     expect(await seen(PEOPLE.other)).toEqual([]);
@@ -446,6 +468,7 @@ describe('the inbox key opens chat rows, and template news reaches template mana
     await q("insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.inbox.view', 'team')", [waManager]);
     // «team» with no Sales team is the person's own: no client of theirs here.
     expect(await seen(PEOPLE.other)).toEqual([]);
+    expect(await messages(PEOPLE.other)).toEqual([]);
     await q("update app_workspace_role_permissions set scope='all' where role_id=$1 and permission_key='whatsapp.inbox.view'", [waManager]);
   });
 
@@ -473,8 +496,8 @@ describe('the inbox key opens chat rows, and template news reaches template mana
       JSON.stringify({ event: 'FLAGGED', display_phone_number: '+966 50 000 0999', current_limit: 'TIER_1K' })]));
     const told = await q<{ user_id: string; title_en: string }>("select user_id, title_en from notifications where kind='whatsapp_meta_alert' order by title_en, user_id");
     const template = told.filter((n) => n.title_en.includes('launch')).map((n) => n.user_id).sort();
-    // The owner holds every key, so a template's news reaches them too.
-    expect(template).toEqual([PEOPLE.owner, PEOPLE.manager, PEOPLE.other].sort());
+    // A system owner passes every check, but is told only when chosen (BW-5).
+    expect(template).toEqual([PEOPLE.manager, PEOPLE.other].sort());
     expect(told.filter((n) => !n.title_en.includes('launch')).map((n) => n.user_id)).toEqual([PEOPLE.manager]);
   });
 
@@ -507,8 +530,11 @@ describe('the inbox key opens chat rows, and template news reaches template mana
     await q(`insert into notifications(user_id, kind, title_ar, title_en) values ($1,'whatsapp_line_down','خط','Line')`, [PEOPLE.manager]);
     const before = await open(PEOPLE.manager);
     const others = await open(PEOPLE.other);
-    expect(await as(PEOPLE.manager, () => scalar<number>('select public.app_whatsapp_line_notices_read_meta()'))).toBe(before - 1);
-    expect(await open(PEOPLE.manager)).toBe(1);
+    // One that came after the list was drawn stays (BW-6).
+    const shown = await scalar<string>("select max(created_at)::text from notifications where user_id=$1 and kind='whatsapp_meta_alert'", [PEOPLE.manager]);
+    await q(`insert into notifications(user_id, kind, title_ar, title_en, created_at) values ($1,'whatsapp_meta_alert','جديد','New', now() + interval '1 minute')`, [PEOPLE.manager]);
+    expect(await as(PEOPLE.manager, () => scalar<number>('select public.app_whatsapp_line_notices_read_meta($1)', [shown]))).toBe(before - 1);
+    expect(await open(PEOPLE.manager)).toBe(2);
     expect(await open(PEOPLE.other)).toBe(others);
   });
 

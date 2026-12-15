@@ -254,7 +254,7 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
               <Num>{[
                 noConsent > 0 ? t(`no recorded consent ${count(noConsent, false)}`, `بلا موافقة مسجّلة ${count(noConsent, true)}`) : null,
                 off > 0 ? t(`marketing off in WhatsApp ${count(off, false)}`, `التسويق موقوف في واتساب ${count(off, true)}`) : null,
-                stopped > 0 ? t(`asked to stop ${count(stopped, false)}`, `طلب الإيقاف ${count(stopped, true)}`) : null,
+                stopped > 0 ? t(`asked to stop ${count(stopped, false)}`, `طلبوا الإيقاف ${count(stopped, true)}`) : null,
                 other > 0 ? t(`other reasons ${count(other, false)}`, `أسباب أخرى ${count(other, true)}`) : null,
               ].filter(Boolean).join(' · ')}</Num>
             </div>

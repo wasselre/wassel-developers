@@ -38,7 +38,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 REVOKE ALL ON FUNCTION app_private.unit_list_status(jsonb) FROM PUBLIC, anon;
 -- A pure reading of the row the caller already has; unit_offered, which the caller's own material read runs
 -- (20261109100000_library_reach.sql), calls it as the signed-in person.
-GRANT EXECUTE ON FUNCTION app_private.unit_list_status(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION app_private.unit_list_status(jsonb) TO authenticated, service_role;
 
 -- Offered to buyers, brokers, the assistant and the website: open for sale and held for nobody.
 CREATE OR REPLACE FUNCTION app_private.unit_offered(d jsonb) RETURNS boolean
@@ -225,7 +225,10 @@ SELECT pg_temp.patch('mkt_flag_sold_out_trg', $p$(\w+)\.data->>'unit_status'$p$,
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_mkt_flag_sold_out' AND tgrelid = 'public.records'::regclass) THEN
     CREATE OR REPLACE TRIGGER zz_mkt_flag_sold_out AFTER UPDATE OF data ON public.records FOR EACH ROW
-      WHEN (app_private.unit_list_status(old.data) IS DISTINCT FROM app_private.unit_list_status(new.data))
+      -- Plain compares of the keys unit_list_status reads: the condition runs as the writer (any role, any record),
+      -- with no function to call.
+      WHEN ((old.data->'unit_status', old.data->'management_hold', old.data->'sale_closed_by_lease', old.data->'sale_paused_for_repair', old.data->'sale_paused_unfit')
+            IS DISTINCT FROM (new.data->'unit_status', new.data->'management_hold', new.data->'sale_closed_by_lease', new.data->'sale_paused_for_repair', new.data->'sale_paused_unfit'))
       EXECUTE FUNCTION app_private.mkt_flag_sold_out_trg();
   END IF;
 END $$;

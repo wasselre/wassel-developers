@@ -977,6 +977,15 @@ await test('one sale status: every reader offers only what the list calls availa
   for (const [d, status, offered] of cases) assert.deepEqual(await read(d), { s: status, o: offered }, JSON.stringify(d));
   assert.equal(await asUser(U.owner, () => scalar(`select app_private.unit_offered('{"unit_status":"available"}'::jsonb)`)), true,
     'a signed-in person reads it, as the material read does');
+  // The server writes records as service_role: no trigger on records may call a function it cannot run.
+  const anyUnit = await mkUnit();
+  await db.exec('GRANT SELECT, UPDATE ON public.records TO service_role'); // as the hosted database gives it
+  await db.exec('SET ROLE service_role');
+  try {
+    await q(`update records set data = data || '{"management_hold":true}' where id=$1`, [anyUnit]);
+    await q(`update records set data = data || '{"note":"x"}' where id=$1`, [PJ]);
+  } finally { await db.exec('RESET ROLE'); }
+  assert.ok(['available', 'blocked'].includes((await data(anyUnit)).sale_status), 'the write went through');
   const unit = await mkUnit();
   await setData(unit, { unit_status: 'available', sale_status: 'sold' });
   assert.equal((await data(unit)).sale_status, 'available', 'kept by the server, never by a save');

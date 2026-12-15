@@ -333,13 +333,17 @@ DROP TRIGGER IF EXISTS app_role_follow_members ON public.app_workspace_members;
 CREATE TRIGGER app_role_follow_members AFTER INSERT OR UPDATE OF status OR DELETE ON public.app_workspace_members
   FOR EACH ROW EXECUTE FUNCTION app_private.role_follow_members();
 
--- Catch up Brokers too: anyone not active in Sales who has no row there yet.
-INSERT INTO public.app_workspace_members(workspace_id, user_id, status)
-SELECT DISTINCT r.workspace_id, sm.user_id, sm.status
-  FROM public.app_workspace_roles r
-  JOIN public.app_workspace_roles s ON s.id = r.follows_role_id
-  JOIN public.app_workspace_members sm ON sm.workspace_id = s.workspace_id AND sm.status <> 'active'
-ON CONFLICT (workspace_id, user_id) DO NOTHING;
+-- Catch up Brokers too: anyone not active in Sales who has no row there yet. Access settings, not business rows,
+-- in a block as the Brokers catch-up was (20261117900000 $link$).
+DO $catchup$
+BEGIN
+  INSERT INTO public.app_workspace_members(workspace_id, user_id, status)
+  SELECT DISTINCT r.workspace_id, sm.user_id, sm.status
+    FROM public.app_workspace_roles r
+    JOIN public.app_workspace_roles s ON s.id = r.follows_role_id
+    JOIN public.app_workspace_members sm ON sm.workspace_id = s.workspace_id AND sm.status <> 'active'
+  ON CONFLICT (workspace_id, user_id) DO NOTHING;
+END $catchup$;
 
 -- ---------------------------------------------------------------- the old grants and names leave
 -- Only from roles of the workspace each key left: a Technical key that kept its name is now granted here.

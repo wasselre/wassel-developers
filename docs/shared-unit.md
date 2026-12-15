@@ -39,15 +39,23 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   - These count as a firm sale commitment: a reservation request with a payment receipt, a confirmed reservation, a
     sale, and a transfer. These count as a firm rent commitment: an approved or active lease. An inquiry, a visit or
     an unpaid reservation request does not count.
-  - A firm sale commitment closes renting: `zz_unit_lease_gate` refuses `unit_committed_to_sale`. A signed lease
+  - Only an open sale commitment closes renting. A finished sale holds nothing back: the transfer is done, or a sold
+    unit already has its buyer recorded as a PM owner (`unit_sale_finished`). The buyer's own unit can then be let.
+  - A reservation whose receipt already made it firm is not asked again when it is confirmed, even if a repair or an
+    untick came in between.
+  - An open sale commitment closes renting: `zz_unit_lease_gate` refuses `unit_committed_to_sale`. A signed lease
     closes the sale: `zz_unit_reservation_gate` refuses `unit_leased`.
   - When a reservation is cancelled, the closed offer opens again by itself, because the parts are read from the
     records.
   - Renewals, continuations for the sitting tenant and imported leases are not new offers, so neither gate stops them.
 - **The sale moves ownership.** When a transfer completes (`zz_unit_transfer_done`):
   - The unit leaves the offers.
-  - The buyer becomes a person and a PM owner from the transfer date, and the old ownership ends the day before. One
-    exception: if the buyer's phone belongs to another PM person, the move is left to PM's own `buyer_owner_add`.
+  - The buyer becomes a person and a PM owner from the transfer date, and the old ownership ends the day before. A PM
+    person who already has the buyer's phone, and no other Sales client, is the buyer. If the phone belongs to someone
+    tied to another client, the move is left to PM's own `buyer_owner_add`, and a yes to the question below is refused
+    with `buyer_needs_pm_confirmation` until PM confirms.
+  - The seller's management of the unit ends the day before the transfer (`agreement_ended_at_sale`). An agreement
+    that also covers other units stays, and PM is told to take this unit out of it (`agreement_needs_split`).
   - The change is logged as `owner_changed`.
   - The sale then asks «هل يرغب المشتري أن ندير وحدته؟». The answer goes through `app_unit_management_offer`, which
     needs `deals.management_offer`. A yes creates the buyer's owner record, a draft management agreement that PM
@@ -58,10 +66,11 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
 - **Maintenance pauses both offers.** While a unit is under repair or not usable, both gates refuse with
   `unit_paused` and the strip shows both offers as paused.
 - **A price change is announced.** Changes to `total_price` and to the asking rent are logged as `price_changed` and
-  `rent_price_changed`. Marketing reads them with `app_unit_price_changes(since, project)` for its outdated-materials
-  warnings, alongside its project-level freshness check.
+  `rent_price_changed`, and `app_unit_price_changes(since, project)` returns them. Marketing's outdated-materials
+  warning does not read them yet: wiring it belongs to the Marketing workspace session, which was told about the feed
+  on 15 Dec 2026. Until then its project-level freshness check stands alone.
 - **Blocking is the one manual action.** It needs `projects.units_block` and a reason, and it is logged in
-  `app_inventory_events`, as before.
+  `app_inventory_events`, as before. A blocked unit pauses both offers: a lease is refused with `unit_blocked`.
 
 ## People
 
@@ -71,6 +80,8 @@ client, the PM person, the developer and the broker. No existing list is rewritt
 - Roles are read from those links: buyer, owner, tenant, broker, developer, landlord. Read them with
   `app_person_roles(kind, id)`.
 - New developers and brokers get their person automatically.
+- When two person records turn out to be one (a client and a PM person found to share a phone), they merge into the
+  earlier one, which keeps every link (`person_link`).
 - The migration backfills every existing PM person (joined to its Sales client when PM had already linked them), every
   developer and broker, and every buyer.
 

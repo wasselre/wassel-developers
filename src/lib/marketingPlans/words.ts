@@ -78,7 +78,7 @@ export function dayText(value: string | null | undefined, ar: boolean): string {
   if (Number.isNaN(d.getTime())) return '';
   return new Intl.DateTimeFormat(ar ? AR_DATE : EN_DATE, {
     day: 'numeric', month: 'long', timeZone: 'UTC', year: d.getUTCFullYear() === thisYear() ? undefined : 'numeric',
-  }).format(d);
+  }).format(d).replace(/ /g, '\u00a0'); // a date never breaks across lines
 }
 /** «مارس 2027» / «مارس» this year. */
 export function monthText(value: string | null | undefined, ar: boolean, withYear = false): string {
@@ -124,9 +124,9 @@ export function warningText(w: PlanWarning, ar: boolean): { title: string; advic
       };
     case 'over_parent':
       return {
-        title: ar ? `ما وُزّع من «${name}» أكثر من ميزانيتها` : `“${name}” gave away more than its budget`,
-        advice: ar ? `الميزانية ${amount(w.budget, true)} والموزّع ${amount(w.used, true)}. خفّض ميزانية إحدى الخطط التابعة لها أو ارفع الميزانية السنوية.`
-          : `The budget is ${amount(w.budget, false)} and ${amount(w.used, false)} is given out. Lower a plan under it or raise the annual budget.`,
+        title: ar ? `«${name}» تصرف أكثر من ميزانيتها` : `“${name}” uses more than its budget`,
+        advice: ar ? `الميزانية ${amount(w.budget, true)}، وأعمالها مع ما أخذته الخطط التابعة لها ${amount(w.used, true)}. خفّض إحدى الخطط التابعة أو ارفع الميزانية السنوية.`
+          : `The budget is ${amount(w.budget, false)}; its own work and what the plans under it take come to ${amount(w.used, false)}. Lower a plan under it or raise the annual budget.`,
       };
     case 'over_plan':
       return {
@@ -144,6 +144,11 @@ export function warningText(w: PlanWarning, ar: boolean): { title: string; advic
       return {
         title: ar ? `«${w.item_title ?? ''}» خارج فترة «${name}»` : `“${w.item_title ?? ''}” falls outside “${name}”`,
         advice: ar ? `موعده ${rangeText(w.from, w.to, true)}. انقله إلى فترة الخطة أو إلى خطة أخرى.` : `It is dated ${rangeText(w.from, w.to, false)}. Move it into the plan’s period or to another plan.`,
+      };
+    case 'posts_outside':
+      return {
+        title: ar ? `${postCount(w.count ?? 0)} من «${name}» خارج فترتها` : `${w.count ?? 0} ${w.count === 1 ? 'post' : 'posts'} of “${name}” fall outside it`,
+        advice: ar ? 'غيّر مواعيدها أو انقلها إلى الخطة التي يقع فيها موعدها.' : 'Change their dates or move them to the plan their dates fall in.',
       };
     case 'outside_parent':
       return {
@@ -229,6 +234,7 @@ const REFUSALS: Record<string, Pair> = {
   plan_archived: ['هذه الخطة مؤرشفة، فلا تُعدّل.', 'This plan is archived, so it cannot be changed.'],
   plan_month_taken: ['توجد خطة لهذا الشهر. افتحها وأضف إليها.', 'This month already has its plan. Open it and add to it.'],
   plan_already: ['هذا العمل في خطة أخرى. انقله منها إن أردت.', 'This work is in another plan. Move it from there if you want.'],
+  plan_use_send: ['تُرسل الخطة للاعتماد من صفحتها.', 'A plan is sent for approval from its own page.'],
   plan_budget_twice: ['ميزانية الحملة تُحدَّد في الحملة نفسها، فلا تُكتب مرة أخرى هنا.', 'A campaign’s budget is set on the campaign, so it is not entered again here.'],
   plan_sent: ['هذه النسخة مرسلة للاعتماد أو معتمدة من قبل.', 'This version is already sent or approved.'],
   period_invalid: ['اختر فترة لا تزيد على سنتين.', 'Choose a period of two years at most.'],

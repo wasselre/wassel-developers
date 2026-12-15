@@ -73,7 +73,7 @@ export function AgentLogCard() {
                         <StatusChip tone={request ? request[2] : tone}>{request ? (ar ? request[0] : request[1]) : ar ? oa : oe}</StatusChip>
                       </span>
                       {(ar ? e.reason_ar : e.reason_en ?? e.reason_ar) && <span className="mp-agent__why" dir="auto">{ar ? e.reason_ar : e.reason_en ?? e.reason_ar}</span>}
-                      <span className="mp-agent__meta">{[text(...AREA[e.area]), e.project_name ?? '', whenText(e.at, ar)].filter(Boolean).join(' · ')}</span>
+                      <span className="mp-agent__meta">{text(...AREA[e.area])}{e.project_name && <> · <bdi>{e.project_name}</bdi></>} · {whenText(e.at, ar)}</span>
                     </li>
                   );
                 })}

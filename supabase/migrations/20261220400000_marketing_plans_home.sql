@@ -181,10 +181,11 @@ CREATE INDEX app_mkt_plan_changes_plan ON public.app_mkt_plan_changes(plan_id, a
 ALTER TABLE public.mos_content ADD COLUMN mkt_plan_id uuid REFERENCES public.app_mkt_plans(id) ON DELETE SET NULL;
 -- 20261220100000_marketing_campaigns.sql may have added the column already, without its key.
 ALTER TABLE public.mos_campaigns ADD COLUMN IF NOT EXISTS mkt_plan_id uuid;
+ALTER TABLE public.mos_campaigns DROP CONSTRAINT IF EXISTS mos_campaigns_mkt_plan_id_fkey;
 ALTER TABLE public.mos_campaigns ADD CONSTRAINT mos_campaigns_mkt_plan_id_fkey FOREIGN KEY (mkt_plan_id) REFERENCES public.app_mkt_plans(id) ON DELETE SET NULL;
 ALTER TABLE public.app_content_batches ADD COLUMN mkt_plan_id uuid REFERENCES public.app_mkt_plans(id) ON DELETE SET NULL;
 CREATE INDEX mos_content_mkt_plan ON public.mos_content(mkt_plan_id) WHERE mkt_plan_id IS NOT NULL;
-CREATE INDEX mos_campaigns_mkt_plan ON public.mos_campaigns(mkt_plan_id) WHERE mkt_plan_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS mos_campaigns_mkt_plan ON public.mos_campaigns(mkt_plan_id) WHERE mkt_plan_id IS NOT NULL;
 
 -- ---------------------------------------------------------------- approvals list and the agent's log
 CREATE TABLE public.app_mkt_approval_requests (
@@ -208,7 +209,9 @@ CREATE TABLE public.app_mkt_approval_requests (
   requested_at timestamptz NOT NULL DEFAULT now(),
   decided_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
   decided_at timestamptz,
-  decision_note text CHECK (decision_note IS NULL OR char_length(decision_note) <= 1000)
+  decision_note text CHECK (decision_note IS NULL OR char_length(decision_note) <= 1000),
+  -- The round of the client's approval path this request asks: every request starts a new one at its first step.
+  round integer NOT NULL DEFAULT 1 CHECK (round >= 1)
 );
 -- One open request per piece of work.
 CREATE UNIQUE INDEX app_mkt_approval_requests_open ON public.app_mkt_approval_requests(subject, subject_id) WHERE status = 'waiting';
@@ -314,17 +317,20 @@ CREATE TRIGGER ab_mkt_batch_plan BEFORE INSERT ON public.mos_content
   FOR EACH ROW EXECUTE FUNCTION app_private.mkt_batch_post_plan();
 
 -- Work for approval belongs to its subject's client: plans now read app_mkt_plans (older plan ids are batches).
-CREATE OR REPLACE FUNCTION app_private.mkt_subject_client(p_subject text, p_id uuid) RETURNS uuid
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+-- Only the 'plan' case changes (a plan, or an old batch); the function is edited in place so other areas' cases
+-- (Results adds 'report') stay whichever migration ran first.
+DO $subject$
+DECLARE def text; changed text;
 BEGIN
-  RETURN CASE p_subject
-    WHEN 'plan' THEN coalesce((SELECT mkt_client_id FROM public.app_mkt_plans WHERE id = p_id),
-                              (SELECT mkt_client_id FROM public.app_content_batches WHERE id = p_id))
-    WHEN 'content' THEN (SELECT mkt_client_id FROM public.mos_content WHERE id = p_id)
-    WHEN 'publishing' THEN (SELECT c.mkt_client_id FROM public.mos_publications x JOIN public.mos_content c ON c.id = x.content_id WHERE x.id = p_id)
-    WHEN 'spend' THEN (SELECT mkt_client_id FROM public.mos_campaigns WHERE id = p_id)
-    ELSE NULL END;
-END $$;
+  def := pg_get_functiondef('app_private.mkt_subject_client(text, uuid)'::regprocedure);
+  IF position('app_mkt_plans' IN def) = 0 THEN
+    changed := replace(def, 'WHEN ''plan'' THEN (SELECT mkt_client_id FROM public.app_content_batches WHERE id = p_id)',
+      'WHEN ''plan'' THEN coalesce((SELECT mkt_client_id FROM public.app_mkt_plans WHERE id = p_id),
+                              (SELECT mkt_client_id FROM public.app_content_batches WHERE id = p_id))');
+    IF changed = def THEN RAISE EXCEPTION 'mkt_subject_client changed shape; add the plan case by hand'; END IF;
+    EXECUTE changed;
+  END IF;
+END $subject$;
 
 -- ---------------------------------------------------------------- shared helpers
 CREATE FUNCTION app_private.mkt_project_name(p_project uuid) RETURNS text
@@ -377,8 +383,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     'drafted_by_agent', p.drafted_by_agent, 'mkt_client_id', p.mkt_client_id, 'mkt_identity_id', p.mkt_identity_id,
     'created_at', p.created_at, 'updated_at', p.updated_at, 'approved_at', p.approved_at, 'archived_at', p.archived_at,
     'committed', coalesce((SELECT sum(budget_total) FROM camps), 0) + coalesce((SELECT sum(budget) FROM lines), 0),
-    'allocated', CASE WHEN p.kind = 'annual' THEN coalesce((SELECT sum(ch.budget) FROM public.app_mkt_plans ch
-                   WHERE ch.parent_id = p.id AND ch.archived_at IS NULL), 0) END,
+    -- A plan under a year takes its budget from it, or, with none set, what its own work costs.
+    'allocated', CASE WHEN p.kind = 'annual' THEN coalesce((SELECT sum(coalesce(ch.budget,
+                   (SELECT coalesce(sum(app_private.mkt_campaign_budget(c)), 0) FROM public.mos_campaigns c WHERE c.mkt_plan_id = ch.id AND c.archived_at IS NULL)
+                   + (SELECT coalesce(sum(i.budget), 0) FROM public.app_mkt_plan_items i WHERE i.plan_id = ch.id AND i.campaign_id IS NULL AND i.status <> 'cancelled')))
+                   FROM public.app_mkt_plans ch WHERE ch.parent_id = p.id AND ch.archived_at IS NULL), 0) END,
+    -- Campaigns in the plan with no budget yet: the committed figure leaves them out and says so.
+    'unpriced', (SELECT count(*) FROM camps WHERE budget_total IS NULL),
     'spent', (SELECT sum(spent) FROM camps),
     'counts', jsonb_build_object(
       'posts', (SELECT count(*) FROM public.mos_content c WHERE c.mkt_plan_id = p.id AND c.archived_at IS NULL),
@@ -409,17 +420,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       FROM live a JOIN live b ON b.kind = 'launch' AND b.project_id = a.project_id AND b.id > a.id
      WHERE a.kind = 'launch' AND a.starts_on <= b.ends_on AND b.starts_on <= a.ends_on
     UNION ALL
-    -- An annual plan that gave away more than it has.
+    -- An annual plan whose own work and what it gave the plans under it come to more than it has.
     SELECT jsonb_build_object('kind', 'over_parent', 'plan_id', m.id, 'client_id', l.mkt_client_id, 'plan_name', l.name,
-             'budget', l.budget, 'used', (m.j->>'allocated')::numeric)
+             'budget', l.budget, 'used', (m.j->>'allocated')::numeric + (m.j->>'committed')::numeric)
       FROM money m JOIN live l ON l.id = m.id
-     WHERE l.kind = 'annual' AND l.budget IS NOT NULL AND (m.j->>'allocated')::numeric > l.budget
+     WHERE l.kind = 'annual' AND l.budget IS NOT NULL AND (m.j->>'allocated')::numeric + (m.j->>'committed')::numeric > l.budget
     UNION ALL
     -- A plan whose work costs more than its budget.
     SELECT jsonb_build_object('kind', 'over_plan', 'plan_id', m.id, 'client_id', l.mkt_client_id, 'plan_name', l.name,
              'month', l.month, 'budget', l.budget, 'used', (m.j->>'committed')::numeric)
       FROM money m JOIN live l ON l.id = m.id
-     WHERE l.budget IS NOT NULL AND (m.j->>'committed')::numeric > l.budget
+     WHERE l.kind <> 'annual' AND l.budget IS NOT NULL AND (m.j->>'committed')::numeric > l.budget
     UNION ALL
     -- Shares that add up to more than the plan's budget.
     SELECT jsonb_build_object('kind', 'shares_over', 'plan_id', l.id, 'client_id', l.mkt_client_id, 'plan_name', l.name,
@@ -434,6 +445,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       FROM live l JOIN public.app_mkt_plan_items i ON i.plan_id = l.id AND i.status <> 'cancelled'
      WHERE ((app_private.mkt_plan_item_json(i))->>'starts_on')::date < l.starts_on
         OR ((app_private.mkt_plan_item_json(i))->>'ends_on')::date > l.ends_on
+    UNION ALL
+    -- A campaign of the plan (without a line) that runs outside it, as after the plan was moved.
+    SELECT jsonb_build_object('kind', 'item_outside', 'plan_id', l.id, 'client_id', l.mkt_client_id, 'plan_name', l.name,
+             'month', l.month, 'campaign_id', c.id, 'item_title', c.name, 'from', c.starts_on, 'to', c.ends_on)
+      FROM live l JOIN public.mos_campaigns c ON c.mkt_plan_id = l.id AND c.archived_at IS NULL
+     WHERE NOT EXISTS (SELECT 1 FROM public.app_mkt_plan_items i WHERE i.campaign_id = c.id AND i.plan_id = l.id)
+       AND (c.starts_on < l.starts_on OR c.ends_on > l.ends_on)
+    UNION ALL
+    -- The plan's posts dated outside it, counted together.
+    SELECT jsonb_build_object('kind', 'posts_outside', 'plan_id', l.id, 'client_id', l.mkt_client_id, 'plan_name', l.name,
+             'month', l.month, 'count', count(*))
+      FROM live l JOIN public.mos_content c ON c.mkt_plan_id = l.id AND c.archived_at IS NULL
+     WHERE NOT EXISTS (SELECT 1 FROM public.app_mkt_plan_items i WHERE i.content_id = c.id AND i.plan_id = l.id)
+       AND (c.target_publish_at AT TIME ZONE 'Asia/Riyadh')::date NOT BETWEEN l.starts_on AND l.ends_on
+     GROUP BY l.id, l.mkt_client_id, l.name, l.month
     UNION ALL
     -- A plan whose dates run outside the annual plan it takes its budget from.
     SELECT jsonb_build_object('kind', 'outside_parent', 'plan_id', l.id, 'other_id', a.id, 'client_id', l.mkt_client_id,
@@ -459,18 +485,23 @@ BEGIN
 END $$;
 
 -- A change to an approved or waiting plan opens its next version as a draft: the approved version stays on record.
-CREATE FUNCTION app_private.mkt_plan_touch(p_plan uuid) RETURNS public.app_mkt_plans
+-- p_reopen: the change alters what was approved (dates, budget, goal, stages, shares, money on a line), so an approved
+-- plan opens a new version and a waiting request is withdrawn. Doing the plan's work (making its posts, gathering them,
+-- a line's progress) changes nothing that was approved and keeps the plan as it is.
+CREATE FUNCTION app_private.mkt_plan_touch(p_plan uuid, p_reopen boolean DEFAULT true) RETURNS public.app_mkt_plans
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE p public.app_mkt_plans;
+DECLARE p public.app_mkt_plans; old public.app_mkt_approval_requests;
 BEGIN
   SELECT * INTO p FROM public.app_mkt_plans WHERE id = p_plan FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'plan_not_found: No such plan' USING ERRCODE = 'WS404'; END IF;
   IF p.archived_at IS NOT NULL THEN RAISE EXCEPTION 'plan_archived: This plan is archived' USING ERRCODE = 'WS409'; END IF;
-  IF p.status IN ('approved', 'pending') THEN
+  IF p_reopen AND p.status IN ('approved', 'pending') THEN
     -- A waiting request is withdrawn: what was sent is no longer what would be approved.
-    UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_at = now(), decided_by = app_private.app_user_id(),
+    FOR old IN UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_at = now(), decided_by = app_private.app_user_id(),
            decision_note = 'plan changed'
-     WHERE subject = 'plan' AND subject_id = p.id AND status = 'waiting';
+     WHERE subject = 'plan' AND subject_id = p.id AND status = 'waiting' RETURNING * LOOP
+      PERFORM app_private.mkt_request_decided(old);
+    END LOOP;
     UPDATE public.app_mkt_plans SET status = 'draft', version = CASE WHEN p.status = 'approved' THEN version + 1 ELSE version END,
            updated_at = now(), updated_by = app_private.app_user_id()
      WHERE id = p.id RETURNING * INTO p;
@@ -480,7 +511,7 @@ BEGIN
   RETURN p;
 END $$;
 
-CREATE FUNCTION app_private.mkt_plan_editable(p_plan uuid) RETURNS public.app_mkt_plans
+CREATE FUNCTION app_private.mkt_plan_editable(p_plan uuid, p_reopen boolean DEFAULT true) RETURNS public.app_mkt_plans
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p public.app_mkt_plans;
 BEGIN
@@ -488,7 +519,7 @@ BEGIN
   SELECT * INTO p FROM public.app_mkt_plans WHERE id = p_plan;
   IF NOT FOUND THEN RAISE EXCEPTION 'plan_not_found: No such plan' USING ERRCODE = 'WS404'; END IF;
   PERFORM app_private.mkt_require_client(p.mkt_client_id);
-  RETURN app_private.mkt_plan_touch(p_plan);
+  RETURN app_private.mkt_plan_touch(p_plan, p_reopen);
 END $$;
 
 CREATE FUNCTION app_private.mkt_uuid(p jsonb, p_key text) RETURNS uuid
@@ -546,7 +577,8 @@ BEGIN
       FROM public.app_mkt_plans p
      WHERE p.mkt_client_id = ANY (seen) AND p.starts_on <= t AND p.ends_on >= f
        AND (p_archived OR p.archived_at IS NULL)
-       AND (p_project IS NULL OR p.project_id = p_project OR p.project_ids ? p_project::text
+       -- A monthly plan gathers every project's work, so it shows under any project.
+       AND (p_project IS NULL OR p.kind = 'monthly' OR p.project_id = p_project OR p.project_ids ? p_project::text
             OR EXISTS (SELECT 1 FROM public.app_mkt_plan_shares s WHERE s.plan_id = p.id AND s.project_id = p_project))), '[]'::jsonb),
     'warnings', (SELECT coalesce(jsonb_agg(x), '[]'::jsonb) FROM jsonb_array_elements(app_private.mkt_plan_warnings(seen)) x
                   WHERE p_project IS NULL OR x->>'project_id' IS NULL OR x->>'project_id' = p_project::text),
@@ -767,6 +799,8 @@ BEGIN
   -- Its posts and campaigns stay; they simply no longer belong to a plan.
   UPDATE public.mos_content SET mkt_plan_id = NULL WHERE mkt_plan_id = pl.id;
   UPDATE public.mos_campaigns SET mkt_plan_id = NULL WHERE mkt_plan_id = pl.id;
+  -- Its lines pointing at a post or campaign go with them, so another plan can take them.
+  DELETE FROM public.app_mkt_plan_items WHERE plan_id = pl.id AND (content_id IS NOT NULL OR campaign_id IS NOT NULL);
   UPDATE public.app_mkt_plans SET parent_id = NULL WHERE parent_id = pl.id;
   PERFORM app_private.mkt_plan_log(pl.id, 'archived', 'archived', p_reason);
   RETURN app_private.mkt_plan_json(pl);
@@ -815,19 +849,29 @@ DECLARE pl public.app_mkt_plans; sh public.app_mkt_plan_shares; proj uuid := app
   b numeric := app_private.mkt_amount(p, 'budget');
 BEGIN
   pl := app_private.mkt_plan_editable(app_private.mkt_uuid(p, 'plan_id'));
-  IF b IS NOT NULL AND NOT app_private.has('marketing', 'plans.budget') THEN
+  SELECT * INTO sh FROM public.app_mkt_plan_shares WHERE plan_id = pl.id AND project_id IS NOT DISTINCT FROM proj;
+  -- Money changes only with plans.budget: setting a budget, changing one, or removing a share that holds one.
+  IF ((p ? 'budget' AND b IS DISTINCT FROM sh.budget)
+      OR (coalesce((p->>'delete')::boolean, false) AND sh.budget IS NOT NULL))
+     AND NOT app_private.has('marketing', 'plans.budget') THEN
     RAISE EXCEPTION 'permission_required: plans.budget' USING ERRCODE = 'WS403';
   END IF;
   IF proj IS NOT NULL AND app_private.mkt_project_client(proj) <> pl.mkt_client_id THEN
     RAISE EXCEPTION 'mkt_client_mixed: project_id belongs to another client' USING ERRCODE = 'WS409';
   END IF;
-  DELETE FROM public.app_mkt_plan_shares WHERE plan_id = pl.id AND project_id IS NOT DISTINCT FROM proj;
   IF coalesce((p->>'delete')::boolean, false) THEN
+    DELETE FROM public.app_mkt_plan_shares WHERE plan_id = pl.id AND project_id IS NOT DISTINCT FROM proj;
     PERFORM app_private.mkt_plan_log(pl.id, 'edited', 'share_removed', p->>'reason');
     RETURN jsonb_build_object('deleted', true);
   END IF;
-  INSERT INTO public.app_mkt_plan_shares(plan_id, project_id, role, budget) VALUES (pl.id, proj, nullif(btrim(p->>'role'), ''), b)
-  RETURNING * INTO sh;
+  IF sh.plan_id IS NULL THEN
+    INSERT INTO public.app_mkt_plan_shares(plan_id, project_id, role, budget) VALUES (pl.id, proj, nullif(btrim(p->>'role'), ''), b)
+    RETURNING * INTO sh;
+  ELSE
+    UPDATE public.app_mkt_plan_shares SET role = CASE WHEN p ? 'role' THEN nullif(btrim(p->>'role'), '') ELSE role END,
+           budget = CASE WHEN p ? 'budget' THEN b ELSE budget END
+     WHERE plan_id = pl.id AND project_id IS NOT DISTINCT FROM proj RETURNING * INTO sh;
+  END IF;
   PERFORM app_private.mkt_plan_log(pl.id, 'edited', 'share', p->>'reason');
   RETURN to_jsonb(sh) || jsonb_build_object('project_name', app_private.mkt_project_name(proj));
 END $$;
@@ -841,7 +885,7 @@ DECLARE pl public.app_mkt_plans; it public.app_mkt_plan_items; iid uuid := app_p
   pid uuid := app_private.mkt_uuid(p, 'plan_id'); cid uuid := app_private.mkt_uuid(p, 'content_id');
   gid uuid := app_private.mkt_uuid(p, 'campaign_id'); b numeric := app_private.mkt_amount(p, 'budget');
   other uuid; owner uuid; proj uuid := app_private.mkt_uuid(p, 'project_id'); stg uuid := app_private.mkt_uuid(p, 'stage_id');
-  me uuid := app_private.app_user_id();
+  me uuid := app_private.app_user_id(); reopen boolean;
 BEGIN
   IF iid IS NOT NULL THEN
     SELECT * INTO it FROM public.app_mkt_plan_items WHERE id = iid;
@@ -850,7 +894,14 @@ BEGIN
     IF NOT p ? 'content_id' THEN cid := it.content_id; END IF;
     IF NOT p ? 'campaign_id' THEN gid := it.campaign_id; END IF;
   END IF;
-  pl := app_private.mkt_plan_editable(pid);
+  -- Money or dates are what was approved; a line's progress, note or a post joining is the plan's work.
+  reopen := CASE
+    WHEN coalesce((p->>'delete')::boolean, false) THEN it.budget IS NOT NULL OR it.campaign_id IS NOT NULL
+    WHEN iid IS NULL THEN b IS NOT NULL OR gid IS NOT NULL OR p ? 'starts_on' OR p ? 'ends_on'
+    ELSE (p ? 'budget' AND b IS DISTINCT FROM it.budget) OR gid IS DISTINCT FROM it.campaign_id
+      OR (p ? 'starts_on' AND app_private.mkt_date(p, 'starts_on') IS DISTINCT FROM it.starts_on)
+      OR (p ? 'ends_on' AND app_private.mkt_date(p, 'ends_on') IS DISTINCT FROM it.ends_on) END;
+  pl := app_private.mkt_plan_editable(pid, reopen);
   IF coalesce((p->>'delete')::boolean, false) THEN
     DELETE FROM public.app_mkt_plan_items WHERE id = iid;
     -- The post or campaign it pointed at leaves the plan with it.
@@ -890,6 +941,9 @@ BEGIN
     DELETE FROM public.app_mkt_plan_items WHERE (content_id = cid OR campaign_id = gid) AND plan_id = other;
     PERFORM app_private.mkt_plan_log(other, 'edited', 'moved_out', p->>'reason');
   END IF;
+  -- A line left for it in an archived plan (made before archiving freed lines) does not hold it.
+  DELETE FROM public.app_mkt_plan_items i USING public.app_mkt_plans x
+   WHERE x.id = i.plan_id AND x.archived_at IS NOT NULL AND (i.content_id = cid OR i.campaign_id = gid);
   IF iid IS NULL THEN
     INSERT INTO public.app_mkt_plan_items(plan_id, stage_id, kind, title, starts_on, ends_on, channels, budget, status, project_id,
                                           content_id, campaign_id, note, created_by)
@@ -917,6 +971,8 @@ BEGIN
   RETURN app_private.mkt_plan_item_json(it);
 EXCEPTION WHEN check_violation OR not_null_violation THEN
   RAISE EXCEPTION 'plan_invalid: line' USING ERRCODE = 'WS422';
+WHEN unique_violation THEN
+  RAISE EXCEPTION 'plan_already: It belongs to another plan' USING ERRCODE = 'WS409';
 END $$;
 
 -- Gather posts into a plan without a line each (a monthly plan's regular content, a batch's posts): p {plan_id,
@@ -925,7 +981,7 @@ CREATE FUNCTION public.app_mkt_plan_attach(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE pl public.app_mkt_plans; ids uuid[]; bid uuid := app_private.mkt_uuid(p, 'batch_id'); n int; mv boolean := coalesce((p->>'move')::boolean, false);
 BEGIN
-  pl := app_private.mkt_plan_editable(app_private.mkt_uuid(p, 'plan_id'));
+  pl := app_private.mkt_plan_editable(app_private.mkt_uuid(p, 'plan_id'), false);
   ids := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p->'content_ids', '[]'::jsonb)) x);
   -- Undo of a gather: the posts leave this plan and go back to none.
   IF coalesce((p->>'detach')::boolean, false) THEN
@@ -968,6 +1024,16 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN 'publishing' THEN 'publishing.schedule' WHEN 'spend' THEN 'campaigns.manage' WHEN 'report' THEN 'performance.view' END
 $$;
 
+-- Who may ask for a kind of work to be approved. A campaign's budget is asked for from several places (an offline
+-- campaign, the budget plan, a proposal the agent drafted at a person's request), so any of those keys sends it.
+CREATE FUNCTION app_private.mkt_can_request(p_subject text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE WHEN p_subject = 'spend'
+    THEN app_private.has('marketing', 'campaigns.manage') OR app_private.has('marketing', 'campaigns.offline')
+      OR app_private.has('marketing', 'campaigns.budget_plan') OR app_private.has('marketing', 'campaigns.agent_request')
+    ELSE app_private.has('marketing', app_private.mkt_request_key(p_subject)) END
+$$;
+
 CREATE FUNCTION app_private.mkt_has_path(p_client uuid, p_subject text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM public.app_mkt_approval_paths ap WHERE ap.client_id = p_client AND ap.subject = p_subject
@@ -981,26 +1047,40 @@ CREATE FUNCTION public.app_mkt_approval_request_open(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE subj text := p->>'subject'; sid uuid := app_private.mkt_uuid(p, 'subject_id'); cid uuid; r public.app_mkt_approval_requests;
   me uuid := app_private.app_user_id(); agent boolean := coalesce((p->>'by_agent')::boolean, false);
+  old public.app_mkt_approval_requests; rnd int;
 BEGIN
   IF subj IS NULL OR subj NOT IN ('plan', 'content', 'publishing', 'spend', 'report') OR sid IS NULL THEN
     RAISE EXCEPTION 'mkt_approval_subject: Unknown kind of work' USING ERRCODE = 'WS422';
   END IF;
   IF auth.uid() IS NOT NULL THEN
-    PERFORM app_private.mkt_require(app_private.mkt_request_key(subj));
+    PERFORM app_private.mkt_require(NULL);
+    IF NOT app_private.mkt_can_request(subj) THEN
+      RAISE EXCEPTION 'access_denied: %', app_private.mkt_request_key(subj) USING ERRCODE = 'WS403';
+    END IF;
     IF agent THEN RAISE EXCEPTION 'access_denied: Only the agent sends as the agent' USING ERRCODE = 'WS403'; END IF;
   END IF;
   cid := app_private.mkt_subject_client(subj, sid);
   IF cid IS NULL THEN RAISE EXCEPTION 'mkt_approval_missing: Nothing to approve' USING ERRCODE = 'WS404'; END IF;
   IF auth.uid() IS NOT NULL THEN PERFORM app_private.mkt_require_client(cid); END IF;
   IF nullif(btrim(p->>'title'), '') IS NULL THEN RAISE EXCEPTION 'mkt_approval_title: A title is needed' USING ERRCODE = 'WS422'; END IF;
-  UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_at = now(), decided_by = me, decision_note = 'replaced'
-   WHERE subject = subj AND subject_id = sid AND status = 'waiting';
+  -- A plan goes through app_mkt_plan_send, which marks it waiting and keeps the version sent.
+  IF subj = 'plan' AND auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_mkt_plans WHERE id = sid) AND NOT coalesce(current_setting('app.mkt_plan_send', true), '') = 'on' THEN
+    RAISE EXCEPTION 'plan_use_send: Send the plan from its page' USING ERRCODE = 'WS409';
+  END IF;
+  FOR old IN UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_at = now(), decided_by = me, decision_note = 'replaced'
+   WHERE subject = subj AND subject_id = sid AND status = 'waiting' RETURNING * LOOP
+    PERFORM app_private.mkt_request_decided(old);
+  END LOOP;
+  -- A new round on the client's path: no answer given to an earlier request counts for this one.
+  rnd := 1 + greatest(coalesce((SELECT max(a.round) FROM public.app_mkt_approvals a WHERE a.subject = subj AND a.subject_id = sid), 0),
+                      coalesce((SELECT max(q.round) FROM public.app_mkt_approval_requests q WHERE q.subject = subj AND q.subject_id = sid), 0),
+                      (SELECT count(*) FROM public.app_mkt_approvals a WHERE a.subject = subj AND a.subject_id = sid AND a.decision = 'changes'));
   INSERT INTO public.app_mkt_approval_requests(subject, subject_id, title, summary, scope, excludes, reason, amount, project_id, link,
-                                               by_agent, requested_by, mkt_client_id, mkt_identity_id)
+                                               by_agent, requested_by, mkt_client_id, mkt_identity_id, round)
   VALUES (subj, sid, btrim(p->>'title'), nullif(btrim(p->>'summary'), ''), coalesce(p->'scope', '[]'::jsonb), coalesce(p->'excludes', '[]'::jsonb),
           nullif(btrim(p->>'reason'), ''), app_private.mkt_amount(p, 'amount'), app_private.mkt_uuid(p, 'project_id'),
           nullif(btrim(p->>'link'), ''), agent, CASE WHEN agent THEN NULL ELSE me END, cid,
-          CASE WHEN cid = app_private.mkt_default_client() THEN app_private.mkt_default_identity() ELSE app_private.mkt_main_identity(cid) END)
+          CASE WHEN cid = app_private.mkt_default_client() THEN app_private.mkt_default_identity() ELSE app_private.mkt_main_identity(cid) END, rnd)
   RETURNING * INTO r;
   RETURN to_jsonb(r);
 END $$;
@@ -1057,11 +1137,11 @@ BEGIN
     EXECUTE 'SELECT app_private.mkt_on_request_decided($1, $2, $3, $4)' USING r.id, r.subject, r.subject_id, r.status;
   END IF;
 END $$;
-REVOKE ALL ON FUNCTION app_private.mkt_request_decided(public.app_mkt_approval_requests) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_private.mkt_request_decided(public.app_mkt_approval_requests) FROM PUBLIC, anon, authenticated;
 
 CREATE FUNCTION public.app_mkt_approval_request_decide(p_id uuid, p_decision text, p_note text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.mkt_require('approvals.view'); r public.app_mkt_approval_requests; st jsonb; final text;
+DECLARE me uuid := app_private.mkt_require(NULL); r public.app_mkt_approval_requests; st jsonb; final text;
 BEGIN
   IF p_decision NOT IN ('approved', 'changes', 'rejected') THEN
     RAISE EXCEPTION 'mkt_approval_decision: Approve, ask for changes or turn it down' USING ERRCODE = 'WS422';
@@ -1074,6 +1154,10 @@ BEGIN
   PERFORM app_private.mkt_require_client(r.mkt_client_id);
   IF r.status <> 'waiting' THEN RAISE EXCEPTION 'mkt_approval_done: Nothing is waiting for approval' USING ERRCODE = 'WS409'; END IF;
   st := app_private.mkt_request_state(r);
+  -- A path step names its own approver, who answers it with or without Home's list; without a path, the list's key too.
+  IF NOT (st->>'path')::boolean AND NOT app_private.has('marketing', 'approvals.view') AND NOT app_private.is_system_owner() THEN
+    RAISE EXCEPTION 'permission_required: approvals.view' USING ERRCODE = 'WS403';
+  END IF;
   IF NOT (st->>'can_decide')::boolean THEN
     RAISE EXCEPTION 'mkt_approval_not_yours: This step is someone else''s' USING ERRCODE = 'WS403';
   END IF;
@@ -1108,7 +1192,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'mkt_approval_missing: Nothing to approve' USING ERRCODE = 'WS404'; END IF;
   PERFORM app_private.mkt_require_client(r.mkt_client_id);
   IF r.status <> 'waiting' THEN RAISE EXCEPTION 'mkt_approval_done: Nothing is waiting for approval' USING ERRCODE = 'WS409'; END IF;
-  IF r.requested_by IS DISTINCT FROM me AND NOT app_private.has('marketing', app_private.mkt_request_key(r.subject)) THEN
+  IF r.requested_by IS DISTINCT FROM me AND NOT app_private.mkt_can_request(r.subject) THEN
     RAISE EXCEPTION 'permission_required: %', app_private.mkt_request_key(r.subject) USING ERRCODE = 'WS403';
   END IF;
   UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_by = me, decided_at = now() WHERE id = r.id RETURNING * INTO r;
@@ -1132,9 +1216,11 @@ BEGIN
   IF pl.archived_at IS NOT NULL THEN RAISE EXCEPTION 'plan_archived: This plan is archived' USING ERRCODE = 'WS409'; END IF;
   IF pl.status IN ('pending', 'approved') THEN RAISE EXCEPTION 'plan_sent: This version is already sent or approved' USING ERRCODE = 'WS409'; END IF;
   nm := coalesce(pl.name, to_char(pl.month, 'YYYY-MM'));
+  PERFORM set_config('app.mkt_plan_send', 'on', true);
   r := public.app_mkt_approval_request_open(jsonb_build_object('subject', 'plan', 'subject_id', pl.id, 'title', nm,
          'summary', pl.kind, 'amount', pl.budget, 'project_id', pl.project_id, 'reason', nullif(btrim(p_note), ''),
          'link', '/m/plans/' || pl.id));
+  PERFORM set_config('app.mkt_plan_send', '', true);
   UPDATE public.app_mkt_plans SET status = 'pending', updated_at = now() WHERE id = pl.id;
   PERFORM app_private.mkt_plan_log(pl.id, 'sent', 'sent', p_note, true);
   RETURN r;
@@ -1228,8 +1314,8 @@ BEGIN
               st->>4, CASE WHEN b IS NOT NULL THEN round(b * (st->>3)::numeric, 0) END);
       stages := stages || jsonb_build_array(st);
     END LOOP;
-    why_ar := 'قسّم الوكيل الفترة إلى أربع مراحل: التشويق 15% من المدة، والافتتاح 20%، والبيع المستمر 45%، والدفعة الأخيرة 20%. ووضع الجزء الأكبر من الميزانية في الافتتاح والبيع المستمر (30% و40%) لأنهما يجلبان أكثر الزيارات.';
-    why_en := 'The agent split the period into four stages: teaser 15% of the time, opening 20%, steady sales 45% and last units 20%. Most of the budget goes to the opening and steady sales (30% and 40%) because they bring the most visits.';
+    why_ar := 'هذه مسودة على قالب إطلاق معتاد، وليست مبنية على نتائج سابقة لهذا العميل: أربع مراحل، التشويق 15% من المدة والافتتاح 20% والبيع المستمر 45% والدفعة الأخيرة 20%، ومعظم الميزانية للافتتاح والبيع المستمر (30% و40%). عدّل المراحل والمبالغ بما تعرفه عن المشروع.';
+    why_en := 'A draft on a common launch template, not built on this client''s past results: four stages, teaser 15% of the time, opening 20%, steady sales 45% and last units 20%, with most of the budget on the opening and steady sales (30% and 40%). Adjust the stages and amounts to what you know of the project.';
   ELSIF k = 'seasonal' OR k = 'annual' THEN
     -- Shares by project: the projects named, or every project the client markets; equal when nothing else is known.
     projs := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p->'project_ids', '[]'::jsonb)) x);
@@ -1252,11 +1338,19 @@ BEGIN
         VALUES (pid, ord, 'الربع ' || (ARRAY['الأول', 'الثاني', 'الثالث', 'الرابع'])[ord], greatest(d0, s),
                 least((d0 + interval '3 months' - interval '1 day')::date, e));
       END LOOP;
-      why_ar := 'وزّع الوكيل ثلثي الميزانية على المشاريع المختارة بالتساوي، لأنه لا يعرف بعد تكلفة البيع لكل مشروع، وأبقى الثلث للفرص والمشاريع اللاحقة. عدّل التوزيع حين تتضح النتائج.';
-      why_en := 'The agent shared two thirds of the budget equally between the chosen projects, because the cost of a sale per project is not known yet, and kept a third for opportunities and later projects. Adjust the split as results come in.';
+      IF n > 0 THEN
+        why_ar := 'هذه مسودة على قالب، وليست مبنية على نتائج سابقة: ثلثا الميزانية للمشاريع المختارة بالتساوي، والثلث للفرص والمشاريع اللاحقة، وأربعة أرباع للسنة. عدّل التوزيع بما تعرفه عن كل مشروع.';
+        why_en := 'A draft on a template, not built on past results: two thirds of the budget shared equally between the chosen projects, a third kept for opportunities and later projects, and the year in four quarters. Adjust the split to what you know of each project.';
+      ELSE
+        why_ar := 'هذه مسودة على قالب: قسّم الوكيل السنة إلى أربعة أرباع، ولم يوزّع الميزانية لأنه لم تُختر مشاريع. أضف المشاريع وحصصها.';
+        why_en := 'A draft on a template: the agent split the year into four quarters and shared no budget, because no projects were chosen. Add the projects and their shares.';
+      END IF;
+    ELSIF n > 0 THEN
+      why_ar := 'هذه مسودة على قالب، وليست مبنية على نتائج سابقة: 85% من ميزانية الموسم للمشاريع المختارة بالتساوي، و15% لمحتوى الشركة في الموسم. غيّر دور كل مشروع ومخصصه حسب ما بقي من وحداته.';
+      why_en := 'A draft on a template, not built on past results: 85% of the season''s budget shared equally between the chosen projects and 15% for the company''s own content in the season. Change each project''s role and share by the units it has left.';
     ELSE
-      why_ar := 'وزّع الوكيل 85% من ميزانية الموسم على المشاريع المختارة بالتساوي، و15% لمحتوى الشركة في الموسم. غيّر دور كل مشروع ومخصصه حسب ما بقي من وحداته.';
-      why_en := 'The agent shared 85% of the season''s budget equally between the chosen projects and 15% for the company''s own content in the season. Change each project''s role and share by the units it has left.';
+      why_ar := 'هذه مسودة على قالب: لم تُختر مشاريع، فلم يوزّع الوكيل الميزانية. أضف المشاريع ودور كل منها في الموسم.';
+      why_en := 'A draft on a template: no projects were chosen, so the agent shared no budget. Add the projects and each one''s part in the season.';
     END IF;
   ELSE
     -- Monthly: the cadence the client kept over the last 90 days per platform, or a light default, and four themes.
@@ -1280,7 +1374,7 @@ BEGIN
      WHERE id = pid;
   END IF;
   PERFORM app_private.mkt_plan_log(pid, 'suggested', 'agent_draft', why_ar, false, true);
-  PERFORM public.app_mkt_agent_note(jsonb_build_object('client_id', cid, 'area', 'plans', 'outcome', 'proposed',
+  PERFORM public.app_mkt_agent_note(jsonb_build_object('client_id', cid, 'area', 'plans', 'outcome', 'done',
     'summary_ar', 'جهّز مسودة ' || CASE k WHEN 'annual' THEN 'خطة سنوية' WHEN 'launch' THEN 'خطة إطلاق' WHEN 'seasonal' THEN 'خطة موسمية' ELSE 'خطة شهرية' END
                   || coalesce(': ' || (pl->>'name'), ''),
     'summary_en', 'Drafted ' || CASE k WHEN 'annual' THEN 'an annual plan' WHEN 'launch' THEN 'a launch plan' WHEN 'seasonal' THEN 'a seasonal plan' ELSE 'a monthly plan' END
@@ -1289,6 +1383,21 @@ BEGIN
     'link', '/m/plans/' || pid));
   RETURN public.app_mkt_plan_file(pid);
 END $$;
+
+-- The client's path counts a round per request: app_mkt_approval_state (20261217700000) takes the latest request's
+-- round when it is later than the rounds its own change answers make. Edited in place so other areas' edits stay.
+DO $round$
+DECLARE def text; changed text;
+BEGIN
+  def := pg_get_functiondef('public.app_mkt_approval_state(text, uuid)'::regprocedure);
+  IF position('app_mkt_approval_requests' IN def) = 0 THEN
+    changed := replace(def, 'rnd := 1 + (SELECT count(*) FROM public.app_mkt_approvals a WHERE a.subject = p_subject AND a.subject_id = p_id AND a.decision = ''changes'');',
+      'rnd := greatest(1 + (SELECT count(*) FROM public.app_mkt_approvals a WHERE a.subject = p_subject AND a.subject_id = p_id AND a.decision = ''changes''),
+                   coalesce((SELECT max(q.round) FROM public.app_mkt_approval_requests q WHERE q.subject = p_subject AND q.subject_id = p_id), 0));');
+    IF changed = def THEN RAISE EXCEPTION 'app_mkt_approval_state changed shape; add the request round by hand'; END IF;
+    EXECUTE changed;
+  END IF;
+END $round$;
 
 -- ---------------------------------------------------------------- the old batches join monthly plans
 -- Each client's posts made by a batch join the monthly plan of the month they are dated in (the batch's first day when
@@ -1315,6 +1424,8 @@ BEGIN
       FROM public.app_content_batches b
      WHERE b.id = c.batch_id AND c.mkt_plan_id IS NULL AND c.mkt_client_id = r.client
        AND date_trunc('month', coalesce((c.target_publish_at AT TIME ZONE 'Asia/Riyadh')::date, b.starts_on))::date = r.month;
+    UPDATE public.app_content_batches b SET mkt_plan_id = pid
+     WHERE b.mkt_plan_id IS NULL AND b.mkt_client_id = r.client AND date_trunc('month', b.starts_on)::date = r.month;
     pid := NULL;
   END LOOP;
 END $$;
@@ -1322,9 +1433,9 @@ END $$;
 -- ---------------------------------------------------------------- grants
 REVOKE ALL ON FUNCTION app_private.mkt_plan_link_check(), app_private.mkt_batch_post_plan(), app_private.mkt_project_name(uuid),
   app_private.mkt_campaign_spent(uuid), app_private.mkt_campaign_budget(public.mos_campaigns), app_private.mkt_plan_item_json(public.app_mkt_plan_items), app_private.mkt_plan_json(public.app_mkt_plans),
-  app_private.mkt_plan_warnings(uuid[]), app_private.mkt_plan_log(uuid, text, text, text, boolean, boolean), app_private.mkt_plan_touch(uuid),
-  app_private.mkt_plan_editable(uuid), app_private.mkt_uuid(jsonb, text), app_private.mkt_amount(jsonb, text), app_private.mkt_date(jsonb, text),
-  app_private.mkt_decide_key(text), app_private.mkt_request_key(text), app_private.mkt_has_path(uuid, text),
+  app_private.mkt_plan_warnings(uuid[]), app_private.mkt_plan_log(uuid, text, text, text, boolean, boolean), app_private.mkt_plan_touch(uuid, boolean),
+  app_private.mkt_plan_editable(uuid, boolean), app_private.mkt_uuid(jsonb, text), app_private.mkt_amount(jsonb, text), app_private.mkt_date(jsonb, text),
+  app_private.mkt_decide_key(text), app_private.mkt_request_key(text), app_private.mkt_can_request(text), app_private.mkt_has_path(uuid, text),
   app_private.mkt_request_state(public.app_mkt_approval_requests), app_private.mkt_request_json(public.app_mkt_approval_requests)
   FROM PUBLIC, anon, authenticated;
 -- The project's plan in brief, for the project page's Marketing tab (Projects & Inventory). The plan that runs today

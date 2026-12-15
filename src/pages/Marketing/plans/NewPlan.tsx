@@ -40,6 +40,7 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
   const [client, setClient] = useState(clientId ?? clients.find((c) => c.is_default)?.id ?? '');
   const [busy, setBusy] = useState<'make' | 'agent' | null>(null);
   const [error, setError] = useState('');
+  const [tried, setTried] = useState(false);
 
   const chooseKind = (k: PlanKind) => {
     setKind(k);
@@ -66,8 +67,11 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
     : kind === 'launch' && !project ? text('اختر المشروع الذي تطلقه الخطة.', 'Choose the project the plan launches.')
       : kind !== 'monthly' && endsOn < startsOn ? text('تاريخ النهاية قبل البداية.', 'The end date is before the start.') : '';
 
+  // A missing name shows under its own field (F rules); the other gaps keep the line under the form.
+  const nameMissing = kind !== 'monthly' && !name.trim();
   async function go(how: 'make' | 'agent') {
-    if (missing) { setError(missing); return; }
+    setTried(true);
+    if (missing) { if (!nameMissing) setError(missing); return; }
     setBusy(how); setError('');
     try {
       const made = how === 'agent' ? await plansApi.suggest(input()) : await plansApi.save(input());
@@ -95,7 +99,8 @@ export function NewPlan({ onClose, onMade, can, plans, kind: givenKind }: {
           <MonthPicker label={text('الشهر *', 'Month *')} value={month} onChange={setMonth} />
         ) : (
           <>
-            <TextField label={text('اسم الخطة *', 'Plan name *')} value={name} onChange={setName} autoFocus
+            <TextField label={text('اسم الخطة *', 'Plan name *')} value={name} onChange={(v) => { setName(v); setError(''); }} autoFocus
+              error={tried && nameMissing ? text('اكتب اسم الخطة.', 'Enter the plan’s name.') : undefined}
               placeholder={kind === 'seasonal' ? text('مثال: رمضان والعيد', 'For example: Ramadan and Eid') : kind === 'launch' ? text('مثال: إطلاق المرحلة الثانية', 'For example: Phase two launch') : text('مثال: خطة 2027', 'For example: 2027 plan')} />
             <FormRow keepTogether>
               <DatePicker label={text('من *', 'From *')} value={startsOn} onChange={setStartsOn} allowPast />

@@ -103,33 +103,40 @@ export function PlanPage() {
   if (file.drafted_by_agent && file.status === 'draft') tags.push({ key: 'agent', label: text('مسودة الوكيل', 'Agent draft') });
 
   // One main button for the state the plan is in (P1.2): send a draft, or answer the request waiting on you.
-  const sendable = file.status === 'draft' || file.status === 'changes';
+  // The button stays where it is and says why it waits (owner rule 3).
   const primary = request?.state.can_decide
     ? { label: text('راجع واعتمد', 'Review and approve'), onClick: () => setDialog({ decide: request }) }
-    : sendable && !archived
-      ? { label: text('أرسل للاعتماد', 'Send for approval'), onClick: () => setDialog('send'), disabledReason: editReason }
-      : undefined;
+    : { label: text('أرسل للاعتماد', 'Send for approval'), onClick: () => setDialog('send'),
+        disabledReason: editReason ?? (file.status === 'pending' ? text('أُرسلت وتنتظر الاعتماد.', 'Sent and waiting for approval.')
+          : file.status === 'approved' ? text('هذه النسخة معتمدة. عدّل التواريخ أو الميزانية لتفتح نسخة جديدة.', 'This version is approved. Change the dates or budget to open a new version.') : undefined) };
   const menu = [
     { key: 'edit', label: text('تعديل الخطة', 'Edit plan'), onClick: () => setDialog('details'), disabledReason: editReason },
     ...(file.kind !== 'monthly' ? [{ key: 'move', label: text('نقل الخطة', 'Move plan'), onClick: () => setDialog('move'), disabledReason: editReason }] : []),
-    ...(file.status === 'pending' && file.request?.status === 'waiting' ? [{ key: 'withdraw', label: text('سحب طلب الاعتماد', 'Withdraw the approval request'), onClick: () => setDialog('withdraw'), disabledReason: editReason }] : []),
+    { key: 'withdraw', label: text('سحب طلب الاعتماد', 'Withdraw the approval request'), onClick: () => setDialog('withdraw'),
+      disabledReason: editReason ?? (file.status === 'pending' && file.request?.status === 'waiting' ? undefined : text('لا طلب اعتماد ينتظر.', 'No approval request is waiting.')) },
     { key: 'archive', label: text('أرشفة الخطة', 'Archive plan'), onClick: () => setDialog('archive'), disabledReason: editReason },
   ];
 
   const today = todayRiyadh();
   const stage = file.kind === 'launch' ? currentStage(file.stages, today) : undefined;
+  // A year's money: its own work plus what the plans under it take, against its budget.
+  const yearLeft = Number(file.budget ?? 0) - Number(file.allocated ?? 0) - Number(file.committed);
+  const committedHint = file.unpriced ? text(`${campaignCount(file.unpriced)} بلا ميزانية بعد`, `${file.unpriced} ${file.unpriced === 1 ? 'campaign' : 'campaigns'} with no budget yet`)
+    : text('كل حملة وكل عمل يُحسب مرة واحدة', 'Each campaign and line counted once');
   const figures: KeyFigureItem[] = [
     { key: 'budget', label: text('الميزانية (ر.س)', 'Budget (SAR)'), value: file.budget != null ? amountOnly(Number(file.budget)) : '—',
       hint: file.parent ? text(`من ${planName({ name: file.parent.name }, true)}`, `from ${planName({ name: file.parent.name }, false)}`) : undefined },
     file.kind === 'annual'
-      ? { key: 'allocated', label: text('الموزّع على الخطط (ر.س)', 'Given to plans (SAR)'), value: amountOnly(Number(file.allocated ?? 0)),
-        hint: file.budget != null ? text(`يبقى ${amountOnly(Math.max(0, Number(file.budget) - Number(file.allocated ?? 0)))}`, `${amountOnly(Math.max(0, Number(file.budget) - Number(file.allocated ?? 0)))} left`) : undefined,
-        tone: file.budget != null && Number(file.allocated ?? 0) > Number(file.budget) ? 'danger' : 'default' }
+      ? { key: 'allocated', label: text('للخطط التابعة (ر.س)', 'Taken by plans under it (SAR)'), value: amountOnly(Number(file.allocated ?? 0)),
+        hint: file.budget != null ? text(`يبقى ${amountOnly(Math.max(0, yearLeft))}`, `${amountOnly(Math.max(0, yearLeft))} left`) : undefined,
+        tone: file.budget != null && yearLeft < 0 ? 'danger' : 'default' }
       : { key: 'committed', label: text('الملتزم به (ر.س)', 'Committed (SAR)'), value: amountOnly(Number(file.committed)),
-        tone: file.budget != null && Number(file.committed) > Number(file.budget) ? 'danger' : 'default', hint: text('تُحسب كل حملة وكل عمل مرة واحدة', 'Campaigns and lines, each once') },
+        tone: file.budget != null && Number(file.committed) > Number(file.budget) ? 'danger' : 'default', hint: committedHint },
     { key: 'spent', label: text('المصروف (ر.س)', 'Spent (SAR)'), value: file.kind === 'monthly' ? (file.gathered?.spent != null ? amountOnly(Number(file.gathered.spent)) : '—') : file.spent != null ? amountOnly(Number(file.spent)) : '—',
       hint: (file.kind === 'monthly' ? file.gathered?.spent : file.spent) == null ? text('لم يُسجَّل إنفاق بعد', 'No spend recorded yet') : undefined },
-    file.kind === 'launch'
+    file.kind === 'annual'
+      ? { key: 'own', label: text('أعمالها المباشرة (ر.س)', 'Its own work (SAR)'), value: amountOnly(Number(file.committed)), hint: committedHint }
+    : file.kind === 'launch'
       ? { key: 'stage', label: text('المرحلة الحالية', 'Stage now'), value: stage?.name ?? '—', hint: stage ? rangeText(stage.starts_on, stage.ends_on, ar) : text('لا مراحل بعد', 'No stages yet') }
       : file.kind === 'monthly'
         ? { key: 'posts', label: text('منشورات الشهر', 'The month’s posts'), value: file.gathered?.posts.length ?? 0, hint: text(`${file.gathered?.posts.filter((p) => !p.plan_id).length ?? 0} خارج أي خطة`, `${file.gathered?.posts.filter((p) => !p.plan_id).length ?? 0} in no plan`) }
@@ -147,7 +154,7 @@ export function PlanPage() {
       <MarketingPageHead title={planName(file, ar)} back={back} kind={text(...KIND_PLAN[file.kind])} tags={tags} primary={primary} menu={menu} refresh={{ onClick: () => { void read().catch(() => undefined); } }} />
       {lastAsk && <p className="mp-line mp-line--ask" role="status"><strong>{changeText(lastAsk, ar)}</strong>{lastAsk.reason && <>: {lastAsk.reason}</>}</p>}
       {suggestions.map((c) => <p key={c.id} className="mp-line mp-line--ask" role="status"><strong dir="auto">{changeText(c, ar)}</strong>{c.reason && <> · <span dir="auto">{c.reason}</span></>}</p>)}
-      {file.status === 'pending' && !request?.state.can_decide && <p className="mp-line">{text('أُرسلت للاعتماد. أي تعديل الآن يسحب الطلب ويفتح نسخة جديدة.', 'Sent for approval. Any change now withdraws the request and opens a new version.')}</p>}
+      {file.status === 'pending' && !request?.state.can_decide && <p className="mp-line">{text('أُرسلت للاعتماد. تغيير التواريخ أو الميزانية أو المراحل الآن يسحب الطلب ويفتح نسخة جديدة، أما إنجاز أعمالها فلا يغيّر شيئًا.', 'Sent for approval. Changing the dates, budget or stages now withdraws the request and opens a new version; doing its work changes nothing.')}</p>}
       {actFailure && <FailureBanner message={actFailure.message} attempt={actFailure.attempt} onClose={() => setActFailure(null)} />}
       <KeyFigures label={text('أرقام الخطة', 'Plan figures')} items={figures} />
       <div className="mp-columns">

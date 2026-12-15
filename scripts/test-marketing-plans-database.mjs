@@ -240,6 +240,44 @@ await check('an agency client\'s plans stay its own and follow its approval path
   assert.equal((await asApi('plain', 'select count(*)::int n from app_mkt_plans where id=$1', [PA]))[0].n, 0);
 });
 
+await check('every request starts its client\'s path again at the first step', async () => {
+  // Approved, then changed: the new version is asked of every step again.
+  await rpc('manager', 'app_mkt_plan_save', { id: PA, name: 'موسم العميل 2' });
+  assert.equal(await scalar('select status from app_mkt_plans where id=$1', [PA]), 'draft');
+  const again = await rpc('manager', 'app_mkt_plan_send', PA);
+  let row = (await rpc('lead', 'app_mkt_approvals_inbox')).waiting.find((r) => r.id === again.id);
+  assert.equal(row.state.next_step, 1); assert.equal(row.state.can_decide, true, 'the first step is the lead\'s again');
+  await rpc('lead', 'app_mkt_approval_request_decide', again.id, 'approved');
+  // Withdrawn half way: sending again does not keep step 1's answer.
+  await rpc('manager', 'app_mkt_approval_request_withdraw', again.id);
+  const third = await rpc('manager', 'app_mkt_plan_send', PA);
+  row = (await rpc('lead', 'app_mkt_approvals_inbox')).waiting.find((r) => r.id === third.id);
+  assert.equal(row.state.next_step, 1, 'the withdrawn round\'s answers are dropped');
+  // A plan is sent from its page only.
+  await refused(() => rpc('manager', 'app_mkt_approval_request_open', { subject: 'plan', subject_id: PA, title: 'x' }), /plan_use_send/);
+});
+
+await check('doing the plan\'s work keeps it approved; changing its money or dates reopens it', async () => {
+  await rpc('manager', 'app_mkt_plan_send', MONTH);
+  const req = (await rpc('manager', 'app_mkt_approvals_inbox')).waiting.find((r) => r.subject === 'plan' && r.subject_id === MONTH);
+  await rpc('manager', 'app_mkt_approval_request_decide', req.id, 'approved');
+  const post = await content(DEFAULT);
+  await q(`update mos_content set target_publish_at='2027-02-10T09:00:00Z' where id=$1`, [post]);
+  await rpc('manager', 'app_mkt_plan_attach', { plan_id: MONTH, content_ids: [post] });
+  const line = await rpc('manager', 'app_mkt_plan_item_save', { plan_id: MONTH, kind: 'other', title: 'تصوير' });
+  await rpc('manager', 'app_mkt_plan_item_save', { id: line.id, status: 'doing' });
+  assert.equal(await scalar('select status from app_mkt_plans where id=$1', [MONTH]), 'approved', 'its work did not reopen it');
+  await rpc('manager', 'app_mkt_plan_item_save', { id: line.id, budget: '3000' });
+  assert.equal(await scalar('select status from app_mkt_plans where id=$1', [MONTH]), 'draft', 'money reopens it');
+});
+
+await check('a share keeps its budget when someone without budgets edits its role', async () => {
+  await rpc('manager', 'app_mkt_plan_share_save', { plan_id: ANNUAL, project_id: P1, role: 'الإطلاق', budget: '50000' });
+  await rpc('agency', 'app_mkt_plan_share_save', { plan_id: ANNUAL, project_id: P1, role: 'الإطلاق والبيع' });
+  assert.equal(Number(await scalar('select budget from app_mkt_plan_shares where plan_id=$1 and project_id=$2', [ANNUAL, P1])), 50000);
+  await refused(() => rpc('agency', 'app_mkt_plan_share_save', { plan_id: ANNUAL, project_id: P1, delete: true }), /plans.budget/);
+});
+
 await check('the agent drafts a plan with its reasons and logs it; only the agent writes the log', async () => {
   const file = await rpc('manager', 'app_mkt_plan_suggest', { kind: 'launch', name: 'إطلاق مقترح', project_id: P2, starts_on: '2027-06-01', ends_on: '2027-09-30', budget: '200000' });
   assert.equal(file.drafted_by_agent, true); assert.equal(file.status, 'draft');
@@ -252,7 +290,7 @@ await check('the agent drafts a plan with its reasons and logs it; only the agen
   const monthly = await rpc('manager', 'app_mkt_plan_suggest', { kind: 'monthly', month: '2027-04-01' });
   assert.equal(monthly.cadence.instagram, 3); assert.equal(monthly.themes.length, 4);
   const log = await rpc('manager', 'app_mkt_agent_log_list');
-  assert.ok(log.entries.length >= 3 && log.entries.every((e) => e.area === 'plans' && e.outcome === 'proposed'));
+  assert.ok(log.entries.length >= 3 && log.entries.every((e) => e.area === 'plans' && e.outcome === 'done'));
   await refused(() => rpc('manager', 'app_mkt_agent_note', { area: 'plans', outcome: 'done', summary_ar: 'x', summary_en: 'x' }), /permission denied/);
   await refused(() => rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: CAMP, title: 'x', by_agent: true }), /access_denied/);
 });
@@ -282,10 +320,19 @@ await check('the project page gets its plan in brief, and nothing it may not see
   assert.equal(await rpc('manager', 'app_mkt_project_plan_brief', '00000000-0000-4000-8000-00000000abcd'), null);
 });
 
+await check('other areas keep their approval subjects', async () => {
+  const def = await scalar("select pg_get_functiondef('app_private.mkt_subject_client(text, uuid)'::regprocedure)");
+  assert.ok(def.includes('app_mkt_plans') && def.includes("'spend'"));
+  if (await scalar("select to_regclass('public.app_mkt_report_issues') is not null")) assert.ok(def.includes("'report'"));
+});
+
 await check('archiving a plan frees its posts and campaigns', async () => {
   await rpc('manager', 'app_mkt_plan_archive', SEASON, 'ألغي الموسم');
   assert.equal(await scalar('select mkt_plan_id from mos_campaigns where id=$1', [CAMP]), null);
   assert.ok(!(await rpc('manager', 'app_mkt_plans_list', null, '2027-01-01', '2027-12-31')).plans.some((p) => p.id === SEASON));
+  // Its campaign can join another plan through a line.
+  const line = await rpc('manager', 'app_mkt_plan_item_save', { plan_id: LAUNCH, campaign_id: CAMP });
+  assert.equal(line.campaign_id, CAMP);
 });
 
 console.log(`${passed} marketing plan checks passed`);

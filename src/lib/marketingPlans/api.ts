@@ -50,15 +50,17 @@ export interface PlanSummary {
   archived_at: string | null;
   /** Its campaigns' budgets and its own lines' budgets, each counted once. */
   committed: number;
-  /** An annual plan: the budgets of the plans under it. */
+  /** An annual plan: what the plans under it take (their budget, else what their work costs). */
   allocated: number | null;
+  /** Its campaigns with no budget yet, left out of committed. */
+  unpriced?: number;
   /** What its campaigns spent; null when nothing was recorded (never a false zero). */
   spent: number | null;
   counts: { posts: number; campaigns: number; items: number };
   request: { id: string; status: RequestStatus; requested_at: string } | null;
 }
 
-export type WarningKind = 'date_clash' | 'launch_overlap' | 'over_parent' | 'over_plan' | 'shares_over' | 'item_outside' | 'outside_parent';
+export type WarningKind = 'date_clash' | 'launch_overlap' | 'over_parent' | 'over_plan' | 'shares_over' | 'item_outside' | 'posts_outside' | 'outside_parent';
 export interface PlanWarning {
   kind: WarningKind;
   plan_id: string;
@@ -76,6 +78,9 @@ export interface PlanWarning {
   budget?: number;
   used?: number;
   item_id?: string;
+  campaign_id?: string;
+  /** posts_outside: how many of the plan's posts are dated outside it. */
+  count?: number;
   item_title?: string;
   from?: string;
   to?: string;

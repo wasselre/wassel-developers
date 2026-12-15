@@ -60,7 +60,7 @@ describe('plans words', () => {
   });
   it('words a clash with Latin digits and the suggested date', () => {
     const w = warningText({ kind: 'date_clash', plan_id: 'a', client_id: 'c', plan_name: 'إطلاق', other_name: 'رمضان', date: '2027-03-01', suggested: '2027-02-15' }, true);
-    expect(w.advice).toContain('15 فبراير');
+    expect(w.advice).toContain('15\u00a0فبراير');
     expect(w.advice).not.toMatch(/[٠-٩]/);
   });
 });

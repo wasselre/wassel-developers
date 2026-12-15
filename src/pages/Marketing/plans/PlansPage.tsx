@@ -95,7 +95,8 @@ export function PlansPage() {
     && (figure === null || (figure === 'running' ? runningOn(p, today) : figure === 'waiting' ? p.status === 'pending'
       : figure === 'warned' ? warned.has(p.id) : p.status === 'draft' || p.status === 'changes')));
   const budget = plannedBudget(filtered);
-  const committed = filtered.filter((p) => p.kind !== 'annual').reduce((t, p) => t + Number(p.committed ?? 0), 0);
+  // Each plan's own work, the year's included; what a year gives the plans under it is theirs, so it is not added again.
+  const committed = filtered.reduce((t, p) => t + Number(p.committed ?? 0), 0);
 
   const can = list?.can;
   const head = (
@@ -138,7 +139,7 @@ export function PlansPage() {
       <ListControls search={query} onSearchChange={setQuery} searchLabel={text('ابحث في الخطط', 'Search plans')} searchPlaceholder={text('اسم الخطة أو المشروع', 'Plan or project name')}
         quickFilters={(['annual', 'launch', 'seasonal', 'monthly'] as PlanKind[]).map((k) => ({ key: k, label: text(...KIND[k]) }))}
         activeFilters={kinds} onActiveFiltersChange={setKinds} outsideFiltersOn={figure ? 1 : 0}
-        resultCount={filtered.length} onClearFilters={() => { setKinds([]); setQuery(''); setFigure(null); }} />
+        resultCount={filtered.length} totalShownElsewhere onClearFilters={() => { setKinds([]); setQuery(''); setFigure(null); }} />
       {actFailure && <FailureBanner message={actFailure.message} attempt={actFailure.attempt} onClose={() => setActFailure(null)} />}
       <div id={PANEL_ID} role={narrow ? undefined : 'tabpanel'} aria-labelledby={narrow ? undefined : viewSwitchTabId(VIEW_ID, view)} className="mp-panel">
         <section className="mp-card" aria-labelledby="mp-period">
@@ -197,25 +198,28 @@ function Timeline({ plans, from, to, today, warned, clientOf }: { plans: PlanSum
         <div key={kind} className="mp-time__kind">
           <h3 className="mp-time__lane-name">{text(...KIND[kind])}</h3>
           <ul className="mp-time__rows">
-            {rows.flatMap((row, i) => row.map((p) => {
-              const bar = barOf(p, from, to);
-              if (!bar) return null;
-              const client = clientOf(p);
-              const label = `${planName(p, ar)}، ${rangeText(p.starts_on, p.ends_on, ar)}، ${text(STATUS[p.status][0], STATUS[p.status][1])}${warned.has(p.id) ? text('، عليها تنبيه', ', has a warning') : ''}`;
-              return (
-                <li key={p.id} className="mp-time__row" style={{ gridRow: i + 1 }}>
-                  <div className="mp-time__track">
-                    {now && <span className="mp-time__today" style={{ insetInlineStart: `${now.start * 100}%` }} aria-hidden="true" />}
-                    <Link to={s.href(`/m/plans/${p.id}`)} className={`mp-bar mp-bar--${p.kind}`} data-status={p.status} data-cut-start={bar.cutStart || undefined} data-cut-end={bar.cutEnd || undefined}
-                      style={{ insetInlineStart: `${bar.start * 100}%`, width: `${bar.size * 100}%` }} aria-label={label} title={label}>
-                      {warned.has(p.id) && <AlertTriangle aria-hidden className="mp-bar__warn" />}
-                      {p.drafted_by_agent && p.status === 'draft' && <Bot aria-hidden className="mp-bar__agent" />}
-                      <span className="mp-bar__name"><bdi>{planName(p, ar)}</bdi>{client && <span className="mp-bar__client"> · {ar ? client.name_ar || client.name_en : client.name_en || client.name_ar}</span>}</span>
-                    </Link>
-                  </div>
-                </li>
-              );
-            }))}
+            {/* One row holds every plan that fits on it, each bar in its own months. */}
+            {rows.map((row, i) => (
+              <li key={row.map((p) => p.id).join()} className="mp-time__row">
+                <div className="mp-time__track">
+                  {now && i === 0 && <span className="mp-time__today" style={{ insetInlineStart: `${now.start * 100}%` }} aria-hidden="true" />}
+                  {row.map((p) => {
+                    const bar = barOf(p, from, to);
+                    if (!bar) return null;
+                    const client = clientOf(p);
+                    const label = `${planName(p, ar)}، ${rangeText(p.starts_on, p.ends_on, ar)}، ${text(STATUS[p.status][0], STATUS[p.status][1])}${warned.has(p.id) ? text('، عليها تنبيه', ', has a warning') : ''}`;
+                    return (
+                      <Link key={p.id} to={s.href(`/m/plans/${p.id}`)} className={`mp-bar mp-bar--${p.kind}`} data-status={p.status} data-cut-start={bar.cutStart || undefined} data-cut-end={bar.cutEnd || undefined}
+                        style={{ insetInlineStart: `${bar.start * 100}%`, width: `${bar.size * 100}%` }} aria-label={label} title={label}>
+                        {warned.has(p.id) && <AlertTriangle aria-hidden className="mp-bar__warn" />}
+                        {p.drafted_by_agent && p.status === 'draft' && <Bot aria-hidden className="mp-bar__agent" />}
+                        <span className="mp-bar__name"><bdi>{planName(p, ar)}</bdi>{client && <span className="mp-bar__client"> · {ar ? client.name_ar || client.name_en : client.name_en || client.name_ar}</span>}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
           </ul>
         </div>
       ))}
@@ -267,7 +271,7 @@ function PlanList({ plans, warned, clientOf }: { plans: PlanSummary[]; warned: S
                 <td>{rangeText(p.starts_on, p.ends_on, ar)}</td>
                 <td><span className="mp-cell-chips">{statusChip(p, ar)}{warned.has(p.id) && <StatusChip tone="danger">{text('تنبيه', 'Warning')}</StatusChip>}</span></td>
                 <td className="mp-num">{p.budget != null ? <bdi>{amountOnly(Number(p.budget))}</bdi> : '—'}</td>
-                <td className="mp-num"><bdi>{amountOnly(Number(p.kind === 'annual' ? p.allocated ?? 0 : p.committed))}</bdi></td>
+                <td className="mp-num"><bdi>{amountOnly(Number(p.committed))}</bdi></td>
                 <td className="mp-go-cell"><Go aria-hidden className="mp-go" /></td>
               </tr>
             );
@@ -293,7 +297,7 @@ export function Warnings({ warnings, plans, canMove, onApply, compact = false }:
           const words = warningText(w, ar);
           const known = plans.some((p) => p.id === w.plan_id);
           return (
-            <li key={`${w.kind}-${w.plan_id}-${w.other_id ?? w.item_id ?? i}`} className="mp-warning">
+            <li key={`${w.kind}-${w.plan_id}-${w.other_id ?? w.item_id ?? w.campaign_id ?? i}`} className="mp-warning">
               <AlertTriangle aria-hidden className="mp-warning__icon" />
               <span className="mp-warning__text">
                 <span className="mp-warning__title">{words.title}</span>

@@ -34,18 +34,23 @@ so a version can be compared with today).
 ## The agent
 
 - **Warnings** (computed on every read, never stored): two launches at once, a launch inside a season, a plan over its
-  annual parent, lines over the plan's budget, shares over the budget, a line outside the plan's dates, a plan outside its
-  parent's year. A date clash comes with a suggested date; applying it moves the plan with an undo bar.
-- **Drafts** (`plans.suggest`): «اطلب مسودة من الوكيل» in New plan makes a draft with stages, themes and a pace from the
-  company's own history, marked «مسودة الوكيل», and records what it did and why in the agent's log. The agent never
+  annual parent (its own work plus what the plans under it take), lines over the plan's budget (not for an annual plan),
+  shares over the budget, a line, a campaign or posts outside the plan's dates, a plan outside its parent's year.
+  Campaigns with no budget yet are counted apart («بلا ميزانية بعد») and never as zero. A date clash comes with a suggested date; applying it moves the plan with an undo bar.
+- **Drafts** (`plans.suggest`): «اطلب مسودة من الوكيل» in New plan makes a draft with stages, themes and a pace from a
+  fixed template (four launch stages, an even split of the budget, three posts a week), marked «مسودة الوكيل», with each
+  reason saying it is a template, and records what it did and why in the agent's log. The agent never
   approves or sends a plan.
 
 ## Approval and versions
 
 - «أرسل للاعتماد» (`plans.manage`) puts the plan in Home's approvals list. A client with an approval path
   (`docs/marketing/clients.md`) follows that path step by step; without one, `plans.approve` decides.
-- Approving keeps that version as the approved one. A change to a sent or approved plan withdraws the waiting request and
-  opens the next version as a draft; the approved version stays in «النسخ والتغييرات», with «قارن بالخطة الآن».
+- Every request starts its path again at step one; answers from a withdrawn or earlier round never carry over. A plan is
+  sent only from its page (`app_mkt_plan_send`); opening a 'plan' request directly is refused (`plan_use_send`).
+- Approving keeps that version as the approved one. Changing a sent or approved plan's dates, budget, stages, shares or a
+  line's money, dates or campaign withdraws the waiting request and opens the next version as a draft; attaching posts or
+  moving a line's status does not; the approved version stays in «النسخ والتغييرات», with «قارن بالخطة الآن».
 - Asking for changes or turning a plan down needs a reason; the plan page shows it at the top.
 
 ## The month's posts (the batch planner's new home)

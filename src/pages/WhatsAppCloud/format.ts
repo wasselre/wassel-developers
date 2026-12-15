@@ -74,21 +74,44 @@ export function conversationCount(n: number, ar: boolean): string {
 
 /** An official line's health in one verdict and one sentence, from Meta's last facts (lines and health, step 3). */
 export interface LineHealth { tone: 'success' | 'sand' | 'danger'; label: string; reason: string | null }
-export function lineHealth(facts: { name_status: string | null; quality_rating: string | null; checked_at: string | null } | null | undefined, ar: boolean, now = Date.now()): LineHealth | null {
+interface HealthFacts {
+  name_status: string | null; quality_rating: string | null; checked_at: string | null;
+  meta_status?: string | null; health_error?: string | null;
+}
+/** Meta's number states that stop or limit the line (review BW-3). */
+const STOPPED_STATUS: Record<string, [string, string]> = {
+  RESTRICTED: ['Meta has restricted this number: it cannot start new conversations for now.', 'قيّدت ميتا هذا الرقم، فلا يستطيع بدء محادثات جديدة حالياً.'],
+  BANNED: ['Meta has banned this number: it can no longer send. Contact Wassel support.', 'حظرت ميتا هذا الرقم، فلم يعد يرسل. تواصل مع دعم وصل.'],
+  DISCONNECTED: ['Meta reports this number as disconnected: check it again with Meta.', 'تقول ميتا إن هذا الرقم غير متصل، فأعد التحقق منه.'],
+  FLAGGED: ['Meta has flagged this number for low quality: send fewer marketing messages, or its limit will drop.', 'نبّهت ميتا على هذا الرقم لانخفاض جودته: قلّل رسائل التسويق، وإلا انخفض حدّه.'],
+  DELETED: ['Meta reports this number as deleted.', 'تقول ميتا إن هذا الرقم محذوف.'],
+};
+/** A refused read, by its reason code: a refusal of the line needs a person, anything else is passing. */
+const LINE_REFUSALS = new Set(['LINE_REFUSED', 'NO_TOKEN', 'REQUEST_REFUSED', 'META_ERROR']);
+
+export function lineHealth(facts: HealthFacts | null | undefined, ar: boolean, now = Date.now(), reading = false): LineHealth | null {
   if (!facts?.checked_at) return null;
   const t = (en: string, arText: string) => (ar ? arText : en);
   const reasons: Array<[LineHealth['tone'], string]> = [];
+  if (facts.health_error && LINE_REFUSALS.has(facts.health_error))
+    reasons.push(['danger', t('Meta refused to read this line: its access may have been removed. Check it again with Meta, or reconnect it.', 'رفضت ميتا قراءة هذا الخط، وقد تكون صلاحيته أُزيلت. أعد التحقق منه مع ميتا أو اربطه من جديد.')]);
+  else if (facts.health_error)
+    reasons.push(['sand', t('Meta did not answer the last read. These facts may be out of date.', 'لم تُجب ميتا في آخر قراءة، وقد لا تكون هذه البيانات محدّثة.')]);
+  const stopped = facts.meta_status ? STOPPED_STATUS[facts.meta_status] : undefined;
+  if (stopped) reasons.push(['danger', ar ? stopped[1] : stopped[0]]);
   if (facts.name_status === 'DECLINED' || facts.name_status === 'EXPIRED')
-    reasons.push(['danger', t('Meta did not approve the display name: customers see the number only.', 'لم تعتمد ميتا اسم العرض، فيرى العملاء الرقم وحده.')]);
+    reasons.push(['danger', t('Meta did not approve the display name, so customers see the number only. Change the name in your WhatsApp Business account at Meta, then check again.', 'لم تعتمد ميتا اسم العرض، فيرى العملاء الرقم وحده. عدّل الاسم في حساب واتساب للأعمال لدى ميتا، ثم أعد التحقق.')]);
   if (facts.quality_rating === 'RED')
-    reasons.push(['danger', t('Quality is low: send fewer marketing messages, or Meta may lower the daily limit.', 'الجودة منخفضة: قلّل رسائل التسويق، وإلا قد تخفض ميتا الحد اليومي.')]);
+    reasons.push(['danger', t('Send fewer marketing messages from this number, or Meta may lower its daily limit.', 'قلّل رسائل التسويق من هذا الرقم، وإلا فقد تخفّض ميتا حدّه اليومي.')]);
   else if (facts.quality_rating === 'YELLOW')
-    reasons.push(['sand', t('Quality is medium: some customers are blocking or reporting this number.', 'الجودة متوسطة: بعض العملاء يحظرون هذا الرقم أو يبلّغون عنه.')]);
+    reasons.push(['sand', t('Send fewer marketing messages from this number until its quality improves.', 'قلّل رسائل التسويق من هذا الرقم حتى تتحسن جودته.')]);
   if (facts.name_status === 'PENDING_REVIEW')
     reasons.push(['sand', t('Meta is still reviewing the display name.', 'ما زالت ميتا تراجع اسم العرض.')]);
-  if (now - new Date(facts.checked_at).getTime() > 24 * 60 * 60 * 1000)
-    reasons.push(['sand', t('Not read from Meta for over a day.', 'لم تُقرأ بيانات ميتا منذ أكثر من يوم.')]);
+  // Old facts only matter when no refusal explains them, and not while they are being read again (review UI-7, BW-4).
+  if (!reading && !facts.health_error && now - new Date(facts.checked_at).getTime() > 24 * 60 * 60 * 1000)
+    reasons.push(['sand', t('Press «Check again with Meta» to bring these facts up to date.', 'اضغط «إعادة التحقق مع ميتا» لتحديث هذه البيانات.')]);
   const worst = reasons.find(([tone]) => tone === 'danger') ?? reasons[0];
-  if (!worst) return { tone: 'success', label: t('Healthy', 'سليم'), reason: null };
+  // Nothing is claimed healthy before Meta has rated the line (review UI optional).
+  if (!worst) return facts.quality_rating && facts.quality_rating !== 'UNKNOWN' ? { tone: 'success', label: t('Healthy', 'سليم'), reason: null } : null;
   return { tone: worst[0], label: worst[0] === 'danger' ? t('Needs action', 'يحتاج إجراء') : t('Needs attention', 'يحتاج انتباهاً'), reason: reasons.map(([, text]) => text).join(' ') };
 }

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { formatDate, formatTime, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
 import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { LoadingShapes } from '@/components/ui/standard/States';
@@ -98,15 +99,19 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
   // Health is kept current without a click: a stale open line is read again from Meta once the page has loaded. A failure
   // is quiet (the stored facts and their date stay on screen, and «آخر تحقق» says how old they are).
   const refreshed = useRef(false);
+  const [reading, setReading] = useState<string | null>(null);
+  const [pausing, setPausing] = useState(false);
   useEffect(() => {
     const read = services.health;
     if (!ready || refreshed.current || !read || !live || !(canConnect || canCheckSignup)) return;
     refreshed.current = true;
     void (async () => {
       for (const session of staleLines(lines)) {
+        setReading(session);
         const facts = await read(session).catch((cause: unknown) => { console.warn('[whatsapp-cloud] line health not read:', cause instanceof Error ? cause.message : String(cause)); return null; });
         if (facts) setLines((rows) => rows.map((row) => row.session_name === session && row.cloud ? { ...row, cloud: { ...row.cloud, ...facts } } : row));
       }
+      setReading(null);
     })();
   }, [ready, lines, services, live, canConnect, canCheckSignup]);
   const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
@@ -144,7 +149,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
     : null;
   const pickerShown = lines.length > 1;
   const name = line ? (ar ? line.label_ar : line.label_en) || line.session_name : title;
-  const health = line ? lineHealth(line.cloud, ar) : null;
+  const health = line?.inbound_enabled ? lineHealth(line.cloud, ar, Date.now(), reading === line.session_name) : null;
   const status = !line ? null : line.version === 0 ? { label: t('Not saved', 'غير محفوظ'), tone: 'quiet' as const } : line.inbound_enabled ? { label: t('Active', 'مفعّل'), tone: 'success' as const } : line.pairing_enabled ? { label: t('Open, not checked', 'مفتوح وبانتظار التحقق'), tone: 'sand' as const } : { label: t('Closed', 'مغلق'), tone: 'quiet' as const };
 
   return <section className="wa-lines" dir={ar ? 'rtl' : 'ltr'} aria-label={t('Official WhatsApp lines', 'خطوط واتساب الرسمية')}>
@@ -158,11 +163,11 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
           {!pickerShown && <BadgeCheck aria-hidden="true" />}<h2>{name}</h2></div>}
         {/* The number shows once (P13.S2.1): in its field for those who edit it, here for everyone else. */}
         {!canConnect && line?.expected_phone && <bdi className="wa-card__phone" dir="ltr">{line.expected_phone}</bdi>}
-        {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}
-        {health && line?.inbound_enabled && <StatusChip tone={health.tone}>{health.label}</StatusChip>}
+        {/* One chip (review UI-1): an active line's state in its health's tone, «مفعّل · سليم». */}
+        {status && <span aria-label={t('Line status', 'حالة الخط')}><StatusChip tone={health ? health.tone : status.tone}>{health ? `${status.label} · ${health.label}` : status.label}</StatusChip></span>}
         <div className="wa-card__tools wa-official__tools">{help}{addButton}</div>
       </div>
-      {health?.reason && line?.inbound_enabled && <p className={`wa-banner${health.tone === 'danger' ? ' wa-banner--danger' : ''}`} role="status">{health.reason}</p>}
+      {health?.reason && <p className={`wa-banner wa-banner--${health.tone === 'danger' ? 'danger' : 'sand'}`} role="status">{health.reason}</p>}
       <p className="wa-card__line wa-card__line--warn">{t('Never add a number linked to the cloud phone today: moving it unlinks it there.', 'لا تُضف رقماً مربوطاً بالهاتف السحابي اليوم؛ نقله يفصله عنه.')}</p>
       {!live && <p className="wa-banner">{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</p>}
       {signup && <OfficialSignupButton onConnected={() => void load()} />}
@@ -176,11 +181,19 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
           change={(patch) => change(index, patch)} save={() => save(index)}
           open={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}
           check={() => void run(index, () => services.check(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}
-          pause={() => void run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused: no messages come in or go out, broadcasts and flows cannot send from it, and its templates stay at Meta. Open it again to resume.', 'أُوقف الخط: لا تدخل منه رسائل ولا تخرج، ولا تُرسل منه الرسائل الجماعية ولا المسارات، وتبقى قوالبه لدى ميتا. افتحه مرة أخرى ليعود.'))}
+          pause={() => setPausing(true)}
           owner={canAssignOwner && line.purpose === 'sales' && line.version > 0 && savedPurpose[line.session_name] === 'sales'
             ? <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />
             : null} />
       </div>}
+      {/* Pausing loses work that reopening does not bring back, so it asks first and says what (review BW-2, P3.2). */}
+      {line && <ConfirmAction open={pausing} onClose={() => setPausing(false)}
+        title={t('Pause this line?', 'إيقاف هذا الخط؟')}
+        consequence={t(
+          'Messages stop at once: a broadcast still sending marks its unsent recipients as failed, running flows end, and messages customers send meanwhile do not reach the chats. Templates stay at Meta. To resume, open the line, then check it with Meta.',
+          'تتوقف الرسائل فوراً: الرسالة الجماعية الجارية يُسجَّل من لم تصله فاشلاً، والمسارات الجارية تنتهي، وما يرسله العملاء أثناء الإيقاف لا يصل إلى المحادثات. تبقى القوالب لدى ميتا. وليعود الخط افتحه ثم تحقق منه مع ميتا.')}
+        actionLabel={t('Pause the line', 'إيقاف الخط')}
+        onConfirm={async () => { setPausing(false); await run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused. To resume, open it, then check it with Meta.', 'أُوقف الخط. وليعود افتحه ثم تحقق منه مع ميتا.')); }} />}
     </article>
     {readiness && canCheckSignup && <OfficialReadinessCard ar={ar} />}
   </section>;
@@ -203,7 +216,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
   const stateLine = line.inbound_enabled ? t('This line receives and sends messages.', 'هذا الخط يستقبل الرسائل ويرسلها.')
     : locked ? t('Check it with Meta to activate it.', 'تحقق منه مع ميتا لتفعيله.') : t('This line is paused: no messages go in or out.', 'هذا الخط متوقف: لا تدخل منه رسائل ولا تخرج.');
   const wait = blocked ? t('Wait for the current step', 'انتظر انتهاء الخطوة الحالية') : undefined;
-  const steps: { key: string; name: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
+  const steps: { key: string; name: string; note?: string; state: 'done' | 'now' | 'later'; button: ReactNode }[] = [
     { key: 'save', name: t('Save the line', 'حفظ الخط'), state: saved ? 'done' : 'now',
       button: <Button tone="secondary" icon={<Save />} disabledReason={locked ? t('Pause the line to edit it', 'أوقف الخط لتعديله') : wait} onClick={save}>{t('Save the line', 'حفظ الخط')}</Button> },
     { key: 'open', name: t('Open the line', 'فتح الخط'), state: locked ? 'done' : saved ? 'now' : 'later',
@@ -211,7 +224,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     { key: 'check', name: t('Check with Meta', 'التحقق مع ميتا'), state: line.inbound_enabled ? 'done' : locked ? 'now' : 'later',
       button: <Button tone="secondary" icon={<RefreshCw />} disabledReason={!locked ? t('Open the line first', 'افتح الخط أولاً') : !live ? t('Official lines are not switched on yet', 'الخطوط الرسمية غير مفعّلة بعد') : wait}
         onClick={check}>{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</Button> },
-    { key: 'pause', name: t('Pause when needed: nothing is sent or received on it until it is opened again', 'إيقاف الخط عند الحاجة: لا يُرسل منه شيء ولا يُستقبل حتى يُفتح من جديد'), state: 'later',
+    { key: 'pause', name: t('Pause when needed', 'إيقاف الخط عند الحاجة'), note: t('Nothing is sent or received on it until it is opened and checked with Meta again.', 'لا يُرسَل عليه شيء ولا يصل إليه حتى يُفتح ويُتحقق منه مع ميتا من جديد.'), state: 'later',
       button: <Button tone="quiet" disabledReason={!locked ? t('The line is not open', 'الخط غير مفتوح') : wait} onClick={pause}>{t('Pause the line', 'إيقاف الخط')}</Button> },
   ];
   // A saved line's fields stand beside its phone, under Meta's facts, so no room is left empty (P13).
@@ -255,7 +268,7 @@ function LineBody({ ar, line, canConnect, live, blocked, technical, techOpen, on
     {owner}
     {canConnect && <ol className="wa-stages" aria-label={t('Line stages', 'مراحل الخط')}>
       {steps.map((step, i) => <li key={step.key} className="wa-stages__row">
-        <span className="wa-stages__what"><span className={`wa-stages__mark${step.state === 'done' ? ' wa-stages__mark--done' : step.state === 'now' ? ' wa-stages__mark--now' : ''}`} aria-hidden="true">{step.state === 'done' ? <Check /> : i + 1}</span><span className="wa-stages__name">{step.name}</span></span>
+        <span className="wa-stages__what"><span className={`wa-stages__mark${step.state === 'done' ? ' wa-stages__mark--done' : step.state === 'now' ? ' wa-stages__mark--now' : ''}`} aria-hidden="true">{step.state === 'done' ? <Check /> : i + 1}</span><span className="wa-stages__name">{step.name}{step.note && <span className="wa-stages__note">{step.note}</span>}</span></span>
         {step.button}
       </li>)}
     </ol>}

@@ -69,6 +69,8 @@
 
 .wa-banner { margin: 0; padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); font-size: var(--standard-text-14); }
 .wa-banner--danger { background: var(--standard-danger-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-danger); }
+.wa-banner--sand { background: var(--standard-sand); color: var(--standard-shade); }
+.wa-stages__note { display: block; font-size: var(--standard-text-14); font-weight: normal; color: var(--standard-earth); }
 .wa-banner--done { background: var(--standard-success-surface); --standard-button-off-words: var(--standard-earth); color: var(--standard-success); }
 
 @media (max-width: 767px) {

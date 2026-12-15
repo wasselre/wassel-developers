@@ -21,10 +21,27 @@ describe('lineHealth', () => {
     expect(lineHealth(facts({ name_status: 'DECLINED' }), false, now)?.tone).toBe('danger');
     expect(lineHealth(facts({ quality_rating: 'YELLOW' }), false, now)).toMatchObject({ tone: 'sand', label: 'Needs attention' });
     expect(lineHealth(facts({ name_status: 'PENDING_REVIEW' }), false, now)?.tone).toBe('sand');
-    expect(lineHealth(facts({ checked_at: '2026-12-13T10:00:00Z' }), false, now)?.reason).toMatch(/over a day/);
+    expect(lineHealth(facts({ checked_at: '2026-12-13T10:00:00Z' }), false, now)?.reason).toMatch(/Check again/);
+    expect(lineHealth(facts({ checked_at: '2026-12-13T10:00:00Z' }), false, now, true)?.tone).toBe('success');
+    expect(lineHealth(facts({ quality_rating: 'UNKNOWN' }), false, now)).toBeNull();
     const both = lineHealth(facts({ quality_rating: 'YELLOW', name_status: 'DECLINED' }), true, now)!;
     expect(both.tone).toBe('danger');
-    expect(both.reason).toContain('الجودة متوسطة');
+    expect(both.reason).toContain('حتى تتحسن جودته');
+  });
+});
+
+describe('lineHealth: Meta status and refused reads (review BW-3)', () => {
+  it('a restricted, banned or flagged number needs action even with good quality', () => {
+    for (const status of ['RESTRICTED', 'BANNED', 'FLAGGED', 'DISCONNECTED'])
+      expect(lineHealth({ ...facts(), meta_status: status }, false, now)?.tone).toBe('danger');
+  });
+  it('a refused read says why: a line refusal needs action, Meta not answering needs attention, and old facts are not blamed', () => {
+    const old = '2026-12-13T10:00:00Z';
+    expect(lineHealth({ ...facts({ checked_at: old }), health_error: 'LINE_REFUSED' }, false, now)).toMatchObject({ tone: 'danger', reason: expect.stringMatching(/refused/) });
+    const passing = lineHealth({ ...facts({ checked_at: old }), health_error: 'META_UNAVAILABLE' }, false, now)!;
+    expect(passing.tone).toBe('sand');
+    expect(passing.reason).not.toMatch(/Check again/);
+    expect(lineHealth({ ...facts(), meta_status: 'CONNECTED' }, true, now)?.tone).toBe('success');
   });
 });
 

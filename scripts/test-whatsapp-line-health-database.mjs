@@ -10,7 +10,12 @@ const db = new PGlite();
 const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_whatsapp_line_health.sql'));
 await db.exec(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-  CREATE TABLE public.app_whatsapp_connections (session_name text PRIMARY KEY, pairing_enabled boolean, inbound_enabled boolean, version int);
+  CREATE SCHEMA app_private;
+  CREATE FUNCTION app_private.module_on(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+  CREATE TABLE public.app_whatsapp_flow_runs (status text, wake_at timestamptz);
+  CREATE TABLE public.app_whatsapp_broadcasts (status text, scheduled_at timestamptz);
+  CREATE TABLE public.app_whatsapp_templates (status text, synced_at timestamptz);
+  CREATE TABLE public.app_whatsapp_connections (session_name text PRIMARY KEY, pairing_enabled boolean, inbound_enabled boolean, version int, provider text DEFAULT 'meta_cloud');
   CREATE TABLE public.app_whatsapp_cloud_lines (session_name text PRIMARY KEY, phone_number_id text, waba_id text, verified_name text,
     name_status text, quality_rating text, messaging_limit text, checked_at timestamptz, updated_at timestamptz);
   INSERT INTO public.app_whatsapp_connections VALUES ('app_official', false, false, 3);
@@ -42,10 +47,37 @@ await check('refuses an answer for another number, and an unknown line', async (
   await assert.rejects(db.query(`SELECT public.app_whatsapp_cloud_line_health('app_official', '999', '{}'::jsonb)`), /different number/);
   await assert.rejects(db.query(`SELECT public.app_whatsapp_cloud_line_health('app_nope', '111', '{}'::jsonb)`), /Unknown official/);
 });
+await check("Meta's number status is stored, and a refusal is kept until a read works", async () => {
+  await db.query(`SELECT public.app_whatsapp_cloud_line_health_failed('app_official', 'LINE_REFUSED')`);
+  assert.equal((await row()).health_error, 'LINE_REFUSED');
+  await assert.rejects(db.query(`SELECT public.app_whatsapp_cloud_line_health_failed('app_official', 'any message')`), /refusal code/);
+  await db.query(`SELECT public.app_whatsapp_cloud_line_health('app_official', '111', '{"status":"RESTRICTED"}'::jsonb)`);
+  const r = await row();
+  assert.equal(r.meta_status, 'RESTRICTED');
+  assert.equal(r.health_error, null);
+  assert.equal(r.health_error_at, null);
+});
+await check('health is due only for open lines six hours old with no refusal in the last hour, and wakes the timer', async () => {
+  const due = async () => (await db.query(`SELECT * FROM public.app_whatsapp_cloud_health_due()`)).rows.map((r) => Object.values(r)[0]);
+  await db.exec(`UPDATE public.app_whatsapp_cloud_lines SET checked_at = now() - interval '7 hours'`);
+  assert.deepEqual(await due(), [], 'a closed line is not read');
+  await db.exec(`UPDATE public.app_whatsapp_connections SET pairing_enabled = true`);
+  assert.deepEqual(await due(), ['app_official']);
+  assert.equal((await db.query(`SELECT public.app_whatsapp_cloud_due() AS d`)).rows[0].d, true);
+  await db.exec(`UPDATE public.app_whatsapp_cloud_lines SET health_error = 'META_UNAVAILABLE', health_error_at = now() - interval '10 minutes'`);
+  assert.deepEqual(await due(), [], 'a refusal waits an hour');
+  assert.equal((await db.query(`SELECT public.app_whatsapp_cloud_due() AS d`)).rows[0].d, false);
+  await db.exec(`UPDATE public.app_whatsapp_cloud_lines SET health_error_at = now() - interval '2 hours'`);
+  assert.deepEqual(await due(), ['app_official']);
+  await db.exec(`UPDATE public.app_whatsapp_cloud_lines SET checked_at = now() - interval '1 hour', health_error = NULL, health_error_at = NULL`);
+  assert.deepEqual(await due(), [], 'fresh facts are not read again');
+});
 await check('only the server may call it', async () => {
-  const grants = (await db.query(`SELECT grantee FROM information_schema.routine_privileges WHERE routine_name = 'app_whatsapp_cloud_line_health' ORDER BY grantee`)).rows.map((r) => r.grantee);
-  assert.ok(grants.includes('service_role'));
-  assert.ok(!grants.includes('authenticated') && !grants.includes('anon') && !grants.includes('PUBLIC'));
+  for (const fn of ['app_whatsapp_cloud_line_health', 'app_whatsapp_cloud_line_health_failed', 'app_whatsapp_cloud_health_due']) {
+    const grants = (await db.query(`SELECT grantee FROM information_schema.routine_privileges WHERE routine_name = '${fn}' ORDER BY grantee`)).rows.map((r) => r.grantee);
+    assert.ok(grants.includes('service_role'), fn);
+    assert.ok(!grants.includes('authenticated') && !grants.includes('anon') && !grants.includes('PUBLIC'), fn);
+  }
 });
 await check('a replay changes nothing', async () => {
   await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));

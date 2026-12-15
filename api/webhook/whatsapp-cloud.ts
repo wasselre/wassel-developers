@@ -65,12 +65,15 @@ async function heartbeat(line: CloudLineRecord, at: string | null): Promise<void
 
 /**
  * Meta reported a change to an account's quality, name review or standing: its open lines' health is read again from
- * Meta (the payload itself is not trusted for the facts), at most once a minute per account. A failure is logged only.
+ * Meta (the payload itself is not trusted for the facts), at most once a minute per account and kind of change in this
+ * instance. A failure is logged only. Meta sends these to the app's own callback, so this runs for the test company;
+ * every company's lines are also read on the official lines' timer (refreshDueHealth).
  */
 const lastHealth = new Map<string, number>();
-async function refreshAccountHealth(wabaId: string): Promise<void> {
-  if (Date.now() - (lastHealth.get(wabaId) ?? 0) < 60_000) return;
-  lastHealth.set(wabaId, Date.now());
+async function refreshAccountHealth(wabaId: string, field: string): Promise<void> {
+  const key = `${wabaId}:${field}`;
+  if (Date.now() - (lastHealth.get(key) ?? 0) < 60_000) return;
+  lastHealth.set(key, Date.now());
   try {
     for (const line of (await cloudLines()).filter((l) => l.wabaId === wabaId && l.open))
       await refreshCloudLineHealth(line.session).catch((err) => console.warn(`[webhook.whatsapp-cloud] health of ${line.session} not read:`, err instanceof Error ? err.message : String(err)));
@@ -90,7 +93,7 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     // Template and account updates. Meta sends them to the app's own callback, so here they are
     // only the test company's; the template manager reads templates from Meta instead.
     console.log(`[webhook.whatsapp-cloud] ${event.field} for account ${event.wabaId}`);
-    if (HEALTH_FIELDS.has(event.field)) await refreshAccountHealth(event.wabaId);
+    if (HEALTH_FIELDS.has(event.field)) await refreshAccountHealth(event.wabaId, event.field);
     return;
   }
   if (event.kind === 'error') {

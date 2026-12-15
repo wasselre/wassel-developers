@@ -108,28 +108,48 @@ kind of person, then replays the migration.
 ## Lines and health (step 3, first piece)
 
 An official line's health is kept current without a click, and read in one verdict.
+
 - **Reading it again:** `refreshCloudLineHealth` (`api/_lib/whatsappCloud/activation.ts`) makes the same Meta read as
-  the check and stores the facts through `app_whatsapp_cloud_line_health` (migration
-  `20261218500000_whatsapp_line_health.sql`, service role only). It never activates or opens a line, keeps a fact
-  Meta left out, and refuses an answer for another number. A closed line is skipped, since its calls to Meta are refused.
+  the check, with an 8-second limit. It stores the facts through `app_whatsapp_cloud_line_health` (migration
+  `20261218500000_whatsapp_line_health.sql`, service role only), including Meta's number status
+  (`meta_status`: CONNECTED, FLAGGED, RESTRICTED…).
+  - It never activates or opens a line, keeps any fact Meta left out, and refuses an answer for another number.
+  - A closed line is skipped, since its calls to Meta are refused.
+  - A refused read keeps its reason code (`health_error`, `health_error_at`, through
+    `app_whatsapp_cloud_line_health_failed`) until a read works. A refusal of the line itself also marks it down, as
+    a send does.
 - **When:**
-  - the lines page opens and an open line's facts are older than six hours (`POST /api/whatsapp/cloud-line`
-    `{ action: 'health' }`, for holders of Technical `connections.manage` or `whatsapp.official.connect`);
-  - Meta reports a quality, name-review or account change for the line's account (the webhook, at most once a minute
-    per account). The webhook's payload is not trusted for the facts: Meta is asked again.
-- **The verdict** (`lineHealth` in `src/pages/WhatsAppCloud/format.ts`), beside an active line's status:
-  - «سليم» when nothing is wrong;
-  - «يحتاج انتباهاً» for medium quality, a name still in review, or facts older than a day;
-  - «يحتاج إجراء» for low quality or a declined or expired name.
-  The reasons show in one sentence under the line's head.
-- **Pausing** says what stops: nothing is sent or received, broadcasts and flows cannot send from the line, and its
-  templates stay at Meta. Pausing is undone by opening the line again, so it asks no confirmation (design standard).
+  - On the official lines' timer, for every company whose timer runs (`app-whatsapp-cloud-tick`).
+    `app_whatsapp_cloud_due()` now also wakes for `app_whatsapp_cloud_health_due()`: open lines whose facts are six
+    hours old, with no refusal in the last hour. `/api/whatsapp/cloud-tick` reads up to ten a round.
+  - When the lines page opens on such a line (`POST /api/whatsapp/cloud-line` `{ action: 'health' }`, for holders of
+    Technical `connections.manage` or `whatsapp.official.connect`, the keys that open the line rows).
+  - On the test company only, when Meta reports a quality, name-review or account change. Meta sends those to the
+    app's own callback. The webhook asks Meta again rather than trusting the payload, at most once a minute per
+    account and kind of change.
+- **The verdict** (`lineHealth` in `src/pages/WhatsAppCloud/format.ts`) is shown in an active line's status chip,
+  «مفعّل · سليم». The reasons appear in one sentence under the line's head, each saying what to do.
+  - «يحتاج إجراء»: a refused read of the line, a restricted, banned, flagged, disconnected or deleted number, low
+    quality, or a declined or expired name.
+  - «يحتاج انتباهاً»: Meta not answering the last read, medium quality, a name still in review, or facts older than a
+    day with no refusal to explain them (not while they are being read again).
+  - No verdict until Meta has rated the line.
+- **Pausing** asks first (design standard P3.2), because reopening does not bring back what it stops:
+  - a broadcast still sending marks its unsent recipients failed;
+  - running flows end;
+  - customers' messages during the pause do not reach the chats;
+  - templates stay at Meta.
+
+  To resume, open the line, then check it with Meta.
 - Staff numbers (the cloud phone) already have their health: the line-down state, banner and alerts
   (`docs/whatsapp/line-alerts.md`).
 - Tests: `src/pages/WhatsAppCloud/lineHealth.test.ts`, `scripts/test-whatsapp-line-health-database.mjs`.
 
-Still to come in this piece's family: the business profile (photo, about, address, website: new Meta calls and their
-own permission), and the add-a-line checklist. Meta's alerts as in-app notices come with «usage and alerts».
+Next pieces of this step, in order:
+- the business profile (photo, about, address, website: new Meta calls and their own permission);
+- the add-a-line checklist.
+
+Meta's alerts as in-app notices come with «usage and alerts».
 
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 

@@ -6,7 +6,7 @@ import { nodeRoute } from '../_lib/whatsappCloud/nodeRoute.js';
  * The official lines' timer. The database schedules it every minute while there is due work
  * (app-whatsapp-cloud-tick, migration 20261103210200) and this company's vault holds the same
  * secret. One round: flow steps that are due, then broadcast messages, then templates still
- * under Meta's review. Each part stops at its own time budget and leaves the rest for the
+ * under Meta's review, then official lines whose health is six hours old. Each part stops at its own time budget and leaves the rest for the
  * next minute.
  */
 
@@ -15,6 +15,7 @@ import { jsonOk, jsonError } from '../_lib/auth.js';
 import { sendDueBroadcasts } from '../_lib/whatsappCloud/broadcasts.js';
 import { runDueFlows } from '../_lib/whatsappCloud/flows.js';
 import { syncTemplates, templatesPending } from '../_lib/whatsappCloud/templates.js';
+import { refreshDueHealth } from '../_lib/whatsappCloud/activation.js';
 import { whatsappCloudCapability } from '../../src/lib/isolation/whatsappCloud.js';
 
 export const config = { runtime: 'nodejs', regions: ['bom1'], maxDuration: 120 };
@@ -44,7 +45,9 @@ async function handler(req: Request): Promise<Response> {
   const templates = whatsappCloudCapability.templateManagementEnabled
     ? await part('templates', async () => ((await templatesPending()) ? syncTemplates() : 0))
     : 0;
-  return jsonOk({ flows, broadcasts, templates });
+  // Lines and health: open lines whose facts from Meta are six hours old are read again (docs/whatsapp/workspace.md).
+  const health = await part('health', () => refreshDueHealth(10));
+  return jsonOk({ flows, broadcasts, templates, health });
 }
 
 // Vercel's Node runtime passes Node's request and response: nodeRoute adapts them.

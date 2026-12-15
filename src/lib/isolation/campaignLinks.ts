@@ -18,6 +18,14 @@ export function campaignLinkCode(path: string): string | null {
   return m ? m[1]!.toLowerCase() : null;
 }
 
+/**
+ * Any address in /c/: a printed code, or one mistyped or made up. All go to /api/campaign-link, so a code that is
+ * not one answers a real 404 there instead of the app's page. No screen of the app lives under /c/.
+ */
+export function isCampaignLinkPath(path: string): boolean {
+  return path.startsWith('/c/');
+}
+
 export function campaignLinkPathEnabled(path: string, config: Capability = campaignLinkCapability): boolean {
   return config.enabled && (config.apiPaths as readonly string[]).includes(path);
 }

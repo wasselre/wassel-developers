@@ -2,7 +2,7 @@ import { next, rewrite } from '@vercel/functions';
 import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from './src/lib/isolation/policy.js';
 import { isAppHost, isSiteStaticPath, PREVIEW_BASE, SITE_BASE_PARAM, SITE_PATH_PARAM } from './src/lib/site/host.js';
 import { TIKTOK_MEDIA_ROUTE } from './src/lib/isolation/tiktokMedia.js';
-import { campaignLinkCode } from './src/lib/isolation/campaignLinks.js';
+import { campaignLinkCode, isCampaignLinkPath } from './src/lib/isolation/campaignLinks.js';
 
 /** The company website (docs/website.md): one of its pages, rendered by /api/site. */
 function sitePage(url: URL, preview: boolean): Response {
@@ -29,10 +29,11 @@ export default function middleware(request: Request) {
   let url = new URL(request.url);
   let path = url.pathname;
   // A printed campaign code (/c/<code>, docs/marketing/campaigns.md) is served by /api/campaign-link on the app's
-  // address, through the same capability checks as any /api path. Only the code is passed on, never the query.
-  const code = isAppHost(url.hostname, process.env.APP_ORIGIN) ? campaignLinkCode(path) : null;
-  if (code) {
-    url = new URL(`/api/campaign-link?code=${code}`, url);
+  // address, through the same capability checks as any /api path. Only the code is passed on, never the query; an
+  // address in /c/ that is not a code goes there too, with no code, and is answered 404.
+  const linkPath = isAppHost(url.hostname, process.env.APP_ORIGIN) && isCampaignLinkPath(path);
+  if (linkPath) {
+    url = new URL(`/api/campaign-link?code=${campaignLinkCode(path) ?? ''}`, url);
     path = url.pathname;
   }
   if (!isAppHost(url.hostname, process.env.APP_ORIGIN)) {
@@ -51,7 +52,7 @@ export default function middleware(request: Request) {
     return Response.json({ error: 'This capability is disabled for this deployment.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
   }
   if (path.startsWith(`${TIKTOK_MEDIA_ROUTE}/`)) return tiktokMedia(url);
-  if (code) return rewrite(url);
+  if (linkPath) return rewrite(url);
   if (path !== '/api/version') return next();
   const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_COMMIT_SHA ?? '').trim();
   return Response.json({

@@ -496,7 +496,7 @@ await check('the client\'s approval carries English wording; a request without i
   assert.ok(asked.scope_en.every((x) => !/[\u0600-\u06FF]/.test(x) && !x.includes('_')), JSON.stringify(asked.scope_en));
   const C = (await rpc('manager', 'app_mkt_campaign_save', { name: 'Budget in English', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
   await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 12500, reason: 'إطلاق' });
-  const br = (await q(`select r.title_en, r.scope_en, r.reason, r.reason_en from app_mkt_campaign_budget_requests b join app_mkt_approval_requests r on r.id = b.approval_request_id
+  const br = (await q(`select r.title_en, r.scope_en, r.reason, r.reason_en, r.summary_en from app_mkt_campaign_budget_requests b join app_mkt_approval_requests r on r.id = b.approval_request_id
      where b.campaign_id=$1 and b.status='pending'`, [C]))[0];
   assert.equal(br.title_en, 'Campaign budget: Budget in English');
   assert.deepEqual(br.scope_en, ['Approved budget of SAR 12,500']);
@@ -506,8 +506,13 @@ await check('the client\'s approval carries English wording; a request without i
   const longR = (await q(`select b.approval_status, char_length(r.summary) s, char_length(r.reason) w from app_mkt_campaign_budget_requests b
      join app_mkt_approval_requests r on r.id = b.approval_request_id where b.campaign_id=$1`, [C3]))[0];
   assert.equal(longR?.approval_status, 'waiting'); assert.equal(longR.s, 300); assert.equal(longR.w, 420);
-  // A person's reason is typed once: it is the reason in both languages.
-  assert.equal(br.reason, 'إطلاق'); assert.equal(br.reason_en, 'إطلاق');
+  // Cut text ends with «…», never mid-word without a sign (20261225500000).
+  assert.ok((await scalar(`select summary from app_mkt_approval_requests r join app_mkt_campaign_budget_requests b on b.approval_request_id = r.id where b.campaign_id=$1`, [C3])).endsWith('…'));
+  assert.equal(await scalar(`select app_private.mkt_cut('  short  ', 10)`), 'short');
+  assert.equal(await scalar(`select app_private.mkt_cut('abcdefghijk', 5)`), 'abcd…');
+  assert.equal(await scalar(`select app_private.mkt_cut('   ', 5)`), null);
+  // A person's reason is typed once: no English is kept, and the English screen shows it as typed.
+  assert.equal(br.reason, 'إطلاق'); assert.equal(br.reason_en, null); assert.equal(br.summary_en, null);
   // The list itself: English is stored when given and read back; empty English is missing; none at all still opens.
   const C2 = (await rpc('manager', 'app_mkt_campaign_save', { name: 'طلب مباشر', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
   const opened = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب', scope: ['سطر'],
@@ -518,6 +523,11 @@ await check('the client\'s approval carries English wording; a request without i
   assert.equal(read?.title_en, 'A request');
   const plain = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: C2, title: 'طلب بلا إنجليزي' });
   assert.equal(plain.status, 'waiting'); assert.equal(plain.title_en, null); assert.deepEqual(plain.scope_en, []); assert.equal(plain.reason_en, null);
+  // The campaigns list names the platform of a change waiting for a decision.
+  await q(`insert into app_mkt_campaign_actions(campaign_id, source, kind, platform, reason_ar, reason_en, mode, status)
+     values($1, 'agent', 'pause', 'meta', 'سبب', 'Reason', 'suggest', 'proposed')`, [C2]);
+  const att = (await rpc('manager', 'app_mkt_campaigns', { mkt_client_id: A })).attention.find((x) => x.kind === 'action' && x.campaign_id === C2);
+  assert.equal(att?.platform, 'meta');
   // The seven-argument opener stays for any caller of it.
   assert.ok(await scalar(`select to_regprocedure('app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean)') is not null`));
   assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.mkt_spend_approval_open(uuid,text,text,jsonb,numeric,text,boolean,jsonb)', 'execute')`), false);

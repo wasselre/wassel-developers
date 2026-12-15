@@ -33,8 +33,11 @@ describe('campaign links', () => {
     const res = middleware(new Request('https://app.invalid/c/AB12CD34?next=https://evil.example'));
     const to = res.headers.get('x-middleware-rewrite');
     expect(to).toBe('https://app.invalid/api/campaign-link?code=ab12cd34');
-    for (const path of ['/c/ab12cd3', '/c/ab12cd34/x', '/c/zz12cd34', '/c/']) {
-      expect(middleware(new Request(`https://app.invalid${path}`)).headers.get('x-middleware-rewrite'), path).toBeNull();
+    // Anything else in /c/ goes there with no code, and is answered 404 (never the app's page).
+    for (const path of ['/c/ab12cd3', '/c/ab12cd34/x', '/c/zz12cd34', '/c/', '/c/zzzz?next=https://evil.example']) {
+      expect(middleware(new Request(`https://app.invalid${path}`)).headers.get('x-middleware-rewrite'), path).toBe('https://app.invalid/api/campaign-link?code=');
     }
+    // An address merely starting with /c is the app's, as before.
+    expect(middleware(new Request('https://app.invalid/campaigns')).headers.get('x-middleware-rewrite')).toBeNull();
   });
 });

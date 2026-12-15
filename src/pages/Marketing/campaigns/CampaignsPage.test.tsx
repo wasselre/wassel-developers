@@ -85,9 +85,11 @@ describe('Campaigns list', () => {
   it('offers «Try again» for a change that could not run yet, and sends it back in line', async () => {
     const decideAction = vi.fn(async () => ({ status: 'approved' }));
     const api = await open(fakeApi({ decideAction, list: vi.fn(async () => list({ can: allCan, attention: [
-      { kind: 'action', id: 'a-9', campaign_id: 'c1', campaign: 'Family flats', at: '2026-12-14', action: 'pause', status: 'waiting', reason_en: 'Too dear a visit' },
+      { kind: 'action', id: 'a-9', campaign_id: 'c1', campaign: 'Family flats', at: '2026-12-14', action: 'pause', platform: 'meta', status: 'waiting', reason_en: 'Too dear a visit' },
     ] })) }));
     expect(buttons('Approve')).toHaveLength(0);
+    // The waiting change names its platform.
+    expect(text()).toContain('Pause an ad · Meta');
     await act(async () => { buttons('Try again')[0].props.onClick(); });
     await act(async () => { await view!.root.findByType(ConfirmAction).props.onConfirm(); });
     expect(decideAction).toHaveBeenCalledWith('a-9', 'approve');

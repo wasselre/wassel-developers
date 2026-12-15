@@ -130,8 +130,13 @@ export function factValue(key: string, value: unknown, ar: boolean, names?: Fact
 }
 
 /** One line per changed fact: "Available unit prices: 850,000 – 1,200,000 SAR → 900,000 – 1,200,000 SAR". */
+/** What changed, from before to after. When both read alike (two values nothing names), it says the value changed. */
 export const changeLines = (changes: FactChange[] | null | undefined, ar: boolean, names?: FactNames) =>
-  (changes ?? []).map((c) => `${factLabel(c.key, ar)}: ${factValue(c.key, c.before, ar, names)}${ar ? ' ← ' : ' → '}${factValue(c.key, c.after, ar, names)}`);
+  (changes ?? []).map((c) => {
+    const was = factValue(c.key, c.before, ar, names), now = factValue(c.key, c.after, ar, names);
+    if (was === now) return `${factLabel(c.key, ar)}: ${ar ? 'تغيّرت قيمته' : 'its value changed'}`;
+    return `${factLabel(c.key, ar)}: ${was}${ar ? ' ← ' : ' → '}${now}`;
+  });
 
 export const FRESHNESS: Record<FreshnessState, { ar: string; en: string; tone: 'good' | 'warning' | 'danger' | 'neutral' }> = {
   current: { ar: 'يطابق حقائق المشروع', en: 'Matches the project’s facts', tone: 'good' },

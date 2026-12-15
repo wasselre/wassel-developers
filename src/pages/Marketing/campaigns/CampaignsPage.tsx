@@ -24,7 +24,7 @@ import { formats } from '../StudioMetaNumbers';
 import { dateText, useStudio } from '../StudioWorkspace';
 import { PaidAdsPage } from '../paidAds/PaidAdsPage';
 import { AgentTag, PlatformsLine, SpendText, spendWords, useDecision } from './parts';
-import { ACTION_WORDS, LIST_STATUS, approveBudgetConsequence, campaignStatus, clientApprovalWait, errorText, isAccessDenied, lastDays, periodRange, platformWord, retryWords, say, type Period } from './words';
+import { LIST_STATUS, actionTitle, approveBudgetConsequence, campaignStatus, clientApprovalWait, errorText, isAccessDenied, lastDays, periodRange, platformWord, retryWords, say, type Period } from './words';
 import './campaigns.css';
 
 const VIEW_ID = 'cmp-views', PANEL_ID = 'cmp-view-panel';
@@ -264,7 +264,7 @@ function AttentionCards({ items, can, f, api, ask }: { items: Attention[]; can: 
           if (a.status === 'waiting') {
             // Approved, but it could not run yet: the person who decides changes may send it back in line.
             return <li key={key} className="cmp-card">
-              <StatusChip tone="sand">{say(ar, a.action ? ACTION_WORDS[a.action] : undefined, t('إجراء', 'Action'))}</StatusChip>
+              <StatusChip tone="sand">{a.action ? actionTitle(ar, a.action, a.platform ?? null) : t('إجراء', 'Action')}</StatusChip>
               <h3><bdi>{a.campaign}</bdi></h3>
               <p>{reason ?? t('اعتُمد هذا الإجراء ولم يُنفَّذ بعد.', 'This change was approved but has not run yet.')}</p>
               <p className="cmp-reason">{t('لم يُنفَّذ بعد، ويمكن إعادة محاولته.', 'It has not run yet and can be tried again.')}</p>
@@ -276,7 +276,7 @@ function AttentionCards({ items, can, f, api, ask }: { items: Attention[]; can: 
             </li>;
           }
           return <li key={key} className="cmp-card">
-            <StatusChip tone="sand">{say(ar, a.action ? ACTION_WORDS[a.action] : undefined, t('إجراء', 'Action'))}</StatusChip>
+            <StatusChip tone="sand">{a.action ? actionTitle(ar, a.action, a.platform ?? null) : t('إجراء', 'Action')}</StatusChip>
             <h3><bdi>{a.campaign}</bdi></h3>
             <p>{reason ?? t('اقترح الوكيل تغييراً ينتظر قرارك.', 'The agent proposed a change that waits for your decision.')}</p>
             <div className="cmp-card__actions">

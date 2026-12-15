@@ -57,7 +57,7 @@ export type ApprovalStatus = 'waiting' | 'approved' | 'changes' | 'rejected' | '
 
 export interface Attention {
   kind: 'proposal' | 'budget_request' | 'action'; id?: string; campaign_id: string; campaign: string; at: string;
-  amount?: number | null; action?: ActionKind; reason_ar?: string | null; reason_en?: string | null;
+  amount?: number | null; action?: ActionKind; platform?: string | null; reason_ar?: string | null; reason_en?: string | null;
   /** proposal and budget_request: false while the client's spend approval is not complete. */
   path_done?: boolean; approval_status?: ApprovalStatus | null;
   /** action: 'proposed' waits for a decision; 'waiting' could not run yet and may be tried again. */

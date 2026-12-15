@@ -14,7 +14,7 @@ stored, so a part cannot drift from the records it comes from.
 
 | Part | Values | Read from |
 |---|---|---|
-| Sale | not for sale · available · reservation requested · reserved · sold · transferred | the unit's `unit_status`, its reservations and its completed `ownership_transfer` |
+| Sale | not for sale · available · under offer · reservation requested · reserved · sold · transferred | the unit's `unit_status`, its reservations and its completed `ownership_transfer` |
 | Rent | not for rent · available · lease being prepared · leased · lease ending | the unit's Property Management layer (`app_pm_units`) and its leases. «Lease ending» means within `lease_notice_days` (60 by default) |
 | Owner | developer · buyer · managed landlord (with shares and history) | the completed transfer, else the current `app_pm_ownership`, else the project's developer. The history comes from `owner_changed` events |
 | Management | managed or not, and under which agreement; the buyer's question after a transfer | `app_pm_agreements` and `app_unit_management_offers` |
@@ -80,6 +80,14 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   on 15 Dec 2026. Until then its project-level freshness check stands alone.
 - **Blocking is the one manual action.** It needs `projects.units_block` and a reason, and it is logged in
   `app_inventory_events`, as before. A blocked unit pauses both offers: a lease is refused with `unit_blocked`.
+  The strip shows both offers as paused, beside the hold and its reason.
+- **The sale part agrees with the inventory list** (`20261222100000_unit_parts_block_offer.sql`). For each list status
+  the sale part reads: available → available; under offer («تحت العرض») → under offer; reservation requested →
+  reservation requested; reserved → reserved; sold → sold, or transferred once the transfer completes; blocked →
+  paused, with the rent offer paused too. Repairs pause an available or under-offer unit the same way. The one
+  deliberate difference: a unit the list shows as available but with an approved or active lease reads «غير معروضة
+  لأنها مؤجرة», because the lease closes the sale offer and the sale gate refuses it with `unit_leased`. The check
+  reads the list's statuses from `src/lib/inventory/commercial.ts`, so a new status fails it until it has its reading.
 
 ## People
 

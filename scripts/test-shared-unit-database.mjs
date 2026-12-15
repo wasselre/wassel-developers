@@ -4,7 +4,7 @@
 // Synthetic data only; nothing is sent anywhere.
 // Run with: node scripts/test-shared-unit-database.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { bootLeadToKeys, FEATURE, load, U } from './lib/lead-to-keys-database.mjs';
 
 const db = await bootLeadToKeys();
@@ -833,6 +833,68 @@ await test('6 the reply deadline counts the workspace\'s working hours', async (
     assert.ok(await scalar(`select reply_due_at = date_trunc('day', created_at) + interval '1 day 9 hours' from app_pm_enquiries where id=$1`, [r.enquiry_id]),
       'the deadline is 60 minutes into the next opening, not an hour on the clock');
   } finally { await db.exec(original); }
+});
+
+// ---------------------------------------------------------------- the sale part and the inventory list (20261222100000)
+await load(db, '20261222100000_unit_parts_block_offer.sql');
+// Every status the inventory list shows (src/lib/inventory/commercial.ts) and what the unit's sale part must
+// read for it. A new list status without a row here fails this check.
+const LIST_STATUSES = [...readFileSync('src/lib/inventory/commercial.ts', 'utf8').match(/COMMERCIAL_STATUSES = \[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+const SALE_FOR = {
+  available: { state: 'available', paused: false },
+  under_offer: { state: 'under_offer', paused: false },
+  requested_reservation: { state: 'reservation_requested', paused: false },
+  reserved: { state: 'reserved', paused: false },
+  sold: { state: 'sold', paused: false },
+  blocked: { state: 'available', paused: true },
+};
+
+await test('the sale part agrees with the inventory list for every unit status', async () => {
+  assert.deepEqual([...LIST_STATUSES].sort(), Object.keys(SALE_FOR).sort(), 'every inventory status has its sale reading');
+  for (const status of LIST_STATUSES) {
+    const unit = await mkUnit();
+    await offers(U.owner, unit, true, true);
+    if (status === 'blocked') await inv(U.owner, 'block', unit, null, { notes: 'Synthetic hold' });
+    else await setData(unit, { unit_status: status });
+    assert.equal((await data(unit)).unit_status, status);
+    const p = await parts(unit);
+    assert.equal(p.sale.state, SALE_FOR[status].state, `${status}: sale state`);
+    assert.equal(p.sale.paused, SALE_FOR[status].paused, `${status}: sale paused`);
+    assert.equal(p.sale.legacy_status, status);
+    // Open for sale on the list ⇔ open and not paused in the part.
+    const listOpen = ['available', 'under_offer', 'requested_reservation'].includes(status);
+    const partOpen = ['available', 'under_offer'].includes(p.sale.state) && !p.sale.paused;
+    if (status !== 'requested_reservation') assert.equal(partOpen, listOpen, `${status}: open for sale on both`);
+    assert.equal(p.hold.blocked, status === 'blocked', `${status}: hold`);
+    if (status === 'blocked') {
+      assert.equal(p.rent.paused, true, 'a block pauses the rent offer too');
+      assert.equal(p.hold.reason, 'Synthetic hold');
+    }
+  }
+});
+
+await test('the sale part: a blocked unit under repair, an under-offer unit under repair, and the lease rule', async () => {
+  // Under offer pauses with repairs, like an available unit.
+  const offered = await mkUnit();
+  await offers(U.owner, offered, true, true);
+  await setData(offered, { unit_status: 'under_offer' });
+  await q(`update app_pm_units set readiness='repair' where id=$1`, [await pmUnitOf(offered)]);
+  assert.deepEqual([(await parts(offered)).sale.state, (await parts(offered)).sale.paused], ['under_offer', true]);
+  await q(`update app_pm_units set readiness='ready' where id=$1`, [await pmUnitOf(offered)]);
+  // Released from the block, the unit reads available again and its offers reopen.
+  const held = await mkUnit();
+  await offers(U.owner, held, true, true);
+  await inv(U.owner, 'block', held, null, { notes: 'Synthetic hold' });
+  await inv(U.owner, 'unblock', held, null, { notes: 'Released' });
+  const free = await parts(held);
+  assert.deepEqual([free.sale.state, free.sale.paused, free.rent.paused, free.hold.blocked], ['available', false, false, false]);
+  // The one deliberate difference: the list says available, but an approved lease closes the sale offer.
+  const let_ = await mkUnit();
+  await offers(U.owner, let_, true, true);
+  await lease(await pmUnitOf(let_), 'approved');
+  const l = await parts(let_);
+  assert.equal((await data(let_)).unit_status, 'available');
+  assert.deepEqual([l.sale.state, l.sale.closed_by], ['not_for_sale', 'leased']);
 });
 
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

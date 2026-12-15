@@ -9,7 +9,7 @@ import type { StandardLanguage } from '@/components/ui/standard/language';
 import type { StatusTone } from '@/components/ui/standard/Chips';
 
 export type UnitView = 'inventory' | 'sales' | 'property';
-export type SaleState = 'available' | 'reservation_requested' | 'reserved' | 'sold' | 'transferred' | 'not_for_sale';
+export type SaleState = 'available' | 'under_offer' | 'reservation_requested' | 'reserved' | 'sold' | 'transferred' | 'not_for_sale';
 export type RentState = 'available' | 'lease_being_prepared' | 'leased' | 'lease_ending' | 'not_for_rent';
 export type ConditionState = 'ready' | 'under_construction' | 'under_maintenance' | 'not_usable';
 export type SaleCommitment = 'transferred' | 'sold' | 'reserved' | 'paid_reservation';
@@ -99,10 +99,11 @@ export function monthOf(date: string | null, language: StandardLanguage): string
 export function saleWords(p: UnitParts, language: StandardLanguage): Words {
   const t = (ar: string, en: string) => pick(language, ar, en);
   const tenant = p.sale.with_tenant ? t(' مع المستأجر', ' with its tenant') : '';
-  // The building part beside it says why (under repair, not usable), so the offer says only that it waits.
+  // The building or hold part beside it says why (under repair, not usable, blocked), so the offer says only that it waits.
   if (p.sale.paused) return { text: t('موقوفة', 'Paused'), tone: 'sand' };
   switch (p.sale.state) {
     case 'available': return { text: t('متاحة', 'Available') + tenant, tone: 'success' };
+    case 'under_offer': return { text: t('تحت العرض', 'Under offer') + tenant, tone: 'sand' };
     case 'reservation_requested': return { text: t('عليها طلب حجز', 'Reservation requested') + tenant, tone: 'sand' };
     case 'reserved': return { text: t('محجوزة', 'Reserved') + tenant, tone: 'sand' };
     case 'sold': return { text: t('مباعة', 'Sold') + tenant, tone: 'quiet' };

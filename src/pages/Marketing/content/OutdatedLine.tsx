@@ -32,7 +32,7 @@ export function OutdatedLine() {
   const waiting = read.data?.flags.filter((f) => f.state === 'open').length ?? 0;
   if (!waiting) return null;
   return (
-    <div className="mk-line" role="status">
+    <div className="mct-line" role="status">
       <span>
         {ar
           ? `${materialCount(waiting, true)} ${waiting === 1 ? 'لم تعد مطابقة' : waiting === 2 ? 'لم تعودا مطابقتين' : 'لم تعد مطابقة'} لأسعار المشروع أو وحداته المتاحة.`

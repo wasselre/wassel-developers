@@ -112,15 +112,15 @@ export function PictureEditor({ fileId, assetId, title, onClose, onSaved }: {
       primary={{ label: t('حفظ نسخة جديدة', 'Save as a new version'), onClick: save, busy,
         disabledReason: !img ? t('انتظر حتى تُحمَّل الصورة.', 'Wait for the picture to load.') : isNoEdit(edit) ? t('عدّل شيئًا أولًا.', 'Change something first.') : undefined }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose, initialFocus: true }}>
-      <div className="mk-editor">
-        <div className="mk-editor__stage">
+      <div className="mct-editor">
+        <div className="mct-editor__stage">
           {loadFailed
-            ? <p className="mk-error" role="alert">{t('تعذّر فتح الصورة. أغلق وأعد المحاولة.', 'The picture could not be opened. Close and try again.')}</p>
+            ? <p className="mct-error" role="alert">{t('تعذّر فتح الصورة. أغلق وأعد المحاولة.', 'The picture could not be opened. Close and try again.')}</p>
             : img ? <canvas ref={canvas} role="img" aria-label={t(`معاينة ${title} بعد التعديل`, `Preview of ${title} after the edit`)} />
               : <LoadingShapes variant="record-body" />}
         </div>
-        <div className="mk-editor__controls">
-          <p className="mk-note">{t('تعديلات على ضوء الصورة وألوانها واستقامتها فقط؛ لا يُضاف إليها شيء ولا يُحذف منها، فيبقى العقار كما هو. تُحفظ نسخة جديدة وتبقى الأصلية.',
+        <div className="mct-editor__controls">
+          <p className="mct-note">{t('تعديلات على ضوء الصورة وألوانها واستقامتها فقط؛ لا يُضاف إليها شيء ولا يُحذف منها، فيبقى العقار كما هو. تُحفظ نسخة جديدة وتبقى الأصلية.',
             'Light, colour and straightening only: nothing is added or removed, so the property stays as it is. A new version is saved and the original stays.')}</p>
           <Button tone="secondary" onClick={auto} disabledReason={!img ? t('انتظر حتى تُحمَّل الصورة.', 'Wait for the picture to load.') : undefined}>{t('تحسين تلقائي', 'Auto improve')}</Button>
           {sliders.map((x) => (
@@ -129,7 +129,7 @@ export function PictureEditor({ fileId, assetId, title, onClose, onSaved }: {
               onChange={set(x.k)} disabled={!img || busy} />
           ))}
           <Button tone="quiet" onClick={() => setEdit(NO_EDIT)} disabledReason={isNoEdit(edit) ? t('لا تعديل بعد.', 'Nothing is changed yet.') : busy ? t('انتظر حتى ينتهي الحفظ.', 'Wait for the save to finish.') : undefined}>{t('إرجاع الأصل', 'Back to the original')}</Button>
-          {error && <p className="mk-error" role="alert">{error}</p>}
+          {error && <p className="mct-error" role="alert">{error}</p>}
         </div>
       </div>
     </Overlay>

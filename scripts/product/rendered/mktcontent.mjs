@@ -54,7 +54,7 @@ async function main() {
             primary: [...scope.querySelectorAll('.standard-button--main')].filter(visible).length,
             fonts: [...scope.querySelectorAll('h1,h2,h3,label,p,button')].filter(visible).filter((n) => !getComputedStyle(n).fontFamily.includes('Tajawal')).map((n) => n.tagName),
             raw: /SIMULATED private network refusal|permission_required|42501|undefined|NaN|\[object/.test(scope.innerText), eastern: /[٠-٩]/.test(scope.innerText),
-            clipped: [...scope.querySelectorAll('.mk-list button,.mk-list a[href],.mk-list .mk-row__title')].filter(visible).filter((n) => { const r = n.getBoundingClientRect(), box = n.closest('.mk-list').getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || (n.classList.contains('mk-row__title') && r.width < 60); }).map((n) => n.textContent.trim().slice(0, 30) || n.getAttribute('aria-label')),
+            clipped: [...scope.querySelectorAll('.mct-list button,.mct-list a[href],.mct-list .mct-row__title')].filter(visible).filter((n) => { const r = n.getBoundingClientRect(), box = n.closest('.mct-list').getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || (n.classList.contains('mct-row__title') && r.width < 60); }).map((n) => n.textContent.trim().slice(0, 30) || n.getAttribute('aria-label')),
             small: [...scope.querySelectorAll('p,span,dd,dt,li')].filter(visible).filter((n) => n.childElementCount === 0 && n.textContent.trim() && parseFloat(getComputedStyle(n).fontSize) < 12.5).map((n) => n.textContent.trim().slice(0, 30)),
           };
         });

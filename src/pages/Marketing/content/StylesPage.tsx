@@ -46,7 +46,7 @@ export function StylesPage() {
         'Each client has its own writing, design and brochure styles. A style is learned from the client’s own examples and shows you a sample before it is approved. The default here is what every package and new piece of work for the client starts from.')}
       refresh={{ onClick: () => void read.reload(), busy: read.loading }} />
   );
-  if (!canView) return <div className="mw-page mk-page">{head}<NoAccessState message={t('عرض الأنماط يحتاج صلاحية «عرض الأنماط».', 'Viewing styles needs the View styles permission.')} /></div>;
+  if (!canView) return <div className="mw-page mct-page">{head}<NoAccessState message={t('عرض الأنماط يحتاج صلاحية «عرض الأنماط».', 'Viewing styles needs the View styles permission.')} /></div>;
 
   async function choose(client: ClientStyles, kind: StyleKind, value: string) {
     const key = `${client.id}:${kind}`;
@@ -61,19 +61,19 @@ export function StylesPage() {
 
   const data = read.data;
   return (
-    <div className="mw-page mk-page">
+    <div className="mw-page mct-page">
       {head}
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       {read.error && !data ? <FailedState message={t('تعذّر تحميل الأنماط.', 'The styles could not be loaded.')} onRetry={read.retry} attempt={read.attempt} />
         : !data ? <LoadingShapes variant="cards" />
           : data.clients.length === 0 ? <EmptyState message={t('لا عملاء مسندون إليك بعد.', 'No clients are assigned to you yet.')} />
             : (
-              <div className="mk-styles">
+              <div className="mct-styles">
                 {data.clients.map((c) => {
                   const client = me?.clients.find((x) => x.id === c.id);
                   return (
-                    <section key={c.id} className="mk-card" aria-labelledby={`mk-style-${c.id}`}>
-                      <h2 id={`mk-style-${c.id}`}>{client ? clientName(client, ar) : c.is_default ? t('الشركة نفسها', 'The company itself') : t('عميل', 'Client')}</h2>
+                    <section key={c.id} className="mct-card" aria-labelledby={`mct-style-${c.id}`}>
+                      <h2 id={`mct-style-${c.id}`}>{client ? clientName(client, ar) : c.is_default ? t('الشركة نفسها', 'The company itself') : t('عميل', 'Client')}</h2>
                       {KINDS.map((k) => (
                         <StyleRowView key={k.kind} k={k} client={c} data={data} canSet={canSet} search={location.search}
                           busy={saving === `${c.id}:${k.kind}`} saved={saved === `${c.id}:${k.kind}`} onChoose={(v) => choose(c, k.kind, v)} />
@@ -101,24 +101,24 @@ function StyleRowView({ k, client, data, canSet, search, busy, saved, onChoose }
   const currentName = current ? name(own.find((s) => s.id === current)) || t('نمط غير معتمد', 'A style not approved') : t('النمط القياسي', 'The standard style');
   const join = (path: string) => `${path}${path.includes('?') ? (search ? `&${search.slice(1)}` : '') : search}`;
   return (
-    <div className="mk-style">
-      <div className="mk-style__head">
+    <div className="mct-style">
+      <div className="mct-style__head">
         <h3>{t(k.ar, k.en)}</h3>
-        {saved && <span className="mk-note" role="status">{t('حُفظ', 'Saved')}</span>}
+        {saved && <span className="mct-note" role="status">{t('حُفظ', 'Saved')}</span>}
       </div>
-      <p className="mk-note">{t(k.hintAr, k.hintEn)}</p>
+      <p className="mct-note">{t(k.hintAr, k.hintEn)}</p>
       {canSet && approved.length > 0
         ? <SelectField label={t(`نمط ${k.ar} المعتاد`, `Default ${k.en.toLowerCase()} style`)} value={current ?? NONE} disabled={busy}
           options={[{ value: NONE, label: t('النمط القياسي', 'The standard style') }, ...approved.map((s) => ({ value: s.id, label: name(s) }))]}
           onChange={onChoose} />
-        : <span className="mk-style__value">{currentName}</span>}
-      <p className="mk-note">
+        : <span className="mct-style__value">{currentName}</span>}
+      <p className="mct-note">
         {approved.length === 0
           ? t('لا نمط معتمد لهذا العميل بعد؛ يُستخدم النمط القياسي.', 'No approved style for this client yet; the standard style is used.')
           : t(`${approved.length === 1 ? 'نمط معتمد واحد' : approved.length === 2 ? 'نمطان معتمدان' : `${approved.length} أنماط معتمدة`}`, `${approved.length} approved`)}
         {waiting > 0 && t(` · ${waiting === 1 ? 'نمط بانتظار' : waiting === 2 ? 'نمطان بانتظار' : `${waiting} أنماط بانتظار`} اعتماد النموذج`, ` · ${waiting} waiting for their sample to be approved`)}
       </p>
-      <div className="mk-actions">
+      <div className="mct-actions">
         <StandardLink to={join(k.learn)} tap>{t('تعلّم نمطًا جديدًا', 'Learn a new style')}</StandardLink>
         {own.length > 0 && <StandardLink to={join(k.page)} tap>{t('كل الأنماط', 'All styles')}</StandardLink>}
       </div>

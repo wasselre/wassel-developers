@@ -48,8 +48,8 @@ export function MaterialVersions({ fileId, title, onVersionAdded }: { fileId: st
   if (!asset && !failed) return null;
   if (failed) {
     return (
-      <section className="mk-versions" aria-label={t('النسخ والاستخدام', 'Versions and use')}>
-        <p className="mk-error">{t('تعذّر تحميل النسخ وأماكن الاستخدام.', 'The versions and uses could not be loaded.')}</p>
+      <section className="mct-versions" aria-label={t('النسخ والاستخدام', 'Versions and use')}>
+        <p className="mct-error">{t('تعذّر تحميل النسخ وأماكن الاستخدام.', 'The versions and uses could not be loaded.')}</p>
         <Button tone="quiet" onClick={() => setTick((n) => n + 1)}>{t('إعادة المحاولة', 'Try again')}</Button>
       </section>
     );
@@ -60,11 +60,11 @@ export function MaterialVersions({ fileId, title, onVersionAdded }: { fileId: st
   const mine = (id: string) => id === asset?.id;
 
   return (
-    <section className="mk-versions" aria-labelledby={`mk-v-${fileId}`}>
-      <h3 id={`mk-v-${fileId}`}>{t('النسخ والاستخدام', 'Versions and use')}</h3>
+    <section className="mct-versions" aria-labelledby={`mct-v-${fileId}`}>
+      <h3 id={`mct-v-${fileId}`}>{t('النسخ والاستخدام', 'Versions and use')}</h3>
       {canUsage && usage && (
         <>
-          <ol className="mk-thumbs" aria-label={t('النسخ', 'Versions')}>
+          <ol className="mct-thumbs" aria-label={t('النسخ', 'Versions')}>
             {versions.map((v, i) => (
               <li key={v.id}>
                 <strong>{i === 0 ? t('الأصل', 'Original') : t(`النسخة ${i + 1}`, `Version ${i + 1}`)}</strong>
@@ -73,9 +73,9 @@ export function MaterialVersions({ fileId, title, onVersionAdded }: { fileId: st
             ))}
           </ol>
           {uses.length === 0
-            ? <p className="mk-note">{t('لم تُستخدم أي نسخة منها في منشور بعد.', 'No version of it is used in a post yet.')}</p>
+            ? <p className="mct-note">{t('لم تُستخدم أي نسخة منها في منشور بعد.', 'No version of it is used in a post yet.')}</p>
             : (
-              <ul className="mk-thumbs" aria-label={t('أين تُستخدم', 'Where it is used')}>
+              <ul className="mct-thumbs" aria-label={t('أين تُستخدم', 'Where it is used')}>
                 {uses.slice(0, 5).map((u) => (
                   <li key={`${u.kind}-${u.id}-${u.asset_id}`}>
                     <strong>{t(...(USE_WORDS[u.kind] ?? ['استخدام', 'Use']))}</strong>

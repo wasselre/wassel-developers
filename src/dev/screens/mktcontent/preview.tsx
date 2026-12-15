@@ -180,7 +180,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 function LibraryPanel() {
   return (
-    <div className="mw-page mk-page">
+    <div className="mw-page mct-page">
       <h1>{lang === 'ar' ? 'صورة الواجهة' : 'Front picture'}</h1>
       <MaterialVersions fileId={uuid(800)} title="front.jpg" />
     </div>

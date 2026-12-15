@@ -125,10 +125,10 @@ export function PackagesPage() {
       refresh={{ onClick: () => void list.reload(), busy: list.loading }} />
   );
 
-  if (!canView) return <div className="mw-page mk-page">{head}<NoAccessState message={t('عرض الحزم يحتاج صلاحية «عرض الحزم».', 'Viewing packages needs the View packages permission.')} /></div>;
+  if (!canView) return <div className="mw-page mct-page">{head}<NoAccessState message={t('عرض الحزم يحتاج صلاحية «عرض الحزم».', 'Viewing packages needs the View packages permission.')} /></div>;
 
   return (
-    <div className="mw-page mk-page">
+    <div className="mw-page mct-page">
       {head}
       <OutdatedLine />
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
@@ -147,9 +147,9 @@ export function PackagesPage() {
                     { key: 'done', label: t('اكتملت', 'Complete'), value: counts.done },
                   ]} />
                 {shown.length === 0
-                  ? <p className="mk-note">{t('لا حزم في هذه الخانة.', 'No packages in this box.')}</p>
+                  ? <p className="mct-note">{t('لا حزم في هذه الخانة.', 'No packages in this box.')}</p>
                   : (
-                    <ul className="mk-list" aria-label={t('الحزم', 'Packages')}>
+                    <ul className="mct-list" aria-label={t('الحزم', 'Packages')}>
                       {shown.map((p) => (
                         <PackageItem key={p.id} p={p} open={openId === p.id} onToggle={() => setOpen(openId === p.id ? null : p.id)}
                           styles={styles.data} canMake={canMake} busy={busy} search={location.search}
@@ -183,7 +183,7 @@ export function PackagesPage() {
             onChange={(v) => setDraft({ ...draft, parts: v as PackagePart[] })} />
         </Choice>
         {draft.parts.includes('design') && !draft.parts.includes('text') && (
-          <p className="mk-note">{t('التصميم يُبنى على كلمات معتمدة، فستُكتب الكلمات أولًا.', 'A design is built on approved words, so the words are written first.')}</p>
+          <p className="mct-note">{t('التصميم يُبنى على كلمات معتمدة، فستُكتب الكلمات أولًا.', 'A design is built on approved words, so the words are written first.')}</p>
         )}
         {(wantsWords || draft.parts.includes('design')) && (
           <FormRow>
@@ -195,9 +195,9 @@ export function PackagesPage() {
             </Choice>
           </FormRow>
         )}
-        <p className="mk-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «أكمل الحزمة».',
+        <p className="mct-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «أكمل الحزمة».',
           'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Move the package on".')}</p>
-        {error && <p className="mk-error" role="alert">{error}</p>}
+        {error && <p className="mct-error" role="alert">{error}</p>}
       </Overlay>
 
       <ConfirmAction open={Boolean(archiving)} onClose={() => setArchiving(null)} title={t('أرشفة الحزمة', 'Archive the package')}
@@ -216,7 +216,7 @@ export function PackagesPage() {
 
 /** ChoiceButtons names its group for a screen reader only; a form shows the same words above it (P7.7). */
 function Choice({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="mk-choice"><span className="standard-field__label" aria-hidden="true">{label}</span>{children}</div>;
+  return <div className="mct-choice"><span className="standard-field__label" aria-hidden="true">{label}</span>{children}</div>;
 }
 
 function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvance, onArchive }: {
@@ -229,7 +229,7 @@ function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvan
   const Chevron = ar ? ChevronLeft : ChevronRight;
   const state = packageState(p, lang);
   const parts = p.parts.map((part) => ({ part, ...partState(p, part, lang) }));
-  const id = `mk-pkg-${p.id}`;
+  const id = `mct-pkg-${p.id}`;
   const styleName = (kind: 'writing' | 'design' | 'brochure', sid: string | null) => {
     const row = styles?.[kind].find((x) => x.id === sid);
     return row ? (ar ? row.name_ar : row.name_en) || row.name_ar : sid ? t('نمط آخر', 'Another style') : t('النمط القياسي', 'The standard style');
@@ -247,49 +247,49 @@ function PackageItem({ p, open, onToggle, styles, canMake, busy, search, onAdvan
 
   return (
     <li>
-      <button type="button" className="mk-row" aria-expanded={open} aria-controls={id} onClick={onToggle}>
-        <span className="mk-row__main">
-          <span className="mk-row__title" title={p.title}>{p.title}</span>
-          <span className="mk-row__sub">
+      <button type="button" className="mct-row" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+        <span className="mct-row__main">
+          <span className="mct-row__title" title={p.title}>{p.title}</span>
+          <span className="mct-row__sub">
             {[p.project_name, parts.map((x) => `${t(...PART_NAMES[x.part])}: ${x.label}`).join(' · ')].filter(Boolean).join(' — ')}
           </span>
         </span>
-        <span className="mk-row__side">
-          {p.replaces && <span className="mk-kind">{t('تحديث', 'Update')}</span>}
+        <span className="mct-row__side">
+          {p.replaces && <span className="mct-kind">{t('تحديث', 'Update')}</span>}
           <StatusChip tone={state.tone}>{state.label}</StatusChip>
-          <Chevron className="mk-row__go" aria-hidden size={20} />
+          <Chevron className="mct-row__go" aria-hidden size={20} />
         </span>
       </button>
       {open && (
-        <div className="mk-detail" id={id}>
+        <div className="mct-detail" id={id}>
           {(p.attention?.length ?? 0) > 0 && (
-            <ul className="mk-notes" aria-label={t('ما يوقف الحزمة', 'What holds the package')}>
+            <ul className="mct-notes" aria-label={t('ما يوقف الحزمة', 'What holds the package')}>
               {p.attention!.map((a) => <li key={`${a.part}-${a.code}`}>{t(...PART_NAMES[a.part])}: {ar ? a.ar : a.en}</li>)}
             </ul>
           )}
-          <ul className="mk-parts">
+          <ul className="mct-parts">
             {parts.map((x) => (
-              <li key={x.part} className="mk-part">
-                <div className="mk-part__row">
+              <li key={x.part} className="mct-part">
+                <div className="mct-part__row">
                   <h3>{t(...PART_NAMES[x.part])}</h3>
                   <StatusChip tone={x.tone}>{x.label}</StatusChip>
                 </div>
                 {canMake && choices(kindOf[x.part]).length > 0 && notStarted(x.part)
                   ? <SelectField label={t('النمط', 'Style')} value={p[field[kindOf[x.part]]] ?? ''} options={choices(kindOf[x.part])}
                     onChange={(v) => onAdvance({ [field[kindOf[x.part]]]: v })} disabled={busy} />
-                  : <p className="mk-note">{t('النمط', 'Style')}: {styleName(kindOf[x.part], p[field[kindOf[x.part]]])}</p>}
+                  : <p className="mct-note">{t('النمط', 'Style')}: {styleName(kindOf[x.part], p[field[kindOf[x.part]]])}</p>}
                 {x.href && <StandardLink to={`${x.href}${search}`} tap>{t('فتح', 'Open')} {t(...PART_NAMES[x.part])}</StandardLink>}
               </li>
             ))}
           </ul>
-          <dl className="mk-facts">
+          <dl className="mct-facts">
             {p.idea && <div><dt>{t('الفكرة', 'Idea')}</dt><dd>{p.idea}</dd></div>}
             {p.goals.length > 0 && <div><dt>{t('الأهداف', 'Goals')}</dt><dd>{p.goals.map((g) => { const goal = POST_GOALS.find((x) => x.key === g); return goal ? (ar ? goal.label_ar : goal.label_en) : g; }).join('، ')}</dd></div>}
             {p.replaces?.note && <div><dt>{t('سبب التحديث', 'Why the update')}</dt><dd>{p.replaces.note}</dd></div>}
             <div><dt>{t('طُلبت', 'Requested')}</dt><dd>{when(p.created_at, lang)}</dd></div>
           </dl>
           {(canMake || p.content_id) && (
-            <div className="mk-actions">
+            <div className="mct-actions">
               {canMake && <Button tone="secondary" busy={busy && stuck} onClick={() => onAdvance()}
                 disabledReason={busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.')
                   : !stuck ? t('لا جزء متوقف الآن؛ كل جزء يتقدم وحده.', 'Nothing is held now; each part moves on by itself.') : undefined}>

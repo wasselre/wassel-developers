@@ -96,10 +96,10 @@ export function OutdatedPage() {
         'When a unit’s price changes or a unit type sells out in a project, every approved material of that project shows here: posts, words, designs, brochures and campaigns. Prepare the update with one press; it is approved like any work, then the warning closes by itself.')}
       refresh={{ onClick: () => void read.reload(), busy: read.loading }} />
   );
-  if (!canView) return <div className="mw-page mk-page">{head}<NoAccessState message={t('عرض المواد القديمة يحتاج صلاحية «عرض المواد القديمة».', 'Viewing outdated materials needs the View outdated materials permission.')} /></div>;
+  if (!canView) return <div className="mw-page mct-page">{head}<NoAccessState message={t('عرض المواد القديمة يحتاج صلاحية «عرض المواد القديمة».', 'Viewing outdated materials needs the View outdated materials permission.')} /></div>;
 
   return (
-    <div className="mw-page mk-page">
+    <div className="mw-page mct-page">
       {head}
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       {read.error && !read.data ? <FailedState message={t('تعذّر تحميل التنبيهات.', 'The warnings could not be loaded.')} onRetry={read.retry} attempt={read.attempt} />
@@ -115,23 +115,23 @@ export function OutdatedPage() {
                   { key: 'closed', label: t('حُسمت', 'Settled'), value: counts.closed, hint: t('آخر 300 تنبيه', 'The last 300 warnings') },
                 ]} />
                 {shown.length === 0
-                  ? <p className="mk-note">{box === 'open' ? t('لا شيء بانتظار قرار.', 'Nothing is waiting for a decision.') : t('لا تنبيهات في هذه الخانة.', 'No warnings in this box.')}</p>
+                  ? <p className="mct-note">{box === 'open' ? t('لا شيء بانتظار قرار.', 'Nothing is waiting for a decision.') : t('لا تنبيهات في هذه الخانة.', 'No warnings in this box.')}</p>
                   : (
-                    <ul className="mk-list" aria-label={t('المواد القديمة', 'Outdated materials')}>
+                    <ul className="mct-list" aria-label={t('المواد القديمة', 'Outdated materials')}>
                       {shown.map((f) => {
                         const [sa, se, tone] = FLAG_STATES[f.state];
                         const name = f.title?.trim() || t(...KIND_NAMES[f.material_kind]);
                         const reasonBusy = busy ? t('انتظر حتى ينتهي الإجراء الحالي.', 'Wait for the current action to finish.') : undefined;
                         return (
                           <li key={f.id}>
-                            <div className="mk-row mk-row--still">
-                              <span className="mk-kind">{t(...KIND_NAMES[f.material_kind])}</span>
-                              <span className="mk-row__main">
-                                <span className="mk-row__title" title={name}>{name}</span>
-                                <span className="mk-row__sub">{[f.project_name, flagReason(f, lang), when(f.last_at, lang)].filter(Boolean).join(' · ')}</span>
-                                {f.note && <span className="mk-row__sub">{t('السبب', 'Why')}: {f.note}</span>}
+                            <div className="mct-row mct-row--still">
+                              <span className="mct-kind">{t(...KIND_NAMES[f.material_kind])}</span>
+                              <span className="mct-row__main">
+                                <span className="mct-row__title" title={name}>{name}</span>
+                                <span className="mct-row__sub">{[f.project_name, flagReason(f, lang), when(f.last_at, lang)].filter(Boolean).join(' · ')}</span>
+                                {f.note && <span className="mct-row__sub">{t('السبب', 'Why')}: {f.note}</span>}
                               </span>
-                              <span className="mk-row__side">
+                              <span className="mct-row__side">
                                 <StatusChip tone={tone}>{t(sa, se)}</StatusChip>
                                 {f.state === 'open' && canUpdate && <>
                                   <Button tone="secondary" busy={busy === f.id} disabledReason={busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
@@ -165,10 +165,10 @@ export function OutdatedPage() {
             catch (e) { setWhyError(failureText(e, lang, ['لم يُحفظ القرار. ما كتبته ما زال هنا؛ أعد المحاولة.', 'The decision was not saved. What you wrote is still here; try again.'])); }
           } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setHolding(null), initialFocus: true }}>
-        <p className="mk-note">{holding ? flagReason(holding, lang) : ''}</p>
+        <p className="mct-note">{holding ? flagReason(holding, lang) : ''}</p>
         <TextField label={t('لماذا ما زالت صحيحة؟ *', 'Why does it still hold? *')} textarea rows={3} value={why} onChange={setWhy} maxLength={300}
           placeholder={t('مثال: المنشور لا يذكر السعر', 'For example: the post does not mention the price')} />
-        {whyError && <p className="mk-error" role="alert">{whyError}</p>}
+        {whyError && <p className="mct-error" role="alert">{whyError}</p>}
       </Overlay>
 
       <ConfirmAction open={Boolean(dropping)} onClose={() => setDropping(null)} title={t('المادة لم تعد مستخدمة', 'The material is no longer used')}
@@ -184,7 +184,7 @@ export function OutdatedPage() {
         primary={{ label: t('جهّز التحديث', 'Prepare the update'), busy: Boolean(busy), disabledReason: goals.length ? undefined : t('اختر هدفًا واحدًا على الأقل.', 'Choose at least one goal.'),
           onClick: async () => { const f = goalFor; if (!f) return; setGoalFor(null); await make(f, goals); } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setGoalFor(null), initialFocus: true }}>
-        <p className="mk-note">{t('لا هدف محفوظًا لهذه المادة، فاختر ما تريده من الكلمات الجديدة.', 'This material has no saved goal; choose what the new words are for.')}</p>
+        <p className="mct-note">{t('لا هدف محفوظًا لهذه المادة، فاختر ما تريده من الكلمات الجديدة.', 'This material has no saved goal; choose what the new words are for.')}</p>
         <MultiSelectField label={t('الأهداف *', 'Goals *')} value={goals} onChange={setGoals}
           options={POST_GOALS.map((g) => ({ value: g.key, label: ar ? g.label_ar : g.label_en }))} />
       </Overlay>

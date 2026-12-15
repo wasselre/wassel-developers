@@ -109,6 +109,12 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
       for (const session of staleLines(lines)) {
         setReading(session);
         const facts = await read(session).catch((cause: unknown) => { console.warn('[whatsapp-cloud] line health not read:', cause instanceof Error ? cause.message : String(cause)); return null; });
+        if (!facts) {
+          // The refusal is stored with its reason: show it now rather than the "check again" one (review BW-3b).
+          const stored = await services.load().catch(() => null);
+          const fresh = stored?.find((row) => row.session_name === session)?.cloud;
+          if (fresh) setLines((rows) => rows.map((row) => row.session_name === session && row.cloud ? { ...row, cloud: { ...row.cloud, ...fresh } } : row));
+        }
         if (facts) setLines((rows) => rows.map((row) => row.session_name === session && row.cloud ? { ...row, cloud: { ...row.cloud, ...facts } } : row));
       }
       setReading(null);

@@ -49,7 +49,19 @@ export async function activateCloudLine(session: string, acceptPhone?: (phone: s
     },
   });
   if (error) throw new Error(`line activation failed: ${error.message}`);
-  return data;
+  // The same answer is a health read: it stores Meta's number status and clears a refusal, so a successful check
+  // takes down the warning that asked for it (review BW-3a). A failure here leaves the activation as it is.
+  const health = await getServiceSupabase().rpc('app_whatsapp_cloud_line_health', {
+    p_session: session,
+    p_phone_number_id: line.phoneNumberId,
+    p_facts: { status: text(facts?.status) },
+  });
+  if (health.error) {
+    console.warn(`[whatsapp-cloud] health of ${session} not stored after the check:`, health.error.message);
+    return data;
+  }
+  const answer = data as { cloud?: Record<string, unknown> } | null;
+  return answer?.cloud ? { ...answer, cloud: { ...answer.cloud, ...(health.data as Record<string, unknown>) } } : data;
 }
 
 /** How long a line's health counts as fresh; older, the lines page reads it again (docs/whatsapp/workspace.md). */

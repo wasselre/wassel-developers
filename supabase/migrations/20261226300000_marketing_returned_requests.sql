@@ -39,7 +39,8 @@ BEGIN
      AND dedupe_key <> 'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current() || ':' || p_user;
   INSERT INTO public.notifications(user_id, workspace, kind, title_ar, title_en, body_ar, body_en, url, dedupe_key)
   VALUES (p_user, 'marketing', 'marketing_returned',
-          coalesce(left(nm, 160), 'عمل أرسلته للاعتماد'), coalesce(left(nm, 160), 'Work you sent for approval'),
+          -- The title says what happened wherever a notice is read; Home's card shows the work's name alone.
+          'أُعيد إليك للتعديل' || coalesce(': ' || left(nm, 160), ''), 'Returned to you for changes' || coalesce(': ' || left(nm, 160), ''),
           left(note, 500), left(note, 500), url,
           'mkt_returned:' || p_subject || ':' || p_subject_id || ':' || txid_current() || ':' || p_user)
   ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
@@ -143,7 +144,10 @@ CREATE FUNCTION public.app_mkt_returned_mine() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.mkt_require('overview.view');
 BEGIN
-  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', n.id, 'title_ar', n.title_ar, 'title_en', n.title_en, 'note', n.body_ar,
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', n.id,
+                                                       'title_ar', coalesce(nullif(regexp_replace(n.title_ar, '^أُعيد إليك للتعديل(: )?', ''), ''), 'عمل أرسلته للاعتماد'),
+                                                       'title_en', coalesce(nullif(regexp_replace(n.title_en, '^Returned to you for changes(: )?', ''), ''), 'Work you sent for approval'),
+                                                       'note', n.body_ar,
                                                        'url', n.url, 'at', n.created_at) ORDER BY n.created_at DESC)
                      FROM (SELECT * FROM public.notifications n WHERE n.user_id = me AND n.kind = 'marketing_returned' AND n.read_at IS NULL
                             ORDER BY n.created_at DESC LIMIT 20) n), '[]'::jsonb);

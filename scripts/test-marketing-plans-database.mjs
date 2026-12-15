@@ -340,6 +340,7 @@ await check('turned-down content goes back to whoever sent it, with the note, an
   assert.equal(mine[0].url, `/m/content/${post}`);
   assert.equal(mine[0].note, 'السعر في التصميم قديم');
   assert.equal(mine[0].title_ar, 'منشور الافتتاح');
+  assert.equal(await scalar(`select title_ar from notifications where id=$1`, [mine[0].id]), 'أُعيد إليك للتعديل: منشور الافتتاح');
   // Nobody else sees it, and only its owner clears it.
   assert.deepEqual(await rpc('manager', 'app_mkt_returned_mine'), []);
   await rpc('manager', 'app_mkt_returned_done', mine[0].id);

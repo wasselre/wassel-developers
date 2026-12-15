@@ -24,7 +24,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The client id a chat links to, stored as a string or a one-item list. */
 export function chatClientLink(data: Record<string, unknown>): string | null {
   const raw = Array.isArray(data.client_link) ? data.client_link[0] : data.client_link;
-  return typeof raw === 'string' && raw !== '' ? raw : null;
+  // The server answers in lower case; a link stored otherwise must still find its answer.
+  return typeof raw === 'string' && raw !== '' ? raw.toLowerCase() : null;
 }
 
 export type ClientLinkState = 'client' | 'deleted' | 'none' | 'pending';

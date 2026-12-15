@@ -90,14 +90,16 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
   // project record, which goes stale («8 available of 8» while one was requested).
   // Offered units with a price offer sent are open but not «available» (the shared unit's under_offer: open − available).
   const offers = counted ? Math.max(0, (counted.open ?? counted.available) - counted.available) : 0;
-  const arMore = (n: number, words: string) => (n === 1 ? `ووحدة واحدة ${words}` : `و${num(n)} ${words}`);
+  // «ووحدة واحدة عليها…», «ووحدتان عليهما…», «و3 وحدات عليها…», «و11 وحدة عليها…».
+  const arMore = (n: number, what: string) => n === 1 ? `ووحدة واحدة عليها ${what}` : n === 2 ? `ووحدتان عليهما ${what}`
+    : n <= 10 ? `و${num(n)} وحدات عليها ${what}` : `و${num(n)} وحدة عليها ${what}`;
   const units = counted && counted.total > 0
     ? t([`${num(counted.available)} متاحة من ${num(counted.total)}`,
-        ...(offers ? [arMore(offers, 'عليها عرض سعر')] : []),
-        ...(counted.requested ? [arMore(counted.requested, 'عليها طلب حجز')] : [])].join('، '),
+        ...(offers ? [arMore(offers, 'عرض سعر')] : []),
+        ...(counted.requested ? [arMore(counted.requested, 'طلب حجز')] : [])].join('، '),
       [`${num(counted.available)} of ${num(counted.total)} available`,
         ...(offers ? [`${num(offers)} with a price offer sent`] : []),
-        ...(counted.requested ? [`${num(counted.requested)} reservation requested`] : [])].join('; '))
+        ...(counted.requested ? [`${num(counted.requested)} with a reservation request`] : [])].join('; '))
     : null;
   // Content counts a requested unit as available (_rollup_status_is, 20261007111625); say so when the numbers differ.
   const quoted = facts.counts?.available_units != null && Number.isFinite(Number(facts.counts.available_units)) ? Number(facts.counts.available_units) : null;

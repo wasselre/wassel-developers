@@ -104,8 +104,8 @@ const project: ProjectMarketing = {
     link: '/m/plans' },
   competition: null,
   read: { plan: true, competition: true },
-  // One unit has a price offer sent (open − available) and one a reservation request, so the tab's units line shows both.
-  units: { total: 8, available: 5, open: 6, requested: 1 },
+  // Two units have a price offer sent (open − available) and three a reservation request, so the tab's units line shows both, in the plural.
+  units: { total: 12, available: 6, open: 8, requested: 3 },
   can: { results: true, facts: true, plans: true, market: true, campaigns: true },
 };
 

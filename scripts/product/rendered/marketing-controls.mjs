@@ -65,7 +65,7 @@ async function main() {
         if (full) {
           // The project page's «التسويق» tab: the units line names units with a price offer sent and with a reservation request.
           await open('/m/fixture/project-tab');
-          const line = t('5 of 8 available; 1 with a price offer sent; 1 reservation requested', '5 متاحة من 8، ووحدة واحدة عليها عرض سعر، ووحدة واحدة عليها طلب حجز');
+          const line = t('6 of 12 available; 2 with a price offer sent; 3 with a reservation request', '6 متاحة من 12، ووحدتان عليهما عرض سعر، و3 وحدات عليها طلب حجز');
           await page.getByText(line, { exact: false }).first().waitFor();
           await layout('project-tab');
         }

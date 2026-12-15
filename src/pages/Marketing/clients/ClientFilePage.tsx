@@ -308,7 +308,8 @@ function loadNames(): Promise<void> {
 function useNames() {
   const ar = useStandardLanguage() === 'ar';
   const store = useSyncExternalStore((l) => { namesListeners.add(l); return () => { namesListeners.delete(l); }; }, () => namesStore);
-  useEffect(() => { if (!namesStore.names && !namesStore.failed) loadNames().catch(() => {}); }, []);
+  // Each new reader tries again after a failure, so a view-only file page never keeps the general words for good.
+  useEffect(() => { if (!namesStore.names && !namesLoading) loadNames().catch(() => {}); }, []);
   const { names } = store;
   return {
     role: (id: string) => { const r = names?.roles.get(id); return r ? personLabel(r, ar) : (ar ? 'دور' : 'A role'); },
@@ -319,7 +320,8 @@ function useNames() {
     failed: store.failed,
     failures: store.failures,
     // Resolves once loaded, rejects when the retry fails too, so the banner can say so.
-    retry: () => { namesSet({ ...namesStore, failed: false }); return loadNames(); },
+    // The failure stays until a read succeeds, so the banner keeps its Retry (and the focus on it) while it runs and can say a retry failed.
+    retry: () => loadNames(),
   };
 }
 

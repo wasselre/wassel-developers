@@ -107,7 +107,7 @@ function FactsSection({ facts, units: counted, ar, aside }: { facts: ProjectFact
   // project record, which goes stale («8 available of 8» while one was requested).
   const units = counted && counted.total > 0
     ? t(`${num(counted.available)} متاحة من ${num(counted.total)}${counted.requested ? `، و${num(counted.requested)} عليها طلب حجز` : ''}`,
-      `${num(counted.available)} available of ${num(counted.total)}${counted.requested ? `; ${num(counted.requested)} with a reservation request` : ''}`)
+      `${num(counted.available)} of ${num(counted.total)} available${counted.requested ? `; ${num(counted.requested)} reservation requested` : ''}`)
     : null;
   const approval = facts.approved_version == null ? t('لم يعتمدها أحد بعد.', 'Nobody has approved them yet.')
     : facts.current ? t(`معتمدة كما هي (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'ar')}).`, `Approved as they stand (${dayWords(facts.approved_at?.slice(0, 10) ?? null, 'en')}).`)

@@ -1,7 +1,7 @@
 import type { TikTokAdsApi, SnapchatAdsApi, XAdsApi } from "@/lib/adRoutes/client";
 import { SpendingProtection } from "./SpendingProtection";
 import XCampaigns from "./XCampaigns";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
@@ -65,7 +65,9 @@ export function paidAdsReason(reason: string | null | undefined, connectOn: bool
  * live and changing a budget spend money, so each has its own permission as well as
  * its own switch. The server refuses what the buttons hide.
  */
-export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAdsApi; routeApis?: { tiktok?: TikTokAdsApi; snapchat?: SnapchatAdsApi; x?: XAdsApi } }) {
+export function PaidAdsPage({ api = paidAdsApi, routeApis = {}, title, views }: { api?: PaidAdsApi; routeApis?: { tiktok?: TikTokAdsApi; snapchat?: SnapchatAdsApi; x?: XAdsApi };
+  /** Shown as the «المنصات» view of /m/campaigns: that page's title and its view switch sit in this page's one head. */
+  title?: string; views?: ReactNode }) {
   const s = useStudio();
   const navigate = useNavigate();
   const addToast = useAppStore((x) => x.addToast);
@@ -163,7 +165,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
 
   return (
     <div className="mw-page cl">
-      <MarketingPageHead title={s.text("الإعلانات المدفوعة", "Paid ads")}
+      <MarketingPageHead title={title ?? s.text("الإعلانات المدفوعة", "Paid ads")} views={views}
         help={s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}
         primary={canManage ? { label: s.text("حملة جديدة", "New campaign"), onClick: () => setCreating(true) } : undefined}
         secondary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy: refreshing, onClick: refreshNumbers }}

@@ -34,7 +34,8 @@ function PlacementNames({ keys, ar }: { keys: string[]; ar: boolean }) {
   return <>{keys.map((key) => { const place = catalog.data?.find((x) => x.key === key); return place ? placementName(place, ar) : key; }).join(" · ")}</>;
 }
 
-export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } = {}) {
+/** embedded: shown as the «المحتوى» tab of the campaign page (campaigns/CampaignPage.tsx), which has the page head. */
+export function CampaignDetail({ campaignApi, embedded = false }: { campaignApi?: CampaignApis; embedded?: boolean } = {}) {
   const s = useStudio();
   const canList = useHas("marketing", "campaigns.view");
   const { campaignId } = useParams();
@@ -92,7 +93,9 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
   return (
     <>
       <CampaignLive apis={campaignApi}
-        head={(status) => (
+        head={(status) => embedded ? (
+          <div className="campaign-embedded-actions"><MarketingButton className="app-btn" onClick={() => setCreating(true)}>{s.text("إضافة محتوى", "Add content")}</MarketingButton></div>
+        ) : (
           <MarketingPageHead title={c.name} kind={c.ref} tags={status ? [status] : undefined}
             back={<Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
               {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}

@@ -108,8 +108,9 @@ const MarketingPackages = lazy(() => import('@/pages/Marketing/content/PackagesP
 const MarketingOutdated = lazy(() => import('@/pages/Marketing/content/OutdatedPage').then((m) => ({ default: m.OutdatedPage })));
 const MarketingStyles = lazy(() => import('@/pages/Marketing/content/StylesPage').then((m) => ({ default: m.StylesPage })));
 const MarketingReadiness = lazy(() => import('@/pages/Marketing/workspace/ReadinessPage').then((m) => ({ default: m.ReadinessPage })));
-const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
-const CampaignDetail = lazy(() => import('@/pages/Marketing/CampaignDetail').then((m) => ({ default: m.CampaignDetail })));
+const MarketingCampaigns = lazy(() => import('@/pages/Marketing/campaigns/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
+const MarketingNewCampaign = lazy(() => import('@/pages/Marketing/campaigns/NewCampaignPage').then((m) => ({ default: m.NewCampaignPage })));
+const MarketingCampaign = lazy(() => import('@/pages/Marketing/campaigns/CampaignPage').then((m) => ({ default: m.CampaignPage })));
 const SocialAccounts = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialAccounts })));
 const SocialResults = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialResults })));
 const ContentTasks = lazy(() => import('@/pages/Marketing/studio/requests/ContentTasks').then((m) => ({ default: m.ContentTasks })));
@@ -648,8 +649,9 @@ export default function App() {
             <Route path="/m/rules/:ruleId" element={<RequirePageAccess pageId="marketing_rules"><MarketingRule /></RequirePageAccess>} />
             <Route path="/m/clients" element={<RequirePageAccess pageId="marketing_clients"><MarketingClients /></RequirePageAccess>} />
             <Route path="/m/clients/:clientId" element={<RequirePageAccess pageId="marketing_clients"><MarketingClientFile /></RequirePageAccess>} />
-            <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><PaidAdsPage /></div></RequirePageAccess>} />
-            <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><div className="contents currency-letters"><CampaignDetail /></div></RequirePageAccess>} />
+            <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><MarketingCampaigns /></div></RequirePageAccess>} />
+            <Route path="/m/campaigns/new" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><MarketingNewCampaign /></div></RequirePageAccess>} />
+            <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><div className="contents currency-letters"><MarketingCampaign /></div></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
             <Route path="/m/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
             <Route path="/m/ad-reviews" element={<Navigate to="/m/campaigns" replace />} />

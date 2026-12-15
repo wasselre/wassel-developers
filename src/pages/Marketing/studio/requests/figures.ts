@@ -3,7 +3,7 @@
  * as the My work view, so the two always agree. Late work can be asked of one person or of everyone; what is in
  * production or approved is the whole team's, so those two open All content, where the number is the number of rows.
  */
-export type RequestsView = 'mine' | 'all' | 'batches';
+export type RequestsView = 'mine' | 'all';
 export type Figure = 'mine' | 'production' | 'overdue' | 'approved';
 export interface Shown { view: RequestsView; figure: Exclude<Figure, 'mine'> | null }
 

@@ -40,7 +40,15 @@ export function PostBrief({ value, fallback, ar, onChange }: { value?: string; f
   );
 }
 
-export function BatchPlanner({ onClose }: { onClose: () => void }) {
+/**
+ * Makes a month's (or a period's) posts in one go. Opened from a monthly plan («اصنع منشورات الشهر»): `range` is the
+ * plan's month and `onCreated` gathers the new batch's posts into that plan (docs/marketing/plans.md).
+ */
+export function BatchPlanner({ onClose, range, onCreated }: {
+  onClose: () => void;
+  range?: { starts_on: string; ends_on: string; name?: string };
+  onCreated?: (batchId: string) => void | Promise<void>;
+}) {
   const s = useStudio();
   const api = useMarketingApi(useContext(MarketingFormApiContext)), fence = useMarketingFence();
   const canPlan = useHas("marketing", "content.plan");
@@ -49,11 +57,11 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const start = firstOfNextMonth();
   const [initial] = useState<BatchPlan>(() => ({
     id: crypto.randomUUID(),
-    name: "", starts_on: iso(start), ends_on: iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0))),
+    name: range?.name ?? "", starts_on: range?.starts_on ?? iso(start), ends_on: range?.ends_on ?? iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0))),
     time: "10:00", purpose: "organic", project_id: s.project || null, campaign_id: null, brief: "",
     week: { 0: [{ placements: ["instagram_feed", "facebook_feed"], format: "image" }] }, overrides: {},
   }));
-  const [plan, setPlan, clearDraft] = useMarketingDraft('marketing-batch-plan', initial, { ready: catalogRead.data !== null, canEdit: canPlan, version: 'new-batch', clean: (value) => {
+  const [plan, setPlan, clearDraft] = useMarketingDraft(range ? `marketing-batch-plan-${range.starts_on}` : 'marketing-batch-plan', initial, { ready: catalogRead.data !== null, canEdit: canPlan, version: 'new-batch', clean: (value) => {
     const row = value && typeof value === 'object' ? value as Record<string, unknown> : {};
     const text = (key: string, fallback = '') => typeof row[key] === 'string' ? row[key] as string : fallback;
     const date = (key: string, fallback: string) => { const raw = text(key); const parsed = new Date(raw + 'T00:00:00Z'); return /^\d{4}-\d{2}-\d{2}$/.test(raw) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === raw ? raw : fallback; };
@@ -142,7 +150,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
     operation.current = true; failedAction.current = action; setError(null); setWorking(true);
     try {
       if (action === 'preview') { const result = await api.previewBatch(plan); fence.assert(); setPreview(result); }
-      else { await api.createBatch(plan); fence.assert(); clearDraft(initial); await s.reload().catch(() => {}); fence.assert(); onClose(); }
+      else { await api.createBatch(plan); fence.assert(); clearDraft(initial); if (onCreated && plan.id) await onCreated(plan.id); await s.reload().catch(() => {}); fence.assert(); onClose(); }
       return true;
     } catch (reason) { if (fence.current()) setError(marketingSafeError(reason, s.ar)); return false; }
     finally { operation.current = false; if (fence.current()) setWorking(false); }

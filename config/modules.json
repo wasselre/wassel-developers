@@ -311,6 +311,8 @@
       ],
       "apiPrefixes": ["/api/connect/", "/api/marketing-studio", "/api/marketing-engagement", "/api/webhook/marketing-engagement"],
       "permissionPrefixes": [
+        { "kind": "marketing", "prefix": "agent_log." },
+        { "kind": "marketing", "prefix": "approvals." },
         { "kind": "marketing", "prefix": "assets." },
         { "kind": "marketing", "prefix": "attribution." },
         { "kind": "marketing", "prefix": "campaigns." },

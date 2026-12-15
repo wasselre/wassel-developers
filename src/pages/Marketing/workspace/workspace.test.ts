@@ -110,10 +110,12 @@ describe('one bar of seven sections', () => {
     expect(tabDestination(results, postResultsOnly)).toBe('/m/social/results');
     expect(visibleTabs(role([]))).toEqual([]);
   });
-  it('opens an empty section at a view with content, and its own page only without one', () => {
+  it('opens Plans at the plans now that it holds them, and at Projects for a role without them', () => {
     const plans = WORKSPACE_TABS.find((t) => t.key === 'plans')!;
-    expect(tabDestination(plans, role(['plans.view', 'facts.view']))).toBe('/m/projects');
+    expect(plans.pending).toBeUndefined();
+    expect(tabDestination(plans, role(['plans.view', 'facts.view']))).toBe('/m/plans');
     expect(tabDestination(plans, role(['plans.view']))).toBe('/m/plans');
+    expect(tabDestination(plans, role(['facts.view']))).toBe('/m/projects');
     const market = WORKSPACE_TABS.find((t) => t.key === 'market')!;
     expect(tabDestination(market, role(['market_watch.view', 'market_watch.competitors_view']))).toBe('/m/market');
     expect(tabDestination(market, role(['market_watch.view', 'market_watch.opportunities_view']))).toBe('/m/market/opportunities');

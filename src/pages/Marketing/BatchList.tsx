@@ -12,10 +12,12 @@ import { StudioCard, StudioFacts, StudioGrid } from './studio/pieces';
 import './studio/requests/requests.css';
 import { MarketingReadFeedback, marketingFailure, useMarketingApi, useMarketingFence, useMarketingRead } from './MarketingFeedback';
 
-export function BatchList() {
+/** `only`: the batches of one plan (a monthly plan's page), each still undone here while its posts are unstarted. */
+export function BatchList({ only }: { only?: string[] } = {}) {
   const s = useStudio(), api = useMarketingApi(useContext(MarketingFormApiContext)), fence = useMarketingFence();
   const canPlan = useHas('marketing', 'content.plan');
-  const q = useMarketingRead(() => api.batches());
+  const all = useMarketingRead(() => api.batches());
+  const q = only ? { ...all, data: all.data?.filter((row) => only.includes(row.id)) ?? null } : all;
   const [confirming, setConfirming] = useState<string | null>(null), [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ name: string; out: UndoResult } | null>(null);
   const operation = useRef(false), current = useRef({ canPlan, batches: q.data }); current.current = { canPlan, batches: q.data };

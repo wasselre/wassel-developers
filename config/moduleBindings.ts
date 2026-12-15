@@ -521,6 +521,14 @@ export const modulesConfig = {
       "permissionPrefixes": [
         {
           "kind": "marketing",
+          "prefix": "agent_log."
+        },
+        {
+          "kind": "marketing",
+          "prefix": "approvals."
+        },
+        {
+          "kind": "marketing",
           "prefix": "assets."
         },
         {

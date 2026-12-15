@@ -9,13 +9,15 @@ import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import type { StudioShellApi } from '../pages/Marketing/StudioWorkspace';
-import { PlansPage } from '../pages/Marketing/frame/SectionPending';
 import { CompetitorsPage } from '../pages/Marketing/market/CompetitorsPage';
 import { installMarketFixture } from './marketFixture';
 import { InboxPage as EngagementPage } from '../pages/Marketing/engagement/InboxPage';
 import { ThreadPage as EngagementThreadPage } from '../pages/Marketing/engagement/ThreadPage';
 import { AnalysisPage as EngagementAnalysisPage } from '../pages/Marketing/engagement/AnalysisPage';
 import { EngagementPreview } from './engagementPreview';
+import { PlansPage } from '../pages/Marketing/plans/PlansPage';
+import { PlanPage } from '../pages/Marketing/plans/PlanPage';
+import './screens/mktplans/plansFixture';
 import { useStudio } from '../pages/Marketing/StudioWorkspace';
 import { CampaignCardLive, CampaignLive, type CampaignApis } from '../pages/Marketing/StudioCampaignView';
 import { ContentTable } from '../pages/Marketing/studio/requests/ContentTable';
@@ -50,7 +52,7 @@ const ROLES: Record<string, MyAccess> = {
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
     'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library', 'assets.add',
     // The seven-section frame's own keys, as 20261217600000_marketing_frame_sections.sql seeds them from the keys above.
-    'plans.view', 'engagement.view', 'market_watch.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'performance.posts_view',
+    'plans.view', 'plans.manage', 'plans.budget', 'plans.suggest', 'plans.approve', 'approvals.view', 'agent_log.view', 'engagement.view', 'market_watch.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'performance.posts_view',
     // «السوق» (20261220300000_marketing_market.sql seeds them from the keys above).
     'market_watch.competitors_view', 'market_watch.opportunities_view', 'market_watch.indicators_view', 'market_watch.competitors_manage',
     'market_watch.observations_add', 'market_watch.opportunities_add', 'market_watch.opportunities_decide', 'market_watch.settings', 'market_watch.indicators_add']),
@@ -522,6 +524,7 @@ function Preview() {
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
               <Route path="/m/plans" element={<PreviewPageAccess pageId="marketing_plans"><PlansPage /></PreviewPageAccess>} />
+              <Route path="/m/plans/:planId" element={<PreviewPageAccess pageId="marketing_plans"><PlanPage /></PreviewPageAccess>} />
               <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPreview><EngagementPage /></EngagementPreview></PreviewPageAccess>} />
               <Route path="/m/engagement/analysis" element={<PreviewPageAccess pageId="marketing_engagement_analysis"><EngagementPreview><EngagementAnalysisPage /></EngagementPreview></PreviewPageAccess>} />
               <Route path="/m/engagement/:threadId" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPreview><EngagementThreadPage /></EngagementPreview></PreviewPageAccess>} />

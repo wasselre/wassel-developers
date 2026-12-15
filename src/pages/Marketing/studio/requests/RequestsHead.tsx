@@ -6,9 +6,12 @@ import type { RequestsView } from './figures';
 
 export const REQUESTS_VIEW = 'requests-view', REQUESTS_PANEL = 'requests-panel';
 
-/** The page's head: its three views, New content, and Plan a batch beside it (P13.S1). */
-export function RequestsHead({ view, onView, canPlan, onNew, onPlan }: {
-  view: RequestsView; onView: (view: RequestsView) => void; canPlan: boolean; onNew: () => void; onPlan: () => void;
+/**
+ * The page's head: its two views and New content (P13.S1). A month's regular posts are made from its monthly plan in Plans
+ * («اصنع منشورات الشهر»), which replaced the batches view here (docs/marketing/plans.md).
+ */
+export function RequestsHead({ view, onView, canPlan, onNew }: {
+  view: RequestsView; onView: (view: RequestsView) => void; canPlan: boolean; onNew: () => void;
 }) {
   const s = useStudio();
   return (
@@ -24,10 +27,8 @@ export function RequestsHead({ view, onView, canPlan, onNew, onPlan }: {
           items={[
             { key: 'mine', label: s.text('مهامي', 'My work') },
             { key: 'all', label: s.text('جميع المحتوى', 'All content') },
-            ...(canPlan ? [{ key: 'batches', label: s.text('الدفعات', 'Batches') }] : []),
           ]} />}
         primary={canPlan ? { label: s.text('محتوى جديد', 'New content'), onClick: onNew } : undefined}
-        secondary={canPlan ? { label: s.text('تخطيط دفعة', 'Plan a batch'), onClick: onPlan } : undefined}
       />
       <SocialNav />
     </>

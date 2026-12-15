@@ -8,8 +8,6 @@ import { captureTaskPageReturn, restoreTaskPageReturn, type TaskPageReturn } fro
 import { viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useHas } from '@/lib/access/useAccess';
 import { approved, filterContent, openTask, overdue } from '@/lib/marketingOS/app';
-import { BatchList } from '../../BatchList';
-import { BatchPlanner } from '../../BatchPlanner';
 import { dateText, useStudio } from '../../StudioWorkspace';
 import { useTight } from '../useTight';
 import { takeNewContent } from './address';
@@ -21,13 +19,12 @@ import { RequestsHead, REQUESTS_PANEL, REQUESTS_VIEW } from './RequestsHead';
 import { RequestsList } from './RequestsList';
 import './requests.css';
 
-/** Requests: what the team has to make, as My work, All content or Batches, and New content in the page's place. */
+/** Requests: what the team has to make, as My work or All content, and New content in the page's place. */
 export function ContentTasks() {
   const s = useStudio();
   const canPlan = useHas('marketing', 'content.plan');
   const location = useLocation(), nav = useNavigate();
   const address = takeNewContent(location.search);
-  const [planning, setPlanning] = useState(false);
   const [creating, setCreating] = useState(address.asked);
   const [shown, setShown] = useState<Shown>({ view: location.pathname === '/m/my-work' ? 'mine' : 'all', figure: null });
   const [f, setF] = useState<RequestFilters>(NO_FILTERS);
@@ -52,7 +49,7 @@ export function ContentTasks() {
   const { box, tight } = useTight<HTMLDivElement>(900);
   if (task) return <NewContent onClose={() => setCreating(false)} />;
 
-  const view = shown.view === 'batches' && !canPlan ? 'all' : shown.view, mine = view === 'mine', { figure } = shown;
+  const view = shown.view, mine = view === 'mine', { figure } = shown;
   const listed = filterContent(s.data, { ...f, project: s.project, overdue: figure === 'overdue' }, mine, s.userId);
   const items = figure === 'production' ? listed.filter((c) => openTask(c, s.data.tasks))
     : figure === 'approved' ? listed.filter((c) => approved(c, s.data.tasks)) : listed;
@@ -68,10 +65,9 @@ export function ContentTasks() {
   const standalone = s.data.standalone.filter((t) => t.status === 'open' && (!mine || t.assignee_user_id === s.userId) && (!s.project || t.project_id === s.project));
   return (
     <div ref={box} className="rq-page" data-tight={tight || undefined}>
-      <RequestsHead view={view} onView={(next) => setShown(openView(shown, next))} canPlan={canPlan} onNew={create} onPlan={() => setPlanning(true)} />
+      <RequestsHead view={view} onView={(next) => setShown(openView(shown, next))} canPlan={canPlan} onNew={create} />
       <div className="rq-panel" id={REQUESTS_PANEL} role="tabpanel" aria-labelledby={viewSwitchTabId(REQUESTS_VIEW, view)}>
-        {view === 'batches' ? <BatchList /> : (
-          <>
+        <>
             <div className="standard-key-figures" role="group" aria-label={s.text('أرقام الطلبات', 'Request figures')}>
               {figures.map(({ key, label, value }) => (
                 <KeyFigure key={key} label={label} value={value} tone={key === 'overdue' && value > 0 ? 'danger' : 'default'}
@@ -110,10 +106,8 @@ export function ContentTasks() {
                 ))}
               </details>
             )}
-          </>
-        )}
+        </>
       </div>
-      {planning && <BatchPlanner onClose={() => setPlanning(false)} />}
     </div>
   );
 }

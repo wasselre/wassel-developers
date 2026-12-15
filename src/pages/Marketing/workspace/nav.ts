@@ -39,7 +39,7 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   {
     // Coordinator decision (owner may reverse): the projects' marketing facts sit with the plans until the project page's
     // Marketing tab in Projects & Inventory replaces them; there is no second project page.
-    key: 'plans', to: '/m/plans', ar: 'الخطط', en: 'Plans', Icon: ClipboardList, page: 'marketing_plans', pending: true,
+    key: 'plans', to: '/m/plans', ar: 'الخطط', en: 'Plans', Icon: ClipboardList, page: 'marketing_plans',
     owns: ['/m/plans', '/m/projects', '/m/clients'],
     links: [
       { to: '/m/plans', ar: 'الخطط', en: 'Plans', page: 'marketing_plans', owns: ['/m/plans'] },

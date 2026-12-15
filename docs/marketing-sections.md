@@ -7,7 +7,7 @@ Every page kept its address when it moved into a section, so old links still ope
 | Section | Address | Views (address: opens with) |
 | --- | --- | --- |
 | «الرئيسية» Home | `/m` | Home and readiness: `overview.view` |
-| «الخطط» Plans | `/m/plans` | Plans: `plans.view` (empty until the plans session fills it). Projects' marketing facts `/m/projects`: `facts.view`, until the project page's Marketing tab in Projects & Inventory replaces it |
+| «الخطط» Plans | `/m/plans` | Plans: `plans.view`; the plans themselves in `docs/marketing/plans.md`. Projects' marketing facts `/m/projects`: `facts.view`, until the project page's Marketing tab in Projects & Inventory replaces it |
 | «الحملات» Campaigns | `/m/campaigns` | Campaigns: `campaigns.view`. Rules `/m/rules`: `rules.view`. Spend `/m/spend`: `ads.spend_view`. Connections `/m/connections`: `marketing.connections_manage` or `campaigns.view` |
 | «المحتوى» Content | `/m/content` | Requests: every member. Writer `/m/studio`: `studio.view`. Designer `/m/studio/designer`: `designer.view`. Brochures `/m/studio/brochures`: `studio.brochure_make` or `.brochure_release`. Brand `/m/studio/brand`: `studio.brand_view`. Marketing material `/m/library`: `assets.library`. Calendar `/m/calendar`: `content.calendar_view`. Publishing `/m/publishing`: `content.publishing_view`. Publishing accounts `/m/social`: `content.accounts_view`. Packages `/m/packages`: `content.packages_view`. Outdated materials `/m/outdated`: `content.outdated_view`. Styles `/m/styles`: `content.styles_view` (`docs/marketing/content.md`) |
 | «التفاعل» Engagement | `/m/engagement` | `engagement.view` (empty until the engagement session fills it) |

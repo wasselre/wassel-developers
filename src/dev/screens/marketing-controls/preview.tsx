@@ -6,7 +6,10 @@ import { MarketingPageTitle } from '@/pages/Marketing/StandardControls';
 import { expandPlan, requiredSizes, type BatchSummary, type BatchPreview, type BatchPlan } from '@/lib/marketingOS/planning';
 import { MarketingFormApiContext, PresetEditor, NewCampaign, type MarketingFormApi } from '@/pages/Marketing/StudioForms';
 /** DEV-only actual Marketing components, typed local fixtures; no actual providers, roles or business writes. */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { BatchPlanner } from '@/pages/Marketing/BatchPlanner';
+import { BatchList } from '@/pages/Marketing/BatchList';
+import { Button } from '@/components/ui/standard/Button';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { marketingStudioFixture as studio } from '@/dev/marketingPreview';
@@ -113,6 +116,8 @@ function LiveCampaignFixture() { return <><MarketingPageTitle>TEST linked campai
   workflow={<MetaWorkflowPanel campaignId={campaign.LIVE} objective="traffic" lifetimeBudget={300} destination="website" url="https://example.com/" items={[{ id: 'linked-content', title: 'TEST approved design', approved: true }]} ar={language === 'ar'} api={linkedWorkflowApi} linked />} /></>; }
 function CampaignFixture() { const nav = useNavigate(); return <><MarketingPageTitle>Campaign</MarketingPageTitle><NewCampaign onClose={() => nav('/m/content')} /></>; }
 function PresetFixture() { const nav = useNavigate(); return <><MarketingPageTitle>Preset</MarketingPageTitle><PresetEditor onClose={() => nav('/m/content')} /></>; }
+// The batch planner now opens from a monthly plan (/m/plans/:id); this fixture keeps its refusals and undo checked alone.
+function BatchesFixture() { const [open, setOpen] = useState(false), [made, setMade] = useState(0); return <><MarketingPageTitle>{language === 'ar' ? 'الدفعات' : 'Batches'}</MarketingPageTitle><Button onClick={() => setOpen(true)}>{language === 'ar' ? 'تخطيط دفعة' : 'Plan a batch'}</Button><BatchList key={made} />{open && <BatchPlanner onClose={() => setOpen(false)} onCreated={async () => setMade((n) => n + 1)} />}</>; }
 function Preview() {
   useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, []);
   return <BrowserRouter><UndoProvider><WriterApiProvider value={writer}><DesignerApiProvider value={designer}><MarketingFormApiContext.Provider value={forms}>
@@ -125,7 +130,7 @@ function Preview() {
         <Route path="/m/studio/profiles" element={<ProfilesPage />} /><Route path="/m/studio/profiles/:profileId" element={<ProfilePage />} /><Route path="/m/studio/learn" element={<LearnPage />} /><Route path="/m/studio/brand" element={<BrandPage />} />
         <Route path="/m/studio/designer" element={<DesignerHome />} /><Route path="/m/studio/designer/designs/:designId" element={<DesignPage />} />
         <Route path="/m/studio/designer/profiles" element={<DesignProfilesPage />} /><Route path="/m/studio/designer/profiles/:profileId" element={<DesignProfilePage />} /><Route path="/m/studio/designer/learn" element={<DesignLearnPage />} />
-        <Route path="/m/fixture/linked-campaign" element={<LiveCampaignFixture />} /><Route path="/m/fixture/campaign" element={<CampaignFixture />} /><Route path="/m/fixture/preset" element={<PresetFixture />} /><Route path="/m/settings" element={<MarketingStudioSettings />} /><Route path="/m/content" element={<ContentTasks />} /><Route path="/m/content/:contentId" element={<ContentDetail />} /><Route path="/m/campaigns/:campaignId" element={<CampaignDetail campaignApi={workspace.campaignApis} />} /><Route path="/m/publishing" element={<OrganicPublishing />} />
+        <Route path="/m/fixture/linked-campaign" element={<LiveCampaignFixture />} /><Route path="/m/fixture/campaign" element={<CampaignFixture />} /><Route path="/m/fixture/preset" element={<PresetFixture />} /><Route path="/m/fixture/batches" element={<BatchesFixture />} /><Route path="/m/settings" element={<MarketingStudioSettings />} /><Route path="/m/content" element={<ContentTasks />} /><Route path="/m/content/:contentId" element={<ContentDetail />} /><Route path="/m/campaigns/:campaignId" element={<CampaignDetail campaignApi={workspace.campaignApis} />} /><Route path="/m/publishing" element={<OrganicPublishing />} />
         <Route path="*" element={<WriterHome />} />
       </Route>
     </Routes></main></div></div>

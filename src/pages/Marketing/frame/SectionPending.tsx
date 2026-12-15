@@ -19,13 +19,8 @@ interface Pending {
   next?: { to: string; label: [string, string] };
 }
 
-const PENDING: Partial<Record<SectionKey, Pending>> = {
-  plans: {
-    message: ['هنا ستظهر خطط التسويق كلها على خط زمني واحد: السنوية، وخطط إطلاق المشاريع، والموسمية، والشهرية.',
-      'Every marketing plan will appear here on one timeline: annual, project launch, seasonal and monthly.'],
-    next: { to: '/m/calendar', label: ['افتح تقويم المحتوى', 'Open the content calendar'] },
-  },
-};
+// Every section is built now; a new section that is not yet built adds its line here.
+const PENDING: Partial<Record<SectionKey, Pending>> = {};
 
 export function SectionPending({ section }: { section: SectionKey }) {
   const { text } = useStudio();
@@ -45,4 +40,3 @@ export function SectionPending({ section }: { section: SectionKey }) {
   );
 }
 
-export const PlansPage = () => <SectionPending section="plans" />;

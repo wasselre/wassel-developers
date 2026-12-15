@@ -14,8 +14,6 @@ vi.mock('@/lib/studioDesigner/client', () => ({ useDesignerApi: () => ({}) }));
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
 vi.mock('./NewContent', () => ({ NewContent: ({ onClose }: { onClose: () => void }) => <button data-form onClick={onClose} /> }));
-vi.mock('../../BatchList', () => ({ BatchList: () => <p data-batches /> }));
-vi.mock('../../BatchPlanner', () => ({ BatchPlanner: () => null }));
 vi.mock('./RequestsList', () => ({ RequestsList: ({ items }: { items: Content[] }) => <p data-rows={items.map((c) => c.id).join()} /> }));
 
 import { PostSpecEditor } from '../../PlacementPicker';
@@ -123,12 +121,10 @@ describe('the figures are the filters', () => {
     expect(pressFigure({ view: 'mine', figure: 'overdue' }, 'mine')).toEqual({ view: 'all', figure: 'overdue' });
   });
 
-  it('steps aside, with the filters, on Batches', async () => {
+  it('leaves batches to the monthly plans', async () => {
     await page('/m/content');
-    press('Batches');
-    expect(renderer!.root.findAll((node) => node.type === 'p' && node.props['data-batches'])).toHaveLength(1);
-    expect(renderer!.root.findAll((node) => String(node.props.className).includes('standard-key-figure'))).toHaveLength(0);
-    expect(renderer!.root.findAll((node) => node.type === 'input')).toHaveLength(0);
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('Batches');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('Plan a batch');
   });
 });
 

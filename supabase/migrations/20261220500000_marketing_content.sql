@@ -15,7 +15,7 @@
 -- work before, so no one's access changes (coordinator decisions, owner may reverse):
 --   content.packages_view   ← content.view, studio.view, designer.view, studio.brochure_make
 --   content.package_make    ← studio.make, designer.make, studio.brochure_make
---   content.outdated_view   ← content.view, campaigns.view, studio.view, designer.view, studio.brochure_make
+--   content.outdated_view   ← content.view, studio.view, designer.view, studio.brochure_make
 --   content.outdated_update ← content.recheck, studio.make, designer.make
 --   assets.usage_view       ← assets.library
 --   assets.edit_image       ← assets.add

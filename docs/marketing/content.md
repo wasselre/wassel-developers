@@ -21,8 +21,8 @@ from, so the release changes no one's access. The owner switches each per role a
 | --- | --- | --- |
 | `content.packages_view` | «الحزم» `/m/packages` | `content.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
 | `content.package_make` | requesting, moving on and archiving a package | `studio.make`, `designer.make`, `studio.brochure_make` |
-| `content.outdated_view` | «مواد قديمة» `/m/outdated`, and the warning line | `content.view`, `campaigns.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
-| `content.outdated_update` | preparing an update, «ما زالت صحيحة», «لم تعد مستخدمة» | `content.recheck`, `studio.make`, `designer.make` |
+| `content.outdated_view` | «مواد قديمة» `/m/outdated`, and the warning line | `content.view`, `studio.view`, `designer.view`, `studio.brochure_make` |
+| `content.outdated_update` | preparing an update, «ما زالت صحيحة» (a post also needs `content.recheck`), «لم تعد مستخدمة» | `content.recheck`, `studio.make`, `designer.make` |
 | `content.styles_view` | «الأنماط» `/m/styles` | `studio.view`, `designer.view`, `studio.brochure_make` |
 | `content.styles_default` | choosing a client's default style | `studio.brand` |
 | `assets.usage_view` | a picture's versions and uses in the library panel | `assets.library` |

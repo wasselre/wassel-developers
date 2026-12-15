@@ -293,18 +293,24 @@ let namesCache: Promise<{ roles: Map<string, { name_ar: string | null; name_en: 
 function useNames() {
   const ar = useStandardLanguage() === 'ar';
   const [names, setNames] = useState<Awaited<NonNullable<typeof namesCache>> | null>(null);
+  // Counts failed reads, so each new failure is announced again (FailureBanner D7); a failed read is never kept.
+  const [failed, setFailed] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    namesCache ??= Promise.all([marketingClientsApi.roles().catch(() => []), marketingClientsApi.staffCandidates().catch(() => [] as PersonOption[])])
+    namesCache ??= Promise.all([marketingClientsApi.roles(), marketingClientsApi.staffCandidates()])
       .then(([roles, people]) => ({ roles: new Map(roles.map((r) => [r.id, r])), people: new Map(people.map((p) => [p.user_id, p])) }));
     let live = true;
-    namesCache.then((n) => { if (live) setNames(n); }).catch(() => { namesCache = null; });
+    namesCache.then((n) => { if (live) { setNames(n); setFailed(0); } }).catch(() => { namesCache = null; if (live) setFailed((f) => f + 1); });
     return () => { live = false; };
-  }, []);
+  }, [attempt]);
   return {
     role: (id: string) => { const r = names?.roles.get(id); return r ? personLabel(r, ar) : (ar ? 'دور' : 'A role'); },
     person: (id: string) => { const p = names?.people.get(id); return p ? personLabel(p, ar) : (ar ? 'شخص' : 'A person'); },
     roles: names ? [...names.roles.entries()].map(([id, r]) => ({ value: id, label: personLabel(r, ar) })) : [],
     people: names ? [...names.people.values()].map((p) => ({ value: p.user_id, label: personLabel(p, ar) })) : [],
+    loading: !names && failed === 0,
+    failed,
+    retry: () => { setFailed(0); setAttempt((n) => n + 1); },
   };
 }
 
@@ -468,12 +474,25 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
   const { busy, error, run } = useSave(onSaved);
   const title = SUBJECTS.find(([s]) => s === subject)?.[1] ?? ['', ''];
   const empty = steps.findIndex((s) => (s.who === 'person' && !s.user_id) || (s.who === 'role' && !s.role_id));
-  const missing = empty < 0 ? undefined : t(`اختر من يعتمد في الخطوة ${empty + 1}.`, `Choose who approves in step ${empty + 1}.`);
+  const missing = empty < 0 ? undefined
+    : names.failed ? t('تعذّر تحميل الأدوار والأشخاص.', 'The roles and people could not be loaded.')
+      : names.loading ? t('جارٍ تحميل الأدوار والأشخاص…', 'Loading the roles and people…')
+        : t(`اختر من يعتمد في الخطوة ${empty + 1}.`, `Choose who approves in step ${empty + 1}.`);
+  const [closedFailure, setClosedFailure] = useState(0);
+  // A role step added before the roles arrived takes the first role once they do.
+  const firstRole = names.roles[0]?.value ?? '';
+  useEffect(() => {
+    if (firstRole) setSteps((all) => (all.some((s) => s.who === 'role' && !s.role_id) ? all.map((s) => (s.who === 'role' && !s.role_id ? { who: 'role', role_id: firstRole } : s)) : all));
+  }, [firstRole]);
   const set = (i: number, step: ApprovalStep) => setSteps((all) => all.map((s, n) => (n === i ? step : s)));
   return (
     <Overlay open onClose={onClose} title={t(`اعتماد ${title[0]}`, `${title[1]} approval`)}
       primary={{ label: t('حفظ', 'Save'), busy, onClick: () => run(() => marketingClientsApi.saveApprovalPath(clientId, subject, steps)), disabledReason: missing }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose, initialFocus: true }}>
+      {names.failed > 0 && closedFailure !== names.failed && (
+        <FailureBanner message={t('تعذّر تحميل الأدوار والأشخاص. خطواتك ما زالت هنا.', 'The roles and people could not be loaded. Your steps are still here.')}
+          attempt={names.failed} onRetry={names.retry} onClose={() => setClosedFailure(names.failed)} />
+      )}
       {steps.length === 0 && <p className="mc-note">{t('بلا خطوات: لا يُطلب اعتماد غير ما في سير عمل التسويق.', 'No steps: nothing is asked beyond Marketing’s own workflow.')}</p>}
       <ol className="mc-steps">
         {steps.map((step, i) => (
@@ -484,8 +503,11 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
                 set(i, who === 'role' ? { who: 'role', role_id: names.roles[0]?.value ?? '' } : who === 'person' ? { who: 'person', user_id: '' } : { who: 'client', label: '' })} options={[
                 { value: 'role', label: t('دور', 'A role') }, { value: 'person', label: t('شخص', 'A person') }, { value: 'client', label: t('العميل', 'The client') },
               ]} />
-              {step.who === 'role' && <SelectField label={t('الدور', 'Role')} value={step.role_id} onChange={(id) => set(i, { who: 'role', role_id: id })} options={names.roles} />}
-              {step.who === 'person' && <SearchPicker label={t('الشخص', 'Person')} noRecent value={step.user_id} onChange={(id) => set(i, { who: 'person', user_id: id })} options={names.people} />}
+              {step.who === 'role' && <SelectField label={t('الدور', 'Role')} value={step.role_id} onChange={(id) => set(i, { who: 'role', role_id: id })} options={names.roles}
+                disabled={names.loading || names.failed > 0} />}
+              {step.who === 'role' && names.loading && <p className="mc-note">{t('جارٍ تحميل الأدوار…', 'Loading the roles…')}</p>}
+              {step.who === 'person' && <SearchPicker label={t('الشخص', 'Person')} noRecent value={step.user_id} onChange={(id) => set(i, { who: 'person', user_id: id })} options={names.people}
+                disabled={names.loading || names.failed > 0} placeholder={names.loading ? t('جارٍ التحميل…', 'Loading…') : undefined} />}
               {step.who === 'client' && <TextField label={t('من لدى العميل', 'Who at the client')} value={step.label ?? ''} onChange={(label) => set(i, { who: 'client', label })}
                 placeholder={t('مثل: مدير التسويق لدى العميل', 'For example: the client’s marketing manager')} optional
                 hint={staff.length === 0 ? t('يُسجَّل رد العميل بواسطة من أُسند إليه، فأسند أحدًا أولًا.', 'The client’s answer is recorded by someone assigned to it, so assign someone first.') : undefined} />}

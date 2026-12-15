@@ -56,7 +56,10 @@ export async function stagedHeaderFile(value: unknown): Promise<HeaderFile | nul
   const { data, error } = await getServiceSupabase().storage.from(BUCKET).download(v.path);
   if (error || !data) throw invalid();
   const bytes = new Uint8Array(await data.arrayBuffer());
-  if (bytes.byteLength < 8 || !MAGIC[type](bytes)) throw invalid();
+  if (bytes.byteLength < 8 || !MAGIC[type](bytes)) {
+    await dropHeaderFiles([v.path]).catch(() => undefined);
+    throw invalid();
+  }
   if (bytes.byteLength > SAMPLE_MAX_BYTES[type]) throw new HaberchatError(400, `The file must be at most ${sampleLimitText(type)}`, { code: 'TEMPLATE_FILE_TOO_BIG' });
   const name = typeof v.name === 'string' ? v.name.replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 120) : undefined;
   return { type, bytes, staged: v.path, ...(name ? { name } : {}) };

@@ -3,7 +3,7 @@
 // that check the person's permission (migrations 20261103210100 and 20261103210200).
 
 import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
-import { cloudDatabase, cloudFetch } from './client';
+import { cloudDatabase, cloudPreview, cloudFetch } from './client';
 import { fieldLabel, templateFields, templateLayout } from './templateParts';
 
 function db() {
@@ -52,13 +52,37 @@ export interface TemplateHeaderFile { path: string; name?: string }
 /** Meta's own limits for what a message carries (Cloud API media reference, "Supported media types"). */
 export const HEADER_FILE_LIMITS = { IMAGE: 5 * 1024 * 1024, VIDEO: 16 * 1024 * 1024, DOCUMENT: 100 * 1024 * 1024 } as const;
 
-/** Puts a header file in the company's bucket without passing through the server, so a 100 MB PDF fits. */
-export async function uploadHeaderFile(file: File): Promise<TemplateHeaderFile> {
+/** The upload did not reach the bucket; the person may try again with the same file. */
+export class HeaderUploadFailed extends Error {}
+
+/**
+ * Puts a header file in the company's bucket without passing through the server, so a 100 MB PDF fits. It goes to a
+ * one-use signed upload (Supabase Storage `PUT /object/upload/sign/...`) with progress, as src/lib/files/client.ts does.
+ */
+export async function uploadHeaderFile(file: File, onProgress: (fraction: number) => void = () => undefined): Promise<TemplateHeaderFile> {
   const slot = await cloudFetch<{ path: string; token: string }>('/api/whatsapp/cloud-templates', { body: { action: 'upload_slot', type: file.type, size: file.size } });
-  const db = cloudDatabase();
-  if (!db) throw new Error('The file cannot be uploaded here.');
-  const { error } = await db.storage.from('whatsapp-templates').uploadToSignedUrl(slot.path, slot.token, file, { contentType: file.type });
-  if (error) throw new Error(`The file did not upload: ${error.message}`);
+  if (cloudPreview()) {
+    const { error } = await cloudDatabase()!.storage.from('whatsapp-templates').uploadToSignedUrl(slot.path, slot.token, file, { contentType: file.type });
+    if (error) throw new HeaderUploadFailed(error.message);
+    onProgress(1);
+    return { path: slot.path, name: file.name };
+  }
+  const baseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
+  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '';
+  if (!baseUrl || !anonKey) throw new HeaderUploadFailed('storage is not configured');
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `${baseUrl}/storage/v1/object/upload/sign/whatsapp-templates/${slot.path}?token=${encodeURIComponent(slot.token)}`);
+    xhr.setRequestHeader('apikey', anonKey);
+    xhr.setRequestHeader('Authorization', `Bearer ${anonKey}`);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.setRequestHeader('Content-Type', file.type);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total); };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new HeaderUploadFailed(`upload failed (${xhr.status})`)));
+    xhr.onerror = () => reject(new HeaderUploadFailed('network error during upload'));
+    xhr.send(file);
+  });
+  onProgress(1);
   return { path: slot.path, name: file.name };
 }
 
@@ -89,13 +113,13 @@ export const templateFileMissing = (tpl: CloudTemplate) => templateLayout(tpl.co
 export function templateSendError(err: unknown, ar: boolean): string {
   const code = (err as { code?: string | null } | null)?.code;
   if (code === 'TEMPLATE_FILE_MISSING') return ar ? 'ملف عنوان هذا القالب غير محفوظ هنا. أضفه من مساحة واتساب ← القوالب.' : "This template's header file is not kept here. Add it in WhatsApp workspace → Templates.";
-  if (code === 'TEMPLATE_VALUES_CHANGED') return ar ? 'تغيّرت القيم التي يحتاجها القالب بعد تعبئة هذه القيم. راجعها عليه واحفظها من جديد.' : 'The template now asks for different values than the ones filled in. Check them against it and save them again.';
+  if (code === 'TEMPLATE_VALUES_CHANGED') return ar ? 'تغيّرت القيم التي يحتاجها القالب بعد تعبئة هذه القيم. راجعها على القالب الجديد واحفظها من جديد.' : 'The template now asks for different values than the ones filled in. Check them against it and save them again.';
   return err instanceof Error ? err.message : String(err);
 }
 
 /** Sends a template's new wording back to Meta's review; its name and language stay. */
 /** What an edit that asks for other values did: scheduled broadcasts back to drafts, sending ones stopped, flows waiting. */
-export interface TemplateChangeResult { returned: number; stopped: number; flows: number }
+export interface TemplateChangeResult { returned: number; stopped: number; flows: number; paused: number }
 
 export function editTemplate(templateId: string, draft: { category?: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate & { changed?: TemplateChangeResult }> {
   return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'edit', template_id: templateId, draft, ...(headerFile ? { header_upload: headerFile } : {}) } });

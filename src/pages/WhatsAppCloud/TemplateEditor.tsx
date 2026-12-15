@@ -47,7 +47,7 @@ export function headerFileHint(kind: FileKind, ar: boolean, everyMessage = true)
   return ar ? `${types} · حتى ${mb} ميجابايت${sent}` : `${types} · up to ${mb} MB${sent}`;
 }
 
-export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, usesNote, onSubmit, onCancel, onFileProblem }: {
+export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, usesNote, upload, onSubmit, onCancel, onFileProblem }: {
   ar: boolean;
   draft: Draft;
   setDraft: (draft: Draft) => void;
@@ -63,6 +63,8 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
   fileProblem?: string | null;
   /** While editing: the broadcasts and flows that send this template (TemplateUsesNote). */
   usesNote?: ReactNode;
+  /** The chosen header file's upload, when sent: progress, or a failure with a retry (HeaderUpload). */
+  upload?: ReactNode;
 }) {
   const t = (en: string, arText: string) => (ar ? arText : en);
   const editing = draft.templateId !== null;
@@ -170,6 +172,7 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
                 <FileAdder multiple={false} accept={ACCEPT[draft.header]} label={t('Header file', 'ملف العنوان')}
                   hint={headerFileHint(draft.header, ar)}
                   onAdd={chooseFile} />
+                {upload}
                 {fileProblem && <p className="wa-card__line wa-tpl__problem" role="alert">{fileProblem}</p>}
               </div>
             )}

@@ -270,13 +270,23 @@ components, media headers, buttons, authentication templates, supported language
   migration `20261219200000`). Wording, the header's file kind and the order of the buttons are not part of it. A
   broadcast keeps the shape its values were saved for (`params_shape`, set by trigger `wa_broadcast_shape` on every
   draft save, which also refuses scheduling a draft saved for another shape); a flow's template step keeps it in the
-  step (`shape`, written by the step editor; «القيم صحيحة» keeps the values as they are). A send compares the two and
+  step (`shape`, written by the step editor; «اعتماد هذه القيم» keeps the values as they are). A send compares the two and
   refuses another shape (`TEMPLATE_VALUES_CHANGED`), even when the number of values matches; a flow will not switch
   on with such a step (`template_changed`). When an edit here or a refresh from Meta changes a template's shape
-  (`templateShapeChanged`): rows saved before shapes were recorded take the old shape; a scheduled broadcast goes
-  back to drafts (its pending recipients are drawn again on scheduling, any wallet hold is released) and one that is
-  sending stops for the rest, both marked `last_error = 'template_values_changed'` with the reason on their row; the
-  person who edited sees how many were affected.
+  (`templateShapeChanged`, run before the new form is stored so a failure is met again at the next refresh; an edit
+  made here keeps its own form while Meta reviews it), on that template's account only:
+  - broadcasts (`app_whatsapp_template_shape_changed`, under the claim's lock): unfinished ones saved before shapes
+    were recorded take the old shape; a scheduled or sending one filled for another shape goes back to drafts, its
+    pending recipients dropped and whoever was already sent kept, so scheduling it again never sends to them twice
+    (one sending on a wallet hold stops instead, so the hold settles); `last_error = 'template_values_changed'` puts
+    the reason on its row and the next save clears it;
+  - flows: unshaped template steps take the old shape, and a running flow whose published step was filled for another
+    shape is paused (its runs stop at their next step) until the step is checked and the flow switched on again;
+  - the person who edited sees how many broadcasts went back or stopped and how many flows were paused or wait.
+- **Header uploads show progress** beside the file, and a failed upload says so there with «إعادة المحاولة»; the
+  template's sheet stays open while its missing file uploads. Not verified yet: the file service's own size limit on
+  the company stack (self-hosted Supabase storage `FILE_SIZE_LIMIT`, 50 MB by default) must allow 100 MB.
+
 - **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
   and the quality Meta gives.
 - **Egress:** a template's edit names only the template, so the transport and egress guards bind it to a template

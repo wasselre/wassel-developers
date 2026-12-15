@@ -39,7 +39,7 @@ describe('the business profile egress', () => {
     expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4'), 'DELETE', on)).toBe(false);
     // Up to Meta's largest media limit, a 100 MB PDF, and no further.
     expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=sample.pdf&file_length=104857600&file_type=application/pdf`), 'POST', on)).toBe(true);
-    expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=sample.pdf&file_length=1048576000&file_type=application/pdf`), 'POST', on)).toBe(false);
+    expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=sample.pdf&file_length=104857601&file_type=application/pdf`), 'POST', on)).toBe(false);
   });
 
   it('refuses an upload when the deployment has no app id', () => {

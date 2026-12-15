@@ -325,8 +325,8 @@ export default function BroadcastsPage() {
                     : <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>}
                   {broadcast.last_error === 'template_values_changed' && (
                     <span>{broadcast.status === 'draft'
-                      ? t('Back in drafts: the template now asks for different values. Check them and save, then schedule it again.', 'عادت إلى المسودات لأن القيم التي يحتاجها القالب تغيّرت. راجع القيم واحفظها، ثم جدولها من جديد.')
-                      : t('Stopped: the template now asks for different values. Make the broadcast again for the rest.', 'توقفت لأن القيم التي يحتاجها القالب تغيّرت. أنشئ الرسالة من جديد لمن بقي.')}</span>
+                      ? t('Back in drafts: the template now asks for different values. Check them, save and schedule it again; customers who already got it will not get it twice.', 'عادت إلى المسودات لأن القيم التي يحتاجها القالب تغيّرت. راجع القيم واحفظها ثم جدولها من جديد، ولن تصل مرة ثانية إلى من وصلته.')
+                      : t('Stopped: the template now asks for different values, so the customers not yet reached did not get it.', 'توقفت لأن القيم التي يحتاجها القالب تغيّرت، فلم تصل إلى من لم تكن وصلته بعد.')}</span>
                   )}
                   {broadcast.total > 0 && <span>{t('Customers', 'العملاء')}: <bdi>{count(broadcast.total, ar)}</bdi></span>}
                   {broadcast.scheduled_at && <span><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}

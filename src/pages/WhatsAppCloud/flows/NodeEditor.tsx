@@ -258,12 +258,12 @@ export default function NodeEditor({ node, graph, tags, templates, ar, isStart, 
           {chosen && <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-2 text-xs" dir="auto">{templateBody(chosen).text}</p>}
           {chosen && node.shape && node.shape !== shapeOf(chosen.components) && (
             <div role="alert" className="grid gap-2 text-sm text-(--standard-danger)">
-              <p>{t('The template now asks for different values. Check this step\'s values against it; until then this step does not send.', 'تغيّرت القيم التي يحتاجها القالب. راجع قيم هذه الخطوة عليه، ولن تُرسل حتى ذلك.')}</p>
-              <div><Button tone="secondary" onClick={() => onChange({ ...node, params: Array.from({ length: count }, (_, j) => node.params[j] ?? ''), shape: shapeOf(chosen.components) })}>{t('These values are right', 'القيم صحيحة')}</Button></div>
+              <p>{t('The template now asks for different values. Check this step\'s values against the new template, then keep them; the step does not send until then.', 'تغيّرت القيم التي يحتاجها القالب. راجع قيم هذه الخطوة على القالب الجديد ثم اعتمدها، ولن تُرسَل الخطوة قبل ذلك.')}</p>
+              <div><Button tone="secondary" onClick={() => onChange({ ...node, params: Array.from({ length: count }, (_, j) => node.params[j] ?? ''), shape: shapeOf(chosen.components) })}>{t('Keep these values', 'اعتماد هذه القيم')}</Button></div>
             </div>
           )}
           {Array.from({ length: count }, (_, i) => (
-            <Text key={i} label={chosen ? templateBody(chosen).label(i, ar) : `{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')), ...(chosen ? { shape: shapeOf(chosen.components) } : {}) })} />
+            <Text key={i} label={chosen ? templateBody(chosen).label(i, ar) : `{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')), ...(chosen && node.shape === undefined ? { shape: shapeOf(chosen.components) } : {}) })} />
           ))}
         </>
       );

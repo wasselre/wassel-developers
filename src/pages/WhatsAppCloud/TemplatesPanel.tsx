@@ -13,11 +13,12 @@ import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
-import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, loadTemplateUses, uploadHeaderFile, type TemplateChangeResult, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { createTemplate, deleteTemplate, editTemplate, HeaderUploadFailed, keepTemplateFile, loadTemplateUses, uploadHeaderFile, type TemplateChangeResult, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
 import TemplateEditor, { ACCEPT, headerFileHint, headerFileProblem } from './TemplateEditor';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
-import TemplateUsesNote, { usesSummary, type UsesState } from './TemplateUsesNote';
+import HeaderUpload, { type UploadState } from './HeaderUpload';
+import TemplateUsesNote, { broadcastCount, flowCount, usesSummary, type UsesState } from './TemplateUsesNote';
 import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, keptFileFits, LANGUAGES, type Draft } from './templateDraft';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import { qualityLabel, rejectionLabel } from './format';
@@ -104,14 +105,26 @@ function useTemplateUses(templateId: string | null): [UsesState | null, () => vo
 /** What a change of the values a template needs did to what sends it; empty when nothing changed. */
 function changeNote(changed: TemplateChangeResult | undefined, ar: boolean): string {
   if (!changed) return '';
-  const parts: Array<[number, string, string]> = [
-    [changed.returned, 'scheduled broadcasts back in drafts', 'الرسائل المجدولة التي عادت إلى المسودات'],
-    [changed.stopped, 'broadcasts stopped while sending', 'الرسائل التي توقف إرسالها'],
-    [changed.flows, 'flows whose steps wait for their values', 'المسارات التي تنتظر خطواتها تعبئة قيمها'],
-  ];
-  const shown = parts.filter(([n]) => n > 0).map(([n, en, arText]) => `${ar ? arText : en}: ${n}`);
-  if (shown.length === 0) return '';
-  return ar ? `تغيّرت القيم التي يحتاجها القالب. ${shown.join('، ')}.` : `The values it needs changed. ${shown.join(', ')}.`;
+  const en: string[] = [];
+  const arParts: string[] = [];
+  if (changed.returned > 0) {
+    en.push(`${broadcastCount(changed.returned, false)} went back to drafts`);
+    arParts.push(`عادت ${broadcastCount(changed.returned, true)} إلى المسودات`);
+  }
+  if (changed.stopped > 0) {
+    en.push(`${broadcastCount(changed.stopped, false)} stopped sending`);
+    arParts.push(`توقف إرسال ${broadcastCount(changed.stopped, true)}`);
+  }
+  if (changed.paused > 0) {
+    en.push(`${flowCount(changed.paused, false)} paused`);
+    arParts.push(`أُوقف ${flowCount(changed.paused, true)} مؤقتاً`);
+  }
+  if (changed.flows > changed.paused) {
+    en.push(`steps in ${flowCount(changed.flows - changed.paused, false)} wait for their values`);
+    arParts.push(`تنتظر خطوات ${flowCount(changed.flows - changed.paused, true)} مراجعة قيمها`);
+  }
+  if (en.length === 0) return '';
+  return ar ? `تغيّرت القيم التي يحتاجها القالب: ${arParts.join('، ')}.` : `The values it needs changed: ${en.join(', ')}.`;
 }
 
 export default function TemplatesPanel() {
@@ -164,9 +177,10 @@ export default function TemplatesPanel() {
     .filter((tpl) => !query || tpl.name.toLowerCase().includes(query) || templateBody(tpl).text.toLowerCase().includes(query))
     .map((tpl) => ({ ...tpl, id: tpl.template_id, preview: templateBody(tpl).text.replace(/\s+/g, ' ').trim() }));
 
+  /** `work` answering false stopped on its own (a failed upload says so beside its file): no notice, no reload. */
   const act = async (work: () => Promise<unknown>, done: string | (() => string)) => {
     setBusy(true); setError(null); setNotice(null);
-    try { await work(); setNotice(typeof done === 'string' ? done : done()); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
+    try { if ((await work()) === false) return; setNotice(typeof done === 'string' ? done : done()); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   };
   const problem = draft ? fileProblem ?? draftProblem(draft, ar) : null;
   const submit = () => {
@@ -174,7 +188,8 @@ export default function TemplatesPanel() {
     let changed: TemplateChangeResult | undefined;
     void act(async () => {
       // The file goes straight to the company's bucket (up to Meta's 100 MB for a PDF), then the server reads it there.
-      const file = draft.headerFile ? await uploadHeaderFile(draft.headerFile.file) : null;
+      const file = draft.headerFile ? await sendUp(draft.headerFile.file, setEditUpload) : null;
+      if (draft.headerFile && !file) return false;
       if (draft.templateId) {
         changed = (await editTemplate(draft.templateId, { ...(draft.status === 'APPROVED' ? {} : { category: draft.category }), components: draftComponents(draft) }, file)).changed;
       } else {
@@ -182,9 +197,26 @@ export default function TemplatesPanel() {
           !file && keptFileFits(draft) ? draft.copyFrom : null);
       }
       setDraft(null);
+      setEditUpload(null);
     }, () => [t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'), changeNote(changed, ar)].filter(Boolean).join(' '));
   };
   const editorRef = useRef<HTMLDivElement>(null);
+  // Each header file's upload, beside its own file box (design standard P9.3).
+  const [editUpload, setEditUpload] = useState<UploadState>(null);
+  const [keepUpload, setKeepUpload] = useState<{ file: File; state: UploadState } | null>(null);
+  const sendUp = async (file: File, setState: (s: UploadState) => void) => {
+    setState({ status: 'uploading', fraction: 0 });
+    try {
+      const up = await uploadHeaderFile(file, (fraction) => setState({ status: 'uploading', fraction }));
+      setState(null);
+      return up;
+    } catch (err) {
+      if (!(err instanceof HeaderUploadFailed)) { setState(null); throw err; }
+      console.error('[templates] header upload:', err.message);
+      setState({ status: 'failed' });
+      return null;
+    }
+  };
   // What sends the template being edited or deleted, read before Meta is asked.
   // The editor's and the delete question's own, so one never shows the other's template (review M1).
   const [editUses, retryEditUses] = useTemplateUses(draft?.templateId ?? null);
@@ -200,7 +232,7 @@ export default function TemplatesPanel() {
     }, 50);
     return () => window.clearTimeout(timer);
   }, [draft?.opened]);
-  const open = (next: Draft) => { setFileProblem(null); setError(null); setNotice(null); setViewing(null); setDraft({ ...next, opened: Date.now() }); };
+  const open = (next: Draft) => { setEditUpload(null); setFileProblem(null); setError(null); setNotice(null); setViewing(null); setDraft({ ...next, opened: Date.now() }); };
   /** A template made at Meta: its header file is kept here without a new review (review BW-1). */
   const [keepProblem, setKeepProblem] = useState<string | null>(null);
   const keepFile = async (tpl: CloudTemplate, files: File[]) => {
@@ -210,8 +242,14 @@ export default function TemplatesPanel() {
     const refused = headerFileProblem(kind, file, ar);
     setKeepProblem(refused);
     if (refused) return;
-    setViewing(null);
-    await act(async () => keepTemplateFile(tpl.template_id, await uploadHeaderFile(file)), t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
+    // The sheet stays open while the file uploads, so its progress shows beside the file (review N1).
+    await act(async () => {
+      const up = await sendUp(file, (state) => setKeepUpload({ file, state }));
+      if (!up) return false;
+      await keepTemplateFile(tpl.template_id, up);
+      setKeepUpload(null);
+      setViewing(null);
+    }, t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
   };
   /** Meta takes edits for an approved, rejected or paused template; one in review waits for Meta's answer. */
   const editReason = (tpl: CloudTemplate) => (!capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
@@ -283,7 +321,7 @@ export default function TemplatesPanel() {
 
         {draft && (
           <div ref={editorRef} tabIndex={-1} aria-label={draft.templateId ? t('Edit template', 'تعديل القالب') : t('New template', 'قالب جديد')} className="outline-none">
-          <TemplateEditor ar={ar} fileProblem={fileProblem} usesNote={<TemplateUsesNote state={editUses} ar={ar} onRetry={retryEditUses} />} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
+          <TemplateEditor ar={ar} fileProblem={fileProblem} usesNote={<TemplateUsesNote state={editUses} ar={ar} onRetry={retryEditUses} />} upload={draft.headerFile && <HeaderUpload state={editUpload} name={draft.headerFile.name} ar={ar} onRetry={submit} />} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
             problem={problem} onSubmit={submit} onCancel={() => { setDraft(null); setFileProblem(null); }} onFileProblem={setFileProblem} />
           </div>
         )}
@@ -321,7 +359,7 @@ export default function TemplatesPanel() {
         )}
       </Panel>
 
-      <Overlay open={viewing !== null} onClose={() => { setViewing(null); setKeepProblem(null); }} title={viewing?.name ?? ''}
+      <Overlay open={viewing !== null} onClose={() => { setViewing(null); setKeepProblem(null); setKeepUpload(null); }} title={viewing?.name ?? ''}
         primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: () => useTemplate(viewing), disabledReason: useReason(viewing) } : undefined}
         secondary={{ label: t('Close', 'إغلاق'), onClick: () => setViewing(null) }}>
         {viewing && (
@@ -342,6 +380,7 @@ export default function TemplatesPanel() {
                   <FileAdder multiple={false} accept={ACCEPT[kind]} label={t('Add the header file', 'إضافة ملف العنوان')}
                     hint={headerFileHint(kind, ar, false)}
                     onAdd={(files) => void keepFile(viewing, files)} />
+                  {keepUpload && <HeaderUpload state={keepUpload.state} name={keepUpload.file.name} ar={ar} onRetry={() => void keepFile(viewing, [keepUpload.file])} />}
                   {keepProblem && <p role="alert" className="text-sm text-(--standard-danger)">{keepProblem}</p>}
                 </div>
               );

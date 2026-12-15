@@ -17,3 +17,10 @@
 .wa-tpl__uses { display: grid; gap: var(--standard-space-4, 4px); padding: var(--standard-space-12, 12px); border: 1px solid var(--standard-sand); border-radius: var(--standard-radius-12); min-width: 0; }
 .wa-tpl__uses ul { display: grid; gap: 2px; margin: 0; padding-inline-start: 1.25rem; list-style: disc; overflow-wrap: anywhere; }
 .wa-tpl__uses-title { font-weight: 700; }
+
+/* A header file's upload progress (HeaderUpload). */
+.wa-tpl__progress {
+  inline-size: 100%;
+  block-size: 0.5rem;
+  accent-color: var(--standard-green, #4e6b3a);
+}

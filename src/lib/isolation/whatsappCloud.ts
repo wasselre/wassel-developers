@@ -129,8 +129,8 @@ function permitsProfileUpload(url: URL, method: string, binding: CloudBinding): 
     const name = url.searchParams.get('file_name') ?? '', type = url.searchParams.get('file_type') ?? '';
     return onlyKeys(url, ['file_name', 'file_length', 'file_type'])
       && kinds.some((kind) => kind.name === name && kind.type === type)
-      // Up to Meta's largest media limit, 100 MB for a PDF (9 digits).
-      && /^[0-9]{1,9}$/.test(url.searchParams.get('file_length') ?? '');
+      // Up to Meta's largest media limit, 100 MB for a PDF.
+      && /^[0-9]{1,9}$/.test(url.searchParams.get('file_length') ?? '') && Number(url.searchParams.get('file_length')) <= 104857600;
   }
   // Meta's session id may carry its signature as `?sig=` (the id is returned whole and posted back as it came).
   return (url.search === '' || (onlyKeys(url, ['sig']) && /^[A-Za-z0-9_-]{1,300}$/.test(url.searchParams.get('sig') ?? '')))

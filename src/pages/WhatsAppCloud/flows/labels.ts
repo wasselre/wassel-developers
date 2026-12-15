@@ -54,7 +54,7 @@ const PROBLEM: Record<FlowProblemCode, Pair> = {
   unknown_variable: ['A message uses a value no step saves.', 'رسالة تستخدم قيمة لا تحفظها أي خطوة.'],
   bad_minutes: ['A wait or a time limit is out of range.', 'مدة انتظار أو مهلة خارج المسموح.'],
   bad_template: ['Choose an approved template.', 'اختر قالباً معتمداً.'],
-  template_changed: ['The template now asks for different values. Fill in this step\'s values again.', 'تغيّرت القيم التي يحتاجها القالب. املأ قيم هذه الخطوة من جديد.'],
+  template_changed: ['The template now asks for different values. Check this step\'s values and keep them.', 'تغيّرت القيم التي يحتاجها القالب. راجع قيم هذه الخطوة ثم اعتمدها.'],
   bad_hours: ['Working hours need a start and an end.', 'ساعات العمل تحتاج بداية ونهاية.'],
   bad_weekday: ['Choose at least one day.', 'اختر يوماً واحداً على الأقل.'],
   no_rules: ['A condition needs a rule.', 'الشرط يحتاج قاعدة.'],

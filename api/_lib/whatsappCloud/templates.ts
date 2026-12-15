@@ -82,19 +82,24 @@ export async function syncTemplates(wabaId?: string, given?: string): Promise<nu
       const body = (await call(() => listTemplatesRequest(auth, account, after))) as { data?: MetaTemplate[]; paging?: { cursors?: { after?: string }; next?: string } } | null;
       const rows = (body?.data ?? []).map((t) => templateRow(account, t)).filter((r): r is Record<string, unknown> => r !== null);
       if (rows.length > 0) {
-        // A template edited at Meta (or here, now approved in another form) may ask for other values than before.
-        const { data: before, error: beforeError } = await db.from('app_whatsapp_templates').select('template_id, components')
+        // A template edited at Meta may ask for other values than before: what was filled for the old ones stops
+        // first, and only then is the new form stored, so a failure here is met again at the next refresh.
+        const { data: before, error: beforeError } = await db.from('app_whatsapp_templates').select('template_id, status, components')
           .in('template_id', rows.map((r) => r.template_id as string));
         if (beforeError) throw new Error(`Templates: ${beforeError.message}`);
-        const oldShapes = new Map(((before ?? []) as Array<{ template_id: string; components: unknown }>).map((r) => [r.template_id, shapeOf(r.components)]));
+        const stored = new Map(((before ?? []) as Array<{ template_id: string; status: string; components: unknown }>).map((r) => [r.template_id, r]));
+        const inReview = (status: unknown) => status === 'PENDING' || status === 'IN_APPEAL';
+        for (const r of rows) {
+          const was = stored.get(r.template_id as string);
+          if (!was) continue;
+          // An edit made here, still in review: Meta's list may give the old form until it answers, so the edit's
+          // own form stays (it already counted when it was made).
+          if (inReview(was.status) && inReview(r.status)) { r.components = was.components; r.parts_shape = shapeOf(was.components); continue; }
+          const old = shapeOf(was.components);
+          if (old !== r.parts_shape) await templateShapeChanged(account, r.name as string, r.language as string, old, r.parts_shape as string);
+        }
         const { error } = await db.from('app_whatsapp_templates').upsert(rows, { onConflict: 'template_id' });
         if (error) throw new Error(`Templates: ${error.message}`);
-        for (const r of rows) {
-          const old = oldShapes.get(r.template_id as string);
-          // While Meta reviews an edit its list may still give the old parts; the edit itself already counted.
-          if (r.status === 'PENDING' || r.status === 'IN_APPEAL') continue;
-          if (old !== undefined && old !== r.parts_shape) await templateShapeChanged(account, r.name as string, r.language as string, old, r.parts_shape as string);
-        }
       }
       seen.push(...rows.map((r) => r.template_id as string));
       count += rows.length;
@@ -220,13 +225,14 @@ export async function editTemplate(templateId: string, edit: { category?: Templa
   await call(() => editTemplateRequest({ token: lineToken }, templateId, { category, components }));
   const next = templateRow(row.waba_id, { id: templateId, name: row.name, language: row.language, category: category ?? row.category, status: 'PENDING', components });
   if (!next) throw new HaberchatError(502, 'The template could not be recorded.');
+  // What was filled for the old values stops before the new form is stored: should this fail, the next refresh
+  // still finds the old form here and Meta's new one, and does it then.
+  const changed: ShapeChangeResult = await templateShapeChanged(row.waba_id, row.name, row.language, shapeOf(row.components), next.parts_shape as string);
   const headerFile = !media ? null : file ? (await tryKeep(templateId, file)) ?? row.header_file : row.header_file;
   const { error: saveError } = await db.from('app_whatsapp_templates').upsert({ ...next, header_file: headerFile }, { onConflict: 'template_id' });
   if (saveError) throw new Error(`Templates: ${saveError.message}`);
   // Only once the row points elsewhere (review mn-3).
   if (row.header_file && row.header_file !== headerFile) await dropHeaderFiles([row.header_file]);
-  // What was filled for the old values stops: scheduled broadcasts back to drafts, one sending stops, flow steps wait.
-  const changed: ShapeChangeResult = await templateShapeChanged(row.waba_id, row.name, row.language, shapeOf(row.components), next.parts_shape as string);
   return { ...next, header_file: headerFile, changed };
 }
 

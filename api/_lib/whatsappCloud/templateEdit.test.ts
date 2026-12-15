@@ -10,6 +10,8 @@ const f = vi.hoisted(() => ({
   dropped: [] as string[],
   calls: [] as Array<{ url: string; method: string; body: unknown }>,
   shapes: [] as string[][],
+  stored: [] as Array<Record<string, unknown>>,
+  listed: [] as Array<Record<string, unknown>>,
   cutOff: 0,
 }));
 
@@ -17,6 +19,7 @@ function builder() {
   const b: Record<string, unknown> = {};
   for (const name of ['select', 'eq', 'in', 'delete', 'lt', 'limit', 'order']) b[name] = () => b;
   b.maybeSingle = async () => ({ data: f.row, error: null });
+  b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: f.stored, error: null }).then(resolve);
   b.update = (row: Record<string, unknown>) => { f.updates.push(row); return { eq: async () => ({ error: null }) }; };
   b.upsert = async (row: Record<string, unknown>) => { f.upserts.push(row); return { error: null }; };
   return b;
@@ -38,19 +41,20 @@ vi.mock('./templateShapeChange.js', () => ({
   },
 }));
 
-const { createTemplate, editTemplate, keepTemplateFile } = await import('./templates');
+const { createTemplate, editTemplate, keepTemplateFile, syncTemplates } = await import('./templates');
 const { sendCloudTemplate } = await import('./send');
 
 beforeEach(() => {
   vi.stubEnv('APP_PROJECT_REF', 'fakeverifywhatsap001');
   vi.stubEnv('VITE_WA_CLOUD_APP_ID', '123456789012');
-  f.row = null; f.upserts = []; f.updates = []; f.kept = []; f.dropped = []; f.calls = []; f.shapes = []; f.cutOff = 0;
+  f.row = null; f.upserts = []; f.updates = []; f.kept = []; f.dropped = []; f.calls = []; f.shapes = []; f.cutOff = 0; f.stored = []; f.listed = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     f.calls.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body });
     if (url.includes('/uploads?')) return Response.json({ id: 'upload:MTphdHRhY2htZW50' });
     if (url.includes('/upload:') && (init.method ?? 'GET') === 'GET') return Response.json({ id: 'upload:MTphdHRhY2htZW50', file_offset: 2 });
     if (url.includes('/upload:') && f.cutOff > 0) { f.cutOff -= 1; throw new TypeError('fetch failed'); }
     if (url.includes('/upload:')) return Response.json({ h: '4::aW1hZ2U=' });
+    if (url.includes('/message_templates') && (init.method ?? 'GET') === 'GET') return Response.json({ data: f.listed });
     if (url.includes('/message_templates')) return Response.json({ id: '1234567890123', status: 'PENDING', category: 'MARKETING' });
     if (url.endsWith('/messages')) return Response.json({ messages: [{ id: 'wamid.1' }] });
     return Response.json({ success: true });
@@ -182,5 +186,24 @@ describe('a template made at Meta (review BW-1, BW-4, BW-5)', () => {
     const video = [{ type: 'HEADER', format: 'VIDEO' }, ...imageOffer.slice(1)];
     await expect(editTemplate('1234567890123', { components: video })).rejects.toMatchObject({ status: 400 });
     expect(f.calls).toEqual([]);
+  });
+});
+
+describe('a refresh from Meta (review M2)', () => {
+  const twoValues = [{ type: 'BODY', text: 'Hello {{1}}, units at {{2}}', example: { body_text: [['Sara', 'Riyadh']] } }];
+  it('counts a change made at Meta as soon as it is seen, also while Meta reviews it, before storing the new form', async () => {
+    f.stored = [{ template_id: '1234567890123', status: 'APPROVED', components: imageOffer }];
+    f.listed = [{ id: '1234567890123', name: 'spring_offer', language: 'ar', status: 'PENDING', category: 'MARKETING', components: twoValues }];
+    await syncTemplates('102290129340398', 'line-token');
+    expect(f.shapes).toEqual([['spring_offer', 'ar', 'b1h0u1c0', 'b2h0u0c0']]);
+    expect(f.upserts.at(-1)).toEqual(expect.arrayContaining([expect.objectContaining({ parts_shape: 'b2h0u0c0' })]));
+  });
+
+  it('keeps the form of an edit made here while Meta still reviews it', async () => {
+    f.stored = [{ template_id: '1234567890123', status: 'PENDING', components: twoValues }];
+    f.listed = [{ id: '1234567890123', name: 'spring_offer', language: 'ar', status: 'PENDING', category: 'MARKETING', components: imageOffer }];
+    await syncTemplates('102290129340398', 'line-token');
+    expect(f.shapes).toEqual([]);
+    expect(f.upserts.at(-1)).toEqual(expect.arrayContaining([expect.objectContaining({ components: twoValues, parts_shape: 'b2h0u0c0' })]));
   });
 });

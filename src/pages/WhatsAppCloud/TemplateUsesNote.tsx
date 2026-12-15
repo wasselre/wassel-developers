@@ -12,13 +12,15 @@ const castState = (status: string, ar: boolean) => ({ draft: ar ? 'مسودة' :
 const flowState = (status: string, ar: boolean) => ({ draft: ar ? 'مسودة' : 'draft', active: ar ? 'يعمل' : 'running', paused: ar ? 'متوقف' : 'paused' }[status] ?? status);
 
 /** Arabic counted nouns: one, two, 3–10 (plural), 11 and over (singular). */
-function arCount(n: number, one: string, two: string, few: string, many: string): string {
+function arCount(n: number, one: string, two: string, few: string, many: string, hundreds = many): string {
   if (n === 1) return one;
   if (n === 2) return two;
-  return n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
+  const rest = n % 100;
+  // 3–10 take the plural; 11–99 the singular (accusative); a round hundred and 1–2 over it the singular (genitive).
+  return rest >= 3 && rest <= 10 ? `${n} ${few}` : rest >= 11 ? `${n} ${many}` : `${n} ${hundreds}`;
 }
 export const broadcastCount = (n: number, ar: boolean) => (ar ? arCount(n, 'رسالة جماعية واحدة', 'رسالتان جماعيتان', 'رسائل جماعية', 'رسالة جماعية') : `${n} broadcast${n === 1 ? '' : 's'}`);
-export const flowCount = (n: number, ar: boolean) => (ar ? arCount(n, 'مسار واحد', 'مساران', 'مسارات', 'مساراً') : `${n} flow${n === 1 ? '' : 's'}`);
+export const flowCount = (n: number, ar: boolean) => (ar ? arCount(n, 'مسار واحد', 'مساران', 'مسارات', 'مساراً', 'مسار') : `${n} flow${n === 1 ? '' : 's'}`);
 const stepCount = (n: number, ar: boolean) => (ar ? arCount(n, 'خطوة واحدة', 'خطوتان', 'خطوات', 'خطوة') : `${n} step${n === 1 ? '' : 's'}`);
 
 const flowName = (f: TemplateUses['flows'][number], ar: boolean) => (ar ? f.name_ar : f.name_en) || f.name_ar || f.name_en;

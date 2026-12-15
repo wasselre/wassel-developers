@@ -17,6 +17,9 @@ export function setPreviewBackend(next: { database: SupabaseClient; capability: 
   preview = next;
 }
 
+/** True in a local preview, whose stand-in database keeps everything in memory. */
+export const cloudPreview = () => preview !== null;
+
 /** The database the screens read: the configured one, or a local preview's stand-in. */
 export function cloudDatabase(): SupabaseClient | null {
   return preview?.database ?? supabase;

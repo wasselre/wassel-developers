@@ -518,7 +518,10 @@ changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` 
 `app_whatsapp_meta_event_record` (service role only), which keeps it once in `app_whatsapp_meta_events` (a retry the
 same day is ignored; an account the company does not hold is not kept) and, when it needs attention, tells the people
 chosen in «من يُبلَّغ عن الخطوط» (`whatsapp_line_recipients`, key `whatsapp.alerts.manage`) with an in-app
-notification of kind `whatsapp_meta_alert`, the way a line down is told. Nothing goes out over WhatsApp. A failure to
+notification of kind `whatsapp_meta_alert`, the way a line down is told. They see it in the header's WhatsApp list
+(«تنبيهات واتساب», `WhatsAppLineNotices`, `app_whatsapp_line_notices`; migration `20261223600000`, release check RV-1),
+beside a line down, with a link to Templates or Lines, until they mark it read; a line down still closes by itself.
+Nothing goes out over WhatsApp. A failure to
 keep one is logged; the line's health is still read from Meta as before.
 
 Told: a template approved, rejected, paused, disabled, flagged or usable again; a template's quality turning medium

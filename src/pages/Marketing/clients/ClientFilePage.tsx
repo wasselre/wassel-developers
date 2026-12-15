@@ -3,7 +3,7 @@
  * identity each publishes under, staff and approval paths. Every change goes through a checked database function; a
  * control a person may not use is left out, and one line says the file is view-only.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
@@ -289,28 +289,37 @@ function StepName({ step }: { step: ApprovalStep }) {
 }
 
 /** Role and people names for approval steps, read once. */
-let namesCache: Promise<{ roles: Map<string, { name_ar: string | null; name_en: string | null }>; people: Map<string, PersonOption> }> | null = null;
+type Names = { roles: Map<string, { name_ar: string | null; name_en: string | null }>; people: Map<string, PersonOption> };
+// One read of the roles and people for every reader on the page, so a retry in the path dialog also renames the steps
+// listed on the file. A failed read is never kept; `failures` counts them so each new one is announced (FailureBanner D7).
+let namesStore: { names: Names | null; failed: boolean; failures: number } = { names: null, failed: false, failures: 0 };
+let namesLoading: Promise<void> | null = null;
+const namesListeners = new Set<() => void>();
+const namesSet = (next: typeof namesStore) => { namesStore = next; namesListeners.forEach((l) => l()); };
+function loadNames(): Promise<void> {
+  if (namesStore.names) return Promise.resolve();
+  namesLoading ??= Promise.all([marketingClientsApi.roles(), marketingClientsApi.staffCandidates()])
+    .then(([roles, people]) => {
+      namesSet({ names: { roles: new Map(roles.map((r) => [r.id, r])), people: new Map(people.map((p) => [p.user_id, p])) }, failed: false, failures: namesStore.failures });
+    }, (e) => { namesSet({ names: null, failed: true, failures: namesStore.failures + 1 }); throw e; })
+    .finally(() => { namesLoading = null; });
+  return namesLoading;
+}
 function useNames() {
   const ar = useStandardLanguage() === 'ar';
-  const [names, setNames] = useState<Awaited<NonNullable<typeof namesCache>> | null>(null);
-  // Counts failed reads, so each new failure is announced again (FailureBanner D7); a failed read is never kept.
-  const [failed, setFailed] = useState(0);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    namesCache ??= Promise.all([marketingClientsApi.roles(), marketingClientsApi.staffCandidates()])
-      .then(([roles, people]) => ({ roles: new Map(roles.map((r) => [r.id, r])), people: new Map(people.map((p) => [p.user_id, p])) }));
-    let live = true;
-    namesCache.then((n) => { if (live) { setNames(n); setFailed(0); } }).catch(() => { namesCache = null; if (live) setFailed((f) => f + 1); });
-    return () => { live = false; };
-  }, [attempt]);
+  const store = useSyncExternalStore((l) => { namesListeners.add(l); return () => { namesListeners.delete(l); }; }, () => namesStore);
+  useEffect(() => { if (!namesStore.names && !namesStore.failed) loadNames().catch(() => {}); }, []);
+  const { names } = store;
   return {
     role: (id: string) => { const r = names?.roles.get(id); return r ? personLabel(r, ar) : (ar ? 'دور' : 'A role'); },
     person: (id: string) => { const p = names?.people.get(id); return p ? personLabel(p, ar) : (ar ? 'شخص' : 'A person'); },
     roles: names ? [...names.roles.entries()].map(([id, r]) => ({ value: id, label: personLabel(r, ar) })) : [],
     people: names ? [...names.people.values()].map((p) => ({ value: p.user_id, label: personLabel(p, ar) })) : [],
-    loading: !names && failed === 0,
-    failed,
-    retry: () => { setFailed(0); setAttempt((n) => n + 1); },
+    loading: !names && !store.failed,
+    failed: store.failed,
+    failures: store.failures,
+    // Resolves once loaded, rejects when the retry fails too, so the banner can say so.
+    retry: () => { namesSet({ ...namesStore, failed: false }); return loadNames(); },
   };
 }
 
@@ -478,7 +487,6 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
     : names.failed ? t('تعذّر تحميل الأدوار والأشخاص.', 'The roles and people could not be loaded.')
       : names.loading ? t('جارٍ تحميل الأدوار والأشخاص…', 'Loading the roles and people…')
         : t(`اختر من يعتمد في الخطوة ${empty + 1}.`, `Choose who approves in step ${empty + 1}.`);
-  const [closedFailure, setClosedFailure] = useState(0);
   // A role step added before the roles arrived takes the first role once they do.
   const firstRole = names.roles[0]?.value ?? '';
   useEffect(() => {
@@ -489,9 +497,10 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
     <Overlay open onClose={onClose} title={t(`اعتماد ${title[0]}`, `${title[1]} approval`)}
       primary={{ label: t('حفظ', 'Save'), busy, onClick: () => run(() => marketingClientsApi.saveApprovalPath(clientId, subject, steps)), disabledReason: missing }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose, initialFocus: true }}>
-      {names.failed > 0 && closedFailure !== names.failed && (
-        <FailureBanner message={t('تعذّر تحميل الأدوار والأشخاص. خطواتك ما زالت هنا.', 'The roles and people could not be loaded. Your steps are still here.')}
-          attempt={names.failed} onRetry={names.retry} onClose={() => setClosedFailure(names.failed)} />
+      {/* In place, with no close: while the names are missing, retrying is the only way forward (S3). */}
+      {names.failed && (
+        <FailureBanner placement="in-place" message={t('تعذّر تحميل الأدوار والأشخاص. خطواتك ما زالت هنا.', 'The roles and people could not be loaded. Your steps are still here.')}
+          attempt={names.failures} onRetry={names.retry} />
       )}
       {steps.length === 0 && <p className="mc-note">{t('بلا خطوات: لا يُطلب اعتماد غير ما في سير عمل التسويق.', 'No steps: nothing is asked beyond Marketing’s own workflow.')}</p>}
       <ol className="mc-steps">
@@ -504,10 +513,10 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
                 { value: 'role', label: t('دور', 'A role') }, { value: 'person', label: t('شخص', 'A person') }, { value: 'client', label: t('العميل', 'The client') },
               ]} />
               {step.who === 'role' && <SelectField label={t('الدور', 'Role')} value={step.role_id} onChange={(id) => set(i, { who: 'role', role_id: id })} options={names.roles}
-                disabled={names.loading || names.failed > 0} />}
+                disabled={names.loading || names.failed} />}
               {step.who === 'role' && names.loading && <p className="mc-note">{t('جارٍ تحميل الأدوار…', 'Loading the roles…')}</p>}
               {step.who === 'person' && <SearchPicker label={t('الشخص', 'Person')} noRecent value={step.user_id} onChange={(id) => set(i, { who: 'person', user_id: id })} options={names.people}
-                disabled={names.loading || names.failed > 0} placeholder={names.loading ? t('جارٍ التحميل…', 'Loading…') : undefined} />}
+                disabled={names.loading || names.failed} placeholder={names.loading ? t('جارٍ التحميل…', 'Loading…') : undefined} />}
               {step.who === 'client' && <TextField label={t('من لدى العميل', 'Who at the client')} value={step.label ?? ''} onChange={(label) => set(i, { who: 'client', label })}
                 placeholder={t('مثل: مدير التسويق لدى العميل', 'For example: the client’s marketing manager')} optional
                 hint={staff.length === 0 ? t('يُسجَّل رد العميل بواسطة من أُسند إليه، فأسند أحدًا أولًا.', 'The client’s answer is recorded by someone assigned to it, so assign someone first.') : undefined} />}

@@ -62,6 +62,13 @@ async function main() {
         if (!focusedOnly || process.argv.includes('--missing-only')) for (const [name, path, query = ''] of [['campaign-missing', `/m/campaigns/${uuid(9999)}`], ['home', '/m'], ['projects', '/m/projects'], ['project', `/m/projects/${uuid(1)}`], ['calendar', '/m/calendar'], ['rules', '/m/rules'], ['rule-new', '/m/rules/new'], ['results', '/m/results'], ['readiness', '/m/readiness'], ['writer', '/m/studio'], ['writing-profiles', '/m/studio/profiles'], ['writing-profile', `/m/studio/profiles/${uuid(60)}`], ['writing-card-brief', `/m/studio/cards/${uuid(81)}`], ['writing-card-words', `/m/studio/cards/${uuid(80)}`], ['writer-learn', '/m/studio/learn'], ['brand', '/m/studio/brand'], ['designer', '/m/studio/designer'], ['design', `/m/studio/designer/designs/${uuid(110)}`], ['design-profiles', '/m/studio/designer/profiles'], ['design-profile', `/m/studio/designer/profiles/${uuid(100)}`], ['design-learn', '/m/studio/designer/learn'], ['writer-settings', '/m/settings', 'tab=writer'], ['designer-settings', '/m/settings', 'tab=designer'], ['content', '/m/content'], ['content-detail', `/m/content/${uuid(22)}`], ['publishing', '/m/publishing']].filter(([name]) => !process.argv.includes('--missing-only') || name === 'campaign-missing')) {
           await open(path, query); await layout(name);
         }
+        if (full) {
+          // The project page's «التسويق» tab: the units line names units with a price offer sent and with a reservation request.
+          await open('/m/fixture/project-tab');
+          const line = t('5 of 8 available; 1 with a price offer sent; 1 reservation requested', '5 متاحة من 8، ووحدة واحدة عليها عرض سعر، ووحدة واحدة عليها طلب حجز');
+          await page.getByText(line, { exact: false }).first().waitFor();
+          await layout('project-tab');
+        }
         if (full || process.argv.includes('--campaign-only')) {
           const chooseTab = async (name) => { const tabs = page.locator('.app-camp > .standard-tabs'), item = tabs.getByRole('tab', { name, exact: true }); if (!await item.count()) { await tabs.getByRole('button', { name: new RegExp(t('^More:', '^المزيد:')) }).click(); await page.getByRole('dialog').getByRole('tab', { name, exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' }); } else await item.click(); await item.waitFor(); assert(await item.getAttribute('aria-selected') === 'true', 'Campaign group selection must remain visible after using tabs or More.'); };
 

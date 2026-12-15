@@ -83,7 +83,7 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
       const owns = lines.filter((line) => line.owner_user_id === m.user_id && line.session_name !== draft.session_name)
         .map((line) => (ar ? line.label_ar || line.label_en : line.label_en || line.label_ar) || line.expected_phone || '').filter(Boolean);
       return { value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '',
-        description: owns.length ? (ar ? `${owns.length === 1 ? 'يملك الخط' : 'يملك الخطوط'}: ${owns.join('، ')}` : `Owns: ${owns.join(', ')}`) : undefined };
+        description: owns.length ? (ar ? `${owns.length === 1 ? 'خط مسند' : owns.length === 2 ? 'خطان مسندان' : 'خطوط مسندة'}: ${owns.join('، ')}` : `${owns.length === 1 ? 'Owns line' : 'Owns lines'}: ${owns.join(', ')}`) : undefined };
     }),
   ];
   return <div className="grid gap-1.5 max-w-md">
@@ -104,8 +104,8 @@ export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyCh
     {members === 'failed' && <FailureBanner placement="in-place" attempt={attempt}
       message={ar ? 'تعذّر تحميل موظفي المبيعات، فلا يمكن تغيير صاحب الخط الآن.' : 'The salespeople could not load, so the line owner cannot be changed now.'} onRetry={retry} />}
     {Array.isArray(members) && members.length === 0 && <p className="text-sm text-brand-earth">{ar
-      ? 'لا يوجد موظفو مبيعات نشطون بعد. أضفهم من الإعدادات ← الفريق والصلاحيات ← مساحات العمل ← المبيعات ← الأعضاء.'
-      : 'There are no active salespeople yet. Add them in Settings → Team & access → Workspaces → Sales → Members.'}</p>}
+      ? 'لا يوجد موظفو مبيعات نشطون بعد. أضفهم من الإعدادات ← الفريق والصلاحيات ← مساحات العمل ← المبيعات ← الأعضاء، أو اطلب ذلك ممن يدير الإعدادات.'
+      : 'There are no active salespeople yet. Add them in Settings → Team & access → Workspaces → Sales → Members, or ask whoever manages settings.'}</p>}
     <p className="text-sm text-brand-earth">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>
     {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-green-800' : 'text-red-700'}`}>{msg.text}</p>}
   </div>;

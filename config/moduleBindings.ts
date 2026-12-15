@@ -33,6 +33,7 @@ export const modulesConfig = {
         "/api/billing/",
         "/api/files/",
         "/api/version",
+        "/api/tiktok-ads-relay",
         "/api/fleet/monitor",
         "/api/platform-data/",
         "/api/national-address"
@@ -599,7 +600,9 @@ export const modulesConfig = {
         "socialFilePollLoop",
         "videoConvertPollLoop"
       ],
-      "cronJobs": []
+      "cronJobs": [
+        "app-mkt-eng-tick"
+      ]
     },
     {
       "key": "inventory",

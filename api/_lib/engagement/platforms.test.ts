@@ -4,7 +4,7 @@ import {
 } from './platforms.js';
 import {
   ENGAGEMENT_PLATFORMS_ENV, engagementPlatformOn, marketingEngagementCapability, marketingEngagementPathEnabled, permitsMarketingEngagement,
-  permitsMarketingEngagementPlatform, type EngagementCapability,
+  permitsMarketingEngagementPlatform, type EngagementCapability, engagementTickOn, tickNote, tiktokEngagementOn,
 } from '../../../src/lib/isolation/marketingEngagement.js';
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 
@@ -194,5 +194,31 @@ describe('reading a post\'s comments', () => {
     expect(insideMessagingWindow(new Date(now - 23 * 3600_000).toISOString(), now)).toBe(true);
     expect(insideMessagingWindow(new Date(now - 25 * 3600_000).toISOString(), now)).toBe(false);
     expect(insideMessagingWindow(null, now)).toBe(false);
+  });
+});
+
+describe('the timer (app-mkt-eng-tick)', () => {
+  it('is off in the code, and needs its switch and the bearer', () => {
+    expect(marketingEngagementCapability.tickEnabled).toBe(false);
+    expect(engagementTickOn({ APP_MKT_ENGAGEMENT_TICK_SECRET: 's' })).toBe(false);
+    const on = { ...marketingEngagementCapability, tickEnabled: true };
+    expect(engagementTickOn({ APP_MKT_ENGAGEMENT_TICK_SECRET: 's' }, on)).toBe(true);
+    expect(engagementTickOn({}, on)).toBe(false);
+    expect(engagementTickOn({ APP_MKT_ENGAGEMENT_TICK_SECRET: 's' }, { ...on, enabled: false })).toBe(false);
+  });
+
+  it('tells the timer when to call again', () => {
+    expect(tickNote({ switchOn: false, polled: false, pollingOn: true, read: 'more' })).toEqual({ synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 });
+    expect(tickNote({ switchOn: true, polled: true, pollingOn: true, read: 'more' })).toEqual({ synced: true, sync_on_seconds: 3600, read_rest_seconds: 0 });
+    expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'budget' }).read_rest_seconds).toBe(900);
+    expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'failed' }).read_rest_seconds).toBe(300);
+    expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'done' })).toEqual({ synced: false, sync_on_seconds: 0, read_rest_seconds: 0 });
+  });
+
+  it('TikTok engagement is on only with a TikTok action and the environment flag', () => {
+    expect(tiktokEngagementOn({ [ENGAGEMENT_PLATFORMS_ENV]: 'true' })).toBe(false);
+    const on = { ...marketingEngagementCapability, platforms: { ...marketingEngagementCapability.platforms, tiktok: { reply: true } } };
+    expect(tiktokEngagementOn({ [ENGAGEMENT_PLATFORMS_ENV]: 'true' }, on)).toBe(true);
+    expect(tiktokEngagementOn({}, on)).toBe(false);
   });
 });

@@ -274,4 +274,37 @@ await check('an incoming message thread and the reader for what the caller may d
   assert.equal(agencyMe.can.reply || agencyMe.can.to_sales || agencyMe.can.inbox, false, 'an outside agency opens the section but reads and does nothing');
 });
 
+await check('the timer: due only with work, rests when told, and people cannot reach it', async () => {
+  await refused(() => rpc('manager', 'app_mkt_eng_due'), /permission denied/);
+  await refused(() => rpc('manager', 'app_mkt_eng_tick_note', {}), /permission denied/);
+  await refused(() => asApi('manager', 'select * from app_mkt_eng_tick_state'), /permission denied/);
+  assert.equal(await service('app_mkt_eng_due'), true, 'never ticked: the first call is due');
+  // Switch off in the code: the route parks it for an hour.
+  await service('app_mkt_eng_tick_note', { synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 });
+  await rpc('manager', 'app_mkt_eng_settings_save', { analysis_enabled: true, analysis_on_arrival: true });
+  await comment(COMPANY_PAGE, 'c-tick', [{ external_id: 'c-tick', direction: 'in', body: 'متى التسليم؟', sent_at: at(7) }]);
+  assert.equal(await service('app_mkt_eng_due'), false, 'unread waits while reading rests');
+  // Switched on, reading done: an unread comment makes it due; reading off makes it not.
+  await service('app_mkt_eng_tick_note', { synced: false, sync_on_seconds: 0, read_rest_seconds: 0 });
+  assert.equal(await service('app_mkt_eng_due'), true, 'an unread comment while reading on arrival');
+  await rpc('manager', 'app_mkt_eng_settings_save', { analysis_on_arrival: false });
+  assert.equal(await service('app_mkt_eng_due'), false, 'not while the company does not read on arrival');
+  // Polling: due once 5 minutes passed since the last poll, only while a platform is on.
+  await service('app_mkt_eng_tick_note', { synced: true, sync_on_seconds: 3600, read_rest_seconds: 0 });
+  assert.equal(await service('app_mkt_eng_due'), false, 'just polled');
+  await q(`update app_mkt_eng_tick_state set synced_at = now() - interval '6 minutes'`);
+  assert.equal(await service('app_mkt_eng_due'), true, 'five minutes after the last poll');
+  // The hourly call that notices a platform switched on.
+  await service('app_mkt_eng_tick_note', { synced: true, sync_on_seconds: 0, read_rest_seconds: 0 });
+  assert.equal(await service('app_mkt_eng_due'), false);
+  await q(`update app_mkt_eng_tick_state set ticked_at = now() - interval '61 minutes'`);
+  assert.equal(await service('app_mkt_eng_due'), true, 'once an hour with nothing else due');
+  const job = await q(`select schedule, command from cron.job where jobname = 'app-mkt-eng-tick'`).catch(() => []);
+  if (job.length) {
+    assert.equal(job[0].schedule, '30 seconds');
+    assert.match(job[0].command, /mkt_eng_tick_secret/);
+    assert.match(job[0].command, /app_mkt_eng_due\(\)/);
+  }
+});
+
 console.log(`${passed} marketing engagement checks passed`);

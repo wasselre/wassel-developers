@@ -20,6 +20,12 @@ export interface EngagementCapability {
   apiPaths: readonly string[];
   webhookPath: string;
   metaWebhookEnabled: boolean;
+  /**
+   * The timer (`app-mkt-eng-tick`, migration 20261221500000) and the route's `tick`: read comments as they arrive
+   * while the company reads on arrival, and poll the switched-on platforms every 5 minutes. Also needs the bearer
+   * APP_MKT_ENGAGEMENT_TICK_SECRET on the deployment and `app_origin` + `mkt_eng_tick_secret` in the company's vault.
+   */
+  tickEnabled: boolean;
   platforms: Record<Exclude<EngagementPlatform, 'snapchat'>, Partial<Record<EngagementAction, boolean>>>;
   anthropicOrigin: string;
   messagesPath: string;
@@ -33,6 +39,7 @@ export const marketingEngagementCapability: EngagementCapability = {
   apiPaths: ['/api/marketing-engagement'],
   webhookPath: '/api/webhook/marketing-engagement',
   metaWebhookEnabled: false,
+  tickEnabled: false,
   platforms: {
     facebook: { comments: false, messages: false, reply: false, hide: false },
     instagram: { comments: false, messages: false, reply: false, hide: false },
@@ -137,4 +144,29 @@ export function permitsMarketingEngagement(url: URL, method: string, env?: Recor
   if (method.toUpperCase() === 'POST' && url.origin === config.anthropicOrigin && !url.search && !url.hash && !url.username && !url.password
     && url.pathname === config.messagesPath) return true;
   return (['facebook', 'instagram', 'linkedin', 'x', 'tiktok'] as const).some((p) => permitsMarketingEngagementPlatform(url, method, p, env, config, version));
+}
+
+/** The timer may run: its switch and, on the server, the bearer it signs with. */
+export function engagementTickOn(env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env,
+  config: EngagementCapability = marketingEngagementCapability): boolean {
+  return config.enabled && config.tickEnabled && Boolean(env[ENGAGEMENT_TICK_SECRET_ENV]);
+}
+
+/** Any TikTok engagement action is on for this deployment (the sin1 relay then carries those requests too). */
+export function tiktokEngagementOn(env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env,
+  config: EngagementCapability = marketingEngagementCapability): boolean {
+  return (['comments', 'reply', 'hide'] as const).some((action) => engagementPlatformOn('tiktok', action, env, config));
+}
+
+/**
+ * What the route tells the timer after a tick (app_mkt_eng_tick_note): with the switch off it rests an hour; a
+ * refused AI budget rests 15 minutes and a failed read 5; reading left unfinished asks again at once.
+ */
+export function tickNote(outcome: { switchOn: boolean; polled: boolean; pollingOn: boolean; read: 'done' | 'more' | 'budget' | 'failed' | 'off' }) {
+  if (!outcome.switchOn) return { synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 };
+  return {
+    synced: outcome.polled,
+    sync_on_seconds: outcome.pollingOn ? 3600 : 0,
+    read_rest_seconds: outcome.read === 'budget' ? 900 : outcome.read === 'failed' ? 300 : outcome.read === 'off' ? 3600 : 0,
+  };
 }

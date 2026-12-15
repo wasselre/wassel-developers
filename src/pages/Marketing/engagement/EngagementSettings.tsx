@@ -4,7 +4,7 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Switch } from '@/components/ui/standard/Field';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useStandardLanguage } from '@/components/ui/standard/language';
-import type { EngagementAction } from '@/lib/isolation/marketingEngagement';
+import { marketingEngagementCapability, type EngagementAction } from '@/lib/isolation/marketingEngagement';
 import { ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
 import { useEngagementApi, useEngagementMe } from './shared';
 import './engagement.css';
@@ -36,6 +36,8 @@ export function EngagementSettings() {
       setFailure((b) => ({ message: reasonText(e, language), attempt: (b?.attempt ?? 0) + 1 }));
     } finally { setBusy(null); }
   };
+  // The timer's switch in the code (the bearer and the vault secret are the server's and the company's part).
+  const timerOn = marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled;
   const ask = text('يغيّره من يملك صلاحية «تعديل إعدادات التفاعل».', 'Someone with the "Change Engagement settings" permission changes this.');
   const actionName: Record<EngagementAction, [string, string]> = {
     comments: ['استقبال التعليقات', 'Receive comments'], messages: ['الرسائل الخاصة', 'Private messages'],
@@ -55,9 +57,14 @@ export function EngagementSettings() {
             'Reads each comment and message for its opinion, topic, questions and buying interest, using your company\'s AI budget.') : ask}
           onChange={(v) => void save('analysis_enabled', v)} />
         <Switch label={text('قراءة كل تعليق فور وصوله', 'Read each comment as it arrives')} checked={settings.analysis_on_arrival}
-          disabled
-          description={text('غير متاح بعد: لا يصل الآن تعليق جديد من المنصات تلقائيًا، فتُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
-            'Not available yet: new comments do not arrive from the platforms by themselves yet, so opinions are read when someone asks on the opinion analysis page.')}
+          disabled={!timerOn || !can.settings || !settings.analysis_enabled || busy !== null}
+          description={!timerOn
+            ? text('لم يُشغَّل لشركتك بعد: يشغّله فريق وصل. إلى ذلك الحين تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
+              'Not switched on for your company yet: the Wassel team switches it on. Until then, opinions are read when someone asks on the opinion analysis page.')
+            : !can.settings ? ask
+              : !settings.analysis_enabled ? text('يعمل حين تُشغَّل قراءة الآراء بالذكاء الاصطناعي.', 'Works once reading opinions with AI is on.')
+                : text('تُقرأ التعليقات الجديدة خلال دقيقة من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. حين يتوقف، تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
+                  'New comments are read within a minute of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
       </section>
       <section className="eng-card eng-card--wide" aria-labelledby="eng-set-platforms">

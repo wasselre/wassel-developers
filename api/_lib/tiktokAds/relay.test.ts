@@ -9,6 +9,7 @@ import {
   TIKTOK_ADS_RELAY_PATH, TIKTOK_ADS_RELAY_REGION, tiktokAdsRelayNeeded, tiktokAdsRelayPathEnabled,
 } from '../../../src/lib/isolation/tiktokAdsRelay.js';
 import { adPlatformCapability } from '../../../src/lib/isolation/adPlatforms.js';
+import { marketingEngagementCapability, permitsMarketingEngagementPlatform } from '../../../src/lib/isolation/marketingEngagement.js';
 import { apiPathEnabled } from '../../../src/lib/isolation/policy.js';
 import { moduleForApiPath } from '../../../src/lib/modules/manifest.js';
 
@@ -68,14 +69,32 @@ describe('where TikTok ads calls leave from (B2)', () => {
     expect(readFileSync('api/tiktok-ads-relay.ts', 'utf8')).toContain("export default isolatedHandler(relayNodeRoute(");
   });
 
-  it('serves the relay only while TikTok ads are on, under the paid ads module', () => {
+  it('serves the relay only while TikTok ads or TikTok engagement are on, in the always-on core module', () => {
     const on = { ...adPlatformCapability, platforms: { ...adPlatformCapability.platforms, tiktok: { ...adPlatformCapability.platforms.tiktok, adsEnabled: true } } };
     expect(tiktokAdsRelayPathEnabled(TIKTOK_ADS_RELAY_PATH, { APP_TIKTOK_ENABLED: 'true' }, on)).toBe(true);
     expect(tiktokAdsRelayPathEnabled(TIKTOK_ADS_RELAY_PATH, {}, on)).toBe(false);
     expect(tiktokAdsRelayPathEnabled(`${TIKTOK_ADS_RELAY_PATH}/x`, { APP_TIKTOK_ENABLED: 'true' }, on)).toBe(false);
     // Kept off today: config/ad-platforms.json has TikTok ads off.
     expect(apiPathEnabled(TIKTOK_ADS_RELAY_PATH)).toBe(false);
-    expect(moduleForApiPath(TIKTOK_ADS_RELAY_PATH)).toBe('paid_ads');
+    // An internal hop signed with this deployment's own secret: each caller is gated by its own module
+    // (/api/tiktok-ads under paid ads, /api/marketing-engagement under marketing), so the relay is not.
+    expect(moduleForApiPath(TIKTOK_ADS_RELAY_PATH)).toBe('core');
+    expect(moduleForApiPath('/api/tiktok-ads')).toBe('paid_ads');
+    // Marketing Engagement's TikTok comments open it too, and only with their own switch and the environment flag.
+    const engagementOn = { ...marketingEngagementCapability, platforms: { ...marketingEngagementCapability.platforms, tiktok: { comments: true } } };
+    expect(tiktokAdsRelayPathEnabled(TIKTOK_ADS_RELAY_PATH, { APP_MKT_ENGAGEMENT_PLATFORMS_ENABLED: 'true' }, adPlatformCapability, engagementOn)).toBe(true);
+    expect(tiktokAdsRelayPathEnabled(TIKTOK_ADS_RELAY_PATH, {}, adPlatformCapability, engagementOn)).toBe(false);
+    expect(tiktokAdsRelayPathEnabled(TIKTOK_ADS_RELAY_PATH, { APP_MKT_ENGAGEMENT_PLATFORMS_ENABLED: 'true' }, adPlatformCapability)).toBe(false);
+  });
+
+  it('carries an engagement request only while its own rule is on: the relay\'s guard runs the engagement permits again', () => {
+    const list = new URL('https://business-api.tiktok.com/open_api/v1.3/business/comment/list/?business_id=b1&video_id=v1&max_count=50');
+    const env = { APP_MKT_ENGAGEMENT_PLATFORMS_ENABLED: 'true' };
+    const engagementOn = { ...marketingEngagementCapability, platforms: { ...marketingEngagementCapability.platforms, tiktok: { comments: true } } };
+    expect(permitsMarketingEngagementPlatform(list, 'GET', 'tiktok', env, engagementOn)).toBe(true);
+    expect(permitsMarketingEngagementPlatform(list, 'GET', 'tiktok', env, marketingEngagementCapability)).toBe(false);
+    // Engagement on opens no ads call.
+    expect(permitsMarketingEngagementPlatform(new URL('https://business-api.tiktok.com/open_api/v1.3/campaign/create/'), 'POST', 'tiktok', env, engagementOn)).toBe(false);
   });
 
   it('wires the relay beneath the network guard, so permits see the real TikTok address first', () => {

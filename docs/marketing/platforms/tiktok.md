@@ -895,6 +895,11 @@ So only the TikTok ads HTTP request moves:
   as they would through any outbound call. Customer deployments get it with the code, through `release`; no new
   environment variable.
 - Not covered: `scripts/fleet/ads-accounts.mjs` calls TikTok from wherever it is run.
+- Since 15 Dec 2026 the relay also carries Marketing Engagement's TikTok comment calls (reading, replying, hiding;
+  `docs/marketing/engagement.md`). It is open while TikTok ads **or** a TikTok engagement action is on
+  (`tiktokAdsRelayEnabled`), and its guard runs the switched-on rules again, so either one never opens the other's
+  calls. The relay path is in the always-on core module (`config/modules.json`): each caller is gated by its own
+  module, `/api/tiktok-ads` by paid ads and `/api/marketing-engagement` by marketing.
 
 ### 5.4 Switches (all off)
 

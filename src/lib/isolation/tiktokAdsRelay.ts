@@ -13,6 +13,7 @@
 // No database row, file or other platform's call moves; the relay stores nothing.
 
 import { adPlatformCapability, adPlatformEnabled, type AdPlatformCapability } from './adPlatforms.js';
+import { marketingEngagementCapability, tiktokEngagementOn, type EngagementCapability } from './marketingEngagement.js';
 
 export const TIKTOK_ADS_RELAY_PATH = '/api/tiktok-ads-relay';
 /** The Vercel region the relay function runs in (vercel.json `functions`). */
@@ -23,13 +24,19 @@ export const TIKTOK_ADS_HOSTS: readonly string[] = ['business-api.tiktok.com', '
 type Environment = Record<string, string | undefined>;
 const serverEnv = (): Environment => typeof process !== 'undefined' ? process.env : {};
 
-/** The relay carries only TikTok ads calls, so it exists only while TikTok ads are on for this deployment. */
-export function tiktokAdsRelayEnabled(env: Environment = serverEnv(), config: AdPlatformCapability = adPlatformCapability): boolean {
-  return adPlatformEnabled('tiktok', 'ads', env, config);
+/**
+ * The relay exists only while this deployment calls TikTok's API for Business: TikTok ads, or Marketing Engagement's
+ * TikTok comments (reading, replying, hiding: docs/marketing/engagement.md). Either way the relay's own network guard
+ * admits only the requests whose capability is on, so engagement being on never opens an ads call, nor the reverse.
+ */
+export function tiktokAdsRelayEnabled(env: Environment = serverEnv(), config: AdPlatformCapability = adPlatformCapability,
+  engagement: EngagementCapability = marketingEngagementCapability): boolean {
+  return adPlatformEnabled('tiktok', 'ads', env, config) || tiktokEngagementOn(env, engagement);
 }
 
-export function tiktokAdsRelayPathEnabled(path: string, env: Environment = serverEnv(), config: AdPlatformCapability = adPlatformCapability): boolean {
-  return path === TIKTOK_ADS_RELAY_PATH && tiktokAdsRelayEnabled(env, config);
+export function tiktokAdsRelayPathEnabled(path: string, env: Environment = serverEnv(), config: AdPlatformCapability = adPlatformCapability,
+  engagement: EngagementCapability = marketingEngagementCapability): boolean {
+  return path === TIKTOK_ADS_RELAY_PATH && tiktokAdsRelayEnabled(env, config, engagement);
 }
 
 export function isTikTokAdsHost(url: URL): boolean {

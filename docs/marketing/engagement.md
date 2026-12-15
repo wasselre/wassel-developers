@@ -66,7 +66,19 @@ The route `/api/marketing-engagement` has two AI actions, both behind the compan
 
 The batch is read under the person who asked (their clients and inbox); the readings and summaries are saved by the server with the service role (`app_mkt_eng_analysis_apply`, `app_mkt_eng_digest_save` are not granted to signed-in people), so nobody can file a reading or summary of their own as the AI's. A summary is filed under the clients the caller's own analysis read reported (`covers`).
 
-Reading stops when the person leaves the page. A person with the inbox can correct any reading by hand, and a reading made by hand is never overwritten by AI. Reading each comment as it arrives is shown and disabled until the tick cron exists.
+Reading stops when the person leaves the page. A person with the inbox can correct any reading by hand, and a reading made by hand is never overwritten by AI.
+
+## The timer (reading on arrival and polling)
+
+`app-mkt-eng-tick` (migration `20261221500000_marketing_engagement_tick.sql`) runs every 30 seconds and posts `{"action":"tick"}` to `/api/marketing-engagement`, following the pattern of `app-wa-agent-tick`. It posts only while all three hold:
+- the vault holds `app_origin` and `mkt_eng_tick_secret`;
+- `app_mkt_eng_due()` finds work: an unread comment while the company reads on arrival (and reading is not resting), a poll of the switched-on platforms 5 minutes after the last one, or one call an hour so a platform switched on in the code is noticed.
+
+The route answers only with `tickEnabled` on in `src/lib/isolation/marketingEngagement.ts` (off) and the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. With the switch off it answers 503 and parks the timer for an hour. Otherwise it polls, reads up to 3 batches of 40 (none started after 50 s), and tells the timer when to call again (`app_mkt_eng_tick_note`): 15 minutes after the AI budget refused, 5 after a failed read. The state row and both functions belong to the service role only.
+
+The settings switch «قراءة كل تعليق فور وصوله» opens only while `tickEnabled` is on. Until then it says the Wassel team switches it on.
+
+Switching the timer on (TEST first; a reviewed capability change): set `tickEnabled`, set `APP_MKT_ENGAGEMENT_TICK_SECRET` on the deployment, and put the same value in the company's vault as `mkt_eng_tick_secret` (and `app_origin` if missing).
 
 ## Platforms (all off)
 
@@ -92,7 +104,7 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 3. Connect the account in Marketing → publishing accounts (Connect) with the scopes the platform needs to read and answer comments.
 4. Meta's webhook: set `metaWebhookEnabled`, `APP_MKT_ENGAGEMENT_META_APP_SECRET` and `APP_MKT_ENGAGEMENT_META_VERIFY_TOKEN`, then subscribe the Page and Instagram account to `feed`, `comments` and `messages`.
 5. Comments are read per post with the account of the post's own identity, else of its client; a post with neither is skipped (`no_account`). Never another client's account.
-6. TikTok: every request to `business-api.tiktok.com` from a deployment goes through the TikTok ads relay in `sin1` (`api/_lib/tiktokAds/relay.ts`). That relay refuses everything while TikTok ads are off and runs the ads permits. Switching TikTok engagement on therefore also needs the relay to admit `permitsMarketingEngagementPlatform` and to stay open while ads are off (a reviewed change to the relay).
+6. TikTok: TikTok's API for Business refuses Indian addresses, so every request to `business-api.tiktok.com` from a deployment goes through the relay in `sin1` (`api/tiktok-ads-relay.ts`, `src/lib/isolation/tiktokAdsRelay.ts`). The relay is open while TikTok ads **or** any TikTok engagement action is on, and its own network guard runs the reviewed rules again, so engagement being on opens no ads call, nor the reverse. The relay path sits in the always-on core module: it is an internal hop signed with the deployment's own secret, and each caller is gated by its own module.
 7. Instagram private replies go through the linked Page: `POST /me/messages` with the Page's token (Instagram Messaging through Facebook Login).
 8. Polling platforms (TikTok, X, LinkedIn) are read by `POST /api/marketing-engagement {"action":"tick"}` with the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. No cron calls it yet. Adding one is part of switching on (owner may reverse).
 
@@ -100,7 +112,8 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 
 - Permission seeding as in the table above.
 - Snapchat is not supported.
-- No database cron for the tick until a platform is switched on; reading on arrival stays disabled until then.
+- The timer exists but its switch stays off; reading on arrival opens with it.
+- The TikTok relay is in the core module, so a company with Marketing but without paid ads can use TikTok engagement.
 - Only the company's own conversations go to its Sales; other clients' people are passed to that client.
 - A summary needs inbox scope all.
 - The 24-hour window on Meta messages follows Meta's policy. No message tags are used.

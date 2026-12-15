@@ -6,8 +6,9 @@
  *   { action: 'analyse',   clientId?, projectId?, platform? } read up to 40 opinions with AI engagement.analysis_run
  *   { action: 'summarise', clientId?, projectId?, platform?, from, to }  write the period's summary  engagement.analysis_run
  *   { action: 'sync',      platform }                        read recent posts' comments    engagement.inbox
- *   { action: 'tick' }   with Authorization: Bearer APP_MKT_ENGAGEMENT_TICK_SECRET (a scheduler): sync every switched-on
- *                        platform and read new arrivals when the company reads on arrival.
+ *   { action: 'tick' }   with Authorization: Bearer APP_MKT_ENGAGEMENT_TICK_SECRET (the timer app-mkt-eng-tick, behind the
+ *                        capability's tickEnabled): poll the switched-on platforms and read new arrivals while the
+ *                        company reads on arrival.
  *
  * Each permission is checked here and again by the database function, under the caller's own access, which also keeps
  * every client's work apart. Platform requests leave only with their switch on (src/lib/isolation/marketingEngagement.ts,
@@ -25,7 +26,7 @@ import { nodeRoute } from './_lib/whatsappCloud/nodeRoute.js';
 import { isAiBudgetRefusal, trackedAnthropic } from './_lib/aiUsage.js';
 import { freshConnectionToken } from './_lib/connect/freshToken.js';
 import {
-  ENGAGEMENT_TICK_SECRET_ENV, engagementPlatformOn, marketingEngagementCapability as cap,
+  ENGAGEMENT_TICK_SECRET_ENV, engagementPlatformOn, engagementTickOn, marketingEngagementCapability as cap, tickNote,
 } from '../src/lib/isolation/marketingEngagement.js';
 import {
   commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, replyRequest, send, type IngestThread,
@@ -279,25 +280,55 @@ function bearerMatches(header: string | null, secret: string | undefined): boole
   return diff === 0;
 }
 
+/**
+ * The timer's call (app-mkt-eng-tick, only while app_mkt_eng_due()). Polls the switched-on platforms at most every 5
+ * minutes and reads new arrivals (up to 3 batches of 40, none started after 50 s) while the company reads on arrival, then tells the timer when
+ * to call again (tickNote). With the switch off it answers 503 and parks the timer for an hour.
+ */
 async function tick(req: Request): Promise<Response> {
   if (!bearerMatches(req.headers.get('authorization'), process.env[ENGAGEMENT_TICK_SECRET_ENV])) return jsonError(401, 'unauthorized');
   const db = service();
-  const synced: Record<string, unknown> = {};
-  for (const platform of PLATFORMS) {
-    if (!engagementPlatformOn(platform, 'comments')) continue;
-    try { synced[platform] = await syncPlatform(db, platform); } catch (err) { synced[platform] = { error: err instanceof Error ? err.message.slice(0, 200) : 'failed' }; }
+  const note = (outcome: Parameters<typeof tickNote>[0]) => db.rpc('app_mkt_eng_tick_note', { p: tickNote(outcome) });
+  if (!engagementTickOn()) {
+    await note({ switchOn: false, polled: false, pollingOn: false, read: 'off' });
+    return refuse(503, 'not_enabled', 'The Engagement timer is not switched on for this company.');
   }
-  let read: unknown = null;
-  const client = anthropic(null, 'read_on_arrival');
-  if (client) {
-    try {
-      const out = await readBatch(db, client, {});
-      read = out instanceof Response ? { skipped: (await out.json() as { reason?: string }).reason ?? 'refused' } : out;
-    } catch (err) {
-      read = { skipped: isAiBudgetRefusal(err) ? err.reason : 'failed' };
+  const polling = PLATFORMS.filter((platform) => engagementPlatformOn(platform, 'comments'));
+  const { data: state } = await db.from('app_mkt_eng_tick_state').select('synced_at').maybeSingle();
+  const syncedAt = (state as { synced_at: string | null } | null)?.synced_at;
+  const pollDue = polling.length > 0 && (!syncedAt || Date.now() - Date.parse(syncedAt) >= 5 * 60_000);
+  const synced: Record<string, unknown> = {};
+  if (pollDue) {
+    for (const platform of polling) {
+      try { synced[platform] = await syncPlatform(db, platform); } catch (err) { synced[platform] = { error: err instanceof Error ? err.message.slice(0, 200) : 'failed' }; }
     }
   }
-  return jsonOk({ synced, read });
+  let read: Parameters<typeof tickNote>[0]['read'] = 'done';
+  let readCount = 0;
+  const { data: settings } = await db.from('app_mkt_eng_settings').select('analysis_enabled, analysis_on_arrival').eq('singleton', true).maybeSingle();
+  const reads = Boolean((settings as { analysis_enabled?: boolean; analysis_on_arrival?: boolean } | null)?.analysis_enabled
+    && (settings as { analysis_on_arrival?: boolean }).analysis_on_arrival);
+  const client = reads ? anthropic(null, 'read_on_arrival') : null;
+  if (!reads) read = 'done';
+  else if (!client) read = 'off';
+  else {
+    try {
+      // Up to 3 batches, none started after 50 s, so the call ends well inside the route's 120 s.
+      const started = Date.now();
+      for (let round = 0; round < 3 && Date.now() - started < 50_000; round += 1) {
+        const out = await readBatch(db, client, {}, db);
+        if (out instanceof Response) { read = 'off'; break; }
+        readCount += out.read;
+        if (out.read === 0 || out.remaining === 0) { read = 'done'; break; }
+        read = 'more';
+      }
+    } catch (err) {
+      read = isAiBudgetRefusal(err) ? 'budget' : 'failed';
+      if (read === 'failed') console.error('[marketing-engagement] tick read', err instanceof Error ? err.message : String(err));
+    }
+  }
+  await note({ switchOn: true, polled: pollDue, pollingOn: polling.length > 0, read });
+  return jsonOk({ synced, read: { state: read, count: readCount } });
 }
 
 async function handler(req: Request): Promise<Response> {

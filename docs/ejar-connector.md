@@ -1,6 +1,6 @@
 # Ejar (ECRS) connector
 
-Status: **built against a fake Ejar, switched off.** `/api/ejar` exists behind `config/ejar.json` `enabled` (false) and answers 503; the server reaches Ejar only with `APP_EJAR_ENABLED=true` and Ejar's hosts and credentials in its environment, none of which are set. No migration is applied anywhere. Nothing calls Ejar.
+Status: **built against a fake Ejar, switched off.** `/api/ejar` exists behind `config/ejar.json` `enabled` (false) and answers 503; the server reaches Ejar only with `APP_EJAR_ENABLED=true` and Ejar's hosts and credentials in its environment, none of which are set. The Ejar migrations up to `20261216200000` are applied on TEST only; `20261228300000_pm_ejar_journey.sql` (sending a lease) is not applied anywhere. Nothing calls Ejar.
 
 Built to NHC's UAT documents v2.25 (2026-11-09). Ejar's sandbox opens only after the agreement is signed. The connector has **not** been run against the real Ejar.
 
@@ -16,6 +16,7 @@ Built to NHC's UAT documents v2.25 (2026-11-09). Ejar's sandbox opens only after
 | `src/lib/ejar/fake.ts` | A stateful fake Ejar for tests and local work. |
 | `src/lib/ejar/ejar.test.ts` | Tests covering the full journey and the safety rules. |
 | `src/lib/ejar/routeActions.ts` | What `/api/ejar` does (see Routes), free of Vercel and Supabase types, tested against the fake in `routeActions.test.ts`. |
+| `src/lib/ejar/journey.ts` | Sending one lease as one job (see Sending a lease), pure, tested against the fake in `journey.test.ts`. |
 | `src/lib/ejar/serverConnection.ts` | The server's connection from its environment. Server only. |
 | `src/lib/ejar/routeClient.ts` | The browser's side of `/api/ejar`, with every refusal in Arabic and English. |
 | `src/lib/isolation/ejar.ts` | The switch (`ejarPathEnabled`) and the egress allowlist (`permitsEjar`). |
@@ -45,7 +46,12 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | 2.5% brokerage fee | Only `max_brokerage_fee_percentage: "2.5"` | Warning against total rent. Not blocking. |
 | Mandatory terms | Catalogue marks 25, 26, 35, 37, 42 as mandatory. | Checked before sending. |
 | Error codes | Placeholders (`EXXXX`) | Classified by HTTP status. Ejar's text is shown as is. |
-| Renew, amend, terminate | Not in the API | Not built |
+| Renew, amend, terminate | Not in the API | Recorded by hand in the Ejar log in every mode (A9) |
+| Brokerage agreement's owner | UAT-33 gives no sample of an agreement | **Assumed**: each agreement carries the owner's identity number as `owner_id_number` and a `state`; only `active` counts |
+| Registered contract's PDF | UAT-02 lists `download_pdf` without an address | **Assumed**: the contract's details carry `contract_document_id`, downloaded with `GetContractDocumentDownload`. Without it the send says the file is not offered yet |
+| Individual entity fields | UAT-25 lists them; names not confirmed | **Assumed**: `id_number`, `id_type`, `date_of_birth`, `date_of_birth_type` |
+| Unit rent | Ejar's `unit_rent` is not said to be yearly or for the whole period | **Assumed**: the lease version's yearly rent |
+| Commercial term type | UAT-15 lists `unified_contract` and `open_contract` | **Assumed**: `unified_contract` for a commercial lease |
 | Contract PDF | UAT-02 lists `download_pdf`; UAT-13 documents `GetContractDocumentDownload` for signed copies | `downloadContractDocument` returns the bytes of a contract document |
 | Guarantor role | None in the API | Not offered |
 | `PatchContractUnitService` | URL has no service id, and UAT-14 is unsure of the key ("Not sure UnitId= or UnitId=") | `UnitId` as documented. The fake matches the service by its type |
@@ -63,14 +69,39 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | `activate` | `pm.ejar.office` | CreateActivationRequest (UAT-03, UAT-06) with the CR, else the unified number, and `ecrs` | `pending` with the BO UUID and request number, or `refused` with Ejar's E1.x code and its own words. Refused before calling Ejar when the office is missing what Ejar checks, or a request is open |
 | `check_link` | `pm.ejar.office` | GetBrokerageAgreements (UAT-33) with the office's BO UUID | `approved` when Ejar answers; a 403 means still pending. **Assumed**: no call publishes the request's state |
 | `contract_status` | `pm.ejar.send` | GetContractStatus (UAT-22) for a step registered on Ejar with its number | Ejar's status as an event in the step's history; the outcome the person recorded never changes |
+| `send_lease` | `pm.ejar.send` | The whole contract journey for one lease (see Sending a lease) | Each step and Ejar id through `app_pm_ejar_journey_save`; on registration the lease's Ejar number; the contract PDF once through `app_pm_ejar_journey_pdf` |
 
 Screens: the office link shows "Send the link request to Ejar" and "Check the manager's approval", and a registered contract in the Ejar log shows "Check on Ejar", only while `serviceOn('/api/ejar')` and to holders of the key.
 
 The server needs (`.env.example`): `APP_EJAR_ENABLED`, `APP_EJAR_GATEWAY_URL`, `APP_EJAR_DIRECT_URL` (both on `config/ejar.json` `providerOrigins`), `APP_EJAR_EP_ID`, `APP_EJAR_AUTH_MODE` and its credentials, and `APP_EJAR_APPROVAL_PATH` once NHC publishes it.
 
-**Not built, because the documents leave it open:** sending a whole lease to Ejar. It needs who pays Ejar's fee (`ejar_fees_paid_by`, asked of NHC), the answers to the mandatory terms, and the form for adding a property (in a Postman file NHC has not sent). The contract PDF (A12) and the brokerage agreement check before sending (A11) wait with it.
+## Sending a lease (A5, A11, A12; migration `20261228300000_pm_ejar_journey.sql`, not applied anywhere)
 
-**The manual log (A9):** renew, amend and terminate are always recorded by hand, whatever `ejar_mode` says, because the API has none of them. Registering keeps its rule.
+Built 16 Dec 2026 against the fake Ejar only. Behind the same switch: `config/ejar.json` `enabled` stays false, so `/api/ejar` answers 503 and the screens show no send button.
+
+**The job** (`src/lib/ejar/journey.ts`, `runLeaseJourney`), for one lease version, in Ejar's order: the brokerage agreement, the draft contract, the unit, the tenants (found or created on Ejar), the financial information, the unit's rent, the rental fee, the mandatory terms (who pays Ejar's fee is chosen on the send's confirmation), submit, the parties' SMS approval, then the contract PDF.
+- **Each step is saved** with Ejar's ids (`app_pm_ejar_journeys`, service role only), so a send resumes from its step after a crash.
+- **Nothing twice.** Before a step that creates something, the journey saves which step it is sending. If the answer is lost (a timeout, a server error, a crash), the journey is `unknown`, and the next send reads Ejar first: the office's drafts with the lease's dates and type that no other lease owns, the contract's units and parties, its financial information and rental fee. It sends again only when Ejar shows the step was not done. More than one matching draft stops the send for a person to look.
+- **The 7-day archive.** Ejar archives a draft not updated for 7 days. The send says when (`archive_by`) and warns from day 5; an archived draft stops the send, and the next send starts a new draft.
+- **A11, the brokerage agreement, first.** The send reads the office's agreements (`GetBrokerageAgreements`, every page) and needs an active one for every owner. Without one nothing is sent, the refusal names the owner, and "What the lease lacks" shows it as its own item (`brokerage_agreement_missing`, naming the owner to whoever may see them) until a send finds the agreement. It is made only on Ejar's website.
+- **A12, the PDF once.** Once Ejar registers the contract, the lease takes Ejar's number (`ejar_source` `connector`), and the PDF is downloaded once and kept in the company's own storage (`wassel-files`, `pm-ejar/<file id>.pdf`, the id fixed when the send starts) as a lease paper (`item_key` `ejar_contract`, origin `property_management`, so File AI never reads it). A repeat keeps nothing new. It opens to whoever sees the lease, in the lease's papers and in Papers.
+
+**Before a send** (`app_pm_ejar_journey_claim`): the office is linked; the lease is ready apart from the brokerage agreement; the building and unit already have their Ejar ids; the lease is not registered or being registered by hand; no other send of it is running (a 3-minute lock).
+
+**The manual log (A9).** Renew, amend and terminate are recorded by hand in every mode, because the API has none of them. In connected mode (`ejar_mode` not `manual`) registering by hand is refused for a linked office (`ejar_register_by_send`), and in any mode while a send of the lease is open (`ejar_send_open`), so a lease is never registered twice. The step picker leaves "Register the contract" out in the same case. Manual mode is otherwise unchanged.
+
+**Required notices (agreement articles 4.11 and 4.12).** Shown under the office link and on the send's confirmation (`EJAR_LEGAL_NOTICES` in `src/lib/propertyManagement/ejar.ts`). **Draft wording, awaiting the owner's approval:**
+- «يُبرم العقد في نظام وصل ويُوثَّق في شبكة إيجار عبر الربط التقني.» / "The contract is made in Wassel and documented on the Ejar network through the technical link."
+- «البيانات المرسلة إلى إيجار مملوكة لإيجار وفق أنظمتها.» / "Data sent to Ejar is owned by Ejar under its regulations."
+
+**Checked:** `journey.test.ts` (happy path, timeout → unknown → no duplicate contract or tenant, resume after a crash, the 7-day warning and an archived draft, no agreement → nothing sent and the owner named, an agreement → the send goes ahead, Ejar's own words on a refusal, the PDF kept once after a lost answer), `routeActions.test.ts` (`send_lease`), `routeClient.test.ts`, `EjarConnector.test.tsx`, and the PGlite checks in `scripts/test-pm-ejar-journey-database.mjs` (only the server takes and saves a send, one at a time, each refusal, the named readiness item, the number written once, the PDF once and only for the lease's team, the manual log in both modes).
+
+**Not done:**
+- Tenant and owner portals do not show the Ejar contract (`file_pm_visible` and `app_pm_portal_files` leave out `ejar_contract`). The plan suggests offering it there; that is a later decision.
+- Registering the building and unit on Ejar (deed, `PostProperty`, `PostUnit`): the property form is in a Postman file NHC has not sent, so a send refuses until they carry their Ejar ids (`ejar_property_not_on_ejar`). Proxy documents and deed scans (A14) are not sent.
+- Representatives, several units in one contract, unit services and a brokerage fee are not sent.
+- Nothing sets `ejar_mode` to `connector` yet; it is a workspace setting.
+- No run against Ejar's sandbox; every assumption above is to be checked there.
 
 ## Every documented operation (2026-11-22)
 

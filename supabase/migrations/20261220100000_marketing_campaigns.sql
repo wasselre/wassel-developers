@@ -769,8 +769,15 @@ BEGIN
   IF b.status <> 'pending' THEN RAISE EXCEPTION 'budget_request_decided: Someone already decided this request' USING ERRCODE = 'WS409'; END IF;
   UPDATE public.app_mkt_campaign_budget_requests SET status = 'withdrawn', decided_by = me, decided_at = now(), decision_note = 'سحبه صاحب الطلب'
    WHERE id = b.id;
-  IF b.approval_request_id IS NOT NULL AND to_regprocedure('app_private.mkt_request_withdraw(uuid)') IS NOT NULL THEN
-    EXECUTE 'SELECT app_private.mkt_request_withdraw($1)' USING b.approval_request_id;
+  -- The client's waiting approval is withdrawn too, as the same person (Plans and Home checks them). This request is
+  -- already closed, so the answer it sends back (mkt_on_request_decided, 'withdrawn') finds nothing pending here.
+  IF b.approval_request_id IS NOT NULL AND to_regprocedure('public.app_mkt_approval_request_withdraw(uuid)') IS NOT NULL THEN
+    BEGIN
+      EXECUTE 'SELECT public.app_mkt_approval_request_withdraw($1)' USING b.approval_request_id;
+    EXCEPTION WHEN OTHERS THEN
+      -- Already answered (mkt_approval_done) or refused: the request here stays withdrawn either way.
+      RAISE WARNING 'app_mkt_campaign_budget_withdraw: %', SQLERRM;
+    END;
   END IF;
   RETURN jsonb_build_object('id', b.id, 'status', 'withdrawn');
 END $$;

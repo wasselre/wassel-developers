@@ -317,7 +317,14 @@ await check('the client\'s spend approval in the shared list gates the budget, a
       INSERT INTO test_approvals(p) VALUES (p) RETURNING jsonb_build_object('id', id, 'status', 'waiting') INTO r;
       RETURN r;
     END $$;
-    CREATE FUNCTION public.app_mkt_agent_note(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ INSERT INTO test_notes VALUES (p) RETURNING p $$;`);
+    CREATE FUNCTION public.app_mkt_agent_note(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ INSERT INTO test_notes VALUES (p) RETURNING p $$;
+    CREATE TABLE test_withdrawn(id uuid);
+    CREATE FUNCTION public.app_mkt_approval_request_withdraw(p_id uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO test_withdrawn VALUES (p_id);
+      PERFORM app_private.mkt_on_request_decided(p_id, 'spend', (SELECT (p->>'subject_id')::uuid FROM test_approvals WHERE id = p_id), 'withdrawn');
+      RETURN jsonb_build_object('id', p_id);
+    END $$;`);
   // The client's approver: a users row whose id is not the sign-in id, as in every real company.
   const APPROVER = uuid(20), APPROVER_LOGIN = uuid(21);
   await q('insert into auth.users(id,email) values($1,$2)', [APPROVER_LOGIN, 'approver@example.test']);
@@ -356,6 +363,12 @@ await check('the client\'s spend approval in the shared list gates the budget, a
   await decided(b2.approval_request_id, C, 'rejected');
   assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b2.id]), 'refused');
   assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 5000);
+  // Withdrawing a request withdraws the client's waiting approval with it.
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 400 });
+  const bw = await pending();
+  await rpc('manager', 'app_mkt_campaign_budget_withdraw', { id: bw.id });
+  assert.equal(await scalar(`select count(*)::int from test_withdrawn where id=$1`, [bw.approval_request_id]), 1);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [bw.id]), 'withdrawn');
   // When the list refuses to open the client's approval, nothing can be approved until the request is withdrawn.
   await db.exec(`CREATE OR REPLACE FUNCTION public.app_mkt_approval_request_open(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'access_denied: refused'; END $$;`);
   await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 700 });
@@ -375,7 +388,7 @@ await check('the client\'s spend approval in the shared list gates the budget, a
   await q(`insert into app_mkt_campaign_actions(campaign_id,source,kind,reason_ar,reason_en,mode,status) values($1,'agent','pause','إيقاف إعلان مكلف','Pause a costly ad','suggest','proposed')`, [C]);
   const note = (await q(`select p from test_notes`)).map((r) => r.p).find((p) => p.subject_id === C && p.outcome === 'proposed' && p.subject === 'campaign' && /إيقاف/.test(JSON.stringify(p)));
   assert.ok(note && note.area === 'campaigns', 'the agent\'s suggestion is logged for Home');
-  await db.exec(`DROP FUNCTION public.app_mkt_approval_request_open(jsonb); DROP FUNCTION public.app_mkt_agent_note(jsonb); DROP TABLE test_approvals; DROP TABLE test_notes;`);
+  await db.exec(`DROP FUNCTION public.app_mkt_approval_request_open(jsonb); DROP FUNCTION public.app_mkt_agent_note(jsonb); DROP FUNCTION public.app_mkt_approval_request_withdraw(uuid); DROP TABLE test_approvals; DROP TABLE test_notes; DROP TABLE test_withdrawn;`);
 });
 
 console.log(`${passed} marketing campaign checks passed`);

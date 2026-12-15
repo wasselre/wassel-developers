@@ -123,7 +123,7 @@ When the Plans and Home section's approval list exists (`public.app_mkt_approval
   `rejected` or `withdrawn`.
 - **If the list refuses.** When the list exists but refuses to open the request, the request is `unopened`. Nothing
   can be approved until it is withdrawn and asked again (`app_mkt_campaign_budget_withdraw`, by the person who asked
-  or a budget holder). The client's approval is never skipped without notice.
+  or a budget holder; the client's waiting approval is withdrawn with it through `app_mkt_approval_request_withdraw`). The client's approval is never skipped without notice.
 - **The answer comes back.** The list calls `app_private.mkt_on_request_decided` in the same transaction as the answer,
   with the answerer's users row:
   - **approved** applies the budget request or the proposal;

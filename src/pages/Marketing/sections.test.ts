@@ -20,7 +20,9 @@ describe('the pages open with the permission the route asks for', () => {
     // Someone working on a campaign's content still opens that campaign from it.
     expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_campaign')).toBe(true);
     expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_ads')).toBe(false);
-    expect(workspacePageGrant(me({ 'performance.view': 'all' }), 'marketing_results')).toBe(true);
+    // F1: the results page opens on the key its reader checks; the older performance.view alone does not open it.
+    expect(workspacePageGrant(me({ 'performance.funnel_view': 'all' }), 'marketing_results')).toBe(true);
+    expect(workspacePageGrant(me({ 'performance.view': 'all' }), 'marketing_results')).toBe(false);
     expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_results')).toBe(false);
     expect(workspacePageGrant(me({ 'assets.library': 'all' }), 'marketing_library')).toBe(true);
     const own: Record<string, string> = {

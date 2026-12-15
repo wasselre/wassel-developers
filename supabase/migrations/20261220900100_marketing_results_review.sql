@@ -81,15 +81,22 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', a.id);
 END $$;
 
--- ---------------------------------------------------------------- BW-8: issued when the last step approves
+-- ---------------------------------------------------------------- BW-8, BW-13: an approval decides the waiting issue
+-- The last step's approval issues it. A change request withdraws it: its numbers are frozen, so nobody can approve the
+-- unchanged issue, and whoever prepares the report issues it again once changed (the request and its note stay on it).
 CREATE FUNCTION app_private.mkt_report_issue_on_approval() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
-  IF NEW.subject = 'report' AND NEW.decision = 'approved'
-     AND EXISTS (SELECT 1 FROM public.app_mkt_report_issues i WHERE i.id = NEW.subject_id AND i.status = 'waiting')
-     AND (public.app_mkt_approval_state('report', NEW.subject_id)->>'done')::boolean THEN
-    UPDATE public.app_mkt_report_issues SET status = 'issued', issued_by = NEW.decided_by, issued_at = now()
-     WHERE id = NEW.subject_id AND status = 'waiting';
+  IF NEW.subject = 'report' THEN
+    IF EXISTS (SELECT 1 FROM public.app_mkt_report_issues i WHERE i.id = NEW.subject_id AND i.status = 'waiting') THEN
+      IF NEW.decision = 'changes' THEN
+        UPDATE public.app_mkt_report_issues SET status = 'withdrawn', withdrawn_at = now()
+         WHERE id = NEW.subject_id AND status = 'waiting';
+      ELSIF NEW.decision = 'approved' AND (public.app_mkt_approval_state('report', NEW.subject_id)->>'done')::boolean THEN
+        UPDATE public.app_mkt_report_issues SET status = 'issued', issued_by = NEW.decided_by, issued_at = now()
+         WHERE id = NEW.subject_id AND status = 'waiting';
+      END IF;
+    END IF;
   END IF;
   RETURN NULL;
 END $$;
@@ -187,6 +194,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.app_user_id(); tz text := app_private.ws_tz(app_private.workspace_of_kind('sales'));
   today date; cid uuid; seen uuid[]; demand jsonb; sources jsonb; campaigns jsonb; results jsonb; can_results boolean;
   can_facts boolean; can_plans boolean; can_market boolean; facts jsonb; plan jsonb; competition jsonb;
+  plan_read boolean := false; competition_read boolean := false;
 BEGIN
   IF me IS NULL OR NOT (app_private.is_foundation_administrator() OR app_private.has('inventory', 'projects.marketing_view')) THEN
     RAISE EXCEPTION 'permission_required: projects.marketing_view' USING ERRCODE = 'WS403';
@@ -229,7 +237,7 @@ BEGIN
 
   can_facts := app_private.is_foundation_administrator() OR app_private.has('marketing', 'facts.view');
   can_plans := app_private.is_foundation_administrator() OR app_private.has('marketing', 'plans.view');
-  can_market := app_private.is_foundation_administrator() OR app_private.has('marketing', 'market_watch.view');
+  can_market := app_private.is_foundation_administrator() OR app_private.has('marketing', 'market_watch.competitors_view');
   -- The facts marketing quotes, live from the project, and whether a person approved them as they stand.
   IF can_facts THEN
     SELECT jsonb_build_object('quotable', l.live->'quotable', 'counts', l.live->'counts',
@@ -241,13 +249,14 @@ BEGIN
                           WHERE x.project_id = p_project ORDER BY x.version DESC LIMIT 1) f ON true;
   END IF;
   -- The plan and the competitor comparison come from their own areas when those are installed (each checks its own
-  -- access and answers null when it has nothing); a failure there never stops this tab.
+  -- access and answers null when it has nothing); a failure there never stops this tab. `read` says whether the area
+  -- answered, so the tab never says «no plan» when it could not tell (N-3).
   IF can_plans AND to_regprocedure('public.app_mkt_project_plan_brief(uuid)') IS NOT NULL THEN
-    BEGIN EXECUTE 'SELECT public.app_mkt_project_plan_brief($1)' INTO plan USING p_project;
+    BEGIN EXECUTE 'SELECT public.app_mkt_project_plan_brief($1)' INTO plan USING p_project; plan_read := true;
     EXCEPTION WHEN OTHERS THEN plan := NULL; END;
   END IF;
   IF can_market AND to_regprocedure('public.app_mkt_project_competition_brief(uuid)') IS NOT NULL THEN
-    BEGIN EXECUTE 'SELECT public.app_mkt_project_competition_brief($1)' INTO competition USING p_project;
+    BEGIN EXECUTE 'SELECT public.app_mkt_project_competition_brief($1)' INTO competition USING p_project; competition_read := true;
     EXCEPTION WHEN OTHERS THEN competition := NULL; END;
   END IF;
 
@@ -259,6 +268,7 @@ BEGIN
     'campaigns', campaigns,
     'results', CASE WHEN can_results THEN jsonb_build_object('last_90_days', results) END,
     'facts', facts, 'plan', plan, 'competition', competition,
+    'read', jsonb_build_object('plan', plan_read, 'competition', competition_read),
     'can', jsonb_build_object('results', can_results, 'facts', can_facts, 'plans', can_plans, 'market', can_market,
       'campaigns', app_private.is_foundation_administrator() OR app_private.has('marketing', 'campaigns.view')));
 END $$;

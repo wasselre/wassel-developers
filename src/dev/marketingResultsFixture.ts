@@ -99,9 +99,11 @@ const project: ProjectMarketing = {
     counts: { available_units: 42, unit_count: 120 }, approved_version: 3, approved_at: '2026-11-20T09:00:00Z', current: false,
   },
   plan: { title_ar: 'خطة الربع الأول', title_en: 'First-quarter plan', status_ar: 'معتمدة', status_en: 'Approved',
-    items: [{ label_ar: 'الفترة', label_en: 'Period', value: 'يناير – مارس 2027' }, { label_ar: 'الميزانية', label_en: 'Budget', value: '120,000 ر.س' }, { label_ar: 'الهدف', label_en: 'Goal', value: '40 حجزًا' }],
+    items: [{ label_ar: 'الفترة', label_en: 'Period', kind: 'period', value: '2027-01-01/2027-03-31' }, { label_ar: 'الميزانية', label_en: 'Budget', kind: 'money', value: 120000 },
+      { label_ar: 'الحجوزات المستهدفة', label_en: 'Reservations aimed at', kind: 'count', value: 40 }],
     link: '/m/plans' },
   competition: null,
+  read: { plan: true, competition: true },
   can: { results: true, facts: true, plans: true, market: true, campaigns: true },
 };
 

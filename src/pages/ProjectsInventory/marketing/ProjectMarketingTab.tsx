@@ -12,7 +12,7 @@ import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import type { StandardLanguage } from '@/components/ui/standard/language';
 import { clientName } from '@/lib/marketingClients';
-import { dayWords, monthWords, num, roasWords, sourceLabel, spendWords, useResultsApi, valueWords, type ProjectBrief, type ProjectFacts } from '@/lib/marketingResults';
+import { dayWords, monthWords, moneyWords, num, roasWords, sourceLabel, spendWords, useResultsApi, valueWords, type ProjectBrief, type ProjectFacts } from '@/lib/marketingResults';
 import { factLabel, factValue, orderFacts } from '@/pages/Marketing/workspace/facts';
 import { ResultsTable } from '@/pages/Marketing/results/ResultsTable';
 import { isNoAccess, refusal, Section, useLoad } from '@/pages/Marketing/results/shared';
@@ -37,9 +37,9 @@ export function ProjectMarketingTab({ projectId, language }: { projectId: string
     <div className="pm-marketing">
       <p className="mr-quiet">{t(`يسوّقه: ${clientName(m.client ?? undefined, ar)}`, `Marketed for: ${clientName(m.client ?? undefined, ar)}`)}</p>
       {can.facts && m.facts && <FactsSection facts={m.facts} ar={ar} aside={open(`/m/projects/${projectId}`)} />}
-      {can.plans && <BriefSection title={t('الخطة التسويقية', 'Marketing plan')} brief={m.plan ?? null} ar={ar}
+      {can.plans && m.read?.plan && <BriefSection title={t('الخطة التسويقية', 'Marketing plan')} brief={m.plan ?? null} ar={ar}
         empty={t('لا خطة لهذا المشروع بعد.', 'No plan for this project yet.')} aside={open(m.plan?.link ?? `/m/plans${q}`)} />}
-      {can.market && <BriefSection title={t('المقارنة بالمنافسين', 'Against competitors')} brief={m.competition ?? null} ar={ar}
+      {can.market && m.read?.competition && <BriefSection title={t('المقارنة بالمنافسين', 'Against competitors')} brief={m.competition ?? null} ar={ar}
         empty={t('لا منافسين مسجّلين لهذا المشروع بعد.', 'No competitors recorded for this project yet.')} aside={open(m.competition?.link ?? `/m/market${q}`)} />}
       {r && <Section title={t('آخر 90 يومًا', 'The last 90 days')} aside={can.results ? open(`/m/results${q}`) : undefined}>
         <KeyFigures label={t('نتائج آخر 90 يومًا', 'Results of the last 90 days')} items={[
@@ -96,6 +96,19 @@ function FactsSection({ facts, ar, aside }: { facts: ProjectFacts; ar: boolean; 
   </Section>;
 }
 
+/** A brief's value as its kind says; unknown is said, never 0. */
+function briefValue(it: ProjectBrief['items'][number], ar: boolean): string {
+  const v = it.value;
+  if (v == null || v === '') return ar ? 'غير معروف' : 'Unknown';
+  if (it.kind === 'money' && typeof v === 'number') return moneyWords(v, 'SAR', ar ? 'ar' : 'en');
+  if (it.kind === 'percent' && typeof v === 'number') return `${num(v)}%`;
+  if (it.kind === 'period' && typeof v === 'string' && v.includes('/')) {
+    const [from = null, to = null] = v.split('/');
+    return ar ? `${dayWords(from, 'ar')} – ${dayWords(to, 'ar')}` : `${dayWords(from, 'en')} – ${dayWords(to, 'en')}`;
+  }
+  return typeof v === 'number' ? num(v) : v;
+}
+
 /** A short summary another Marketing area gives for the project; said plainly when there is none. */
 function BriefSection({ title, brief, ar, empty, aside }: { title: string; brief: ProjectBrief | null; ar: boolean; empty: string; aside: ReactNode }) {
   if (!brief) return <Section title={title} aside={aside}><p className="mr-quiet">{empty}</p></Section>;
@@ -103,7 +116,7 @@ function BriefSection({ title, brief, ar, empty, aside }: { title: string; brief
   return <Section title={title} aside={aside}>
     {head && <p className="mr-quiet">{head}</p>}
     <dl className="pm-marketing__facts">
-      {brief.items.slice(0, 6).map((it) => <div key={it.label_en}><dt>{ar ? it.label_ar : it.label_en}</dt><dd>{it.value == null || it.value === '' ? '—' : typeof it.value === 'number' ? num(it.value) : it.value}</dd></div>)}
+      {brief.items.slice(0, 6).map((it) => <div key={it.label_en}><dt>{ar ? it.label_ar : it.label_en}</dt><dd>{briefValue(it, ar)}</dd></div>)}
     </dl>
   </Section>;
 }

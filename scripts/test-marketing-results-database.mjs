@@ -223,16 +223,21 @@ await check('a report is issued with its numbers frozen; a client path makes it 
   assert.equal(waiting.approval.done, false);
   await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'issue', null), /report_waiting_approval/);
   await rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'note', 'Sales came from the launch.');
-  // Asking for changes needs a note; the issue keeps waiting and its preparer withdraws it and issues a new one.
+  // Asking for changes needs a note, and withdraws the unchanged issue with the request on it (BW-13).
   await refused(() => rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'changes', null), /mkt_approval_note/);
   await rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'changes', 'Add the exhibition month.');
-  assert.equal((await rpc('manager', 'app_mkt_report_issue_get', waiting.id)).status, 'waiting');
-  // The last step's approval issues it (BW-8): nobody has to come back and press «إصدار».
-  await rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'approved', null);
-  const done = await rpc('manager', 'app_mkt_report_issue_get', waiting.id);
+  const asked = await rpc('manager', 'app_mkt_report_issue_get', waiting.id);
+  assert.deepEqual([asked.status, asked.changes_asked?.note], ['withdrawn', 'Add the exhibition month.']);
+  await rpc('manager', 'app_mkt_approval_decide', 'report', waiting.id, 'approved', null).catch(() => null);
+  assert.equal((await rpc('manager', 'app_mkt_report_issue_get', waiting.id)).status, 'withdrawn', 'a withdrawn issue is never issued');
+  // Issued again: the last step's approval issues it (BW-8), nobody has to come back and press «إصدار».
+  const again = await rpc('manager', 'app_mkt_report_issue', report.id, OCT);
+  await rpc('manager', 'app_mkt_report_issue_act', again.id, 'note', 'Sales came from the launch.');
+  await rpc('manager', 'app_mkt_approval_decide', 'report', again.id, 'approved', null);
+  const done = await rpc('manager', 'app_mkt_report_issue_get', again.id);
   assert.deepEqual([done.status, done.note], ['issued', 'Sales came from the launch.']);
-  await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'issue', null), /report_issue_frozen/);
-  await refused(() => rpc('manager', 'app_mkt_report_issue_act', waiting.id, 'note', 'later'), /report_issue_frozen/);
+  await refused(() => rpc('manager', 'app_mkt_report_issue_act', again.id, 'issue', null), /report_issue_frozen/);
+  await refused(() => rpc('manager', 'app_mkt_report_issue_act', again.id, 'note', 'later'), /report_issue_frozen/);
   const all = await rpc('manager', 'app_mkt_report_save', { name: 'Management', scope: 'all_clients' });
   const allIssued = await rpc('manager', 'app_mkt_report_issue', all.id, OCT);
   assert.equal(allIssued.numbers.campaigns.totals.interested, 4, 'every client the issuer sees');
@@ -255,6 +260,7 @@ await check('the project page\'s Marketing tab: demand and campaigns for invento
   assert.equal(forManager.facts.quotable.project_name, 'Project one');
   assert.equal(forManager.facts.current, false, 'nobody approved these facts yet');
   assert.deepEqual([forManager.plan, forManager.competition], [null, null]);
+  assert.deepEqual(forManager.read, { plan: false, competition: false }, 'not installed is not read, so the tab never says «none»');
 });
 
 await check('the source rule: off until a company switches it on, changed only with its key; a named campaign becomes a touch', async () => {

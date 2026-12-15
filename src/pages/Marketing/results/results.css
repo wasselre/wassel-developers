@@ -54,7 +54,9 @@ a.mr-row:hover, a.mr-row:focus-visible { background: var(--standard-cream); }
   .mr-issue .mr-print, .mr-issue .mr-print * { visibility: visible; }
   .mr-issue .mr-print { position: absolute; inset-inline: 0; top: 0; padding: 0; }
   .mr-print .standard-data-list__table-scroll { max-height: none; overflow: visible; border: 0; }
-  .mr-print table { width: 100%; font-size: 11px; }
+  .mr-print .standard-data-list__table { width: 100%; min-width: 0; font-size: 10px; table-layout: auto; }
+  .mr-print .standard-data-list__table th, .mr-print .standard-data-list__table td { min-width: 0; padding: 4px 6px; white-space: normal; position: static; }
+  .mr-print__title { margin: 0; font-size: 20px; }
   .mr-print .mr-section { break-inside: avoid-page; }
   .mr-print { gap: 12px; }
 }
@@ -67,3 +69,24 @@ a.mr-row:hover, a.mr-row:focus-visible { background: var(--standard-cream); }
 }
 /* A figure's reason (why the return is not worked out) is read in full, on the phone too (rule 16). */
 .mr-page .standard-key-figure__hint { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* The issue's own title and status are for paper; on screen the page head says them. */
+.mr-print__title, .mr-print__status { display: none; }
+@media print { .mr-print__title, .mr-print__status { display: block; } .mr-print__status { margin: 0; font-weight: 700; } }
+/* Results tables fit the page at 1366: narrower number columns than a general list (UI-02, rule 16). */
+.mr-table .standard-data-list__table { min-width: 0; }
+.mr-table .standard-data-list__table th, .mr-table .standard-data-list__table td { min-width: 84px; padding-inline: var(--standard-space-8); }
+.mr-table .standard-data-list__table .standard-data-list__identifying { min-width: 156px; }
+.mr-cost { display: flex; flex-direction: column; gap: 2px; }
+@media print {
+  .mr-print .standard-data-list__table, .mr-print .standard-data-list__table * { white-space: normal !important; overflow-wrap: anywhere; }
+  .mr-print .standard-data-list__table { font-size: 9px; }
+}
+@media print {
+  .mr-print .mr-table .standard-data-list__table th, .mr-print .mr-table .standard-data-list__table td,
+  .mr-print .mr-table .standard-data-list__table .standard-data-list__identifying { min-width: 0; padding: 3px 4px; }
+}
+@media print {
+  .mr-print .standard-data-list__table th, .mr-print .standard-data-list__table th *, .mr-print .standard-data-list__table td, .mr-print .standard-data-list__table td * { overflow-wrap: normal !important; word-break: keep-all; }
+  .mr-print .standard-data-list__sort-idle, .mr-print .standard-data-list__sort svg { display: none; }
+}

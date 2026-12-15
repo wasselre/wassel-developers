@@ -241,6 +241,8 @@ export interface ProjectMarketing {
   plan?: ProjectBrief | null;
   competition?: ProjectBrief | null;
   can?: { results: boolean; facts: boolean; plans: boolean; market: boolean; campaigns: boolean };
+  /** Whether Plans and Market watch answered (their summary is installed and did not fail); null then means «none». */
+  read?: { plan: boolean; competition: boolean };
 }
 
 /** The facts marketing quotes, live from the project, and whether they were approved as they stand. */
@@ -256,7 +258,8 @@ export interface ProjectFacts {
 export interface ProjectBrief {
   title_ar?: string | null; title_en?: string | null;
   status_ar?: string | null; status_en?: string | null;
-  items: { label_ar: string; label_en: string; value: string | number | null }[];
+  /** `kind` says how to show the value: money (SAR), count, percent, period («YYYY-MM-DD/YYYY-MM-DD») or text. */
+  items: { label_ar: string; label_en: string; kind?: 'money' | 'count' | 'percent' | 'period' | 'text' | null; value: string | number | null }[];
   link?: string | null;
 }
 

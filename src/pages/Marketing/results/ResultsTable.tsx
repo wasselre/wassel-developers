@@ -25,9 +25,9 @@ export function ResultsTable({ rows, group, currency, lang, money = true, keepPl
   };
   const columns: DataColumn<Row>[] = [
     { key: 'label', label: groupName[group], kind: 'text', primary: true, phone: 'title', value: (r) => lineLabel(r, group, lang) },
-    { key: 'interested', label: ar ? 'مهتمون جدد' : 'New interested', kind: 'number', phone: 'number', value: (r) => r.interested },
+    { key: 'interested', label: ar ? 'مهتمون جدد' : 'Interested', kind: 'number', phone: 'number', value: (r) => r.interested },
     { key: 'visits', label: ar ? 'زيارات' : 'Visits', kind: 'number', phone: 'fact', value: (r) => r.visits },
-    { key: 'bookings', label: ar ? 'حجوزات موقّعة' : 'Signed reservations', kind: 'number', phone: 'fact', value: (r) => r.bookings,
+    { key: 'bookings', label: ar ? 'حجوزات' : 'Reservations', kind: 'number', phone: 'fact', value: (r) => r.bookings,
       render: (r) => r.cancelled ? <>{num(r.bookings)} <span className="mr-quiet">{ar ? `(أُلغي ${num(r.cancelled)})` : `(${num(r.cancelled)} cancelled)`}</span></> : num(r.bookings) },
     { key: 'sales', label: ar ? 'مبيعات' : 'Sales', kind: 'number', phone: 'fact', value: (r) => r.sales },
   ];
@@ -36,17 +36,19 @@ export function ResultsTable({ rows, group, currency, lang, money = true, keepPl
       render: (r) => quiet(valueWords(r, currency, lang), r.value_status === 'known' || r.sales === 0) },
     { key: 'spend', label: ar ? 'الإنفاق' : 'Spend', kind: 'text', phone: 'fact', value: (r) => r.spend ?? -1,
       render: (r) => quiet(spendWords(r, currency, lang), r.spend_status === 'known' || r.spend_status === 'none') },
-    { key: 'cpb', label: ar ? 'تكلفة الحجز' : 'Cost per reservation', kind: 'text', phone: false, value: (r) => r.cost_per_booking ?? -1,
-      render: (r) => (r.cost_per_booking === null && incomplete(r) ? dash : quiet(costWords(r.cost_per_booking, r, r.bookings, currency, lang), r.cost_per_booking !== null)) },
-    { key: 'cps', label: ar ? 'تكلفة البيع' : 'Cost per sale', kind: 'text', phone: false, value: (r) => r.cost_per_sale ?? -1,
-      render: (r) => (r.cost_per_sale === null && incomplete(r) ? dash : quiet(costWords(r.cost_per_sale, r, r.sales, currency, lang), r.cost_per_sale !== null)) },
-    { key: 'roas', label: ar ? 'العائد على الإنفاق' : 'Return on spend', kind: 'text', phone: 'chip', value: (r) => r.roas ?? -1,
+    { key: 'roas', label: ar ? 'العائد' : 'Return', kind: 'text', phone: 'chip', value: (r) => r.roas ?? -1,
       render: (r) => (r.roas === null && incomplete(r) ? dash : quiet(roasWords(r, lang), r.roas !== null)) },
+    // The two costs share one column, a line each, so every column fits the page at 1366 (UI-02).
+    { key: 'cost', label: ar ? 'تكلفة الحجز / البيع' : 'Cost: reservation / sale', kind: 'text', phone: false, value: (r) => r.cost_per_booking ?? -1,
+      render: (r) => (r.cost_per_booking === null && r.cost_per_sale === null && incomplete(r) ? dash : <span className="mr-cost">
+        <span>{quiet(costWords(r.cost_per_booking, r, r.bookings, currency, lang), r.cost_per_booking !== null)}</span>
+        <span>{quiet(costWords(r.cost_per_sale, r, r.sales, currency, lang), r.cost_per_sale !== null)}</span></span>) },
   );
   return <>
+    <p className="mr-quiet">{ar ? 'الحجوزات هي الموقّعة، والعائد قيمة المبيعات لكل ريال أُنفق.' : 'Reservations are signed ones; return is sales value for each riyal spent.'}</p>
     {anyIncomplete && <p className="mr-quiet">{ar ? '«—» في التكلفة والعائد: الإنفاق غير مكتمل، فلا يُحسبان.' : '«—» in cost and return: spend is incomplete, so they are not worked out.'}</p>}
-    <DataList<Row> rows={rows.map((r) => ({ ...r, id: r.key }))} columns={columns} keepPlace={keepPlace} autoMore={false}
+    <div className="mr-table"><DataList<Row> rows={rows.map((r) => ({ ...r, id: r.key }))} columns={columns} keepPlace={keepPlace} autoMore={false}
       pageSize={all ? Math.max(rows.length, 1) : undefined}
-      empty={{ text: ar ? 'لا نتائج في هذه الفترة.' : 'No results in this period.' }} />
+      empty={{ text: ar ? 'لا نتائج في هذه الفترة.' : 'No results in this period.' }} /></div>
   </>;
 }

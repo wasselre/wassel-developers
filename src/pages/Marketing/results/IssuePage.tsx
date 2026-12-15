@@ -46,10 +46,11 @@ export function IssuePage() {
       : <FailedState message={refusal(load.error, lang, ['تعذّر تحميل التقرير.', 'The report could not be loaded.'])} onRetry={load.reload} />}</div>;
   if (load.state === 'loading') return <div className="mw-page mr-page"><MarketingPageHead title={t('إصدار تقرير', 'Report issue')} back={back} /><LoadingShapes variant="record" /></div>;
   const i = load.value;
+  /** True when it was saved; on a refusal the reason shows and whatever was open stays open (N-2). */
   const act = async (key: string, run: () => Promise<unknown>, fallback: [string, string]) => {
     setBusy(key); setError('');
-    try { await run(); setNote(null); setVersion((v) => v + 1); }
-    catch (e) { setError(refusal(e, lang, fallback)); }
+    try { await run(); setNote(null); setVersion((v) => v + 1); return true; }
+    catch (e) { setError(refusal(e, lang, fallback)); return false; }
     finally { setBusy(null); }
   };
   const waiting = i.status === 'waiting';
@@ -62,14 +63,14 @@ export function IssuePage() {
       <MarketingPageHead title={i.report.name} back={back} kind={t('إصدار تقرير', 'Report issue')}
         tags={[{ key: 'status', label: ISSUE_STATUS[i.status][ar ? 0 : 1], tone: i.status === 'issued' ? 'success' : i.status === 'waiting' ? 'sand' : 'quiet' }]}
         primary={{ label: t('إصدار', 'Issue'), busy: busy === 'issue', disabledReason: settled ?? noManage ?? notDone,
-          onClick: () => act('issue', () => marketingResultsApi.issueAct(i.id, 'issue'), ['تعذّر الإصدار.', 'It could not be issued.']) }}
+          onClick: async () => { await act('issue', () => marketingResultsApi.issueAct(i.id, 'issue'), ['تعذّر الإصدار.', 'It could not be issued.']); } }}
         secondary={{ label: t('طباعة', 'Print'), onClick: () => window.print() }}
         menu={[{ key: 'withdraw', label: t('سحب هذا الإصدار', 'Withdraw this issue'), onClick: () => setWithdrawing(true),
           disabledReason: i.status === 'withdrawn' ? t('سُحب هذا الإصدار.', 'This issue was withdrawn.') : noManage }]} />
       {error && <p className="mr-error" role="alert">{error}</p>}
-      {waiting && asked && <p className="app-notice" role="status">{t(
-        `طُلب تعديل: «${asked.note}». الأرقام محفوظة كما صدرت، فاسحب هذا الإصدار وأصدر التقرير من جديد بعد التعديل.`,
-        `Changes were asked for: “${asked.note}”. The numbers are kept as issued, so withdraw this issue and issue the report again once it is changed.`)}</p>}
+      {asked && i.status === 'withdrawn' && <p className="app-notice" role="status">{t(
+        `طُلب تعديل: «${asked.note}». سُحب هذا الإصدار لأن أرقامه محفوظة كما أُعدّت؛ عدّل التقرير ثم أصدره من جديد.`,
+        `Changes were asked for: “${asked.note}”. This issue was withdrawn because its numbers are kept as prepared; change the report, then issue it again.`)}</p>}
       <IssueBody issue={i} lang={lang} />
       {waiting && (
         <Section title={t('الملاحظة', 'Note')}>
@@ -97,10 +98,10 @@ export function IssuePage() {
       <Overlay open={asking} onClose={() => setAsking(false)} title={t('طلب تعديل', 'Ask for changes')}
         primary={{ label: t('إرسال الطلب', 'Send the request'), busy: busy === 'changes',
           disabledReason: changes.trim() ? undefined : t('اكتب ما الذي يجب تغييره.', 'Say what should change.'),
-          onClick: async () => { await act('changes', () => marketingResultsApi.decide(i.id, 'changes', changes.trim()), ['تعذّر حفظ الطلب.', 'The request could not be saved.']); setAsking(false); } }}
+          onClick: async () => { if (await act('changes', () => marketingResultsApi.decide(i.id, 'changes', changes.trim()), ['تعذّر حفظ الطلب.', 'The request could not be saved.'])) setAsking(false); } }}
         secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setAsking(false) }}>
         <TextField label={t('ما الذي يجب تغييره؟', 'What should change?')} textarea rows={4} maxLength={1000} value={changes} onChange={setChanges} />
-        <p className="mr-quiet">{t('يصل طلبك إلى من أعدّ التقرير، فيسحب هذا الإصدار ويصدره من جديد.', 'Your request goes to whoever prepared the report; they withdraw this issue and issue it again.')}</p>
+        <p className="mr-quiet">{t('يُسحب هذا الإصدار وتبقى ملاحظتك عليه، ليعدّل من أعدّ التقرير ويصدره من جديد.', 'This issue is withdrawn with your note on it, so whoever prepared the report changes it and issues it again.')}</p>
       </Overlay>
       <ConfirmAction open={withdrawing} onClose={() => setWithdrawing(false)} title={t('سحب هذا الإصدار؟', 'Withdraw this issue?')}
         consequence={t('يبقى الإصدار محفوظًا بأرقامه، ويُعلَّم أنه سُحب فلا يُرسل بعد اليوم. لا يُلغى السحب؛ أصدر التقرير من جديد إن احتجت.', 'The issue is kept with its numbers and marked withdrawn, so it is not sent again. Withdrawing cannot be undone; issue the report again if you need to.')}
@@ -121,6 +122,9 @@ export function IssueBody({ issue: i, lang }: { issue: ReportIssue; lang: Lang }
   const client = n.report.client;
   return <article className="mr-print">
     <header className="mr-print__head">
+      {/* On paper the page head is hidden: the issue names its report and, until issued, says it is not final (N-1). */}
+      <h1 className="mr-print__title">{i.report.name}</h1>
+      {i.status !== 'issued' && <p className="mr-print__status">{ISSUE_STATUS[i.status][ar ? 0 : 1]}</p>}
       <p className="mr-quiet">{[
         n.report.scope === 'all_clients' ? t('كل العملاء', 'Every client') : clientName(client, ar),
         n.report.project, t(`${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`, `${dayWords(i.from, lang)} – ${dayWords(i.to, lang)}`),

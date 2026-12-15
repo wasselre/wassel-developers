@@ -61,7 +61,6 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_outdated: { kind: 'marketing', key: 'content.outdated_view' },
   marketing_styles: { kind: 'marketing', key: 'content.styles_view' },
   // «النتائج» (docs/marketing/results.md): the results and return, sources, client journeys and reports, each its own key.
-  // performance.view, the older single key, still opens the results page for roles not yet given the new one.
   marketing_results: { kind: 'marketing', key: 'performance.funnel_view' },
   marketing_results_sources: { kind: 'marketing', key: 'performance.sources_view' },
   marketing_results_journeys: { kind: 'marketing', key: 'performance.journey_view' },

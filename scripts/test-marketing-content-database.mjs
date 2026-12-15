@@ -1,0 +1,230 @@
+// Local PGlite checks for 20261220500000_marketing_content.sql (docs/marketing/content.md): the Content section's
+// packages, outdated-materials warnings, picture versions and client styles, every reader filtered by client, and
+// nobody's access changed. On every migration of the repository. Synthetic data only: no environment files, remote
+// database or provider calls.
+//   node scripts/test-marketing-content-database.mjs
+import assert from 'node:assert/strict';
+
+const { allMigrationsDatabase } = await import('./lib/all-migrations-database.mjs');
+const db = await allMigrationsDatabase();
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const DEFAULT = 'a1000000-0000-4000-8000-000000000001';
+const U = { owner: uuid(1), manager: uuid(2), agency: uuid(3), writer: uuid(4), seller: uuid(5), plain: uuid(7) };
+const reset = () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false)`);
+const json = (a) => (a && typeof a === 'object' ? JSON.stringify(a) : a);
+const rpc = async (who, fn, ...args) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false); SET ROLE authenticated`);
+  try { return await scalar(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args.map(json)); } finally { await reset(); }
+};
+const asApi = async (who, sql, args = []) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false); SET ROLE authenticated`);
+  try { return await q(sql, args.map(json)); } finally { await reset(); }
+};
+const refused = async (call, pattern, label) => {
+  let error = null;
+  try { await call(); } catch (e) { error = e; }
+  assert.ok(error, `${label ?? pattern}: it was allowed`);
+  assert.match(error.message, pattern, label);
+};
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
+  finally { await reset(); }
+};
+
+// ---------------------------------------------------------------- people, roles, clients, projects
+for (const [who, id] of Object.entries(U)) {
+  await q('insert into auth.users(id,email) values($1,$2)', [id, `${who}@example.test`]);
+  await db.exec('SET session_replication_role = replica');
+  await q('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,(select id from profiles limit 1)) on conflict (id) do nothing', [id, who, `${who}@example.test`]);
+  await db.exec('SET session_replication_role = origin');
+}
+await q('insert into app_system_owners(user_id) values($1) on conflict do nothing', [U.owner]);
+const MKT = await scalar(`select id from app_workspaces where kind='marketing'`);
+const role = (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [MKT, key]);
+for (const [who, keys] of [['manager', ['manager']], ['agency', ['external_agency']], ['writer', ['content_writer']]]) {
+  await rpc('owner', 'app_access_save', MKT, 'member_save', { user_id: U[who], role_ids: await Promise.all(keys.map(role)) });
+}
+await q(`insert into app_mkt_client_settings(agency_clients_open) values (true)`);
+const A = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل أ', name_en: 'Client A' })).id;
+const B = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل ب' })).id;
+await rpc('manager', 'app_mkt_client_staff_save', { client_id: A, user_id: U.agency });
+
+const TYPE = await scalar(`select id from mos_content_types where key='post'`);
+const PROJECTS = await scalar(`select id from models where name='all_projects'`);
+const UNITS = await scalar(`select id from models where name='units'`);
+const raw = async (sql, args) => {
+  await db.exec('SET session_replication_role = replica');
+  try { return await scalar(sql, args); } finally { await db.exec('SET session_replication_role = origin'); }
+};
+const project = (n) => raw(`insert into records(id,model_id,data) values($1,$2,$3) returning id`, [uuid(n), PROJECTS, JSON.stringify({ project_name: `Project ${n}` })]);
+const unit = (n, projectId, type, price) => raw(`insert into records(id,model_id,data) values($1,$2,$3) returning id`,
+  [uuid(n), UNITS, JSON.stringify({ project_id: projectId, unit_type: type, unit_status: 'available', total_price: price, unit_number: `U${n}` })]);
+// Units change here without Inventory's own actions and map triggers (they need PostGIS, stubbed in this database):
+// only the triggers under test stay on records.
+for (const { tgname } of await q(`select tgname from pg_trigger where tgrelid='public.records'::regclass and not tgisinternal
+    and tgname not in ('zz_unit_price_changed','zz_mkt_flag_sold_out')`)) {
+  await db.exec(`alter table public.records disable trigger "${tgname}"`);
+}
+const PA = await project(901); const PB = await project(902);
+await rpc('manager', 'app_mkt_project_save', { project_id: PA, client_id: A });
+await rpc('manager', 'app_mkt_project_save', { project_id: PB, client_id: B });
+
+const approvedCard = (projectId) => scalar(`insert into mos_writing_cards(project_id,step,brief,approved_at) values($1,'approved','{"focus":"Garden villas"}',now()) returning id`, [projectId]);
+const approvedPost = (projectId) => scalar(`insert into mos_content(title,content_type_id,project_id,data) values('Launch post',$1,$2,'{"app_approval":{"round":1}}') returning id`, [TYPE, projectId]);
+
+// ---------------------------------------------------------------- checks
+await check('access is seeded from the keys that did the work, so nobody loses or gains anything', async () => {
+  const held = async (key) => (await q(`select r.key from app_workspace_role_permissions p join app_workspace_roles r on r.id=p.role_id
+    where r.workspace_id=$1 and p.permission_key=$2 order by r.key`, [MKT, key])).map((r) => r.key);
+  for (const [added, from] of [['content.package_make', 'studio.make'], ['content.packages_view', 'content.view'], ['content.outdated_view', 'content.view'],
+    ['assets.usage_view', 'assets.library'], ['assets.edit_image', 'assets.add'], ['content.styles_default', 'studio.brand']]) {
+    const source = await held(from);
+    const now = await held(added);
+    for (const r of source) assert.ok(now.includes(r), `${r} held ${from}, so it holds ${added}`);
+  }
+  for (const key of ['content.packages_view', 'content.package_make', 'content.outdated_view', 'content.outdated_update', 'assets.usage_view',
+    'assets.edit_image', 'content.styles_view', 'content.styles_default']) {
+    const row = (await q('select label_ar, label_en, workspace_kind from app_permission_catalog where key=$1', [key]))[0];
+    assert.ok(row?.label_ar && row?.label_en && row.workspace_kind === 'marketing', `${key} is in the catalog with both labels`);
+  }
+});
+
+let CARD_A; let POST_A; let CARD_B; let U1;
+await check('a unit price change flags every approved material of its project, under that material\'s client', async () => {
+  CARD_A = await approvedCard(PA); POST_A = await approvedPost(PA); CARD_B = await approvedCard(PB);
+  const draft = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
+  U1 = await unit(1001, PA, 'villa', 1500000);
+  await unit(1002, PA, 'villa', 1600000);
+  await q(`update records set data = data || '{"total_price": 1450000}' where id=$1`, [U1]);
+  const flags = await q(`select material_kind, material_id, mkt_client_id, reason, state from app_mkt_material_flags order by material_kind`);
+  assert.deepEqual(flags.map((f) => f.material_kind).sort(), ['post', 'words']);
+  assert.ok(flags.every((f) => f.mkt_client_id === A && f.reason === 'price_changed' && f.state === 'open'));
+  assert.ok(!flags.some((f) => f.material_id === draft), 'a draft is not outdated');
+  assert.ok(!flags.some((f) => f.material_id === CARD_B), 'another project is untouched');
+  // A second change adds to the same flag, newest first.
+  await q(`update records set data = data || '{"total_price": 1400000}' where id=$1`, [U1]);
+  const card = (await q(`select changes from app_mkt_material_flags where material_id=$1`, [CARD_A]))[0];
+  assert.equal(card.changes.length, 2);
+  assert.equal(card.changes[0].after.total_price, 1400000);
+});
+
+await check('the price change by someone with no Marketing access still saves, and still flags', async () => {
+  const before = await scalar(`select count(*)::int from app_mkt_material_flags`);
+  await db.exec(`SELECT set_config('test.auth_uid','${U.plain}',false)`);
+  await q(`update records set data = data || '{"total_price": 1390000}' where id=$1`, [U1]);
+  await reset();
+  assert.equal(await scalar(`select (data->>'total_price')::int from records where id=$1`, [U1]), 1390000);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags`), before, 'merged into the open flags');
+  assert.equal(await scalar(`select jsonb_array_length(changes) from app_mkt_material_flags where material_id=$1`, [CARD_A]), 3);
+});
+
+await check('the last available unit of a type selling out flags the project, once per type', async () => {
+  await q(`update records set data = data || '{"unit_status": "reserved"}' where id=$1`, [U1]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where reason='type_sold_out'`), 0, 'another villa is still available');
+  await q(`update records set data = data || '{"unit_status": "sold"}' where id=$1`, [uuid(1002)]);
+  const sold = await q(`select material_kind, unit_type from app_mkt_material_flags where reason='type_sold_out' order by material_kind`);
+  assert.deepEqual(sold, [{ material_kind: 'post', unit_type: 'villa' }, { material_kind: 'words', unit_type: 'villa' }]);
+});
+
+await check('the warnings reader filters by client and refuses a client the caller does not see', async () => {
+  const all = await rpc('manager', 'app_mkt_material_flags', null, null, true);
+  assert.ok(all.open >= 4);
+  assert.equal((await rpc('manager', 'app_mkt_material_flags', B, null, true)).open, 0);
+  const agency = await rpc('agency', 'app_mkt_material_flags', null, null, true);
+  assert.ok(agency.flags.length > 0 && agency.flags.every((f) => f.client_id === A), 'the agency sees only its client');
+  await refused(() => rpc('agency', 'app_mkt_material_flags', B, null, true), /mkt_client_denied/);
+  // The default role «عضو» reaches every active person; switched off there, someone with no other role is refused.
+  const member = await role('member');
+  const kept = await scalar(`select scope from app_workspace_role_permissions where role_id=$1 and permission_key='content.outdated_view'`, [member]);
+  await q(`delete from app_workspace_role_permissions where role_id=$1 and permission_key='content.outdated_view'`, [member]);
+  await refused(() => rpc('plain', 'app_mkt_material_flags', null, null, true), /permission_required/);
+  if (kept) await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values($1,'content.outdated_view',$2)`, [member, kept]);
+  await refused(() => asApi('agency', 'select count(*) from app_mkt_material_flags'), /permission denied/, 'the table itself is read only through the reader');
+  const one = agency.flags.find((f) => f.material_id === POST_A);
+  assert.equal(one.title, 'Launch post');
+  assert.equal(one.project_name, 'Project 901');
+});
+
+let PKG;
+await check('a package belongs to its project\'s client and keeps its parts inside that client', async () => {
+  const style = await scalar(`insert into mos_writing_profiles(name_ar,name_en,status,mkt_client_id) values('أسلوب أ','Style A','approved',$1) returning id`, [A]);
+  const styleB = await scalar(`insert into mos_writing_profiles(name_ar,name_en,status,mkt_client_id) values('أسلوب ب','Style B','approved',$1) returning id`, [B]);
+  PKG = await scalar(`insert into app_mkt_packages(project_id,title,parts,writing_profile_id) values($1,'Launch','{text,design}',$2) returning id`, [PA, style]);
+  assert.equal(await scalar('select mkt_client_id from app_mkt_packages where id=$1', [PKG]), A);
+  await refused(() => q(`insert into app_mkt_packages(project_id,title,parts,writing_profile_id) values($1,'x','{text}',$2)`, [PA, styleB]), /mkt_client_mixed: writing_profile_id/);
+  await refused(() => q(`update app_mkt_packages set card_id=$2 where id=$1`, [PKG, CARD_B]), /mkt_client_mixed: card_id/);
+  await refused(() => q(`insert into app_mkt_packages(project_id,title,parts) values($1,'x','{design}')`, [PA]), /check/i, 'a design needs words');
+  const mine = await rpc('agency', 'app_mkt_packages', null, null, null);
+  assert.deepEqual(mine.map((p) => p.id), [PKG]);
+  assert.equal(mine[0].project_name, 'Project 901');
+  assert.deepEqual(await rpc('manager', 'app_mkt_packages', B, null, null), []);
+  await refused(() => rpc('agency', 'app_mkt_packages', B, null, null), /mkt_client_denied/);
+  await refused(() => asApi('agency', `insert into app_mkt_packages(project_id,title,parts) values($1,'x','{text}')`, [PA]), /permission denied/);
+});
+
+await check('the endpoint\'s checks: the project\'s client and its styles, and records of clients one sees', async () => {
+  await refused(() => rpc('agency', 'app_mkt_content_target', PB), /mkt_client_denied/);
+  const t = await rpc('agency', 'app_mkt_content_target', PA);
+  assert.equal(t.client_id, A);
+  assert.equal(t.writing, null, 'client A has no default writing style yet: the person chooses');
+  assert.equal(await rpc('agency', 'app_mkt_refs_visible', { mos_writing_cards: [CARD_A] }), true);
+  assert.equal(await rpc('agency', 'app_mkt_refs_visible', { mos_writing_cards: [CARD_A, CARD_B] }), false);
+  await refused(() => rpc('agency', 'app_mkt_refs_visible', { users: [U.owner] }), /bad_request/);
+});
+
+await check('a client\'s default styles: its own approved styles only, then the writer uses them', async () => {
+  const draft = await scalar(`insert into mos_writing_profiles(name_ar,name_en,status,mkt_client_id) values('مسودة','Draft','draft',$1) returning id`, [A]);
+  const approved = await scalar(`select id from mos_writing_profiles where name_en='Style A'`);
+  const other = await scalar(`select id from mos_writing_profiles where name_en='Style B'`);
+  await refused(() => rpc('writer', 'app_mkt_style_default_set', A, 'writing', approved), /permission_required/);
+  await refused(() => rpc('manager', 'app_mkt_style_default_set', A, 'writing', draft), /style_not_approved/);
+  await refused(() => rpc('manager', 'app_mkt_style_default_set', A, 'writing', other), /mkt_client_mixed/);
+  await rpc('manager', 'app_mkt_style_default_set', A, 'writing', approved);
+  assert.equal((await rpc('agency', 'app_mkt_content_target', PA)).writing, approved);
+  const styles = await rpc('agency', 'app_mkt_styles', null);
+  assert.ok(styles.writing.every((w) => w.client_id === A), 'only the client\'s own styles are listed');
+  assert.equal(styles.clients[0].writing, approved);
+});
+
+await check('preparing and approving an update closes the warnings it answers', async () => {
+  const card = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
+  const update = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
+    [PA, card, JSON.stringify({ kind: 'words', id: CARD_A })]);
+  await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where material_id=$2`, [update, CARD_A]);
+  await q(`update mos_writing_cards set step='words' where id=$1`, [card]);
+  assert.deepEqual((await q(`select distinct state from app_mkt_material_flags where material_id=$1`, [CARD_A])).map((r) => r.state), ['ready']);
+  await q(`update mos_writing_cards set step='approved' where id=$1`, [card]);
+  assert.deepEqual((await q(`select distinct state from app_mkt_material_flags where material_id=$1`, [CARD_A])).map((r) => r.state), ['updated']);
+  // A later change opens a new warning: the old one stays as history.
+  await q(`update records set data = data || '{"total_price": 1380000}' where id=$1`, [U1]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_material_flags where material_id=$1 and state='open'`, [CARD_A]), 1);
+});
+
+await check('an edited picture is a new version of the same picture, and its uses are listed', async () => {
+  const file = async (who, kind = 'image') => raw(`insert into files(title,original_name,storage_path,mime_type,size_bytes,kind,uploaded_by_user_id,owner_user_id,document_type,reach)
+    values('pic','pic.jpg',$1,'image/jpeg',10,$2,$3,$3,'other','staff') returning id`, [`x/${Math.random()}.jpg`, kind, U[who]]);
+  const original = await scalar(`insert into mos_assets(title,kind,source,project_id,file_id) values('Front','photo','shoot',$1,$2) returning id`, [PA, await file('manager')]);
+  await q(`insert into mos_asset_links(asset_id,content_id,role) values($1,$2,'final')`, [original, POST_A]);
+  const agencyFile = await file('agency'); const managerFile = await file('manager');
+  await refused(() => rpc('agency', 'app_mkt_asset_version_add', original, agencyFile, { light: 10 }), /permission_required/);
+  await refused(() => rpc('manager', 'app_mkt_asset_version_add', original, agencyFile, { light: 10 }), /bad_file/, 'someone else\'s upload');
+  await refused(() => rpc('manager', 'app_mkt_asset_version_add', original, managerFile, { angle: 40 }), /bad_request/);
+  const v = await rpc('manager', 'app_mkt_asset_version_add', original, await file('manager'), { light: 12.345, angle: -2, paint: 'sky' });
+  const row = (await q(`select parent_asset_id, mkt_client_id, project_id, edit from mos_assets where id=$1`, [v.id]))[0];
+  assert.equal(row.parent_asset_id, original);
+  assert.equal(row.mkt_client_id, A);
+  assert.equal(row.project_id, PA);
+  assert.equal(row.edit.light, 12.35);
+  assert.equal(row.edit.paint, undefined, 'only the editor\'s own edits are kept');
+  const usage = await rpc('manager', 'app_mkt_asset_usage', v.id);
+  assert.equal(usage.root_id, original);
+  assert.equal(usage.versions.length, 2);
+  assert.ok(usage.used_in.some((u) => u.kind === 'post' && u.id === POST_A));
+});
+
+console.log(`${passed} marketing content checks passed`);

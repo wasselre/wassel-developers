@@ -500,6 +500,12 @@ await check('the client\'s approval carries English wording; a request without i
      where b.campaign_id=$1 and b.status='pending'`, [C]))[0];
   assert.equal(br.title_en, 'Campaign budget: Budget in English');
   assert.deepEqual(br.scope_en, ['Approved budget of SAR 12,500']);
+  // A long reason (the list keeps 300 characters of summary) still opens the request, and keeps the whole reason.
+  const C3 = (await rpc('manager', 'app_mkt_campaign_save', { name: 'Long reason', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C3, amount: 900, reason: 'س'.repeat(420) });
+  const longR = (await q(`select b.approval_status, char_length(r.summary) s, char_length(r.reason) w from app_mkt_campaign_budget_requests b
+     join app_mkt_approval_requests r on r.id = b.approval_request_id where b.campaign_id=$1`, [C3]))[0];
+  assert.equal(longR?.approval_status, 'waiting'); assert.equal(longR.s, 300); assert.equal(longR.w, 420);
   // A person's reason is typed once: it is the reason in both languages.
   assert.equal(br.reason, 'إطلاق'); assert.equal(br.reason_en, 'إطلاق');
   // The list itself: English is stored when given and read back; empty English is missing; none at all still opens.

@@ -80,8 +80,8 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    (`20261222900000`): places by the names of their city and district (`public.cities`, `public.districts`), ranges
    with their unit («من 317 إلى 480 م²»), amounts with separators, days by name and platforms by name. A project keeps
    its location as ids and its prices as `{min, max}`; neither is ever shown as stored. Screens word facts through
-   `factValue` with `useFactNames()` (the project field's own option labels, and place names), over the wording shared
-   with the project's Marketing tab in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
+   `factValue` with `useFactNames()` (the project field's own option labels, and place names), over the wording meant to
+   be shared with the project's Marketing tab (which moves to it next) in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
    reserve, tiers, limits) live in `app_private.mkt_campaign_proposal_figures`; `mkt_campaign_proposal_build` is only
    the wording over them. A change to the figures goes in the first, never by copying the original builder back.
    Proposals made before `20261222900000` keep their text until proposed again or edited.
@@ -126,7 +126,9 @@ Meta-level rules also read visits and cost per visit. Reads and writes go throug
 Since `20261224100000` a request in the list may carry its wording in English as well (`title_en`, `summary_en`, `reason_en`,
 `scope_en`, `excludes_en`). Campaigns' openers pass it through `mkt_spend_approval_open(…, p_en)`, the eight-argument
 form; a request without English, or with empty English, shows its Arabic on the English screen (`requestWords` in
-`src/pages/Marketing/home/Approvals.tsx`). Agreed with Plans and Home, who own the list.
+`src/pages/Marketing/home/Approvals.tsx`). Agreed with Plans and Home, who own the list. The summary is cut to the
+list's 300 characters, so a long budget reason still opens the request (it used to fail and stay 'unopened'); the
+whole reason shows under «السبب».
 
 When the Plans and Home section's approval list exists (`public.app_mkt_approval_request_open`, found through
 `to_regprocedure`), every new budget request and every agent proposal opens a «spend» request for the campaign there.

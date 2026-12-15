@@ -126,17 +126,23 @@ export const METRIC_LABELS: Record<RuleMetric, [string, string]> = {
   ctr: ['نسبة النقر %', 'Click-through %'], conversations: ['المحادثات', 'Conversations'],
   cost_per_conversation: ['تكلفة المحادثة', 'Cost per conversation'], leads: ['من وصلوا من الإعلان', 'People who came from the ad'],
   cost_per_lead: ['تكلفة من وصل من الإعلان', 'Cost per person who came'],
+  visits: ['الزيارات', 'Visits'], cost_per_visit: ['تكلفة الزيارة', 'Cost per visit'],
+  budget_used_pct: ['المصروف من الميزانية المعتمدة %', 'Approved budget used %'],
+  pace_pct: ['وتيرة الصرف مقابل الخطة %', 'Spend pace against plan %'],
+  units_left: ['الوحدات المتبقية في المشروع', 'Units left in the project'],
+  interested: ['المهتمون', 'Interested people'], bookings: ['الحجوزات', 'Bookings'],
+  cost_per_booking: ['تكلفة الحجز', 'Cost per booking'], cost_per_interested: ['تكلفة المهتم', 'Cost per interested person'],
 };
 const OP_TEXT: Record<string, [string, string]> = { '>': ['أكثر من', 'above'], '>=': ['لا يقل عن', 'at least'], '<': ['أقل من', 'below'], '<=': ['لا يزيد على', 'at most'] };
 /** Metrics that are money, in the ad account's currency (riyals for every company today). */
-export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversation', 'cost_per_lead']);
+export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversation', 'cost_per_lead', 'cost_per_visit', 'cost_per_booking', 'cost_per_interested']);
 /** A rule metric's value as it reads: riyals for money, a percent for click-through, a count otherwise. */
 export function metricValue(metric: string, value: number, ar: boolean): string {
   if (MONEY_METRICS.has(metric as RuleMetric)) {
     const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
     return withRiyal(amount, ar ? 'ar' : 'en');
   }
-  if (metric === 'ctr') return `${number(ar, value)}%`;
+  if (metric === 'ctr' || metric === 'budget_used_pct' || metric === 'pace_pct') return `${number(ar, value)}%`;
   return number(ar, value);
 }
 

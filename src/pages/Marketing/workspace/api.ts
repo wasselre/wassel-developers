@@ -61,15 +61,24 @@ export interface Readiness {
 /** Someone a rule may tell, or who can recheck work. */
 export interface Person { id: string; name_ar: string | null; name_en: string | null; email: string | null }
 
-export type RuleMetric = 'spend' | 'impressions' | 'link_clicks' | 'ctr' | 'conversations' | 'cost_per_conversation' | 'leads' | 'cost_per_lead';
-export const RULE_METRICS: RuleMetric[] = ['cost_per_conversation', 'cost_per_lead', 'spend', 'conversations', 'leads', 'ctr', 'link_clicks', 'impressions'];
+export type RuleMetric = 'spend' | 'impressions' | 'link_clicks' | 'ctr' | 'conversations' | 'cost_per_conversation' | 'leads' | 'cost_per_lead'
+  | 'visits' | 'cost_per_visit' | 'budget_used_pct' | 'pace_pct' | 'units_left' | 'interested' | 'bookings' | 'cost_per_booking' | 'cost_per_interested';
+/** Meta's ads, ad sets and campaigns: Meta's numbers, and the visits the app credits to them. */
+export const RULE_METRICS: RuleMetric[] = ['cost_per_conversation', 'cost_per_lead', 'cost_per_visit', 'spend', 'conversations', 'leads', 'visits', 'ctr', 'link_clicks', 'impressions'];
+/** The app's own campaigns, on every platform and offline (docs/marketing/campaigns.md). */
+export const CAMPAIGN_RULE_METRICS: RuleMetric[] = ['cost_per_visit', 'cost_per_booking', 'cost_per_interested', 'budget_used_pct', 'pace_pct', 'units_left', 'spend', 'visits', 'bookings', 'interested'];
+export const metricsOf = (level: RuleLevel): RuleMetric[] => (level === 'app_campaign' ? CAMPAIGN_RULE_METRICS : RULE_METRICS);
+/** alert tells people; suggest adds a change a person accepts; act carries it out within an approved campaign whose agent is on. */
+export type RuleMode = 'alert' | 'suggest' | 'act';
+export interface RuleAction { kind: 'pause' | 'stop_campaign' | 'raise_budget'; amount?: number }
 export type RuleOp = '>' | '>=' | '<' | '<=';
 export interface RuleCondition { metric: RuleMetric; op: RuleOp; value: number }
-export type RuleLevel = 'campaign' | 'adset' | 'ad';
+export type RuleLevel = 'campaign' | 'adset' | 'ad' | 'app_campaign';
 export interface RuleDefinition {
   level: RuleLevel; window_days: number; conditions: RuleCondition[]; min_spend?: number;
   cooldown_hours: number; max_notices_per_day: number; cadence_minutes: number; include_paused: boolean;
   recipients: string[]; meta_ids?: string[];
+  mode?: RuleMode; action?: RuleAction; campaign_ids?: string[];
 }
 export interface RuleRun {
   id: string; rule_id: string; rule_version: number; at: string; status: 'completed' | 'skipped'; reason: string | null;
@@ -78,7 +87,8 @@ export interface RuleRun {
   /** People told in the app (0 for a trial: the rule was off or had nobody to tell); after an import, or by hand. */
   told?: number; automatic?: boolean;
 }
-export interface Rule { id: string; name: string; version: number; enabled: boolean; definition: RuleDefinition; updated_at: string; last_run: RuleRun | null; tellable?: number }
+export interface Rule { id: string; name: string; version: number; enabled: boolean; definition: RuleDefinition; updated_at: string; last_run: RuleRun | null; tellable?: number;
+  mkt_client_id?: string; actions_waiting?: number; last_action?: { kind: string; status: string; at: string } | null }
 export interface RuleResult {
   run_id: string; meta_id: string; level: RuleLevel; name: string | null; outcome: 'no_match' | 'excluded' | 'matched' | 'held';
   reason: string | null; metrics: Record<string, unknown>; conditions: RuleCondition[]; notified: boolean; at: string;
@@ -86,8 +96,10 @@ export interface RuleResult {
 export interface RuleVersion { rule_id: string; version: number; name: string; enabled: boolean; definition: RuleDefinition; saved_by: string | null; saved_at: string }
 /** people: who a rule may tell (they can open the rules); automatic: Meta's numbers are imported on a timer, so rules that are on run by themselves. */
 export interface RulesShared { people: Person[]; automatic: boolean }
-export interface RuleList extends RulesShared { rules: Rule[] }
-export interface RuleFile extends RulesShared { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null; tellable?: number }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[] }
+export interface RuleList extends RulesShared { rules: Rule[]; campaigns?: { id: string; name: string; mkt_client_id: string }[]; can_act?: boolean }
+/** A change a rule suggested or made (app_mkt_campaign_actions). */
+export interface RuleChange { id: string; kind: string; status: string; mode: string; campaign_id: string | null; campaign: string | null; target: Record<string, unknown>; reason_ar: string; reason_en: string; waiting_for: string | null; created_at: string; done_at: string | null }
+export interface RuleFile extends RulesShared { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null; tellable?: number }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[]; actions?: RuleChange[]; can_act?: boolean }
 export interface PlanResult { id: string; target_publish_at: string | null; moved_steps: number; past_steps: number; kept_steps: number }
 
 export interface Note { id: string; day: string; project_id: string | null; body: string; created_by: string | null; created_at: string }
@@ -98,9 +110,16 @@ export interface WorkspaceApi {
   act<T>(action: string, payload?: Record<string, unknown>): Promise<T>;
 }
 
+// Rules are read and changed through the client-filtered functions of 20261220100000_marketing_campaigns.sql: the same
+// answers, limited to the marketing clients the person sees, plus the changes a rule suggested or made.
+const RULE_VIEWS = new Set(['rules', 'rule']);
+const RULE_ACTS = new Set(['rule_save', 'rule_enable', 'rule_disable', 'rule_archive', 'rule_check']);
 async function rpc<T>(fn: 'app_marketing_view' | 'app_marketing_act', action: string, payload: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured');
-  const result = await supabase.rpc(fn, { p_action: action, p_payload: payload });
+  const rules = fn === 'app_marketing_view' ? RULE_VIEWS.has(action) : RULE_ACTS.has(action);
+  const result = rules
+    ? await supabase.rpc(fn === 'app_marketing_view' ? 'app_mkt_rules_view' : 'app_mkt_rules_act', { p_action: action, p: payload })
+    : await supabase.rpc(fn, { p_action: action, p_payload: payload });
   if (result.error) throw new Error(result.error.message);
   return result.data as T;
 }
@@ -117,6 +136,10 @@ const MESSAGES: [RegExp, string, string][] = [
   [/FACTS_CHANGED/, 'تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد أنه ما زال صحيحًا أو افتح تعديلًا.', 'The project’s facts changed after this was approved. Confirm it still holds, or open a revision.'],
   [/reason_required/, 'اكتب سبب بقائه صحيحًا، في ثلاثة أحرف على الأقل.', 'Say why it still holds, in at least three characters.'],
   [/fingerprint_required/, 'أعد تحميل الصفحة ثم اعتمد الحقائق التي تراها.', 'Reload the page, then approve the facts you see.'],
+  [/access_denied: rules\.act/, 'دورك لا يسمح بقاعدة تقترح أو تنفّذ. احفظها تنبيهًا فقط، أو اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow a rule that suggests or acts. Save it as an alert, or ask a marketing workspace manager for the permission.'],
+  [/rule_invalid: action/, 'اختر ما تفعله القاعدة بما يناسب ما تراقبه: الإيقاف لإعلانات ميتا، وإيقاف الحملة أو طلب ميزانية لحملات وصل، مع مبلغ للطلب.', 'Choose what the rule does to match what it watches: pausing for Meta’s ads, stopping or asking for budget for Wassel campaigns, with an amount for the request.'],
+  [/rule_invalid: campaign_ids/, 'إحدى الحملات المختارة لعميل آخر أو لم تعد موجودة.', 'One of the chosen campaigns belongs to another client or is gone.'],
+  [/mkt_client_denied/, 'لست مسندًا إلى هذا العميل.', 'You are not assigned to this client.'],
   [/rule_invalid: recipients_required/, 'القاعدة المفعّلة تحتاج شخصًا واحدًا على الأقل تنبّهه. اختر من يُنبَّه.', 'A rule that is on needs at least one person to tell. Choose who is told.'],
   [/rule_invalid: recipients/, 'أحد من اخترتهم لا يستطيع فتح القواعد أو لم يعد نشطًا. اختر غيره.', 'Someone you chose cannot open the rules or is no longer active. Choose someone else.'],
   [/rule_invalid: name/, 'اكتب اسمًا للقاعدة.', 'Give the rule a name.'],

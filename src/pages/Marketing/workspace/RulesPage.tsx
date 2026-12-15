@@ -11,15 +11,32 @@ import { ShortList } from '@/components/ui/standard/ShortList';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { useHas } from '@/lib/access/useAccess';
 import { useStudio, Status, dateText } from '../StudioWorkspace';
-import { explain, needsReload, RULE_METRICS, type Person, type Rule, type RuleCondition, type RuleDefinition, type RuleFile, type RuleLevel, type RuleList, type RuleOp, type RuleResult, type RuleRun } from './api';
+import { explain, needsReload, metricsOf, type RuleChange, type RuleMode, type Person, type Rule, type RuleCondition, type RuleDefinition, type RuleFile, type RuleLevel, type RuleList, type RuleOp, type RuleResult, type RuleRun } from './api';
 import { useWorkspace } from './context';
-import { METRIC_LABELS, conditionText, counted, metricValue, WORDS } from './facts';
+import { METRIC_LABELS, MONEY_METRICS, conditionText, counted, metricValue, WORDS } from './facts';
 import { createRequestOwner, type RequestTicket } from './requestIdentity';
 import { displayNumber } from '../lib/displayNumber';
+import { useMarketingClient } from '@/lib/marketingClients';
 import './rulesPage.css';
 
 const n = (_ar: boolean, v: unknown) => displayNumber(v, 2);
-const LEVELS: [RuleLevel, string, string][] = [['campaign', 'الحملات', 'Campaigns'], ['adset', 'المجموعات الإعلانية', 'Ad sets'], ['ad', 'الإعلانات', 'Ads']];
+const LEVELS: [RuleLevel, string, string][] = [['app_campaign', 'حملاتنا على كل المنصات', 'Our campaigns on every platform'], ['campaign', 'حملات ميتا', 'Meta campaigns'], ['adset', 'المجموعات الإعلانية في ميتا', 'Meta ad sets'], ['ad', 'إعلانات ميتا', 'Meta ads']];
+/** What a rule does when it matches (docs/marketing/campaigns.md). */
+const MODES: [RuleMode, string, string, string, string][] = [
+  ['alert', 'تنبيه', 'Alert', 'تنبّه من تختارهم فقط.', 'Only tells the people you choose.'],
+  ['suggest', 'اقتراح', 'Suggest', 'تنبّه، وتضيف تغييرًا مقترحًا يقبله أو يرفضه صاحب الصلاحية في صفحة الحملة.', 'Tells people, and adds a suggested change that someone with the permission accepts or refuses on the campaign page.'],
+  ['act', 'تنفيذ', 'Act', 'تنفّذ التغيير بنفسها، لكن فقط في حملة اعتُمدت ميزانيتها ووكيلها يعمل، وضمن الحدود المعتمدة. ما عدا ذلك يبقى اقتراحًا.', 'Makes the change itself, but only in a campaign whose budget is approved and whose agent is on, within the approved limits. Anything else stays a suggestion.'],
+];
+const ACTIONS: Record<string, [string, string]> = {
+  pause: ['إيقاف الإعلان أو المجموعة أو الحملة في ميتا', 'Pause the ad, ad set or campaign at Meta'],
+  stop_campaign: ['إيقاف الحملة', 'Stop the campaign'],
+  raise_budget: ['طلب زيادة الميزانية (يحتاج اعتمادًا دائمًا)', 'Ask for more budget (always needs approval)'],
+};
+const actionsOf = (level: RuleLevel) => (level === 'app_campaign' ? ['stop_campaign', 'raise_budget'] : ['pause']);
+const CHANGE_STATUS: Record<string, [string, string, 'good' | 'warning' | 'neutral' | 'info' | 'danger']> = {
+  proposed: ['بانتظار القرار', 'Awaiting a decision', 'warning'], approved: ['مقبول', 'Accepted', 'info'], waiting: ['ينتظر', 'Waiting', 'info'],
+  done: ['تم', 'Done', 'good'], failed: ['تعذّر', 'Failed', 'danger'], refused: ['مرفوض', 'Refused', 'neutral'], cancelled: ['أُلغي', 'Cancelled', 'neutral'],
+};
 const SKIP: Record<string, [string, string]> = {
   data_not_imported: ['لم يُفحص: أرقام ميتا لم تُستورد بعد. استورد أرقام ميتا («تحديث الآن» في الحملات) ثم افحص مرة أخرى.', 'Not checked: Meta’s numbers have never been imported. Import Meta’s numbers (Refresh now on Campaigns), then check again.'],
   data_partial: ['لم يُفحص: أرقام ميتا لا تغطي الفترة كلها. استورد أرقام ميتا («تحديث الآن» في الحملات) ثم افحص مرة أخرى.', 'Not checked: Meta’s numbers do not cover the whole window. Import Meta’s numbers (Refresh now on Campaigns), then check again.'],
@@ -61,6 +78,7 @@ export function RulesPage() {
   const w = useWorkspace();
   const navigate = useNavigate();
   const canManage = useHas('marketing', 'rules.manage');
+  const { clientId } = useMarketingClient();
   const [requests] = useState(() => createRequestOwner<string>());
   const [list, setList] = useState<RuleList | null>(null);
   const [readError, setReadError] = useState<StoredError | null>(null);
@@ -74,12 +92,12 @@ export function RulesPage() {
     if (!ticket) return;
     setPending(ticket); setList(null); setReadError(null);
     try {
-      const outcome = await requests.run(ticket, () => w.api.view<RuleList>('rules'));
+      const outcome = await requests.run(ticket, () => w.api.view<RuleList>('rules', clientId ? { client: clientId } : {}));
       if (outcome.status === 'stale') return;
       if (outcome.status === 'error') { console.error('[marketing] rules', outcome.error); setReadError({ cause: outcome.error }); return; }
       setList(outcome.value); setReadError(null);
     } finally { setPending((current) => current === ticket ? null : current); }
-  }, [requests, w.api]);
+  }, [requests, w.api, clientId]);
   useLayoutEffect(() => {
     requests.activate('rules');
     return () => requests.invalidate();
@@ -112,6 +130,8 @@ export function RulesPage() {
     { key: 'enabled', label: text('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => (r.enabled ? text('مفعّلة', 'On') : text('متوقفة', 'Off')), render: (r) => (
       <span className="rules-state">
         <Status tone={r.enabled ? 'good' : 'neutral'}>{r.enabled ? text('مفعّلة', 'On') : text('متوقفة', 'Off')}</Status>
+        {(r.definition.mode ?? 'alert') !== 'alert' && <Status tone="info">{text(MODES.find((m) => m[0] === r.definition.mode)?.[1] ?? '', MODES.find((m) => m[0] === r.definition.mode)?.[2] ?? '')}</Status>}
+        {(r.actions_waiting ?? 0) > 0 && <Status tone="warning">{text(`${n(true, r.actions_waiting)} بانتظار القرار`, `${r.actions_waiting} awaiting a decision`)}</Status>}
         {r.definition.recipients.length === 0 && <Status tone="warning">{text('لا أحد يُنبَّه', 'Nobody to tell')}</Status>}
         {r.enabled && r.tellable === 0 && <span className="rules-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</span>}
       </span>) },
@@ -122,10 +142,10 @@ export function RulesPage() {
       <MarketingPageHead title={text('القواعد', 'Rules')}
         primary={canManage ? { label: text('قاعدة جديدة', 'New rule'), onClick: () => navigate(s.href('/m/rules/new')) } : undefined}
         help={<>
-            <p>{text('قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'Company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
+            <p>{text('القاعدة تخص العميل المختار وتغطي حملاته في كل مشاريعه: حملاتنا على كل المنصات، أو حملات ميتا ومجموعاتها وإعلاناتها.', 'A rule belongs to the chosen client and covers its campaigns in every project: our campaigns on every platform, or Meta’s campaigns, ad sets and ads.')}</p>
             <p>{text(
-              'القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.',
-              'A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers. Check now tries a rule; nobody is told while it is off.')}</p>
+              'القاعدة تقرأ أرقام الحملات، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. القاعدة التي تقترح تضيف تغييرًا يقبله صاحب الصلاحية، والتي تنفّذ لا تعمل إلا في حملة اعتُمدت ميزانيتها ووكيلها يعمل. لا تشغّل قاعدةٌ إعلانًا ولا ترفع ميزانية بنفسها أبدًا. تُفحص القواعد المفعّلة بعد كل استيراد للأرقام. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.',
+              'A rule reads the campaigns’ numbers and, while it is on, tells the people you choose in the app. A rule that suggests adds a change someone with the permission accepts; one that acts works only in a campaign whose budget is approved and whose agent is on. No rule ever turns an ad on or raises a budget by itself. Rules that are on are checked after each import of the numbers. Check now tries a rule; nobody is told while it is off.')}</p>
         </>} />
       {list && !list.automatic && <p className="rules-note" role="note"><BellRing size={20} aria-hidden /> <span>{text(
         'تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات.',
@@ -181,6 +201,9 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   const [archiving, setArchiving] = useState(false);
   const [conflict, setConflict] = useState<{ latest: RuleFile | null } | null>(null);
   const isNew = ruleId === 'new';
+  const { clientId } = useMarketingClient();
+  const [campaigns, setCampaigns] = useState<{ id: string; name: string }[] | null>(null);
+  const [canAct, setCanAct] = useState(false);
   const currentFile = !isNew && file?.rule.id === ruleId ? file : null;
   const reading = pending !== null;
   const isBusy = busy !== null;
@@ -191,8 +214,8 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
     try {
       const outcome = await requests.run(ticket, async () => {
         if (isNew) {
-          const list = await w.api.view<RuleList>('rules');
-          return { kind: 'new' as const, people: list.people };
+          const list = await w.api.view<RuleList>('rules', clientId ? { client: clientId } : {});
+          return { kind: 'new' as const, people: list.people, campaigns: list.campaigns ?? [], canAct: Boolean(list.can_act) };
         }
         return { kind: 'rule' as const, file: await w.api.view<RuleFile>('rule', { id: ruleId }) };
       });
@@ -209,11 +232,11 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         return true;
       }
       if (outcome.value.kind === 'new') {
-        setPeople(outcome.value.people);
+        setPeople(outcome.value.people); setCampaigns(outcome.value.campaigns); setCanAct(outcome.value.canAct);
         if (replaceDraft || !unsavedRef.current) { setFile(null); setName(''); setDef(EMPTY); setArchiving(false); }
       } else {
         const f = outcome.value.file;
-        setPeople(f.people);
+        setPeople(f.people); setCanAct(Boolean(f.can_act));
         // A background refresh never moves the draft's base version from under its author.
         if (replaceDraft || !unsavedRef.current) {
           setFile(f); setName(f.rule.name); setDef({ ...EMPTY, ...f.rule.definition }); setArchiving(false);
@@ -226,12 +249,36 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       }
       return true;
     } finally { setPending((current) => current === ticket ? null : current); }
-  }, [requests, w.api, ruleId, isNew, savedVersion]);
+  }, [requests, w.api, ruleId, isNew, savedVersion, clientId]);
   useEffect(() => { setConflict(null); setMessage(null); void load(); }, [load]);
   useLayoutEffect(() => {
     requests.activate(ruleId);
     return () => requests.invalidate();
   }, [requests, ruleId]);
+  // A saved rule's file does not list the campaigns it may watch; they are read once the rule watches our campaigns.
+  useEffect(() => {
+    if (def.level !== 'app_campaign' || campaigns !== null || isNew) return;
+    let live = true;
+    void w.api.view<RuleList>('rules', clientId ? { client: clientId } : {}).then((l) => { if (live) setCampaigns(l.campaigns ?? []); }).catch((e) => { console.error('[marketing] rule campaigns', e); if (live) setCampaigns([]); });
+    return () => { live = false; };
+  }, [def.level, campaigns, isNew, w.api, clientId]);
+  const setLevel = (level: RuleLevel) => setDef((d) => {
+    const metrics = metricsOf(level);
+    const action = d.mode && d.mode !== 'alert' ? { kind: actionsOf(level)[0] as 'pause' } : d.action;
+    return { ...d, level, action, campaign_ids: level === 'app_campaign' ? d.campaign_ids : undefined,
+      conditions: d.conditions.map((c) => (metrics.includes(c.metric) ? c : { ...c, metric: metrics[0]! })) };
+  });
+  const setMode = (mode: RuleMode) => setDef((d) => ({ ...d, mode, action: mode === 'alert' ? undefined : d.action && actionsOf(d.level).includes(d.action.kind) ? d.action : { kind: actionsOf(d.level)[0] as 'pause' } }));
+  const changeColumns: DataColumn<RuleChange & Record<string, unknown>>[] = [
+    { key: 'campaign', label: text('الحملة', 'Campaign'), kind: 'text', primary: true, phone: 'title', render: (a) => a.campaign_id
+      ? <Link className="standard-link" to={s.href(`/m/campaigns/${a.campaign_id}?tab=agent`)}><bdi>{a.campaign ?? '—'}</bdi></Link> : <span>—</span> },
+    { key: 'kind', label: text('التغيير', 'Change'), kind: 'text', phone: 'fact', render: (a) => <span>{text(a.reason_ar, a.reason_en)}</span> },
+    { key: 'status', label: text('الحالة', 'Status'), kind: 'status', phone: 'chip', render: (a) => {
+      const st = CHANGE_STATUS[a.status] ?? [a.status, a.status, 'neutral'];
+      return <Status tone={st[2]}>{text(st[0], st[1])}</Status>;
+    } },
+    { key: 'created_at', label: text('متى', 'When'), kind: 'text', phone: 'fact', render: (a) => <span className="rules-run">{dateText(a.created_at, ar, true)}</span> },
+  ];
   const setCondition = (i: number, patch: Partial<RuleCondition>) => setDef((d) => ({ ...d, conditions: d.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
 
   async function holdConflict(e: unknown): Promise<boolean> {
@@ -340,7 +387,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       <div className="rules-head">
       <Link className="app-btn rules-back" to={s.href('/m/rules')}><Back size={20} aria-hidden /> {text('القواعد', 'Rules')}</Link>
       <MarketingPageHead title={isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}
-        help={<p>{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>} />
+        help={<p>{text('القاعدة تخص العميل المختار وتغطي حملاته في كل مشاريعه: حملاتنا على كل المنصات، أو حملات ميتا ومجموعاتها وإعلاناتها.', 'A rule belongs to the chosen client and covers its campaigns in every project: our campaigns on every platform, or Meta’s campaigns, ad sets and ads.')}</p>} />
       </div>
       {currentFile?.rule.enabled && currentFile.rule.tellable === 0 && <p className="rules-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
       {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
@@ -366,7 +413,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         <div className="rules-fields">
           <div><MarketingFieldControl label={<><span>{text('الاسم', 'Name')}</span></>} child={<input aria-label={text('الاسم', 'Name')} value={name} maxLength={120} disabled={formDisabled} onChange={(e) => setName(e.target.value)} />} /></div>
           <div>
-            <MarketingSelect label={<><span>{text('تراقب', 'Watches')}</span></>} value={def.level} disabled={formDisabled} onChange={(e) => setDef({ ...def, level: e.target.value as RuleLevel })}>{LEVELS.map(([v, a, e]) => <option key={v} value={v}>{text(a, e)}</option>)}</MarketingSelect></div>
+            <MarketingSelect label={<><span>{text('تراقب', 'Watches')}</span></>} value={def.level} disabled={formDisabled} onChange={(e) => setLevel(e.target.value as RuleLevel)}>{LEVELS.map(([v, a, e]) => <option key={v} value={v}>{text(a, e)}</option>)}</MarketingSelect></div>
           <div>
             <MarketingFieldControl label={<><span>{text('الفترة (أيام)', 'Window (days)')}</span></>} child={<input aria-label={text('الفترة (أيام)', 'Window (days)')} type="number" min={1} max={90} value={def.window_days} disabled={formDisabled} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} />} /></div>
           <div>
@@ -376,17 +423,44 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
           <legend>{text('ينبّه عندما تتحقق كل هذه الشروط', 'Tells people when all of these hold')}</legend>
           {def.conditions.map((c, i) => (
             <div key={i} className="rules-condition">
-              <MarketingSelect label={text(`المقياس ${n(true, i + 1)}`, `Metric ${i + 1}`)} value={c.metric} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>{RULE_METRICS.map((m) => <option key={m} value={m}>{text(METRIC_LABELS[m][0], METRIC_LABELS[m][1])}</option>)}</MarketingSelect>
+              <MarketingSelect label={text(`المقياس ${n(true, i + 1)}`, `Metric ${i + 1}`)} value={c.metric} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>{metricsOf(def.level).map((m) => <option key={m} value={m}>{text(METRIC_LABELS[m][0], METRIC_LABELS[m][1])}</option>)}</MarketingSelect>
               <MarketingSelect label={text(`المقارنة ${n(true, i + 1)}`, `Comparison ${i + 1}`)} value={c.op} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}><option value=">">{text('أكثر من', 'above')}</option><option value=">=">{text('لا يقل عن', 'at least')}</option><option value="<">{text('أقل من', 'below')}</option><option value="<=">{text('لا يزيد على', 'at most')}</option></MarketingSelect>
               <div className="rules-condition__value">
               <MarketingFieldControl label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} child={<input type="number" min={0} value={c.value} aria-label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />} />
-              <span className={`rules-quiet${c.metric === 'ctr' ? '' : ' riyal-unit'}`}>{['spend', 'cost_per_conversation', 'cost_per_lead'].includes(c.metric) ? text('ر.س', 'SAR') : c.metric === 'ctr' ? '%' : ''}</span>
+              <span className={`rules-quiet${c.metric === 'ctr' ? '' : ' riyal-unit'}`}>{MONEY_METRICS.has(c.metric) ? text('ر.س', 'SAR') : ['ctr', 'budget_used_pct', 'pace_pct'].includes(c.metric) ? '%' : ''}</span>
               {def.conditions.length > 1 && <button type="button" className="rules-remove" onClick={() => setDef({ ...def, conditions: def.conditions.filter((_, j) => j !== i) })} aria-label={text(`احذف الشرط ${n(true, i + 1)}`, `Remove condition ${i + 1}`)}><Trash2 size={20} aria-hidden /></button>}
               </div>
             </div>
           ))}
-          {def.conditions.length < 5 && <MarketingButton type="button" className="app-btn" onClick={() => setDef({ ...def, conditions: [...def.conditions, { metric: 'spend', op: '>', value: 0 }] })}><Plus size={14} aria-hidden /> {text('شرط آخر', 'Another condition')}</MarketingButton>}
-          <p className="rules-quiet">{text('حملة أنفقت ولم تأتِ بمحادثة بعد تُعدّ أغلى من الحد حين يتجاوز إنفاقها وحده الحد.', 'A campaign that spent and has no conversation yet counts as above the limit once its spend alone passes it.')}</p>
+          {def.conditions.length < 5 && <MarketingButton type="button" className="app-btn" onClick={() => setDef({ ...def, conditions: [...def.conditions, { metric: metricsOf(def.level).includes('spend') ? 'spend' : metricsOf(def.level)[0]!, op: '>', value: 0 }] })}><Plus size={14} aria-hidden /> {text('شرط آخر', 'Another condition')}</MarketingButton>}
+          <p className="rules-quiet">{def.level === 'app_campaign'
+            ? text('حملة أنفقت ولم تأتِ بزيارة أو حجز بعد تُعدّ أغلى من الحد حين يتجاوز إنفاقها وحده الحد. الإنفاق غير المعروف لا يُحسب صفرًا: الحملة لا تُفحص حتى يُعرف.', 'A campaign that spent and has no visit or booking yet counts as above the limit once its spend alone passes it. Unknown spend never counts as zero: the campaign is not judged until it is known.')
+            : text('حملة أنفقت ولم تأتِ بمحادثة بعد تُعدّ أغلى من الحد حين يتجاوز إنفاقها وحده الحد.', 'A campaign that spent and has no conversation yet counts as above the limit once its spend alone passes it.')}</p>
+        </fieldset>
+        {def.level === 'app_campaign' && <fieldset className="rules-group" disabled={formDisabled}>
+          <legend>{text('الحملات التي تراقبها', 'Campaigns it watches')}</legend>
+          <p className="rules-quiet">{text('اترك الكل دون اختيار لتراقب كل الحملات الجارية لهذا العميل.', 'Leave all unticked to watch every running campaign of this client.')}</p>
+          {campaigns === null && <p className="app-muted">{text('جارٍ تحميل الحملات…', 'Loading campaigns…')}</p>}
+          {campaigns && campaigns.length === 0 && <p className="app-muted">{text('لا حملات جارية بعد.', 'No running campaigns yet.')}</p>}
+          {campaigns && campaigns.length > 0 && <div className="rules-people">{campaigns.map((c) => (
+            <div key={c.id}><MarketingTick label={<bdi>{c.name}</bdi>} checked={(def.campaign_ids ?? []).includes(c.id)}
+              onChange={(e) => setDef({ ...def, campaign_ids: e.target.checked ? [...(def.campaign_ids ?? []), c.id] : (def.campaign_ids ?? []).filter((x) => x !== c.id) })} /></div>
+          ))}</div>}
+        </fieldset>}
+        <fieldset className="rules-group" disabled={formDisabled}>
+          <legend>{text('ما تفعله حين تتحقق الشروط', 'What it does when the conditions hold')}</legend>
+          <div className="rules-fields">
+            <div><MarketingSelect label={text('الطريقة', 'Mode')} value={def.mode ?? 'alert'} onChange={(e) => setMode(e.target.value as RuleMode)}>
+              {MODES.map(([v, a, e]) => <option key={v} value={v} disabled={v !== 'alert' && !canAct && (def.mode ?? 'alert') !== v}>{text(a, e)}</option>)}</MarketingSelect></div>
+            {(def.mode ?? 'alert') !== 'alert' && <div><MarketingSelect label={text('التغيير', 'Change')} value={def.action?.kind ?? actionsOf(def.level)[0]}
+              onChange={(e) => setDef({ ...def, action: { kind: e.target.value as 'pause' } })}>
+              {actionsOf(def.level).map((k) => <option key={k} value={k}>{text(ACTIONS[k]![0], ACTIONS[k]![1])}</option>)}</MarketingSelect></div>}
+            {def.action?.kind === 'raise_budget' && (def.mode ?? 'alert') !== 'alert' && <div>
+              <MarketingFieldControl label={text('مبلغ الزيادة (ر.س)', 'Increase (SAR)')} child={<input type="number" min={1} aria-label={text('مبلغ الزيادة (ر.س)', 'Increase (SAR)')} value={def.action.amount ?? ''}
+                onChange={(e) => setDef({ ...def, action: { kind: 'raise_budget', amount: e.target.value === '' ? undefined : Number(e.target.value) } })} />} /></div>}
+          </div>
+          <p className="rules-quiet">{text(MODES.find((m) => m[0] === (def.mode ?? 'alert'))![3], MODES.find((m) => m[0] === (def.mode ?? 'alert'))![4])}</p>
+          {!canAct && <p className="rules-quiet">{text('دورك يسمح بقواعد التنبيه فقط.', 'Your role allows alert rules only.')}</p>}
         </fieldset>
         <div className="rules-fields rules-fields--notices">
           <div>
@@ -443,6 +517,12 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         </div>
       )}
       </div>
+      {currentFile && (currentFile.actions?.length ?? 0) > 0 && (
+        <section className="rules-results" aria-labelledby="rules-changes">
+          <h2 id="rules-changes">{text('ما اقترحته القاعدة أو نفّذته', 'What the rule suggested or did')}</h2>
+          <DataList rows={currentFile.actions as Array<RuleChange & Record<string, unknown>>} columns={changeColumns} totalShownElsewhere phoneFactColumns={1} />
+        </section>
+      )}
       {currentFile && currentFile.results.length > 0 && (
         <section className="rules-results" aria-labelledby="rules-results">
           <h2 id="rules-results">{text('نتائج آخر فحص', 'Results of the last check')}</h2>

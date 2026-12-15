@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  apiProblems, checkRepository, grantKeyProblems, keyProblems, parseCatalog, parsePageGrants, parseRoutes,
+  apiProblems, checkRepository, grantKeyProblems, keyProblems, parseCatalog, parseMoves, parsePageGrants, parseRoutes,
   routeProblems, tabEntries, tabProblems, usedKeys,
 } from './check-access.mjs';
 
@@ -121,6 +121,13 @@ describe('keys', () => {
       'c.sql: permission other.unknown is not in the catalogue',
       'c.sql: permission scope.unknown is not in the catalogue',
     ]);
+  });
+  it('accepts a key asked under the workspace it moved from (app_private.permission_moves)', () => {
+    const moves = parseMoves([['m.sql', `INSERT INTO app_private.permission_moves(from_kind, from_key, to_kind, to_key) VALUES
+      ('sales', 'deals.view', 'technical', 'deals.view') ON CONFLICT (from_kind, from_key) DO NOTHING;`]]);
+    expect([...moves]).toEqual([['sales deals.view', 'technical deals.view']]);
+    expect(keyProblems([['old.sql', 'sales', 'deals.view']], catalog, moves)).toEqual([]);
+    expect(keyProblems([['old.sql', 'marketing', 'deals.view']], catalog, moves)).toEqual(['old.sql: permission deals.view belongs to technical, not marketing']);
   });
   it('accepts a shared workspace key in any workspace', () => {
     expect(keyProblems([['x', 'marketing', 'workspace.settings.view']], catalog)).toEqual([]);

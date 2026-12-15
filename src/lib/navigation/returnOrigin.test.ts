@@ -31,6 +31,7 @@ describe('page trail', () => {
     expect(pageKey('/model/clients/abc/projects')).toBe('/model/clients/abc');
     expect(pageKey('/model/chats/abc')).toBe('/model/chats');
     expect(pageKey('/sales-workspace/whatsapp/abc')).toBe('/sales-workspace/whatsapp');
+    expect(pageKey('/whatsapp-workspace/inbox/abc')).toBe('/whatsapp-workspace/inbox');
     expect(pageKey('/sales-workspace/clients/')).toBe('/sales-workspace/clients');
   });
 

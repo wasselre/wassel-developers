@@ -150,7 +150,12 @@ export const modulesConfig = {
         "settings_audit_log",
         "settings_health",
         "settings_menu",
-        "settings_whatsapp",
+        "whatsapp_automations",
+        "whatsapp_campaigns",
+        "whatsapp_lines",
+        "whatsapp_settings",
+        "whatsapp_templates",
+        "whatsapp_workspace",
         "workflow_runs",
         "workflows"
       ],
@@ -167,6 +172,10 @@ export const modulesConfig = {
         {
           "kind": "technical",
           "prefix": "connections."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.alerts."
         },
         {
           "kind": "technical",
@@ -234,6 +243,7 @@ export const modulesConfig = {
         "sw_settings",
         "sw_unanswered",
         "sw_whatsapp",
+        "whatsapp_inbox",
         "sw_work_queue"
       ],
       "apiPrefixes": [
@@ -314,6 +324,30 @@ export const modulesConfig = {
         {
           "kind": "sales",
           "prefix": "templates."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.automations."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.broadcasts."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.inbox."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.lines.assign"
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.tags."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.templates."
         },
         {
           "kind": "sales",
@@ -820,9 +854,7 @@ export const modulesConfig = {
       "sale": "addon",
       "requires": [],
       "alwaysOn": false,
-      "pages": [
-        "settings_whatsapp_add_line"
-      ],
+      "pages": [],
       "apiPrefixes": [
         "/api/haberchat/",
         "/api/webhook/waha",
@@ -839,6 +871,14 @@ export const modulesConfig = {
         },
         {
           "kind": "technical",
+          "prefix": "whatsapp.usage."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.lines."
+        },
+        {
+          "kind": "whatsapp",
           "prefix": "whatsapp.usage."
         }
       ],
@@ -872,6 +912,10 @@ export const modulesConfig = {
         {
           "kind": "technical",
           "prefix": "whatsapp.official."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.official."
         }
       ],
       "configs": [],
@@ -902,6 +946,10 @@ export const modulesConfig = {
         {
           "kind": "sales",
           "prefix": "assistant."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.assistant."
         }
       ],
       "configs": [

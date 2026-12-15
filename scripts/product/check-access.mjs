@@ -45,7 +45,6 @@ export const TAB_SOURCES = [
   { file: 'src/pages/Marketing/workspace/nav.ts', list: 'WORKSPACE_TABS' },
   { file: 'src/pages/Settings/settingsHome.ts', list: 'CARDS' },
   { file: 'src/pages/Settings/TeamAccessPage.tsx', list: 'tabs' },
-  { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },
   { file: 'src/pages/Brokers/sections.ts', list: 'BROKERS_SECTIONS' },
 ];
 
@@ -63,6 +62,8 @@ export const WORKSPACE_SLOTS = [
     pages: 'src/lib/legal/navigation.ts', rows: '...LEGAL_CUSTOM_PAGES', tabs: { file: 'src/pages/Legal/sections.ts', list: 'LEGAL_SECTIONS' } },
   { name: 'HR', routes: 'src/pages/HR/routes.tsx', render: '{hrRoutes}', grants: 'src/lib/hr/pageGrants.ts', spread: '...HR_PAGE_GRANTS',
     pages: 'src/lib/hr/navigation.ts', rows: '...HR_CUSTOM_PAGES', tabs: { file: 'src/pages/HR/sections.ts', list: 'HR_SECTIONS' } },
+  { name: 'WhatsApp', routes: 'src/pages/WhatsApp/routes.tsx', render: '{whatsappRoutes}', grants: 'src/lib/whatsapp/pageGrants.ts', spread: '...WHATSAPP_PAGE_GRANTS',
+    pages: 'src/lib/whatsapp/navigation.ts', rows: '...WHATSAPP_CUSTOM_PAGES', tabs: { file: 'src/pages/WhatsApp/sections.ts', list: 'WHATSAPP_SECTIONS' } },
 ];
 
 /** A slot is wired in: App.tsx renders its routes, pages.ts and customPages.ts spread its lists. */
@@ -117,6 +118,8 @@ const PERMISSION_CALL = /\b(requirePermission|hasAnyPermission|holdsAny|authoriz
 const CATALOG_INSERT = /INSERT INTO public\.app_permission_catalog[^;]*?VALUES([\s\S]*?)(?:ON CONFLICT[^;]*)?;/g;
 const CATALOG_ROW = /\(\s*'([a-z_]+(?:\.[a-z_]+)+)'\s*,\s*'([a-z_]+)'\s*,/g;
 const CATALOG_MOVE = /UPDATE public\.app_permission_catalog SET workspace_kind = '([a-z_]+)'[^;]*?WHERE key = '([a-z_.]+)'/g;
+const PERMISSION_MOVES = /INSERT INTO app_private\.permission_moves[^;]*?VALUES([\s\S]*?)(?:ON CONFLICT[^;]*)?;/g;
+const PERMISSION_MOVE_ROW = /\(\s*'([a-z_]+)'\s*,\s*'([a-z_.]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_.]+)'\s*\)/g;
 
 /** key → workspace kind, from the migrations in order. */
 export function parseCatalog(migrations) {
@@ -128,6 +131,20 @@ export function parseCatalog(migrations) {
     for (const move of sql.matchAll(CATALOG_MOVE)) catalog.set(move[2], move[1]);
   }
   return catalog;
+}
+
+/**
+ * Keys that moved to another workspace (app_private.permission_moves): "fromKind fromKey" → "toKind toKey". Code and
+ * older migrations that still ask for a key under the workspace it left are answered by the move.
+ */
+export function parseMoves(migrations) {
+  const moves = new Map();
+  for (const [, sql] of migrations) {
+    for (const block of sql.matchAll(PERMISSION_MOVES)) {
+      for (const row of block[1].matchAll(PERMISSION_MOVE_ROW)) moves.set(`${row[1]} ${row[2]}`, `${row[3]} ${row[4]}`);
+    }
+  }
+  return moves;
 }
 
 /** PAGE_GRANTS: pageId → { kind, keys }. */
@@ -274,12 +291,12 @@ export function usedKeys(file, source) {
   return found;
 }
 
-export function keyProblems(used, catalog) {
+export function keyProblems(used, catalog, moves = new Map()) {
   const problems = new Set();
   for (const [file, kind, key] of used) {
     const owner = catalog.get(key);
     if (!owner) problems.add(`${file}: permission ${key} is not in the catalogue`);
-    else if (kind && owner !== 'any' && owner !== kind) problems.add(`${file}: permission ${key} belongs to ${owner}, not ${kind}`);
+    else if (kind && owner !== 'any' && owner !== kind && moves.get(`${kind} ${key}`) !== `${owner} ${key}`) problems.add(`${file}: permission ${key} belongs to ${owner}, not ${kind}`);
   }
   return [...problems];
 }
@@ -330,7 +347,7 @@ export function checkRepository(root) {
     ...slotProblems(WORKSPACE_SLOTS, read),
     ...slotPageProblems,
     ...apiProblems(api, read),
-    ...keyProblems(used, catalog),
+    ...keyProblems(used, catalog, parseMoves(migrations)),
     ...grantKeyProblems(grants, catalog),
     ...pageProblems,
   ];

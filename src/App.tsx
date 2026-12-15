@@ -40,7 +40,6 @@ const MarketingOpsPage = lazy(() => import('@/pages/Settings/MarketingOpsPage'))
 const ContentIntelligencePage = lazy(() => import('@/pages/Settings/ContentIntelligencePage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const MenuArrangementPage = lazy(() => import('@/pages/Settings/MenuArrangementPage'));
-const WhatsAppSettingsPage = lazy(() => import('@/pages/Settings/WhatsAppSettingsPage'));
 const CallingRoute = lazy(() => import('@/pages/Settings/Calling/CallingRoute'));
 const DocumentTemplatesPage = lazy(() => import('@/pages/DocumentTemplates/DocumentTemplatesPage'));
 const WebsitePage = lazy(() => import('@/pages/Settings/WebsitePage'));
@@ -143,6 +142,7 @@ import MfaSetup from '@/pages/auth/MfaSetup';
 // The new workspaces' routes: each workspace session edits only its own file (docs/shared-groundwork.md).
 import { procurementRoutes } from '@/pages/Procurement/routes';
 import { financeRoutes } from '@/pages/Finance/routes';
+import { whatsappRoutes } from '@/pages/WhatsApp/routes';
 import { legalRoutes } from '@/pages/Legal/routes';
 import { hrRoutes } from '@/pages/HR/routes';
 
@@ -491,6 +491,7 @@ export default function App() {
           {/* Procurement, Finance, Legal and HR: each workspace's routes live in its own file. */}
           {procurementRoutes}
           {financeRoutes}
+          {whatsappRoutes}
           {legalRoutes}
           {hrRoutes}
           {/* Property management (docs/property-management.md): sections open by their own keys inside. */}
@@ -580,10 +581,9 @@ export default function App() {
           <Route path="/settings/menu" element={<RequireConfigAccess pageId="settings_menu"><MenuArrangementPage /></RequireConfigAccess>} />
           {/* Webhooks are a tab of Workflows (D31); WhatsApp is one page (D30). */}
           <Route path="/settings/webhooks" element={<Navigate to="/workflow?tab=webhooks" replace />} />
-          <Route path="/settings/whatsapp" element={<RequireConfigAccess pageId="settings_whatsapp"><WhatsAppSettingsPage /></RequireConfigAccess>} />
           <Route path="/settings/calling" element={<RequireConfigAccess pageId="settings_calling"><CallingRoute /></RequireConfigAccess>} />
-          <Route path="/settings/whatsapp-numbers" element={<Navigate to="/settings/whatsapp?tab=numbers" replace />} />
-          <Route path="/settings/whatsapp-ai" element={<Navigate to="/settings/whatsapp?tab=ai" replace />} />
+          <Route path="/settings/whatsapp-numbers" element={<Navigate to="/whatsapp-workspace/lines?section=numbers" replace />} />
+          <Route path="/settings/whatsapp-ai" element={<Navigate to="/whatsapp-workspace/automations?view=assistant" replace />} />
           <Route path="/settings/document-templates" element={<RequireConfigAccess pageId="settings_document_templates"><RequireService path="/api/generate-document"><DocumentTemplatesPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/website" element={<RequireConfigAccess pageId="settings_website"><WebsitePage /></RequireConfigAccess>} />
           {/* Old two-page URLs — both now live on the one Website page. */}

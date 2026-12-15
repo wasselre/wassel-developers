@@ -5,6 +5,7 @@ import { scopeFor } from './useAccess';
 // The new workspaces' pages: each workspace session edits only its own file (docs/shared-groundwork.md).
 import { PROCUREMENT_PAGE_GRANTS } from '@/lib/procurement/pageGrants';
 import { FINANCE_PAGE_GRANTS } from '@/lib/finance/pageGrants';
+import { WHATSAPP_PAGE_GRANTS } from '@/lib/whatsapp/pageGrants';
 import { LEGAL_PAGE_GRANTS } from '@/lib/legal/pageGrants';
 import { HR_PAGE_GRANTS } from '@/lib/hr/pageGrants';
 import { SETUP_PAGE_GRANTS } from '@/lib/setup/pageGrants';
@@ -138,8 +139,6 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_geo_zones: { kind: 'inventory', key: 'geo.manage' },
   settings_marketing_ops: { kind: 'marketing', key: 'operations.view' },
   settings_content_intelligence: { kind: 'marketing', key: 'content_intelligence.view' },
-  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['technical', 'connections.alerts.manage'], ['sales', 'lines.assign'], ['sales', 'assistant.view'], ['technical', 'whatsapp.lines.order'], ['technical', 'whatsapp.lines.cancel'], ['technical', 'whatsapp.usage.view'], ['technical', 'whatsapp.official.connect'], ['sales', 'templates.manage'], ['sales', 'tags.manage'], ['sales', 'broadcasts.view'], ['sales', 'broadcasts.send'], ['sales', 'automations.view'], ['sales', 'automations.manage']] },
-  settings_whatsapp_add_line: { kind: 'technical', key: 'whatsapp.lines.order', or: [['technical', 'whatsapp.lines.cancel'], ['technical', 'whatsapp.usage.view'], ['technical', 'whatsapp.official.connect']] },
   settings_calling: { kind: 'technical', key: 'calls.connection_manage', or: [['technical', 'calls.agents_map']] },
   settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },
   // The Website workspace (docs/website.md); each tab and action checks its own key.
@@ -174,6 +173,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   ...FINANCE_PAGE_GRANTS,
   ...LEGAL_PAGE_GRANTS,
   ...HR_PAGE_GRANTS,
+  // The WhatsApp workspace (owner, 2026-12-15; docs/whatsapp/workspace.md).
+  ...WHATSAPP_PAGE_GRANTS,
   ...SETUP_PAGE_GRANTS,
   // Settings → File AI (Sales V1 S5): its own keys, seeded to the roles that review file AI (migration 20261116500000).
   settings_file_ai: { kind: 'technical', key: 'files.ai_settings_view', or: [['technical', 'files.ai_settings_manage']] },

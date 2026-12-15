@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatPath, chatsBaseForPath, isConversationPath, SALES_CHATS_BASE, STANDALONE_CHATS_BASE } from './chatsBasePath';
+import { chatPath, chatsBaseForPath, isConversationPath, SALES_CHATS_BASE, STANDALONE_CHATS_BASE, WHATSAPP_CHATS_BASE } from './chatsBasePath';
 
 describe('WhatsApp inbox base path', () => {
   it('keeps the inbox inside the Sales workspace when opened from it', () => {
@@ -8,6 +8,12 @@ describe('WhatsApp inbox base path', () => {
     expect(chatsBaseForPath('/sales-workspace')).toBe(SALES_CHATS_BASE);
     expect(chatsBaseForPath('/sales-workspaces')).toBe(STANDALONE_CHATS_BASE);
     expect(chatsBaseForPath('/model/clients/a')).toBe(STANDALONE_CHATS_BASE);
+  });
+
+  it("keeps the inbox inside the WhatsApp workspace's chats section", () => {
+    expect(chatsBaseForPath('/whatsapp-workspace/inbox')).toBe(WHATSAPP_CHATS_BASE);
+    expect(chatsBaseForPath('/whatsapp-workspace/inbox/c1')).toBe(WHATSAPP_CHATS_BASE);
+    expect(chatsBaseForPath('/whatsapp-workspace/lines')).toBe(STANDALONE_CHATS_BASE);
   });
 
   it('builds conversation links with the per-number line', () => {
@@ -22,5 +28,7 @@ describe('WhatsApp inbox base path', () => {
     expect(isConversationPath('/sales-workspace/whatsapp')).toBe(false);
     expect(isConversationPath('/model/chats/new')).toBe(false);
     expect(isConversationPath('/model/chats/c1/extra')).toBe(false);
+    expect(isConversationPath('/whatsapp-workspace/inbox/c1')).toBe(true);
+    expect(isConversationPath('/whatsapp-workspace/inbox')).toBe(false);
   });
 });

@@ -59,6 +59,8 @@ const SCREENS = [
   { screen: 'sales', framed: true, tabs: 7, active: 'clients' },
   // The Brokers workspace: its six sections on the shared bar.
   { screen: 'brokers', framed: true, tabs: 6, active: 'directory' },
+  // The WhatsApp workspace (owner, 2026-12-15): its six sections on the shared bar.
+  { screen: 'whatsapp-ws', framed: true, tabs: 6, active: 'campaigns' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
   // Property management's eight places (owner, 2026-12-06): Agreements, Ejar, Papers and Import left the bar; the
@@ -525,7 +527,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
       if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
-      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'brokers' ? 'brokers-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
+      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'brokers' ? 'brokers-workspace' : screen === 'whatsapp-ws' ? 'whatsapp-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
       // The open section is marked once, on its own tab, which is always on screen: on a phone it takes the last
       // visible slot rather than hide behind «المزيد» (ST-UI-10, P4.5).
       const marked = bar.current.length === 1 && bar.current[0] === href && !bar.moreCurrent && bar.open?.visible;

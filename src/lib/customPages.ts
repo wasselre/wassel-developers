@@ -8,6 +8,7 @@ import { FINANCE_CUSTOM_PAGES, type FinancePageId } from '@/lib/finance/navigati
 import { LEGAL_CUSTOM_PAGES, type LegalPageId } from '@/lib/legal/navigation';
 import { HR_CUSTOM_PAGES, type HrPageId } from '@/lib/hr/navigation';
 import { BROKERS_CUSTOM_PAGES, type BrokersPageId } from '@/lib/brokers/navigation';
+import { WHATSAPP_CUSTOM_PAGES, type WhatsAppPageId } from '@/lib/whatsapp/navigation';
 
 /**
  * Registry of custom (non-model) app pages whose sidebar visibility + route
@@ -90,7 +91,8 @@ export type CustomPageId =
   | FinancePageId
   | LegalPageId
   | HrPageId
-  | BrokersPageId;
+  | BrokersPageId
+  | WhatsAppPageId;
 
 export interface CustomPageDef {
   id: CustomPageId;
@@ -145,6 +147,8 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
   },
   // The Brokers workspace sits under Sales in the menu (owner, 2026-11-17; src/lib/brokers/navigation.ts).
   ...BROKERS_CUSTOM_PAGES,
+  // The WhatsApp workspace, beside Sales (owner, 2026-12-15; src/lib/whatsapp/navigation.ts).
+  ...WHATSAPP_CUSTOM_PAGES,
   {
     id: 'sw_dashboard',
     // The dashboards live on the home page since 2026-10-20; this access still decides who sees them.

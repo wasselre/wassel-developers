@@ -1,6 +1,6 @@
 /**
  * Permissions that moved to another workspace, as in the database's app_private.permission_moves
- * (migration 20261117800000_brokers_workspace.sql). The database answers an old key asked under its
+ * (migrations 20261117800000_brokers_workspace.sql, 20261217300000_whatsapp_workspace.sql). The database answers an old key asked under its
  * old workspace from the new key; scopeFor does the same, so code or a screen that still names an
  * old key keeps working, and a preview that grants an old key still opens the new one.
  */
@@ -28,8 +28,34 @@ export const BROKER_KEY_MOVES: Readonly<Record<string, string>> = {
   'commissions.recovery': 'brokerage.commissions.recovery',
 };
 
-export const PERMISSION_MOVES: readonly Move[] = Object.entries(BROKER_KEY_MOVES)
-  .map(([key, newKey]) => ({ from: 'sales', key, to: 'brokers', newKey }));
+/**
+ * WhatsApp setup and campaign work left Sales and Technical for the WhatsApp workspace (owner, 2026-12-15;
+ * migration 20261217300000_whatsapp_workspace.sql). The conversation keys stay in Sales.
+ */
+export const WHATSAPP_KEY_MOVES: readonly (readonly [WorkspaceKind, string, string])[] = [
+  ['sales', 'lines.assign', 'whatsapp.lines.assign'],
+  ['technical', 'whatsapp.lines.order', 'whatsapp.lines.order'],
+  ['technical', 'whatsapp.lines.cancel', 'whatsapp.lines.cancel'],
+  ['technical', 'whatsapp.official.connect', 'whatsapp.official.connect'],
+  ['technical', 'connections.alerts.manage', 'whatsapp.alerts.manage'],
+  ['technical', 'whatsapp.usage.view', 'whatsapp.usage.view'],
+  ['sales', 'templates.manage', 'whatsapp.templates.manage'],
+  ['sales', 'tags.manage', 'whatsapp.tags.manage'],
+  ['sales', 'broadcasts.view', 'whatsapp.broadcasts.view'],
+  ['sales', 'broadcasts.send', 'whatsapp.broadcasts.send'],
+  ['sales', 'automations.view', 'whatsapp.automations.view'],
+  ['sales', 'automations.manage', 'whatsapp.automations.manage'],
+  ['sales', 'assistant.view', 'whatsapp.assistant.view'],
+  ['sales', 'assistant.manage', 'whatsapp.assistant.manage'],
+  ['sales', 'assistant.try', 'whatsapp.assistant.try'],
+  ['sales', 'assistant.rules', 'whatsapp.assistant.rules'],
+  ['sales', 'assistant.stop', 'whatsapp.assistant.stop'],
+];
+
+export const PERMISSION_MOVES: readonly Move[] = [
+  ...Object.entries(BROKER_KEY_MOVES).map(([key, newKey]): Move => ({ from: 'sales', key, to: 'brokers', newKey })),
+  ...WHATSAPP_KEY_MOVES.map(([from, key, newKey]): Move => ({ from, key, to: 'whatsapp', newKey })),
+];
 
 /** The same permission under its other name (old ↔ new), or null when it never moved. */
 export function movedTwin(kind: WorkspaceKind, key: string): [WorkspaceKind, string] | null {

@@ -62,8 +62,9 @@ export const CARDS: SettingsItem[] = [
   { ar: 'سجل المراجعة', en: 'Audit log', icon: ScrollText, route: '/settings/audit-log', page: 'settings_audit_log', group: 'team',
     descAr: 'كل تغيير على الأشخاص والأدوار والإعدادات', descEn: 'Every change to people, roles and settings' },
 
-  { ar: 'واتساب', en: 'WhatsApp', icon: MessageCircle, route: '/settings/whatsapp', page: 'settings_whatsapp', group: 'channels',
-    descAr: 'الخطوط والقوالب والرسائل الجماعية والمسارات والمساعد', descEn: 'Lines, templates, broadcasts, flows and the assistant' },
+  // WhatsApp is its own workspace since 15 Dec 2026 (owner); this card opens its lines there.
+  { ar: 'خطوط واتساب', en: 'WhatsApp lines', icon: MessageCircle, route: '/whatsapp-workspace/lines', page: 'whatsapp_lines', group: 'channels',
+    descAr: 'أرقام الموظفين والأرقام الرسمية، في مساحة واتساب', descEn: 'Staff numbers and official numbers, in the WhatsApp workspace' },
   { ar: 'الاتصال', en: 'Calling', icon: PhoneCall, route: '/settings/calling', page: 'settings_calling', group: 'channels', service: '/api/telephony/connection',
     descAr: 'ربط هاتف أو مقسم، والموظفون والتسجيلات', descEn: 'Connect Hatif or Maqsam, staff and recordings' },
 

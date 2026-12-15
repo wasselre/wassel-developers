@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ChevronRight, Megaphone, Handshake, Building2, Cpu, LayoutGrid, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
+import { ChevronRight, Megaphone, Handshake, Building2, Cpu, LayoutGrid, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users, MessageCircle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
@@ -40,6 +40,7 @@ import ManagerBoardSection from './ManagerBoardSection';
 const KIND_ICONS: Record<string, LucideIcon> = {
   megaphone: Megaphone, handshake: Handshake, 'building-2': Building2, cpu: Cpu, 'layout-grid': LayoutGrid,
   'key-round': KeyRound, globe: Globe, 'shopping-cart': ShoppingCart, landmark: Landmark, scale: Scale, users: Users,
+  'message-circle': MessageCircle,
 };
 const SECTIONS = [
   { id: 'members', en: 'Members', ar: 'الأعضاء' },
@@ -74,8 +75,8 @@ const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
 /** Workspaces whose task types something runs: Sales' tasks and Marketing's production steps. Elsewhere those tabs would do nothing. */
 const TASK_KINDS: WorkspaceKind[] = ['sales', 'marketing'];
 /** Sections and links opened by a feature's own permission rather than by workspace administration. */
-const SECTION_KEYS: Partial<Record<SectionId | 'assistant' | 'line_alerts', string>> = { collections: 'collections.settings', client_money: 'refunds.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
-const NO_TEAMS_KINDS: WorkspaceKind[] = ['brokers'];
+const SECTION_KEYS: Partial<Record<SectionId, string>> = { collections: 'collections.settings', client_money: 'refunds.settings', manager_board: 'board.settings.manage' };
+const NO_TEAMS_KINDS: WorkspaceKind[] = ['brokers', 'whatsapp'];
 const SALES_ONLY: SectionId[] = ['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'collections', 'client_money', 'manager_board'];
 
 /**
@@ -103,6 +104,9 @@ function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSetti
   const mounted = useRef(true), readTicket = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; readTicket.current++; }; }, []);
   const canBrokerRules = useHas('brokers', 'brokerage.settings');
+  // The assistant and the line alerts live in the WhatsApp workspace (owner, 2026-12-15), under its own keys.
+  const canAssistant = useHas('whatsapp', 'whatsapp.assistant.view');
+  const canLineAlerts = useHas('whatsapp', 'whatsapp.alerts.manage');
 
   useEffect(() => { void load(); }, [load]);
   const configurable = (me?.workspaces ?? []).filter((w) => w.can_configure);
@@ -150,7 +154,7 @@ function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSetti
 
   if (!chosen) return <WorkspaceList workspaces={configurable} kinds={me.kinds ?? []} />;
 
-  const allowed = (id: SectionId | 'assistant' | 'line_alerts', c: WorkspaceConfig) => {
+  const allowed = (id: SectionId, c: WorkspaceConfig) => {
     const key = SECTION_KEYS[id];
     return !key || c.is_owner || (c.my_permissions[key] ?? 'none') !== 'none';
   };
@@ -179,8 +183,8 @@ function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSetti
       case 'general': return <>
         <GeneralSection {...p} />
         <ElsewhereLinks brokerRules={COVERAGE_KINDS.includes(p.config.workspace.kind) && canBrokerRules}
-          assistant={COVERAGE_KINDS.includes(p.config.workspace.kind) && allowed('assistant', p.config)}
-          lineAlerts={p.config.workspace.kind === 'technical' && allowed('line_alerts', p.config)} />
+          assistant={COVERAGE_KINDS.includes(p.config.workspace.kind) && canAssistant}
+          lineAlerts={p.config.workspace.kind === 'technical' && canLineAlerts} />
       </>;
     }
   };
@@ -232,9 +236,9 @@ function ElsewhereLinks({ assistant, lineAlerts, brokerRules = false }: { assist
       <h3 className="settings-std__section-title">{isAr ? 'إعدادات في مكان آخر' : 'Settings kept elsewhere'}</h3>
       <p className="settings-std__desc" style={{ margin: '4px 0 12px' }}>{isAr ? 'لكل منها مكان واحد، وهذه روابط إليه.' : 'Each has one place; these link to it.'}</p>
       <div className="settings-std__links">
-        {assistant && <Link className="settings-std__link" to="/settings/whatsapp?tab=ai">{isAr ? 'فتح إعدادات مساعد واتساب' : 'Open the WhatsApp assistant settings'}</Link>}
+        {assistant && <Link className="settings-std__link" to="/whatsapp-workspace/automations?view=assistant">{isAr ? 'إعدادات مساعد واتساب في مساحة واتساب' : 'WhatsApp assistant settings: WhatsApp workspace'}</Link>}
         {brokerRules && <Link className="settings-std__link" to="/brokers-workspace/rules">{isAr ? 'قواعد الوسطاء في مساحة الوسطاء ← القواعد' : 'Broker rules: Brokers workspace → Rules'}</Link>}
-        {lineAlerts && <Link className="settings-std__link" to="/settings/whatsapp?tab=lines&section=alerts">{isAr ? 'فتح تنبيهات خطوط واتساب' : 'Open the WhatsApp line alerts'}</Link>}
+        {lineAlerts && <Link className="settings-std__link" to="/whatsapp-workspace/lines?section=alerts">{isAr ? 'تنبيهات خطوط واتساب في مساحة واتساب ← الخطوط' : 'WhatsApp line alerts: WhatsApp workspace → Lines'}</Link>}
       </div>
     </section>
   );

@@ -42,6 +42,7 @@ export function pageKey(pathname: string): string {
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'model' && parts[1] === 'chats') return '/model/chats';
   if (parts[0] === 'sales-workspace' && parts[1] === 'whatsapp') return '/sales-workspace/whatsapp';
+  if (parts[0] === 'whatsapp-workspace' && parts[1] === 'inbox') return '/whatsapp-workspace/inbox';
   if (isRecordPagePath(pathname)) return `/model/${parts[1]}/${parts[2]}`;
   return `/${parts.join('/')}`;
 }

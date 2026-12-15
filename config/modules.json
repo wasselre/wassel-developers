@@ -97,7 +97,12 @@
         "settings_audit_log",
         "settings_health",
         "settings_menu",
-        "settings_whatsapp",
+        "whatsapp_automations",
+        "whatsapp_campaigns",
+        "whatsapp_lines",
+        "whatsapp_settings",
+        "whatsapp_templates",
+        "whatsapp_workspace",
         "workflow_runs",
         "workflows"
       ],
@@ -106,6 +111,7 @@
         { "kind": "technical", "prefix": "audit." },
         { "kind": "technical", "prefix": "company.profile." },
         { "kind": "technical", "prefix": "connections." },
+        { "kind": "whatsapp", "prefix": "whatsapp.alerts." },
         { "kind": "technical", "prefix": "custom_models." },
         { "kind": "technical", "prefix": "health." },
         { "kind": "technical", "prefix": "jobs." },
@@ -146,6 +152,7 @@
         "sw_settings",
         "sw_unanswered",
         "sw_whatsapp",
+        "whatsapp_inbox",
         "sw_work_queue"
       ],
       "apiPrefixes": [
@@ -173,6 +180,12 @@
         { "kind": "sales", "prefix": "sales_process." },
         { "kind": "sales", "prefix": "tags." },
         { "kind": "sales", "prefix": "templates." },
+        { "kind": "whatsapp", "prefix": "whatsapp.automations." },
+        { "kind": "whatsapp", "prefix": "whatsapp.broadcasts." },
+        { "kind": "whatsapp", "prefix": "whatsapp.inbox." },
+        { "kind": "whatsapp", "prefix": "whatsapp.lines.assign" },
+        { "kind": "whatsapp", "prefix": "whatsapp.tags." },
+        { "kind": "whatsapp", "prefix": "whatsapp.templates." },
         { "kind": "sales", "prefix": "workload." }
       ],
       "configs": [],
@@ -520,7 +533,7 @@
       "sale": "addon",
       "requires": [],
       "alwaysOn": false,
-      "pages": ["settings_whatsapp_add_line"],
+      "pages": [],
       "apiPrefixes": [
         "/api/haberchat/",
         "/api/webhook/waha",
@@ -530,7 +543,7 @@
         "/api/whatsapp/line-order",
         "/api/whatsapp/line-probe"
       ],
-      "permissionPrefixes": [{ "kind": "technical", "prefix": "whatsapp.lines." }, { "kind": "technical", "prefix": "whatsapp.usage." }],
+      "permissionPrefixes": [{ "kind": "technical", "prefix": "whatsapp.lines." }, { "kind": "technical", "prefix": "whatsapp.usage." }, { "kind": "whatsapp", "prefix": "whatsapp.lines." }, { "kind": "whatsapp", "prefix": "whatsapp.usage." }],
       "configs": ["config/whatsapp-cloud-phone.json", "config/whatsapp.json", "config/whatsapp-line-service.json"],
       "workerLanes": ["inboundMediaPollLoop", "scheduledWhatsappPollLoop", "unitPdfPollLoop"],
       "cronJobs": []
@@ -546,7 +559,7 @@
       "alwaysOn": false,
       "pages": [],
       "apiPrefixes": ["/api/webhook/whatsapp-cloud", "/api/whatsapp/cloud-"],
-      "permissionPrefixes": [{ "kind": "technical", "prefix": "whatsapp.official." }],
+      "permissionPrefixes": [{ "kind": "technical", "prefix": "whatsapp.official." }, { "kind": "whatsapp", "prefix": "whatsapp.official." }],
       "configs": [],
       "workerLanes": [],
       "cronJobs": ["app-whatsapp-cloud-tick"]
@@ -566,7 +579,7 @@
         "/api/whatsapp/agent-turn",
         "/api/whatsapp/basic-reply"
       ],
-      "permissionPrefixes": [{ "kind": "sales", "prefix": "assistant." }],
+      "permissionPrefixes": [{ "kind": "sales", "prefix": "assistant." }, { "kind": "whatsapp", "prefix": "whatsapp.assistant." }],
       "configs": ["config/whatsapp-agent.json"],
       "workerLanes": ["chatOutcomePollLoop", "drainWhatsAppAgentOnce", "waAgentPollLoop"],
       "cronJobs": [],

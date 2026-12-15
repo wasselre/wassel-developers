@@ -1,8 +1,8 @@
 /**
- * Settings → WhatsApp → «الخطوط» as two pages behind one compact switch (Saad, 12 Dec 2026; P13.S1.6), the same shared
- * ViewSwitch as Property Management → Today («نظرة عامة | المسند إليك»):
- *   «خط وصل»      the Wassel line on the cloud phone: the lines and their next step, ordering a line, who is told when one drops;
- *   «الخط الرسمي» the official lines on Meta's platform: one line at a time, adding one, and sign-up readiness.
+ * WhatsApp workspace → «الخطوط» as two pages behind one compact switch (Saad, 12 Dec 2026; P13.S1.6; named for the two
+ * products on 15 Dec 2026), the same shared ViewSwitch as Property Management → Today («نظرة عامة | المسند إليك»):
+ *   «أرقام الموظفين»  the Business solution: staff numbers on the cloud phone, ordering one, who is told when one drops;
+ *   «الأرقام الرسمية» the official numbers on Meta's platform: one line at a time, adding one, and sign-up readiness.
  * The chosen page lives in `?view=` so it can be linked to; an old `?section=` (from a link made before) opens the page that
  * holds it and lands on it. Each part keeps its own permission, as the sections did.
  */
@@ -41,7 +41,7 @@ export function LinesViewSwitch({ shown }: { shown: LinesView[] }) {
     setParams(next, { replace: true });
   };
   return <ViewSwitch id={LINES_SWITCH} panelId={LINES_PANEL} label={ar ? 'صفحات الخطوط' : 'Line pages'} value={view} onChange={choose}
-    items={[{ key: 'wassel', label: ar ? 'خط وصل' : 'Wassel line' }, { key: 'official', label: ar ? 'الخط الرسمي' : 'Official line' }]} />;
+    items={[{ key: 'wassel', label: ar ? 'أرقام الموظفين' : 'Staff numbers' }, { key: 'official', label: ar ? 'الأرقام الرسمية' : 'Official numbers' }]} />;
 }
 
 interface LinesPages { wassel: { lines: LinesPart; order: LinesPart; alerts: LinesPart }; official: { lines: LinesPart; add: LinesPart; readiness: LinesPart } }

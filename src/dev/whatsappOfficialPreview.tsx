@@ -17,7 +17,8 @@ import type { FlowGraph } from '@/lib/whatsappFlows/types';
 import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
 import FlowsPage, { FlowBuilder } from '@/pages/WhatsAppCloud/flows/FlowsPage';
 import BroadcastsPage from '@/pages/WhatsAppCloud/BroadcastsPage';
-import WhatsAppSettingsPage from '@/pages/Settings/WhatsAppSettingsPage';
+import SettingsTabsShell from '@/pages/Settings/components/SettingsTabsShell';
+import { WHATSAPP_TAB_ALIASES, WHATSAPP_TITLE, realPanel, useWhatsAppAccess, whatsappTabs } from '@/pages/Settings/WhatsAppSettingsPage';
 import type { AppRecord, ChatMessage, Profile, User } from '@/types';
 import '@/index.css';
 import i18n from '@/lib/i18n';
@@ -428,6 +429,13 @@ const SCREENS: Array<{ path: string; en: string; ar: string }> = [
   { path: '/settings/whatsapp?tab=official', en: 'Official lines', ar: 'الخطوط الرسمية' },
 ];
 
+/** The WhatsApp panels as the old Settings → WhatsApp tabs (the workspace shows the same panels as its sections). */
+function WhatsAppPanels() {
+  const can = useWhatsAppAccess();
+  return <SettingsTabsShell titleAr={WHATSAPP_TITLE.ar} titleEn={WHATSAPP_TITLE.en} descAr={WHATSAPP_TITLE.descAr} descEn={WHATSAPP_TITLE.descEn}
+    aliases={WHATSAPP_TAB_ALIASES} tabs={whatsappTabs(can, realPanel)} />;
+}
+
 function Builder() {
   const ar = useAppStore((s) => s.language === 'ar');
   const canManage = useAccessStore((s) => s.me?.is_owner ?? false);
@@ -471,7 +479,7 @@ function Shell() {
           <Route path="/flows" element={<FlowsPage />} />
           <Route path="/builder" element={<Builder />} />
           <Route path="/broadcasts" element={<BroadcastsPage />} />
-          <Route path="/settings/whatsapp" element={<WhatsAppSettingsPage />} />
+          <Route path="/settings/whatsapp" element={<WhatsAppPanels />} />
           <Route path="*" element={<Navigate to={SCREENS[0]!.path} replace />} />
         </Routes>
       </main>

@@ -23,6 +23,7 @@ import { FINANCE_SECTIONS } from '@/pages/Finance/sections';
 import { PROCUREMENT_SECTIONS } from '@/pages/Procurement/sections';
 import { HR_SECTIONS } from '@/pages/HR/sections';
 import { BROKERS_SECTIONS } from '@/pages/Brokers/sections';
+import { WHATSAPP_SECTIONS } from '@/pages/WhatsApp/sections';
 import { LEGAL_SECTIONS } from '@/pages/Legal/sections';
 import { PM_SECTIONS } from '@/pages/PropertyManagement/sections';
 import { salesTabs } from '@/pages/Sales/components/SalesSectionBar';
@@ -40,7 +41,7 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
 /*
  * The real app shell on the standard frame: the top bar (Header), the side menu (Sidebar, unchanged) and the shared
  * workspace section bar (WorkspaceFrame) with each workspace's real section list, on labelled sample data.
- *   ?screen=sales|simple|simple-hidden|brokers|hr|property|property-today|legal|finance|client|new-client|followup|records|
+ *   ?screen=sales|simple|simple-hidden|brokers|whatsapp-ws|hr|property|property-today|legal|finance|client|new-client|followup|records|
  *           record|record-new|inventory|settings
  *            which place in the app (Sales clients by default); `simple` is the Sales simple view's three sections,
  *            `simple-hidden` a section the simple view leaves out (UI-SI-11); `property-today` the real Property
@@ -57,7 +58,7 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'brokers', 'hr', 'property', 'property-today', 'legal', 'finance', 'procurement', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp', 'sections'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'brokers', 'whatsapp-ws', 'hr', 'property', 'property-today', 'legal', 'finance', 'procurement', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp', 'sections'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
@@ -179,6 +180,7 @@ const PATHS: Record<Screen, string> = {
   simple: '/sales-workspace/work-queue',
   'simple-hidden': '/sales-workspace/overview',
   brokers: '/brokers-workspace/directory',
+  'whatsapp-ws': '/whatsapp-workspace/campaigns',
   hr: '/hr/today',
   property: '/property-management/properties',
   'property-today': '/property-management/today',
@@ -232,6 +234,7 @@ function tabsFor(path: string, ar: boolean): { label: string; tabs: WorkspaceTab
     return { label: ar ? 'أقسام المبيعات' : 'Sales navigation', tabs: salesTabs(list, ar), tools: <SalesToolsMenu /> };
   }
   if (section === 'brokers-workspace') return { label: ar ? 'أقسام الوسطاء' : 'Brokers sections', tabs: BROKERS_SECTIONS.map((s) => ({ key: s.id, label: ar ? s.label_ar : s.label_en, href: `/brokers-workspace/${s.id}`, icon: s.icon })) };
+  if (section === 'whatsapp-workspace') return { label: ar ? 'أقسام واتساب' : 'WhatsApp sections', tabs: WHATSAPP_SECTIONS.map((s) => ({ key: s.id, label: ar ? s.label_ar : s.label_en, href: `/whatsapp-workspace/${s.id}`, icon: s.icon })) };
   if (section === 'hr') return { label: ar ? 'أقسام الموارد البشرية' : 'HR sections', tabs: HR_SECTIONS.map((s) => ({ key: s.id, label: ar ? s.label_ar : s.label_en, href: `/hr/${s.id}`, icon: s.icon })) };
   if (section === 'property-management') return { label: ar ? 'أقسام إدارة الأملاك' : 'Property management sections', tabs: PM_SECTIONS.map((s) => ({ key: s.key, label: ar ? s.ar : s.en, href: `/property-management/${s.key}`, icon: s.icon })) };
   if (section === 'legal') return { label: ar ? 'أقسام الشؤون القانونية' : 'Legal sections', tabs: LEGAL_SECTIONS.map((s) => ({ key: s.id, label: ar ? s.label_ar : s.label_en, href: `/legal/${s.id}`, icon: s.icon })) };
@@ -336,7 +339,7 @@ function Shell() {
         <Header onMenuClick={() => setMenuOpen(true)} authAvailable />
         <main className="safe-bottom px-4 md:px-8 py-6">
           {/* The workspaces sit in the Sales look's wrapper, as in the app; record pages and other pages do not. */}
-          {screen !== 'whatsapp' && ['sales-workspace', 'brokers-workspace', 'hr', 'property-management', 'legal', 'finance', 'procurement', 'm'].includes(PATHS[screen].split('/')[1]!)
+          {screen !== 'whatsapp' && ['sales-workspace', 'brokers-workspace', 'whatsapp-workspace', 'hr', 'property-management', 'legal', 'finance', 'procurement', 'm'].includes(PATHS[screen].split('/')[1]!)
             ? <div className="app-sales app-sales-workspace" dir={standardDirection(lang)}><Body /></div>
             : <Body />}
         </main>

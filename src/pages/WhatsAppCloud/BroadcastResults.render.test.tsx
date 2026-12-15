@@ -87,7 +87,7 @@ describe('a broadcast\'s results', () => {
   it('keeps the rows shown when more fail to load, with a retry under them', async () => {
     await mount();
     f.recipients.mockRejectedValueOnce(new Error('down'));
-    await act(async () => { await (f.list!.onLimitChange as (limit: number) => Promise<void>)(100); });
+    await act(async () => { (f.list!.onLimitChange as (limit: number) => void)(100); await Promise.resolve(); await Promise.resolve(); });
     expect((f.list!.rows as unknown[]).length).toBe(2);
     expect(JSON.stringify(renderer!.toJSON())).toContain('More recipients could not be loaded. The ones shown stay. Try again.');
   });

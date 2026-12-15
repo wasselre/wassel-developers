@@ -186,7 +186,7 @@ export default function BroadcastResults({ broadcast, onClose }: {
               {status === 'failed' && <FailedState message={t('The list could not be loaded. Nothing changed. Try again.', 'تعذّر تحميل القائمة. لم يتغيّر شيء. أعد المحاولة.')} attempt={attempt} onRetry={load} />}
               {status === 'loading' && rows.length === 0
                 ? <LoadingShapes variant="list" rows={4} delay={0} label={t('Loading recipients', 'جارٍ تحميل المستلمين')} />
-                : status !== 'failed' && <DataList<Row> rows={rows} total={total} pageSize={PAGE} limit={limit} onLimitChange={(next) => { void more(next); }}
+                : status !== 'failed' && <DataList<Row> rows={rows} total={total} pageSize={PAGE} limit={limit} onLimitChange={(next) => { more(next).catch(() => undefined); }}
                   resetKey={`${id}|${group}|${words}`} filtered={filtered} totalShownElsewhere
                   empty={{ text: t('No recipients for this broadcast.', 'لا مستلمين لهذه الرسالة.') }}
                   rowActions={opensChats ? (row) => row.chat_record_id ? [{

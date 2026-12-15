@@ -203,7 +203,7 @@ export default function TemplatesPanel() {
   const editorRef = useRef<HTMLDivElement>(null);
   // Each header file's upload, beside its own file box (design standard P9.3).
   const [editUpload, setEditUpload] = useState<UploadState>(null);
-  const [keepUpload, setKeepUpload] = useState<{ file: File; state: UploadState } | null>(null);
+  const [keepUpload, setKeepUpload] = useState<{ templateId: string; file: File; state: UploadState } | null>(null);
   const sendUp = async (file: File, setState: (s: UploadState) => void) => {
     setState({ status: 'uploading', fraction: 0 });
     try {
@@ -244,11 +244,12 @@ export default function TemplatesPanel() {
     if (refused) return;
     // The sheet stays open while the file uploads, so its progress shows beside the file (review N1).
     await act(async () => {
-      const up = await sendUp(file, (state) => setKeepUpload({ file, state }));
+      const up = await sendUp(file, (state) => setKeepUpload({ templateId: tpl.template_id, file, state }));
       if (!up) return false;
       await keepTemplateFile(tpl.template_id, up);
-      setKeepUpload(null);
-      setViewing(null);
+      setKeepUpload((k) => (k?.templateId === tpl.template_id ? null : k));
+      // Only this template's sheet closes: another may have been opened meanwhile.
+      setViewing((v) => (v?.template_id === tpl.template_id ? null : v));
     }, t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
   };
   /** Meta takes edits for an approved, rejected or paused template; one in review waits for Meta's answer. */
@@ -361,7 +362,7 @@ export default function TemplatesPanel() {
 
       <Overlay open={viewing !== null} onClose={() => { setViewing(null); setKeepProblem(null); setKeepUpload(null); }} title={viewing?.name ?? ''}
         primary={viewing && canBroadcast ? { label: t('Use in a broadcast', 'استخدام في رسالة جماعية'), onClick: () => useTemplate(viewing), disabledReason: useReason(viewing) } : undefined}
-        secondary={{ label: t('Close', 'إغلاق'), onClick: () => setViewing(null) }}>
+        secondary={{ label: t('Close', 'إغلاق'), onClick: () => { setViewing(null); setKeepProblem(null); setKeepUpload(null); } }}>
         {viewing && (
           <div className="grid gap-3" dir={ar ? 'rtl' : 'ltr'}>
             <div className="flex flex-wrap items-center gap-2 text-sm text-(--standard-earth)">
@@ -379,8 +380,9 @@ export default function TemplatesPanel() {
                 <div className="grid gap-1">
                   <FileAdder multiple={false} accept={ACCEPT[kind]} label={t('Add the header file', 'إضافة ملف العنوان')}
                     hint={headerFileHint(kind, ar, false)}
+                    disabledReason={keepUpload?.state?.status === 'uploading' ? t('The file is uploading.', 'جارٍ رفع الملف.') : undefined}
                     onAdd={(files) => void keepFile(viewing, files)} />
-                  {keepUpload && <HeaderUpload state={keepUpload.state} name={keepUpload.file.name} ar={ar} onRetry={() => void keepFile(viewing, [keepUpload.file])} />}
+                  {keepUpload?.templateId === viewing.template_id && <HeaderUpload state={keepUpload.state} name={keepUpload.file.name} ar={ar} onRetry={() => void keepFile(viewing, [keepUpload.file])} />}
                   {keepProblem && <p role="alert" className="text-sm text-(--standard-danger)">{keepProblem}</p>}
                 </div>
               );

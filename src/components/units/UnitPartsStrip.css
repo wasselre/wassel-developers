@@ -1,0 +1,116 @@
+/* The unit strip: one line of parts under the page header (docs/shared-unit.md). On a computer it is one row; where
+   the room ends it wraps by whole parts, never inside a chip (P11.1), and never scrolls the page sideways (A4). */
+.unit-parts {
+  display: grid;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  font-family: var(--standard-font-family);
+  color: var(--standard-shade);
+}
+
+.unit-parts__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8) var(--standard-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.unit-parts__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+}
+
+.unit-parts__label {
+  font-size: var(--standard-text-14);
+  color: var(--standard-earth);
+  white-space: nowrap;
+}
+
+.unit-parts__value {
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-parts__action {
+  margin-inline-start: auto;
+}
+
+.unit-parts__question {
+  display: grid;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.unit-parts__question-title {
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.unit-parts__question-why,
+.unit-parts__hint {
+  margin: 0;
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-paragraph);
+  color: var(--standard-earth);
+}
+
+.unit-parts__question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.unit-parts__tenant {
+  display: grid;
+  gap: var(--standard-space-4);
+}
+
+.unit-parts__form {
+  display: grid;
+  gap: var(--standard-space-16);
+}
+
+/* S2: grey shapes in the strip's own layout, after 300 ms. */
+.unit-parts--loading {
+  display: flex;
+  gap: var(--standard-space-16);
+}
+
+.unit-parts--loading span {
+  width: 120px;
+  height: 28px;
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-border-14);
+}
+
+@media (max-width: 767px) {
+  /* On a phone the parts wrap by whole parts and the button takes its own line (P13.S9). */
+  .unit-parts__action {
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+  }
+
+  .unit-parts__action .standard-button {
+    width: 100%;
+  }
+
+  .unit-parts__question-actions > * {
+    flex: 1 1 100%;
+  }
+}

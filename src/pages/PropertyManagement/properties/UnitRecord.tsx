@@ -38,6 +38,7 @@ import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, ty
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
+import { UnitPartsStrip } from '@/components/units/UnitPartsStrip';
 import { RecordPapers } from '../EjarDetailsPapers';
 import { usePlaceOpen } from '../placeLinks';
 import { useHas } from '@/lib/access/useAccess';
@@ -397,6 +398,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       main={mainOnPhone}
       secondary={d && extra?.can.edit && onEdit ? { key: 'edit', label: t('تعديل الوحدة', 'Edit unit'), saved: savedShown, onClick: onEdit } : null}
       more={currentLease ? [{ key: 'lease', label: t('فتح العقد الحالي', 'Open current lease'), onClick: () => openRecord(pmLinks.lease(currentLease.id)) }] : []} />
+    {/* The one-line strip every unit page shares (for sale, for rent, owner, condition), then this workspace's detail. */}
+    {d && <UnitPartsStrip unitId={d.inventory?.id ?? null} pmUnitId={d.id} view="property" refreshKey={d.version} onChanged={done} />}
     {notice}
     <ScreenState
       status={status}

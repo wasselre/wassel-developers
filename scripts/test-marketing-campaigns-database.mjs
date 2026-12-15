@@ -297,4 +297,43 @@ await check('a stopped agent no longer acts on its own', async () => {
   assert.equal(latest, 'proposed');
 });
 
+await check('the client\'s spend approval in the shared list gates the budget, and its answer applies it', async () => {
+  // Stand-ins for the Plans and Home section's functions (20261220400000), with the shapes in docs/marketing/home.md.
+  await db.exec(`
+    CREATE TABLE test_approvals(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), p jsonb);
+    CREATE TABLE test_notes(p jsonb);
+    CREATE FUNCTION public.app_mkt_approval_request_open(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
+      INSERT INTO test_approvals(p) VALUES (p) RETURNING jsonb_build_object('id', id, 'status', 'waiting') $$;
+    CREATE FUNCTION public.app_mkt_agent_note(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ INSERT INTO test_notes VALUES (p) RETURNING p $$;`);
+  const C = (await rpc('manager', 'app_mkt_campaign_save', { name: 'حملة بموافقة العميل', kind: 'paid', platforms: ['meta'], mkt_client_id: A })).id;
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 5000, reason: 'إطلاق' });
+  const b = (await q(`select id, approval_request_id, approval_status from app_mkt_campaign_budget_requests where campaign_id=$1 and status='pending'`, [C]))[0];
+  assert.equal(b.approval_status, 'waiting');
+  const asked = (await q(`select p from test_approvals where id=$1`, [b.approval_request_id]))[0].p;
+  assert.equal(asked.subject, 'spend'); assert.equal(asked.subject_id, C); assert.equal(Number(asked.amount), 5000);
+  // Nobody approves around the client.
+  await refused(() => rpc('manager', 'app_mkt_campaign_budget_decide', { id: b.id, decision: 'approve' }), /approval_path_open/);
+  // The client asks for changes: still waiting. Then approves: the budget is applied by the approver.
+  await db.exec(`SELECT set_config('test.auth_uid','${U.manager}',false)`);
+  await q(`select app_private.mkt_on_request_decided($1,'spend',$2,'changes')`, [b.approval_request_id, C]);
+  assert.equal(await scalar(`select budget_approved from mos_campaigns where id=$1`, [C]), null);
+  await q(`select app_private.mkt_on_request_decided($1,'spend',$2,'approved')`, [b.approval_request_id, C]);
+  await reset();
+  assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 5000);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b.id]), 'approved');
+  // Another subject is not ours.
+  await q(`select app_private.mkt_on_request_decided($1,'content',$2,'approved')`, [b.approval_request_id, C]);
+  // A refused increase closes the request without changing the approved budget.
+  await rpc('manager', 'app_mkt_campaign_budget_request', { campaign_id: C, amount: 1000 });
+  const b2 = (await q(`select id, approval_request_id from app_mkt_campaign_budget_requests where campaign_id=$1 and status='pending'`, [C]))[0];
+  await q(`select app_private.mkt_on_request_decided($1,'spend',$2,'rejected')`, [b2.approval_request_id, C]);
+  assert.equal(await scalar(`select status from app_mkt_campaign_budget_requests where id=$1`, [b2.id]), 'refused');
+  assert.equal(await scalar(`select budget_approved::int from mos_campaigns where id=$1`, [C]), 5000);
+  // The agent's suggestions reach Home's log; a person's notes do not.
+  await q(`insert into app_mkt_campaign_actions(campaign_id,source,kind,reason_ar,reason_en,mode,status) values($1,'agent','pause','إيقاف إعلان مكلف','Pause a costly ad','suggest','proposed')`, [C]);
+  const note = (await q(`select p from test_notes order by p->>'summary_ar' desc`)).map((r) => r.p).find((p) => p.subject_id === C);
+  assert.ok(note && note.area === 'campaigns' && note.outcome === 'proposed', 'the agent\'s suggestion is logged for Home');
+  await db.exec(`DROP FUNCTION public.app_mkt_approval_request_open(jsonb); DROP FUNCTION public.app_mkt_agent_note(jsonb); DROP TABLE test_approvals; DROP TABLE test_notes;`);
+});
+
 console.log(`${passed} marketing campaign checks passed`);

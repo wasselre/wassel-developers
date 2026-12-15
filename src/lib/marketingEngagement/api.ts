@@ -15,6 +15,10 @@ export interface PersonRef { id: string; name_ar: string | null; name_en: string
 
 export interface EngagementMe {
   inbox_scope: 'none' | 'own' | 'team' | 'all';
+  /** The company's own marketing client: only its conversations go to the company's Sales. */
+  company_client_id: string;
+  /** The caller sees Sales clients (their names are shown only then). */
+  sales_names: boolean;
   can: { inbox: boolean; reply: boolean; moderate: boolean; assign: boolean; close: boolean; to_sales: boolean; analysis: boolean; analysis_run: boolean; settings: boolean };
   settings: { analysis_enabled: boolean; analysis_on_arrival: boolean };
   topics: string[];
@@ -178,14 +182,15 @@ export const engagementApi = {
   me: () => rpc<EngagementMe>('app_mkt_eng_me', {}),
   inbox: (q: InboxQuery) => rpc<InboxPage>('app_mkt_eng_inbox', { p: clean(q) }),
   thread: (id: string) => rpc<ThreadDetail>('app_mkt_eng_thread', { p_thread: id }),
-  people: () => rpc<{ user_id: string; name_ar: string | null; name_en: string | null }[]>('app_mkt_eng_people', {}),
+  /** People who work the inbox; for a thread, the people it may be given to (inbox and its client). */
+  people: (threadId?: string) => rpc<{ user_id: string; name_ar: string | null; name_en: string | null }[]>('app_mkt_eng_people', { p_thread: threadId ?? null }),
   analysis: (q: AnalysisQuery) => rpc<Analysis>('app_mkt_eng_analysis', { p: clean(q) }),
   assign: (thread: string, user: string | null) => rpc<ThreadSummary>('app_mkt_eng_assign', { p_thread: thread, p_user: user }),
   setStatus: (thread: string, status: 'open' | 'done') => rpc<ThreadSummary>('app_mkt_eng_set_status', { p_thread: thread, p_status: status }),
   label: (item: string, sentiment: Exclude<Sentiment, 'mixed'>, topics: string[], buying: boolean, question: boolean) =>
     rpc<unknown>('app_mkt_eng_label', { p_item: item, p_sentiment: sentiment, p_topics: topics, p_buying: buying, p_question: question }),
   toSales: (p: { thread_id: string; phone: string; name?: string | null; project_id?: string | null; note?: string | null }) =>
-    rpc<{ client_id: string; existing: boolean }>('app_mkt_eng_to_sales', { p: clean(p) }),
+    rpc<{ client_id: string; existing: boolean; caller: PersonRef | null }>('app_mkt_eng_to_sales', { p: clean(p) }),
   saveSettings: (p: { analysis_enabled?: boolean; analysis_on_arrival?: boolean }) => rpc<EngagementMe['settings']>('app_mkt_eng_settings_save', { p: clean(p) }),
   reply: (threadId: string, text: string, parentId?: string | null) =>
     act<{ state: SendState; error: string | null }>('reply', { threadId, text, parentId: parentId ?? null }),

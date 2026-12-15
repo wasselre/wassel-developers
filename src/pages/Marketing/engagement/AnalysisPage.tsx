@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarList, ColumnChart, StackedBar } from '@/components/ui/standard/Charts';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -10,7 +10,7 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import { toDateValue, addDays } from '@/components/ui/standard/dates';
 import { useMarketingClient } from '@/lib/marketingClients';
 import type { Mention } from '@/lib/marketingEngagement/api';
-import { SENTIMENT, dayShort, platformWord, reasonText, sentimentTone, topicWord, whenText } from '@/lib/marketingEngagement/words';
+import { SENTIMENT, counted, dayShort, platformWord, reasonText, sentimentTone, topicWord, whenText } from '@/lib/marketingEngagement/words';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useStudio } from '../StudioWorkspace';
 import { useCanOpen } from '../workspace/context';
@@ -41,6 +41,9 @@ export function AnalysisPage() {
   const can = (me.data ?? NO_ME).can;
   const analysis = useRead(() => api.analysis(query), key, can.analysis && clientsReady);
   const [working, setWorking] = useState<'read' | 'write' | null>(null);
+  // Reading stops when the person leaves the page: no more batches are billed for a page nobody is looking at.
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [readSoFar, setReadSoFar] = useState<number | null>(null);
   const fail = (e: unknown) => setFailure((b) => ({ message: reasonText(e, language), attempt: (b?.attempt ?? 0) + 1 }));
@@ -60,7 +63,7 @@ export function AnalysisPage() {
     setWorking('read'); setFailure(null); setReadSoFar(0);
     try {
       let total = 0;
-      for (let round = 0; round < 25; round += 1) {
+      for (let round = 0; round < 25 && alive.current; round += 1) {
         const r = await api.analyse({ client_id: clientId, project_id: s.project || null });
         total += r.read; setReadSoFar(total);
         if (r.read === 0 || r.remaining === 0) break;
@@ -72,18 +75,21 @@ export function AnalysisPage() {
     setWorking('write'); setFailure(null);
     try { await api.summarise(query); await analysis.reload(); } catch (e) { fail(e); } finally { setWorking(null); }
   };
+  const n = (count: number, ar: [string, string, string, string], en: [string, string]) => counted(count, ar, en, language);
   const offReason = !can.analysis_run ? text('يحتاج صلاحية «قراءة الآراء بالذكاء الاصطناعي».', 'Needs the "Read opinions with AI" permission.')
     : !on ? text('قراءة الآراء بالذكاء الاصطناعي متوقفة لشركتك.', 'Reading opinions with AI is off for your company.') : undefined;
   const readReason = offReason ?? (a && a.unread === 0 ? text('قُرئ كل ما كُتب في هذه الفترة.', 'Everything written in this period is read.') : undefined);
-  const writeReason = offReason ?? (a && a.total === 0 ? text('لم يُكتب شيء في هذه الفترة.', 'Nothing was written in this period.') : undefined);
+  const writeReason = offReason ?? (me.data?.inbox_scope !== 'all'
+    ? text('الملخص يقرأ كل محادثات الفترة، فيكتبه من يرى الوارد كله.', 'A summary reads every conversation of the period, so it is written by someone who sees the whole inbox.')
+    : undefined) ?? (a && a.total === 0 ? text('لم يُكتب شيء في هذه الفترة.', 'Nothing was written in this period.') : undefined);
 
   const share = (n: number) => (a && a.read > 0 ? Math.round((n / a.read) * 100) : 0);
   const figures: KeyFigureItem[] = a ? [
     { key: 'total', label: text('ما كتبه الناس', 'What people wrote'), value: a.total,
-      hint: a.unread ? text(`لم يُقرأ منه ${a.unread}`, `${a.unread} not read yet`) : text(`في ${a.conversations} محادثة`, `In ${a.conversations} conversations`) },
-    { key: 'positive', label: text('إيجابي', 'Positive'), value: `${share(a.sentiment.positive)}%`, hint: text(`${a.sentiment.positive} مما قُرئ`, `${a.sentiment.positive} of those read`) },
+      hint: a.unread ? text(`لم يُقرأ منه ${a.unread}`, `${a.unread} not read yet`) : text(`في ${n(a.conversations, ['محادثة واحدة', 'محادثتين', 'محادثات', 'محادثة'], ['conversation', 'conversations'])}`, `In ${n(a.conversations, ['', '', '', ''], ['conversation', 'conversations'])}`) },
+    { key: 'positive', label: text('إيجابي', 'Positive'), value: a.sentiment.positive, hint: text(`${share(a.sentiment.positive)}% مما قُرئ`, `${share(a.sentiment.positive)}% of those read`) },
     { key: 'negative', label: text('سلبي', 'Negative'), value: a.sentiment.negative, tone: a.sentiment.negative ? 'danger' : 'default', hint: text(`${share(a.sentiment.negative)}% مما قُرئ`, `${share(a.sentiment.negative)}% of those read`) },
-    { key: 'buying', label: text('اهتمام بالشراء', 'Buying interest'), value: a.buying_threads, hint: text(`أُرسل إلى المبيعات ${a.sent_to_sales}`, `${a.sent_to_sales} sent to Sales`) },
+    { key: 'buying', label: text('اهتمام بالشراء', 'Buying interest'), value: a.buying_threads, hint: text(a.sent_to_sales ? `أُرسل منهم ${a.sent_to_sales} إلى المبيعات` : 'لم يُرسل أحد منهم إلى المبيعات بعد', `${a.sent_to_sales} sent to Sales`) },
   ] : [];
 
   const inbox = (extra: string) => `/m/engagement?eng-view=all&${extra}`;
@@ -108,7 +114,7 @@ export function AnalysisPage() {
         {can.settings && canOpen('/m/settings') && <> <Link className="eng-link" to="/m/settings?tab=engagement">{text('افتح إعدادات التفاعل', 'Open Engagement settings')}</Link></>}</p>}
       <div className="mw-periods">
         <ChoiceButtons label={text('الفترة', 'Period')} value={String(days)} onChange={(v) => setDays(Number(v))}
-          options={PERIODS.map((d) => ({ value: String(d), label: text(`آخر ${d} يومًا`, `Last ${d} days`) }))} />
+          options={PERIODS.map((d) => ({ value: String(d), label: text(`آخر ${counted(d, ['يوم', 'يومين', 'أيام', 'يومًا'], ['day', 'days'], 'ar')}`, `Last ${d} days`) }))} />
       </div>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       {analysis.error && !a ? <FailedState message={reasonText(analysis.error, language)} onRetry={() => void analysis.reload()} />
@@ -123,7 +129,7 @@ export function AnalysisPage() {
                     <p className="eng-digest">{ar ? a.digest.summary_ar : a.digest.summary_en}</p>
                     {a.digest.points.length > 0 && <ul className="eng-points">{a.digest.points.map((p, i) => (
                       <li key={i}><StatusChip tone={sentimentTone(p.sentiment)}>{topicWord(p.topic, language)}</StatusChip> <span>{ar ? p.ar : p.en}</span></li>))}</ul>}
-                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')} من ${a.digest.item_count} تعليقًا ورسالة.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} comments and messages.`)}</p>
+                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')}، وقُرئ فيه ${a.digest.item_count} من التعليقات والرسائل.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} comments and messages.`)}</p>
                   </> : <EmptyLine message={text('لم يُكتب ملخص لهذه الفترة بعد.', 'No summary for this period yet.')}
                     action={can.analysis_run ? { label: text('كتابة ملخص الفترة', 'Write the period\'s summary'), onClick: () => void write(), disabledReason: writeReason } : undefined} />}
                 </section>
@@ -134,7 +140,7 @@ export function AnalysisPage() {
                     { key: 'negative', label: text(...SENTIMENT.negative), value: a.sentiment.negative, tone: 'danger' },
                     { key: 'unread', label: text(...SENTIMENT.unread), value: a.unread, tone: 'quiet' },
                   ]} />
-                  <p className="eng-line">{text(`${a.questions} سؤالًا، ورددنا على ${a.replied} محادثة.`, `${a.questions} questions, and we replied in ${a.replied} conversations.`)}</p>
+                  <p className="eng-line">{text(`${a.questions ? n(a.questions, ['سؤال واحد', 'سؤالان', 'أسئلة', 'سؤالًا'], ['question', 'questions']) : 'لا أسئلة'}، و${a.replied ? `رددنا في ${n(a.replied, ['محادثة واحدة', 'محادثتين', 'محادثات', 'محادثة'], ['conversation', 'conversations'])}` : 'لم نرد في أي محادثة بعد'}.`, `${a.questions} questions, and we replied in ${a.replied} conversations.`)}</p>
                 </section>
                 <section className="eng-card eng-card--wide" aria-label={text('كل يوم', 'Each day')}>
                   <ColumnChart label={text('ما كُتب كل يوم', 'Written each day')}
@@ -150,16 +156,16 @@ export function AnalysisPage() {
                 <section className="eng-card" aria-label={text('المواضيع', 'Topics')}>
                   {a.topics.length ? <BarList label={text('عمّ يتحدثون', 'What they talk about')} items={a.topics.map((t) => ({ key: t.topic, label: topicWord(t.topic, language), value: t.total,
                     tone: t.negative > t.positive ? 'danger' as const : 'shade' as const,
-                    hint: t.negative ? text(`${t.negative} سلبي`, `${t.negative} negative`) : undefined }))} />
+                    hint: t.negative ? text(`منها ${t.negative} سلبية`, `${t.negative} negative`) : undefined }))} />
                     : <EmptyLine message={text('تظهر المواضيع بعد قراءة الآراء.', 'Topics show once opinions are read.')} />}
                 </section>
                 <section className="eng-card" aria-label={text('المنصات', 'Platforms')}>
                   <BarList label={text('حسب المنصة', 'By platform')} items={a.platforms.map((p) => ({ key: p.platform, label: platformWord(p.platform, language), value: p.total, tone: 'shade' as const,
-                    hint: p.negative ? text(`${p.negative} سلبي`, `${p.negative} negative`) : undefined }))} />
+                    hint: p.negative ? text(`منها ${p.negative} سلبية`, `${p.negative} negative`) : undefined }))} />
                 </section>
                 {!s.project && a.projects.length > 0 && <section className="eng-card" aria-label={text('المشاريع', 'Projects')}>
                   <BarList label={text('حسب المشروع', 'By project')} items={a.projects.map((p) => ({ key: p.project_id, label: p.name ?? '—', value: p.total, tone: 'shade' as const,
-                    hint: p.negative ? text(`${p.negative} سلبي`, `${p.negative} negative`) : undefined }))} />
+                    hint: p.negative ? text(`منها ${p.negative} سلبية`, `${p.negative} negative`) : undefined }))} />
                 </section>}
                 <section className="eng-card" aria-labelledby="eng-negatives">
                   <h2 id="eng-negatives" className="eng-card__title">{text('آراء سلبية', 'Negative opinions')}</h2>

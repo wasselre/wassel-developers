@@ -55,12 +55,12 @@ export function EngagementSettings() {
             'Reads each comment and message for its opinion, topic, questions and buying interest, using your company\'s AI budget.') : ask}
           onChange={(v) => void save('analysis_enabled', v)} />
         <Switch label={text('قراءة كل تعليق فور وصوله', 'Read each comment as it arrives')} checked={settings.analysis_on_arrival}
-          disabled={!can.settings || !settings.analysis_enabled || busy !== null}
-          description={!can.settings ? ask : !settings.analysis_enabled ? text('يعمل حين تُشغَّل قراءة الآراء بالذكاء الاصطناعي.', 'Works once reading opinions with AI is on.')
-            : text('حين يتوقف، تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.', 'When off, opinions are read when someone asks on the opinion analysis page.')}
+          disabled
+          description={text('غير متاح بعد: لا يصل الآن تعليق جديد من المنصات تلقائيًا، فتُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
+            'Not available yet: new comments do not arrive from the platforms by themselves yet, so opinions are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
       </section>
-      <section className="eng-card" aria-labelledby="eng-set-platforms">
+      <section className="eng-card eng-card--wide" aria-labelledby="eng-set-platforms">
         <h2 id="eng-set-platforms" className="eng-card__title">{text('المنصات', 'Platforms')}</h2>
         <p className="eng-line">{text('ما يعمل في كل منصة. يفعّله فريق وصل لشركتك بعد موافقة المنصة.', 'What works on each platform. The Wassel team switches it on for your company once the platform approves.')}</p>
         <div className="app-table-wrap">

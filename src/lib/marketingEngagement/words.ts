@@ -89,13 +89,20 @@ const REASON: Record<string, Pair> = {
   not_read: ['تعذّرت قراءة التعليقات الآن. لم يتغير شيء؛ أعد المحاولة.', 'The comments could not be read just now. Nothing changed; try again.'],
   not_written: ['تعذّرت كتابة الملخص الآن. لم يتغير شيء؛ أعد المحاولة.', 'The summary could not be written just now. Nothing changed; try again.'],
   mkt_eng_period: ['اختر فترة لا تزيد على سنة.', 'Choose a period of up to a year.'],
+  mkt_eng_other_client: ['هذه المحادثة تحت منشور عميل تسويق آخر، فلا تذهب إلى مبيعات شركتك. تواصل مع ذلك العميل ليتابعها.', 'This conversation is under another marketing client\'s post, so it does not go to your company\'s Sales. Pass it to that client.'],
+  mkt_eng_phone_shared: ['أكثر من عميل في المبيعات يحمل هذا الرقم. اسأل مدير المبيعات ليوحّدهم، ثم أعد المحاولة.', 'More than one Sales client has this number. Ask the Sales manager to merge them, then try again.'],
+  mkt_eng_summary_scope: ['الملخص يقرأ كل محادثات الفترة، فيكتبه من يرى الوارد كله.', 'A summary reads every conversation of the period, so it is written by someone who sees the whole inbox.'],
+  hourly_cap: ['بلغت القراءة حدها لهذه الساعة. أعد المحاولة بعد قليل.', 'Reading reached its limit for this hour. Try again a little later.'],
+  feature_paused: ['أوقف المسؤول قراءة الآراء بالذكاء الاصطناعي مؤقتًا. يعيد تشغيلها من إعدادات استخدام الذكاء الاصطناعي.', 'An administrator paused AI reading. They can resume it in AI use settings.'],
+  feature_not_offered: ['قراءة الآراء بالذكاء الاصطناعي ليست ضمن باقة شركتك.', 'AI reading is not part of your company\'s plan.'],
+  unavailable: ['خدمة الذكاء الاصطناعي لا تجيب الآن. لم يتغير شيء؛ أعد المحاولة بعد قليل.', 'The AI service is not answering just now. Nothing changed; try again in a little while.'],
 };
 const FALLBACK: Pair = ['تعذّر إكمال الخطوة. لم يتغير شيء؛ أعد المحاولة.', 'That did not work. Nothing changed; try again.'];
 
 export function reasonText(error: unknown, l: StandardLanguage): string {
   const reason = error instanceof EngagementError ? error.reason : null;
   if (reason && REASON[reason]) return pick(REASON[reason], l);
-  if (reason && /budget|breaker|cap/.test(reason)) return pick(REASON.budget_reached!, l);
+  if (reason && /budget/.test(reason)) return pick(REASON.budget_reached!, l);
   return pick(FALLBACK, l);
 }
 export const reasonOf = (error: unknown) => (error instanceof EngagementError ? error.reason : null);
@@ -135,3 +142,16 @@ export const dayShort = (day: string, l: StandardLanguage, now = new Date()) => 
 
 export const personName = (p: { name_ar: string | null; name_en: string | null } | null | undefined, l: StandardLanguage) =>
   p ? (l === 'ar' ? p.name_ar ?? p.name_en : p.name_en ?? p.name_ar) ?? '' : '';
+
+/**
+ * A count with its noun in natural Arabic agreement (ARABIC-WRITING rule 4): 1 and 2 by the noun's own forms, 3–10 the
+ * plural, 11 and above the singular accusative. English: singular or plural.
+ * forms: [one, two, plural (3–10), many (11+, accusative)], [one, many] in English.
+ */
+export function counted(n: number, ar: [string, string, string, string], en: [string, string], l: StandardLanguage): string {
+  if (l !== 'ar') return `${n} ${n === 1 ? en[0] : en[1]}`;
+  if (n === 1) return ar[0];
+  if (n === 2) return ar[1];
+  const r = n % 100;
+  return `${n} ${r >= 3 && r <= 10 ? ar[2] : ar[3]}`;
+}

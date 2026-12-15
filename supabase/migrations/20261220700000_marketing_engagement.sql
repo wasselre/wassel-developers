@@ -218,6 +218,9 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Stated here as well, for the chain check (the loop above already did it for the two root tables).
+ALTER TABLE public.app_mkt_eng_threads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_eng_digests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_mkt_eng_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_mkt_eng_settings ENABLE ROW LEVEL SECURITY;
 -- Everything goes through the functions below. The service role (the server, with its switches) keeps its rights.
@@ -248,6 +251,30 @@ BEGIN
   IF s = 'all' THEN RETURN true; END IF;
   IF t.assigned_to IS NULL THEN RETURN s = 'team'; END IF;
   RETURN app_private.sees('marketing', 'engagement.inbox', t.assigned_to);
+END $$;
+
+-- May this person hold a conversation of this client: active in Marketing, with the inbox, and seeing the client
+-- (mkt_visible_clients, for another person). A conversation given to anyone else would leave every inbox but «all».
+CREATE FUNCTION app_private.mkt_eng_can_hold(p_user uuid, p_client uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.workspace_of_kind('marketing'); s text;
+BEGIN
+  IF p_user IS NULL OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.is_active) THEN RETURN false; END IF;
+  IF coalesce(app_private.user_scope(ws, p_user, 'engagement.inbox'), 'none') NOT IN ('own', 'team', 'all') THEN RETURN false; END IF;
+  IF p_client IS NULL THEN RETURN true; END IF;
+  s := coalesce(app_private.user_scope(ws, p_user, 'mkt_clients.view'), 'none');
+  IF s = 'all' THEN RETURN true; END IF;
+  IF s NOT IN ('own', 'team') THEN RETURN p_client = app_private.mkt_default_client(); END IF;
+  IF s = 'own' THEN RETURN EXISTS (SELECT 1 FROM public.app_mkt_client_staff st WHERE st.user_id = p_user AND st.client_id = p_client); END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM public.app_mkt_client_staff st
+     WHERE st.client_id = p_client
+       AND st.user_id IN (
+         SELECT m.user_id FROM public.app_workspace_members m
+          WHERE m.workspace_id = ws AND m.status = 'active' AND m.team_id IN (
+            SELECT x.team_id FROM public.app_workspace_members x WHERE x.workspace_id = ws AND x.user_id = p_user AND x.status = 'active' AND x.team_id IS NOT NULL
+            UNION SELECT t.id FROM public.app_workspace_teams t WHERE t.workspace_id = ws AND t.leader_user_id = p_user)
+         UNION SELECT p_user));
 END $$;
 
 CREATE FUNCTION app_private.mkt_eng_thread_for(p_thread uuid) RETURNS public.app_mkt_eng_threads
@@ -287,7 +314,8 @@ BEGIN
   WHERE t.id = p_thread;
 END $$;
 
--- The first Saudi mobile number a person wrote in a thread (for the Sales form). Arabic-Indic digits count.
+-- The first mobile number the thread's person wrote (for the Sales form). Arabic-Indic digits count. On a comment
+-- thread other people may answer under the same comment: only the person's own words count.
 CREATE FUNCTION app_private.mkt_eng_phone_hint(p_thread uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT public.ksa_phone_canon(m[1])
@@ -295,13 +323,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
          LATERAL regexp_match(translate(i.body, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'),
                               '((?:\+?966|00966|0)?5[0-9][ -]?[0-9]{3}[ -]?[0-9]{4})') m
    WHERE i.thread_id = p_thread AND i.direction = 'in' AND NOT i.removed AND m IS NOT NULL
-   ORDER BY i.sent_at DESC LIMIT 1
+     AND (i.author_name IS NULL OR i.author_name = (SELECT t.person_name FROM public.app_mkt_eng_threads t WHERE t.id = p_thread))
+   ORDER BY i.sent_at, i.created_at LIMIT 1
 $$;
 
 CREATE FUNCTION app_private.mkt_eng_user_json(p_user uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT CASE WHEN p_user IS NULL THEN NULL ELSE
-    (SELECT jsonb_build_object('user_id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en) FROM public.users u WHERE u.id = p_user) END
+    (SELECT jsonb_build_object('id', u.id, 'user_id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en) FROM public.users u WHERE u.id = p_user) END
 $$;
 
 CREATE FUNCTION app_private.mkt_eng_project_name(p_project uuid) RETURNS text
@@ -352,11 +381,14 @@ CREATE FUNCTION public.app_mkt_eng_me() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE st public.app_mkt_eng_settings; seen uuid[];
 BEGIN
-  PERFORM app_private.mkt_require('engagement.view');
+  -- The section, or only its analysis (a role may open the analysis without the inbox).
+  IF NOT app_private.has('marketing', 'engagement.analysis') THEN PERFORM app_private.mkt_require('engagement.view'); END IF;
   SELECT * INTO st FROM public.app_mkt_eng_settings WHERE singleton;
   seen := app_private.mkt_visible_clients();
   RETURN jsonb_build_object(
     'inbox_scope', app_private.can('marketing', 'engagement.inbox'),
+    'company_client_id', app_private.mkt_default_client(),
+    'sales_names', app_private.has('sales', 'clients.view'),
     'can', jsonb_build_object(
       'inbox', app_private.can('marketing', 'engagement.inbox') IN ('own', 'team', 'all'),
       'reply', app_private.has('marketing', 'engagement.reply'),
@@ -408,17 +440,22 @@ BEGIN
   SELECT jsonb_build_object(
            'needs_reply', count(*) FILTER (WHERE waiting), 'open', count(*) FILTER (WHERE status = 'open'),
            'done', count(*) FILTER (WHERE status = 'done'), 'all', count(*)),
-         (SELECT coalesce(jsonb_agg(app_private.mkt_eng_thread_json(x) ORDER BY x.last_item_at DESC, x.id DESC), '[]'::jsonb)
+         -- The box «تنتظر ردًا» shows who has waited longest first (by their last message); the others newest first.
+         (SELECT coalesce(jsonb_agg(app_private.mkt_eng_thread_json(x) ORDER BY
+                    CASE WHEN box = 'needs_reply' THEN extract(epoch FROM x.last_in_at) ELSE -extract(epoch FROM x.last_item_at) END, x.id), '[]'::jsonb)
             FROM public.app_mkt_eng_threads x
            WHERE x.id IN (SELECT f.id FROM flagged f
                    WHERE (box = 'all' OR (box = 'needs_reply' AND f.waiting) OR (box IN ('open', 'done') AND f.status = box))
-                     AND (cur_at IS NULL OR (f.last_item_at, f.id) < (cur_at, cur_id))
-                   ORDER BY f.last_item_at DESC, f.id DESC LIMIT lim + 1))
+                     AND (cur_at IS NULL OR CASE WHEN box = 'needs_reply' THEN (f.last_in_at, f.id) > (cur_at, cur_id)
+                                                 ELSE (f.last_item_at, f.id) < (cur_at, cur_id) END)
+                   ORDER BY CASE WHEN box = 'needs_reply' THEN extract(epoch FROM f.last_in_at) ELSE -extract(epoch FROM f.last_item_at) END, f.id
+                   LIMIT lim + 1))
     INTO counts, rows FROM flagged;
 
   RETURN jsonb_build_object('counts', counts,
     'threads', CASE WHEN jsonb_array_length(rows) > lim THEN rows - lim ELSE rows END,
-    'next', CASE WHEN jsonb_array_length(rows) > lim THEN (rows->(lim - 1)->>'last_item_at') || '|' || (rows->(lim - 1)->>'id') END);
+    'next', CASE WHEN jsonb_array_length(rows) > lim
+                 THEN (rows->(lim - 1)->>CASE WHEN box = 'needs_reply' THEN 'last_in_at' ELSE 'last_item_at' END) || '|' || (rows->(lim - 1)->>'id') END);
 END $$;
 
 -- One thread with every item, oldest first, and what the caller may do with it.
@@ -430,8 +467,10 @@ BEGIN
   t := app_private.mkt_eng_thread_for(p_thread);
   RETURN app_private.mkt_eng_thread_json(t) || jsonb_build_object(
     'phone_hint', app_private.mkt_eng_phone_hint(t.id),
+    -- The Sales client's name only for someone who sees Sales clients; the phone typed in the form must not reveal it.
     'sales_client', CASE WHEN t.sales_client_id IS NULL THEN NULL ELSE
-      (SELECT jsonb_build_object('id', r.id, 'name', r.data->>'client_name') FROM public.records r WHERE r.id = t.sales_client_id) END,
+      (SELECT jsonb_build_object('id', r.id, 'name', CASE WHEN app_private.has('sales', 'clients.view') THEN r.data->>'client_name' END)
+         FROM public.records r WHERE r.id = t.sales_client_id) END,
     'sent_to_sales_by', app_private.mkt_eng_user_json(t.sent_to_sales_by),
     'done_by', app_private.mkt_eng_user_json(t.done_by), 'done_at', t.done_at,
     'items', coalesce((SELECT jsonb_agg(jsonb_build_object(
@@ -444,15 +483,19 @@ BEGIN
       FROM public.app_mkt_eng_items i WHERE i.thread_id = t.id AND NOT i.removed), '[]'::jsonb));
 END $$;
 
--- People a conversation may be given to: active members of the Marketing workspace.
-CREATE FUNCTION public.app_mkt_eng_people() RETURNS jsonb
+-- People who work the inbox (for the «مسندة إلى» filter), or, for one conversation, the people it may be given to:
+-- those who hold the inbox and see its client.
+CREATE FUNCTION public.app_mkt_eng_people(p_thread uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE t public.app_mkt_eng_threads; client uuid;
 BEGIN
-  PERFORM app_private.mkt_require('engagement.assign');
+  PERFORM app_private.mkt_require('engagement.view');
+  IF p_thread IS NOT NULL THEN t := app_private.mkt_eng_thread_for(p_thread); client := t.mkt_client_id; END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en) ORDER BY coalesce(u.name_ar, u.name_en))
     FROM public.users u
    WHERE u.is_active AND EXISTS (SELECT 1 FROM public.app_workspace_members m
-                                  WHERE m.user_id = u.id AND m.status = 'active' AND m.workspace_id = app_private.workspace_of_kind('marketing'))), '[]'::jsonb);
+                                  WHERE m.user_id = u.id AND m.status = 'active' AND m.workspace_id = app_private.workspace_of_kind('marketing'))
+     AND app_private.mkt_eng_can_hold(u.id, client)), '[]'::jsonb);
 END $$;
 
 -- What people say, for the chosen client, project, platform and period (default the last 30 days). Unknown is never
@@ -467,15 +510,21 @@ BEGIN
   IF nullif(p->>'client_id', '') IS NOT NULL THEN PERFORM app_private.mkt_require_client((p->>'client_id')::uuid); END IF;
   IF d_to < d_from OR d_to - d_from > 366 THEN RAISE EXCEPTION 'mkt_eng_period: Choose a period of up to a year' USING ERRCODE = 'WS422'; END IF;
 
+  -- Counts cover every conversation of the visible clients; words and names (the negatives and the questions) only
+  -- those the caller's inbox reaches, so a narrower inbox scope never reads other people's private messages here.
   WITH th AS MATERIALIZED (
-    SELECT t.* FROM public.app_mkt_eng_threads t
+    SELECT t.*, app_private.mkt_eng_sees(t) AS seen FROM public.app_mkt_eng_threads t
      WHERE t.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND app_private.mkt_eng_matches(t, p - 'assigned' - 'sentiment' - 'topic' - 'buying')),
   it AS MATERIALIZED (
-    SELECT i.*, th.platform, th.kind, th.person_name, th.id AS tid FROM public.app_mkt_eng_items i JOIN th ON th.id = i.thread_id
+    SELECT i.*, th.platform, th.kind, th.person_name, th.id AS tid, th.seen FROM public.app_mkt_eng_items i JOIN th ON th.id = i.thread_id
      WHERE i.direction = 'in' AND NOT i.removed
        AND (i.sent_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN d_from AND d_to)
   SELECT jsonb_build_object(
     'from', d_from, 'to', d_to,
+    -- Who read it and which clients it covers: the server files a summary of these figures under them.
+    'reader', app_private.app_user_id(),
+    'covers', to_jsonb(CASE WHEN nullif(p->>'client_id', '') IS NULL THEN ARRAY(SELECT x FROM unnest(app_private.mkt_visible_clients()) x ORDER BY x)
+                            ELSE ARRAY[(p->>'client_id')::uuid] END),
     'total', (SELECT count(*) FROM it),
     'read', (SELECT count(*) FROM it WHERE read_by IS NOT NULL),
     'unread', (SELECT count(*) FROM it WHERE read_by IS NULL),
@@ -506,10 +555,10 @@ BEGIN
                 FROM it JOIN th ON th.id = it.tid WHERE th.project_id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12) z), '[]'::jsonb),
     'negatives', coalesce((SELECT jsonb_agg(jsonb_build_object('thread_id', tid, 'item_id', id, 'platform', platform, 'person_name', person_name,
                                                                 'body', left(body, 280), 'sent_at', sent_at, 'topics', to_jsonb(topics)) ORDER BY sent_at DESC)
-        FROM (SELECT * FROM it WHERE sentiment = 'negative' ORDER BY sent_at DESC LIMIT 6) z), '[]'::jsonb),
+        FROM (SELECT * FROM it WHERE sentiment = 'negative' AND seen ORDER BY sent_at DESC LIMIT 6) z), '[]'::jsonb),
     'questions_list', coalesce((SELECT jsonb_agg(jsonb_build_object('thread_id', tid, 'item_id', id, 'platform', platform, 'person_name', person_name,
                                                                      'body', left(body, 280), 'sent_at', sent_at, 'topics', to_jsonb(topics)) ORDER BY sent_at DESC)
-        FROM (SELECT * FROM it WHERE is_question ORDER BY sent_at DESC LIMIT 6) z), '[]'::jsonb),
+        FROM (SELECT * FROM it WHERE is_question AND seen ORDER BY sent_at DESC LIMIT 6) z), '[]'::jsonb),
     'digest', (SELECT jsonb_build_object('id', g.id, 'from', g.period_from, 'to', g.period_to, 'summary_ar', g.summary_ar, 'summary_en', g.summary_en,
                                          'points', g.points, 'item_count', g.item_count, 'created_at', g.created_at, 'created_by', app_private.mkt_eng_user_json(g.created_by))
                  FROM public.app_mkt_eng_digests g
@@ -532,9 +581,9 @@ DECLARE t public.app_mkt_eng_threads;
 BEGIN
   PERFORM app_private.mkt_require('engagement.assign');
   t := app_private.mkt_eng_thread_for(p_thread);
-  IF p_user IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.users u JOIN public.app_workspace_members m ON m.user_id = u.id
-      AND m.status = 'active' AND m.workspace_id = app_private.workspace_of_kind('marketing') WHERE u.id = p_user AND u.is_active) THEN
-    RAISE EXCEPTION 'mkt_eng_person: This person is not active in Marketing' USING ERRCODE = 'WS422';
+  IF p_user IS NOT NULL AND NOT (app_private.mkt_eng_can_hold(p_user, t.mkt_client_id) AND EXISTS (
+      SELECT 1 FROM public.app_workspace_members m WHERE m.user_id = p_user AND m.status = 'active' AND m.workspace_id = app_private.workspace_of_kind('marketing'))) THEN
+    RAISE EXCEPTION 'mkt_eng_person: This person cannot work this conversation (the inbox, or this client, is not theirs)' USING ERRCODE = 'WS422';
   END IF;
   UPDATE public.app_mkt_eng_threads SET assigned_to = p_user WHERE id = t.id RETURNING * INTO t;
   PERFORM app_private.mkt_audit('mkt_eng_assign', jsonb_build_object('thread_id', t.id, 'user_id', p_user));
@@ -550,16 +599,18 @@ BEGIN
   UPDATE public.app_mkt_eng_threads SET status = p_status,
          done_at = CASE WHEN p_status = 'done' THEN now() END, done_by = CASE WHEN p_status = 'done' THEN me END
    WHERE id = t.id RETURNING * INTO t;
+  PERFORM app_private.mkt_audit('mkt_eng_status', jsonb_build_object('thread_id', t.id, 'status', p_status));
   RETURN app_private.mkt_eng_thread_json(t);
 END $$;
 
 -- A person's reading of one item: opinion, topics, a buying signal, a question. It replaces an AI reading, and AI never
--- replaces it. p_sentiment null clears the reading (it becomes «لم تُقرأ» again).
+-- replaces it. p_sentiment null clears the reading (it becomes «لم تُقرأ» again). Reading by hand uses no AI: whoever
+-- works the conversation may do it (the inbox, checked by mkt_eng_thread_for).
 CREATE FUNCTION public.app_mkt_eng_label(p_item uuid, p_sentiment text, p_topics text[], p_buying boolean, p_question boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE i public.app_mkt_eng_items; t public.app_mkt_eng_threads;
 BEGIN
-  PERFORM app_private.mkt_require('engagement.analysis_run');
+  PERFORM app_private.mkt_require('engagement.view');
   SELECT * INTO i FROM public.app_mkt_eng_items WHERE id = p_item;
   IF NOT FOUND THEN RAISE EXCEPTION 'mkt_eng_missing: No such message' USING ERRCODE = 'WS404'; END IF;
   t := app_private.mkt_eng_thread_for(i.thread_id);
@@ -579,16 +630,75 @@ BEGIN
   RETURN public.app_mkt_eng_thread(t.id);
 END $$;
 
+-- The client's open call task brought forward and labelled, or a new one: the same steps as a website request
+-- (app_private.site_lead_task, 20261102900100): the call-list badge, the first-call service rule and «اتصل الآن» to
+-- whoever holds the task. Returns the task.
+CREATE FUNCTION app_private.mkt_eng_sales_task(t public.app_mkt_eng_threads, p_client uuid, p_project uuid, p_note text, p_at timestamptz) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE
+  ws uuid := app_private.workspace_of_kind('sales'); x record; rule jsonb; v_sched timestamptz; v_due timestamptz; v_inside boolean;
+  task uuid; badge text; pname text; extra jsonb; svc jsonb := '{}'::jsonb; measured boolean; rep text; who text; tz text := app_private.site_tz();
+  platform_ar text := CASE t.platform WHEN 'instagram' THEN 'إنستغرام' WHEN 'facebook' THEN 'فيسبوك' WHEN 'tiktok' THEN 'تيك توك'
+                                      WHEN 'x' THEN 'إكس' WHEN 'linkedin' THEN 'لينكدإن' WHEN 'snapchat' THEN 'سناب شات' ELSE t.platform END;
+BEGIN
+  SELECT coalesce(nullif(r.data->>'project_name', ''), '') INTO pname FROM public.records r WHERE r.id = p_project;
+  badge := 'التواصل الاجتماعي: ' || CASE t.kind WHEN 'message' THEN 'رسالة خاصة' ELSE 'تعليق' END || ' على ' || platform_ar
+    || coalesce(' · ' || nullif(pname, ''), '');
+  extra := jsonb_strip_nulls(jsonb_build_object('priority', 'high', 'call_list_badge', left(badge, 200),
+      'social_thread_id', t.id, 'social_platform', t.platform, 'social_kind', t.kind, 'social_post_url', t.post_url,
+      'social_note', left(p_note, 1000), 'call_list_project_id', p_project));
+
+  SELECT r.id, r.data INTO x FROM public.records r JOIN public.models mm ON mm.id = r.model_id
+   WHERE mm.name = 'followups' AND app_private.sales_id(r.data->'client_id') = p_client::text
+     AND app_private.sales_id(r.data->'followup_type') = ANY (app_private.call_task_types())
+     AND coalesce(r.data->>'followup_status', 'open') IN ('open', 'in_progress', 'scheduled')
+   ORDER BY nullif(r.data->>'scheduled_datetime', '')::timestamptz NULLS LAST, r.created_at, r.id LIMIT 1 FOR UPDATE OF r;
+  rule := app_private.sr_rule(ws, 'new_lead_first_call');
+  IF rule IS NOT NULL THEN
+    SELECT s.scheduled_at, s.due_at, s.inside INTO v_sched, v_due, v_inside FROM app_private.sr_due(ws, rule, p_at) s;
+    svc := jsonb_build_object('due_explicit', true, 'service_rule', rule->>'key', 'service_what', 'new_lead_first_call', 'service_arrived_at', p_at,
+      'service_due_at', v_due, 'service_inside_hours', v_inside, 'service_responsible', rule->>'responsible',
+      'service_duty', app_private.sr_duty(rule), 'service_lead_kind', 'social');
+  END IF;
+  IF x.id IS NULL THEN
+    task := app_private.sales_task(p_client, 'appointment_booking_call', coalesce(v_sched, p_at), 'social:' || t.id, extra || svc);
+  ELSE
+    measured := rule IS NOT NULL AND coalesce(x.data->>'service_what', '') = '' AND app_private.sales_id(x.data->'followup_type') = 'appointment_booking_call';
+    UPDATE public.records SET data = data || extra || CASE WHEN measured THEN svc ELSE '{}'::jsonb END
+        || jsonb_build_object('original_due_at', coalesce(data->'original_due_at', data->'scheduled_datetime'),
+             'scheduled_datetime', least(coalesce(nullif(data->>'scheduled_datetime', '')::timestamptz, 'infinity'::timestamptz), coalesce(v_sched, p_at)))
+     WHERE id = x.id;
+    IF measured THEN PERFORM app_private.duty_assign_task(x.id, 'social_lead', NULL); END IF;
+    task := x.id;
+  END IF;
+  SELECT app_private.sales_id(r.data->'sales_rep'), coalesce(nullif(r.data->>'client_name', ''), r.data->>'client_phone', '')
+    INTO rep, who FROM public.records r WHERE r.id = task;
+  IF nullif(rep, '') IS NOT NULL AND app_private.site_uuid(rep) IS NOT NULL THEN
+    PERFORM app_private.lz_notify(rep::uuid, 'level_zero_duty_call',
+      'From social media (' || t.platform || ') — call now: ' || who,
+      'من التواصل الاجتماعي (' || platform_ar || ') — اتصل الآن: ' || who,
+      CASE WHEN v_due IS NULL THEN 'Open the task and tap Call.' ELSE 'Tap Call on the task by ' || to_char(v_due AT TIME ZONE tz, 'HH24:MI') || '.' END,
+      CASE WHEN v_due IS NULL THEN 'افتح المهمة واضغط اتصال.' ELSE 'اضغط اتصال في المهمة قبل ' || to_char(v_due AT TIME ZONE tz, 'HH24:MI') || '.' END,
+      '/sales-workspace/work-queue', 'social:' || task || ':' || t.id, now());
+  END IF;
+  RETURN task;
+END $$;
+
 -- Send the person to Sales. A phone is required (Sales calls people); one the person wrote is offered in the form. The
--- Sales intake finds the client by that phone or creates one and routes the first call exactly as a website request
--- (source 'social'). A thread sent once keeps its client; sending again is refused.
+-- Sales intake finds the client by that phone or creates one (source 'social'); then the call task is brought forward
+-- or made, labelled and measured exactly as a website request's, and its holder is told to call. Only the company's
+-- own people go to its Sales: a conversation under another marketing client's post is that client's, never the
+-- company's lead (APPROVED-STRUCTURE: clients' data never mix). A thread sent once keeps its client.
 CREATE FUNCTION public.app_mkt_eng_to_sales(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.mkt_require('engagement.to_sales'); t public.app_mkt_eng_threads; phone text; cid uuid; existed boolean;
+DECLARE me uuid := app_private.mkt_require('engagement.to_sales'); t public.app_mkt_eng_threads; phone text; cid uuid; existed boolean; task uuid;
   name text := nullif(btrim(coalesce(p->>'name', '')), ''); note text := nullif(btrim(coalesce(p->>'note', '')), '');
-  project uuid := nullif(p->>'project_id', '')::uuid;
+  project uuid := nullif(p->>'project_id', '')::uuid; rep jsonb;
 BEGIN
   t := app_private.mkt_eng_thread_for((p->>'thread_id')::uuid);
+  IF t.mkt_client_id IS DISTINCT FROM app_private.mkt_default_client() THEN
+    RAISE EXCEPTION 'mkt_eng_other_client: This conversation belongs to another marketing client, not to the company''s Sales' USING ERRCODE = 'WS409';
+  END IF;
   IF t.sales_client_id IS NOT NULL THEN
     RAISE EXCEPTION 'mkt_eng_already_sent: This person was already sent to Sales' USING ERRCODE = 'WS409';
   END IF;
@@ -601,19 +711,33 @@ BEGIN
   IF project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects' WHERE r.id = project) THEN
     RAISE EXCEPTION 'mkt_eng_project: No such project' USING ERRCODE = 'WS422';
   END IF;
+  IF project IS NOT NULL AND app_private.mkt_project_client(project) IS DISTINCT FROM app_private.mkt_default_client() THEN
+    RAISE EXCEPTION 'mkt_eng_project: This project is another marketing client''s' USING ERRCODE = 'WS422';
+  END IF;
   existed := EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'clients'
                       WHERE public.ksa_phone_canon(r.data->>'phone_number') = phone);
-  cid := app_private.sales_intake('social:' || t.id::text, 'social', jsonb_strip_nulls(jsonb_build_object(
-    'phone', phone, 'name', coalesce(name, t.person_name), 'at', now(),
-    'project_id', project, 'main_project_id', project, 'campaign_id', t.campaign_id::text,
-    'social_platform', t.platform, 'social_kind', t.kind, 'social_thread_id', t.id, 'social_handle', t.person_handle,
-    'post_url', t.post_url, 'note', note, 'sent_by', me)));
+  BEGIN
+    -- No ad fields: a comment is not an ad, and the Marketing campaign is not an ad platform's campaign
+    -- (clientSource.ts reads campaign_id as an ad). The Marketing campaign stays on the conversation.
+    cid := app_private.sales_intake('social:' || t.id::text, 'social', jsonb_strip_nulls(jsonb_build_object(
+      'phone', phone, 'name', coalesce(name, t.person_name), 'at', now(),
+      'project_id', project, 'main_project_id', project, 'marketing_campaign_id', t.campaign_id,
+      'social_platform', t.platform, 'social_kind', t.kind, 'social_thread_id', t.id, 'social_handle', t.person_handle,
+      'post_url', t.post_url, 'note', note, 'sent_by', me)));
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM ILIKE '%multiple%' THEN
+      RAISE EXCEPTION 'mkt_eng_phone_shared: More than one Sales client has this number' USING ERRCODE = 'WS409';
+    END IF;
+    RAISE;
+  END;
   IF cid IS NULL THEN
     RAISE EXCEPTION 'mkt_eng_sales_refused: Sales did not take this number. It may belong to a contact kept apart from clients.' USING ERRCODE = 'WS409';
   END IF;
+  task := app_private.mkt_eng_sales_task(t, cid, project, note, now());
   UPDATE public.app_mkt_eng_threads SET sales_client_id = cid, sent_to_sales_at = now(), sent_to_sales_by = me WHERE id = t.id RETURNING * INTO t;
-  PERFORM app_private.mkt_audit('mkt_eng_to_sales', jsonb_build_object('thread_id', t.id, 'client_id', cid, 'existing', existed));
-  RETURN jsonb_build_object('client_id', cid, 'existing', existed, 'thread', app_private.mkt_eng_thread_json(t));
+  SELECT app_private.mkt_eng_user_json(app_private.site_uuid(app_private.sales_id(r.data->'sales_rep'))) INTO rep FROM public.records r WHERE r.id = task;
+  PERFORM app_private.mkt_audit('mkt_eng_to_sales', jsonb_build_object('thread_id', t.id, 'client_id', cid, 'task_id', task, 'existing', existed));
+  RETURN jsonb_build_object('client_id', cid, 'existing', existed, 'caller', rep, 'thread', app_private.mkt_eng_thread_json(t));
 END $$;
 
 CREATE FUNCTION public.app_mkt_eng_settings_save(p jsonb) RETURNS jsonb
@@ -704,7 +828,8 @@ BEGIN
   RETURN jsonb_build_object(
     'remaining', (SELECT count(*) FROM public.app_mkt_eng_items i JOIN public.app_mkt_eng_threads t ON t.id = i.thread_id
                    WHERE i.direction = 'in' AND i.read_by IS NULL AND NOT i.removed AND btrim(i.body) <> ''
-                     AND t.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND app_private.mkt_eng_matches(t, p)),
+                     AND t.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND app_private.mkt_eng_matches(t, p)
+                     AND (auth.uid() IS NULL OR app_private.mkt_eng_sees(t))),
     'items', coalesce((SELECT jsonb_agg(x ORDER BY x->>'sent_at' DESC) FROM (
       SELECT jsonb_build_object('id', i.id, 'body', left(i.body, 1500), 'platform', t.platform, 'kind', t.kind, 'sent_at', i.sent_at,
                                 'post', left(coalesce(t.post_excerpt, ''), 300),
@@ -712,15 +837,18 @@ BEGIN
         FROM public.app_mkt_eng_items i JOIN public.app_mkt_eng_threads t ON t.id = i.thread_id
        WHERE i.direction = 'in' AND i.read_by IS NULL AND NOT i.removed AND btrim(i.body) <> ''
          AND t.mkt_client_id = ANY (app_private.mkt_visible_clients()) AND app_private.mkt_eng_matches(t, p)
+         AND (auth.uid() IS NULL OR app_private.mkt_eng_sees(t))
        ORDER BY i.sent_at DESC LIMIT lim) q), '[]'::jsonb));
 END $$;
 
--- The AI's readings, saved under the caller. A person's reading stays.
+-- The AI's readings, saved by the server. A person's reading stays.
 CREATE FUNCTION public.app_mkt_eng_analysis_apply(p_readings jsonb) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE r jsonb; i public.app_mkt_eng_items; t public.app_mkt_eng_threads; n int := 0; touched uuid[] := '{}';
 BEGIN
-  IF auth.uid() IS NOT NULL THEN PERFORM app_private.mkt_require('engagement.analysis_run'); END IF;
+  -- Only the server saves what the AI read (the ids it was given by the caller's own batch): a person cannot file a
+  -- reading of their own under «ai».
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'service_only' USING ERRCODE = 'WS403'; END IF;
   IF jsonb_typeof(p_readings) <> 'array' OR jsonb_array_length(p_readings) > 40 THEN
     RAISE EXCEPTION 'mkt_eng_readings: At most 40 readings at a time' USING ERRCODE = 'WS422';
   END IF;
@@ -728,7 +856,7 @@ BEGIN
     SELECT * INTO i FROM public.app_mkt_eng_items WHERE id = (r->>'id')::uuid AND direction = 'in';
     CONTINUE WHEN NOT FOUND OR i.read_by = 'person';
     SELECT * INTO t FROM public.app_mkt_eng_threads WHERE id = i.thread_id;
-    CONTINUE WHEN NOT app_private.mkt_client_visible(t.mkt_client_id);
+    CONTINUE WHEN t.id IS NULL;
     CONTINUE WHEN r->>'sentiment' NOT IN ('positive', 'neutral', 'negative');
     UPDATE public.app_mkt_eng_items SET sentiment = r->>'sentiment',
            topics = ARRAY(SELECT DISTINCT x FROM jsonb_array_elements_text(coalesce(r->'topics', '[]')) x WHERE x = ANY (app_private.mkt_eng_topics()) ORDER BY 1),
@@ -749,6 +877,14 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE d_from date := (p->>'from')::date; d_to date := (p->>'to')::date;
 BEGIN
   PERFORM app_private.mkt_require('engagement.analysis_run');
+  IF NOT coalesce((SELECT st.analysis_enabled FROM public.app_mkt_eng_settings st WHERE st.singleton), false) THEN
+    RAISE EXCEPTION 'mkt_eng_analysis_off: Reading opinions with AI is off for this company' USING ERRCODE = 'WS409';
+  END IF;
+  -- A summary reads every conversation of the period, and everyone who opens the analysis reads it: only someone whose
+  -- inbox reaches every conversation writes one.
+  IF app_private.can('marketing', 'engagement.inbox') <> 'all' THEN
+    RAISE EXCEPTION 'mkt_eng_summary_scope: Writing a summary needs the inbox at «all»' USING ERRCODE = 'WS403';
+  END IF;
   IF nullif(p->>'client_id', '') IS NOT NULL THEN PERFORM app_private.mkt_require_client((p->>'client_id')::uuid); END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('body', left(x.body, 400), 'sentiment', x.sentiment, 'topics', to_jsonb(x.topics), 'platform', x.platform)) FROM (
     SELECT i.body, i.sentiment, i.topics, t.platform FROM public.app_mkt_eng_items i JOIN public.app_mkt_eng_threads t ON t.id = i.thread_id
@@ -758,26 +894,28 @@ BEGIN
      ORDER BY (i.sentiment = 'negative') DESC NULLS LAST, i.is_question DESC, i.sent_at DESC LIMIT 80) x), '[]'::jsonb);
 END $$;
 
+-- A summary the AI wrote, saved by the server: p.covers and p.created_by come from the caller's own
+-- app_mkt_eng_analysis read (its 'covers' and 'reader'), after the server checked the caller's permission. A person
+-- cannot save a summary the AI never wrote.
 CREATE FUNCTION public.app_mkt_eng_digest_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.mkt_require('engagement.analysis_run'); g public.app_mkt_eng_digests;
-  client uuid := nullif(p->>'client_id', '')::uuid; covered uuid[];
+DECLARE g public.app_mkt_eng_digests; covered uuid[]; writer uuid := nullif(p->>'created_by', '')::uuid; client uuid := nullif(p->>'client_id', '')::uuid;
 BEGIN
-  IF client IS NOT NULL THEN
-    PERFORM app_private.mkt_require_client(client);
-    covered := ARRAY[client];
-  ELSE
-    covered := ARRAY(SELECT x FROM unnest(app_private.mkt_visible_clients()) x ORDER BY x);
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'service_only' USING ERRCODE = 'WS403'; END IF;
+  covered := ARRAY(SELECT DISTINCT x::uuid FROM jsonb_array_elements_text(coalesce(p->'covers', '[]'::jsonb)) x ORDER BY 1);
+  IF cardinality(covered) = 0 OR EXISTS (SELECT 1 FROM unnest(covered) c WHERE NOT EXISTS (SELECT 1 FROM public.app_mkt_clients k WHERE k.id = c)) THEN
+    RAISE EXCEPTION 'mkt_eng_summary: A summary covers at least one known client' USING ERRCODE = 'WS422';
   END IF;
+  IF client IS NOT NULL AND covered <> ARRAY[client] THEN RAISE EXCEPTION 'mkt_eng_summary: The client and what it covers differ' USING ERRCODE = 'WS422'; END IF;
   IF coalesce(btrim(p->>'summary_ar'), '') = '' OR coalesce(btrim(p->>'summary_en'), '') = '' THEN
     RAISE EXCEPTION 'mkt_eng_summary: A summary needs both languages' USING ERRCODE = 'WS422';
   END IF;
-  -- A summary of several clients is filed under the company itself (or the first client the writer sees); covers decides
+  -- A summary of several clients is filed under the company itself (or the first client it covers); covers decides
   -- who reads it.
   INSERT INTO public.app_mkt_eng_digests(mkt_client_id, period_from, period_to, project_id, platform, summary_ar, summary_en, points, item_count, covers, created_by)
   VALUES (coalesce(client, CASE WHEN app_private.mkt_default_client() = ANY (covered) THEN app_private.mkt_default_client() ELSE covered[1] END), (p->>'from')::date, (p->>'to')::date, nullif(p->>'project_id', '')::uuid, nullif(p->>'platform', ''),
           left(btrim(p->>'summary_ar'), 4000), left(btrim(p->>'summary_en'), 4000), coalesce(p->'points', '[]'::jsonb),
-          coalesce((p->>'item_count')::int, 0), covered, me)
+          coalesce((p->>'item_count')::int, 0), covered, writer)
   RETURNING * INTO g;
   RETURN jsonb_build_object('id', g.id, 'created_at', g.created_at);
 END $$;
@@ -895,14 +1033,19 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'service_only' USING ERRCODE = 'WS403'; END IF;
   RETURN jsonb_build_object(
-    'accounts', coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'external_id', c.external_id, 'account_kind', c.account_kind, 'name', c.display_name))
+    'accounts', coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'external_id', c.external_id, 'account_kind', c.account_kind, 'name', c.display_name,
+                                                               'client_id', c.mkt_client_id, 'identity_id', c.mkt_identity_id))
         FROM public.app_social_connections c
        WHERE c.health = 'connected' AND c.account_kind IN ('page', 'ig_account', 'profile', 'organization')
          AND (c.platform = p_platform OR (p_platform IN ('facebook', 'instagram') AND c.platform = 'meta'))), '[]'::jsonb),
+    -- Each post with its content's client and identity: the server reads it with an account of that identity (else of
+    -- that client), never with another client's account.
     'posts', coalesce((SELECT jsonb_agg(jsonb_build_object('publication_id', x.id, 'external_id', x.external_id, 'external_url', x.external_url,
-                                                            'caption', left(x.caption, 300), 'published_at', x.published_at) ORDER BY x.published_at DESC)
+                                                            'caption', left(x.caption, 300), 'published_at', x.published_at,
+                                                            'client_id', mc.mkt_client_id, 'identity_id', mc.mkt_identity_id) ORDER BY x.published_at DESC)
         FROM (SELECT * FROM public.mos_publications x WHERE x.platform = p_platform AND x.status = 'published' AND x.external_id IS NOT NULL
-                AND x.published_at > now() - interval '30 days' ORDER BY x.published_at DESC LIMIT 100) x), '[]'::jsonb));
+                AND x.published_at > now() - interval '30 days' ORDER BY x.published_at DESC LIMIT 100) x
+        LEFT JOIN public.mos_content mc ON mc.id = x.content_id), '[]'::jsonb));
 END $$;
 
 -- ---------------------------------------------------------------- the Sales intake accepts 'social'
@@ -925,9 +1068,10 @@ END $intake$;
 REVOKE ALL ON FUNCTION app_private.mkt_eng_touch(), app_private.mkt_eng_topics(), app_private.mkt_eng_sees(public.app_mkt_eng_threads),
   app_private.mkt_eng_thread_for(uuid), app_private.mkt_eng_thread_refresh(uuid), app_private.mkt_eng_phone_hint(uuid),
   app_private.mkt_eng_user_json(uuid), app_private.mkt_eng_project_name(uuid), app_private.mkt_eng_thread_json(public.app_mkt_eng_threads),
-  app_private.mkt_eng_matches(public.app_mkt_eng_threads, jsonb) FROM PUBLIC, anon, authenticated;
+  app_private.mkt_eng_matches(public.app_mkt_eng_threads, jsonb), app_private.mkt_eng_can_hold(uuid, uuid),
+  app_private.mkt_eng_sales_task(public.app_mkt_eng_threads, uuid, uuid, text, timestamptz) FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb), public.app_mkt_eng_thread(uuid), public.app_mkt_eng_people(),
+REVOKE ALL ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb), public.app_mkt_eng_thread(uuid), public.app_mkt_eng_people(uuid),
   public.app_mkt_eng_analysis(jsonb), public.app_mkt_eng_assign(uuid, uuid), public.app_mkt_eng_set_status(uuid, text),
   public.app_mkt_eng_label(uuid, text, text[], boolean, boolean), public.app_mkt_eng_to_sales(jsonb), public.app_mkt_eng_settings_save(jsonb),
   public.app_mkt_eng_reply_prepare(uuid, text, uuid), public.app_mkt_eng_hide_prepare(uuid, boolean), public.app_mkt_eng_analysis_batch(jsonb),
@@ -935,16 +1079,18 @@ REVOKE ALL ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb),
   public.app_mkt_eng_send_result(uuid, text, text, text), public.app_mkt_eng_hide_result(uuid, boolean, text),
   public.app_mkt_eng_sync_targets(text) FROM PUBLIC, anon;
 
-GRANT EXECUTE ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb), public.app_mkt_eng_thread(uuid), public.app_mkt_eng_people(),
+GRANT EXECUTE ON FUNCTION public.app_mkt_eng_me(), public.app_mkt_eng_inbox(jsonb), public.app_mkt_eng_thread(uuid), public.app_mkt_eng_people(uuid),
   public.app_mkt_eng_analysis(jsonb), public.app_mkt_eng_assign(uuid, uuid), public.app_mkt_eng_set_status(uuid, text),
   public.app_mkt_eng_label(uuid, text, text[], boolean, boolean), public.app_mkt_eng_to_sales(jsonb), public.app_mkt_eng_settings_save(jsonb),
   public.app_mkt_eng_reply_prepare(uuid, text, uuid), public.app_mkt_eng_hide_prepare(uuid, boolean), public.app_mkt_eng_analysis_batch(jsonb),
-  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_sample(jsonb), public.app_mkt_eng_digest_save(jsonb) TO authenticated, service_role;
+  public.app_mkt_eng_digest_sample(jsonb) TO authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.app_mkt_eng_ingest(jsonb), public.app_mkt_eng_send_result(uuid, text, text, text),
-  public.app_mkt_eng_hide_result(uuid, boolean, text), public.app_mkt_eng_sync_targets(text) FROM authenticated;
+  public.app_mkt_eng_hide_result(uuid, boolean, text), public.app_mkt_eng_sync_targets(text),
+  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_save(jsonb) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.app_mkt_eng_ingest(jsonb), public.app_mkt_eng_send_result(uuid, text, text, text),
-  public.app_mkt_eng_hide_result(uuid, boolean, text), public.app_mkt_eng_sync_targets(text) TO service_role;
+  public.app_mkt_eng_hide_result(uuid, boolean, text), public.app_mkt_eng_sync_targets(text),
+  public.app_mkt_eng_analysis_apply(jsonb), public.app_mkt_eng_digest_save(jsonb) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

@@ -63,6 +63,7 @@
 .eng-mention__body { font-size: var(--standard-text-16); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 .eng-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-16); align-items: start; }
+.eng-settings > .eng-card--wide, .eng-settings > .standard-failure-banner { grid-column: 1 / -1; }
 .eng-platforms td, .eng-platforms th { white-space: nowrap; }
 
 @media (max-width: 767px) {

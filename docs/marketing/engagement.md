@@ -44,9 +44,19 @@ The External agency role and the workspace's default role get none of these. The
 
 ## Sending a person to Sales
 
-`mkt_eng_to_sales` calls `sales_intake('social', …)`. This is the same door as the website form: it finds the client by phone, or it creates the client and a first-call task. The new source `'social'` is accepted alongside `'website'`. The platform, the post link and the note are kept in that client's arrival record (`app_sales_interactions.payload`). The thread then links to the client, and a thread is sent only once.
+`mkt_eng_to_sales` calls `sales_intake('social', …)`. This is the same door as the website form: it finds the client by phone, or it creates the client. The new source `'social'` is accepted alongside `'website'`. The platform, the post link and the note are kept in that client's arrival record (`app_sales_interactions.payload`). The Marketing campaign goes in as `marketing_campaign_id`, never as `campaign_id`, which Sales reads as an ad.
 
-The phone field is filled from the first mobile number the person wrote in the thread. Arabic-Indic digits count.
+Then `mkt_eng_sales_task` makes the call, as `site_lead_task` does for the website: the new-lead first-call rule and service hours set its time, duty assignment picks the caller (`social_lead`), and the caller gets an in-app notice «من التواصل الاجتماعي (…) — اتصل الآن». The task is labelled «التواصل الاجتماعي: تعليق/رسالة خاصة على <platform> · <project>». When the intake has already opened a first call, that one is used; no second call is made. The answer names who will call.
+
+Only the company's own conversations go to its Sales: a thread under another marketing client's post is refused (`mkt_eng_other_client`), and its project must be one of the company's. A number shared by several Sales clients is refused (`mkt_eng_phone_shared`) until Sales merges them. The thread then links to the client, and a thread is sent only once. The client's name shows in Marketing only to people who hold Sales `clients.view`.
+
+The phone field is filled from the first mobile number the person wrote in their own messages (not a number someone else gave in a reply). Arabic-Indic digits count.
+
+## Who sees and does what
+
+- The inbox scope (`engagement.inbox`): own sees what is assigned to me; team sees my team's and the unassigned; all sees everything. Within it, every list, count, reading and analysis is limited to the marketing clients the person sees.
+- A conversation is assigned only to an active member who holds the inbox and sees that conversation's client (`mkt_eng_can_hold`); the list of names on a conversation is exactly those people.
+- The analysis counts, negatives and questions follow the same scope. A period summary reads every conversation of the period, so it is written only by someone whose inbox scope is all (`mkt_eng_summary_scope`).
 
 ## Opinion reading
 
@@ -54,7 +64,9 @@ The route `/api/marketing-engagement` has two AI actions, both behind the compan
 - `analyse` reads up to 40 unread comments per call with Haiku 5.5.
 - `summarise` writes one summary of a period with Sonnet 5.5.
 
-A person can correct any reading by hand, and a reading made by hand is never overwritten by AI.
+The batch is read under the person who asked (their clients and inbox); the readings and summaries are saved by the server with the service role (`app_mkt_eng_analysis_apply`, `app_mkt_eng_digest_save` are not granted to signed-in people), so nobody can file a reading or summary of their own as the AI's. A summary is filed under the clients the caller's own analysis read reported (`covers`).
+
+Reading stops when the person leaves the page. A person with the inbox can correct any reading by hand, and a reading made by hand is never overwritten by AI. Reading each comment as it arrives is shown and disabled until the tick cron exists.
 
 ## Platforms (all off)
 
@@ -79,12 +91,17 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 2. Set `APP_MKT_ENGAGEMENT_PLATFORMS_ENABLED=true` on the deployment.
 3. Connect the account in Marketing → publishing accounts (Connect) with the scopes the platform needs to read and answer comments.
 4. Meta's webhook: set `metaWebhookEnabled`, `APP_MKT_ENGAGEMENT_META_APP_SECRET` and `APP_MKT_ENGAGEMENT_META_VERIFY_TOKEN`, then subscribe the Page and Instagram account to `feed`, `comments` and `messages`.
-5. Polling platforms (TikTok, X, LinkedIn) are read by `POST /api/marketing-engagement {"action":"tick"}` with the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. No cron calls it yet. Adding one is part of switching on (owner may reverse).
+5. Comments are read per post with the account of the post's own identity, else of its client; a post with neither is skipped (`no_account`). Never another client's account.
+6. TikTok: every request to `business-api.tiktok.com` from a deployment goes through the TikTok ads relay in `sin1` (`api/_lib/tiktokAds/relay.ts`). That relay refuses everything while TikTok ads are off and runs the ads permits. Switching TikTok engagement on therefore also needs the relay to admit `permitsMarketingEngagementPlatform` and to stay open while ads are off (a reviewed change to the relay).
+7. Instagram private replies go through the linked Page: `POST /me/messages` with the Page's token (Instagram Messaging through Facebook Login).
+8. Polling platforms (TikTok, X, LinkedIn) are read by `POST /api/marketing-engagement {"action":"tick"}` with the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. No cron calls it yet. Adding one is part of switching on (owner may reverse).
 
 ## Decisions (owner may reverse)
 
 - Permission seeding as in the table above.
 - Snapchat is not supported.
-- No database cron for the tick until a platform is switched on.
+- No database cron for the tick until a platform is switched on; reading on arrival stays disabled until then.
+- Only the company's own conversations go to its Sales; other clients' people are passed to that client.
+- A summary needs inbox scope all.
 - The 24-hour window on Meta messages follows Meta's policy. No message tags are used.
 - The inbox scope: own sees what is assigned to me; team sees my team's and the unassigned; all sees everything.

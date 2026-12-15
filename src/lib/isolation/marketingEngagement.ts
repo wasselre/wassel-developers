@@ -99,7 +99,8 @@ function rules(version: string): Rule[] {
     { origin: 'https://graph.facebook.com', method: 'GET', path: graph(version, `${ID}/comments`), platform: 'instagram', action: 'comments', query: ['fields', 'limit', 'after'] },
     { origin: 'https://graph.facebook.com', method: 'POST', path: graph(version, `${ID}/replies`), platform: 'instagram', action: 'reply' },
     { origin: 'https://graph.facebook.com', method: 'POST', path: graph(version, ID), platform: 'instagram', action: 'hide' },
-    { origin: 'https://graph.facebook.com', method: 'POST', path: graph(version, `${ID}/messages`), platform: 'instagram', action: 'messages' },
+    // Instagram Messaging through Facebook Login answers through the linked Page: POST /me/messages with the Page's token.
+    { origin: 'https://graph.facebook.com', method: 'POST', path: graph(version, 'me/messages'), platform: 'instagram', action: 'messages' },
     // LinkedIn: a post's comments, and a comment as the organization (Community Management API, Comments).
     { origin: 'https://api.linkedin.com', method: 'GET', path: new RegExp(`^/rest/socialActions/${URN}/comments$`), platform: 'linkedin', action: 'comments', query: ['start', 'count'] },
     { origin: 'https://api.linkedin.com', method: 'POST', path: new RegExp(`^/rest/socialActions/${URN}/comments$`), platform: 'linkedin', action: 'reply' },

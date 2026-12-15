@@ -5,7 +5,7 @@ import { SelectField } from '@/components/ui/standard/SelectField';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { normalizePhone } from '@/lib/phone';
 import type { ThreadDetail } from '@/lib/marketingEngagement/api';
-import { reasonText } from '@/lib/marketingEngagement/words';
+import { personName, reasonText } from '@/lib/marketingEngagement/words';
 import { useStudio } from '../StudioWorkspace';
 import { useEngagementApi } from './shared';
 
@@ -25,14 +25,14 @@ export function SendToSalesSheet({ thread, onClose, onSent }: { thread: ThreadDe
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<{ existing: boolean } | null>(null);
+  const [done, setDone] = useState<{ existing: boolean; caller: string } | null>(null);
   const ready = phoneIsComplete(phone);
 
   const send = async () => {
     setBusy(true); setError('');
     try {
       const result = await api.toSales({ thread_id: thread.id, phone, name: name.trim() || null, project_id: project || null, note: note.trim() || null });
-      setDone({ existing: result.existing });
+      setDone({ existing: result.existing, caller: personName(result.caller, language) || '' });
     } catch (e) {
       setError(reasonText(e, language));
     } finally { setBusy(false); }
@@ -46,7 +46,8 @@ export function SendToSalesSheet({ thread, onClose, onSent }: { thread: ThreadDe
           ? text(`${name || 'هذا الشخص'} عميل لدى المبيعات بهذا الرقم من قبل، فسجّلنا هذا التواصل في ملفه ولم نضف عميلًا جديدًا.`,
             `${name || 'This person'} is already a Sales client with this number, so we recorded this contact in their file instead of adding a new client.`)
           : text(`أضفنا ${name || 'هذا الشخص'} عميلًا جديدًا لدى المبيعات، وأُنشئت له مكالمة أولى كما لأي عميل جديد.`,
-            `We added ${name || 'this person'} to Sales as a new client, with a first call to make like any new client.`)}</p>
+            `We added ${name || 'this person'} to Sales as a new client, with a first call to make like any new client.`)}
+          {' '}{done.caller ? text(`يتصل به ${done.caller}.`, `${done.caller} will call.`) : text('يتولى فريق المبيعات الاتصال به.', 'The Sales team will call.')}</p>
       </Overlay>
     );
   }

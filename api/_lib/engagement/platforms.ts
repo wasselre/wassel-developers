@@ -150,7 +150,9 @@ export function replyRequest(t: ReplyTarget, token: string): PlatformRequest {
   const text = t.text;
   if (t.kind === 'message') {
     if (t.platform === 'facebook' || t.platform === 'instagram') {
-      return { platform: t.platform, action: 'messages', method: 'POST', url: graphUrl(`${t.accountExternalId}/messages`), headers: bearerJson(token),
+      // Messenger: the Page's own id. Instagram (Facebook Login): the linked Page answers, as /me with the Page's token.
+      const path = t.platform === 'instagram' ? 'me/messages' : `${t.accountExternalId}/messages`;
+      return { platform: t.platform, action: 'messages', method: 'POST', url: graphUrl(path), headers: bearerJson(token),
         body: JSON.stringify({ recipient: { id: t.personExternalId }, messaging_type: 'RESPONSE', message: { text } }) };
     }
     if (t.platform === 'x') {
@@ -351,4 +353,18 @@ export async function send(request: PlatformRequest, doFetch: Fetch = fetch, env
 export function insideMessagingWindow(lastInAt: string | null, now = Date.now()): boolean {
   if (!lastInAt) return false;
   return now - new Date(lastInAt).getTime() < 24 * 3600_000;
+}
+
+export type SyncAccount = { id: string; external_id: string; account_kind: string; client_id: string | null; identity_id: string | null };
+export type SyncPost = { external_id: string; client_id: string | null; identity_id: string | null };
+
+/**
+ * The account a post's comments are read with: one of the post's own identity, else of its client, and of the kind
+ * the platform reads with (a Page on Facebook, the Instagram account on Instagram). Never another client's account:
+ * a post with none is skipped.
+ */
+export function accountForPost(platform: string, accounts: SyncAccount[], post: SyncPost): SyncAccount | undefined {
+  const usable = accounts.filter((a) => (platform === 'instagram' ? a.account_kind === 'ig_account' : platform === 'facebook' ? a.account_kind === 'page' : true));
+  return usable.find((a) => post.identity_id !== null && a.identity_id === post.identity_id)
+    ?? usable.find((a) => post.client_id !== null && a.client_id === post.client_id);
 }

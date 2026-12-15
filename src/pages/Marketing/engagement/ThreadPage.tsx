@@ -43,7 +43,8 @@ export function ThreadPage() {
   const navigate = useNavigate();
   const { run: runUndoable } = useUndoableAction();
   const thread = useRead(() => api.thread(threadId), `thread:${threadId}`, Boolean(threadId));
-  const people = useRead(() => api.people(), 'people', Boolean(me.data?.can.assign));
+  // Only the people this conversation may be given to: they hold the inbox and see its client.
+  const people = useRead(() => api.people(threadId), `people:${threadId}`, Boolean(me.data?.can.assign && threadId));
   const listHref = `/m/engagement${window.location.search}`;
   const { back } = useBackWithState({ fallbackHref: listHref, navigate, ready: Boolean(thread.data) });
 
@@ -60,7 +61,8 @@ export function ThreadPage() {
   const t = thread.data;
 
   const Back = ar ? ArrowRight : ArrowLeft;
-  const backName = text('العودة إلى الوارد', 'Back to the inbox');
+  // The way back returns to the page behind (the inbox, or the analysis a mention was opened from).
+  const backName = text('رجوع', 'Back');
   const backButton = <button type="button" className="standard-button standard-button--secondary standard-icon-button" onClick={back} aria-label={backName} title={backName}><Back size={20} aria-hidden="true" /></button>;
 
   const title = t ? (t.person_name || t.person_handle || text('شخص من المنصة', 'Someone on the platform')) : text('محادثة', 'Conversation');
@@ -134,8 +136,13 @@ export function ThreadPage() {
     ...(t.sales_client_id ? [{ key: 'sales', label: text('أُرسل إلى المبيعات', 'Sent to Sales'), tone: 'success' as const }] : []),
   ];
   const closeReason = !can.close ? text('يحتاج صلاحية «إنهاء المحادثة».', 'Needs the "Mark a conversation done" permission.') : undefined;
+  const otherClient = Boolean(me.data?.company_client_id) && t.client_id !== me.data?.company_client_id;
   const salesReason = !can.to_sales ? text('يحتاج صلاحية «إرسال صاحب التعليق إلى المبيعات».', 'Needs the "Send a person to Sales" permission.')
-    : t.sales_client_id ? text('أُرسل هذا الشخص إلى المبيعات من قبل.', 'This person was already sent to Sales.') : undefined;
+    : t.sales_client_id ? text('أُرسل هذا الشخص إلى المبيعات من قبل.', 'This person was already sent to Sales.')
+      : otherClient ? text('هذه المحادثة تحت منشور عميل تسويق آخر، فلا تذهب إلى مبيعات شركتك.', 'This conversation is under another marketing client\'s post, so it does not go to your company\'s Sales.') : undefined;
+  // Hiding that is not possible here is said once, above the comments, not under each one (P13.S7.2).
+  const hideNote = isMessage ? undefined : !can.moderate ? text('إخفاء التعليقات يحتاج صلاحية «إخفاء تعليق».', 'Hiding comments needs the "Hide a comment" permission.')
+    : !platformCan(t.platform, 'hide') ? hideOffReason(t.platform, language) : undefined;
   const menu: ActionsMenuItem[] = [
     { key: 'sales', label: text('إرسال إلى المبيعات', 'Send to Sales'), onClick: () => setToSales(true), disabledReason: salesReason },
     ...(t.post_url ? [{ key: 'post', label: text('فتح المنشور في المنصة', 'Open the post on the platform'), onClick: () => window.open(t.post_url!, '_blank', 'noopener,noreferrer') }] : []),
@@ -145,8 +152,9 @@ export function ThreadPage() {
     <section className="eng-card" aria-labelledby="eng-conv">
       <h2 id="eng-conv" className="eng-card__title">{isMessage ? text('الرسائل', 'Messages') : text('التعليقات والردود', 'Comments and replies')}</h2>
       {t.post_excerpt && !isMessage && <p className="eng-post">{text('على منشور: ', 'On the post: ')}<bdi>{t.post_excerpt}</bdi></p>}
+      {hideNote && <p className="eng-reason">{hideNote}</p>}
       <ol className="eng-items">
-        {t.items.map((item) => <Item key={item.id} item={item} t={t} ar={ar} canLabel={can.analysis_run} canHide={can.moderate}
+        {t.items.map((item) => <Item key={item.id} item={item} t={t} ar={ar} canLabel={can.inbox} hideBlocked={Boolean(hideNote)}
           hiding={hiding === item.id} onLabel={() => setLabelling(item)} onHide={() => void hide(item)} onResend={(body) => void sendReply(body)} canResend={!replyReason || replyReason === text('اكتب الرد أولًا.', 'Write the reply first.')} />)}
       </ol>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={failure.retry} onClose={() => setFailure(null)} />}
@@ -168,24 +176,30 @@ export function ThreadPage() {
       <section className="eng-card" aria-labelledby="eng-person">
         <h2 id="eng-person" className="eng-card__title">{text('الشخص', 'Person')}</h2>
         <dl className="eng-facts">
-          <div><dt>{text('الاسم', 'Name')}</dt><dd><bdi>{t.person_name || '—'}</bdi></dd></div>
           {t.person_handle && <div><dt>{text('الحساب', 'Handle')}</dt><dd><bdi dir="ltr">{t.person_handle}</bdi></dd></div>}
-          <div><dt>{text('وصل على', 'Arrived on')}</dt><dd className="eng-person">{isPlatformKey(t.platform) && <PlatformMark platform={t.platform} size={24} />}<bdi>{t.account?.name ?? text('حساب لم يعد متصلًا', 'An account no longer connected')}</bdi></dd></div>
-          {t.phone_hint && <div><dt>{text('رقم في كلامه', 'Number they wrote')}</dt><dd><bdi dir="ltr">{phoneText(t.phone_hint)}</bdi></dd></div>}
+          <div><dt>{text('الحساب المستقبِل', 'Received on')}</dt><dd className="eng-person">{isPlatformKey(t.platform) && <PlatformMark platform={t.platform} size={24} />}<bdi>{t.account?.name ?? text('حساب لم يعد متصلًا', 'An account no longer connected')}</bdi></dd></div>
+          {t.phone_hint && <div><dt>{text('رقم ذكره', 'Number they gave')}</dt><dd><bdi dir="ltr">{phoneText(t.phone_hint)}</bdi></dd></div>}
         </dl>
       </section>
       <section className="eng-card" aria-labelledby="eng-sales">
         <h2 id="eng-sales" className="eng-card__title">{text('المبيعات', 'Sales')}</h2>
         {t.sales_client_id ? <p className="eng-line">{text('أُرسل إلى المبيعات', 'Sent to Sales')} {whenText(t.sent_to_sales_at, language)}
           {t.sent_to_sales_by ? text(` بواسطة ${personName(t.sent_to_sales_by, 'ar')}`, ` by ${personName(t.sent_to_sales_by, 'en')}`) : ''}.{' '}
-          <Link className="eng-link" to={`/model/clients/${t.sales_client_id}`}>{text(`ملف ${t.sales_client?.name ?? 'العميل'}`, `${t.sales_client?.name ?? 'The client'}'s file`)}</Link></p>
+          {me.data?.sales_names
+            ? <Link className="eng-link" to={`/model/clients/${t.sales_client_id}`}>{text(`ملف ${t.sales_client?.name ?? 'العميل'}`, `${t.sales_client?.name ?? 'The client'}'s file`)}</Link>
+            : text('يتابعه فريق المبيعات.', 'The Sales team follows up.')}</p>
           : <EmptyLine message={t.buying_signal ? text('في كلامه اهتمام بالشراء، ولم يُرسل إلى المبيعات بعد.', 'They showed buying interest and have not been sent to Sales yet.')
             : text('لم يُرسل إلى المبيعات.', 'Not sent to Sales.')}
-            action={can.to_sales ? { label: text('إرسال إلى المبيعات', 'Send to Sales'), onClick: () => setToSales(true) } : undefined} />}
+            action={can.to_sales ? { label: text('إرسال إلى المبيعات', 'Send to Sales'), onClick: () => setToSales(true), disabledReason: salesReason } : undefined} />}
       </section>
       <section className="eng-card" aria-labelledby="eng-assigned">
         <h2 id="eng-assigned" className="eng-card__title">{text('المسؤول', 'Assigned to')}</h2>
-        {can.assign ? <SelectField label={text('أسندها إلى', 'Assign to')} value={t.assigned?.id ?? ''} options={assignedOptions} disabled={assigning || !people.data} onChange={(v) => void assign(v)} />
+        {can.assign ? <>
+          <SelectField label={text('أسندها إلى', 'Assign to')} value={t.assigned?.id ?? ''} options={assignedOptions} disabled={assigning || !people.data} onChange={(v) => void assign(v)} />
+          <p className="eng-reason">{text('الأسماء هنا لمن يعمل في الوارد ويتابع عميل هذه المحادثة.', 'Listed: people who work the inbox and follow this conversation\'s client.')}</p>
+          {people.error && <p className="eng-reason" role="alert">{text('تعذّر تحميل الأسماء.', 'The names could not be loaded.')}{' '}
+            <Button tone="quiet" onClick={() => void people.reload()}>{text('إعادة المحاولة', 'Try again')}</Button></p>}
+        </>
           : <p className="eng-line">{personName(t.assigned, language) || text('غير مسندة', 'Unassigned')}<span className="eng-reason"> · {text('الإسناد يحتاج صلاحية «إسناد المحادثات».', 'Assigning needs the "Assign conversations" permission.')}</span></p>}
       </section>
       <section className="eng-card" aria-labelledby="eng-post-card">
@@ -225,17 +239,16 @@ export function ThreadPage() {
   );
 }
 
-function Item({ item, t, ar, canLabel, canHide, hiding, onLabel, onHide, onResend, canResend }: {
-  item: ThreadItem; t: ThreadDetail; ar: boolean; canLabel: boolean; canHide: boolean; hiding: boolean;
+function Item({ item, t, ar, canLabel, hideBlocked, hiding, onLabel, onHide, onResend, canResend }: {
+  item: ThreadItem; t: ThreadDetail; ar: boolean; canLabel: boolean; hideBlocked: boolean; hiding: boolean;
   onLabel: () => void; onHide: () => void; onResend: (body: string) => void; canResend: boolean;
 }) {
   const text = (a: string, e: string) => (ar ? a : e);
   const language = ar ? 'ar' : 'en';
   const out = item.direction === 'out';
   const who = out ? (personName(item.sent_by, language) || item.author_name || t.account?.name || text('الحساب', 'The account')) : (item.author_name || t.person_name || text('الشخص', 'The person'));
-  const hideReason = !canHide ? text('الإخفاء يحتاج صلاحية «إخفاء تعليق».', 'Hiding needs the "Hide a comment" permission.')
-    : !platformCan(t.platform, 'hide') ? hideOffReason(t.platform, language)
-      : item.hide_state === 'queued' ? text('ما زال التغيير السابق يُرسل.', 'The last change is still being sent.') : undefined;
+  const hideReason = hideBlocked ? text('غير متاح الآن؛ السبب أعلى المحادثة.', 'Not possible now; the reason is above the conversation.')
+    : item.hide_state === 'queued' ? text('ما زال التغيير السابق يُرسل.', 'The last change is still being sent.') : undefined;
   return (
     <li className={`eng-item eng-item--${out ? 'out' : 'in'}`}>
       <div className="eng-item__head">
@@ -271,4 +284,3 @@ function Item({ item, t, ar, canLabel, canHide, hiding, onLabel, onHide, onResen
     </li>
   );
 }
-

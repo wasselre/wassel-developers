@@ -29,6 +29,7 @@ import {
 } from '../src/lib/isolation/marketingEngagement.js';
 import {
   commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, replyRequest, send, type IngestThread,
+  accountForPost, type SyncAccount, type SyncPost,
 } from './_lib/engagement/platforms.js';
 import { DIGEST_SYSTEM, DigestSchema, digestPrompt, keepAsked, READ_SYSTEM, readPrompt, ReadingsSchema, type DigestInput } from './_lib/engagement/analysis.js';
 
@@ -168,15 +169,18 @@ async function structured<T>(client: Anthropic, model: string, system: string, s
 const filters = (body: Body) => ({ client_id: id(body.clientId), project_id: id(body.projectId),
   platform: typeof body.platform === 'string' && (PLATFORMS as readonly string[]).includes(body.platform) ? body.platform : null });
 
-/** One batch: read, ask, save. Works under the caller (db = caller) or the scheduler (db = service). */
-async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>): Promise<{ read: number; remaining: number } | Response> {
+/**
+ * One batch: read, ask, save. The batch is read under the caller (their clients and inbox) or the scheduler; the
+ * readings are always saved by the server (`writer`, the service role): only ids from that batch are saved.
+ */
+async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>, writer: SupabaseClient = db): Promise<{ read: number; remaining: number } | Response> {
   const { data, error } = await db.rpc('app_mkt_eng_analysis_batch', { p });
   if (error) return dbError(error);
   const batch = data as { remaining: number; items: { id: string; body: string; platform: string; kind: string; post: string; project: string | null }[] };
   if (!batch.items.length) return { read: 0, remaining: 0 };
   const result = await structured(client, cap.readModel, READ_SYSTEM, ReadingsSchema, readPrompt(batch.items), 8_000);
   const readings = keepAsked(result.readings, new Set(batch.items.map((i) => i.id)));
-  const { data: n, error: applyError } = await db.rpc('app_mkt_eng_analysis_apply', { p_readings: readings });
+  const { data: n, error: applyError } = await writer.rpc('app_mkt_eng_analysis_apply', { p_readings: readings });
   if (applyError) return dbError(applyError);
   return { read: Number(n ?? 0), remaining: Math.max(0, batch.remaining - batch.items.length) };
 }
@@ -186,7 +190,7 @@ async function analyse(req: Request, body: Body, userId: string): Promise<Respon
   const client = anthropic(userId, 'read');
   if (!client) return refuse(503, 'not_configured', 'AI reading is not set up on this server yet. Tell your system administrator.');
   try {
-    const out = await readBatch(callerSupabase(req), client, filters(body));
+    const out = await readBatch(callerSupabase(req), client, filters(body), service());
     return out instanceof Response ? out : jsonOk(out);
   } catch (err) {
     const refused = budgetRefusal(err);
@@ -211,13 +215,14 @@ async function summarise(req: Request, body: Body, userId: string): Promise<Resp
   if (!(settings as { settings: { analysis_enabled: boolean } }).settings.analysis_enabled) {
     return refuse(409, 'mkt_eng_analysis_off', 'Reading opinions with AI is off for this company.');
   }
-  const c = counts as DigestInput & { total: number };
+  const c = counts as DigestInput & { total: number; covers: string[]; reader: string | null };
   if (!c.total) return refuse(409, 'nothing_to_summarise', 'Nothing was said in this period.');
   try {
     const digest = await structured(client, cap.summaryModel, DIGEST_SYSTEM, DigestSchema,
       digestPrompt({ ...c, from, to, sample: sample as DigestInput['sample'] }), 4_000);
-    const { data: saved, error } = await caller.rpc('app_mkt_eng_digest_save', { p: { ...p, summary_ar: digest.summary_ar, summary_en: digest.summary_en,
-      points: digest.points, item_count: c.total } });
+    // Saved by the server, under the clients and the person the caller's own analysis read reported.
+    const { data: saved, error } = await service().rpc('app_mkt_eng_digest_save', { p: { ...p, summary_ar: digest.summary_ar, summary_en: digest.summary_en,
+      points: digest.points, item_count: c.total, covers: c.covers, created_by: c.reader } });
     if (error) return dbError(error);
     return jsonOk({ digest, saved });
   } catch (err) {
@@ -229,18 +234,18 @@ async function summarise(req: Request, body: Body, userId: string): Promise<Resp
 }
 
 // ---------------------------------------------------------------- sync (platforms without a webhook, and backfill)
-async function syncPlatform(db: SupabaseClient, platform: Platform): Promise<{ posts: number; threads: number; added: number; failed: number }> {
+async function syncPlatform(db: SupabaseClient, platform: Platform): Promise<{ posts: number; threads: number; added: number; failed: number; no_account: number }> {
   const { data, error } = await db.rpc('app_mkt_eng_sync_targets', { p_platform: platform });
   if (error) throw new Error(error.message);
-  const targets = data as { accounts: { id: string; external_id: string; account_kind: string }[]; posts: { external_id: string }[] };
-  const result = { posts: 0, threads: 0, added: 0, failed: 0 };
-  // A post's comments are read with the account that published it; with one account per platform that is the one held.
-  const acct = targets.accounts.find((a) => (platform === 'instagram' ? a.account_kind === 'ig_account' : platform === 'facebook' ? a.account_kind === 'page' : true));
-  if (!acct) return result;
-  const token = await freshConnectionToken(db, acct.id);
+  const targets = data as { accounts: SyncAccount[]; posts: SyncPost[] };
+  const result = { posts: 0, threads: 0, added: 0, failed: 0, no_account: 0 };
+  const tokens = new Map<string, string>();
   for (const post of targets.posts.slice(0, 30)) {
+    const acct = accountForPost(platform, targets.accounts, post);
+    if (!acct) { result.no_account += 1; continue; }
     result.posts += 1;
-    const { outcome, body } = await send(commentsRequest(platform, post.external_id, acct.external_id, token));
+    if (!tokens.has(acct.id)) tokens.set(acct.id, await freshConnectionToken(db, acct.id));
+    const { outcome, body } = await send(commentsRequest(platform, post.external_id, acct.external_id, tokens.get(acct.id)!));
     if (outcome.state !== 'sent') { result.failed += 1; continue; }
     for (const thread of parseComments(platform, body, { connectionId: acct.id, accountExternalId: acct.external_id, post: post.external_id }) as IngestThread[]) {
       const { data: ingested, error: ingestError } = await db.rpc('app_mkt_eng_ingest', { p: thread });

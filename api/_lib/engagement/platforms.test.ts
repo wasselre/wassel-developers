@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, parseMetaWebhook, replyRequest, send,
+  accountForPost, commentsRequest, EngagementOff, hideRequest, insideMessagingWindow, parseComments, parseMetaWebhook, replyRequest, send,
 } from './platforms.js';
 import {
   ENGAGEMENT_PLATFORMS_ENV, engagementPlatformOn, marketingEngagementCapability, marketingEngagementPathEnabled, permitsMarketingEngagement,
@@ -102,6 +102,18 @@ describe('Meta webhook', () => {
   });
 });
 
+describe('which account reads a post', () => {
+  const acct = (id: string, kind: string, client: string, identity: string) => ({ id, external_id: `e${id}`, account_kind: kind, client_id: client, identity_id: identity });
+  it('uses the post\'s own identity, then its client, never another client\'s account', () => {
+    const accounts = [acct('a', 'page', 'A', 'A1'), acct('b', 'page', 'B', 'B1'), acct('b2', 'page', 'B', 'B2'), acct('ig', 'ig_account', 'B', 'B1')];
+    expect(accountForPost('facebook', accounts, { external_id: 'p', client_id: 'B', identity_id: 'B2' })?.id).toBe('b2');
+    expect(accountForPost('facebook', accounts, { external_id: 'p', client_id: 'B', identity_id: 'B9' })?.id).toBe('b');
+    expect(accountForPost('instagram', accounts, { external_id: 'p', client_id: 'B', identity_id: 'B1' })?.id).toBe('ig');
+    expect(accountForPost('facebook', accounts, { external_id: 'p', client_id: 'C', identity_id: 'C1' })).toBeUndefined();
+    expect(accountForPost('x', [acct('x', 'profile', 'A', 'A1')], { external_id: 'p', client_id: null, identity_id: null })).toBeUndefined();
+  });
+});
+
 describe('requests to the published APIs', () => {
   const base = { threadExternalId: 'C1', postExternalId: 'P1', personExternalId: 'U1', accountExternalId: 'ACC', text: 'شكرًا' };
 
@@ -110,7 +122,9 @@ describe('requests to the published APIs', () => {
     expect([fb.method, fb.url.pathname, fb.body]).toEqual(['POST', `/${V}/C1/comments`, 'message=%D8%B4%D9%83%D8%B1%D9%8B%D8%A7']);
     expect(replyRequest({ ...base, platform: 'instagram', kind: 'comment', replyTo: 'C1' }, 't').url.pathname).toBe(`/${V}/C1/replies`);
     const dm = replyRequest({ ...base, platform: 'instagram', kind: 'message', replyTo: null }, 't');
-    expect(dm.url.pathname).toBe(`/${V}/ACC/messages`);
+    expect(dm.url.pathname).toBe(`/${V}/me/messages`);
+    expect(permitsMarketingEngagementPlatform(dm.url, 'POST', 'instagram', envOn, allOn)).toBe(true);
+    expect(replyRequest({ ...base, platform: 'facebook', kind: 'message', replyTo: null }, 't').url.pathname).toBe(`/${V}/ACC/messages`);
     expect(JSON.parse(dm.body!)).toEqual({ recipient: { id: 'U1' }, messaging_type: 'RESPONSE', message: { text: 'شكرًا' } });
     const li = replyRequest({ ...base, platform: 'linkedin', kind: 'comment', replyTo: 'urn:li:comment:(urn:li:share:1,2)', postExternalId: 'urn:li:share:1', accountExternalId: '42' }, 't');
     expect(li.url.pathname).toBe('/rest/socialActions/urn%3Ali%3Ashare%3A1/comments');

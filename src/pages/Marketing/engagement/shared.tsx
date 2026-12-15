@@ -48,7 +48,7 @@ export function useEngagementMe(): Read<EngagementMe> {
 }
 
 export const NO_ME: EngagementMe = {
-  inbox_scope: 'none',
+  inbox_scope: 'none', company_client_id: '', sales_names: false,
   can: { inbox: false, reply: false, moderate: false, assign: false, close: false, to_sales: false, analysis: false, analysis_run: false, settings: false },
   settings: { analysis_enabled: false, analysis_on_arrival: false },
   topics: [],

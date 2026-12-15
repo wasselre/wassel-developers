@@ -20,7 +20,7 @@ const SARA = person(1, 'سارة القحطاني', 'Sara Alqahtani');
 const FAHAD = person(2, 'فهد العتيبي', 'Fahad Alotaibi');
 
 const me: EngagementMe = {
-  inbox_scope: 'all',
+  inbox_scope: 'all', company_client_id: DEFAULT_CLIENT, sales_names: true,
   can: { inbox: true, reply: true, moderate: true, assign: true, close: true, to_sales: true, analysis: true, analysis_run: true, settings: true },
   settings: { analysis_enabled: true, analysis_on_arrival: false },
   topics: ['price', 'payment', 'location', 'design', 'quality', 'delivery', 'availability', 'service', 'trust', 'other'],
@@ -122,7 +122,7 @@ const previewApi: EngagementApi = {
   assign: (tid, user) => { const t = threads.find((x) => x.id === tid)!; t.assigned = [SARA, FAHAD].find((p) => p.id === user) ?? null; return wait(summary(t)); },
   setStatus: (tid, status) => { const t = threads.find((x) => x.id === tid)!; t.status = status; t.needs_reply = status === 'open' && t.last?.direction === 'in'; return wait(summary(t)); },
   label: (iid, sentiment, topics, buying, question) => { for (const t of threads) for (const i of t.items) if (i.id === iid) Object.assign(i, { sentiment, topics, buying_signal: buying, is_question: question, read_by: 'person' }); return wait(null); },
-  toSales: (p) => { const t = threads.find((x) => x.id === p.thread_id)!; Object.assign(t, { sales_client_id: id(701), sent_to_sales_at: new Date().toISOString(), sent_to_sales_by: SARA, sales_client: { id: id(701), name: p.name ?? t.person_name } }); return wait({ client_id: id(701), existing: false }, 300); },
+  toSales: (p) => { const t = threads.find((x) => x.id === p.thread_id)!; Object.assign(t, { sales_client_id: id(701), sent_to_sales_at: new Date().toISOString(), sent_to_sales_by: SARA, sales_client: { id: id(701), name: p.name ?? t.person_name } }); return wait({ client_id: id(701), existing: false, caller: FAHAD }, 300); },
   saveSettings: (p) => { Object.assign(me.settings, p); return wait({ ...me.settings }); },
   reply: (tid, text) => { const t = threads.find((x) => x.id === tid)!; t.items.push(item(t.items.length + 200, 'out', text, 0)); t.needs_reply = false; return wait({ state: 'sent' as const, error: null }, 400); },
   hide: (iid, hide) => { for (const t of threads) for (const i of t.items) if (i.id === iid) i.hidden = hide; return wait({ state: 'sent' as const, error: null }); },

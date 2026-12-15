@@ -116,8 +116,9 @@ await check('a comment arrives once, on its account\'s client, and waits for a r
   assert.equal(await scalar('select mkt_identity_id from app_mkt_eng_threads where id=$1', [T2]), A_ID);
   const inbox = await rpc('manager', 'app_mkt_eng_inbox', {});
   assert.equal(inbox.counts.needs_reply, 2);
-  assert.equal(inbox.threads[0].id, T2, 'newest first');
+  assert.equal(inbox.threads[0].id, T1, 'what waits longest comes first');
   assert.equal(inbox.threads[0].needs_reply, true);
+  assert.equal((await rpc('manager', 'app_mkt_eng_inbox', { box: 'all' })).threads[0].id, T2, 'every conversation: newest first');
 });
 
 await check('people never read the tables; a signed-in caller cannot ingest', async () => {
@@ -197,7 +198,9 @@ await check('AI readings: only while the switch is on; a person\'s reading stays
   const byBody = Object.fromEntries(batch.items.map((i) => [i.body, i.id]));
   const first = byBody['كم السعر؟ رقمي ٠٥٥١٢٣٤٥٦٧'];
   await rpc('manager', 'app_mkt_eng_label', first, 'neutral', ['price'], true, true);
-  const n = await rpc('manager', 'app_mkt_eng_analysis_apply', batch.items.map((i) => ({ id: i.id, sentiment: i.body.includes('رائع') ? 'positive' : 'negative',
+  // Only the server saves what the AI read.
+  await refused(() => rpc('manager', 'app_mkt_eng_analysis_apply', []), /permission denied|service_only/);
+  const n = await service('app_mkt_eng_analysis_apply', batch.items.map((i) => ({ id: i.id, sentiment: i.body.includes('رائع') ? 'positive' : 'negative',
     topics: ['delivery', 'not_a_topic'], buying_signal: false, is_question: true })));
   assert.equal(n, 3, 'the person\'s reading is not replaced');
   assert.equal(await scalar('select read_by from app_mkt_eng_items where id=$1', [first]), 'person');
@@ -220,7 +223,14 @@ await check('the analysis counts per client and never shows the unread as neutra
   const onlyA = await rpc('manager', 'app_mkt_eng_analysis', { client_id: A, ...PERIOD });
   assert.equal(onlyA.total, 2);
   await refused(() => rpc('agency', 'app_mkt_eng_analysis', {}), /access_denied/);
-  const saved = await rpc('manager', 'app_mkt_eng_digest_save', { client_id: A, ...PERIOD, summary_ar: 'ملخص', summary_en: 'Summary', item_count: 2 });
+  assert.deepEqual(onlyA.covers, [A]);
+  assert.equal(onlyA.reader, U.manager);
+  // A summary reads the whole period: someone who sees only part of the inbox cannot have one written.
+  await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values ($1,'engagement.analysis','all'),($1,'engagement.analysis_run','all')`, [TEAM_ROLE]);
+  await refused(() => rpc('lead', 'app_mkt_eng_digest_sample', { ...PERIOD }), /mkt_eng_summary_scope/);
+  await q(`delete from app_workspace_role_permissions where role_id=$1 and permission_key in ('engagement.analysis','engagement.analysis_run')`, [TEAM_ROLE]);
+  await refused(() => rpc('manager', 'app_mkt_eng_digest_save', { client_id: A, ...PERIOD, summary_ar: 'x', summary_en: 'x', covers: [A] }), /permission denied|service_only/);
+  const saved = await service('app_mkt_eng_digest_save', { client_id: A, ...PERIOD, summary_ar: 'ملخص', summary_en: 'Summary', item_count: 2, covers: onlyA.covers, created_by: onlyA.reader });
   assert.ok(saved.id);
   assert.equal((await rpc('manager', 'app_mkt_eng_analysis', { client_id: A, ...PERIOD })).digest.summary_ar, 'ملخص');
   assert.equal((await rpc('manager', 'app_mkt_eng_analysis', { ...PERIOD })).digest, null, 'another client choice has its own summary');
@@ -238,8 +248,14 @@ await check('a person goes to Sales once, through the Sales intake, with the pho
   assert.equal(client.main_project_id, P1);
   assert.equal(await scalar(`select source from app_sales_interactions where event_key=$1`, [`social:${T1}`]), 'social');
   await refused(() => rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T1, phone: t.phone_hint }), /mkt_eng_already_sent/);
-  // The same number from another conversation joins the client it already is.
-  const again = await rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T2, phone: '0551234567' });
+  // The call task the Sales intake makes for any new lead, and who will call.
+  assert.equal(await scalar(`select count(*)::int from records r join models m on m.id=r.model_id where m.name='followups' and app_private.sales_id(r.data->'client_id')=$1`, [sent.client_id]), 1, 'one first call is made (the intake\'s own, not a second)');
+  assert.ok('caller' in sent);
+  // Another marketing client's conversation does not go to the company's Sales.
+  await refused(() => rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T2, phone: '0551234567' }), /mkt_eng_other_client/);
+  // The same number from another of the company's conversations joins the client it already is.
+  const r3 = await comment(COMPANY_PAGE, 'c-3', [{ external_id: 'c-3', direction: 'in', body: 'مهتم', sent_at: at(3) }]);
+  const again = await rpc('manager', 'app_mkt_eng_to_sales', { thread_id: r3.thread_id, phone: '0551234567' });
   assert.equal(again.existing, true);
   assert.equal(again.client_id, sent.client_id);
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessagesSquare } from 'lucide-react';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
@@ -72,6 +73,7 @@ export function InboxPage() {
   const [page, setPage] = useState<{ key: string; result: InboxResult } | null>(null);
   const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
   const [more, setMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState<{ message: string; attempt: number; limit: number } | null>(null);
   const ticket = useRef(0);
   const enabled = Boolean(me.data?.can.inbox) && clientsReady;
   const load = useCallback(async () => {
@@ -92,16 +94,17 @@ export function InboxPage() {
     list.setLimit(limit);
     if (!current?.next || more || limit <= current.threads.length) return;
     const mine = ticket.current;
-    setMore(true);
+    setMore(true); setMoreFailed(null);
     try {
       const next = await api.inbox({ ...query, before: current.next, limit: PAGE });
       if (mine === ticket.current) setPage({ key: queryKey, result: { counts: next.counts, threads: [...current.threads, ...next.threads], next: next.next } });
     } catch (error) {
       console.error('[marketing] engagement more', error);
+      setMoreFailed((b) => ({ message: reasonText(error, language), attempt: (b?.attempt ?? 0) + 1, limit }));
     } finally {
       setMore(false);
     }
-  }, [api, current, more, query, queryKey, list]);
+  }, [api, current, more, query, queryKey, list, language]);
 
   const [peopleList, setPeopleList] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -129,7 +132,7 @@ export function InboxPage() {
 
   const counts = current?.counts;
   const figures = BOXES.map((key) => ({ key, label: text(...BOX[key]), value: counts ? counts[key] : undefined,
-    tone: key === 'needs_reply' && counts && counts.needs_reply > 0 ? 'danger' as const : 'default' as const }));
+    tone: 'default' as const }));
 
   const opinionOptions = [{ value: '', label: text('كل الآراء', 'Every opinion') },
     ...(['positive', 'neutral', 'negative', 'mixed', 'unread'] as const).map((k) => ({ value: k, label: text(...SENTIMENT[k]) }))];
@@ -204,6 +207,8 @@ export function InboxPage() {
           {others.length > 0 && <SelectField label={text('مسندة إلى', 'Assigned to')} value={ex.person}
             options={[{ value: '', label: text('أي شخص', 'Anyone') }, ...others.map((p) => ({ value: p.id, label: p.name }))]} onChange={setPerson} />}
         </div>} />
+      {moreFailed && <FailureBanner message={text(`لم تُحمَّل بقية المحادثات. ${moreFailed.message}`, `The rest of the conversations did not load. ${moreFailed.message}`)}
+        attempt={moreFailed.attempt} onRetry={() => loadMore(moreFailed.limit)} onClose={() => setMoreFailed(null)} />}
       {failure ? <FailedState message={reasonText(failure, language)} onRetry={() => void load()} />
         : !current ? <LoadingShapes variant="list" label={text('جارٍ تحميل المحادثات', 'Loading conversations')} />
           : <DataList rows={rows} columns={columns} getHref={(r) => href(r.t)} openCue keepPlace="eng-inbox"

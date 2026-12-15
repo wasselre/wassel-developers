@@ -16,7 +16,7 @@ import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import type { ProposalPlan, ProposalPlatform } from '@/lib/marketingCampaigns/api';
 import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
-import { GOAL_WORDS, errorText, numberOrNull, platformWord, say } from './words';
+import { GOAL_WORDS, arabicCount, clientApprovalWait, errorText, numberOrNull, platformWord, say } from './words';
 
 type F = TabProps['f'];
 /** A price or area the inventory gives as a number or a range; anything else is not shown. */
@@ -49,7 +49,12 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
   const unitTypes = Array.isArray(plan.inventory.unit_types) ? (plan.inventory.unit_types as unknown[]).filter((x): x is string => typeof x === 'string') : [];
   const price = rangeText(plan.inventory.price, (n) => f.money(n));
   const area = rangeText(plan.inventory.area, (n) => f.n(n));
-  const approveBlocked = !data.can.agent_approve ? t('اعتماد المقترح يحتاج صلاحية اعتماد عمل الوكيل.', 'Approving the proposal needs the agent approval permission.') : undefined;
+  const approveBlocked = !data.can.agent_approve ? t('اعتماد المقترح يحتاج صلاحية اعتماد عمل الوكيل.', 'Approving the proposal needs the agent approval permission.') : clientApprovalWait(ar, proposal, 'proposal');
+  // Counted nouns as Arabic says them (7 أسابيع، 12 أسبوعاً); English keeps its plural.
+  const weeks = (n: number) => (ar ? arabicCount(n, { one: 'أسبوع واحد', two: 'أسبوعان', few: 'أسابيع', many: 'أسبوعاً', bare: 'أسبوع' }, f.n) : `${f.n(n)} ${n === 1 ? 'week' : 'weeks'}`);
+  const afterVisits = (n: number) => (ar ? arabicCount(n, { one: 'زيارة واحدة', two: 'زيارتين', few: 'زيارات', many: 'زيارة', bare: 'زيارة' }, f.n) : `${f.n(n)} ${n === 1 ? 'visit' : 'visits'}`);
+  const visits = (n: number) => (ar ? arabicCount(n, { one: 'زيارة واحدة', two: 'زيارتان', few: 'زيارات', many: 'زيارة', bare: 'زيارة' }, f.n) : `${f.n(n)} ${n === 1 ? 'visit' : 'visits'}`);
+  const unitsLeft = (n: number) => (ar ? arabicCount(n, { one: 'وحدة واحدة', two: 'وحدتين', few: 'وحدات', many: 'وحدة', bare: 'وحدة' }, f.n) : `${f.n(n)} ${n === 1 ? 'unit is' : 'units are'}`);
 
   return (
     <div className="cmp-stack">
@@ -64,7 +69,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
             {data.can.agent_request && <Button tone="quiet" onClick={() => ask({ title: t('وضع المقترح جانباً', 'Set the proposal aside'), actionLabel: t('ضعه جانباً', 'Set it aside'),
               consequence: t('لا تُطلق هذه الحملة ولا يُصرف لها شيء. يمكن طلب مقترح جديد لاحقاً.', 'This campaign is not launched and nothing is spent on it. A new proposal can be asked for later.'),
               run: () => api.decideProposal(c.id, 'discard') })}>{t('ضعه جانباً', 'Set it aside')}</Button>}
-            <Button tone="main" disabledReason={approveBlocked} onClick={() => ask({ title: t('اعتماد المقترح', 'Approve the proposal'), actionLabel: t('اعتمد المقترح', 'Approve the proposal'),
+            <Button tone="secondary" disabledReason={approveBlocked} onClick={() => ask({ title: t('اعتماد المقترح', 'Approve the proposal'), actionLabel: t('اعتمد المقترح', 'Approve the proposal'),
               consequence: t(`تُعتمد ميزانية ${f.money(plan.budget)} لهذه الحملة من ${dateText(plan.starts_on, ar)} إلى ${dateText(plan.ends_on, ar)}، ويعمل الوكيل ضمن الحدود المكتوبة هنا.`, `A budget of ${f.money(plan.budget)} is approved for this campaign from ${dateText(plan.starts_on, ar)} to ${dateText(plan.ends_on, ar)}, and the agent works within the limits written here.`),
               run: () => api.decideProposal(c.id, 'approve') })}>{t('اعتمد المقترح', 'Approve the proposal')}</Button>
           </div>
@@ -72,7 +77,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
       </div>
       <KeyFigures className="app-kpis cmp-figures" label={t('المقترح باختصار', 'The proposal in short')} items={[
         { key: 'goal', label: t('الهدف', 'Goal'), value: goal, kind: 'text', hint: plan.goal_text ?? undefined },
-        { key: 'budget', label: t('الميزانية', 'Budget'), value: f.money(plan.budget), kind: 'text', hint: t(`${f.n(plan.weeks)} أسابيع · ${dateText(plan.starts_on, ar)} إلى ${dateText(plan.ends_on, ar)}`, `${f.n(plan.weeks)} weeks · ${dateText(plan.starts_on, ar)} to ${dateText(plan.ends_on, ar)}`) },
+        { key: 'budget', label: t('الميزانية', 'Budget'), value: f.money(plan.budget), kind: 'text', hint: `${weeks(plan.weeks)} · ${dateText(plan.starts_on, ar)} ${t('إلى', 'to')} ${dateText(plan.ends_on, ar)}` },
         { key: 'visits', label: t('زيارات متوقعة', 'Expected visits'), value: noHistory || !chosen ? '—' : span(chosen.visits_low, chosen.visits_high, f), kind: 'text', hint: noHistory ? t('لا نتائج سابقة للتقدير', 'No past results to estimate from') : t('تقدير', 'Estimate') },
         { key: 'sales', label: t('مبيعات متوقعة', 'Expected sales'), value: noHistory || !chosen ? '—' : span(chosen.sales_low, chosen.sales_high, f), kind: 'text', hint: noHistory ? t('لا نتائج سابقة للتقدير', 'No past results to estimate from') : t('قد يكتمل بعضها لاحقاً', 'Some may close later') },
       ]} />
@@ -81,7 +86,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
         <section className="cmp-box cmp-question" aria-labelledby="cmp-question">
           <h3 id="cmp-question">{t('معلومة يحتاجها الوكيل من الفريق', 'Something the agent needs from the team')}</h3>
           <p>{ar ? plan.question.ar : plan.question.en}</p>
-          <p className="cmp-quiet">{t(`المتوقع ${f.n(plan.question.expected_weekly_visits)} زيارة أسبوعياً، والمعدل الحالي ${f.n(plan.question.current_weekly_visits)}.`, `Expected ${f.n(plan.question.expected_weekly_visits)} visits a week; the current rate is ${f.n(plan.question.current_weekly_visits)}.`)}</p>
+          <p className="cmp-quiet">{t(`المتوقع ${visits(plan.question.expected_weekly_visits)} في الأسبوع، والمعدل الحالي ${visits(plan.question.current_weekly_visits)}.`, `Expected ${f.n(plan.question.expected_weekly_visits)} visits a week; the current rate is ${f.n(plan.question.current_weekly_visits)}.`)}</p>
         </section>
       )}
       {editing && waiting ? <EditProposal plan={plan} campaignId={c.id} api={api} f={f} onClose={() => setEditing(false)} onSaved={reload} /> : (
@@ -147,8 +152,8 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
               <ul className="cmp-plain">
                 {plan.limits.pause_cost_per_visit != null && <li>{t(`يوقف الإعلان الذي تتجاوز زيارته ${f.money(plan.limits.pause_cost_per_visit)}`, `Pauses an ad whose visit costs over ${f.money(plan.limits.pause_cost_per_visit)}`)}</li>}
                 {plan.limits.shift_pct != null && <li>{t(`ينقل حتى ${f.n(plan.limits.shift_pct)}% بين المنصات`, `Moves up to ${f.n(plan.limits.shift_pct)}% between platforms`)}</li>}
-                {plan.limits.pause_after_visits != null && <li>{t(`يحكم على الإعلان بعد ${f.n(plan.limits.pause_after_visits)} زيارات`, `Judges an ad after ${f.n(plan.limits.pause_after_visits)} visits`)}</li>}
-                {plan.limits.stop_units_left != null && <li>{t(`يوقف الحملة عند بقاء ${f.n(plan.limits.stop_units_left)} وحدات`, `Stops the campaign when ${f.n(plan.limits.stop_units_left)} units are left`)}</li>}
+                {plan.limits.pause_after_visits != null && <li>{t(`يحكم على الإعلان بعد ${afterVisits(plan.limits.pause_after_visits)}`, `Judges an ad after ${afterVisits(plan.limits.pause_after_visits)}`)}</li>}
+                {plan.limits.stop_units_left != null && <li>{t(`يوقف الحملة عند بقاء ${unitsLeft(plan.limits.stop_units_left)}`, `Stops the campaign when ${unitsLeft(plan.limits.stop_units_left)} left`)}</li>}
                 <li><strong>{t(`لا يتجاوز ${f.money(plan.limits.max_total ?? plan.budget)} أبداً`, `Never goes over ${f.money(plan.limits.max_total ?? plan.budget)}`)}</strong></li>
               </ul>
             </section>

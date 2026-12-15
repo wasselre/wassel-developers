@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (state: { language: string }) => T) => select({ language: 'ar' }) }));
 vi.mock('./GoogleTransparency', () => ({ default: () => null }));
-vi.mock('./BudgetSection', () => ({ BudgetSection: () => null }));
+vi.mock('./BudgetSection', () => ({ BudgetSection: () => <aside>BUDGET-SECTION</aside> }));
 vi.mock('./MetaAccountOverview', () => ({ default: () => null }));
 vi.mock('./ClientOwnedSpend', () => ({ default: () => null }));
 // No browser here: the shared pop-ups and pickers ask for the screen's width.
@@ -59,7 +59,7 @@ describe('ad spend statement', () => {
     let renderer!: ReactTestRenderer;
     await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
     expect(rpc).toHaveBeenCalledTimes(1);
-    const chip = (days: number) => renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes(`آخر ${days} يوماً`))!;
+    const chip = (days: number) => renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes(days === 7 ? 'آخر 7 أيام' : `آخر ${days} يوماً`))!;
     expect(chip(30).props['aria-checked']).toBe(true);
     expect(chip(7).props['aria-checked']).toBe(false);
     await act(async () => { chip(7).props.onClick(); });
@@ -130,6 +130,21 @@ describe('ad spend statement', () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
     await act(async () => { phone.renderer.unmount(); });
     screen.narrow = false;
+  });
+
+  it('keeps the spend first: the budget comes after the page’s own figures and statement (P13.S3.1)', async () => {
+    if (!supabase) throw new Error('The test Supabase client must exist.');
+    const rpc = vi.mocked(supabase.rpc);
+    rpc.mockReset();
+    rpc.mockResolvedValue({ data: [{ campaign_ref: 'C-ORDER', platform: 'tiktok', external_campaign_id: null, platform_spend: 10, fee: 0, total: 10, impressions: 100, clicks: 5 }], error: null } as never);
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
+    const json = JSON.stringify(renderer.toJSON());
+    const figures = json.indexOf('إجمالي الإنفاق'), statement = json.indexOf('C-ORDER'), budget = json.indexOf('BUDGET-SECTION');
+    expect(figures).toBeGreaterThan(-1);
+    expect(statement).toBeGreaterThan(figures);
+    expect(budget).toBeGreaterThan(statement);
+    await act(async () => { renderer.unmount(); });
   });
 
   it('says so on one card when the period has no spend, and tells a person with no permission whom to ask', async () => {
@@ -232,7 +247,7 @@ describe('ad spend statement', () => {
       expect(read().json).toContain('C-100-0');
       expect(read().title).toBe('إنفاق الإعلانات');
       await act(async () => { answer(null); });
-      const chip = renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes('آخر 7 يوماً'))!;
+      const chip = renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes('آخر 7 أيام'))!;
       await act(async () => { chip.props.onClick(); });
       expect(readFee).toHaveBeenCalledTimes(2);
       await act(async () => { answer(15); });

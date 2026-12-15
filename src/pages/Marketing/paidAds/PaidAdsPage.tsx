@@ -167,7 +167,7 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {}, title, views }: 
     <div className="mw-page cl">
       <MarketingPageHead title={title ?? s.text("الإعلانات المدفوعة", "Paid ads")} views={views}
         help={s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}
-        primary={canManage ? { label: s.text("حملة جديدة", "New campaign"), onClick: () => setCreating(true) } : undefined}
+        primary={canManage ? { label: title ? s.text("حملة ميتا جديدة", "New Meta campaign") : s.text("حملة جديدة", "New campaign"), onClick: () => setCreating(true) } : undefined}
         secondary={{ label: s.text("تحديث الأرقام", "Update numbers"), busy: refreshing, onClick: refreshNumbers }}
         menu={canSpend ? [{ key: "spend", label: s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees"), onClick: () => navigate("/m/spend") }] : []} />
       <ErrorNotice error={error} />

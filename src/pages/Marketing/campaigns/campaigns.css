@@ -33,10 +33,6 @@
 .cmp-card__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 
 /* «حملة جديدة»: three large choices in the pop-up. */
-.cmp-choices { display: grid; gap: var(--standard-space-12); }
-.cmp-page .cmp-choice, .cmp-choices .cmp-choice { display: grid; justify-items: start; gap: var(--standard-space-4); width: 100%; height: auto; padding-block: var(--standard-space-12); text-align: start; }
-.cmp-choice__label { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
-.cmp-choice__hint { font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); white-space: normal; }
 
 /* Boxes and two columns on a record (P13.K1): main about two thirds, side one third, one column on a phone. */
 .cmp-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--standard-space-16); align-items: start; }

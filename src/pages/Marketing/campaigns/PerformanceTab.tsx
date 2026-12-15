@@ -12,7 +12,7 @@ import type { AdRow } from '@/lib/marketingCampaigns/api';
 import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
 import { SpendText, pct, spendWords } from './parts';
-import { platformWord } from './words';
+import { arabicCount, platformWord } from './words';
 
 export function PerformanceTab({ data, f }: TabProps) {
   const s = useStudio();
@@ -58,7 +58,7 @@ export function PerformanceTab({ data, f }: TabProps) {
                 <span className="cmp-quiet">{x.rate == null ? x.of : t(`${x.rate}% ${x.of}`, `${x.rate}% ${x.of}`)}</span></li>
             ))}
           </ol>
-          {(fn.open_bookings ?? 0) > 0 && <p className="cmp-quiet">{t(`${f.n(fn.open_bookings)} حجوزات ما زالت قائمة، فقد يرتفع عدد المبيعات بعد نهاية الحملة.`, `${f.n(fn.open_bookings)} bookings are still open, so sales may rise after the campaign ends.`)}</p>}
+          {(fn.open_bookings ?? 0) > 0 && <p className="cmp-quiet">{t(`لم يُحسم بعد ${arabicCount(fn.open_bookings ?? 0, { one: 'حجز واحد', two: 'حجزان', few: 'حجوزات', many: 'حجزاً', bare: 'حجز' }, f.n)}، فقد ترتفع المبيعات بعد نهاية الحملة.`, `${f.n(fn.open_bookings)} ${fn.open_bookings === 1 ? 'booking is' : 'bookings are'} still open, so sales may rise after the campaign ends.`)}</p>}
         </section>
         <section className="cmp-box" aria-labelledby="cmp-platform-spend">
           <h2 id="cmp-platform-spend">{t('الإنفاق حسب المنصة', 'Spend by platform')}</h2>

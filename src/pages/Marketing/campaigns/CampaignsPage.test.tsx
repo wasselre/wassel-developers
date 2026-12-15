@@ -1,5 +1,5 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const page = vi.hoisted(() => ({ view: true, studio: {} as unknown }));
@@ -12,6 +12,7 @@ vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('../pa
 vi.mock('@/components/ui/standard/Overlay', async (original) => ({ ...(await original<object>()), ...(await import('./testKit')).overlayMock }));
 vi.mock('../paidAds/PaidAdsPage', () => ({ PaidAdsPage: () => <p>Per-platform page</p> }));
 vi.mock('../StudioWorkspace', async (original) => ({ ...(await original<object>()), useStudio: () => page.studio }));
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { CampaignsPage } from './CampaignsPage';
 import { allCan, fakeApi, list, studio } from './testKit';
 
@@ -49,11 +50,73 @@ describe('Campaigns list', () => {
     expect(text()).not.toContain('The agent prepares it');
   });
 
-  it('offers only the kinds the person may create', async () => {
-    await open(fakeApi({ list: vi.fn(async () => list({ can: { ...allCan, manage: false, offline: false } })) }));
+  it('creates in one step: «New campaign» opens the form at once, with no chooser in between', async () => {
+    const api = fakeApi({ list: vi.fn(async () => list({ can: { ...allCan, manage: false, offline: false } })) });
+    await act(async () => {
+      view = create(<MemoryRouter initialEntries={['/m/campaigns?status=running']}><Routes>
+        <Route path="/m/campaigns" element={<CampaignsPage api={api} />} />
+        <Route path="/m/campaigns/new" element={<p>The new campaign form</p>} />
+      </Routes></MemoryRouter>);
+    });
+    await act(async () => { await Promise.resolve(); });
     expect(buttons('New campaign').length).toBeGreaterThan(0);
     await act(async () => { buttons('New campaign')[0].props.onClick(); });
-    expect(text()).not.toContain('Field campaign');
+    expect(text()).toContain('The new campaign form');
+    expect(text()).not.toContain('The agent prepares it');
+  });
+
+  it('keeps Approve greyed with its reason until the client’s spend approval is done', async () => {
+    await open(fakeApi({ list: vi.fn(async () => list({ can: allCan, attention: [
+      { kind: 'budget_request', id: 'br-1', campaign_id: 'c1', campaign: 'Family flats', at: '2026-12-14', amount: 5000, path_done: false, approval_status: 'waiting' },
+      { kind: 'budget_request', id: 'br-2', campaign_id: 'c2', campaign: 'Billboards north', at: '2026-12-14', amount: 3000, path_done: false, approval_status: 'unopened' },
+    ] })) }));
+    const approve = buttons('Approve');
+    expect(approve).toHaveLength(2);
+    expect(approve.every((b) => b.props.disabled === true)).toBe(true);
+    expect(text()).toContain('Waiting for the client’s spend approval');
+    expect(text()).toContain('could not be opened. Withdraw the request and ask again.');
+    // Refuse comes first, quiet; Approve after it, secondary (one pattern everywhere).
+    const row = view!.root.findAll((n) => n.type === 'div' && n.props.className === 'cmp-card__actions')[0]!;
+    const order = row.findAll((n) => n.type === 'button').map((b) => words(b as unknown as { children: unknown[] }));
+    expect(order[0]).toContain('Refuse');
+    expect(order[1]).toContain('Approve');
+  });
+
+  it('offers «Try again» for a change that could not run yet, and sends it back in line', async () => {
+    const decideAction = vi.fn(async () => ({ status: 'approved' }));
+    const api = await open(fakeApi({ decideAction, list: vi.fn(async () => list({ can: allCan, attention: [
+      { kind: 'action', id: 'a-9', campaign_id: 'c1', campaign: 'Family flats', at: '2026-12-14', action: 'pause', status: 'waiting', reason_en: 'Too dear a visit' },
+    ] })) }));
+    expect(buttons('Approve')).toHaveLength(0);
+    await act(async () => { buttons('Try again')[0].props.onClick(); });
+    await act(async () => { await view!.root.findByType(ConfirmAction).props.onConfirm(); });
+    expect(decideAction).toHaveBeenCalledWith('a-9', 'approve');
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not offer «Try again» to a person who may not decide changes', async () => {
+    await open(fakeApi({ list: vi.fn(async () => list({ can: { ...allCan, actions_decide: false }, attention: [
+      { kind: 'action', id: 'a-9', campaign_id: 'c1', campaign: 'Family flats', at: '2026-12-14', action: 'pause', status: 'waiting' },
+    ] })) }));
+    expect(buttons('Try again')).toHaveLength(0);
+  });
+
+  it('searches by name and keeps the term in the address', async () => {
+    await open(fakeApi(), '/m/campaigns?q=billboards');
+    const json = text();
+    expect(json).toContain('Billboards north');
+    expect(json).not.toContain('Family flats');
+    const box = view!.root.findAll((n) => n.type === 'input' && n.props.value === 'billboards');
+    expect(box.length).toBe(1);
+  });
+
+  it('says the period in Arabic as Arabic counts it', async () => {
+    page.studio = studio(true);
+    await open();
+    const json = text();
+    expect(json).toContain('آخر 30 يوماً');
+    expect(json).toContain('المهتمون: ');
+    expect(json).not.toContain('مهتم"');
   });
 
   it('never shows unknown spend as zero, and says a total is only the known part', async () => {

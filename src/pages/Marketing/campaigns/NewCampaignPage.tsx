@@ -5,7 +5,7 @@
  */
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Bot } from 'lucide-react';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
@@ -47,7 +47,9 @@ export function NewCampaignPage({ api = campaignsApi }: { api?: CampaignsApi }) 
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const set = <K extends keyof Typed>(key: K, value: Typed[K]) => setTyped((old) => ({ ...old, [key]: value }));
-  const back = () => navigate(s.href('/m/campaigns'));
+  const listState = useLocation().state as { list?: unknown } | null;
+  const listSearch = typeof listState?.list === 'string' && listState.list.startsWith('?') ? listState.list : '';
+  const back = () => navigate(s.href(`/m/campaigns${listSearch}`));
 
   if (!kind) {
     return <div className="mw-page cmp-page"><MarketingPageHead title={t('حملة جديدة', 'New campaign')} /><NoAccessState message={t('لا يسمح دورك بإنشاء حملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not allow creating a campaign. A marketing manager can grant it in Roles settings.')} /></div>;
@@ -105,7 +107,7 @@ export function NewCampaignPage({ api = campaignsApi }: { api?: CampaignsApi }) 
         {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} onRetry={submit} />}
         {kinds.length > 1 && (
           <ChoiceCards label={t('نوع الحملة', 'Kind of campaign')} value={kind}
-            onChange={(next) => { const p = new URLSearchParams(params); p.set('type', next); setParams(p, { replace: true }); }}
+            onChange={(next) => { const p = new URLSearchParams(params); p.set('type', next); setParams(p, { replace: true, state: listState }); }}
             options={kinds.map((k) => ({ value: k, label: k === 'agent' ? t('يجهزها الوكيل', 'The agent prepares it') : k === 'paid' ? t('حملة إعلانية', 'Ad campaign') : t('حملة ميدانية', 'Field campaign'),
               description: k === 'agent' ? t('من هدف البيع إلى مقترح كامل تعتمده.', 'From a sales goal to a full proposal you approve.') : k === 'paid' ? t('تختار المنصات والميزانية بنفسك.', 'You choose the platforms and budget.') : t('لوحة أو معرض أو بروشور برابط ورمز يُحسبان.', 'A billboard, exhibition or brochure with counted links and codes.') }))} />
         )}

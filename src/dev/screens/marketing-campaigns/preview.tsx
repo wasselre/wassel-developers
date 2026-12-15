@@ -97,11 +97,15 @@ const listFixture = (): CampaignList => ({
     : { interested: 180, visits: 47, bookings: 11, sales: 5, value: 5180000, value_known_part: 5180000, value_missing: 1, open_bookings: 4,
       cost_per_interested: null, cost_per_visit: null, cost_per_booking: null, cost_per_sale: null, roas: null, spend: null, spend_known_part: 42450.5, spend_complete: false, budget_approved: 110000 },
   attention: state === 'empty' ? [] : [
-    { kind: 'proposal', campaign_id: 'c-agent', campaign: agentRow.name, at: stamp(-1), amount: 45000 },
-    { kind: 'budget_request', id: 'br-1', campaign_id: 'c-meta', campaign: metaRow.name, at: stamp(-2), amount: 15000,
+    { kind: 'proposal', campaign_id: 'c-agent', campaign: agentRow.name, at: stamp(-1), amount: 45000, path_done: true, approval_status: null },
+    { kind: 'budget_request', id: 'br-1', campaign_id: 'c-meta', campaign: metaRow.name, at: stamp(-2), amount: 15000, path_done: true, approval_status: null,
       reason_ar: 'أفضل إعلان تنتهي ميزانيته قبل نهاية الحملة بأسبوعين.', reason_en: 'The best ad runs out of budget two weeks before the campaign ends.' },
-    { kind: 'action', id: 'a-2', campaign_id: 'c-meta', campaign: metaRow.name, at: stamp(-3), action: 'shift_budget',
+    { kind: 'budget_request', id: 'br-2', campaign_id: 'c-tiktok', campaign: tiktokRow.name, at: stamp(-1), amount: 8000, path_done: false, approval_status: 'waiting',
+      reason_ar: null, reason_en: null },
+    { kind: 'action', id: 'a-2', campaign_id: 'c-meta', campaign: metaRow.name, at: stamp(-3), action: 'shift_budget', status: 'proposed',
       reason_ar: 'زيارة ميتا أرخص بـ 40% من سناب شات في آخر أسبوعين.', reason_en: 'A Meta visit cost 40% less than Snapchat over the last two weeks.' },
+    { kind: 'action', id: 'a-4', campaign_id: 'c-meta', campaign: metaRow.name, at: stamp(-4), action: 'pause', status: 'waiting',
+      reason_ar: 'إعلان صور المطبخ تجاوزت زيارته 350 ريالاً.', reason_en: 'The kitchen photos ad went over 350 riyals a visit.' },
   ],
   can,
 });
@@ -143,7 +147,8 @@ const plan = (history: boolean): ProposalPlan => ({
   question: history ? null : { expected_weekly_visits: 12, current_weekly_visits: 4, ar: 'كم زيارة يستقبلها مكتب المبيعات أسبوعياً الآن؟', en: 'How many visits does the sales office take a week now?' },
   steps: [{ ar: 'قرأ 14 وحدة متاحة وأسعارها.', en: 'Read 14 available units and their prices.', detail: null }],
 });
-const proposal = (history: boolean, id: string): Proposal => ({ id, status: 'proposed', input: {}, plan: plan(history), feasibility: {}, created_at: stamp(-1), approved_at: null, versions: 1 });
+// Without history the client's spend approval is still open, so «اعتمد المقترح» waits with its reason.
+const proposal = (history: boolean, id: string): Proposal => ({ id, status: 'proposed', approval_status: history ? null : 'waiting', path_done: history, input: {}, plan: plan(history), feasibility: {}, created_at: stamp(-1), approved_at: null, versions: 1 });
 
 function detailFixture(id: string): CampaignDetailData {
   const base = { from: iso(-30), to: iso(0), coverage: { state: 'covered' as const }, currency: 'SAR', weeks: [], ads: [], platforms: {}, links: [], costs: [], actions: [],
@@ -163,14 +168,21 @@ function detailFixture(id: string): CampaignDetailData {
           reason_ar: 'زيارة ميتا أرخص بـ 40% من سناب شات في آخر أسبوعين.', reason_en: 'A Meta visit cost 40% less than Snapchat over the last two weeks.' }),
         action({ id: 'a-3', kind: 'raise_budget', mode: 'suggest', status: 'waiting', waiting_for: 'budget_approval', created_at: stamp(-2), done_at: null,
           reason_ar: 'أفضل إعلان تنتهي ميزانيته قبل نهاية الحملة.', reason_en: 'The best ad runs out of budget before the campaign ends.' }),
+        action({ id: 'a-4', kind: 'pause', mode: 'act', status: 'waiting', waiting_for: 'platform_changes_off', created_at: stamp(-4), done_at: null,
+          reason_ar: 'إعلان صور المطبخ تجاوزت زيارته 350 ريالاً.', reason_en: 'The kitchen photos ad went over 350 riyals a visit.' }),
         action({ id: 'a-1' }),
       ],
       budget_requests: [
         { id: 'br-1', amount: 15000, kind: 'increase', source: 'agent', status: 'pending', reason_ar: 'أفضل إعلان تنتهي ميزانيته قبل نهاية الحملة بأسبوعين.', reason_en: 'The best ad runs out of budget two weeks before the campaign ends.',
-          requested_at: stamp(-2), decided_at: null, decision_note: null, requested_by: null, decided_by: null },
-        { id: 'br-0', amount: 60000, kind: 'initial', source: 'person', status: 'approved', reason_ar: null, reason_en: null, requested_at: stamp(-41), decided_at: stamp(-40), decision_note: null, requested_by: null, decided_by: null },
+          requested_at: stamp(-2), decided_at: null, decision_note: null, requested_by: null, decided_by: null, approval_status: null, path_done: true, can_withdraw: can.budget_plan },
+        { id: 'br-0', amount: 60000, kind: 'initial', source: 'person', status: 'approved', reason_ar: null, reason_en: null, requested_at: stamp(-41), decided_at: stamp(-40), decision_note: null, requested_by: null, decided_by: null,
+          approval_status: 'approved', path_done: true, can_withdraw: false },
       ] };
-    case 'c-tiktok': return { ...base, campaign: { ...tiktokRow, ...extra }, platforms: { tiktok: { spend: null, status: 'unknown' } } };
+    case 'c-tiktok': return { ...base, campaign: { ...tiktokRow, ...extra }, platforms: { tiktok: { spend: null, status: 'unknown' } },
+      budget_requests: [
+        { id: 'br-2', amount: 8000, kind: 'increase', source: 'person', status: 'pending', reason_ar: null, reason_en: null, requested_at: stamp(-1), decided_at: null, decision_note: null,
+          requested_by: null, decided_by: null, approval_status: 'unopened', path_done: false, can_withdraw: can.budget_plan },
+      ] };
     case 'c-board': return { ...base, campaign: { ...boardRow, ...extra },
       links: [
         link({}),
@@ -199,12 +211,16 @@ const budgetFixture = (): BudgetView => ({
       budget_planned: 30000, budget_approved: 30000, spend: offlineSpend(24000), spent_to_date: offlineSpend(24000), remaining: 6000, pending: null, proposal_budget: null },
   ],
   platforms: { meta: { spend: 18450.5, complete: true }, tiktok: { spend: 4000, complete: false }, offline: { spend: 24000, complete: true } },
-  plans: [{ plan_id: null, approved: 110000, spend: 56100.75, campaigns: 3 }],
+  plans: [
+    { plan_id: '5b1f0c2e-0000-4000-8000-00000000a001', plan_name: ar ? 'خطة إطلاق واحة سدر' : 'Sidr Oasis launch plan', approved: 80000, spend: 50600.75, campaigns: 2 },
+    { plan_id: '5b1f0c2e-0000-4000-8000-00000000a002', plan_name: null, approved: 30000, spend: 5500, campaigns: 1 },
+    { plan_id: null, plan_name: null, approved: 0, spend: 0, campaigns: 0 },
+  ],
   projects: [{ project_id: 'p1', project_name: metaRow.project_name, approved: 110000, spend: 56100.75, campaigns: 3 }],
   requests: [
     { id: 'br-1', campaign_id: 'c-meta', campaign: metaRow.name, amount: 15000, kind: 'increase', source: 'agent', reason_ar: 'أفضل إعلان تنتهي ميزانيته قبل نهاية الحملة بأسبوعين.',
-      reason_en: 'The best ad runs out of budget two weeks before the campaign ends.', requested_at: stamp(-2), path_done: true },
-    { id: 'br-2', campaign_id: 'c-tiktok', campaign: tiktokRow.name, amount: 8000, kind: 'increase', source: 'person', reason_ar: null, reason_en: null, requested_at: stamp(-1), path_done: false },
+      reason_en: 'The best ad runs out of budget two weeks before the campaign ends.', requested_at: stamp(-2), path_done: true, approval_status: null },
+    { id: 'br-2', campaign_id: 'c-tiktok', campaign: tiktokRow.name, amount: 8000, kind: 'increase', source: 'person', reason_ar: null, reason_en: null, requested_at: stamp(-1), path_done: false, approval_status: 'unopened' },
   ],
   can: { budget_plan: can.budget_plan, export: can.budget_plan },
 });
@@ -233,6 +249,7 @@ const api: CampaignsApi = {
   decideAction: (...args) => answer('decideAction', args, () => ({ status: 'approved' })),
   requestBudget: (...args) => answer('requestBudget', args, () => ({ id: 'br-new' })),
   decideBudget: (...args) => answer('decideBudget', args, () => ({ id: args[0], status: 'approved' })),
+  withdrawBudget: (...args) => answer('withdrawBudget', args, () => ({ id: args[0], status: 'withdrawn' })),
   saveCost: (...args) => answer('saveCost', args, () => ({ id: 'k-new' })),
   deleteCost: (...args) => answer('deleteCost', args, () => ({ deleted: true })),
   saveLink: (...args) => answer('saveLink', args, () => ({ id: 'l-new', code: 'WSL-NEW00001' })),

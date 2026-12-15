@@ -12,6 +12,7 @@ import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
 import { BudgetSection } from './BudgetSection';
+import { lastDays } from '../campaigns/words';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { platformLabel } from '../connections/model';
@@ -172,7 +173,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   const ready = rows && !showLoading && !error ? rows : null;
   const quickOn = QUICK_DAYS.find(days => { const quick = daysRange(days); return range.from === quick.from && range.to === quick.to; });
   const loadedIsChosen = loaded?.from === range.from && loaded.to === range.to;
-  const quickName = (days: number) => text(`آخر ${days} يوماً`, `Last ${days} days`);
+  const quickName = (days: number) => lastDays(ar, days);
   const Back = ar ? ArrowRight : ArrowLeft;
   const backName = text('العودة إلى الحملات', 'Back to campaigns');
 
@@ -206,8 +207,6 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
         </div>
       </details>
     </section>
-
-    <BudgetSection range={loaded} ar={ar} />
 
     {ready && <KeyFigures className={`spend-figures spend-figures--${fee.show ? 'four' : 'three'}`} label={text('أرقام الفترة', 'Figures for the range')} items={figures} />}
 
@@ -258,5 +257,8 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
       <ClientOwnedSpend range={loaded} ar={ar} />
       <GoogleTransparency />
     </div>
+
+    {/* The budget comes after the page's own figures and statement, so the first screen is still the spend (P13.S3.1). */}
+    <BudgetSection range={loaded} ar={ar} />
   </div>;
 }

@@ -101,6 +101,7 @@ function LinkCard({ link, f, can, copied, onCopy, onDownload, onToggle }: { link
         </div>
         <Switch label={t('الرابط يعمل', 'The link works')} checked={link.active} disabled={!can} onChange={onToggle}
           description={link.active ? t('المسح يفتح الوجهة ويُحسب.', 'A scan opens the destination and is counted.') : t('متوقف: من يمسحه يرى أن الرابط غير موجود.', 'Off: anyone who scans it is told the link does not exist.')} />
+        {!can && <p className="cmp-reason">{t('تشغيل الرابط وإيقافه يحتاج صلاحية الحملات الميدانية.', 'Turning the link on or off needs the field campaigns permission.')}</p>}
       </div>
     </li>
   );

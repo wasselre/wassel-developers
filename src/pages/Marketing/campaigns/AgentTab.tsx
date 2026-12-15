@@ -15,7 +15,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import type { AgentLimits, BudgetRequest, CampaignAction } from '@/lib/marketingCampaigns/api';
 import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
-import { ACTION_STATUS_WORDS, ACTION_WORDS, MODE_WORDS, SOURCE_WORDS, WAITING_WORDS, errorText, numberOrNull, say } from './words';
+import { ACTION_STATUS_WORDS, ACTION_WORDS, MODE_WORDS, SOURCE_WORDS, WAITING_WORDS, approveBudgetConsequence, clientApprovalWait, errorText, numberOrNull, retryWords, say } from './words';
 
 export function AgentTab(props: TabProps) {
   return (
@@ -48,8 +48,8 @@ function AgentState({ data, api, reload }: TabProps) {
     <section className="cmp-box" aria-labelledby="cmp-agent-state">
       <h2 id="cmp-agent-state">{t('الوكيل', 'The agent')}</h2>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
-      <Switch label={on ? t('يعمل على هذه الحملة', 'Working on this campaign') : t('متوقف عن هذه الحملة', 'Stopped for this campaign')} checked={on} disabled={Boolean(blocked)}
-        description={on ? t('يتصرف ضمن الحدود المعتمدة، ويطلب الاعتماد لما يتجاوزها.', 'It acts within the approved limits and asks for approval beyond them.') : t('لا يغيّر شيئاً في الحملة حتى يُشغَّل.', 'It changes nothing in the campaign until it is turned on.')}
+      <Switch label={t('الوكيل يعمل على هذه الحملة', 'The agent works on this campaign')} checked={on} disabled={Boolean(blocked)}
+        description={on ? t('يعمل الآن: يتصرف ضمن الحدود المعتمدة، ويطلب الاعتماد لما يتجاوزها.', 'On now: it acts within the approved limits and asks for approval beyond them.') : t('متوقف الآن: لا يغيّر شيئاً في الحملة حتى يُشغَّل.', 'Off now: it changes nothing in the campaign until it is turned on.')}
         onChange={(next) => void change(next)} />
       {blocked && <p className="cmp-reason">{blocked}</p>}
     </section>
@@ -90,7 +90,7 @@ function Limits({ data, api, f, reload }: TabProps) {
   const ceiling = c.budget_approved ?? l.max_total ?? null;
   return (
     <section className="cmp-box" aria-labelledby="cmp-limits">
-      <div className="cmp-section-head"><h2 id="cmp-limits">{t('ما يُسمح به دون رجوع', 'Allowed without asking')}</h2>
+      <div className="cmp-section-head"><h2 id="cmp-limits">{t('ما يفعله الوكيل دون أن يسألك', 'What the agent does without asking you')}</h2>
         <HelpButton topic={t('حدود الوكيل', 'Agent limits')}>{t('يتصرف الوكيل ضمن هذه الحدود بنفسه، ويسجّل كل تغيير مع سببه. زيادة الميزانية أو إضافة منصة أو جمهور تحتاج اعتماداً دائماً.', 'The agent acts within these limits on its own and records every change with its reason. Raising the budget or adding a platform or audience always needs approval.')}</HelpButton></div>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       <p className="cmp-ceiling"><span>{t('الحد الأعلى للصرف', 'Spending ceiling')}</span> <strong><bdi>{ceiling == null ? t('لم تُعتمد ميزانية بعد', 'No budget approved yet') : f.money(ceiling)}</bdi></strong></p>
@@ -129,20 +129,27 @@ function BudgetRequests({ data, api, f, reload, ask }: TabProps) {
             const st = STATUS[b.status];
             const reason = ar ? b.reason_ar ?? b.reason_en : b.reason_en ?? b.reason_ar;
             const amount = f.money(b.amount);
+            const wait = clientApprovalWait(ar, b);
             return (
               <li key={b.id}>
                 <div className="cmp-log__top"><strong><bdi>{amount}</bdi></strong><StatusChip tone={st[2]}>{ar ? st[0] : st[1]}</StatusChip></div>
                 <p className="cmp-quiet">{b.kind === 'initial' ? t('ميزانية الحملة', 'Campaign budget') : t('زيادة', 'Increase')} · {say(ar, SOURCE_WORDS[b.source])} · {dateText(b.requested_at, ar, true)}</p>
                 {reason && <p>{reason}</p>}
                 {b.decision_note && <p className="cmp-quiet">{t('ملاحظة القرار', 'Decision note')}: {b.decision_note}</p>}
-                {b.status === 'pending' && data.can.budget_plan && (
+                {b.status === 'pending' && wait && !data.can.budget_plan && <p className="cmp-reason">{wait}</p>}
+                {b.status === 'pending' && (data.can.budget_plan || b.can_withdraw) && (
                   <div className="cmp-card__actions">
-                    <Button tone="secondary" onClick={() => ask({ title: t('اعتماد الميزانية', 'Approve the budget'), actionLabel: t('اعتمد الميزانية', 'Approve the budget'),
-                      consequence: t(`تُضاف ${amount} إلى ميزانية «${c.name}» المعتمدة، ويُصرف منها ضمن الحدود المعتمدة.`, `${amount} is added to the approved budget of “${c.name}” and may be spent within the approved limits.`),
-                      run: () => api.decideBudget(b.id, 'approve') })}>{t('اعتمد', 'Approve')}</Button>
-                    <Button tone="quiet" onClick={() => ask({ title: t('رفض طلب الميزانية', 'Refuse the budget request'), actionLabel: t('ارفض الطلب', 'Refuse the request'),
-                      consequence: t('يُغلق الطلب ولا تُضاف الميزانية. يمكن طلب ميزانية أخرى بعده.', 'The request closes and no budget is added. Another request can be made after it.'),
-                      run: () => api.decideBudget(b.id, 'refuse') })}>{t('ارفض', 'Refuse')}</Button>
+                    {b.can_withdraw && <Button tone="quiet" onClick={() => ask({ title: t('سحب طلب الميزانية', 'Withdraw the budget request'), actionLabel: t('اسحب الطلب', 'Withdraw the request'),
+                      consequence: t(`يُغلق طلب ${amount} دون أن تتغير ميزانية «${c.name}» المعتمدة، ويمكن أن تطلب ميزانية من جديد بعده.`, `The request for ${amount} closes without changing the approved budget of “${c.name}”, and you can ask for budget again after it.`),
+                      run: () => api.withdrawBudget(b.id) })}>{t('اسحب الطلب', 'Withdraw the request')}</Button>}
+                    {data.can.budget_plan && <>
+                      <Button tone="quiet" onClick={() => ask({ title: t('رفض طلب الميزانية', 'Refuse the budget request'), actionLabel: t('ارفض الطلب', 'Refuse the request'),
+                        consequence: t('يُغلق الطلب ولا تُضاف الميزانية. يمكن طلب ميزانية أخرى بعده.', 'The request closes and no budget is added. Another request can be made after it.'),
+                        run: () => api.decideBudget(b.id, 'refuse') })}>{t('ارفض', 'Refuse')}</Button>
+                      <Button tone="secondary" disabledReason={wait} onClick={() => ask({ title: t('اعتماد الميزانية', 'Approve the budget'), actionLabel: t('اعتمد الميزانية', 'Approve the budget'),
+                        consequence: approveBudgetConsequence(ar, amount, c.name),
+                        run: () => api.decideBudget(b.id, 'approve') })}>{t('اعتمد', 'Approve')}</Button>
+                    </>}
                   </div>
                 )}
               </li>
@@ -206,21 +213,24 @@ function ActionsLog({ data, api, ask }: TabProps) {
           {data.actions.map((a) => {
             const st = ACTION_STATUS_WORDS[a.status];
             const canLaunch = a.kind === 'launch' && (a.status === 'waiting' || a.status === 'proposed') && data.can.actions_decide;
+            // A change that could not run yet goes back in line (a launch waits for a person instead).
+            const canRetry = a.kind !== 'launch' && a.status === 'waiting' && data.can.actions_decide;
             return (
               <li key={a.id}>
                 <div className="cmp-log__top"><strong>{say(ar, ACTION_WORDS[a.kind], a.kind)}</strong><StatusChip tone={st[2]}>{ar ? st[0] : st[1]}</StatusChip></div>
                 <p className="cmp-quiet">{dateText(a.created_at, ar, true)} · {say(ar, SOURCE_WORDS[a.source])}{a.rule ? ` (${a.rule})` : ''} · {say(ar, MODE_WORDS[a.mode])}</p>
                 <p>{t('السبب', 'Reason')}: {ar ? a.reason_ar : a.reason_en}</p>
                 {a.waiting_for && a.status !== 'done' && <p className="cmp-reason">{t('ينتظر', 'Waiting')}: {say(ar, WAITING_WORDS[a.waiting_for], a.waiting_for)}</p>}
-                {(a.status === 'proposed' && data.can.actions_decide) || canLaunch ? (
+                {(a.status === 'proposed' && data.can.actions_decide) || canLaunch || canRetry ? (
                   <div className="cmp-card__actions">
                     {a.status === 'proposed' && data.can.actions_decide && a.kind !== 'launch' && <>
-                      <Button tone="secondary" onClick={() => decide(a, 'approve')}>{t('اعتمد', 'Approve')}</Button>
                       <Button tone="quiet" onClick={() => decide(a, 'refuse')}>{t('ارفض', 'Refuse')}</Button>
+                      <Button tone="secondary" onClick={() => decide(a, 'approve')}>{t('اعتمد', 'Approve')}</Button>
                     </>}
+                    {canRetry && <Button tone="secondary" onClick={() => ask({ ...retryWords(ar, c.name), run: () => api.decideAction(a.id, 'approve') })}>{t('أعد المحاولة', 'Try again')}</Button>}
                     {canLaunch && <>
-                      <Button tone="secondary" onClick={() => decide(a, 'done')}>{t('تم الإطلاق', 'It is launched')}</Button>
                       {a.status === 'proposed' && <Button tone="quiet" onClick={() => decide(a, 'refuse')}>{t('ارفض', 'Refuse')}</Button>}
+                      <Button tone="secondary" onClick={() => decide(a, 'done')}>{t('تم الإطلاق', 'It is launched')}</Button>
                     </>}
                   </div>
                 ) : null}

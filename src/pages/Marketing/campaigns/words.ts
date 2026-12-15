@@ -3,7 +3,7 @@
  * share: what a status, a platform or a waiting reason is called, how a database refusal reads, and the period.
  */
 import { addDays, toDateValue } from '@/components/ui/standard/dates';
-import { CampaignError, type ActionKind, type ActionStatus, type CampaignCost, type CampaignRow, type GoalKind, type OfflineMedium, type Platform, type WaitingFor } from '@/lib/marketingCampaigns/api';
+import { CampaignError, type ActionKind, type ActionStatus, type ApprovalStatus, type CampaignCost, type CampaignRow, type GoalKind, type OfflineMedium, type Platform, type WaitingFor } from '@/lib/marketingCampaigns/api';
 
 export type Pair = readonly [ar: string, en: string];
 export const say = (ar: boolean, pair: Pair | undefined, fallback = '') => (pair ? pair[ar ? 0 : 1] : fallback);
@@ -88,6 +88,8 @@ const CODE: Record<string, Pair> = {
   budget_request_decided: ['قرّر أحد غيرك في هذا الطلب قبلك. حدّثنا الصفحة.', 'Someone else already decided this request. The page is up to date now.'],
   budget_request_missing: ['هذا الطلب لم يعد موجوداً.', 'This request no longer exists.'],
   approval_path_open: ['لم يكتمل اعتماد العميل للإنفاق بعد، ولا يُعتمد شيء قبل اكتماله.', "The client's spend approval is not complete yet; nothing can be approved before it is."],
+  approval_unopened: ['تعذّر فتح طلب موافقة العميل على الصرف. اسحب الطلب واطلبه من جديد.', "The client's spend approval could not be opened. Withdraw the request and ask again."],
+  proposal_open: ['مقترح الوكيل ينتظر الاعتماد، فلا يُفتح طلب ميزانية قبل البتّ فيه. اعتمد المقترح أو ضعه جانباً أولاً.', "The agent's proposal is waiting for approval, so a budget request cannot be opened yet. Approve the proposal or set it aside first."],
   proposal_missing: ['لا يوجد مقترح ينتظر القرار. ربما اعتمده أحد غيرك.', 'There is no proposal waiting. Someone may have decided it already.'],
   action_missing: ['هذا الإجراء لم يعد موجوداً.', 'This action no longer exists.'],
   action_decided: ['قرّر أحد غيرك في هذا الإجراء قبلك. حدّثنا الصفحة.', 'Someone else already decided this action. The page is up to date now.'],
@@ -111,6 +113,53 @@ export function errorText(e: unknown, ar: boolean, fallback: Pair = ['تعذّر
   }
   return say(ar, fallback);
 }
+/** Refusals that mean someone else changed the record first: the page reloads so it shows what is true now. */
+export const isStale = (e: unknown) => e instanceof CampaignError && (e.code === 'budget_request_decided' || e.code === 'action_decided');
+
+/**
+ * Why an approval must wait for the client (P1.5, W7): their spend approval is still open, or it could not be opened at
+ * all and the request has to be asked again. Undefined when nothing stops it (path_done true, or no client approval).
+ */
+export function clientApprovalWait(ar: boolean, item: { path_done?: boolean | null; approval_status?: ApprovalStatus | null }, kind: 'request' | 'proposal' = 'request'): string | undefined {
+  if (item.approval_status === 'unopened') {
+    return kind === 'proposal'
+      ? say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف. ضع المقترح جانباً واطلب مقترحاً جديداً.', 'The client’s spend approval could not be opened. Set the proposal aside and ask for a new one.'])
+      : say(ar, ['تعذّر فتح طلب موافقة العميل على الصرف. اسحب الطلب واطلبه من جديد.', 'The client’s spend approval could not be opened. Withdraw the request and ask again.']);
+  }
+  if (item.path_done === false) return say(ar, ['بانتظار موافقة العميل على الصرف', 'Waiting for the client’s spend approval']);
+  return undefined;
+}
+
+/**
+ * A counted noun as Arabic says it, by the number's last two digits: 1 and 2 have their own words (يوم واحد، يومان),
+ * 3 to 10 take the plural (7 أيام), 11 to 99 the singular (30 يوماً), and 0 or a round hundred the bare singular (100 يوم).
+ * Each caller gives the forms its sentence needs (a dual after «بعد» is «زيارتين», not «زيارتان»).
+ */
+export interface ArabicCount { one: string; two: string; few: string; many: string; bare: string }
+export function arabicCount(n: number, forms: ArabicCount, show: (n: number) => string = String): string {
+  if (n === 1) return forms.one;
+  if (n === 2) return forms.two;
+  const tail = Math.abs(Math.trunc(n)) % 100;
+  if (n > 2 && tail >= 3 && tail <= 10) return `${show(n)} ${forms.few}`;
+  if (tail >= 11) return `${show(n)} ${forms.many}`;
+  return `${show(n)} ${forms.bare}`;
+}
+export const DAYS: ArabicCount = { one: 'يوم واحد', two: 'يومان', few: 'أيام', many: 'يوماً', bare: 'يوم' };
+/** «آخر 7 أيام»، «آخر 30 يوماً»: the quick periods. */
+export const lastDays = (ar: boolean, days: number) => (ar ? `آخر ${arabicCount(days, { ...DAYS, two: 'يومين' })}` : `Last ${days} days`);
+
+/** What approving a budget does (P3.2): it sets the ceiling, and launching stays with a person. */
+export const approveBudgetConsequence = (ar: boolean, amount: string, campaign: string) => (ar
+  ? `تُضاف ${amount} إلى ميزانية «${campaign}» المعتمدة، فيرتفع الحد الأعلى الذي يصرف الوكيل والفريق ضمنه. لا تتغير بهذا القرار أي ميزانية لدى المنصة، ولا تنطلق حملة إلا حين يطلقها أحد من الفريق.`
+  : `${amount} is added to the approved budget of “${campaign}”, raising the ceiling the agent and the team may spend within. No budget changes at the platform by this decision, and nothing launches until a person launches it.`);
+
+/** Trying a change again that could not run yet (status waiting): it goes back in line and runs once it can. */
+export const retryWords = (ar: boolean, campaign: string) => ({
+  title: ar ? 'إعادة محاولة الإجراء' : 'Try the change again',
+  actionLabel: ar ? 'أعد المحاولة الآن' : 'Try again now',
+  consequence: ar ? `يعود الإجراء على «${campaign}» إلى الدور، ويُنفَّذ حين يتاح ما ينتظره.` : `The change to “${campaign}” goes back in line and runs once what it waits for is in place.`,
+});
+
 export const isAccessDenied = (e: unknown) => e instanceof CampaignError && (e.code === 'access_denied' || e.code === 'mkt_client_denied');
 export const isNotFound = (e: unknown) => e instanceof CampaignError && e.code === 'campaign_not_found';
 

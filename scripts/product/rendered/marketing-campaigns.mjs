@@ -9,7 +9,10 @@
  *   - no native select/date control, every text box named, at most one main button, Tajawal, Latin digits (B6.1);
  *   - no raw error text; unknown spend is never «0» or «0.00»;
  *   - «يحتاج قرارك» and the Approve/Refuse decisions appear only when the can flags allow;
- *   - the links tab draws each QR code; Tab reaches the main button and the tabs.
+ *   - the links tab draws each QR code; Tab reaches the main button and the tabs;
+ *   - one decision pattern: Refuse (quiet) before Approve (secondary), never a main button; an Approve that waits for the
+ *     client's spend approval is greyed with its reason in view; «أعد المحاولة» and «اسحب الطلب» only for those who may;
+ *   - «حملة جديدة» opens the form in one step (no chooser); the name search narrows the list; a plan is named, never an id.
  * On a phone the main button sits in the bottom bar, outside main, so it is looked for in the whole page.
  * MARKETING_CAMPAIGNS_WIDTHS=phone|computer and MARKETING_CAMPAIGNS_LANGS=ar|en run one part. Exits 1 listing every failure.
  */
@@ -32,8 +35,9 @@ const only = (variable, named) => {
 
 /** Every page and state: [name, in-app path, state, what else to check]. */
 const SCENARIOS = [
-  ['list', '/m/campaigns', '', { unknownSpend: true, decisions: true, primary: true, tabs: true }],
-  ['list-viewer', '/m/campaigns', 'viewer', { unknownSpend: true, decisions: false, tabs: true }],
+  ['list', '/m/campaigns', '', { unknownSpend: true, decisions: true, primary: true, tabs: true, order: true, tryAgain: true, approveWait: true, oneStep: true }],
+  ['list-viewer', '/m/campaigns', 'viewer', { unknownSpend: true, decisions: false, tabs: true, tryAgain: false }],
+  ['list-search', '/m/campaigns', '', { search: [['Search by campaign name', 'ابحث باسم الحملة'], ['TikTok', 'تيك توك'], ['King Fahd Road billboards', 'لوحات طريق الملك فهد']] }],
   ['list-empty', '/m/campaigns', 'empty', { primary: true }],
   ['list-loading', '/m/campaigns', 'loading', {}],
   ['list-failed', '/m/campaigns', 'failed', { retry: '.cmp-figures' }],
@@ -45,18 +49,20 @@ const SCENARIOS = [
   ['new-noaccess', '/m/campaigns/new?type=paid', 'noaccess', {}],
   ['meta-performance', '/m/campaigns/c-meta?tab=performance', '', { tabs: true }],
   ['meta-ads', '/m/campaigns/c-meta?tab=ads', '', { tabs: true }],
-  ['meta-agent', '/m/campaigns/c-meta?tab=agent', '', { tabs: true, decisions: true }],
-  ['meta-agent-viewer', '/m/campaigns/c-meta?tab=agent', 'viewer', { tabs: true, decisions: false }],
+  ['meta-agent', '/m/campaigns/c-meta?tab=agent', '', { tabs: true, decisions: true, order: true, tryAgain: true, withdraw: true }],
+  ['meta-agent-viewer', '/m/campaigns/c-meta?tab=agent', 'viewer', { tabs: true, decisions: false, tryAgain: false, withdraw: false }],
+  ['tiktok-agent', '/m/campaigns/c-tiktok?tab=agent', '', { tabs: true, approveWait: true, order: true }],
   ['tiktok-performance', '/m/campaigns/c-tiktok?tab=performance', '', { tabs: true, unknownSpend: true }],
   ['board-links', '/m/campaigns/c-board?tab=links', '', { tabs: true, qr: 2 }],
   ['board-costs', '/m/campaigns/c-board?tab=costs', '', { tabs: true }],
-  ['proposal-history', '/m/campaigns/c-agent?tab=proposal', '', { tabs: true, primary: true }],
-  ['proposal-no-history', '/m/campaigns/c-agent-new?tab=proposal', '', { tabs: true, primary: true, noExpected: true }],
+  // «اعتمد المقترح» follows the one decision pattern (secondary, after «ضعه جانباً»), so these check it in place of a main button.
+  ['proposal-history', '/m/campaigns/c-agent?tab=proposal', '', { tabs: true, proposalApprove: 'enabled', order: true }],
+  ['proposal-no-history', '/m/campaigns/c-agent-new?tab=proposal', '', { tabs: true, proposalApprove: 'waiting', noExpected: true, approveWait: true }],
   ['proposal-viewer', '/m/campaigns/c-agent?tab=proposal', 'viewer', { tabs: true, approveDisabled: true }],
   ['campaign-loading', '/m/campaigns/c-meta', 'loading', {}],
   ['campaign-failed', '/m/campaigns/c-meta', 'failed', { retry: '[role=tab]' }],
   ['campaign-noaccess', '/m/campaigns/c-meta', 'noaccess', {}],
-  ['budget', '/m/budget', '', { unknownSpend: true, decisions: true }],
+  ['budget', '/m/budget', '', { unknownSpend: true, decisions: true, order: true, approveWait: true, plans: true }],
   ['budget-viewer', '/m/budget', 'viewer', { unknownSpend: true, decisions: false }],
   ['budget-loading', '/m/budget', 'loading', {}],
   ['budget-failed', '/m/budget', 'failed', { retry: '.budget-section .spend-figures' }],
@@ -187,6 +193,69 @@ async function main() {
             check(off, `${label}: «${t('Approve the proposal', 'اعتمد المقترح')}» is usable without the approval permission`);
             check(!(await page.locator('main').getByRole('button', { name: new RegExp(t('^(Edit the proposal|Set it aside)$', '^(عدّل المقترح|ضعه جانباً)$')) }).count()), `${label}: edit/set-aside offered without the request permission`);
           }
+          if (want.order) {
+            // One decision pattern (m8): in every row holding both, Refuse comes first and is quiet; Approve is secondary.
+            const pairs = await page.evaluate(({ refuse, approve }) => [...document.querySelectorAll('main .cmp-card__actions, main .budget-request__actions, main .cmp-section-head__actions')].map((box) => {
+              const all = [...box.querySelectorAll('button')].map((b) => ({ name: (b.querySelector('.standard-button__content')?.textContent ?? b.textContent).trim(), cls: b.className }));
+              const r = all.findIndex((b) => new RegExp(refuse).test(b.name)), a = all.findIndex((b) => new RegExp(approve).test(b.name));
+              return { r, a, quiet: r < 0 || /standard-button--quiet/.test(all[r].cls), secondary: a < 0 || /standard-button--secondary/.test(all[a].cls) };
+            }).filter((x) => x.r >= 0 && x.a >= 0), { refuse: `^(${t('Refuse|Set it aside', 'ارفض|ضعه جانباً')})$`, approve: `^(${t('Approve|Approve the proposal', 'اعتمد|اعتمد المقترح')})$` });
+            check(pairs.length > 0, `${label}: no row with both Refuse and Approve to check the decision pattern`);
+            check(pairs.every((x) => x.r < x.a), `${label}: Approve comes before Refuse (one pattern: Refuse first)`);
+            check(pairs.every((x) => x.quiet && x.secondary), `${label}: Refuse is not quiet or Approve is not secondary`);
+            const mainDecision = await page.locator('main .standard-button--main').filter({ hasText: new RegExp(`^(${t('Approve|Approve the proposal|Refuse', 'اعتمد|اعتمد المقترح|ارفض')})$`) }).count();
+            check(mainDecision === 0, `${label}: an Approve/Refuse decision is a main button`);
+          }
+          if (want.approveWait) {
+            // An Approve waiting for the client's spend approval is greyed, with its reason in view (W7, P1.5).
+            const said = await page.evaluate(({ approve }) => [...document.querySelectorAll('main button')].filter((b) => new RegExp(approve).test((b.querySelector('.standard-button__content')?.textContent ?? b.textContent).trim()))
+              .filter((b) => b.disabled || b.getAttribute('aria-disabled') === 'true').map((b) => (b.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)).filter(Boolean)
+                .filter((n) => n.getBoundingClientRect().height > 1).map((n) => n.textContent.trim()).join(' ')), { approve: `^(${t('Approve|Approve the proposal', 'اعتمد|اعتمد المقترح')})$` });
+            check(said.length > 0, `${label}: no greyed Approve while the client's spend approval is open`);
+            check(said.every((x) => new RegExp(t('client’s spend approval', 'موافقة العميل على الصرف')).test(x)), `${label}: a greyed Approve does not show that it waits for the client's spend approval: ${said.join(' | ')}`);
+          }
+          if (want.tryAgain !== undefined) {
+            const n = await page.locator('main').getByRole('button', { name: t('Try again', 'أعد المحاولة'), exact: true }).count();
+            if (want.tryAgain) check(n >= 1, `${label}: «${t('Try again', 'أعد المحاولة')}» missing for a waiting change`);
+            else check(n === 0, `${label}: «${t('Try again', 'أعد المحاولة')}» shown to a person who may not decide changes`);
+          }
+          if (want.withdraw !== undefined) {
+            const n = await page.locator('main').getByRole('button', { name: t('Withdraw the request', 'اسحب الطلب'), exact: true }).count();
+            if (want.withdraw) check(n === 1, `${label}: «${t('Withdraw the request', 'اسحب الطلب')}» missing for a pending request that may be withdrawn (${n})`);
+            else check(n === 0, `${label}: «${t('Withdraw the request', 'اسحب الطلب')}» shown to a person who may not withdraw`);
+          }
+          if (want.proposalApprove) {
+            const approve = page.locator('main').getByRole('button', { name: t('Approve the proposal', 'اعتمد المقترح'), exact: true });
+            check(await approve.count() === 1, `${label}: «${t('Approve the proposal', 'اعتمد المقترح')}» missing`);
+            const facts = await approve.first().evaluate((b) => ({ secondary: b.classList.contains('standard-button--secondary'), off: b.disabled || b.getAttribute('aria-disabled') === 'true' }));
+            check(facts.secondary, `${label}: «${t('Approve the proposal', 'اعتمد المقترح')}» is not a secondary button (one decision pattern)`);
+            if (want.proposalApprove === 'enabled') {
+              check(!facts.off, `${label}: «${t('Approve the proposal', 'اعتمد المقترح')}» is greyed although the client's path is done`);
+              await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
+              let reached = false;
+              for (let i = 0; i < 80 && !reached; i++) {
+                await page.keyboard.press('Tab');
+                reached = await page.evaluate((name) => (document.activeElement?.querySelector?.('.standard-button__content')?.textContent ?? '').trim() === name, t('Approve the proposal', 'اعتمد المقترح'));
+              }
+              check(reached, `${label}: Tab does not reach «${t('Approve the proposal', 'اعتمد المقترح')}»`);
+            } else check(facts.off, `${label}: «${t('Approve the proposal', 'اعتمد المقترح')}» is usable while the client's spend approval is open`);
+          }
+          if (want.plans) {
+            await page.locator('main').getByRole('radio', { name: t('Plan', 'الخطة'), exact: true }).click();
+            await page.waitForTimeout(150);
+            const shown = await page.evaluate(() => document.querySelector('main').innerText);
+            check(shown.includes(t('Sidr Oasis launch plan', 'خطة إطلاق واحة سدر')), `${label}: the plan view does not show the plan's name`);
+            check(shown.includes(t('Unnamed plan', 'خطة بلا اسم')), `${label}: a plan without a name is not called «${t('Unnamed plan', 'خطة بلا اسم')}»`);
+            check(!/5b1f0c2e|[0-9a-f]{8}-[0-9a-f]{4}/i.test(shown), `${label}: a plan's id is on the screen (W5)`);
+          }
+          if (want.search) {
+            const [box, keep, gone] = want.search;
+            await page.getByRole('searchbox', { name: t(box[0], box[1]) }).first().fill(t(keep[0], keep[1]));
+            await page.waitForTimeout(200);
+            const shown = await page.evaluate(() => document.querySelector('main').innerText);
+            check(shown.includes(t(keep[0], keep[1])), `${label}: the searched campaign is not in the list`);
+            check(!shown.includes(t(gone[0], gone[1])), `${label}: the name search did not narrow the list`);
+          }
           if (want.noExpected) {
             check(/لا توجد نتائج حملات سابقة|no past campaign|No past/i.test(m.text) || /—/.test(m.text), `${label}: a proposal without history does not say why no expected numbers are shown`);
           }
@@ -217,6 +286,14 @@ async function main() {
             if (want.tabs) check(hit.tab, `${label}: Tab does not reach the tabs`);
           }
           if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${width}-${lang}-${name}.png`), fullPage: true, animations: 'disabled' }); }
+          if (want.oneStep) {
+            // One step to create (owner rules 6 and 13): «حملة جديدة» opens the form, its kinds chosen there, with no chooser pop-up.
+            await page.locator('.standard-button--main').filter({ hasText: t('New campaign', 'حملة جديدة') }).first().click();
+            await page.waitForTimeout(300);
+            const after = await page.evaluate(() => ({ dialogs: [...document.querySelectorAll('[role=dialog]')].filter((d) => d.getBoundingClientRect().height > 1).length, text: document.querySelector('main')?.innerText ?? '' }));
+            check(after.dialogs === 0, `${label}: «${t('New campaign', 'حملة جديدة')}» opened a pop-up instead of the form`);
+            check(after.text.includes(t('Kind of campaign', 'نوع الحملة')), `${label}: «${t('New campaign', 'حملة جديدة')}» did not open the form with its kinds`);
+          }
         } catch (error) {
           failures.push(`${label}: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
         }

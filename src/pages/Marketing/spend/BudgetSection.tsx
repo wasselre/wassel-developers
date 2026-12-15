@@ -10,11 +10,13 @@ import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { useMarketingClient } from '@/lib/marketingClients';
 import { campaignsApi, CampaignError, type BudgetView, type CampaignsApi, type Spend } from '@/lib/marketingCampaigns/api';
 import { platformLabel } from '../connections/model';
-import { Money } from './SpendPage';
+import { approveBudgetConsequence, clientApprovalWait } from '../campaigns/words';
+import { Money, spendMoney } from './SpendPage';
 import './budgetSection.css';
 
 type Row = BudgetView['campaigns'][number];
@@ -24,7 +26,9 @@ type View = 'campaigns' | 'projects' | 'platforms' | 'plans';
 const REFUSALS: Record<string, [string, string]> = {
   access_denied: ['دورك لا يسمح بهذا القرار. اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow this decision. Ask a marketing workspace manager for the permission.'],
   approval_path_open: ['موافقة العميل على الصرف لم تكتمل بعد. تُعتمد الميزانية بعد اكتمالها.', 'The client’s spend approval is not complete yet. The budget is approved once it is.'],
-  budget_request_closed: ['قُرّر هذا الطلب من قبل. أعد التحميل.', 'This request was already decided. Reload.'],
+  approval_unopened: ['تعذّر فتح طلب موافقة العميل على الصرف. اسحب الطلب من صفحة الحملة واطلبه من جديد.', 'The client’s spend approval could not be opened. Withdraw the request from the campaign’s page and ask again.'],
+  budget_request_decided: ['قرّر أحد غيرك في هذا الطلب قبلك. حدّثنا القائمة.', 'Someone else already decided this request. The list is up to date now.'],
+  budget_request_closed: ['قُرّر هذا الطلب من قبل، وحدّثنا القائمة.', 'This request was already decided. The list is up to date now.'],
   mkt_client_denied: ['لست مسندًا إلى عميل هذه الحملة.', 'You are not assigned to this campaign’s client.'],
 };
 const refusal = (e: unknown, ar: boolean) => {
@@ -52,6 +56,7 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
   const [view, setView] = useState<View>('campaigns');
   const [deciding, setDeciding] = useState<{ request: Request; decision: 'approve' | 'refuse' } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
 
   const load = useCallback(async () => {
     if (!range) return;
@@ -113,10 +118,13 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
     ? data.projects.map((p) => ({ id: p.project_id ?? 'none', name: p.project_name ?? text('بلا مشروع', 'No project'), approved: p.approved, spend: p.spend, campaigns: p.campaigns }))
     : view === 'platforms'
       ? Object.entries(data.platforms).map(([k, v]) => ({ id: k, name: k === 'offline' ? text('تكاليف ميدانية مسجلة', 'Recorded offline costs') : platformLabel(k, ar), approved: 0, spend: v.spend, campaigns: 0, complete: v.complete }))
-      : data.plans.map((p) => ({ id: p.plan_id ?? 'none', name: p.plan_id ? text('خطة تسويق', 'Marketing plan') + ` · ${p.plan_id.slice(0, 8)}` : text('بلا خطة', 'No plan'), approved: p.approved, spend: p.spend, campaigns: p.campaigns }));
+      // A plan is named by its name, never by its id (W5).
+      : data.plans.map((p) => ({ id: p.plan_id ?? 'none', name: p.plan_id ? p.plan_name?.trim() || text('خطة بلا اسم', 'Unnamed plan') : text('بلا خطة', 'No plan'), approved: p.approved, spend: p.spend, campaigns: p.campaigns }));
 
   const exportCsv = () => {
-    const head = ['campaign', 'project', 'platforms', 'approved', 'spent_to_date', 'spent_to_date_complete', 'period_spend', 'remaining', 'requested'];
+    const head = ar
+      ? ['الحملة', 'المشروع', 'المنصات', 'المعتمد', 'المصروف حتى الآن', 'المصروف معروف كاملاً', 'المصروف في الفترة', 'المتبقي', 'المطلوب']
+      : ['campaign', 'project', 'platforms', 'approved', 'spent_to_date', 'spent_to_date_complete', 'period_spend', 'remaining', 'requested'];
     const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = data.campaigns.map((r) => [r.name, r.project_name, r.kind === 'offline' ? 'offline' : r.platforms.join(' '), r.budget_approved,
       r.spent_to_date.total ?? r.spent_to_date.known_part, r.spent_to_date.total !== null, r.spend.total ?? r.spend.known_part, r.remaining, r.pending].map(cell).join(','));
@@ -132,6 +140,7 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
       {data.can.export && data.campaigns.length > 0 && <Button tone="secondary" onClick={exportCsv}>{text('تنزيل الجدول', 'Download the table')}</Button>}
     </div>
     <div role="status" aria-live="polite">{message && <p className="budget-note">{message}</p>}</div>
+    {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
     <KeyFigures className="spend-figures spend-figures--four" label={text('أرقام الميزانية', 'Budget figures')} items={figures} />
 
     {data.requests.length > 0 && <div className="budget-requests">
@@ -141,11 +150,11 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
           <Link className="standard-link budget-link" to={`/m/campaigns/${q.campaign_id}?tab=agent`}><bdi>{q.campaign}</bdi></Link>
           <span> · {q.kind === 'initial' ? text('ميزانية أولى', 'First budget') : text('زيادة', 'Increase')} <Money value={q.amount} ar={ar} /></span>
           {(q.reason_ar || q.reason_en) && <p className="budget-quiet">{ar ? q.reason_ar ?? q.reason_en : q.reason_en ?? q.reason_ar}</p>}
-          {!q.path_done && <p className="budget-quiet">{text('موافقة العميل على الصرف لم تكتمل بعد.', 'The client’s spend approval is not complete yet.')}</p>}
+          {!data.can.budget_plan && clientApprovalWait(ar, q) && <p className="budget-quiet">{clientApprovalWait(ar, q)}</p>}
         </div>
         {data.can.budget_plan && <div className="budget-request__actions">
-          <Button tone="secondary" onClick={() => setDeciding({ request: q, decision: 'refuse' })}>{text('ارفض', 'Refuse')}</Button>
-          <Button tone="secondary" disabledReason={!q.path_done ? text('بانتظار موافقة العميل على الصرف', 'Waiting for the client’s spend approval') : undefined}
+          <Button tone="quiet" onClick={() => setDeciding({ request: q, decision: 'refuse' })}>{text('ارفض', 'Refuse')}</Button>
+          <Button tone="secondary" disabledReason={clientApprovalWait(ar, q)}
             onClick={() => setDeciding({ request: q, decision: 'approve' })}>{text('اعتمد', 'Approve')}</Button>
         </div>}
       </li>)}</ul>
@@ -164,19 +173,27 @@ export function BudgetSection({ range, ar, api = campaignsApi }: { range: { from
     {deciding && <ConfirmAction open onClose={() => setDeciding(null)}
       title={deciding.decision === 'approve' ? text('اعتماد الميزانية', 'Approve the budget') : text('رفض الطلب', 'Refuse the request')}
       consequence={deciding.decision === 'approve'
-        ? text('تصبح الميزانية المعتمدة للحملة أعلى بهذا المبلغ. لا يُشغَّل أي إعلان ولا تتغير ميزانية لدى المنصة بهذا القرار.', 'The campaign’s approved budget rises by this amount. No ad is turned on and no budget changes at the platform by this decision.')
+        ? approveBudgetConsequence(ar, spendMoney(deciding.request.amount, ar), deciding.request.campaign)
         : text('يُغلق الطلب ولا تتغير الميزانية المعتمدة.', 'The request is closed and the approved budget does not change.')}
       details={<p><bdi>{deciding.request.campaign}</bdi> · <Money value={deciding.request.amount} ar={ar} /></p>}
       actionLabel={deciding.decision === 'approve' ? text('اعتمد المبلغ', 'Approve the amount') : text('ارفض الطلب', 'Refuse the request')}
       onConfirm={async () => {
+        const { request, decision } = deciding;
         try {
-          await api.decideBudget(deciding.request.id, deciding.decision);
-          setMessage(deciding.decision === 'approve' ? text('اعتُمدت الميزانية.', 'The budget was approved.') : text('رُفض الطلب.', 'The request was refused.'));
+          await api.decideBudget(request.id, decision);
+          setFailure(null);
+          setMessage(decision === 'approve'
+            ? text(`اعتُمدت ميزانية «${request.campaign}».`, `The budget for “${request.campaign}” was approved.`)
+            : text(`رُفض طلب ميزانية «${request.campaign}».`, `The budget request for “${request.campaign}” was refused.`));
           setDeciding(null);
           await load();
         } catch (e) {
-          setMessage(refusal(e, ar));
+          console.error('[marketing] budget decision', e);
+          setMessage(null);
+          setFailure((f) => ({ message: refusal(e, ar), attempt: (f?.attempt ?? 0) + 1 }));
           setDeciding(null);
+          // Someone else decided first: the list shows what is true now.
+          if (e instanceof CampaignError && (e.code === 'budget_request_decided' || e.code === 'budget_request_closed')) await load();
         }
       }} />}
   </section>;

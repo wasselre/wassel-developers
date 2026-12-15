@@ -56,7 +56,7 @@ export function fakeApi(over: Partial<CampaignsApi> = {}): CampaignsApi {
   const none = vi.fn(async () => { throw new Error('not used in this test'); });
   return {
     list: vi.fn(async () => list()), get: vi.fn(async () => detail()), save: none, propose: none, editProposal: none, decideProposal: none, setAgent: none,
-    decideAction: none, requestBudget: none, decideBudget: none, saveCost: none, deleteCost: none, saveLink: none, budget: none, rules: none, rule: none, ruleAct: none,
+    decideAction: none, requestBudget: none, decideBudget: none, withdrawBudget: none, saveCost: none, deleteCost: none, saveLink: none, budget: none, rules: none, rule: none, ruleAct: none,
     ...over,
   } as unknown as CampaignsApi;
 }

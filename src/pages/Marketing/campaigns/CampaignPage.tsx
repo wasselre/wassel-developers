@@ -4,7 +4,8 @@
  * is one, and the content page that was here before. Every change goes through campaignsApi; the database checks it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useHas } from '@/lib/access/useAccess';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
@@ -27,7 +28,7 @@ import { LinksTab } from './LinksTab';
 import { AdsTab, PerformanceTab } from './PerformanceTab';
 import { ProposalTab } from './ProposalTab';
 import { useDecision } from './parts';
-import { STATUS_WORDS, campaignStatus, errorText, isAccessDenied, isNotFound, numberOrNull, periodRange, say, type Period } from './words';
+import { STATUS_WORDS, campaignStatus, errorText, isAccessDenied, isNotFound, lastDays, numberOrNull, periodRange, say, type Period } from './words';
 import './campaigns.css';
 
 export interface TabProps {
@@ -42,6 +43,15 @@ const TABS = ['performance', 'ads', 'links', 'costs', 'agent', 'proposal', 'cont
 type TabKey = typeof TABS[number];
 
 export function CampaignPage({ api = campaignsApi, content }: { api?: CampaignsApi; content?: ReactNode }) {
+  const canView = useHas('marketing', 'campaigns.view');
+  const canContent = useHas('marketing', 'content.view');
+  // A person who works on the campaign's posts (content.view) but cannot see its numbers keeps the content page they had,
+  // without asking for numbers the database would refuse.
+  if (!canView && canContent) return <CampaignDetail />;
+  return <CampaignRecord api={api} content={content} />;
+}
+
+function CampaignRecord({ api, content }: { api: CampaignsApi; content?: ReactNode }) {
   const s = useStudio();
   const { ar, text: t } = s;
   const { campaignId = '' } = useParams();
@@ -72,10 +82,16 @@ export function CampaignPage({ api = campaignsApi, content }: { api?: CampaignsA
   const reload = useCallback(() => load().catch(() => undefined), [load]);
   const decision = useDecision(ar, reload);
 
+  // Back returns to the list as it was left: its filters came along in the navigation state.
+  const listState = useLocation().state as { list?: unknown } | null;
+  const listSearch = typeof listState?.list === 'string' && listState.list.startsWith('?') ? listState.list : '';
+  const canContent = useHas('marketing', 'content.view');
   const Back = ar ? ArrowRight : ArrowLeft;
-  const back = <Link className="app-back cmp-back" to={s.href('/m/campaigns')}><Back size={16} aria-hidden="true" /> {t('الحملات', 'Campaigns')}</Link>;
+  const back = <Link className="app-back cmp-back" to={s.href(`/m/campaigns${listSearch}`)}><Back size={16} aria-hidden="true" /> {t('الحملات', 'Campaigns')}</Link>;
 
   if (failure && !data) {
+    // The role may still change after the page opened: a refused read with content.view falls back to the content page.
+    if (isAccessDenied(failure.error) && canContent) return <CampaignDetail />;
     if (isAccessDenied(failure.error)) return <div className="mw-page cmp-page"><MarketingPageHead title={t('الحملة', 'Campaign')} back={back} /><NoAccessState message={t('لا يسمح دورك بفتح هذه الحملة. يمنحه مدير التسويق من إعدادات الأدوار.', 'Your role does not open this campaign. A marketing manager can grant it in Roles settings.')} /></div>;
     return (
       <div className="mw-page cmp-page">
@@ -96,7 +112,7 @@ export function CampaignPage({ api = campaignsApi, content }: { api?: CampaignsA
     <MarketingFilterRow label={t('فترة الأرقام', 'Period of the figures')} onClear={() => setPeriod({ days: 30 })}
       filters={[{ key: 'period', label: t('الفترة', 'Period'), value: String(period.days), home: '30',
         onChange: (v) => (v === 'custom' ? setAskPeriod({ from: period.from ?? range.from, to: period.to ?? range.to }) : setPeriod({ days: Number(v) as 7 | 30 | 90 })),
-        options: [7, 30, 90].map((d) => ({ value: String(d), label: t(`آخر ${d} يوماً`, `Last ${d} days`) })).concat([{ value: 'custom', label: periodLabel }]) }]} />
+        options: [7, 30, 90].map((d) => ({ value: String(d), label: lastDays(ar, d) })).concat([{ value: 'custom', label: periodLabel }]) }]} />
   );
   const waiting = data.actions.filter((a) => a.status === 'proposed').length + data.budget_requests.filter((b) => b.status === 'pending').length;
   const items: TabItem[] = [

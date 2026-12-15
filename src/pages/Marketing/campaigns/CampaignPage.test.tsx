@@ -3,20 +3,24 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Proposal } from '@/lib/marketingCampaigns/api';
 
-const page = vi.hoisted(() => ({ studio: {} as unknown }));
+const page = vi.hoisted(() => ({ studio: {} as unknown, access: {} as Record<string, boolean> }));
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
-vi.mock('@/lib/access/useAccess', () => ({ useHas: () => true, useAccessStore: (pick: (s: unknown) => unknown) => pick({ me: null, status: 'ready' }) }));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: (_: string, key: string) => page.access[key] ?? true, useAccessStore: (pick: (s: unknown) => unknown) => pick({ me: null, status: 'ready' }) }));
 vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false, useNarrowPage: () => false }));
 vi.mock('@/components/ui/standard/HelpButton', async () => (await import('../paidAds/listTestKit')).helpMock);
 vi.mock('@/components/ui/standard/ActionsMenu', async () => (await import('../paidAds/listTestKit')).menuMock);
 vi.mock('@/components/ui/standard/Overlay', async (original) => ({ ...(await original<object>()), ...(await import('./testKit')).overlayMock }));
 vi.mock('../CampaignDetail', () => ({ CampaignDetail: () => <p>Content page</p> }));
 vi.mock('../StudioWorkspace', async (original) => ({ ...(await original<object>()), useStudio: () => page.studio }));
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { CampaignPage } from './CampaignPage';
 import { allCan, detail, fakeApi, studio } from './testKit';
 
 let view: ReactTestRenderer | null = null;
 const text = () => JSON.stringify(view!.toJSON());
+const words = (n: { children: unknown[] }): string => n.children.map((c) => (typeof c === 'string' ? c : words(c as { children: unknown[] }))).join('');
+const buttons = (w: string) => view!.root.findAll((n) => n.type === 'button' && words(n as unknown as { children: unknown[] }).includes(w));
+const confirm = async () => { await act(async () => { await view!.root.findByType(ConfirmAction).props.onConfirm(); }); };
 const open = async (data = detail(), tab = 'performance') => {
   const api = fakeApi({ get: vi.fn(async () => data) });
   await act(async () => {
@@ -26,9 +30,9 @@ const open = async (data = detail(), tab = 'performance') => {
   return api;
 };
 
-function proposal(costPerVisit: number | null): Proposal {
+function proposal(costPerVisit: number | null, pathDone = true): Proposal {
   return {
-    id: 'pr1', status: 'proposed', input: {}, feasibility: {}, created_at: '2026-12-14T09:00:00Z', approved_at: null, versions: 1,
+    id: 'pr1', status: 'proposed', approval_status: pathDone ? null : 'waiting', path_done: pathDone, input: {}, feasibility: {}, created_at: '2026-12-14T09:00:00Z', approved_at: null, versions: 1,
     plan: {
       engine: 'rules-v1', project_id: 'p1', project_name: 'Sidr Oasis', goal_kind: 'sell_units', goal_count: 8, goal_text: null,
       budget: 80000, starts_on: '2027-01-04', ends_on: '2027-02-28', weeks: 8,
@@ -46,6 +50,7 @@ function proposal(costPerVisit: number | null): Proposal {
 
 beforeEach(() => {
   page.studio = studio(false);
+  page.access = {};
   vi.stubGlobal('window', { setTimeout, clearTimeout, addEventListener: () => undefined, removeEventListener: () => undefined, location: { origin: 'https://test.example', search: '', pathname: '/m/campaigns', hash: '' }, history: { state: null, length: 1, back: () => undefined, pushState: () => undefined, replaceState: () => undefined }, matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }) });
 });
 afterEach(async () => { if (view) await act(async () => view!.unmount()); view = null; vi.unstubAllGlobals(); });
@@ -80,5 +85,80 @@ describe('Campaign page', () => {
     const inputs = view!.root.findAll((n) => n.type === 'input');
     expect(inputs.length).toBeGreaterThan(0);
     expect(inputs.some((n) => String(n.props.value ?? '').replace(/,/g, '') === '80000')).toBe(false);
+  });
+
+  it('shows a person with content access only the content page, without reading the campaign’s numbers', async () => {
+    page.access = { 'campaigns.view': false, 'content.view': true };
+    const api = await open();
+    expect(text()).toContain('Content page');
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('keeps the proposal’s Approve greyed with its reason while the client’s approval is open', async () => {
+    await open(detail({ proposal: proposal(65, false), can: { ...allCan, push: false } }, { origin: 'agent' }), 'proposal');
+    const approve = buttons('Approve the proposal');
+    expect(approve).toHaveLength(1);
+    expect(approve[0]!.props.disabled).toBe(true);
+    expect(approve[0]!.props.className).toContain('standard-button--secondary');
+    expect(text()).toContain('Waiting for the client’s spend approval');
+  });
+
+  const request = (over: Record<string, unknown> = {}) => ({ id: 'br-1', amount: 5000, kind: 'increase' as const, source: 'person' as const, status: 'pending' as const, reason_ar: null, reason_en: null,
+    requested_at: '2026-12-14T09:00:00Z', decided_at: null, decision_note: null, requested_by: null, decided_by: null, approval_status: null, path_done: true, can_withdraw: false, ...over });
+
+  it('greys the agent tab’s Approve with the reason when the client’s approval could not be opened', async () => {
+    await open(detail({ budget_requests: [request({ approval_status: 'unopened', path_done: false })], can: { ...allCan, push: false } }), 'agent');
+    const approve = buttons('Approve').filter((b) => words(b as unknown as { children: unknown[] }).trim().startsWith('Approve'));
+    expect(approve[0]!.props.disabled).toBe(true);
+    expect(text()).toContain('could not be opened. Withdraw the request and ask again.');
+  });
+
+  it('withdraws a pending request through the confirmation, then reloads', async () => {
+    const withdrawBudget = vi.fn(async () => ({ id: 'br-1', status: 'withdrawn' }));
+    const data = detail({ budget_requests: [request({ can_withdraw: true })] });
+    const api = fakeApi({ get: vi.fn(async () => data), withdrawBudget });
+    await act(async () => {
+      view = create(<MemoryRouter initialEntries={['/m/campaigns/c1?tab=agent']}><Routes><Route path="/m/campaigns/:campaignId" element={<CampaignPage api={api} />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(buttons('Approve')).toHaveLength(0);
+    await act(async () => { buttons('Withdraw the request')[0]!.props.onClick(); });
+    await confirm();
+    expect(withdrawBudget).toHaveBeenCalledWith('br-1');
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no withdraw when the request may not be withdrawn by this person', async () => {
+    await open(detail({ budget_requests: [request({ can_withdraw: false })] }), 'agent');
+    expect(buttons('Withdraw the request')).toHaveLength(0);
+  });
+
+  it('tries a waiting change again for a person who decides changes', async () => {
+    const decideAction = vi.fn(async () => ({ status: 'approved' }));
+    const waiting = { id: 'a-7', kind: 'pause' as const, source: 'agent' as const, mode: 'act' as const, status: 'waiting' as const, platform: 'meta', target: {}, reason_ar: 'سبب', reason_en: 'A reason',
+      evidence: {}, waiting_for: 'platform_changes_off' as const, rule_id: null, rule: null, created_at: '2026-12-14T09:00:00Z', decided_at: null, done_at: null, result: null, decided_by: null };
+    const data = detail({ actions: [waiting], can: { ...allCan, push: false } });
+    const api = fakeApi({ get: vi.fn(async () => data), decideAction });
+    await act(async () => {
+      view = create(<MemoryRouter initialEntries={['/m/campaigns/c1?tab=agent']}><Routes><Route path="/m/campaigns/:campaignId" element={<CampaignPage api={api} />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { buttons('Try again')[0]!.props.onClick(); });
+    await confirm();
+    expect(decideAction).toHaveBeenCalledWith('a-7', 'approve');
+  });
+
+  it('reloads when someone else decided first, as the refusal says', async () => {
+    const { CampaignError } = await import('@/lib/marketingCampaigns/api');
+    const decideBudget = vi.fn(async () => { throw new CampaignError('budget_request_decided', 'x'); });
+    const data = detail({ budget_requests: [request()], can: { ...allCan, push: false } });
+    const api = fakeApi({ get: vi.fn(async () => data), decideBudget });
+    await act(async () => {
+      view = create(<MemoryRouter initialEntries={['/m/campaigns/c1?tab=agent']}><Routes><Route path="/m/campaigns/:campaignId" element={<CampaignPage api={api} />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { buttons('Refuse')[0]!.props.onClick(); });
+    await act(async () => { await view!.root.findByType(ConfirmAction).props.onConfirm().catch(() => undefined); });
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 });

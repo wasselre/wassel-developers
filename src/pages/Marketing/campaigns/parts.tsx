@@ -10,7 +10,7 @@ import { PlatformMark } from '@/components/ui/standard/PlatformMark';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import type { CampaignRow, Spend } from '@/lib/marketingCampaigns/api';
 import { formats } from '../StudioMetaNumbers';
-import { MEDIUM_WORDS, errorText, platformWord, say } from './words';
+import { MEDIUM_WORDS, errorText, isStale, platformWord, say } from './words';
 
 export type Money = ReturnType<typeof formats>;
 
@@ -54,7 +54,12 @@ export function useDecision(ar: boolean, after: () => void | Promise<void>) {
   const node = open ? (
     <ConfirmAction open onClose={() => setOpen(null)} title={open.title} consequence={open.consequence} actionLabel={open.actionLabel} details={open.details}
       onConfirm={async () => {
-        try { await open.run(); } catch (e) { console.error('[campaigns] decision', e); throw new UserFacingError(errorText(e, ar)); }
+        try { await open.run(); } catch (e) {
+          console.error('[campaigns] decision', e);
+          // «حدّثنا الصفحة»: someone else decided first, so the page reloads before the refusal is shown.
+          if (isStale(e)) await Promise.resolve(after()).catch(() => undefined);
+          throw new UserFacingError(errorText(e, ar));
+        }
         await after();
       }} />
   ) : null;

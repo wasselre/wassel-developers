@@ -28,6 +28,7 @@ import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
 import { cloudLineByNumber, cloudLines, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
 import { HEALTH_FIELDS, refreshCloudLineHealth } from '../_lib/whatsappCloud/activation.js';
 import { meterCloudStatus } from '../_lib/whatsappCloud/usage.js';
+import { recordMetaEvent } from '../_lib/whatsappCloud/metaAlerts.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
 import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
 import { holdsAssistant } from '../_lib/whatsappStop.js';
@@ -93,6 +94,13 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     // Template and account updates. Meta sends them to the app's own callback, so here they are
     // only the test company's; the template manager reads templates from Meta instead.
     console.log(`[webhook.whatsapp-cloud] ${event.field} for account ${event.wabaId}`);
+    // Kept once and, when it needs attention, told in the app to whoever gets line alerts. A failure is logged only:
+    // the change itself is still read from Meta below and on the lines' timer.
+    try {
+      await recordMetaEvent(getServiceSupabase(), event);
+    } catch (err) {
+      console.error(`[webhook.whatsapp-cloud] ${event.field} for account ${event.wabaId} not kept:`, err instanceof Error ? err.message : String(err));
+    }
     if (HEALTH_FIELDS.has(event.field)) await refreshAccountHealth(event.wabaId, event.field);
     return;
   }

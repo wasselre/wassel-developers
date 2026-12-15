@@ -403,8 +403,6 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   `app_whatsapp_flow_run_marketing_skipped`), and the flow's card adds «رسائل تسويقية لم تُرسل لأن العملاء أوقفوا
   التسويق في واتساب: N» to its last 30 days.
 
-Meta's alerts as in-app notices come with «usage and alerts».
-
 ## Consent (step 3, sixth piece)
 
 Section «جهات الاتصال والموافقات» (`/whatsapp-workspace/consent`, page `whatsapp_consent`). Migration
@@ -468,6 +466,25 @@ by message id.
 
 Coordinator decisions (owner may reverse): seats are counted from the lines the company holds, not priced here (prices
 are in the sales agreement); the estimate uses the recorded list rate and says so, with the rates in its help.
+
+## Meta alerts (step 3, eighth piece)
+
+Migration `20261222300000_whatsapp_meta_alerts.sql`, `api/_lib/whatsappCloud/metaAlerts.ts`. Meta's signed webhook
+changes other than messages were only logged. Now `/api/webhook/whatsapp-cloud` hands each one to
+`app_whatsapp_meta_event_record` (service role only), which keeps it once in `app_whatsapp_meta_events` (a retry the
+same day is ignored; an account the company does not hold is not kept) and, when it needs attention, tells the people
+chosen in «من يُبلَّغ عن الخطوط» (`whatsapp_line_recipients`, key `whatsapp.alerts.manage`) with an in-app
+notification of kind `whatsapp_meta_alert`, the way a line down is told. Nothing goes out over WhatsApp. A failure to
+keep one is logged; the line's health is still read from Meta as before.
+
+Told: a template approved, rejected, paused, disabled, flagged or usable again; a template's quality turning medium
+or low, or back to high; a template's category changed by Meta; a number's quality flagged or back, its daily limit
+lowered or raised; a display name approved, rejected or deferred; the account approved or rejected, disabled,
+restricted or found in violation; Meta's account notices marked critical or warning. Every other change is kept
+without telling anyone. Each notice opens Templates or Lines.
+
+Coordinator decision (owner may reverse): the alerts go to the notifications people already read, with no new
+banner; a banner stays for a line that is down.
 
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 

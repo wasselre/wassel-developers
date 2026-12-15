@@ -6,7 +6,8 @@
  *   - each state says its parts in words: for sale, for rent, owner, management, condition, marketing (W5: no codes);
  *   - every chip is one whole line of 28 px inside the page (P11.1), and nothing scrolls the page sideways (A4);
  *   - the failed read shows the banner in place with its retry, and the retry draws the strip (S3);
- *   - a person who may not see the parts gets no strip, not an error (the page keeps its own access);
+ *   - a person who may not see the parts gets no strip, not an error (the page keeps its own access); one refused the
+ *     Inventory view gets the Sales view of a window both open;
  *   - «غيّر عرض الوحدة» opens the dialog, whose save waits with its reason until the choice changes (W7), sends the
  *     choice with the version read, and closes after the saved state (S5);
  *   - the buyer's management question asks for confirmation, sends the answer once and gives way to the pending
@@ -136,6 +137,7 @@ const WORDS = {
     transferred: ['أُفرغت للمشتري', 'غير معروضة، أُفرغت للمشتري', 'عبدالله بن سعد القحطاني', 'هل يرغب المشتري أن ندير وحدته؟'],
     paused: ['موقوفة: تسرّب مياه في الحمام الرئيسي', 'موقوفة حتى تنتهي الصيانة', 'تحت الصيانة'],
     pmonly: ['ينتهي عقدها في يناير 2027', 'نورة العتيبي وشريكان', 'نديرها'],
+    salesonly: ['عليها طلب حجز'],
     failed: 'لم نقرأ حال الوحدة الآن', retry: 'إعادة المحاولة', change: 'غيّر عرض الوحدة', saleOnly: 'للبيع فقط',
     save: 'احفظ طريقة العرض', yes: 'نعم، جهّز اتفاقية الإدارة', confirm: 'جهّز اتفاقية الإدارة', pending: 'اتفاقية إدارة بانتظار الاعتماد',
   },
@@ -145,6 +147,7 @@ const WORDS = {
     transferred: ['Transferred to the buyer', 'Not offered: transferred to the buyer', 'Abdullah Al-Qahtani', 'Does the buyer want us to manage the unit?'],
     paused: ['On hold: Water leak in the main bathroom', 'Paused until repairs end', 'Under repair'],
     pmonly: ['Lease ends January 2027', 'Noura Al-Otaibi and 2 others', 'We manage it'],
+    salesonly: ['Reservation requested'],
     failed: 'We could not read the unit', retry: 'Try again', change: 'Change how it is offered', saleOnly: 'Sale only',
     save: 'Save how it is offered', yes: 'Yes, draft the agreement', confirm: 'Draft the agreement', pending: 'Management agreement awaiting approval',
   },
@@ -169,7 +172,7 @@ async function checkStrip(browser, width, height, lang) {
   await scenario('tenanted').locator('.unit-parts__line').waitFor({ timeout: 15000 });
   await scenario('failed').getByText(words.failed).waitFor({ timeout: 15000 });
 
-  for (const name of ['tenanted', 'reserved', 'transferred', 'paused', 'pmonly']) {
+  for (const name of ['tenanted', 'reserved', 'transferred', 'paused', 'pmonly', 'salesonly']) {
     const text = (await scenario(name).innerText()).replace(/\s+/g, ' ');
     for (const expected of words[name]) if (!text.includes(expected)) throw new Error(`${label}: ${name} does not say «${expected}»: ${text}`);
     if (/[a-z]+_[a-z_]+/.test(text)) throw new Error(`${label}: ${name} shows a code (W5): ${text}`);
@@ -183,7 +186,7 @@ async function checkStrip(browser, width, height, lang) {
   if (await scenario('pmonly').getByRole('button', { name: words.change }).count()) throw new Error(`${label}: «${words.change}» shows without its permission`);
   const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
   if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);
-  console.log(`ok ${label}: five states in words, ${chips.length} chips each one whole line of 28 px, no strip without access, no sideways scroll`);
+  console.log(`ok ${label}: six states in words (one through the Sales view when Inventory is refused), ${chips.length} chips each one whole line of 28 px, no strip without access, no sideways scroll`);
 
   await scenario('failed').getByRole('button', { name: words.retry }).click();
   await scenario('failed').locator('.unit-parts__line').waitFor({ timeout: 10000 });

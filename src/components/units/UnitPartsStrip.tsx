@@ -27,7 +27,11 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
   /** The inventory unit (records). Leave out on a unit that is only in Property Management, and pass pmUnitId. */
   unitId?: string | null;
   pmUnitId?: string | null;
-  view: UnitView;
+  /**
+   * The workspace whose permission opens the strip. A page shared by several (the unit window opens from Inventory and
+   * from Sales) lists them in order: the next is tried when the person lacks the one before.
+   */
+  view: UnitView | UnitView[];
   /** Raise it when the page changed the unit (a reservation, a lease, a transfer), so the strip reads again. */
   refreshKey?: unknown;
   /** After a change made here, so the page can read its own detail again. */
@@ -44,24 +48,30 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged }
   const read = useRef(0);
   const showLoading = useDelayedFlag(state === 'loading');
 
+  const views = (Array.isArray(view) ? view : [view]).join(',');
   const load = useCallback(async () => {
     const id = ++read.current;
     if (!unitId && !pmUnitId) { setState('hidden'); return; }
-    try {
-      const next = await api.parts({ unit: unitId, pmUnit: pmUnitId }, view);
-      if (read.current !== id) return;
-      setParts(next);
-      setState('ready');
-    } catch (error) {
-      if (read.current !== id) return;
-      // A part of the page the person may not see is left out, never shown as an error (the page has its own access).
-      const message = error instanceof Error ? error.message : '';
-      if (/^(permission_required|unit_not_found|sign_in_required):/.test(message)) { setState('hidden'); return; }
-      setAttempt((n) => n + 1);
-      setState('failed');
-      throw error;
+    const order = views.split(',') as UnitView[];
+    for (let i = 0; i < order.length; i += 1) {
+      try {
+        const next = await api.parts({ unit: unitId, pmUnit: pmUnitId }, order[i] as UnitView);
+        if (read.current !== id) return;
+        setParts(next);
+        setState('ready');
+        return;
+      } catch (error) {
+        if (read.current !== id) return;
+        // A part of the page the person may not see is left out, never shown as an error (the page has its own access).
+        const message = error instanceof Error ? error.message : '';
+        if (/^permission_required:/.test(message) && i < order.length - 1) continue;
+        if (/^(permission_required|unit_not_found|sign_in_required):/.test(message)) { setState('hidden'); return; }
+        setAttempt((n) => n + 1);
+        setState('failed');
+        throw error;
+      }
     }
-  }, [api, unitId, pmUnitId, view]);
+  }, [api, unitId, pmUnitId, views]);
 
   useEffect(() => { setState('loading'); load().catch(() => undefined); }, [load, refreshKey]);
 

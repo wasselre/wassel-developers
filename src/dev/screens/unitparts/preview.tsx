@@ -20,6 +20,7 @@ if (!import.meta.env.DEV) throw new Error('The unit strip preview is development
  *   pmonly       a unit only in Property Management, three owners, managed by us
  *   failed       the read fails (S3); the retry then succeeds
  *   noaccess     the person may not see the parts: the strip is left out
+ *   salesonly    the unit window opened by someone with Sales but not Inventory: the Sales view answers
  *   ?lang=en     English
  */
 const params = new URLSearchParams(window.location.search);
@@ -91,6 +92,7 @@ const SCENARIOS: Record<string, UnitParts | 'failed' | 'noaccess'> = {
   },
   failed: 'failed',
   noaccess: 'noaccess',
+  salesonly: { ...base, sale: { ...base.sale, state: 'reservation_requested' } },
 };
 
 /** What the actions sent, for the check to read. */
@@ -101,8 +103,9 @@ function apiFor(name: string): UnitPartsApi {
   let failures = 0;
   let current = SCENARIOS[name];
   return {
-    parts: async () => {
+    parts: async (_ref, view) => {
       await new Promise((resolve) => setTimeout(resolve, 20));
+      if (name === 'salesonly' && view !== 'sales') throw new Error('permission_required: unit parts');
       if (current === 'noaccess') throw new Error('permission_required: unit parts');
       if (current === 'failed') {
         failures += 1;
@@ -135,7 +138,7 @@ function Preview() {
           <section key={name} data-scenario={name} style={{ display: 'grid', gap: 8, paddingBottom: 16, borderBottom: '1px solid rgba(107,66,38,0.14)' }}>
             <h2 style={{ margin: 0, fontSize: 14, color: '#6B4226' }}>{name}</h2>
             <UnitPartsApiContext.Provider value={apis[name] as UnitPartsApi}>
-              <UnitPartsStrip unitId={name === 'pmonly' ? null : 'u-1'} pmUnitId="p-1" view={name === 'pmonly' ? 'property' : 'inventory'} />
+              <UnitPartsStrip unitId={name === 'pmonly' ? null : 'u-1'} pmUnitId="p-1" view={name === 'pmonly' ? 'property' : ['inventory', 'sales']} />
             </UnitPartsApiContext.Provider>
           </section>
         ))}

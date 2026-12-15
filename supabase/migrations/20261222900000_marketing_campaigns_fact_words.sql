@@ -93,17 +93,17 @@ BEGIN
   -- The messages to test, from the project's approved facts (never a price or promise that is not in them).
   IF area IS NOT NULL THEN
     IF area ? 'text' THEN  -- typed by hand: its unit only when it has none
-      area_ar := (area->>'text') || CASE WHEN (area->>'text') ~ '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' م²' END;
-      area_en := (area->>'text') || CASE WHEN (area->>'text') ~ '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' m²' END;
+      area_ar := (area->>'text') || CASE WHEN (area->>'text') ~* '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' م²' END;
+      area_en := 'of ' || (area->>'text') || CASE WHEN (area->>'text') ~* '(م²|م2|متر|m²|m2|sqm)' THEN '' ELSE ' m²' END;
     ELSIF (area->>'lo')::numeric = (area->>'hi')::numeric THEN
       area_ar := app_private.mkt_amount_words((area->>'lo')::numeric) || ' م²';
-      area_en := app_private.mkt_amount_words((area->>'lo')::numeric) || ' m²';
+      area_en := 'of ' || app_private.mkt_amount_words((area->>'lo')::numeric) || ' m²';
     ELSE
       area_ar := 'من ' || app_private.mkt_amount_words((area->>'lo')::numeric) || ' إلى ' || app_private.mkt_amount_words((area->>'hi')::numeric) || ' م²';
       area_en := 'from ' || app_private.mkt_amount_words((area->>'lo')::numeric) || ' to ' || app_private.mkt_amount_words((area->>'hi')::numeric) || ' m²';
     END IF;
     messages := messages || jsonb_build_array(jsonb_build_object('angle', 'space', 'title_ar', 'المساحة', 'title_en', 'Space',
-      'line_ar', 'مساحات ' || area_ar, 'line_en', 'Homes of ' || area_en,
+      'line_ar', 'مساحات ' || area_ar, 'line_en', 'Homes ' || area_en,
       'platforms', to_jsonb(ARRAY(SELECT x FROM unnest(connected) x WHERE x IN ('meta', 'snapchat', 'tiktok')))));
   END IF;
   IF price IS NOT NULL THEN
@@ -130,7 +130,7 @@ BEGIN
   END IF;
   IF 'google_ads' = ANY (connected) THEN
     search_ar := concat_ws(' | ', r->>'project_name', CASE WHEN area_ar IS NOT NULL THEN 'مساحات ' || area_ar END, CASE WHEN price_ar IS NOT NULL THEN 'الأسعار ' || price_ar END);
-    search_en := concat_ws(' | ', r->>'project_name', CASE WHEN area_en IS NOT NULL THEN 'Homes of ' || area_en END, CASE WHEN price_en IS NOT NULL THEN 'Prices ' || price_en END);
+    search_en := concat_ws(' | ', r->>'project_name', CASE WHEN area_en IS NOT NULL THEN 'Homes ' || area_en END, CASE WHEN price_en IS NOT NULL THEN 'Prices ' || price_en END);
     messages := messages || jsonb_build_array(jsonb_build_object('angle', 'search', 'title_ar', 'إعلان بحث', 'title_en', 'Search ad',
       'line_ar', search_ar, 'line_en', search_en, 'platforms', '["google_ads"]'::jsonb));
   END IF;

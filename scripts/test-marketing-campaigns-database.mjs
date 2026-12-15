@@ -462,6 +462,7 @@ await check('the proposal and the client\'s approval say the project\'s facts in
   assert.equal(line('price', 'ar'), 'الأسعار من 1,610,000 إلى 2,615,000 ريال');
   assert.equal(line('price', 'en'), 'Prices from SAR 1,610,000 to 2,615,000');
   assert.equal(line('space', 'ar'), 'مساحات من 317 إلى 480 م²');
+  assert.equal(line('space', 'en'), 'Homes from 317 to 480 m²');
   assert.equal(line('location', 'ar'), 'في النرجس، الرياض');
   assert.equal(line('location', 'en'), 'In Al Narjis, Riyadh');
   assert.equal(plan.audiences[0].ar, 'المهتمون بالسكن في الرياض');

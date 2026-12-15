@@ -225,7 +225,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                             <div className="mt-auto grid grid-cols-2 gap-2">
                               {own && canPlan && (
                                 <div className="col-span-2">
-                                  <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={canLog ? undefined : w.recordNeedsManage}
+                                  <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={!canLog ? w.recordNeedsManage : which === 'tomorrow' ? w.recordOnTheDay : undefined}
                                     onClick={() => void record(visit)}>{w.recordVisit}</Button>
                                 </div>
                               )}

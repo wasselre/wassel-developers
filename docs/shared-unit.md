@@ -121,11 +121,15 @@ Someone in Sales sends a person looking to rent to «التأجير والعقو
   open enquiry per person. A new enquiry is due now, so it shows in Property Management's «استفسارات حان موعدها». A
   repeat while it is open adds the new note to it, makes it due again, is logged (`enquiry_routed_again`) and is told
   to the person who sent it. These two apply to the assistant's routing as well.
-- **In Sales:** the client's activity shows «حُوّل لفريق التأجير», with who sent it, when and the note, and says when it
-  went to the request already open (`app_client_leasing_handoffs`, migration `20261218900000`; read by whoever can see
-  the client). A chat with no client the sender can see records nothing on a client.
-- **Late:** in «التأجير والعقود» an enquiry reads «متأخرة» an hour after its next step, the hour a new lead waits in
-  Sales before its alarm, so one that has just arrived is due, not late.
+- **In Sales:** the client's activity shows «حُوّل لفريق التأجير», with who sent it, when, from where (the client page,
+  a chat, or the WhatsApp assistant), the note, and whether it went to the request already open
+  (`app_client_leasing_handoffs`, migration `20261218900000`). The routing writes it itself, so a chat found by its
+  number counts too. A person records it only on a client they see; the assistant always. Read by whoever can see the
+  client; an open activity shows a new send at once.
+- **Late:** a routed enquiry is due now («استفسارات حان موعدها») and gets a reply deadline: the property setting
+  «دقائق الرد على استفسار إيجار جديد» (default 60, 0 to 1440) counted in the workspace's working hours, as Sales counts
+  a new lead's deadline, or on the clock where no hours are set. Asked again, it gets a fresh deadline. «التأجير
+  والعقود» shows it «متأخرة» only once its next step and that deadline have both passed.
 - **Refused before anything opens:** a chat with no number and no client (the action is hidden there), a client with no
   phone (`no_phone`). The answer holds only the route, the enquiry and whether it was reused, never a client or
   person id.

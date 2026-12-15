@@ -45,3 +45,7 @@ export function routeRefusalWords(error: unknown, language: StandardLanguage): s
   if (hit) return language === 'ar' ? hit[0] : hit[1];
   return language === 'ar' ? 'لم يُرسل شيء. تحقق من الاتصال ثم أعد المحاولة.' : 'Nothing was sent. Check the connection and try again.';
 }
+
+/** Said after a send, so a client's activity already open on screen reads its list again (review BW-P3-4). */
+export const LEASING_HANDOFF_EVENT = 'wassel:leasing-handoff';
+export const announceLeasingHandoff = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(LEASING_HANDOFF_EVENT)); };

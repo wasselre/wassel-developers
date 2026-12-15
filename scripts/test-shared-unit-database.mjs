@@ -768,4 +768,46 @@ await test('6 the client\'s activity says «حُوّل لفريق التأجير
   assert.equal(await scalar(`select count(*)::int from app_client_leasing_handoffs`), before);
 });
 
+await test('6 the handoff is written by the routing itself: a chat found by its number, and the assistant', async () => {
+  // An unlinked chat whose number is the agent's own client: recorded on that client, as a chat.
+  const c = await client(U.yusuf);
+  const phone = await scalar(`select data->>'phone_number' from records where id=$1`, [c]);
+  const unlinked = await insert('chats', { wid: '966' + phone.slice(1) + '@c.us', phone, name: 'Synthetic unlinked chat', client_link: null });
+  const routed = await toLeasing(U.manager, 'chat', unlinked, null, 'Asked on WhatsApp');
+  assert.equal(await scalar(`select client_id from app_pm_enquiries where id=$1`, [routed.enquiry_id]), c);
+  const [h] = await handoffs(U.yusuf, c);
+  assert.equal(h.source, 'chat');
+  assert.equal(h.by, U.manager);
+  assert.equal(h.note, 'Asked on WhatsApp');
+  // The assistant: always recorded, with nobody as the sender.
+  const c2 = await client(U.yusuf);
+  await scalar('select public.app_inquiry_route_agent($1,$2)', ['rent', JSON.stringify({ client_id: c2 })]);
+  const [a] = await handoffs(U.yusuf, c2);
+  assert.equal(a.source, 'assistant');
+  assert.equal(a.by, null);
+  // A buyer is not a leasing handoff.
+  const c3 = await client(U.yusuf);
+  await scalar('select public.app_inquiry_route_agent($1,$2)', ['buy', JSON.stringify({ client_id: c3 })]);
+  assert.equal((await handoffs(U.yusuf, c3)).length, 0);
+});
+
+await test('6 a fair window before «متأخرة»: due now, a reply deadline from the setting, in the leasing list', async () => {
+  const c = await client(U.yusuf);
+  const r = await toLeasing(U.yusuf, 'client', c);
+  const row = (await q(`select next_step_at <= now() due, reply_due_at - created_at gap from app_pm_enquiries where id=$1`, [r.enquiry_id]))[0];
+  assert.equal(row.due, true, 'still due now, in «استفسارات حان موعدها»');
+  assert.equal(await scalar(`select extract(epoch from reply_due_at - created_at)::int / 60 from app_pm_enquiries where id=$1`, [r.enquiry_id]), 60, 'default: 60 minutes (no working hours set: on the clock)');
+  const listed = await asUser(U.owner, () => scalar(`select public.app_pm_leasing('{}'::jsonb)`));
+  assert.ok(listed.enquiries.some((e) => e.id === r.enquiry_id && e.reply_due_at), 'the leasing list returns the deadline');
+  // The setting: saved by pm.settings, 0 to 1440 whole minutes.
+  assert.equal(await code(asUser(U.lead, () => scalar(`select public.app_pm_settings_save('{"enquiry_reply_minutes": 30}'::jsonb)`))), 'permission_required', 'a leasing agent does not change it');
+  for (const bad of ['-1', '1441', '1.5', '"30"'])
+    assert.equal(await code(asUser(U.owner, () => scalar(`select public.app_pm_settings_save('{"enquiry_reply_minutes": ${bad}}'::jsonb)`))), 'rules_enquiry_reply_minutes');
+  assert.equal((await asUser(U.owner, () => scalar(`select public.app_pm_settings_save('{"enquiry_reply_minutes": 0}'::jsonb)`))).enquiry_reply_minutes, 0);
+  const c2 = await client(U.yusuf);
+  const r2 = await toLeasing(U.yusuf, 'client', c2);
+  assert.ok(await scalar(`select reply_due_at <= created_at + interval '1 second' from app_pm_enquiries where id=$1`, [r2.enquiry_id]), '0 means at once');
+  await asUser(U.owner, () => scalar(`select public.app_pm_settings_save('{"enquiry_reply_minutes": 60}'::jsonb)`));
+});
+
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

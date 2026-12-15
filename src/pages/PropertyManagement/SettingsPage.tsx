@@ -22,14 +22,14 @@ import {useAct,usePmLoad} from './parts';
 import {RiskSetting} from './RiskSetting';
 import {TemplateEditor} from './TemplateEditor';
 import {RentCeilingSetting} from './lease/RentCeilingSetting';
-type Setting='lease_notice_days'|'agreement_notice_days'|'next_tenant_days';
+type Setting='lease_notice_days'|'agreement_notice_days'|'next_tenant_days'|'enquiry_reply_minutes';
 /**
  * One setting on one row (P13.K5): the number, then its save. The two notice settings share one hint under them, given
  * as `hintId`; a setting with a hint of its own shows it under its row. The hint still describes the field.
  */
 function TimingSetting({setting,s,serialize,onSaved,hintId}:{setting:Setting;s:Row;serialize:<T>(work:()=>Promise<T>)=>Promise<T>;onSaved:(value:Row)=>void;hintId?:string}){
  const api=useContext(PmApiContext),{t}=usePmText(),ownHintId=useId(),initial=String(s[setting]),[value,setValue,clearValue]=usePmMemoryDraft(`setting:${setting}`,()=>initial),[canonical,setCanonical]=useState(initial),edited=useRef(false),[observed,setObserved]=useState<Row|null>(null);
- const allowed=()=>Boolean(s.can_change),maximum=365,valid=(raw:string)=>/^\d{1,3}$/.test(raw)&&Number(raw)<=maximum;
+ const allowed=()=>Boolean(s.can_change),minutes=setting==='enquiry_reply_minutes',maximum=minutes?1440:365,valid=(raw:string)=>/^\d{1,4}$/.test(raw)&&Number(raw)<=maximum;
  const command=usePmReceipt<Row>(`setting:${setting}`,allowed,result=>{setCanonical(String(result[setting]));clearValue(String(result[setting]));setObserved(null);edited.current=false;onSaved(result);});
  const inspect=useAct(),inspectCurrent=()=>inspect.act(()=>api.settings(),value=>setObserved(value as Row));
  const source=useRef(initial);if(source.current!==initial){source.current=initial;setCanonical(initial);if(value===canonical&&!edited.current&&!command.uncertain)clearValue(initial);}
@@ -38,11 +38,11 @@ function TimingSetting({setting,s,serialize,onSaved,hintId}:{setting:Setting;s:R
   if(!command.uncertain&&!command.error&&Number(next)===Number(canonical))return true;
   return command.run(()=>serialize(()=>api.saveSettings({[setting]:Number(next)})),async()=>{const result=await api.settings();if(result[setting]!==Number(next))throw new UserFacingError(t('القيمة المسجلة مختلفة. راجعها قبل تغيير جديد؛ إدخالك ما زال هنا.','The saved value is different. Review it before a new change; your entry is still here.'));return result;});
  };
- const label=setting==='lease_notice_days'?t('أيام التنبيه قبل نهاية العقد','Days of notice before a lease ends'):setting==='next_tenant_days'?t('أيام عرض الوحدة للمستأجر التالي قبل أن تفرغ','Days before a unit is free to offer it to the next tenant'):t('أيام التنبيه قبل نهاية الاتفاقية','Days of notice before an agreement ends');
- const ownHint=setting==='next_tenant_days'?t('الوحدات التي ينتهي عقدها خلال هذه الأيام تظهر في «إنشاء عقد» للمستأجر التالي؛ 0 يعني الوحدات الشاغرة فقط.','Units whose lease ends within these days are offered in Create a lease for the next tenant; 0 offers vacant units only.'):null;
+ const label=minutes?t('دقائق الرد على استفسار إيجار جديد','Minutes to answer a new renting enquiry'):setting==='lease_notice_days'?t('أيام التنبيه قبل نهاية العقد','Days of notice before a lease ends'):setting==='next_tenant_days'?t('أيام عرض الوحدة للمستأجر التالي قبل أن تفرغ','Days before a unit is free to offer it to the next tenant'):t('أيام التنبيه قبل نهاية الاتفاقية','Days of notice before an agreement ends');
+ const ownHint=minutes?t('يُحسب في ساعات عمل الأملاك؛ بعدها يظهر الاستفسار المحوَّل من المبيعات أو المساعد «متأخرة». 0 يعني فوراً.','Counted in Property Management working hours; after it, an enquiry sent by Sales or the assistant shows as late. 0 means at once.'):setting==='next_tenant_days'?t('الوحدات التي ينتهي عقدها خلال هذه الأيام تظهر في «إنشاء عقد» للمستأجر التالي؛ 0 يعني الوحدات الشاغرة فقط.','Units whose lease ends within these days are offered in Create a lease for the next tenant; 0 offers vacant units only.'):null;
  return <section className="pm-settings__setting" aria-label={label}><PmReceiptFailure command={command} retry={()=>pmRetry(()=>save())}/>
   <div className="pm-settings__row"><TextField className="pm-settings__days" label={label} value={value} onChange={next=>{if(!command.busy&&!command.uncertain){edited.current=true;setValue(next);}}} onBlur={()=>{void save(value,true);}} inputMode="numeric" dir="ltr" disabled={command.busy||command.uncertain||!allowed()} validate={raw=>valid(raw)?undefined:t(`أدخل عدداً صحيحاً من 0 إلى ${maximum}.`,`Enter a whole number from 0 to ${maximum}.`)} aria-describedby={ownHint?ownHintId:hintId}/>
-  <Button tone="quiet" busy={command.busy} result={command.saved?'saved':undefined} disabledReason={!allowed()?t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.'):command.uncertain?t('تحقق من النتيجة السابقة أولاً.','Check the previous result first.'):!valid(value)?t('صحح عدد الأيام أولاً.','Correct the number of days first.'):undefined} onClick={async()=>{await save();}}>{Number(value)===Number(canonical)?t('يُحفظ تلقائياً','Saves automatically'):t('حفظ التغيير','Save change')}</Button></div>
+  <Button tone="quiet" busy={command.busy} result={command.saved?'saved':undefined} disabledReason={!allowed()?t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.'):command.uncertain?t('تحقق من النتيجة السابقة أولاً.','Check the previous result first.'):!valid(value)?(minutes?t('صحح عدد الدقائق أولاً.','Correct the number of minutes first.'):t('صحح عدد الأيام أولاً.','Correct the number of days first.')):undefined} onClick={async()=>{await save();}}>{Number(value)===Number(canonical)?t('يُحفظ تلقائياً','Saves automatically'):t('حفظ التغيير','Save change')}</Button></div>
   {ownHint&&<p id={ownHintId} className="pm-settings__hint">{ownHint}</p>}
   {command.uncertain&&<Button tone="secondary" busy={command.busy} onClick={async()=>{await inspectCurrent();}}>{t('مراجعة القيمة المسجلة','Review the saved value')}</Button>}
   {inspect.error&&<RevealedFailureBanner message={inspect.error} attempt={inspect.attempt} onClose={inspect.clear} onRetry={()=>pmRetry(inspectCurrent)}/>}
@@ -121,6 +121,8 @@ function OfficeSettings({ejarOffice,tables}:{ejarOffice:ReactNode;tables:ReactNo
   <TimingSetting setting="agreement_notice_days" s={data} serialize={queue.current!} onSaved={onSaved} hintId={endingsHint}/>
   <p id={endingsHint} className="pm-settings__hint">{t('يحددان متى تظهر النهايات في «اليوم»؛ 0 يعني يوم النهاية فقط.','They set when endings appear on Today; 0 means the ending day only.')}</p>
   {typeof data.next_tenant_days==='number'&&<TimingSetting setting="next_tenant_days" s={data} serialize={queue.current!} onSaved={onSaved}/>}
+  {/* enquiry_reply_minutes (20261218900000) shows once the server returns it as a number. */}
+  {typeof data.enquiry_reply_minutes==='number'&&<TimingSetting setting="enquiry_reply_minutes" s={data} serialize={queue.current!} onSaved={onSaved}/>}
  </PlaceCard>:null;
  const office=<ScreenState key="office" status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.')}} failed={{message:read.error,onRetry:read.retry}}>
   {data&&<div className="pm-settings__col">{notices}

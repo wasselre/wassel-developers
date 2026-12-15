@@ -9,7 +9,8 @@ describe('leasingHandoffMoments', () => {
   it('a repeat says it went to the open request; no note, no empty line', () => {
     const [m] = leasingHandoffMoments([{ id: 8, at: '2026-12-15T09:00:00Z', by: null, source: 'chat', note: null, reused: true }], 'en');
     expect(m.title).toBe('Sent to the leasing team');
-    expect(m.line).toBe('Added to the request already open with the leasing team');
-    expect(leasingHandoffMoments([{ id: 9, at: 'x', by: null, source: 'chat', note: null, reused: false }], 'ar')[0].line).toBeNull();
+    expect(m.line).toBe('From the chat · Added to the request already open with the leasing team');
+    expect(leasingHandoffMoments([{ id: 9, at: 'x', by: null, source: 'client', note: null, reused: false }], 'ar')[0].line).toBeNull();
+    expect(leasingHandoffMoments([{ id: 10, at: 'x', by: null, source: 'assistant', note: null, reused: false }], 'ar')[0].line).toBe('حوّله مساعد واتساب');
   });
 });

@@ -117,6 +117,11 @@ const linkedPeople = params.get('people') === 'some' ? [
 installSalesPreviewRpc(async (name, args) => {
   if (name === 'app_client_people') return linkedPeople;
   if (name === 'app_client_retirements') return retirements;
+  // «حُوّل لفريق التأجير» (?leasing=1): a first send with a long note, then a repeat with none.
+  if (name === 'app_client_leasing_handoffs') return params.get('leasing') === '1' ? [
+    { id: 2, at: new Date(Date.now() - 2 * 86_400_000).toISOString(), by: CLIENT_PAGE_REP_ID, source: 'chat', note: null, reused: true },
+    { id: 1, at: new Date(Date.now() - 9 * 86_400_000).toISOString(), by: CLIENT_PAGE_REP_ID, source: 'client', note: language === 'ar' ? 'يبحث عن شقة بثلاث غرف قرب محطة المترو، وميزانيته السنوية خمسون ألفاً، وموعد انتقاله بعد نهاية العام الدراسي · 3BR-near-metro-line-2' : 'Wants a three-bedroom flat near the metro, a yearly budget of fifty thousand, moving after the school year · شقة', reused: false },
+  ] : [];
   if (name === 'app_sales_owner_move_people') return ownerMove.people;
   if (name === 'app_sales_owner_move_summary') return ownerMove.summary((args.p_clients as string[])[0]!, args.p_to as string | null);
   if (name === 'app_sales_owner_move') {

@@ -5,6 +5,7 @@
  * header's view switch. «إنشاء عقد» opens the one-task lease creation whatever the filter (pm.leasing.create_lease);
  * «استفسار» still records a lead (pm.leasing.manage). Records open as before.
  */
+import {enquiryOverdue} from './leasingLate';
 import {useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
 import type {Row} from '@/lib/propertyManagement/api';
@@ -38,9 +39,6 @@ const STAGES:readonly LeasingGroup[]=['enquiries','viewings','applications','lea
 const STAGE_WORDS:Record<LeasingGroup,[string,string]>={enquiries:['استفسار','Enquiry'],viewings:['معاينة','Viewing'],applications:['طلب','Application'],leases:['عقد','Lease']};
 const STAGE_TABS:Record<LeasingGroup,[string,string]>={enquiries:['الاستفسارات','Enquiries'],viewings:['المعاينات','Viewings'],applications:['الطلبات','Applications'],leases:['العقود','Leases']};
 type Item=Row&{id:string;stage:LeasingGroup;rawId:string};
-
-/** How long past its next step an enquiry waits before it reads late (see lateReason). */
-const ENQUIRY_REPLY_WINDOW_MS=60*60*1000;
 
 /**
  * The record address. A plain id is read as before: a record of the stage the list is filtered to, else a lease (the
@@ -85,9 +83,8 @@ export default function LeasingPage(){
  const figures:KeyFigureItem[]=(['leases','enquiries','viewings','applications'] as const).map(s=>({key:s,label:t(...STAGE_TABS[s]),value:data?count(s):undefined,
   hint:s==='viewings'?t('المحجوزة وآخر 30 يوماً','Booked and the last 30 days'):s==='applications'?t('المرسلة وآخر 60 يوماً','Submitted and the last 60 days'):undefined}));
  const stageRows=searched.filter(row=>row.stage===stage),quickFilters=statuses?statuses.map(key=>{const unread=stage==='enquiries'&&!closed&&(CLOSED_ENQUIRY_STATUSES as readonly string[]).includes(key),pair=statusWords[key],base=pair?pair[isAr?0:1]:key,windowed=stage==='applications'&&APPLICATION_WINDOW.statuses.includes(key);return {key,label:unread?base:`${base}${windowed?' · '+APPLICATION_WINDOW.words[isAr?0:1]:''} (${stageRows.filter(row=>row.status===key).length})`};}):[];
- // An enquiry reads late an hour after its next step, as a new lead does in Sales (its alarm waits 60 minutes,
- // new_lead_waiting): one just sent by Sales or the assistant is due now, and is not late the moment it lands.
- const lateReason=(row:Item)=>row.stage==='enquiries'&&!leasingFinished(row.stage,row)&&row.next_step_at&&new Date(String(row.next_step_at)).getTime()+ENQUIRY_REPLY_WINDOW_MS<Date.now()?t('تأخرت الخطوة المحددة.','The next step is overdue.'):row.stage==='viewings'&&row.status==='booked'&&new Date(String(row.at)).getTime()<Date.now()?t('مرّ موعد المعاينة ولم تُسجّل نتيجتها.','The viewing time passed without a recorded result.'):row.stage==='leases'&&row.status==='active'&&row.ends_on&&String(row.ends_on).slice(0,10)<riyadhToday()?t('مرّ تاريخ نهاية العقد وما زال سارياً.','The lease end date has passed while it is still active.'):undefined;
+ // An enquiry sent by Sales or the assistant is due now but reads late only after its reply deadline (enquiryOverdue).
+ const lateReason=(row:Item)=>row.stage==='enquiries'&&!leasingFinished(row.stage,row)&&enquiryOverdue(row)?t('تأخرت الخطوة المحددة.','The next step is overdue.'):row.stage==='viewings'&&row.status==='booked'&&new Date(String(row.at)).getTime()<Date.now()?t('مرّ موعد المعاينة ولم تُسجّل نتيجتها.','The viewing time passed without a recorded result.'):row.stage==='leases'&&row.status==='active'&&row.ends_on&&String(row.ends_on).slice(0,10)<riyadhToday()?t('مرّ تاريخ نهاية العقد وما زال سارياً.','The lease end date has passed while it is still active.'):undefined;
  const who=(row:Item)=>row.stage==='applications'?String((row.party as Row|null)?.name??''):row.stage==='leases'?[row.number,((row.tenants??[]) as Row[]).map(person=>person.name).filter(Boolean).join(isAr?'، ':', ')].filter(Boolean).join(' · '):String(row.name??'');
  const when=(row:Item)=>row.stage==='enquiries'?row.next_step_at:row.stage==='viewings'?row.at:row.stage==='applications'?row.created_at:row.ends_on;
  // P13 at the app's width (about 972 px at 1366): the stage leads the date cell, and dates drop the weekday, so a row

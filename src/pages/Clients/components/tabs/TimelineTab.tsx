@@ -7,7 +7,7 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 import { useAppStore } from '@/stores/appStore';
-import { leasingHandoffMoments, loadLeasingHandoffs, type LeasingHandoff } from '../../lib/leasingHandoffs';
+import { LEASING_HANDOFF_EVENT, leasingHandoffMoments, loadLeasingHandoffs, type LeasingHandoff } from '../../lib/leasingHandoffs';
 import { loadRetirements, retirementMoments, type Retirement, type RetirementMoment } from '../../lib/retirements';
 import { when } from './tabParts';
 import { CorrectOutcomeButton } from '../outcome/CorrectOutcomeButton';
@@ -51,12 +51,15 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
     void loadRetirements(view.id).then((list) => { if (current) setRetirements(Array.isArray(list) ? list : []); }, () => undefined);
     return () => { current = false; };
   }, [view.id, view.isRetired]);
-  // Each time they were sent to the leasing team; where it can't be read (no Property Management), nothing is added.
+  // Each time they were sent to the leasing team; where the list can't be read, the rest of the activity stays as it is.
   const [handoffs, setHandoffs] = useState<LeasingHandoff[]>([]);
   useEffect(() => {
     let current = true;
-    void loadLeasingHandoffs(view.id).then((list) => { if (current) setHandoffs(Array.isArray(list) ? list : []); }, () => undefined);
-    return () => { current = false; };
+    const read = () => { void loadLeasingHandoffs(view.id).then((list) => { if (current) setHandoffs(Array.isArray(list) ? list : []); }, () => undefined); };
+    read();
+    // A send from this page or a chat beside it shows here at once (review BW-P3-4).
+    window.addEventListener(LEASING_HANDOFF_EVENT, read);
+    return () => { current = false; window.removeEventListener(LEASING_HANDOFF_EVENT, read); };
   }, [view.id]);
   // Follow-ups say what they are (type, status, result, why, what came next)
   // and sit on the day they were done, cancelled or are due.

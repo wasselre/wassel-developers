@@ -10,7 +10,7 @@ import { useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useHas } from '@/lib/access/useAccess';
 import { useModules } from '@/lib/modules/useModules';
-import { routeRefusalWords, useRouteToLeasingApi, type RouteFrom } from '@/lib/units/routeToLeasing';
+import { announceLeasingHandoff, routeRefusalWords, useRouteToLeasingApi, type RouteFrom } from '@/lib/units/routeToLeasing';
 import './RouteToLeasing.css';
 
 /** Whether to offer the action: the key, and a company that has Property Management. */
@@ -61,7 +61,7 @@ export function RouteToLeasingOverlay({ open, from, refId, name, askName, onClos
     setBusy(true);
     try {
       const answer = await api.route(from, refId, askName ? person : null, note);
-      setBusy(false); setFailure(null); setSent({ reused: answer.reused === true, noted: !!note.trim() });
+      setBusy(false); setFailure(null); setSent({ reused: answer.reused === true, noted: !!note.trim() }); announceLeasingHandoff();
     } catch (error) {
       setBusy(false);
       setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: routeRefusalWords(error, language) }));

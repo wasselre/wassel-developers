@@ -55,6 +55,7 @@ export function StatePills({ u }: { u: Pick<Unit, 'occupancy' | 'lease_state' | 
 
 /** The developer's sales status in the person's words (the inventory's own labels). */
 export function salesStatus(code: unknown, isAr: boolean): string {
+  if (code === 'unknown') return '—'; // the sale status of a unit whose status the list does not know
   const o = STATUS_OPTIONS.find((x) => x.value === code);
   return o ? (isAr ? o.label_ar : o.label_en) : text(code);
 }

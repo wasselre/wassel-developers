@@ -252,6 +252,14 @@ components, media headers, buttons, authentication templates, supported language
   رابط الزر 1», «رمز العرض»). A saved broadcast or flow step whose template now takes more values, or an empty link
   ending, offer code or header value, is refused (`TEMPLATE_VALUES_CHANGED`) rather than sending «-»; a missing kept
   file fails that one recipient, never the whole batch.
+- **What uses a template:** before an edit (in the editor) and a delete (in its question), the screen lists the
+  unfinished broadcasts on the template's account and the flows whose steps send it (`uses`, `templateUses.ts`, the
+  server reads them for a holder of `templates.manage`). Changing the wording leaves them as they are; changing what
+  the template takes stops them until their values are filled again. A template keeps its shape (header kind and each
+  value it takes, `templateShape`) and when the shape last changed (`parts_changed_at`, trigger
+  `wa_template_shape_changed`, migration `20261219200000`); a broadcast's values carry `params_saved_at`, a flow's are
+  its published version's. A send of values saved before a change of shape is refused (`TEMPLATE_VALUES_CHANGED`), also
+  when their number still matches; Meta reformatting a template on refresh is not a change of shape.
 - **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
   and the quality Meta gives.
 - **Egress:** a template's edit names only the template, so the transport and egress guards bind it to a template

@@ -106,6 +106,24 @@ describe('sending a template with a picture header and a link ending', () => {
   });
 });
 
+describe('values saved before the template changed shape', () => {
+  const line = { open: true, active: true, wabaId: '102290129340398', phoneNumberId: '106540352242922', session: 'app_official_a' } as never;
+  it('are refused when the shape changed after they were saved, even with the same number of values', async () => {
+    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: '2026-12-15T10:00:00Z' };
+    await expect(sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-14T09:00:00Z' }, null, 'line-token'))
+      .rejects.toMatchObject({ status: 422, body: { code: 'TEMPLATE_VALUES_CHANGED' } });
+    expect(f.calls.some((c) => c.url.endsWith('/messages'))).toBe(false);
+  });
+
+  it('go when they were saved after the change, or the shape never changed', async () => {
+    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: '2026-12-15T10:00:00Z' };
+    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-15T11:00:00Z' }, null, 'line-token').catch(() => undefined);
+    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: null };
+    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-14T09:00:00Z' }, null, 'line-token').catch(() => undefined);
+    expect(f.calls.filter((c) => c.url.endsWith('/messages'))).toHaveLength(2);
+  });
+});
+
 describe('a template made at Meta (review BW-1, BW-4, BW-5)', () => {
   it('keeps its header file here with no call to Meta', async () => {
     f.row = { template_id: '1234567890123', components: imageOffer, header_file: null };

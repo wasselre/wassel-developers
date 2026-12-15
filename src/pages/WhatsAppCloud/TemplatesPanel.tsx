@@ -13,10 +13,11 @@ import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
-import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, loadTemplateUses, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
 import TemplateEditor, { ACCEPT, HEADER_FILE_MAX, readFile } from './TemplateEditor';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
+import TemplateUsesNote, { usesSummary, type UsesState } from './TemplateUsesNote';
 import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, keptFileFits, LANGUAGES, type Draft } from './templateDraft';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import { qualityLabel, rejectionLabel } from './format';
@@ -155,6 +156,16 @@ export default function TemplatesPanel() {
     }, t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'));
   };
   const editorRef = useRef<HTMLDivElement>(null);
+  // What sends the template being edited or deleted, read before Meta is asked.
+  const [uses, setUses] = useState<UsesState | null>(null);
+  const usesFor = draft?.templateId ?? removing?.template_id ?? null;
+  useEffect(() => {
+    if (!usesFor) { setUses(null); return; }
+    let live = true;
+    setUses({ status: 'loading' });
+    loadTemplateUses(usesFor).then((found) => { if (live) setUses({ status: 'ready', uses: found }); }, () => { if (live) setUses({ status: 'failed' }); });
+    return () => { live = false; };
+  }, [usesFor]);
   // The editor opens above the list: bring it into view and to the keyboard, or a press far down the list looks dead (review M2).
   useEffect(() => {
     if (!draft?.opened) return;
@@ -253,7 +264,7 @@ export default function TemplatesPanel() {
 
         {draft && (
           <div ref={editorRef} tabIndex={-1} aria-label={draft.templateId ? t('Edit template', 'تعديل القالب') : t('New template', 'قالب جديد')} className="outline-none">
-          <TemplateEditor ar={ar} fileProblem={fileProblem} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
+          <TemplateEditor ar={ar} fileProblem={fileProblem} usesNote={<TemplateUsesNote state={uses} ar={ar} />} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
             problem={problem} onSubmit={submit} onCancel={() => { setDraft(null); setFileProblem(null); }} onFileProblem={setFileProblem} />
           </div>
         )}
@@ -337,11 +348,11 @@ export default function TemplatesPanel() {
         open={removing !== null}
         onClose={() => setRemoving(null)}
         title={removing ? t(`Delete the template ${removing.name} (${languageName(removing.language, false)}) at Meta?`, `حذف القالب ${removing.name} (${languageName(removing.language, true)}) لدى ميتا؟`) : ''}
-        consequence={['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
+        consequence={[usesSummary(uses, ar), ['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
           ? t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
             'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
           : t('Meta removes it for every line on this account. It is not approved now, so nothing can send it. If it was approved before an edit, its name cannot be used again for 30 days.',
-            'تحذفه ميتا من كل خطوط هذا الحساب. ليس معتمداً الآن، فلا يُرسَل به شيء. إن كان معتمداً قبل تعديله، فلا يمكن استخدام اسمه مرة أخرى قبل 30 يوماً.')}
+            'تحذفه ميتا من كل خطوط هذا الحساب. ليس معتمداً الآن، فلا يُرسَل به شيء. إن كان معتمداً قبل تعديله، فلا يمكن استخدام اسمه مرة أخرى قبل 30 يوماً.')].filter(Boolean).join(' ')}
         actionLabel={t('Delete template', 'حذف القالب')}
         onConfirm={async () => {
           if (!removing) return;

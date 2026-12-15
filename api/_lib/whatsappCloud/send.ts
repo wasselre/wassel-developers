@@ -155,7 +155,8 @@ export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInp
 export async function sendCloudTemplate(
   line: CloudLineRecord,
   phone: string,
-  template: { name: string; language: string; bodyParams: string[] },
+  // `savedAt`: when a broadcast or a flow step saved these values; a template whose shape changed since refuses them.
+  template: { name: string; language: string; bodyParams: string[]; savedAt?: string | null },
   reference: string | null,
   token?: string,
 ): Promise<CloudSent> {
@@ -169,11 +170,14 @@ export async function sendCloudTemplate(
  * ending and the offer code (src/lib/whatsappCloud/templateParts.ts). `bodyParams` is the sender's whole list of values.
  * A template not in the list yet (made at Meta, not refreshed) fills its body only, as before.
  */
-async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[] }): Promise<unknown[]> {
-  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file')
+async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[]; savedAt?: string | null }): Promise<unknown[]> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file, parts_changed_at')
     .eq('waba_id', line.wabaId).eq('name', template.name).eq('language', template.language).maybeSingle();
   if (error) throw new HaberchatError(503, 'The template could not be read; it is tried again.', { code: 'TEMPLATE_UNREADABLE', retryable: true });
-  const row = data as { components: unknown; header_file: string | null } | null;
+  const row = data as { components: unknown; header_file: string | null; parts_changed_at?: string | null } | null;
+  if (row?.parts_changed_at && template.savedAt && Date.parse(row.parts_changed_at) > Date.parse(template.savedAt)) {
+    throw new HaberchatError(422, new TemplateValuesChanged().message, { code: 'TEMPLATE_VALUES_CHANGED' });
+  }
   if (!row) {
     return template.bodyParams.length > 0
       ? [{ type: 'body', parameters: template.bodyParams.map((text) => ({ type: 'text', text: text.trim() === '' ? '-' : text.slice(0, 1024) })) }]

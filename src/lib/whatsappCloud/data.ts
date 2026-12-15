@@ -53,6 +53,16 @@ export function createTemplate(wabaId: string, draft: { name: string; language: 
   return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_file: headerFile } : copyFrom ? { copy_from: copyFrom } : {}) } });
 }
 
+/** The unfinished broadcasts and the flows that send a template (names, states and times only). */
+export interface TemplateUses {
+  broadcasts: Array<{ id: string; name: string; status: string; scheduled_at: string | null }>;
+  flows: Array<{ id: string; name_ar: string; name_en: string; status: string; steps: number; live: boolean }>;
+}
+
+export function loadTemplateUses(templateId: string): Promise<TemplateUses> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'uses', template_id: templateId } });
+}
+
 /** Keeps the header file of a template made at Meta; no review, since a send only carries a link to it. */
 export function keepTemplateFile(templateId: string, headerFile: TemplateHeaderFile): Promise<{ template_id: string; header_file: string }> {
   return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'keep_file', template_id: templateId, header_file: headerFile } });

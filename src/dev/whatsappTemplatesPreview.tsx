@@ -68,6 +68,13 @@ window.fetch = async (input, init) => {
       Object.assign(row, { components: body.draft?.components, status: 'PENDING', ...(body.header_file ? { header_file: `${row.template_id}/header.mp4` } : {}) });
       return answer(row);
     }
+    if (body.action === 'uses') {
+      // The fileless video template is sent by a scheduled broadcast and a running flow; the others by nothing.
+      return answer(body.template_id === '900000000000002'
+        ? { broadcasts: [{ id: id(40), name: 'Weekend visits', status: 'scheduled', scheduled_at: new Date(Date.now() + 86_400_000).toISOString() }],
+            flows: [{ id: id(41), name_ar: 'متابعة الزيارة', name_en: 'Visit follow-up', status: 'active', steps: 1, live: true }] }
+        : { broadcasts: [], flows: [] });
+    }
     if (body.action === 'keep_file') {
       const row = rows.find((r) => r.template_id === body.template_id)!;
       row.header_file = `${row.template_id}/header.mp4`;

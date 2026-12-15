@@ -34,6 +34,17 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
   const db = getServiceSupabase();
   const lines = new Map<string, CloudLineRecord | null>();
   const downLines = new Set<string>();
+  // When each broadcast's values were saved: a template whose shape changed since refuses them (TEMPLATE_VALUES_CHANGED).
+  const savedAt = new Map<string, string | null>();
+  const savedOf = async (id: string) => {
+    if (!savedAt.has(id)) {
+      const { data: b, error: readError } = await db.from('app_whatsapp_broadcasts').select('params_saved_at, created_at').eq('id', id).maybeSingle();
+      if (readError) throw new Error(`Broadcast: ${readError.message}`);
+      const row = b as { params_saved_at: string | null; created_at: string } | null;
+      savedAt.set(id, row?.params_saved_at ?? row?.created_at ?? null);
+    }
+    return savedAt.get(id) ?? null;
+  };
   const started = Date.now();
 
   while (Date.now() - started < budgetMs) {
@@ -77,7 +88,7 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
       const params = row.params.map((p) => interpolate(p, scope));
       const reference = `broadcast:${row.broadcast_id}:${row.chat_wid}`;
       try {
-        const sent = await sendCloudTemplate(line, phone, { name: row.template_name, language: row.template_language, bodyParams: params }, reference);
+        const sent = await sendCloudTemplate(line, phone, { name: row.template_name, language: row.template_language, bodyParams: params, savedAt: await savedOf(row.broadcast_id) }, reference);
         await done(sent.wid, null, false);
         await recordOutboundMessage({
           chatWid: row.chat_wid,

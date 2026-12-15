@@ -33,7 +33,7 @@ export function readFile(file: File): Promise<{ type: string; data: string; name
   });
 }
 
-export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, onSubmit, onCancel, onFileProblem }: {
+export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, usesNote, onSubmit, onCancel, onFileProblem }: {
   ar: boolean;
   draft: Draft;
   setDraft: (draft: Draft) => void;
@@ -47,6 +47,8 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
   onFileProblem: (message: string | null) => void;
   /** A refused file, said beside the file box as well as under the send button (review M3). */
   fileProblem?: string | null;
+  /** While editing: the broadcasts and flows that send this template (TemplateUsesNote). */
+  usesNote?: ReactNode;
 }) {
   const t = (en: string, arText: string) => (ar ? arText : en);
   const editing = draft.templateId !== null;
@@ -91,6 +93,7 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
   return (
     <div className="wa-tpl" data-editing={editing ? 'yes' : 'no'}>
       <div className="wa-tpl__form">
+        {editing && usesNote}
         <div className="wa-tpl__grid">
           {editing ? (
             <TextField label={t('Account', 'الحساب')} value={accounts.find((a) => a.waba_id === draft.wabaId)?.verified_name ?? draft.wabaId} disabled onChange={() => undefined}

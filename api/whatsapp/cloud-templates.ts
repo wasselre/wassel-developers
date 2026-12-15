@@ -6,6 +6,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  *                                                        its file { type, data (base64), name? }, at most 3 MB
  *   { action: 'edit', template_id, draft, header_file? } change a template and send it back to review
  *   { action: 'keep_file', template_id, header_file }    keep the file of a template made at Meta; no review
+ *   { action: 'uses', template_id }                      the unfinished broadcasts and the flows that send it
  *   create may name `copy_from` (a template id): a copy reuses that template's kept header file
  *   { action: 'delete', waba_id, name, template_id? }    delete one language, or every one
  *
@@ -18,6 +19,7 @@ import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { holdsAny, requirePermission } from '../_lib/workspaceAccess.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
 import { HaberchatError } from '../_lib/whatsappTypes.js';
+import { templateUses } from '../_lib/whatsappCloud/templateUses.js';
 import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, syncTemplates } from '../_lib/whatsappCloud/templates.js';
 import { appUserIdFor } from '../_lib/appUser.js';
 import { headerFileFrom } from '../_lib/whatsappCloud/templateMedia.js';
@@ -64,6 +66,11 @@ async function handler(req: Request): Promise<Response> {
           return jsonError(400, 'An edit needs the template and its parts');
         }
         return jsonOk(await editTemplate(templateId, { category, components: draft.components }, undefined, headerFileFrom(input?.header_file)));
+      }
+      if (action === 'uses') {
+        const templateId = typeof input?.template_id === 'string' && /^[0-9]{1,30}$/.test(input.template_id) ? input.template_id : '';
+        if (!templateId) return jsonError(400, 'Which template?');
+        return jsonOk(await templateUses(templateId));
       }
       if (action === 'keep_file') {
         const templateId = typeof input?.template_id === 'string' && /^[0-9]{1,30}$/.test(input.template_id) ? input.template_id : '';

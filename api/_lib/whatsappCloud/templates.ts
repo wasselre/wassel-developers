@@ -9,7 +9,7 @@ import { cloudLines, type CloudLineRecord } from './lines.js';
 import { refusalFor } from './send.js';
 import { tokenForLine } from './token.js';
 import { cloudAppId } from '../../../src/lib/isolation/whatsappCloud.js';
-import { HEADER_FILE_TYPES, templateLayout, type HeaderMedia } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { HEADER_FILE_TYPES, templateLayout, templateShape, type HeaderMedia } from '../../../src/lib/whatsappCloud/templateParts.js';
 import { dropHeaderFiles, keepHeaderFile, readHeaderFile, type HeaderFile } from './templateMedia.js';
 
 interface MetaTemplate {
@@ -51,6 +51,8 @@ export function templateRow(wabaId: string, t: MetaTemplate): Record<string, unk
     category: typeof t.category === 'string' ? t.category : 'UNKNOWN',
     status: typeof t.status === 'string' ? t.status : 'UNKNOWN',
     components: Array.isArray(t.components) ? t.components : [],
+    // The trigger wa_template_shape_changed dates a change of shape, so values saved before it are refused.
+    parts_shape: templateShape(templateLayout(Array.isArray(t.components) ? t.components as never : [])),
     quality_score: typeof t.quality_score?.score === 'string' ? t.quality_score.score : null,
     rejected_reason: typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason.slice(0, 400) : null,
     synced_at: new Date().toISOString(),

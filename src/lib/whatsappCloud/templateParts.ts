@@ -110,6 +110,14 @@ export class TemplateFileMissing extends Error {
   constructor() { super('This template starts with a file, and no file is kept for it. Add one in Templates.'); }
 }
 
+/**
+ * The header kind and each value the template takes, in order. Values saved for one shape do not fit another even when
+ * their number matches (a body value added and a link ending removed); the wording may change freely.
+ */
+export function templateShape(layout: TemplateLayout): string {
+  return `${layout.headerMedia ?? 'none'}|${templateFields(layout).map((f) => `${f.kind}:${f.index}`).join(',')}`;
+}
+
 /** The template takes more values than were saved with the broadcast, flow step or message. */
 export class TemplateValuesChanged extends Error {
   constructor() { super('The template changed since its values were filled in. Open the broadcast or flow step and fill its values again.'); }

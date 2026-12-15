@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fieldLabel, templateFields, templateLayout, templateSendComponents, TemplateFileMissing, TemplateValuesChanged } from './templateParts';
+import { fieldLabel, templateFields, templateLayout, templateSendComponents, templateShape, TemplateFileMissing, TemplateValuesChanged } from './templateParts';
 
 const offer = [
   { type: 'HEADER', format: 'IMAGE' },
@@ -68,5 +68,15 @@ describe("a template's parts", () => {
     expect(() => templateSendComponents(templateLayout(offer), ['Sara', 'Malqa', '900,000', ' ', 'SPRING'], file)).toThrow(TemplateValuesChanged);
     // An empty body value is still Meta's to judge, as before.
     expect(() => templateSendComponents(templateLayout(offer), ['', 'Malqa', '900,000', 'a-12', 'SPRING'], file)).not.toThrow();
+  });
+
+  it('gives a different shape when a body value replaces a link ending, though the count is the same', () => {
+    const before = templateLayout([{ type: 'BODY', text: 'Hi {{1}}, see it.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'See', url: 'https://example.com/u/{{1}}' }] }]);
+    const after = templateLayout([{ type: 'BODY', text: 'Hi {{1}}, units at {{2}} now.' }]);
+    expect(templateFields(before)).toHaveLength(templateFields(after).length);
+    expect(templateShape(before)).toBe('none|body:1,url:0');
+    expect(templateShape(after)).not.toBe(templateShape(before));
+    // Wording alone keeps the shape.
+    expect(templateShape(templateLayout([{ type: 'BODY', text: 'Hello {{1}}, have a look.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Open', url: 'https://example.com/v/{{1}}' }] }]))).toBe(templateShape(before));
   });
 });

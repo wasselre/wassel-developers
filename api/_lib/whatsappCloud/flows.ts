@@ -174,7 +174,7 @@ async function setTags(flowId: string, chatRecordId: string | null, chatWid: str
   for (const key of remove) tags.delete(key);
 }
 
-async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowAction, tags: Set<string>): Promise<Applied> {
+async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowAction, tags: Set<string>, publishedAt: string | null = null): Promise<Applied> {
   const phone = phoneOf(run.chat_wid);
   const reference = `flow:${run.id}:${action.node}:${run.state.steps}`;
   try {
@@ -197,7 +197,7 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
         sent = await sendCloudList(line, phone, { body: action.text, header: action.header, footer: action.footer }, action.button, action.rows, reference);
         break;
       case 'template':
-        sent = await sendCloudTemplate(line, phone, { name: action.name, language: action.language, bodyParams: action.params }, reference);
+        sent = await sendCloudTemplate(line, phone, { name: action.name, language: action.language, bodyParams: action.params, savedAt: publishedAt }, reference);
         break;
       case 'tag':
         await setTags(run.flow_id, run.chat_record_id, run.chat_wid, action.add, action.remove, tags);
@@ -266,7 +266,7 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
   if (!run) return;
 
   const [{ data: flow, error: flowError }, line] = await Promise.all([
-    db().from('app_whatsapp_flows').select('id, status, published_graph').eq('id', run.flow_id).maybeSingle(),
+    db().from('app_whatsapp_flows').select('id, status, published_graph, published_at').eq('id', run.flow_id).maybeSingle(),
     cloudLineBySession(run.session_name),
   ]);
   if (flowError) throw new Error(`Flows: ${flowError.message}`);
@@ -308,7 +308,7 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
     }
     for (const action of step.actions) {
       if (!(await stillMine(run, leaseToken, now))) return;
-      const applied = await applyAction({ ...run, state }, line, action, tags);
+      const applied = await applyAction({ ...run, state }, line, action, tags, (flow as { published_at?: string | null }).published_at ?? null);
       if (applied.ok) continue;
       if (applied.retry) {
         // Nothing after this send happened; the timer runs the same step again.

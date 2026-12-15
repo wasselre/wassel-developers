@@ -5,7 +5,7 @@
  * checks: no sideways scroll, tap sizes (44 on a phone, 40 on a computer), contrast and text size, no browser dropdown
  * or date box, Latin digits, no request to another origin; and the flows: the list, a new template with a picture
  * header and a link button (the send button says what is missing), a verification-code template, and editing a
- * template whose header file is not kept here. Exits 1 on failure.
+ * template whose header file is not kept here, with what sends it listed first. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -169,7 +169,9 @@ async function checkTemplates(page, origin, width, lang) {
   results.push(await checkBasics(page, `${label}-sheet`, width));
   await page.getByRole('button', { name: w('Edit', 'تعديل'), exact: true }).last().click();
   await editor.waitFor({ state: 'visible' });
-  await must(page, `${label}-edit`, [w('Meta keeps the name.', 'تحتفظ ميتا بالاسم.'), w('Choose the header file', 'اختر ملف العنوان')]);
+  await page.getByText(w('In use now', 'يُستخدم الآن'), { exact: true }).first().waitFor({ state: 'visible' });
+  await must(page, `${label}-edit`, [w('Meta keeps the name.', 'تحتفظ ميتا بالاسم.'), w('Choose the header file', 'اختر ملف العنوان'),
+    'Weekend visits', w('Visit follow-up', 'متابعة الزيارة'), w('Changing the wording leaves them as they are.', 'تغيير النص لا يمسّها.')]);
   // The editor opened above the list comes into view and takes the keyboard (review M2).
   await page.waitForTimeout(700);
   if (!(await page.evaluate(() => { const r = document.querySelector('.wa-tpl')?.getBoundingClientRect(); return Boolean(r && r.top < window.innerHeight && r.bottom > 0) && document.activeElement?.contains(document.querySelector('.wa-tpl')); }))) throw new Error(`${label}-edit: the editor is not in view with focus`);

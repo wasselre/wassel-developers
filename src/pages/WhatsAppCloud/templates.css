@@ -14,3 +14,6 @@
 .wa-tpl__button-kind { grid-column: 1 / -1; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
 .wa-tpl__add, .wa-tpl__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 .wa-tpl__problem { color: var(--standard-danger); }
+.wa-tpl__uses { display: grid; gap: var(--standard-space-4, 4px); padding: var(--standard-space-12, 12px); border: 1px solid var(--standard-sand); border-radius: var(--standard-radius-12); min-width: 0; }
+.wa-tpl__uses ul { display: grid; gap: 2px; margin: 0; padding-inline-start: 1.25rem; list-style: disc; overflow-wrap: anywhere; }
+.wa-tpl__uses-title { font-weight: 700; }

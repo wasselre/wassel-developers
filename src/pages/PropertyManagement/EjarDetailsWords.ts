@@ -60,6 +60,8 @@ export const options = (words: Words, isAr: boolean) => Object.entries(words).ma
 export const PAPER_ROLES: Words = {
   title_deed: ['صورة الصك', 'Title deed scan'],
   proxy_document: ['وكالة', 'Proxy document (wakala)'],
+  // Kept by the send to Ejar once Ejar registers the lease (migration 20261228300000); never attached by hand.
+  ejar_contract: ['عقد إيجار الموثّق', 'Registered Ejar contract'],
 };
 
 /** Refusals these screens can meet that the shared words do not cover yet. */

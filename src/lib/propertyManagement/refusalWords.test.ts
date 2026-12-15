@@ -105,7 +105,8 @@ describe('property management refusals: words for every code', () => {
   it('an Ejar step and the office link each say what stops them (the link\'s words never answer a step)', () => {
     const sentences = FILES.filter((n) => PM_FILE.test(n)).flatMap((n) => [...readFileSync(DIR + n, 'utf8')
       .matchAll(/RAISE\s+EXCEPTION\s+'ejar_state: ([^']+)'/gi)].map((m) => m[1] ?? ''));
-    expect(new Set(sentences).size).toBe(5);
+    // Five from the ledger and the office link, two from sending a lease (*_pm_ejar_journey.sql).
+    expect(new Set(sentences).size).toBe(7);
     const general = pmError(new Error('ejar_state: something new'), false);
     for (const sentence of new Set(sentences)) {
       const en = pmError(new Error(`ejar_state: ${sentence}`), false);

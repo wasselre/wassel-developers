@@ -34,7 +34,7 @@ describe('one bar of seven sections', () => {
   it('puts every existing page in its section, at its old address', () => {
     const at: Record<string, string> = {
       '/m': 'home', '/m/readiness': 'home',
-      '/m/plans': 'plans', '/m/projects/123': 'plans',
+      '/m/plans': 'plans', '/m/projects/123': 'plans', '/m/clients': 'plans', '/m/clients/abc': 'plans',
       '/m/campaigns': 'campaigns', '/m/campaigns/9': 'campaigns', '/m/rules/5': 'campaigns', '/m/spend': 'campaigns', '/m/connections': 'campaigns',
       '/m/content/9': 'content', '/m/my-work': 'content', '/m/studio/brand': 'content', '/m/studio/designer/learn': 'content', '/m/studio/brochures': 'content',
       '/m/library': 'content', '/m/calendar': 'content', '/m/publishing': 'content', '/m/social': 'content',

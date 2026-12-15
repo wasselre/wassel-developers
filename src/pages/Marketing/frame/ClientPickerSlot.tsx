@@ -7,6 +7,8 @@
  * «كل العملاء», and the chosen client is the address's ?client=, which the shell carries to every section link as it
  * carries ?project=. mkt-clients owns this file's body.
  */
+import { ClientPicker } from '../clients/ClientPicker';
+
 export function ClientPickerSlot(): JSX.Element | null {
-  return null;
+  return <ClientPicker />;
 }

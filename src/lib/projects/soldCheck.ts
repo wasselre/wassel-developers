@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { mergeRecordBatch } from '@/lib/realtime/mergeHandlers';
 import { unitRecordTitle } from './unitTitle';
+import { commercialStatus } from '@/lib/inventory/commercial';
 
 /** Longer than this and the save goes on as if nothing was asked: a slow connection never blocks an appointment. */
 const READ_LIMIT_MS = 3_000;
@@ -36,7 +37,7 @@ export async function unitsSoldNow(ids: string[]): Promise<Array<{ id: string; l
       readUnits(ids, stop.signal),
       new Promise<never>((_, reject) => { timer = setTimeout(() => { stop.abort(); reject(new Error('no answer in time')); }, READ_LIMIT_MS); }),
     ]);
-    const sold = rows.filter((row) => ids.includes(row.id) && row.data.unit_status === 'sold');
+    const sold = rows.filter((row) => ids.includes(row.id) && commercialStatus(row) === 'sold');
     if (sold.length) mergeRecordBatch(sold.map((row) => ({ event: 'UPDATE' as const, row })), useAppStore.setState as Parameters<typeof mergeRecordBatch>[1]);
     const { records, language } = useAppStore.getState();
     return sold.map((row) => ({ id: row.id, label: unitRecordTitle(records[row.model_id], row, language === 'ar') }));

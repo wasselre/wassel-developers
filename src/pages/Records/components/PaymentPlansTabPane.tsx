@@ -15,6 +15,10 @@ import {
 } from '@/lib/projects/paymentPlans';
 import { downloadPdf, type ChatPdfContext } from '@/lib/projects/sendPdfToChat';
 import SendPaymentPlansModal from '@/pages/Chats/components/SendPaymentPlansModal';
+import { arabicCount, type ArabicNoun } from '@/lib/arabicCount';
+
+const PLANS: ArabicNoun = { one: 'خطة واحدة', two: 'خطتان', few: 'خطط', many: 'خطة', other: 'خطة', zero: 'لا خطط' };
+const UNITS: ArabicNoun = { one: 'وحدة واحدة', two: 'وحدتين', few: 'وحدات', many: 'وحدة', other: 'وحدة' };
 
 /**
  * "Payment Plans" tab. Two modes, chosen by the host record's model:
@@ -183,10 +187,10 @@ export default function PaymentPlansTabPane({
           <p className="text-xs text-charcoal/50">
             {isProject
               ? isAr
-                ? `${rows.length} خطة متاحة · أقل دفعة مقدمة ${entryDown}% · محسوبة من ${unitsOfProject.length} وحدة`
+                ? `${arabicCount(rows.length, PLANS)} · أقل دفعة مقدمة ${entryDown}% · محسوبة من ${arabicCount(unitsOfProject.length, UNITS)}`
                 : `${rows.length} plans available · entry down payment ${entryDown}% · rolled up from ${unitsOfProject.length} units`
               : isAr
-                ? `${rows.length} خطة لهذه الوحدة · أقل دفعة مقدمة ${entryDown}%`
+                ? `${arabicCount(rows.length, PLANS)} لهذه الوحدة · أقل دفعة مقدمة ${entryDown}%`
                 : `${rows.length} plans on this unit · entry down payment ${entryDown}%`}
           </p>
           {/* Off-plan disclosure — a payment plan is a timing conversation, so

@@ -22,6 +22,7 @@ import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Building2, Pencil } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { recordTitle } from '@/lib/documents/links';
+import { commercialStatus } from '@/lib/inventory/commercial';
 import { modelByName, fieldByCandidates } from '@/lib/projects/projectView';
 import { unitRecordTitle, unitTitleById } from '@/lib/projects/unitTitle';
 import type { AppModel, AppRecord, ModelField } from '@/types';
@@ -97,7 +98,7 @@ export function useProjectUnitsPicker({
 
   const soldUnits = useMemo(() => {
     if (!soldLocked || !unitsModel) return [];
-    return (records[unitsModel.id] ?? []).filter((r) => unitIds.includes(r.id) && r.data.unit_status === 'sold')
+    return (records[unitsModel.id] ?? []).filter((r) => unitIds.includes(r.id) && commercialStatus(r) === 'sold')
       .map((r) => ({ id: r.id, label: unitRecordTitle(records[unitsModel.id], r, isAr) }));
   }, [soldLocked, unitsModel, records, unitIds, isAr]);
 

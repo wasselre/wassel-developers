@@ -50,6 +50,11 @@ describe("commercial inventory", () => {
     expect(commercialStatus(record({ unit_status: "under_offer", sale_paused_for_repair: true, sale_closed_by_lease: true }))).toBe("leased");
     expect(commercialStatus(record({ unit_status: "blocked", sale_paused_for_repair: true }))).toBe("blocked");
     expect(inventoryTotals([repair])).toMatchObject({ under_repair: 1, open: 0, sellableValue: 0 });
+    expect(commercialStatus(record({ unit_status: "requested_reservation", sale_paused_for_repair: true }))).toBe("under_repair");
+    const unfit = record({ unit_status: "available", sale_paused_for_repair: true, sale_paused_unfit: true });
+    expect(commercialStatus(unfit)).toBe("not_usable");
+    expect(inventoryTotals([unfit])).toMatchObject({ not_usable: 1, open: 0 });
+    expect(commercialStatus(record({ unit_status: "available", sale_status: "leased" }))).toBe("leased");
   });
   it("shows requested reservations separately and keeps them open until confirmation", () => {
     expect(inventoryTotals([record({unit_status:"requested_reservation",total_price:100}),record({unit_status:"reserved",total_price:200})])).toMatchObject({requested_reservation:1,reserved:1,open:1,sellableValue:100,unknown:0});

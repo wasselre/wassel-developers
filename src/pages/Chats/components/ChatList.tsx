@@ -6,10 +6,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { chatPath, useChatsBasePath } from '../chatsBasePath';
 import { RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { usePermission } from '@/hooks/usePermission';
 import StartChatModal from './StartChatModal';
 import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
 import { deviceIdString, matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
+import { linkedClientChat } from '../lib/clientChat';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { chatLineKindOf, chatLineRows, hasBothLineKinds, isOperationsChat, LINE_KIND_TONE, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
@@ -319,7 +321,12 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     });
   }, [lineChats, search, clientOf, advertiserOf, contactOf, officerOf]);
 
-  const clientChats = useMemo(() => searched.filter((r) => clientOf(r) !== null), [searched, clientOf]);
+  // A client's chat whose client record cannot load for this person still files under Clients (linkedClientChat).
+  const canReadClients = usePermission(clientsModel?.id ?? '', 'view');
+  const isClientChat = useCallback((chat: AppRecord) => clientOf(chat) !== null
+    || (!isOperationsChat(chat.data as Record<string, unknown>, waDevices) && linkedClientChat(chat.data as Record<string, unknown>, canReadClients)),
+  [clientOf, canReadClients, waDevices]);
+  const clientChats = useMemo(() => searched.filter(isClientChat), [searched, isClientChat]);
 
   // Clients whose WhatsApp follow-up is parked WAITING on the customer
   // (message_sent_waiting_response). Derived, never stored on the chat: the
@@ -357,9 +364,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   // A chat can be both a client and an advertiser, so tab counts overlap
   // by design — "Other" is strictly none of client, advertiser or operations.
   const otherChats = useMemo(
-    () => searched.filter((r) => clientOf(r) === null && advertiserOf(r) === null
+    () => searched.filter((r) => !isClientChat(r) && advertiserOf(r) === null
       && !isOperationsChat(r.data as Record<string, unknown>, waDevices)),
-    [searched, clientOf, advertiserOf, waDevices],
+    [searched, isClientChat, advertiserOf, waDevices],
   );
 
   const visible = useMemo(() => {

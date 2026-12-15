@@ -43,6 +43,14 @@ describe("commercial inventory", () => {
     expect(isOpenForSale(leased("available"))).toBe(false);
     expect(commercialStatus(leased("available"))).toBe("leased");
   });
+  it("shows a unit under repair apart, not open; a lease comes first", () => {
+    const repair = record({ unit_status: "available", total_price: 100, sale_paused_for_repair: true });
+    expect(commercialStatus(repair)).toBe("under_repair");
+    expect(isOpenForSale(repair)).toBe(false);
+    expect(commercialStatus(record({ unit_status: "under_offer", sale_paused_for_repair: true, sale_closed_by_lease: true }))).toBe("leased");
+    expect(commercialStatus(record({ unit_status: "blocked", sale_paused_for_repair: true }))).toBe("blocked");
+    expect(inventoryTotals([repair])).toMatchObject({ under_repair: 1, open: 0, sellableValue: 0 });
+  });
   it("shows requested reservations separately and keeps them open until confirmation", () => {
     expect(inventoryTotals([record({unit_status:"requested_reservation",total_price:100}),record({unit_status:"reserved",total_price:200})])).toMatchObject({requested_reservation:1,reserved:1,open:1,sellableValue:100,unknown:0});
   });

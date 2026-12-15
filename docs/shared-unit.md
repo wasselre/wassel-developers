@@ -93,6 +93,10 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   (`commercialStatus` in `src/lib/inventory/commercial.ts`): the unit shows «مؤجرة», is counted apart, and is left
   out of what is open for sale (the reservation tool, the units browser in chats, the "open" filter and the sellable
   value). A reservation or sale already made keeps its own status.
+- **A repair pause shows on the list** (`20261223100000_unit_repair_pause_list.sql`). A unit under repair or not fit to
+  live in carries `sale_paused_for_repair`, kept from the PM unit's readiness and its open repairs that stop letting.
+  The list shows an available or under-offer unit with it as «تحت الصيانة», not open for sale; a lease comes first.
+  The project's `inventory_counts` count `leased` and `under_repair` apart the same way.
 - The check reads the list's statuses from `src/lib/inventory/commercial.ts`, so a new status fails it until it has
   its reading.
 ## People

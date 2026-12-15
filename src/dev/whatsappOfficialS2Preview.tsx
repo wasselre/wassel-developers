@@ -1,6 +1,6 @@
 // Sales V1 S2 local preview: the official sign-up readiness card and Broadcasts with Meta spend
 // (route 3), on sample data with no database and no network. ?lang=en, ?state=waiting|ready|failed,
-// ?spend=failed, ?screen=readiness|broadcasts.
+// ?spend=failed, ?results=failed, ?screen=readiness|broadcasts.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -58,6 +58,32 @@ const loadReadiness = async (): Promise<Readiness> => {
 
 // ---------------------------------------------------------------- an in-memory stand-in for Broadcasts
 
+// 212 sample recipients of the open-house broadcast: most delivered or read, some answered, a few not reached.
+const NAMES = ['أحمد العتيبي', 'سارة القحطاني', 'فهد الشمري', 'نورة الدوسري', 'خالد الزهراني', 'Maria Santos', 'ريم الحربي', 'عبدالله المطيري'];
+const ERRORS: Array<Record<string, unknown>> = [{ code: 131049 }, { code: 131026 }, { code: 131050 }, { code: 'LINE_NOT_ACTIVE' }];
+function recipientsOf(broadcastId: string): Row[] {
+  const sent = Date.now() - 86_400_000 * 3;
+  const time = (minutes: number) => new Date(sent + minutes * 60_000).toISOString();
+  return Array.from({ length: 212 }, (_, index) => {
+    const status = index < 6 ? 'failed' : index < 8 ? 'skipped' : index < 150 ? 'read' : index < 205 ? 'delivered' : 'sent';
+    const reached = ['sent', 'delivered', 'read'].includes(status);
+    return {
+      broadcast_id: broadcastId, chat_wid: `9665${String(10_000_000 + index * 7919)}@c.us`, chat_record_id: id(3000 + index),
+      name: index % 9 === 4 ? null : `${NAMES[index % NAMES.length]}${index >= NAMES.length ? ` ${index}` : ''}`, status,
+      error: status === 'failed' ? ERRORS[index % ERRORS.length] : status === 'skipped' ? { reason: 'opted_out' } : null,
+      sent_at: reached ? time(0) : null, delivered_at: status === 'read' || status === 'delivered' ? time(1) : null,
+      read_at: status === 'read' ? time(5 + index) : null, failed_at: status === 'failed' ? time(2) : null,
+      replied_at: reached && index % 5 === 0 ? time(30 + index) : null, updated_at: time(400 - index),
+    };
+  });
+}
+const resultsFail = () => { if (params.get('results') === 'failed') throw new Error('Preview: set to fail.'); };
+const groupOf: Record<string, (row: Row) => boolean> = {
+  all: () => true, waiting: (r) => r.status === 'pending' || r.status === 'sending', reached: (r) => ['sent', 'delivered', 'read'].includes(String(r.status)),
+  delivered: (r) => r.status === 'delivered' || r.status === 'read', read: (r) => r.status === 'read', replied: (r) => !!r.replied_at,
+  failed: (r) => r.status === 'failed', skipped: (r) => r.status === 'skipped',
+};
+
 const tables: Record<string, Row[]> = {
   app_whatsapp_cloud_lines: [{ session_name: 'official_sales', waba_id: WABA, verified_name: 'Sample Homes' }],
   app_whatsapp_tags: [{ id: id(501), key: 'wants_visit', label_ar: 'يريد زيارة', label_en: 'Wants a visit', color: '#6B4226', version: 1 }],
@@ -68,8 +94,11 @@ const tables: Record<string, Row[]> = {
     { template_id: '900000000000003', waba_id: WABA, name: 'new_phase_offer', language: 'ar', category: 'MARKETING', status: 'PENDING', components: [{ type: 'BODY', text: 'أطلقنا المرحلة الجديدة بأسعار الإطلاق لفترة محدودة.' }] },
     { template_id: '900000000000004', waba_id: WABA, name: 'weekend_discount', language: 'en', category: 'MARKETING', status: 'REJECTED', components: [{ type: 'BODY', text: 'Big weekend discount on every unit.' }] },
   ],
-  app_whatsapp_broadcast_recipients: [...Array(190).fill({ status: 'delivered' }), ...Array(2).fill({ status: 'failed' })],
-  app_whatsapp_broadcasts: [{ id: id(701), name: 'دعوة المعرض', session_name: 'official_sales', template_name: 'open_house_invite', template_language: 'ar', params: [], audience: { include_tags: [id(501)], exclude_tags: [], wrote_within_days: null }, status: 'done', total: 212, scheduled_at: new Date(Date.now() - 86_400_000 * 3).toISOString(), version: 2, created_at: new Date().toISOString() }],
+  app_whatsapp_broadcast_recipients: recipientsOf(id(701)),
+  app_whatsapp_broadcasts: [
+    { id: id(701), name: 'دعوة المعرض', session_name: 'official_sales', template_name: 'open_house_invite', template_language: 'ar', params: [], audience: { include_tags: [id(501)], exclude_tags: [], wrote_within_days: null }, status: 'done', total: 212, scheduled_at: new Date(Date.now() - 86_400_000 * 3).toISOString(), version: 2, created_at: new Date().toISOString() },
+    { id: id(702), name: 'إطلاق المرحلة الثانية', session_name: 'official_sales', template_name: 'open_house_invite', template_language: 'ar', params: [], audience: { include_tags: [id(501)], exclude_tags: [], wrote_within_days: null }, status: 'scheduled', total: 40, scheduled_at: new Date(Date.now() + 86_400_000).toISOString(), version: 3, created_at: new Date().toISOString() },
+  ],
 };
 function query(table: string) {
   const builder = {
@@ -79,6 +108,21 @@ function query(table: string) {
   return builder;
 }
 const RPC: Record<string, (args: Row) => unknown> = {
+  app_whatsapp_broadcast_report: ({ p_broadcast }) => {
+    resultsFail();
+    const rows = tables.app_whatsapp_broadcast_recipients!.filter((r) => r.broadcast_id === p_broadcast);
+    return Object.fromEntries(Object.entries({ total: groupOf.all, ...groupOf }).map(([key, keep]) => [key, rows.filter(keep!).length]).filter(([key]) => key !== 'all'));
+  },
+  app_whatsapp_broadcast_recipient_list: ({ p_broadcast, p_filter, p_search, p_limit, p_offset }) => {
+    resultsFail();
+    const words = String(p_search ?? '').trim().toLowerCase();
+    const digits = words.replace(/\D/g, '');
+    const rows = tables.app_whatsapp_broadcast_recipients!
+      .filter((r) => r.broadcast_id === p_broadcast && (groupOf[String(p_filter)] ?? groupOf.all!)(r))
+      .filter((r) => !words || String(r.name ?? '').toLowerCase().includes(words) || (!!digits && String(r.chat_wid).includes(digits)))
+      .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    return rows.slice(Number(p_offset ?? 0), Number(p_offset ?? 0) + Number(p_limit ?? 50)).map((r) => ({ ...r, total: rows.length }));
+  },
   app_whatsapp_broadcast_spend_month: ({ p_month }) => params.get('spend') === 'failed' ? (() => { throw new Error('Preview: set to fail.'); })() : ({ month: p_month, paid: { marketing: 212, utility: 41, authentication: 0, other: 0 }, paid_total: 253, free_total: 380, unknown_total: 0 }),
 };
 const database = {
@@ -94,6 +138,14 @@ setPreviewBackend({ database, capability: { ...whatsappCloudCapability, inboundE
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
+  if (url.pathname === '/api/whatsapp/cloud-broadcast') {
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Row : {};
+    const row = tables.app_whatsapp_broadcasts!.find((b) => b.id === body.id);
+    if (body.action === 'unschedule' && row?.status === 'scheduled') {
+      Object.assign(row, { status: 'draft', scheduled_at: null, total: 0, version: Number(row.version) + 1 });
+      return new Response(JSON.stringify({ broadcast: row }), { status: 200 });
+    }
+  }
   if (url.pathname.startsWith('/api/')) return new Response(JSON.stringify({ error: 'The preview does not simulate this route.' }), { status: 404 });
   if (url.origin !== location.origin) throw new Error('Synthetic preview blocks remote requests.');
   return originalFetch(input, init);

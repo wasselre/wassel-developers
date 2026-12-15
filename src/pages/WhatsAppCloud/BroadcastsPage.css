@@ -208,6 +208,8 @@
 }
 
 .broadcasts-reach svg { color: var(--standard-copper); }
+/* Who the count leaves out, under it in the quieter colour. */
+.broadcasts-reach__out { display: block; font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); color: var(--standard-earth); }
 
 /* Cost review before scheduling. */
 .broadcasts-review {
@@ -265,7 +267,6 @@
   }
 }
 
-.broadcasts-results { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }
 
 /* Paid messages card. */
 .broadcasts-spend__links { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }

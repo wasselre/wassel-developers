@@ -12,13 +12,13 @@ import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { standardLinkClassName } from '@/components/ui/standard/Link';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
+import { BarChart3, ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import {
-  audienceCount, broadcastResults, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadHeldLines, loadTags, loadTemplates,
-  saveBroadcast, scheduleBroadcast, templateBody, templateSendError,
+  audienceCount, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadHeldLines, loadTags, loadTemplates,
+  saveBroadcast, scheduleBroadcast, templateBody, templateSendError, unscheduleBroadcast,
   type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
@@ -26,16 +26,13 @@ import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
 import BroadcastSpendCard, { META_PRICING_URL, metaWhatsAppBillingUrl } from './BroadcastSpendCard';
+import BroadcastResults from './BroadcastResults';
 import { TemplatePhone, templateMessage } from './TemplatePhone';
 import './BroadcastsPage.css';
 
 const STATUS: Record<CloudBroadcast['status'], [string, string, StatusTone]> = {
   draft: ['Draft', 'مسودة', 'sand'], scheduled: ['Scheduled', 'مجدولة', 'sand'], sending: ['Sending', 'قيد الإرسال', 'sand'],
   done: ['Sent', 'أُرسلت', 'success'], cancelled: ['Cancelled', 'أُلغيت', 'quiet'],
-};
-const RESULT: Record<string, [string, string, StatusTone]> = {
-  pending: ['waiting', 'بالانتظار', 'quiet'], sending: ['sending', 'قيد الإرسال', 'quiet'], sent: ['sent', 'أُرسلت', 'sand'], delivered: ['delivered', 'وصلت', 'success'],
-  read: ['read', 'قُرئت', 'success'], failed: ['failed', 'تعثرت', 'danger'], skipped: ['skipped', 'تُخطيت', 'quiet'],
 };
 /** Meta's template categories, in plain words. */
 const CATEGORY: Record<string, [string, string]> = {
@@ -108,10 +105,11 @@ export default function BroadcastsPage() {
   const [heldLines, setHeldLines] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reach, setReach] = useState<number | null>(null);
+  const [optedOut, setOptedOut] = useState(0);
   const [when, setWhen] = useState('');
   const [review, setReview] = useState<Review | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [results, setResults] = useState<Record<string, Record<string, number>>>({});
+  const [resultsFor, setResultsFor] = useState<CloudBroadcast | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string; attempt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -149,10 +147,10 @@ export default function BroadcastsPage() {
   useEffect(() => {
     if (!draft) return;
     const audience = draft.audience;
-    if (audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); return; }
+    if (audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); setOptedOut(0); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
-      void audienceCount(audience).then((result) => { if (alive) setReach(result.count); }).catch((error: unknown) => console.error('[broadcasts] audience:', error));
+      void audienceCount(audience).then((result) => { if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); } }).catch((error: unknown) => console.error('[broadcasts] audience:', error));
     }, 400);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [draft?.audience]);
@@ -163,7 +161,7 @@ export default function BroadcastsPage() {
     catch (error) { fail(error); }
     finally { setBusy(false); }
   };
-  const edit = (next: Draft) => { setReach(null); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
+  const edit = (next: Draft) => { setReach(null); setOptedOut(0); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
   const update = (next: Draft) => { setDraft(next); setReview(null); };
   const filled = draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0;
   const shown = templateMessage(chosen?.components ?? null);
@@ -198,14 +196,30 @@ export default function BroadcastsPage() {
     }, t('Scheduled. Messages go out from the time set.', 'جُدولت. تبدأ الرسائل من الموعد المحدد.'));
   };
 
-  const showResults = (id: string) => void broadcastResults(id).then((result) => setResults((all) => ({ ...all, [id]: result }))).catch(fail);
+  // A copy starts as a new draft with the same line, template, values and audience; nothing is saved until Save.
+  const duplicate = (broadcast: CloudBroadcast) => edit({
+    name: t(`Copy of ${broadcast.name}`, `نسخة من ${broadcast.name}`).slice(0, 120), session_name: broadcast.session_name,
+    template_name: broadcast.template_name, template_language: broadcast.template_language, params: [...broadcast.params],
+    audience: { include_tags: [...broadcast.audience.include_tags], exclude_tags: [...broadcast.audience.exclude_tags], wrote_within_days: broadcast.audience.wrote_within_days },
+  });
+  // A scheduled broadcast that has not started goes back to drafts and opens for editing.
+  const unschedule = (broadcast: CloudBroadcast) => void run(async () => {
+    const back = await unscheduleBroadcast(broadcast.id, broadcast.version);
+    edit({ ...back });
+  }, t('Back in drafts. Edit it, then review the cost and schedule it again.', 'عادت إلى المسودات. عدّلها ثم راجع التكلفة وجدولها من جديد.'));
+  const startedOrDue = (broadcast: CloudBroadcast) => broadcast.status === 'sending' || (!!broadcast.scheduled_at && Date.parse(broadcast.scheduled_at) <= Date.now());
   const rowActions = (broadcast: CloudBroadcast): ActionsMenuItem[] => {
     const draftRow = broadcast.status === 'draft';
     const running = ['scheduled', 'sending'].includes(broadcast.status);
     const items: ActionsMenuItem[] = [];
-    if (draftRow) items.push({ key: 'results', label: t('Results', 'النتائج'), onClick: () => showResults(broadcast.id), disabledReason: t('A draft has no results yet.', 'لا نتائج للمسودة بعد.') });
+    if (draftRow) items.push({ key: 'results', label: t('Results', 'النتائج'), onClick: () => setResultsFor(broadcast), disabledReason: t('A draft has no results yet.', 'لا نتائج للمسودة بعد.') });
     if (canSend) {
-      if (!draftRow) items.push({ key: 'open', label: t('Open', 'فتح'), onClick: () => edit({ ...broadcast }), disabledReason: t('Only a draft opens for editing.', 'تُفتح المسودة وحدها للتعديل.') });
+      if (!draftRow) items.push({ key: 'open', label: t('Open', 'فتح'), onClick: () => edit({ ...broadcast }), disabledReason: t('Only a draft opens for editing. A scheduled one goes back to drafts first.', 'تُفتح المسودة وحدها للتعديل. أعد المجدولة إلى المسودات أولاً.') });
+      items.push({ key: 'copy', label: t('Duplicate', 'نسخ'), onClick: () => duplicate(broadcast), disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : undefined });
+      if (!draftRow) items.push({ key: 'unschedule', label: t('Back to drafts', 'إعادة إلى المسودات'), onClick: () => unschedule(broadcast),
+        disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.')
+          : broadcast.status !== 'scheduled' ? t('Only a scheduled broadcast goes back to drafts.', 'تعود المجدولة وحدها إلى المسودات.')
+            : startedOrDue(broadcast) ? t('Its time has come, so sending may have started. Stop it instead.', 'حان موعدها وقد يكون الإرسال بدأ. أوقفها بدلاً من ذلك.') : undefined });
       items.push({ key: 'cancel', label: t('Cancel', 'إلغاء'), onClick: () => setConfirmation({ id: broadcast.id, action: 'cancel' }),
         disabledReason: busy ? t('Wait for the current step.', 'انتظر انتهاء الخطوة الحالية.') : draftRow ? undefined : t('Only a draft can be cancelled.', 'تُلغى المسودة وحدها.') });
       items.push({ key: 'stop', label: t('Stop', 'إيقاف'), onClick: () => setConfirmation({ id: broadcast.id, action: 'stop' }),
@@ -275,7 +289,8 @@ export default function BroadcastsPage() {
               onChange={(value) => { const digits = value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />
             <DateTimePicker label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')} value={when} from="00:00" to="23:30" clearable optional
               onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} />
-            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" />{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}</p>
+            <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
+              {reach !== null && optedOut > 0 && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}</span></p>
           </div>
           <div className="broadcasts-actions">
             <Button tone={review ? 'secondary' : 'main'} icon={<Send />} disabled={busy} disabledReason={missing || undefined} onClick={prepareReview}>{t('Review cost', 'مراجعة التكلفة')}</Button>
@@ -336,10 +351,10 @@ export default function BroadcastsPage() {
                 <div className="broadcasts-row__actions">
                   {broadcast.status === 'draft'
                     ? canSend && <Button tone="secondary" icon={<FolderOpen />} disabled={busy} onClick={() => edit({ ...broadcast })}>{t('Open', 'فتح')}</Button>
-                    : <Button tone="secondary" onClick={() => showResults(broadcast.id)}>{t('Results', 'النتائج')}</Button>}
+                    : <Button tone="secondary" icon={<BarChart3 />} onClick={() => setResultsFor(broadcast)}>{t('Results', 'النتائج')}</Button>}
                   <ActionsMenu ariaLabel={t(`More actions for ${broadcast.name}`, `إجراءات أخرى لـ ${broadcast.name}`)} items={rowActions(broadcast)} />
                 </div>
-                {(confirmation?.id === broadcast.id || results[broadcast.id]) && <div className="broadcasts-row__more">
+                {confirmation?.id === broadcast.id && <div className="broadcasts-row__more">
                   {confirmation?.id === broadcast.id && <>
                     <p className="broadcasts-line broadcasts-line--danger" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent. Some people in this round may still get it.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً، وقد تصل إلى بعض من في هذه الدفعة.')}</p>
                     <div className="broadcasts-actions">
@@ -349,16 +364,12 @@ export default function BroadcastsPage() {
                       <Button tone="secondary" disabled={busy} onClick={() => setConfirmation(null)}>{t('Keep broadcast', 'الاحتفاظ بالرسالة')}</Button>
                     </div>
                   </>}
-                  {results[broadcast.id] && <div className="broadcasts-results" aria-label={t('Results', 'النتائج')}>
-                    {Object.keys(results[broadcast.id] ?? {}).length === 0 ? <span className="broadcasts-quiet">{t('No results yet.', 'لا نتائج بعد.')}</span>
-                      : Object.entries(results[broadcast.id] ?? {}).map(([status, value]) => (
-                        <StatusChip key={status} tone={RESULT[status]?.[2] ?? 'quiet'}><bdi>{count(value, ar)}</bdi> {ar ? RESULT[status]?.[1] ?? status : RESULT[status]?.[0] ?? status}</StatusChip>))}
-                  </div>}
                 </div>}
               </li>
             ))}</ul>}
       </section>
       {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} />}
+      <BroadcastResults broadcast={resultsFor} onClose={() => setResultsFor(null)} />
     </div>
   );
 }

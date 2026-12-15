@@ -59,6 +59,7 @@ export async function afterStatus(status: CloudStatus): Promise<void> {
       p_message_id: status.messageId,
       p_status: status.status,
       p_error: first ? { code: first.code, title: first.title, details: first.details } : null,
+      p_at: status.at && Number.isFinite(Date.parse(status.at)) ? new Date(status.at).toISOString() : null,
     });
     if (error) throw new Error(error.message);
   } catch (err) {

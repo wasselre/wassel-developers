@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
-import { estimateCloudBroadcast, scheduleCloudBroadcast } from './broadcastBilling';
+import { estimateCloudBroadcast, scheduleCloudBroadcast, unscheduleCloudBroadcast } from './broadcastBilling';
 
 function backend(overrides: Record<string, unknown> = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -11,6 +11,7 @@ function backend(overrides: Record<string, unknown> = {}) {
       if (name === 'app_whatsapp_broadcast_estimate') return { data: { count: 3, price_sar: 0.2, total_sar: 0.6, currency: 'SAR', ...(overrides.estimate as object ?? {}) }, error: null };
       if (name === 'app_wallet_hold_open') return { data: overrides.hold ?? { ok: true, mode: 'shadow', charged_sar: 0 }, error: null };
       if (name === 'app_wallet_hold_release') return { data: { ok: true }, error: null };
+      if (name === 'app_whatsapp_broadcast_unschedule') return overrides.unscheduleError ? { data: null, error: overrides.unscheduleError } : { data: { broadcast: { id: args.p_id, status: 'draft' }, hold: overrides.unscheduleHold ?? null }, error: null };
       if (name === 'app_whatsapp_broadcast_schedule') return { data: { id: args.p_id, status: 'scheduled' }, error: overrides.scheduleError ?? null };
       return { data: null, error: null };
     }),
@@ -72,5 +73,30 @@ describe('broadcast estimate basis (S2 BW-S2-1)', () => {
     const db = backend({ estimate: { meta_price_sar: 0.1875, meta_total_sar: 0.56 } });
     await expect(estimateCloudBroadcast(input.id, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true }))
       .resolves.toMatchObject({ basis: 'wallet', price_sar: 0.2, total_sar: 0.6 });
+  });
+});
+
+describe('back to drafts', () => {
+  const back = { id: input.id, version: 3 };
+
+  it('returns the draft and makes no wallet call when nothing was held (route 3)', async () => {
+    const db = backend();
+    expect(await unscheduleCloudBroadcast(back, db)).toEqual({ id: input.id, status: 'draft' });
+    expect(db.calls).toEqual([{ name: 'app_whatsapp_broadcast_unschedule', args: { p_id: input.id, p_version: 3 } }]);
+  });
+
+  it('releases the hold the function handed back', async () => {
+    const db = backend({ unscheduleHold: `wa_bcast:${input.id}` });
+    await unscheduleCloudBroadcast(back, db);
+    const release = db.calls.find((call) => call.name === 'app_wallet_hold_release');
+    expect(release?.args).toMatchObject({ p_ref: `wa_bcast:${input.id}` });
+  });
+
+  it.each([
+    ['broadcast_started', 409, 'BROADCAST_STARTED'], ['broadcast_changed', 409, 'BROADCAST_CHANGED'],
+    ['broadcast_not_scheduled', 409, 'BROADCAST_NOT_SCHEDULED'], ['broadcast_not_found', 404, 'BROADCAST_NOT_FOUND'],
+  ])('says %s plainly', async (message, status, code) => {
+    const db = backend({ unscheduleError: { message } });
+    await expect(unscheduleCloudBroadcast(back, db)).rejects.toMatchObject({ status, body: { code } });
   });
 });

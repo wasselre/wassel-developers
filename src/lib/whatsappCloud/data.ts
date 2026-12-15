@@ -4,6 +4,7 @@
 
 import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
 import { cloudDatabase, cloudPreview, cloudFetch } from './client';
+import type { BroadcastRecipient, BroadcastReport, ResultGroup } from './broadcastResults';
 import { fieldLabel, templateFields, templateLayout } from './templateParts';
 
 function db() {
@@ -317,17 +318,29 @@ export async function loadBroadcasts(): Promise<CloudBroadcast[]> {
   return data as CloudBroadcast[];
 }
 
-/** Recipients by status, for the broadcasts this person can see. */
-export async function broadcastResults(id: string): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  const page = 1000;
-  for (let from = 0; ; from += page) {
-    const { data, error } = await db().from('app_whatsapp_broadcast_recipients').select('status').eq('broadcast_id', id).order('chat_wid').range(from, from + page - 1);
-    if (error) throw new Error(error.message);
-    for (const row of data as Array<{ status: string }>) counts[row.status] = (counts[row.status] ?? 0) + 1;
-    if ((data ?? []).length < page) break;
-  }
-  return counts;
+/** A broadcast's results in the page's groups, for the recipients this person can see. */
+export async function broadcastReport(id: string): Promise<BroadcastReport> {
+  const data = await rpc<Partial<BroadcastReport> | null>('app_whatsapp_broadcast_report', { p_broadcast: id });
+  const value = (key: keyof BroadcastReport) => Number(data?.[key] ?? 0) || 0;
+  return {
+    total: value('total'), waiting: value('waiting'), reached: value('reached'), delivered: value('delivered'), read: value('read'),
+    replied: value('replied'), failed: value('failed'), skipped: value('skipped'),
+  };
+}
+
+/** One page of a broadcast's recipients, newest change first, with how many match the filter and search. */
+export async function broadcastRecipients(id: string, filter: ResultGroup, search: string, offset: number, limit = 50): Promise<{ rows: BroadcastRecipient[]; total: number }> {
+  const data = await rpc<Array<BroadcastRecipient & { total: number | string }> | null>('app_whatsapp_broadcast_recipient_list', {
+    p_broadcast: id, p_filter: filter, p_search: search.trim() || null, p_limit: limit, p_offset: offset,
+  });
+  const rows = data ?? [];
+  return { rows: rows.map(({ total: _total, ...row }) => row), total: rows.length ? Number(rows[0]?.total ?? 0) : 0 };
+}
+
+/** A scheduled broadcast that has not started goes back to drafts, to be edited before it is sent. */
+export async function unscheduleBroadcast(id: string, version: number): Promise<CloudBroadcast> {
+  const answer = await cloudFetch<{ broadcast: CloudBroadcast }>('/api/whatsapp/cloud-broadcast', { body: { action: 'unschedule', id, version } });
+  return answer.broadcast;
 }
 
 export function saveBroadcast(b: Partial<CloudBroadcast>): Promise<CloudBroadcast> {

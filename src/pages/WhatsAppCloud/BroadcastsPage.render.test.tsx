@@ -12,7 +12,7 @@ const capability: CloudBinding = {
 const f = vi.hoisted(() => ({
   language: 'en', allowed: true, binding: null as unknown as CloudBinding,
   loadBroadcasts: vi.fn(), loadTags: vi.fn(), loadTemplates: vi.fn(), loadOfficialLines: vi.fn(), loadHeldLines: vi.fn(),
-  audienceCount: vi.fn(), saveBroadcast: vi.fn(), estimateBroadcast: vi.fn(), scheduleBroadcast: vi.fn(), cancelBroadcast: vi.fn(), results: vi.fn(),
+  audienceCount: vi.fn(), saveBroadcast: vi.fn(), estimateBroadcast: vi.fn(), scheduleBroadcast: vi.fn(), cancelBroadcast: vi.fn(), unscheduleBroadcast: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'broadcasts.send' && f.allowed }));
@@ -20,9 +20,11 @@ vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => f.binding 
 vi.mock('@/lib/whatsappCloud/data', () => ({
   loadBroadcasts: f.loadBroadcasts, loadTags: f.loadTags, loadTemplates: f.loadTemplates, loadOfficialLines: f.loadOfficialLines, loadHeldLines: f.loadHeldLines,
   audienceCount: f.audienceCount, saveBroadcast: f.saveBroadcast, estimateBroadcast: f.estimateBroadcast, scheduleBroadcast: f.scheduleBroadcast,
-  cancelBroadcast: f.cancelBroadcast, broadcastResults: f.results,
+  cancelBroadcast: f.cancelBroadcast, unscheduleBroadcast: f.unscheduleBroadcast,
   templateBody: () => ({ text: 'Your visit is tomorrow.', params: 0 }),
 }));
+// The results sheet has its own test; here only which broadcast it is opened for.
+vi.mock('./BroadcastResults', () => ({ default: ({ broadcast }: { broadcast: { name: string } | null }) => broadcast ? <p>Results for {broadcast.name}</p> : null }));
 vi.mock('@/components/ui/standard/DateTimePicker', () => ({ DateTimePicker: ({ onChange }: { onChange: (value: string) => void }) => <button type="button" aria-label="Choose test time" onClick={() => onChange('2026-11-12T10:30')}>Choose time</button> }));
 
 import BroadcastsPage from './BroadcastsPage';
@@ -63,7 +65,7 @@ beforeEach(() => {
   f.estimateBroadcast.mockReset().mockResolvedValue({ count: 2, price_sar: 0.25, total_sar: 0.5, currency: 'SAR' });
   f.scheduleBroadcast.mockReset().mockResolvedValue({ ...draft, status: 'scheduled', version: 3 });
   f.cancelBroadcast.mockReset().mockResolvedValue({ ...draft, status: 'cancelled' });
-  f.results.mockReset().mockResolvedValue({});
+  f.unscheduleBroadcast.mockReset().mockResolvedValue({ ...draft, version: 4 });
 });
 afterEach(async () => {
   if (renderer) await act(async () => { renderer?.unmount(); });
@@ -273,5 +275,53 @@ describe('opened from the Templates tab', () => {
     await act(async () => { await Promise.resolve(); });
     expect(formOpen(view)).toBe(false);
     expect(text(view.root)).toContain('New broadcast');
+  });
+});
+
+describe('campaign results, copies and going back to drafts', () => {
+  const item = (view: ReactTestRenderer, key: string) => view.root.findByType(ActionsMenu).props.items.find((entry: ActionsMenuItem) => entry.key === key) as ActionsMenuItem;
+  const later = new Date(Date.now() + 86_400_000).toISOString();
+
+  it('opens the results sheet for the broadcast whose «Results» was pressed', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done', total: 2, scheduled_at: '2026-11-10T00:00:00Z' }]);
+    const view = await mount();
+    await click(view, 'Results');
+    expect(text(view.root)).toContain('Results for Visit reminders');
+  });
+
+  it('duplicates into a new unsaved draft with the same template, values and audience', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'done', params: ['Ahmad'], audience: { include_tags: ['tag-1'], exclude_tags: ['tag-2'], wrote_within_days: 30 } }]);
+    const view = await mount();
+    await act(async () => { item(view, 'copy').onClick?.(); });
+    const name = view.root.find((node) => node.type === 'input' && node.props.value === 'Copy of Visit reminders');
+    expect(name).toBeTruthy();
+    expect(f.saveBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('takes a scheduled broadcast that has not started back to drafts and opens it', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'scheduled', scheduled_at: later, version: 3 }]);
+    const view = await mount();
+    expect(item(view, 'unschedule').disabledReason).toBeUndefined();
+    await act(async () => { item(view, 'unschedule').onClick?.(); await Promise.resolve(); });
+    expect(f.unscheduleBroadcast).toHaveBeenCalledWith(draft.id, 3);
+    expect(text(view.root)).toContain('Back in drafts.');
+    expect(view.root.findAll((node) => node.type === 'input' && node.props.value === 'Visit reminders').length).toBe(1);
+  });
+
+  it('says why a broadcast whose time has come cannot go back to drafts', async () => {
+    f.loadBroadcasts.mockResolvedValue([{ ...draft, status: 'scheduled', scheduled_at: '2026-11-10T00:00:00Z' }, { ...draft, id: 'b2', status: 'done' }]);
+    const view = await mount();
+    const menus = view.root.findAllByType(ActionsMenu);
+    const reason = (index: number) => menus[index]!.props.items.find((entry: ActionsMenuItem) => entry.key === 'unschedule').disabledReason;
+    expect(reason(0)).toBe('Its time has come, so sending may have started. Stop it instead.');
+    expect(reason(1)).toBe('Only a scheduled broadcast goes back to drafts.');
+  });
+
+  it('shows how many the audience leaves out because they asked to stop', async () => {
+    f.audienceCount.mockResolvedValue({ count: 40, opted_out: 3 });
+    const view = await mount();
+    await open(view);
+    expect(text(view.root)).toContain('Customers: 40');
+    expect(text(view.root)).toContain('Left out: 3 asked to stop');
   });
 });

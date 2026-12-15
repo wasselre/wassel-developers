@@ -74,3 +74,32 @@ export async function scheduleCloudBroadcast(
   }
   return data;
 }
+
+const UNSCHEDULE_REFUSALS: Record<string, [number, string, string]> = {
+  broadcast_not_found: [404, 'BROADCAST_NOT_FOUND', 'This broadcast no longer exists.'],
+  broadcast_not_scheduled: [409, 'BROADCAST_NOT_SCHEDULED', 'Only a scheduled broadcast goes back to drafts.'],
+  broadcast_changed: [409, 'BROADCAST_CHANGED', 'The broadcast changed since you opened it. Reload and try again.'],
+  broadcast_started: [409, 'BROADCAST_STARTED', 'Sending has started, so it cannot go back to drafts. Stop it instead.'],
+};
+
+/**
+ * A scheduled broadcast that has not started goes back to drafts so it can be edited before it is sent. The caller
+ * holds whatsapp.broadcasts.send (the endpoint checks it); the function runs as the service under the claim's lock and
+ * hands back the wallet hold (wallet-paid Meta only), which is released here. A failed release is logged, not
+ * thrown: the broadcast is already a draft and the hold expires on its own.
+ */
+export async function unscheduleCloudBroadcast(input: { id: string; version: number }, service: WalletClient): Promise<unknown> {
+  const { data, error } = await service.rpc('app_whatsapp_broadcast_unschedule', { p_id: input.id, p_version: input.version });
+  if (error) {
+    const refusal = UNSCHEDULE_REFUSALS[error.message];
+    if (refusal) throw new HaberchatError(refusal[0], refusal[2], { code: refusal[1] });
+    throw new Error(`Broadcast did not go back to drafts: ${error.message}`);
+  }
+  const result = object(data);
+  const hold = typeof result.hold === 'string' && result.hold ? result.hold : null;
+  if (hold) {
+    const released = await waWalletHoldRelease(service, hold, 'broadcast_unscheduled').catch(() => null);
+    if (!walletAccepted(released)) console.error(`[whatsapp-cloud] broadcast ${input.id} hold ${hold} was not released after going back to drafts`);
+  }
+  return result.broadcast;
+}

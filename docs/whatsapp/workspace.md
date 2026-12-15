@@ -284,8 +284,8 @@ components, media headers, buttons, authentication templates, supported language
     shape is paused (its runs stop at their next step) until the step is checked and the flow switched on again;
   - the person who edited sees how many broadcasts went back or stopped and how many flows were paused or wait.
 - **Header uploads show progress** beside the file, and a failed upload says so there with «إعادة المحاولة»; the
-  template's sheet stays open while its missing file uploads. Not verified yet: the file service's own size limit on
-  the company stack (self-hosted Supabase storage `FILE_SIZE_LIMIT`, 50 MB by default) must allow 100 MB.
+  template's sheet stays open while its missing file uploads. The file service on every company stack accepts up to
+  100 MB (`FILE_SIZE_LIMIT`, wassel-infra `install-stack.sh`, applied 15 Dec 2026 to wd-test and wd-control).
 
 - **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
   and the quality Meta gives.
@@ -294,7 +294,48 @@ components, media headers, buttons, authentication templates, supported language
 - Tests: `templateParts.test.ts`, `templateDraft.test.ts`, `templateEdit.test.ts`, `transportTemplates.test.ts`,
   `SettingsPanels.render.test.tsx`, and the rendered check `scripts/product/rendered/whatsapp-templates.mjs`.
 
-Next piece of this step: campaign per-recipient results.
+## Campaign results (step 3, fifth piece)
+
+«النتائج» on a broadcast opens its results in a sheet (`src/pages/WhatsAppCloud/BroadcastResults.tsx`). Same
+permission as the list: `whatsapp.broadcasts.view` or `.send`, and only the recipients whose conversation the person
+can open (the recipients' row rule).
+
+- **Four boxes:** delivered, read and replied as a share of those Meta took (sent, delivered or read), then how many
+  it did not reach, with how many were not sent at all. «ردّوا» counts a customer who wrote in that conversation after
+  the broadcast reached them.
+- **The list:** one row per customer: name (or number), state, number, when the latest thing happened, and a note:
+  why it was not reached, or when they wrote back (one note keeps a phone card to three facts). The groups are the filter chips with their counts (all, waiting, sent, delivered,
+  read, replied, not delivered, not sent; waiting and not sent show only when they hold someone). Search by name or by
+  digits of the number. 50 rows at a time, more as the list ends. A row opens the conversation in «المحادثات» for
+  someone who may open it.
+- **Why it failed, in plain words** (`src/lib/whatsappCloud/broadcastResults.ts`): Meta's codes from its error-code
+  page (https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes, read 15 Dec 2026), our own
+  refusals before Meta (line not active, line refused) and the skips (asked to stop, record closed, stopped,
+  template changed). A code we have no words for shows its number, so support can look it up.
+- **Data** (migration `20261219600000_whatsapp_broadcast_results.sql`):
+  - Each recipient keeps when Meta said it was delivered, read or failed. The time is Meta's own when the receipt
+    carries one (`p_at`, never later than now). A read with no delivery receipt counts as delivered at the read's
+    time. A send refused before Meta is stamped failed by a trigger.
+  - `app_whatsapp_broadcast_report` and `app_whatsapp_broadcast_recipient_list` run as the caller.
+  - Who wrote back comes from `app_private.wa_broadcast_replied_at`, which reads the chat history for those rows only.
+    It answers only a holder of a broadcasts key, and gives a time, never a message.
+- **Copy and edit before sending:**
+  - «نسخ» starts a new draft with the same line, template, values and audience. Nothing is saved until «حفظ».
+  - «إعادة إلى المسودات» takes a scheduled broadcast back to drafts and opens it for editing, while its time has not
+    come.
+    - The endpoint (`/api/whatsapp/cloud-broadcast`, action `unschedule`, `whatsapp.broadcasts.send`) calls the
+      service-only `app_whatsapp_broadcast_unschedule` under the claim's lock.
+    - It is refused once anyone was taken, or on a stale version.
+    - It drops the waiting rows; the audience is chosen again when the broadcast is scheduled again.
+    - It releases the wallet hold (wallet-paid Meta only).
+- **Opted out:** the audience line says how many it leaves out because they asked to stop.
+- **Known limit:** `ListControls`' «المزيد» sheets cannot open over another sheet (the shared `Overlay` opens one at
+  a time unless the inner one replaces), so the results sheet keeps every group in the row on a phone (`phoneViews`).
+  Fixing it in the shared component is a follow-up.
+- Tests: `broadcastResults.test.ts`, `BroadcastResults.render.test.tsx`, `BroadcastsPage.render.test.tsx`,
+  `broadcastResults.database.test.ts`, and the rendered check `scripts/product/rendered/whatsapp-official-s2.mjs`.
+
+Next piece of this step: consent.
 
 Meta's alerts as in-app notices come with «usage and alerts».
 
@@ -329,6 +370,6 @@ chat itself stays in Sales); a company without Property Management never asks bu
   data rule would need to accept `whatsapp.inbox.view` too.
 - The panels still ask for the old keys in places (`useHas('sales', 'broadcasts.send')`, the line-order endpoint's
   Technical keys). The moves answer them; rename them as those files are next changed.
-- Step 3, in order: lines and health, templates, per-recipient campaign results, consent, usage and alerts.
+- Step 3, in order: lines and health, templates, per-recipient campaign results (done), consent, usage and alerts.
 - AGENTS.md (claimed by another session) still says lines are opened in "Settings → WhatsApp"; that address now opens
   the workspace's lines section. Update the two lines when the file is free.

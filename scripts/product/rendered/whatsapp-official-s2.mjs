@@ -208,6 +208,43 @@ async function checkBroadcasts(page, origin, width, lang) {
   }
   const basics = await checkBasics(page, label, width);
 
+  // Results per recipient: the shares of those reached, the groups as chips, each row's state and the reason it failed.
+  await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  const resultBoxes = sheet.locator('.standard-key-figure');
+  await resultBoxes.first().waitFor({ state: 'visible' });
+  const shares = await resultBoxes.evaluateAll((items) => items.map((item) => item.querySelector('.standard-key-figure__value')?.textContent?.trim()));
+  if (JSON.stringify(shares) !== JSON.stringify(['97', '70', '20', '6'])) throw new Error(`${label}: the result boxes are ${JSON.stringify(shares)}`);
+  const sheetWords = await sheet.textContent();
+  for (const part of ar ? ['الوصول (%)', 'القراءة (%)', 'الرد (%)', 'لم تصل', 'ولم تُرسل إلى 2'] : ['Delivered (%)', 'Read (%)', 'Replied (%)', 'Not delivered', '2 more not sent']) {
+    if (!sheetWords.includes(part)) throw new Error(`${label}: the results do not say «${part}»`);
+  }
+  if (/[٠-٩]/.test(sheetWords)) throw new Error(`${label}: Arabic-Indic digits in the results`);
+  // Every group is a chip in the row, phone included (no «المزيد» sheet over this sheet).
+  if (await sheet.getByRole('button', { name: ar ? 'المزيد' : 'More', exact: true }).count()) throw new Error(`${label}: the result groups fold into a sheet that cannot open here`);
+  await sheet.getByRole('button', { name: ar ? /^لم تصل/ : /^Not delivered/ }).first().click();
+  await sheet.getByText(ar ? 'لم ترسلها ميتا كي لا تكثر الرسائل التسويقية' : 'Meta held back this marketing message', { exact: false }).first().waitFor({ state: 'visible' });
+  await sheet.getByRole('searchbox').fill('Maria');
+  await sheet.getByText('Maria Santos', { exact: false }).first().waitFor({ state: 'visible' });
+  const sideways = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  if (sideways) throw new Error(`${label}: the results sheet scrolls sideways`);
+  const small = await sheet.locator('button, a[href]').evaluateAll((elements, phone) => elements.flatMap((element) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return [];
+    return rect.height < (phone ? 44 : 40) || rect.width < (phone ? 44 : 0) ? [`${element.textContent?.trim().slice(0, 30)} ${Math.round(rect.width)}x${Math.round(rect.height)}`] : [];
+  }), isPhone(width));
+  if (small.length) throw new Error(`${label}: small controls in the results: ${small.slice(0, 4).join(', ')}`);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+
+  // A scheduled broadcast goes back to drafts from its menu and opens for editing.
+  await page.getByRole('button', { name: ar ? 'إجراءات أخرى لـ إطلاق المرحلة الثانية' : 'More actions for إطلاق المرحلة الثانية' }).click();
+  await page.getByRole('menuitem', { name: ar ? 'إعادة إلى المسودات' : 'Back to drafts' }).click();
+  await page.getByText(ar ? 'عادت إلى المسودات. عدّلها ثم راجع التكلفة وجدولها من جديد.' : 'Back in drafts. Edit it, then review the cost and schedule it again.').waitFor({ state: 'visible' });
+  if (await page.locator('.broadcasts-form input').first().inputValue() !== 'إطلاق المرحلة الثانية') throw new Error(`${label}: the broadcast did not open for editing`);
+  await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click();
+
   // New broadcast: the line's templates as cards (name, language, category, text); only approved ones can be picked.
   await page.getByRole('button', { name: ar ? 'رسالة جماعية جديدة' : 'New broadcast' }).click();
   const cards = page.locator('button.broadcasts-template');
@@ -223,6 +260,11 @@ async function checkBroadcasts(page, origin, width, lang) {
   if (await cards.nth(1).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: picking a template does not mark it`);
   if (await page.locator('.broadcasts-form input').count() < 3) throw new Error(`${label}: the template values do not appear`);
   await checkBasics(page, `${label}-new`, width);
+
+  await open(page, origin, width, `lang=${lang}&screen=broadcasts&results=failed`);
+  await page.getByRole('button', { name: ar ? 'النتائج' : 'Results', exact: true }).first().click();
+  await page.getByText(ar ? 'تعذّر تحميل النتائج. لم يتغيّر شيء. أعد المحاولة.' : 'The results could not be loaded. Nothing changed. Try again.').waitFor({ state: 'visible' });
+  if (await page.getByRole('dialog').getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Try again' }).count() !== 1) throw new Error(`${label}: failed results offer no retry`);
 
   await open(page, origin, width, `lang=${lang}&screen=broadcasts&spend=failed`);
   const told = ar ? 'تعذّر تحميل رسائل هذا الشهر. لم يتغيّر شيء. أعد المحاولة.' : 'This month’s messages could not be loaded. Nothing changed. Try again.';

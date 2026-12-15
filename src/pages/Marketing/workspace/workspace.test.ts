@@ -13,75 +13,99 @@ const role = (keys: string[]): MyAccess => ({
   workspaces: [{ kind: 'marketing', member: true, permissions: Object.fromEntries(keys.map((k) => [k, 'all'])) }],
 } as unknown as MyAccess);
 
-describe('the workspace follows the developer’s path', () => {
+describe('one bar of seven sections', () => {
+  it('is the owner’s seven, in order, each with Arabic and English', () => {
+    expect(WORKSPACE_TABS.map((t) => t.key)).toEqual(['home', 'plans', 'campaigns', 'content', 'engagement', 'market', 'results']);
+    expect(WORKSPACE_TABS.map((t) => t.ar)).toEqual(['الرئيسية', 'الخطط', 'الحملات', 'المحتوى', 'التفاعل', 'السوق', 'النتائج']);
+    for (const t of WORKSPACE_TABS) { expect(t.en).toBeTruthy(); for (const l of t.links) expect(l.ar && l.en).toBeTruthy(); }
+  });
   it('names a PAGE_GRANTS page for every tab and link', () => {
     for (const t of WORKSPACE_TABS) {
       expect(PAGE_GRANTS[t.page], t.page).toBeDefined();
       for (const l of t.links) if (l.page) expect(PAGE_GRANTS[l.page], l.page).toBeDefined();
     }
   });
-  it('puts every address under one tab and the longest link', () => {
-    expect(tabOfPath('/m')?.key).toBe('home');
-    expect(tabOfPath('/m/readiness')?.key).toBe('home');
-    expect(tabOfPath('/m/projects/123')?.key).toBe('projects');
-    expect(tabOfPath('/m/content/9')?.key).toBe('studio');
-    expect(tabOfPath('/m/studio/brand')?.key).toBe('studio');
-    expect(tabOfPath('/m/calendar')?.key).toBe('social');
-    expect(tabOfPath('/m/rules/5')?.key).toBe('ads');
-    expect(tabOfPath('/m/results')?.key).toBe('results');
+  it('gives every view inside a section its own key, apart from the requests every member works from', () => {
+    const keys = WORKSPACE_TABS.flatMap((t) => t.links).filter((l) => l.page).map((l) => l.page!);
+    const shared = keys.filter((k, i) => keys.indexOf(k) !== i);
+    expect(shared).toEqual([]);
+    expect(WORKSPACE_TABS.flatMap((t) => t.links).filter((l) => !l.page).map((l) => l.to)).toEqual(['/m/content']);
+  });
+  it('puts every existing page in its section, at its old address', () => {
+    const at: Record<string, string> = {
+      '/m': 'home', '/m/readiness': 'home',
+      '/m/plans': 'plans', '/m/projects/123': 'plans',
+      '/m/campaigns': 'campaigns', '/m/campaigns/9': 'campaigns', '/m/rules/5': 'campaigns', '/m/spend': 'campaigns', '/m/connections': 'campaigns',
+      '/m/content/9': 'content', '/m/my-work': 'content', '/m/studio/brand': 'content', '/m/studio/designer/learn': 'content', '/m/studio/brochures': 'content',
+      '/m/library': 'content', '/m/calendar': 'content', '/m/publishing': 'content', '/m/social': 'content',
+      '/m/engagement': 'engagement', '/m/market': 'market', '/m/competitors': 'market',
+      '/m/results': 'results', '/m/social/results': 'results',
+    };
+    for (const [path, key] of Object.entries(at)) expect(tabOfPath(path)?.key, path).toBe(key);
+    expect(tabOfPath('/m/settings')).toBeUndefined();
+    expect(tabOfPath('/m/studiofoo')).toBeUndefined();
     expect(linkOfPath(tabOfPath('/m/social/results'), '/m/social/results')?.to).toBe('/m/social/results');
     expect(linkOfPath(tabOfPath('/m/social'), '/m/social')?.to).toBe('/m/social');
     expect(linkOfPath(tabOfPath('/m/studio/profiles/1'), '/m/studio/profiles/1')?.to).toBe('/m/studio');
+    expect(linkOfPath(tabOfPath('/m/studio/brand'), '/m/studio/brand')?.to).toBe('/m/studio/brand');
   });
   it('links only where a role can go, inside Marketing', () => {
     const writer = role(['content.view', 'studio.view', 'overview.view', 'facts.view']);
     expect(pathAllowed(writer, '/m/content?project=1')).toBe(true);
     expect(pathAllowed(writer, '/m/campaigns?project=1')).toBe(false);
     expect(pathAllowed(writer, '/m/results')).toBe(false);
+    expect(pathAllowed(writer, '/m/calendar')).toBe(false); // the calendar has its own key now
+    expect(pathAllowed(role(['content.calendar_view']), '/m/calendar')).toBe(true);
     expect(pathAllowed(writer, '/model/all_projects')).toBe(true);
+    // Competitor watch needs /api/marketing, which this product does not serve (AGENTS.md rule 10).
+    expect(pathAllowed(role(['performance.view']), '/m/competitors')).toBe(false);
   });
   it('shows a role only what it holds', () => {
-    const writer = role(['content.view', 'studio.view', 'studio.make', 'overview.view']);
-    expect(visibleTabs(writer).map((t) => t.key)).toEqual(['home', 'studio', 'social']);
-    const analyst = role(['performance.view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view']);
-    expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'projects', 'social', 'ads', 'results']);
-    const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
-    expect(tabDestination(social, analyst)).toBe('/m/social/results');
-    expect(visibleLinks(social, analyst).map((l) => l.to)).toEqual(['/m/social/results']);
+    // A writer as the release seeds them: the old keys plus the views they opened before.
+    const writer = role(['content.view', 'studio.view', 'studio.make', 'overview.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'plans.view', 'engagement.view']);
+    expect(visibleTabs(writer).map((t) => t.key)).toEqual(['home', 'plans', 'content', 'engagement']);
+    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'content'), writer).map((l) => l.to))
+      .toEqual(['/m/content', '/m/studio', '/m/studio/brand', '/m/calendar', '/m/publishing', '/m/social']);
+    const analyst = role(['performance.view', 'performance.posts_view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view', 'market_watch.view']);
+    expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'plans', 'campaigns', 'market', 'results']);
+    const plans = WORKSPACE_TABS.find((t) => t.key === 'plans')!;
+    expect(tabDestination(plans, analyst)).toBe('/m/projects');
+    const results = WORKSPACE_TABS.find((t) => t.key === 'results')!;
+    expect(visibleLinks(results, analyst).map((l) => l.to)).toEqual(['/m/results', '/m/social/results']);
     // campaigns.view also reads the connections list (marketing_connections); spend has its own key.
-    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns', '/m/connections']);
+    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'campaigns'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns', '/m/connections']);
     expect(visibleTabs(role([]))).toEqual([]);
   });
   it('opens a section at a permitted child when its parent page is denied', () => {
-    const ads = WORKSPACE_TABS.find((t) => t.key === 'ads')!;
+    const campaigns = WORKSPACE_TABS.find((t) => t.key === 'campaigns')!;
     const rulesOnly = role(['rules.view']);
-    expect(visibleTabs(rulesOnly).map((t) => t.key)).toEqual(['ads']);
-    expect(tabDestination(ads, rulesOnly)).toBe('/m/rules');
-    expect(visibleLinks(ads, rulesOnly).map((l) => l.to)).toEqual(['/m/rules']);
+    expect(visibleTabs(rulesOnly).map((t) => t.key)).toEqual(['campaigns']);
+    expect(tabDestination(campaigns, rulesOnly)).toBe('/m/rules');
+    expect(visibleLinks(campaigns, rulesOnly).map((l) => l.to)).toEqual(['/m/rules']);
 
     const spendOnly = role(['ads.spend_view']);
-    expect(visibleTabs(spendOnly).map((t) => t.key)).toEqual(['ads']);
-    expect(tabDestination(ads, spendOnly)).toBe('/m/spend');
+    expect(visibleTabs(spendOnly).map((t) => t.key)).toEqual(['campaigns']);
+    expect(tabDestination(campaigns, spendOnly)).toBe('/m/spend');
     // Wassel no longer reviews ads (owner, 13 November 2026): ads.review opens no tab or link.
     expect(visibleTabs(role(['ads.review']))).toEqual([]);
-    expect(visibleLinks(ads, role(['ads.spend_view', 'ads.review'])).map((l) => l.to)).toEqual(['/m/spend']);
-    expect(ads.links.some((l) => l.to === '/m/ad-reviews')).toBe(false);
-    expect(tabOfPath('/m/spend')?.key).toBe('ads');
-    expect(linkOfPath(ads, '/m/connections')?.to).toBe('/m/connections');
+    expect(visibleLinks(campaigns, role(['ads.spend_view', 'ads.review'])).map((l) => l.to)).toEqual(['/m/spend']);
+    expect(campaigns.links.some((l) => l.to === '/m/ad-reviews')).toBe(false);
 
-    const studio = WORKSPACE_TABS.find((t) => t.key === 'studio')!;
+    const content = WORKSPACE_TABS.find((t) => t.key === 'content')!;
     const studioOnly = role(['studio.view']);
-    expect(visibleTabs(studioOnly).map((t) => t.key)).toEqual(['studio']);
-    expect(tabDestination(studio, studioOnly)).toBe('/m/content');
+    expect(visibleTabs(studioOnly).map((t) => t.key)).toEqual(['content']);
+    expect(tabDestination(content, studioOnly)).toBe('/m/content');
     expect(pathAllowed(studioOnly, '/m/content')).toBe(true);
     expect(pathAllowed(studioOnly, '/m/studio')).toBe(true);
     expect(pathAllowed(role([]), '/m/content')).toBe(false);
+    const calendarOnly = role(['content.calendar_view']);
+    expect(visibleTabs(calendarOnly).map((t) => t.key)).toEqual(['content']);
+    expect(tabDestination(content, calendarOnly)).toBe('/m/calendar');
 
-    const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
-    const postResultsOnly = role(['performance.view']);
-    expect(visibleTabs(postResultsOnly).map((t) => t.key)).toEqual(['social', 'results']);
-    expect(tabDestination(social, postResultsOnly)).toBe('/m/social/results');
-    expect(visibleLinks(social, postResultsOnly).map((l) => l.to)).toEqual(['/m/social/results']);
+    const results = WORKSPACE_TABS.find((t) => t.key === 'results')!;
+    const postResultsOnly = role(['performance.posts_view']);
+    expect(visibleTabs(postResultsOnly).map((t) => t.key)).toEqual(['results']);
+    expect(tabDestination(results, postResultsOnly)).toBe('/m/social/results');
     expect(visibleTabs(role([]))).toEqual([]);
   });
 });

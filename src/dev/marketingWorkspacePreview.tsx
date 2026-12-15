@@ -9,6 +9,7 @@ import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import type { StudioShellApi } from '../pages/Marketing/StudioWorkspace';
+import { EngagementPage, MarketPage, PlansPage } from '../pages/Marketing/frame/SectionPending';
 import { useStudio } from '../pages/Marketing/StudioWorkspace';
 import { CampaignCardLive, CampaignLive, type CampaignApis } from '../pages/Marketing/StudioCampaignView';
 import { ContentTable } from '../pages/Marketing/studio/requests/ContentTable';
@@ -41,13 +42,17 @@ const grant = (keys: string[]): MyAccess => ({
 const ROLES: Record<string, MyAccess> = {
   owner: { user_id: ME, is_owner: true, workspaces: [] } as unknown as MyAccess,
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
-    'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library', 'assets.add']),
-  writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make']),
-  analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view']),
+    'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library', 'assets.add',
+    // The seven-section frame's own keys, as 20261217600000_marketing_frame_sections.sql seeds them from the keys above.
+    'plans.view', 'engagement.view', 'market_watch.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view', 'performance.posts_view']),
+  writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make',
+    'plans.view', 'engagement.view', 'content.calendar_view', 'content.publishing_view', 'content.accounts_view', 'studio.brand_view']),
+  analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view',
+    'plans.view', 'market_watch.view', 'performance.posts_view']),
   browseOnly: grant(['overview.view', 'assets.library']),
   rulesOnly: grant(['rules.view']),
-  studioOnly: grant(['studio.view']),
-  postResultsOnly: grant(['performance.view']),
+  studioOnly: grant(['studio.view', 'studio.brand_view']),
+  postResultsOnly: grant(['performance.view', 'performance.posts_view', 'market_watch.view']),
   noPermissions: grant([]),
 };
 
@@ -507,6 +512,9 @@ function Preview() {
               <Route path="/m/readiness" element={<ReadinessPage />} />
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
+              <Route path="/m/plans" element={<PreviewPageAccess pageId="marketing_plans"><PlansPage /></PreviewPageAccess>} />
+              <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPage /></PreviewPageAccess>} />
+              <Route path="/m/market" element={<PreviewPageAccess pageId="marketing_market"><MarketPage /></PreviewPageAccess>} />
               <Route path="/m/calendar" element={<CalendarPage />} />
               <Route path="/m/results" element={<PreviewPageAccess pageId="marketing_results"><ResultsPage /></PreviewPageAccess>} />
               <Route path="/m/rules" element={<PreviewPageAccess pageId="marketing_rules"><RulesPage /></PreviewPageAccess>} />
@@ -519,7 +527,7 @@ function Preview() {
               <Route path="/m/studio/*" element={<PreviewOnly ar="الكاتب والمصمم والهوية" en="Writer, designer and brand" />} />
               <Route path="/m/library" element={<PreviewOnly ar="مكتبة الملفات" en="File library" />} />
               <Route path="/m/publishing" element={<PreviewOnly ar="النشر" en="Publishing" />} />
-              <Route path="/m/social/results" element={<PreviewPageAccess pageId="marketing_results"><SocialResults api={previewSocialResults} /></PreviewPageAccess>} />
+              <Route path="/m/social/results" element={<PreviewPageAccess pageId="marketing_post_results"><SocialResults api={previewSocialResults} /></PreviewPageAccess>} />
               <Route path="/m/social" element={<PreviewOnly ar="حسابات النشر" en="Publishing accounts" />} />
               <Route path="/m/settings" element={<PreviewOnly ar="إعدادات التسويق" en="Marketing settings" />} />
             </Route>

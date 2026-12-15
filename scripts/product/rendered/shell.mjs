@@ -867,9 +867,9 @@ async function checkMoreSheet(browser, lang, [width, height] = [PHONE_WIDTH, 844
 
 /**
  * A workspace whose sections hold places (owner decision of 14 Dec 2026, choice B; P13.F2): Marketing's sections with
- * the Studio's places, the Designer open. The open section is a picker at the start of the ONE row, named with the open
+ * Content's places, the Designer open. The open section is a picker at the start of the ONE row, named with the open
  * section and never shrunk; its places follow, the open place marked and on the row, nothing cut and no second line. The
- * picker opens the six sections with the open one marked (sand, not white); Escape returns focus to it; choosing
+ * picker opens the seven sections with the open one marked (sand, not white); Escape returns focus to it; choosing
  * another section opens that section's places with the picker named after it.
  */
 async function checkSectionPicker(browser, [width, height], lang) {
@@ -881,7 +881,7 @@ async function checkSectionPicker(browser, [width, height], lang) {
   const picker = page.locator('.shell-tabs__section');
   if (await picker.count() !== 1) throw new Error(`${label}: ${await picker.count()} section pickers, expected one`);
   const name = await picker.getAttribute('aria-label');
-  if (name !== t('أقسام التسويق: الاستوديو', 'Marketing sections: Studio')) throw new Error(`${label}: the picker is named «${name}»`);
+  if (name !== t('أقسام التسويق: المحتوى', 'Marketing sections: Content')) throw new Error(`${label}: the picker is named «${name}»`);
   const row = await page.evaluate(() => {
     const bar = document.querySelector('.shell-tabs');
     const box = (element) => element.getBoundingClientRect();
@@ -912,9 +912,9 @@ async function checkSectionPicker(browser, [width, height], lang) {
   await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
   await settle(page, label);
   const items = sheet.locator('.shell-tabs__sheet-item');
-  if (await items.count() !== 6) throw new Error(`${label}: ${await items.count()} sections in the picker, expected six`);
+  if (await items.count() !== 7) throw new Error(`${label}: ${await items.count()} sections in the picker, expected seven`);
   const marked = await sheet.locator('.shell-tabs__sheet-item[aria-current="page"]').allTextContents();
-  if (marked.length !== 1 || marked[0].trim() !== t('الاستوديو', 'Studio')) throw new Error(`${label}: the picker marks ${marked.join(', ') || 'nothing'}`);
+  if (marked.length !== 1 || marked[0].trim() !== t('المحتوى', 'Content')) throw new Error(`${label}: the picker marks ${marked.join(', ') || 'nothing'}`);
   const grounds = await items.evaluateAll((links) => links.map((link) => getComputedStyle(link).backgroundColor));
   const markedGround = grounds[await items.evaluateAll((links) => links.findIndex((link) => link.getAttribute('aria-current') === 'page'))];
   if (grounds.filter((ground) => ground === markedGround).length !== 1) throw new Error(`${label}: the open section is not drawn apart from the others (${markedGround})`);
@@ -923,18 +923,18 @@ async function checkSectionPicker(browser, [width, height], lang) {
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
   await page.waitForFunction(() => document.activeElement?.classList.contains('shell-tabs__section'), undefined, { timeout: TIMEOUT });
-  // Another section: its places replace the Studio's on the same row, and the picker names it.
+  // Another section: its places replace Content's on the same row, and the picker names it.
   await picker.click();
   await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
-  await sheet.getByRole('link', { name: t('السوشال', 'Social'), exact: true }).click();
+  await sheet.getByRole('link', { name: t('الحملات', 'Campaigns'), exact: true }).click();
   await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
-  await page.waitForFunction((want) => document.querySelector('.shell-tabs__section')?.getAttribute('aria-label') === want, t('أقسام التسويق: السوشال', 'Marketing sections: Social'), { timeout: TIMEOUT });
+  await page.waitForFunction((want) => document.querySelector('.shell-tabs__section')?.getAttribute('aria-label') === want, t('أقسام التسويق: الحملات', 'Marketing sections: Campaigns'), { timeout: TIMEOUT });
   await barSettled(page);
   const social = await page.evaluate(() => ({
     current: document.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() ?? null,
     pickers: document.querySelectorAll('.shell-tabs__section').length,
   }));
-  if (social.current !== t('التقويم', 'Calendar') || social.pickers !== 1) throw new Error(`${label}: after choosing Social the open place is «${social.current}»`);
+  if (social.current !== t('الحملات', 'Campaigns') || social.pickers !== 1) throw new Error(`${label}: after choosing Campaigns the open place is «${social.current}»`);
   await close(opened, label);
   return label;
 }

@@ -76,11 +76,13 @@ const CompetitorWatchPage = lazy(() => import('@/pages/CompetitorWatch/Competito
 // ── The Marketing workspace ─────────────────────────────────────────────
 // Three sections and a settings gear (src/pages/Marketing/sections.ts). Lazy like
 // every other page: its code stays out of the bundle every Sales user downloads.
-const MarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace'));
 const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace').then((m) => ({ default: m.RequireMarketingWorkspace })));
 // The workspace around the developer's journey (docs/marketing-workspace.md): its shell gives
 // the pages below the same Studio context as before.
 const MarketingShell = lazy(() => import('@/pages/Marketing/workspace/MarketingShell'));
+const MarketingPlans = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.PlansPage })));
+const MarketingEngagement = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.EngagementPage })));
+const MarketingMarket = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.MarketPage })));
 const MarketingHome = lazy(() => import('@/pages/Marketing/workspace/HomePage').then((m) => ({ default: m.HomePage })));
 const MarketingProjects = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MarketingProject = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectPage })));
@@ -592,16 +594,22 @@ export default function App() {
           <Route path="/marketing/spend" element={<RequirePageAccess pageId="marketing_spend"><MovedToShell to="/m/spend" /></RequirePageAccess>} />
           <Route path="/marketing/connections" element={<RequirePageAccess pageId="marketing_connections"><MovedToShell to="/m/connections" /></RequirePageAccess>} />
           {/* ── The Marketing workspace ─────────────────────────────────────
-              Home, Projects, Studio, Social, Ads and Results (docs/marketing-workspace.md).
-              Each tab and page asks for the permission that opens it; a person's own
-              content and tasks stay open to every marketing member, because an assignee
-              works from them. /m sends someone without the home to their first tab.
-              Addresses of the older pages land on /m. */}
+              One bar of seven sections and the settings gear (owner, 15 December 2026;
+              src/pages/Marketing/workspace/nav.ts, docs/marketing-sections.md): Home, Plans,
+              Campaigns, Content, Engagement, Market and Results. Each section and each view
+              asks for its own permission; a person's own content and tasks stay open to every
+              marketing member, because an assignee works from them. The pages kept their
+              addresses when they moved into a section. /m sends someone without the home to
+              their first section; addresses of the older pages land on /m. */}
           <Route element={<RequireMarketingWorkspace><MarketingShell /></RequireMarketingWorkspace>}>
             <Route path="/m" element={<MarketingHome />} />
             <Route path="/m/readiness" element={<RequirePageAccess pageId="marketing_readiness"><MarketingReadiness /></RequirePageAccess>} />
             <Route path="/m/projects" element={<RequirePageAccess pageId="marketing_projects"><MarketingProjects /></RequirePageAccess>} />
             <Route path="/m/projects/:projectId" element={<RequirePageAccess pageId="marketing_projects"><MarketingProject /></RequirePageAccess>} />
+            <Route path="/m/plans" element={<RequirePageAccess pageId="marketing_plans"><MarketingPlans /></RequirePageAccess>} />
+            <Route path="/m/engagement" element={<RequirePageAccess pageId="marketing_engagement"><MarketingEngagement /></RequirePageAccess>} />
+            <Route path="/m/market" element={<RequirePageAccess pageId="marketing_market"><MarketingMarket /></RequirePageAccess>} />
+            <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
             {/* `currency-letters`: the five pages Meta reviews (Connections, Campaigns, a campaign, Publishing, Post results) keep SAR and ر.س as letters, as in the videos Meta is reviewing, until Meta answers
                 (13 December 2026). Remove it with the campaign pages' own money change. */}
             <Route path="/m/results" element={<RequirePageAccess pageId="marketing_results"><MarketingResults /></RequirePageAccess>} />
@@ -613,12 +621,10 @@ export default function App() {
             <Route path="/m/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
             <Route path="/m/ad-reviews" element={<Navigate to="/m/campaigns" replace />} />
             <Route path="/m/connections" element={<RequirePageAccess pageId="marketing_connections"><div className="contents currency-letters"><MarketingConnectionsPage /></div></RequirePageAccess>} />
-            <Route element={<RequirePageAccess pageId="marketing_social"><Outlet /></RequirePageAccess>}>
-              <Route path="/m/social" element={<SocialAccounts />} />
-              <Route path="/m/publishing" element={<div className="contents currency-letters"><OrganicPublishing /></div>} />
-              <Route path="/m/calendar" element={<MarketingCalendar />} />
-            </Route>
-            <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_results"><div className="contents currency-letters"><SocialResults /></div></RequirePageAccess>} />
+            <Route path="/m/social" element={<RequirePageAccess pageId="marketing_accounts"><SocialAccounts /></RequirePageAccess>} />
+            <Route path="/m/publishing" element={<RequirePageAccess pageId="marketing_publishing"><div className="contents currency-letters"><OrganicPublishing /></div></RequirePageAccess>} />
+            <Route path="/m/calendar" element={<RequirePageAccess pageId="marketing_calendar"><MarketingCalendar /></RequirePageAccess>} />
+            <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_post_results"><div className="contents currency-letters"><SocialResults /></div></RequirePageAccess>} />
             <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
             <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
             <Route path="/m/content" element={<ContentTasks />} />
@@ -630,8 +636,8 @@ export default function App() {
               <Route path="/m/studio/profiles" element={<WritingProfilesPage />} />
               <Route path="/m/studio/profiles/:profileId" element={<WritingProfilePage />} />
               <Route path="/m/studio/learn" element={<WriterLearnPage />} />
-              <Route path="/m/studio/brand" element={<StudioBrandPage />} />
             </Route>
+            <Route path="/m/studio/brand" element={<RequirePageAccess pageId="marketing_brand"><StudioBrandPage /></RequirePageAccess>} />
             <Route element={<RequirePageAccess pageId="marketing_brochures"><Outlet /></RequirePageAccess>}>
               <Route path="/m/studio/brochures" element={<BrochuresPage />} />
             </Route>
@@ -645,8 +651,7 @@ export default function App() {
             {/* Each block inside the settings gear opens with its own permission. */}
             <Route path="/m/settings" element={<MarketingStudioSettings />} />
           </Route>
-          <Route element={<RequireMarketingWorkspace><MarketingWorkspace /></RequireMarketingWorkspace>}>
-            <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
+          <Route element={<RequireMarketingWorkspace><Outlet /></RequireMarketingWorkspace>}>
             <Route path="/m/library/*" element={<Navigate to="/m/library" replace />} />
             <Route path="/m/settings/*" element={<Navigate to="/m/settings" replace />} />
             <Route path="/m/*" element={<Navigate to="/m" replace />} />

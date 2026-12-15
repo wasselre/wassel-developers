@@ -78,7 +78,7 @@ export function ResultsPage() {
           options={PERIODS.map((d) => ({ value: String(d), label: text(`آخر ${n(true, d)} يومًا`, `Last ${d} days`) }))} />
       </div>
       {!canReport ? (
-        <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في السوشال.', 'Seeing cost per reservation needs the cost report permission. Post results are under Social.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>
+        <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في هذا القسم.', 'Seeing cost per reservation needs the cost report permission. Post results are in this section.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>
       ) : error ? <div className="app-notice danger" role="alert">
         <p>{error}</p>
         <MarketingButton type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</MarketingButton>

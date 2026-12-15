@@ -23,9 +23,10 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { MyAccess } from '@/lib/access/types';
 import { Studio, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
+import { ClientPickerSlot } from '../frame/ClientPickerSlot';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
 import { Workspace } from './context';
-import { linkOfPath, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS, type WorkspaceLink, type WorkspaceTab } from './nav';
+import { linkOfPath, servedLinks, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS, type WorkspaceLink, type WorkspaceTab } from './nav';
 import '../studio.css';
 import '../sectionPages.css';
 import './workspace.css';
@@ -53,9 +54,10 @@ function useRoomOnTop(host: HTMLElement | null): boolean {
 const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
 
 /**
- * The marketing workspace's frame: six sections in the order a developer works (MW-TABS: the phone's segmented track,
- * the computer's row of six), the open tab's sections in
- * the shared workspace section bar, one project filter, and the data every page shares. The pages
+ * The marketing workspace's frame: one bar of seven sections and the settings gear (owner, 15 December 2026; design
+ * choice B): on a phone one section picker, on a computer all seven in one row. The open section's views sit in the
+ * shared workspace section bar; above the pages, the client picker's place (mkt-clients), one project filter, and the
+ * data every page shares. The pages
  * inside read the same Studio context as before, so nothing they do changes.
  */
 function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi, metaConnection = loadMetaConnection }: {
@@ -122,7 +124,15 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
       operation.current = false; setBusy(false);
     }
   }
-  const href = (path: string) => (project && !/[?&]project=/.test(path) ? `${path}${path.includes('?') ? '&' : '?'}project=${project}` : path);
+  // The chosen client (?client=, the client layer's picker) and project follow the person to every section.
+  const client = new URLSearchParams(location.search).get('client') ?? '';
+  const href = (path: string) => {
+    let to = path;
+    for (const [name, value] of [['client', client], ['project', project]] as const) {
+      if (value && !new RegExp(`[?&]${name}=`).test(to)) to = `${to}${to.includes('?') ? '&' : '?'}${name}=${encodeURIComponent(value)}`;
+    }
+    return to;
+  };
 
   // Until access has loaded every tab shows, so nothing flashes away.
   const me = useAccessStore((s) => s.me);
@@ -131,9 +141,9 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
   const tabs = accessReady ? visibleTabs(me) : WORKSPACE_TABS;
   const tab = tabOfPath(location.pathname);
   const rulesRoute = location.pathname === '/m/rules' || location.pathname.startsWith('/m/rules/');
-  const links = accessReady ? visibleLinks(tab, me) : tab?.links ?? [];
+  const links = accessReady ? visibleLinks(tab, me) : servedLinks(tab);
   const link = linkOfPath(tab, location.pathname);
-  // Sections listed in the side menu (sectionPlacement.ts): the six main tabs go under «التسويق» there, and the strip
+  // Sections listed in the side menu (sectionPlacement.ts): the seven sections go under «التسويق» there, and the strip
   // below stays on the page as the open tab's own views (P6.4).
   const sectionsInMenu = useSectionsInSidebar({
     label: text('أقسام التسويق', 'Marketing sections'),
@@ -145,7 +155,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
   const toolsOnTop = useRoomOnTop(toolsHost) && sectionsInMenu;
   const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
 
-  // The project, refresh and settings: one 40 px row with the six sections; with the sections in the side menu they sit in
+  // The client, project, refresh and settings: one 40 px row with the seven sections; with the sections in the side menu they sit in
   // the top bar's place for a workspace's tools, as Sales' do, so no row is left with three lone controls (P13.S1.3).
   const projects = data?.projects ?? [];
   const reread = async () => {
@@ -155,6 +165,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
   const settingsShown = !accessReady || settingsVisible(me);
   const tools = (
     <div className="mw-bar-actions" dir={ar ? 'rtl' : 'ltr'}>
+      <ClientPickerSlot />
       {projects.length > 0 && !rulesRoute && (
         <div className="mw-project">
           <SearchPicker label={text('المشروع', 'Project')} hideLabel noRecent value={project || ALL_PROJECTS} onChange={(id) => setProject(id === ALL_PROJECTS ? '' : id)}
@@ -185,9 +196,9 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
       {toolsOnTop && toolsHost && createPortal(tools, toolsHost)}
       {!toolsOnTop && <div className="mw-bar-room"><div className="mw-bar">
-        {/* MW-TABS: the workspace's six sections. On a phone one section picker (the open section and ▾) that opens them
+        {/* MW-TABS: the workspace's seven sections. On a phone one section picker (the open section and ▾) that opens them
             in a sheet, so the section strip under it is the only segmented row on the screen (MB-UI-2, MB-BW-1, P6.4).
-            On a computer all six in a white track, the open one sand with an earth ring; the strip under it is a bare
+            On a computer all seven in a white track, the open one sand with an earth ring; the strip under it is a bare
             row with plain sand, and neither is an earth fill, which is the main button's alone (MB-UI-1, P1.2, B1.3). */}
         {sectionsInMenu ? null : narrow ? (
           <SectionPicker tabs={tabs} open={tab} openLink={link} me={me} accessReady={accessReady} text={text} href={href} />
@@ -196,7 +207,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
             {tabs.map((tabItem) => {
               const { key, ar: a, en, Icon } = tabItem;
               const current = tab?.key === key;
-              // The open item follows the address's tab (tabOfPath), not the link's own address: Studio opens at
+              // The open item follows the address's tab (tabOfPath), not the link's own address: Content opens at
               // /m/content and stays open on /m/studio.
               return <Link key={key} to={href(tabDestination(tabItem, me))} aria-current={current ? 'page' : undefined}
                 className={`app-tab${current ? ' active' : ''}`}>
@@ -209,7 +220,7 @@ function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, cos
         {tools}
       </div></div>}
       {/* This strip stays on the page when sections are listed in the side menu: it switches views inside the open tab
-          (P6.4), while the six main tabs above are the workspace's sections and move to the menu. */}
+          (P6.4), while the seven sections above are the workspace's sections and move to the menu. */}
       {/* The open tab's sections: the shared workspace section bar (3 + «المزيد» on a phone, P6.1); on a computer the
           open section is a sand fill (workspace.css), so a page's own underline tabs read as secondary (P6.4). */}
       {links.length > 1 && (
@@ -245,8 +256,8 @@ const ALL_PROJECTS = 'all';
 
 /**
  * The phone's section picker (MB-UI-2, MB-BW-1): one 44 px button with the open section's icon, its name and ▾, named
- * «القسم: الاستوديو» for screen readers. It opens the standard sheet (Escape closes it and focus returns to the button)
- * listing the six sections with their icons and the open one marked, and «مواد تسويقية» under الاستوديو, so the
+ * «القسم: المحتوى» for screen readers. It opens the standard sheet (Escape closes it and focus returns to the button)
+ * listing the seven sections with their icons and the open one marked, and «مواد تسويقية» under المحتوى, so the
  * library is two taps from anywhere (MB-BW-2).
  */
 function SectionPicker({ tabs, open, openLink, me, accessReady, text, href }: {
@@ -274,8 +285,8 @@ function SectionPicker({ tabs, open, openLink, me, accessReady, text, href }: {
         <ul className="shell-tabs__sheet mw-picker__sheet" aria-label={text('أقسام التسويق', 'Marketing sections')}>
           {tabs.map((item) => {
             const current = open?.key === item.key && !onLibrary;
-            const library = item.key === 'studio'
-              ? (accessReady ? visibleLinks(item, me) : item.links).find((l) => l.to === LIBRARY)
+            const library = item.key === 'content'
+              ? (accessReady ? visibleLinks(item, me) : servedLinks(item)).find((l) => l.to === LIBRARY)
               : undefined;
             return (
               <li key={item.key}>

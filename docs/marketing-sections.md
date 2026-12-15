@@ -1,13 +1,25 @@
-# Marketing: three sections and a settings gear
+# Marketing: seven sections and a settings gear
 
-`/m` opens the first section a person's role holds (`src/pages/Marketing/sections.ts`). The older pages have no routes: their API was removed, and their addresses land on `/m`. A campaign's own page stays open to someone working on its content; row security decides which campaigns they see.
+The owner approved the full Marketing product on 15 December 2026 (`research/marketing-product/APPROVED-STRUCTURE.md` in the Wassel folder). Its workspace is one bar of seven sections and the settings gear (design-standard choice B: one navigation bar, no second row of sections). The sections and their views are `WORKSPACE_TABS` in `src/pages/Marketing/workspace/nav.ts`; `MarketingShell.tsx` draws them, on a phone as one section picker and on a computer as one row. `/m` opens the home, or the first section a person's role holds.
 
-| Section | Address | Opens with | What it does |
-| --- | --- | --- | --- |
-| Paid ads | `/m/campaigns` | `campaigns.view` | Campaigns, ad sets and ads with budget and results, leads by ad, create paused, pause, resume, rename and budget |
-| Social | `/m/social` | `content.view` or `publishing.schedule` | Connected accounts, calendar, posts and results, through one publishing path |
-| Studio | `/m/studio` | `studio.view` | The writer, writing profiles and Brand; the designer and design profiles at `/m/studio/designer` (`designer.view`) |
-| Settings gear | `/m/settings` | each block's own key | Paid ad settings, team and roles, connections, the writer's switch |
+Every page kept its address when it moved into a section, so old links still open it. Addresses of pages that no longer exist land on `/m`. A campaign's own page stays open to someone working on its content; row security decides which campaigns they see. The content requests (`/m/content`, `/m/my-work`) stay open to every marketing member, because an assignee works from them.
+
+| Section | Address | Views (address: opens with) |
+| --- | --- | --- |
+| «الرئيسية» Home | `/m` | Home and readiness: `overview.view` |
+| «الخطط» Plans | `/m/plans` | Plans: `plans.view` (empty until the plans session fills it). Projects' marketing facts `/m/projects`: `facts.view`, until the project page's Marketing tab in Projects & Inventory replaces it |
+| «الحملات» Campaigns | `/m/campaigns` | Campaigns: `campaigns.view`. Rules `/m/rules`: `rules.view`. Spend `/m/spend`: `ads.spend_view`. Connections `/m/connections`: `marketing.connections_manage` or `campaigns.view` |
+| «المحتوى» Content | `/m/content` | Requests: every member. Writer `/m/studio`: `studio.view`. Designer `/m/studio/designer`: `designer.view`. Brochures `/m/studio/brochures`: `studio.brochure_make` or `.brochure_release`. Brand `/m/studio/brand`: `studio.brand_view`. Marketing material `/m/library`: `assets.library`. Calendar `/m/calendar`: `content.calendar_view`. Publishing `/m/publishing`: `content.publishing_view`. Publishing accounts `/m/social`: `content.accounts_view` |
+| «التفاعل» Engagement | `/m/engagement` | `engagement.view` (empty until the engagement session fills it) |
+| «السوق» Market | `/m/market` | `market_watch.view` (empty until the market session fills it). Competitor watch `/m/competitors`: `performance.view`, offered only while `/api/marketing` is served |
+| «النتائج» Results | `/m/results` | Results and return: `performance.view`. Post results `/m/social/results`: `performance.posts_view` |
+| Settings gear | `/m/settings` | each block's own key: paid ad settings, team and roles, connections, the writer's switch |
+
+A section with nothing in it yet says what it will hold, in the owner's words, and never shows sample numbers (`src/pages/Marketing/frame/SectionPending.tsx`). Where a page that exists today is the real first step it offers that page, only to a role that may open it.
+
+The top of every Marketing page keeps a place for the agencies' client picker (`src/pages/Marketing/frame/ClientPickerSlot.tsx`, built by the client layer): first in the tools row, before the project filter. It draws nothing for a company with no agency clients. The chosen client is the address's `?client=`, and the shell carries it, with `?project=`, to every section.
+
+Migration `20261217600000_marketing_frame_sections.sql` added the frame's keys and seeded them so that no one's access changed: the views that shared a key got their own, given to every role that opened them before (`content.calendar_view`, `content.publishing_view`, `content.accounts_view` from `content.view` or `publishing.schedule`; `studio.brand_view` from `studio.view`; `performance.posts_view` from `performance.view`). The empty sections' keys went to the roles that do that work (coordinator decision, owner may reverse): `plans.view` from `content.view`, `content.plan`, `campaigns.view` or `campaigns.manage`; `engagement.view` from `content.view` or `publishing.schedule`; `market_watch.view` from `performance.view` or `campaigns.view`. These keys open pages; the data behind each page keeps its own checks.
 
 ## Permissions
 
@@ -29,6 +41,10 @@
 | `designer.make` | Learn from designs, draft design profiles, draw designs, send them to content |
 | `designer.approve` | Approve a design profile or a finished design |
 | `assets.library` | The asset library |
+| `plans.view`, `engagement.view`, `market_watch.view` | Open the Plans, Engagement and Market sections |
+| `content.calendar_view`, `content.publishing_view`, `content.accounts_view` | Open the calendar, the publishing list and the publishing accounts |
+| `studio.brand_view` | Open Brand (changing it needs `studio.brand`) |
+| `performance.posts_view` | Open post results |
 | `assets.add` | Upload on Marketing material. Seeded to the roles that held `assets.library` (migration `20261213204000`) |
 
 The server enforces every key: `app_authorize` in `api/_lib/studio/actions.ts`, `api/_lib/meta/http.ts` and `api/_lib/instagram/http.ts`, `app_private.has` in the database functions.

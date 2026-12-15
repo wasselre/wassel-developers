@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Marketing's top row in the real app frame (marketing-ui-preview.html, sample data only): the six sections, the project,
+ * Marketing's top row in the real app frame (marketing-ui-preview.html, sample data only): the seven sections, the project,
  * refresh and settings, with the sections on the page and in the side menu. The side menu takes 280 px, so the row is
  * narrower than the screen says: at every width, in Arabic and English, no control covers another, every section can be
  * pressed, nothing passes the edge, and the tools never make the app's top bar higher. rendered/marketing.mjs runs it.
@@ -13,7 +13,7 @@ import { startMarketingPreview } from './marketing-ui-preview.mjs';
 
 // With and without a 17 px scrollbar at the common sizes.
 const WIDTHS = [768, 820, 1024, 1263, 1280, 1349, 1366];
-const SECTIONS = { ar: ['الرئيسية', 'المشاريع', 'الاستوديو', 'السوشال', 'الإعلانات', 'النتائج'], en: ['Home', 'Projects', 'Studio', 'Social', 'Ads', 'Results'] };
+const SECTIONS = { ar: ['الرئيسية', 'الخطط', 'الحملات', 'المحتوى', 'التفاعل', 'السوق', 'النتائج'], en: ['Home', 'Plans', 'Campaigns', 'Content', 'Engagement', 'Market', 'Results'] };
 
 const read = (sections) => {
   const bar = document.querySelector('.mw-bar'), top = document.querySelector('.shell-bar__row');

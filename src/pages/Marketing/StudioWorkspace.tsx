@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
 import { useAccessStore, useHas } from "@/lib/access/useAccess";
-import { MARKETING_SECTIONS, sectionOfPath, settingsVisible, visibleSections } from "./sections";
+import { settingsVisible } from "./sections";
+import { tabDestination, tabOfPath, visibleTabs, WORKSPACE_TABS } from "./workspace/nav";
 import { DEFAULT_AD_SETTINGS } from "@/lib/metaConnection/adSettings";
 import { paidAdsApi } from "@/lib/paidAds/client";
 import {
@@ -193,7 +194,8 @@ export function MarketingLanding() {
   if (status === "idle" || status === "loading") {
     return <LoadingShapes variant="cards" label={ar ? "جارٍ التحميل…" : "Loading…"} />;
   }
-  return <Navigate to={visibleSections(me)[0]?.to ?? "/m/my-work"} replace />;
+  const first = visibleTabs(me)[0];
+  return <Navigate to={first ? tabDestination(first, me) : "/m/my-work"} replace />;
 }
 
 /** What the shell reads and writes. The dev preview passes a stand-in. */
@@ -257,12 +259,12 @@ function StudioWorkspaceForActor({ api = liveShell }: { api?: StudioShellApi }) 
   const accessReady = useAccessStore((s) => s.status) === "ready";
   useHas("marketing", "studio.view"); // starts the access load
   const canLibrary = useHas("marketing", "assets.library");
-  const sections = accessReady ? visibleSections(me) : MARKETING_SECTIONS;
-  const section = sectionOfPath(location.pathname);
+  // The dev previews' frame shows the same seven sections as the real one (./workspace/MarketingShell).
+  const sections = accessReady ? visibleTabs(me) : WORKSPACE_TABS;
+  const section = tabOfPath(location.pathname);
   const count = (key: string) => {
     if (!data) return "—";
-    if (key === "ads") return data.campaigns.length;
-    if (key === "social") return data.publications.filter((p) => p.status !== "cancelled").length;
+    if (key === "campaigns") return data.campaigns.length;
     return null;
   };
   return (
@@ -275,8 +277,8 @@ function StudioWorkspaceForActor({ api = liveShell }: { api?: StudioShellApi }) 
           <h1>{text("التسويق", "Marketing")}</h1>
           <p>
             {text(
-              "الإعلانات المدفوعة، والسوشال، والاستوديو.",
-              "Paid ads, social and the studio.",
+              "الخطط والحملات والمحتوى والتفاعل والسوق والنتائج.",
+              "Plans, campaigns, content, engagement, market and results.",
             )}
           </p>
         </div>
@@ -315,7 +317,7 @@ function StudioWorkspaceForActor({ api = liveShell }: { api?: StudioShellApi }) 
         {sections.map(({ key, to, ar: a, en, Icon }, i) => (
           <NavLink
             key={to}
-            to={href(to)}
+            to={href(accessReady ? tabDestination(WORKSPACE_TABS.find((t) => t.to === to)!, me) : to)}
             className={() => `app-tab ${section?.key === key ? "active" : ""}`}
           >
             <span className="app-tab-number">0{i + 1}</span>
@@ -325,7 +327,7 @@ function StudioWorkspaceForActor({ api = liveShell }: { api?: StudioShellApi }) 
           </NavLink>
         ))}
       </nav>
-      {section && section.key !== "studio" && <div className="app-project-filter">
+      {section && !location.pathname.startsWith("/m/studio") && <div className="app-project-filter">
 
         <MarketingSelect label={<>{text("المشروع", "Project")}</>} id="marketing-project" value={project} onChange={(e) => setProject(e.target.value)}><option value="">{text("جميع المشاريع", "All projects")}</option>{data?.projects.map((p) => (
             <option value={p.id} key={p.id}>

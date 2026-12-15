@@ -1,0 +1,28 @@
+/* The seven-section frame's own pieces (src/pages/Marketing/frame). */
+
+/* What a section not filled yet will hold: a white card with a border and no shadow (B1.1, B4.1). */
+.mf-pending__holds {
+  background: var(--standard-white);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  padding: var(--standard-space-16) var(--standard-space-24);
+  color: var(--standard-shade);
+}
+.mf-pending__holds h2 {
+  margin: 0 0 var(--standard-space-8);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+.mf-pending__holds ul {
+  margin: 0;
+  padding-inline-start: var(--standard-space-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+}
+@media (max-width: 767px) {
+  .mf-pending__holds { padding: var(--standard-space-16); }
+}

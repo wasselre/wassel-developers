@@ -438,20 +438,27 @@ export const modulesConfig = {
       "alwaysOn": false,
       "pages": [
         "competitor_watch",
+        "marketing_accounts",
         "marketing_ads",
+        "marketing_brand",
+        "marketing_calendar",
         "marketing_campaign",
         "marketing_connections",
         "marketing_designer",
+        "marketing_engagement",
         "marketing_home",
         "marketing_intelligence",
         "marketing_library",
         "marketing_make",
         "marketing_management",
+        "marketing_market",
+        "marketing_plans",
+        "marketing_post_results",
         "marketing_projects",
+        "marketing_publishing",
         "marketing_readiness",
         "marketing_results",
         "marketing_rules",
-        "marketing_social",
         "marketing_studio",
         "market_automation",
         "settings_content_intelligence",
@@ -489,6 +496,10 @@ export const modulesConfig = {
         },
         {
           "kind": "marketing",
+          "prefix": "engagement."
+        },
+        {
+          "kind": "marketing",
           "prefix": "facts."
         },
         {
@@ -505,6 +516,10 @@ export const modulesConfig = {
         },
         {
           "kind": "marketing",
+          "prefix": "market_watch."
+        },
+        {
+          "kind": "marketing",
           "prefix": "operations."
         },
         {
@@ -514,6 +529,10 @@ export const modulesConfig = {
         {
           "kind": "marketing",
           "prefix": "performance."
+        },
+        {
+          "kind": "marketing",
+          "prefix": "plans."
         },
         {
           "kind": "marketing",

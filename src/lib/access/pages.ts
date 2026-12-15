@@ -34,7 +34,16 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_connections: { kind: 'marketing', key: 'marketing.connections_manage', or: [['marketing', 'campaigns.view']] },
   // Someone working on a campaign's content opens that campaign; row security decides which.
   marketing_campaign: { kind: 'marketing', key: 'content.view', or: [['marketing', 'campaigns.view']] },
-  marketing_social: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
+  // The seven-section frame (owner, 15 December 2026; docs/marketing-sections.md): every section and every view inside
+  // one has its own key, seeded by 20261217600000_marketing_frame_sections.sql to the roles that opened it before.
+  marketing_plans: { kind: 'marketing', key: 'plans.view' },
+  marketing_engagement: { kind: 'marketing', key: 'engagement.view' },
+  marketing_market: { kind: 'marketing', key: 'market_watch.view' },
+  marketing_calendar: { kind: 'marketing', key: 'content.calendar_view' },
+  marketing_publishing: { kind: 'marketing', key: 'content.publishing_view' },
+  marketing_accounts: { kind: 'marketing', key: 'content.accounts_view' },
+  marketing_brand: { kind: 'marketing', key: 'studio.brand_view' },
+  marketing_post_results: { kind: 'marketing', key: 'performance.posts_view' },
   marketing_studio: { kind: 'marketing', key: 'studio.view' },
   marketing_designer: { kind: 'marketing', key: 'designer.view' },
   // The brochure designer (AI-24): makers, and the people who release brochures to be sent.
@@ -45,7 +54,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_home: { kind: 'marketing', key: 'overview.view' },
   marketing_readiness: { kind: 'marketing', key: 'overview.view' },
   marketing_projects: { kind: 'marketing', key: 'facts.view' },
-  // The Studio tab: the requests (content.view), the writer and brand (studio.view) or the designer (designer.view).
+  // The Content section's landing: the requests (content.view), the writer (studio.view) or the designer (designer.view).
   marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view'], ['marketing', 'studio.brochure_make'], ['marketing', 'studio.brochure_release']] },
   marketing_rules: { kind: 'marketing', key: 'rules.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },

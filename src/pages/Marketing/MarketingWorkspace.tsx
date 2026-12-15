@@ -1,27 +1,23 @@
 /**
  * The Marketing workspace's gate and its plain shell.
  *
- * Marketing is three sections and a settings gear (./sections). The sections render
- * inside StudioWorkspace; this shell carries the same navigation for the two pages
- * that read no marketing data, the asset library and competitors.
+ * Marketing is one bar of seven sections and a settings gear (./workspace/nav.ts), drawn by
+ * ./workspace/MarketingShell. This file keeps the workspace's gate and the older pages' context.
  *
  * The older pages (month, performance desk, settings...) have no routes any more:
  * their API was removed with the source company's system. They still compile against
  * the context below, and nothing provides it.
  */
-import { createContext, Suspense, useContext, useEffect, useRef, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Settings2 } from 'lucide-react';
 import { useGuardReady } from '@/components/guards/useGuardReady';
-import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { moduleClosed } from '@/lib/modules/state';
 import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import type { MosContentType, MosProject, MosRole, RolePerson, SurfaceKey, SurfaceLevel } from '@/lib/marketingOS/client';
-import { MARKETING_SECTIONS, settingsVisible, visibleSections } from './sections';
 import './mos.css';
 import './styles/mosInApp.css';
 
@@ -152,61 +148,6 @@ function BootShell({ isAr }: { isAr: boolean }) {
           {[0, 1, 2, 3].map((i) => <div key={i} className="sk" style={{ height: 96 }} />)}
         </div>
         <div className="sk" style={{ height: 220 }} />
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* shell                                                              */
-/* ------------------------------------------------------------------ */
-
-export default function MarketingWorkspace() {
-  const isAr = useAppStore((s) => s.language) === 'ar';
-  const location = useLocation();
-  const me = useAccessStore((s) => s.me);
-  const accessReady = useAccessStore((s) => s.status) === 'ready';
-  useHas('marketing', 'studio.view'); // starts the access load
-  // Until access has loaded every section shows, so nothing flashes away.
-  const sections = accessReady ? visibleSections(me) : MARKETING_SECTIONS;
-  // Competitor Watch brings its own design system; the library sits in Marketing's.
-  const ownDesign = location.pathname.startsWith('/m/competitors');
-  const loading = <div className="py-16 text-center text-charcoal/40 text-sm">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</div>;
-
-  return (
-    <div className="max-w-[1500px]" data-workspace="marketing">
-      <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
-        <h1 className="text-2xl font-bold text-chocolate">{isAr ? 'التسويق' : 'Marketing'}</h1>
-        {(!accessReady || settingsVisible(me)) && (
-          <Link
-            to="/m/settings"
-            aria-label={isAr ? 'إعدادات التسويق' : 'Marketing settings'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-9 rounded-lg text-xs font-bold text-charcoal/70 bg-white border border-sand/50 hover:text-copper hover:border-copper/40 transition-colors"
-          >
-            <Settings2 size={14} /> {isAr ? 'الإعدادات' : 'Settings'}
-          </Link>
-        )}
-      </div>
-      <nav aria-label={isAr ? 'التسويق' : 'Marketing'} className="tab-row gap-1 border-b border-sand/50">
-        {sections.map(({ key, to, ar, en, Icon }) => (
-          <NavLink
-            key={key}
-            to={to}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors border-transparent text-charcoal/55 hover:text-charcoal"
-          >
-            <Icon size={16} />
-            {isAr ? ar : en}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="mt-4">
-        {ownDesign ? (
-          <Suspense fallback={loading}><Outlet /></Suspense>
-        ) : (
-          <div className="mos-root mos-embed-light mos-in-app rounded-2xl overflow-hidden">
-            <div className="mos-main"><Suspense fallback={loading}><Outlet /></Suspense></div>
-          </div>
-        )}
       </div>
     </div>
   );

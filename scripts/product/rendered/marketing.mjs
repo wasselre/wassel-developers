@@ -4,9 +4,9 @@
  * workspace's top bar on marketing-workspace-preview.html, every /m page inside the real MarketingShell).
  * Starts its own Vite on a free port bound to 127.0.0.1 and checks, in Arabic and English:
  *   - the workspace's top bar (الرئيسية … النتائج) at 320, 350, 360, 390 (and DESIGN_PHONE_WIDTH) and 1366 px with
- *     Home, Ads, Results and Studio (/m/studio, /m/content) open: on a phone one section picker («الاستوديو ▾») whose
- *     sheet holds the six sections and «مواد تسويقية», the strip the only segmented track and its «المزيد» the only
- *     one; on a computer all six in a white track, 16/700 and 40 px, the open one sand with an earth ring and no
+ *     each of the seven sections open (Content at /m/studio and /m/content): on a phone one section picker («المحتوى ▾») whose
+ *     sheet holds the seven sections and «مواد تسويقية», the strip the only segmented track and its «المزيد» the only
+ *     one; on a computer all seven in a white track, 16/700 and 40 px, the open one sand with an earth ring and no
  *     earth fill but the main button (MW-TABS, MB-UI-1, MB-UI-2, MB-BW-1, MB-BW-2; P1.2, P6.3, P6.4, A4, B3.2);
  *   - Paid ads (/m/campaigns) at 390×844, 350×844 (40 px of slack for wider fonts) and 1366×900: the page never
  *     scrolls sideways and nothing is drawn past the screen, with Meta's numbers and with the notices; every header
@@ -427,22 +427,22 @@ async function checkWorkspacePostResults(page, origin, lang) {
 }
 
 /**
- * MW-TABS: the workspace's six sections (الرئيسية … النتائج) above the section strip.
+ * MW-TABS: the workspace's seven sections (الرئيسية … النتائج, owner 15 December 2026) above the section strip.
  *  - Phone (MB-UI-2, MB-BW-1, MB-BW-2): one section picker, a 44 px button with the open section's name and ▾, named
  *    «القسم: …», never a tab row: the page has exactly one segmented track (the section strip, where the open section
- *    has one) and one «المزيد» at most, the strip's. The picker opens the standard sheet with the six sections and
+ *    has one) and one «المزيد» at most, the strip's. The picker opens the standard sheet with the seven sections and
  *    «مواد تسويقية», the open one marked; Escape closes it and focus returns to the picker; a pick opens that section.
- *  - Computer (MB-UI-1): all six in a white track, 16/700 and 40 px, the open one sand with a 1.5 px earth ring, never an
+ *  - Computer (MB-UI-1): all seven in a white track, 16/700 and 40 px, the open one sand with a 1.5 px earth ring, never an
  *    earth fill; on the whole screen nothing but the main button is filled earth (P1.2, B1.3).
  *  - Everywhere: nothing cut, no row that scrolls, the page never scrolls sideways (P6.3, A4, F7).
  */
 const TOP = {
-  ar: { label: 'أقسام التسويق', items: ['الرئيسية', 'المشاريع', 'الاستوديو', 'السوشال', 'الإعلانات', 'النتائج'], library: 'مواد تسويقية', name: (n) => `القسم: ${n}`, more: 'المزيد' },
-  en: { label: 'Marketing sections', items: ['Home', 'Projects', 'Studio', 'Social', 'Ads', 'Results'], library: 'Marketing material', name: (n) => `Section: ${n}`, more: 'More' },
+  ar: { label: 'أقسام التسويق', items: ['الرئيسية', 'الخطط', 'الحملات', 'المحتوى', 'التفاعل', 'السوق', 'النتائج'], library: 'مواد تسويقية', name: (n) => `القسم: ${n}`, more: 'المزيد' },
+  en: { label: 'Marketing sections', items: ['Home', 'Plans', 'Campaigns', 'Content', 'Engagement', 'Market', 'Results'], library: 'Marketing material', name: (n) => `Section: ${n}`, more: 'More' },
 };
 const TOP_PAGES = [
-  { hash: '/m', open: 0 }, { hash: '/m/campaigns', open: 4 }, { hash: '/m/results', open: 5 },
-  { hash: '/m/studio', open: 2 }, { hash: '/m/content', open: 2 },
+  { hash: '/m', open: 0 }, { hash: '/m/plans', open: 1 }, { hash: '/m/campaigns', open: 2 }, { hash: '/m/studio', open: 3 },
+  { hash: '/m/content', open: 3 }, { hash: '/m/engagement', open: 4 }, { hash: '/m/market', open: 5 }, { hash: '/m/results', open: 6 },
 ];
 // The workspace preview mounts every /m page inside the real MarketingShell (marketing-preview.html only the Studio).
 const WORKSPACE_PREVIEW = '/marketing-workspace-preview.html';
@@ -527,9 +527,9 @@ async function checkTopBar(page, origin, width, lang, spec) {
       const links = await sheet.locator('a').evaluateAll((as) => as.map((a) => ({ text: a.textContent.trim(), current: a.getAttribute('aria-current') === 'page', height: a.getBoundingClientRect().height, background: getComputedStyle(a).backgroundColor })));
       sheetNames = links.map((l) => l.text);
       const expected = [...words.items, words.library];
-      if ([...sheetNames].sort().join('|') !== [...expected].sort().join('|')) problems.push(`the sheet holds «${sheetNames.join(' | ')}», not the six sections and «${words.library}»`);
-      const studioAt = sheetNames.indexOf(words.items[2]);
-      if (sheetNames.indexOf(words.library) !== studioAt + 1) problems.push(`«${words.library}» is not under «${words.items[2]}»`);
+      if ([...sheetNames].sort().join('|') !== [...expected].sort().join('|')) problems.push(`the sheet holds «${sheetNames.join(' | ')}», not the seven sections and «${words.library}»`);
+      const contentAt = sheetNames.indexOf(words.items[3]);
+      if (sheetNames.indexOf(words.library) !== contentAt + 1) problems.push(`«${words.library}» is not under «${words.items[3]}»`);
       const marked = links.filter((l) => l.current).map((l) => l.text);
       if (marked.join() !== want) problems.push(`the sheet marks «${marked.join(', ') || 'nothing'}», not «${want}»`);
       // Marked to the eye as well: the open one sand, the others not (B1.3).
@@ -567,7 +567,7 @@ async function checkTopBar(page, origin, width, lang, spec) {
   }
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
   console.log(`ok ${label}: «${want}» open; ${phone
-    ? `one picker «${top.picker.text}», ${top.tracks.length} segmented track (the strip's), «${words.more}» ${top.mores.length}×, sheet of ${sheetNames.length} with «${words.library}» under the Studio`
+    ? `one picker «${top.picker.text}», ${top.tracks.length} segmented track (the strip's), «${words.more}» ${top.mores.length}×, sheet of ${sheetNames.length} with «${words.library}» under Content`
     : `all ${top.items.length} in a white track, the open one sand with an earth ring, no earth fill but the main button`}; no-sideways-scroll (${top.page}/${top.viewport})`);
 }
 

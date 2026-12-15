@@ -32,6 +32,8 @@ interface Contract {
   documents: Array<{ id: string; partyId: string }>;
   customTerms: Array<{ id: string; content: string }>;
   commercial?: Record<string, unknown>;
+  /** The registered contract's document, once Ejar makes the contract active (fake choice; see runLeaseJourney). */
+  registeredDocumentId?: string;
 }
 interface Deed { id: string; office: string; type: string; number: string; issuedDate: string; attrs: Record<string, unknown>; owners: Array<{ id: string; role: string; entityId: string; entityType: string }> }
 interface Property { id: string; office: string; deedId: string; attrs: Record<string, unknown> }
@@ -60,7 +62,9 @@ export class FakeEjar {
   private deeds = new Map<string, Deed>();
   private properties = new Map<string, Property>();
   /** Brokerage agreements per office (read only in Ejar's API). */
-  readonly agreements = new Map<string, Array<{ id: string; number: string; state: string }>>();
+  readonly agreements = new Map<string, Array<{ id: string; number: string; state: string; ownerIdNumber?: string }>>();
+  /** Individuals Ejar knows, by identity number (find or create, UAT-25). */
+  private individuals = new Map<string, string>();
   /** Wallet top-ups per office, as the fake's invoices. */
   readonly recharges: Array<{ office: string; amount: number; purpose: string; invoiceNumber: string }> = [];
   /** Electronic deeds the fake's "Ministry of Justice" knows: number → owner ID number. */
@@ -333,6 +337,7 @@ export class FakeEjar {
       case 'PatchContractDocument':
       case 'DeleteContractDocument':
       case 'GetContractDocumentDownload': {
+        if (c!.registeredDocumentId && q('DocumentId') === c!.registeredDocumentId) return this.file(`contract ${c!.number}`);
         const doc = c!.documents.find(x => x.id === q('DocumentId'));
         if (!doc) return err(404, 'Not found', 'Document not found', 'المستند غير موجود');
         if (op === 'GetContractDocumentDownload') return this.file(`document ${doc.id}`);
@@ -517,6 +522,16 @@ export class FakeEjar {
       }
 
       // ---------- entities and IBANs (UAT-24, UAT-25)
+      case 'PostIndividualEntity': {
+        const idNumber = String(attrs.id_number ?? '');
+        if (!/^[0-9]{10}$/.test(idNumber) || !attrs.id_type) return err(422, 'Invalid', 'id_number and id_type are required', 'رقم الهوية ونوعها مطلوبان');
+        const found = this.individuals.get(idNumber);
+        const id = found ?? this.id();
+        this.individuals.set(idNumber, id);
+        return ok({ data: { id, type: 'individual_entities', attributes: { id_number: idNumber, id_type: attrs.id_type } } }, found ? 200 : 201);
+      }
+      case 'GetOrganizationEntity':
+        return q('registration_number') ? ok({ data: { id: 'org-' + q('registration_number'), type: 'organization_entities', attributes: { registration_number: q('registration_number') } } }) : err(404, 'Not found', 'Organization not found', 'المنشأة غير موجودة');
       case 'PatchIndividualEntity':
         return ok({ data: { id: q('IndividualId'), type: 'individual_entities', attributes: attrs } });
       case 'GetIndividualIBAN':
@@ -527,8 +542,12 @@ export class FakeEjar {
         return ok({ data: { id: q('IBANID'), type: 'ibans', attributes: attrs } });
 
       // ---------- office (UAT-32, UAT-33)
-      case 'GetBrokerageAgreements':
-        return page((this.agreements.get(bo) ?? []).map(a => ({ id: a.id, type: 'brokerage_agreements', attributes: { number: a.number, state: a.state } })));
+      case 'GetBrokerageAgreements': {
+        // Fake choice: 25 a page, and each agreement names the owner by identity number (ASSUMED in journey.ts).
+        const n = Math.max(1, Number(q('page[number]') || 1));
+        const rows = (this.agreements.get(bo) ?? []).slice((n - 1) * 25, n * 25);
+        return page(rows.map(a => ({ id: a.id, type: 'brokerage_agreements', attributes: { number: a.number, state: a.state, owner_id_number: a.ownerIdNumber } })));
+      }
       case 'GetBrokerageAgreement': {
         const a = (this.agreements.get(bo) ?? []).find(x => x.id === q('Id'));
         return a ? ok({ data: { id: a.id, type: 'brokerage_agreements', attributes: { number: a.number, state: a.state } } }) : err(404, 'Not found', 'Brokerage agreement not found', 'اتفاقية الوساطة غير موجودة');
@@ -595,7 +614,7 @@ export class FakeEjar {
   /** Fake choice: the contract becomes active once the lessor and tenant have approved. */
   private settle(c: Contract): void {
     const need = c.parties.filter(p => p.role === 'lessor' || p.role === 'tenant');
-    if (need.length >= 2 && need.every(p => p.approved)) c.state = 'active';
+    if (need.length >= 2 && need.every(p => p.approved)) { c.state = 'active'; c.registeredDocumentId = c.registeredDocumentId ?? String(this.seq += 1); }
   }
 
   private journey(c: Contract) {
@@ -609,7 +628,7 @@ export class FakeEjar {
   }
 
   private contractDoc(c: Contract) {
-    return { data: { id: c.id, type: 'contracts', attributes: { state: c.state, state_detail: null, contract_number: c.number, contract_type: c.type, backdated: false, contract_start_date: c.start, contract_end_date: c.end, journey_states: this.journey(c), platform: 'ECRS' } } };
+    return { data: { id: c.id, type: 'contracts', attributes: { state: c.state, state_detail: null, contract_number: c.number, contract_type: c.type, backdated: false, contract_start_date: c.start, contract_end_date: c.end, journey_states: this.journey(c), platform: 'ECRS', contract_document_id: c.registeredDocumentId ?? null } } };
   }
 
   private flatContract(c: Contract) {

@@ -50,7 +50,10 @@ INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external,
    'Choose each project''s client and the identity it publishes under',
    'تحديد عميل كل مشروع والهوية التي يُنشر بها', 8, 'marketing'),
   ('mkt_clients.approvals', 'marketing', false, false,
-   'Set who approves each client''s work', 'تحديد من يعتمد أعمال كل عميل', 9, 'marketing')
+   'Set who approves each client''s work', 'تحديد من يعتمد أعمال كل عميل', 9, 'marketing'),
+  ('mkt_clients.client_answer', 'marketing', false, false,
+   'Record a client''s own approval for the clients assigned to you',
+   'تسجيل اعتماد العميل نفسه للعملاء المسندين إليك', 10, 'marketing')
 ON CONFLICT (key) DO NOTHING;
 
 -- Every non-default Marketing role sees every client: today's access, unchanged.
@@ -68,7 +71,8 @@ WITH follows(held, added) AS (VALUES
   ('studio.brand', 'mkt_clients.manage'),
   ('studio.brand', 'mkt_clients.publishing'),
   ('content.assign', 'mkt_clients.staff'),
-  ('content.override', 'mkt_clients.approvals'))
+  ('content.override', 'mkt_clients.approvals'),
+  ('content.override', 'mkt_clients.client_answer'))
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
 SELECT DISTINCT r.id, f.added, 'all'
   FROM public.app_workspace_roles r
@@ -121,6 +125,17 @@ CREATE TABLE public.app_mkt_clients (
     AND (is_default OR coalesce(btrim(name_ar), '') <> '' OR coalesce(btrim(name_en), '') <> ''))
 );
 CREATE UNIQUE INDEX app_mkt_clients_one_default ON public.app_mkt_clients(is_default) WHERE is_default;
+
+-- Clients besides the company itself open per company. Until the older Marketing readers (app_marketing, the
+-- Studio and Paid ads lists, and the child tables read through them) filter by client, a second client's rows
+-- would show to anyone those readers serve; so no company may add one until its row here says so. No row means
+-- closed. Only the service role (fleet operations) writes it.
+CREATE TABLE public.app_mkt_client_settings (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  agency_clients_open boolean NOT NULL DEFAULT false,
+  note text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE public.app_mkt_identities (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -190,7 +205,8 @@ CREATE TABLE public.app_mkt_approval_paths (
   client_id uuid NOT NULL REFERENCES public.app_mkt_clients(id) ON DELETE CASCADE,
   subject text NOT NULL CHECK (subject IN ('plan', 'content', 'publishing', 'spend', 'report')),
   -- Ordered steps: {"who":"role","role_id":…} | {"who":"person","user_id":…} | {"who":"client","label":…}.
-  -- A client step is the client's own answer, recorded by someone assigned to the client.
+  -- A client step is the client's own answer, recorded by someone assigned to the client who holds
+  -- mkt_clients.client_answer (the External agency role never does).
   steps jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(steps) = 'array' AND jsonb_array_length(steps) <= 8),
   updated_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -255,8 +271,21 @@ $$;
 -- caller's write to a client they do not see (also inside SECURITY DEFINER functions, where row security is off).
 CREATE FUNCTION app_private.mkt_owner_row() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE seen uuid[];
+DECLARE seen uuid[]; pj text; p public.app_mkt_projects;
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    -- New work for a project follows the project: its client, and the developer identity chosen for it.
+    pj := to_jsonb(NEW)->>'project_id';
+    IF pj ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      SELECT * INTO p FROM public.app_mkt_projects WHERE project_id = pj::uuid;
+      IF FOUND THEN
+        IF NEW.mkt_client_id = app_private.mkt_default_client() THEN NEW.mkt_client_id := p.client_id; END IF;
+        IF NEW.mkt_identity_id = app_private.mkt_default_identity() AND NEW.mkt_client_id = p.client_id THEN
+          NEW.mkt_identity_id := p.developer_identity_id;
+        END IF;
+      END IF;
+    END IF;
+  END IF;
   IF TG_OP <> 'DELETE' THEN
     -- A row given a client but not an identity takes the client's main identity.
     IF NEW.mkt_identity_id = app_private.mkt_default_identity() AND NEW.mkt_client_id <> app_private.mkt_default_client() THEN
@@ -280,22 +309,24 @@ BEGIN
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END $$;
 
--- A row may point only at rows of its own client. Arguments are column=target pairs; the target project reads
--- app_mkt_projects, project_ids reads a JSON array of projects, any other target is a root table's id.
+-- A row may point only at rows of its own client. Arguments are column=target pairs; the column may be a path into a
+-- JSON column (brief.writing_profile_id). The target project reads app_mkt_projects, projects reads a JSON array of
+-- projects, any other target is a root table's id.
 CREATE FUNCTION app_private.mkt_links_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE pair text; col text; target text; row_json jsonb := to_jsonb(NEW); old_json jsonb; v text; other uuid; pid text;
+DECLARE pair text; col text; target text; row_json jsonb := to_jsonb(NEW); old_json jsonb; v text; other uuid; pid text; path text[];
 BEGIN
   old_json := CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END;
   FOREACH pair IN ARRAY TG_ARGV LOOP
     col := split_part(pair, '=', 1);
     target := split_part(pair, '=', 2);
+    path := string_to_array(col, '.');
     -- Only what changed is checked again, unless the row itself changed client.
-    CONTINUE WHEN TG_OP = 'UPDATE' AND row_json->col IS NOT DISTINCT FROM old_json->col
+    CONTINUE WHEN TG_OP = 'UPDATE' AND row_json #> path IS NOT DISTINCT FROM old_json #> path
                   AND NEW.mkt_client_id IS NOT DISTINCT FROM OLD.mkt_client_id;
     IF target = 'projects' THEN
-      CONTINUE WHEN jsonb_typeof(row_json->col) IS DISTINCT FROM 'array';
-      FOR pid IN SELECT jsonb_array_elements_text(row_json->col) LOOP
+      CONTINUE WHEN jsonb_typeof(row_json #> path) IS DISTINCT FROM 'array';
+      FOR pid IN SELECT jsonb_array_elements_text(row_json #> path) LOOP
         CONTINUE WHEN pid !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
         IF app_private.mkt_project_client(pid::uuid) <> NEW.mkt_client_id THEN
           RAISE EXCEPTION 'mkt_client_mixed: % belongs to another client', col USING ERRCODE = 'WS409';
@@ -303,8 +334,8 @@ BEGIN
       END LOOP;
       CONTINUE;
     END IF;
-    v := row_json->>col;
-    CONTINUE WHEN v IS NULL;
+    v := row_json #>> path;
+    CONTINUE WHEN v IS NULL OR v !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
     IF target = 'project' THEN
       other := app_private.mkt_project_client(v::uuid);
     ELSE
@@ -338,7 +369,7 @@ DECLARE
     'mos_content', ARRAY['campaign_id=mos_campaigns', 'batch_id=app_content_batches', 'project_id=project',
                          'project_ids=projects', 'approval_asset_id=mos_assets'],
     'mos_assets', ARRAY['project_id=project', 'parent_asset_id=mos_assets'],
-    'mos_writing_cards', ARRAY['project_id=project', 'content_id=mos_content'],
+    'mos_writing_cards', ARRAY['project_id=project', 'content_id=mos_content', 'brief.writing_profile_id=mos_writing_profiles'],
     'mos_designs', ARRAY['card_id=mos_writing_cards', 'profile_id=mos_design_profiles', 'project_id=project', 'content_id=mos_content'],
     'mos_brochures', ARRAY['profile_id=mos_brochure_profiles', 'project_id=project'],
     'mos_writing_profiles', ARRAY['sample_project_id=project'],
@@ -367,34 +398,119 @@ BEGIN
   END LOOP;
 END $$;
 
--- A publication carries no client of its own: it is its content's. It goes out on an account of that client, or
--- on one of the agency's own accounts when the project publishes as the agency (or both).
+-- Each client's own default styles. A client's work is written, designed and laid out only in that client's styles:
+-- the card's chosen writing style is checked by its link check above, and the company-wide default in the writer's
+-- settings stays the company's own. mkt_client_style gives the default to use for a client.
+ALTER TABLE public.app_mkt_clients
+  ADD COLUMN writing_profile_id uuid REFERENCES public.mos_writing_profiles(id) ON DELETE SET NULL,
+  ADD COLUMN design_profile_id uuid REFERENCES public.mos_design_profiles(id) ON DELETE SET NULL,
+  ADD COLUMN brochure_profile_id uuid REFERENCES public.mos_brochure_profiles(id) ON DELETE SET NULL;
+
+CREATE FUNCTION app_private.mkt_client_styles_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF (NEW.writing_profile_id IS NOT NULL AND (SELECT mkt_client_id FROM public.mos_writing_profiles WHERE id = NEW.writing_profile_id) <> NEW.id)
+     OR (NEW.design_profile_id IS NOT NULL AND (SELECT mkt_client_id FROM public.mos_design_profiles WHERE id = NEW.design_profile_id) <> NEW.id)
+     OR (NEW.brochure_profile_id IS NOT NULL AND (SELECT mkt_client_id FROM public.mos_brochure_profiles WHERE id = NEW.brochure_profile_id) <> NEW.id) THEN
+    RAISE EXCEPTION 'mkt_client_mixed: A client''s default style must be its own' USING ERRCODE = 'WS409';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ab_mkt_client_styles BEFORE INSERT OR UPDATE ON public.app_mkt_clients
+  FOR EACH ROW EXECUTE FUNCTION app_private.mkt_client_styles_check();
+
+-- The writer's company-wide default style is the company's own.
+CREATE FUNCTION app_private.mkt_writing_settings_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NEW.default_profile_id IS NOT NULL
+     AND (SELECT mkt_client_id FROM public.mos_writing_profiles WHERE id = NEW.default_profile_id) <> app_private.mkt_default_client() THEN
+    RAISE EXCEPTION 'mkt_client_mixed: The company''s default style must be the company''s own' USING ERRCODE = 'WS409';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ab_mkt_writing_settings BEFORE INSERT OR UPDATE OF default_profile_id ON public.mos_writing_settings
+  FOR EACH ROW EXECUTE FUNCTION app_private.mkt_writing_settings_check();
+
+-- The default style of a kind (writing, design, brochure) for a client; for the company itself its own default
+-- first, then the writer's settings. NULL: the client has none, and work waits for a style to be chosen.
+CREATE FUNCTION app_private.mkt_client_style(p_client uuid, p_kind text) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE p_kind
+    WHEN 'writing' THEN coalesce(c.writing_profile_id,
+      CASE WHEN c.is_default THEN (SELECT s.default_profile_id FROM public.mos_writing_settings s LIMIT 1) END)
+    WHEN 'design' THEN c.design_profile_id
+    WHEN 'brochure' THEN c.brochure_profile_id END
+  FROM public.app_mkt_clients c WHERE c.id = p_client
+$$;
+
+-- A publication carries no client of its own: it is its content's. The identities it may go out under follow the
+-- content's project: publish as the developer, its developer identity; as the agency, the agency identity chosen for
+-- it; both, either. Content with no project choice goes out under its own identity. A publication with no content is
+-- the company's own.
+CREATE FUNCTION app_private.mkt_publication_identities(p_content uuid) RETURNS uuid[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE c record; p public.app_mkt_projects;
+BEGIN
+  IF p_content IS NULL THEN RETURN ARRAY[app_private.mkt_default_identity()]; END IF;
+  SELECT mkt_client_id, mkt_identity_id, project_id INTO c FROM public.mos_content WHERE id = p_content;
+  IF c.mkt_identity_id IS NULL THEN RETURN ARRAY[]::uuid[]; END IF;
+  SELECT * INTO p FROM public.app_mkt_projects WHERE project_id = c.project_id;
+  IF NOT FOUND THEN RETURN ARRAY[c.mkt_identity_id]; END IF;
+  RETURN array_remove(ARRAY[CASE WHEN p.publish_as IN ('developer', 'both') THEN p.developer_identity_id END,
+                            CASE WHEN p.publish_as IN ('agency', 'both') THEN p.agency_identity_id END], NULL);
+END $$;
+
+-- The older default (the first connected account on the platform, of any client) now picks only among the
+-- accounts the publication may use.
+CREATE OR REPLACE FUNCTION public.mos_publication_default_account() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, extensions, pg_temp AS $$
+BEGIN
+  IF NEW.account_id IS NOT NULL OR NEW.platform IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT a.id INTO NEW.account_id
+    FROM public.mos_platform_accounts a
+   WHERE a.platform = NEW.platform
+     AND a.archived_at IS NULL
+     AND a.is_connected IS TRUE
+     AND a.can_publish IS TRUE
+     AND a.mkt_identity_id = ANY (app_private.mkt_publication_identities(NEW.content_id))
+   ORDER BY a.sort_order NULLS LAST, a.created_at
+   LIMIT 1;
+  RETURN NEW;
+END $$;
+
 CREATE FUNCTION app_private.mkt_publication_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE c record; a record; p record;
+DECLARE cid uuid; aid uuid;
 BEGIN
-  IF NEW.content_id IS NULL THEN RETURN NEW; END IF;
-  SELECT mkt_client_id, mkt_identity_id, project_id INTO c FROM public.mos_content WHERE id = NEW.content_id;
-  IF c.mkt_client_id IS NOT NULL AND (TG_OP = 'INSERT' OR NOT (NEW.content_id IS NOT DISTINCT FROM OLD.content_id
-       AND NEW.campaign_id IS NOT DISTINCT FROM OLD.campaign_id AND NEW.account_id IS NOT DISTINCT FROM OLD.account_id)) THEN
-    IF NEW.campaign_id IS NOT NULL
-       AND (SELECT mkt_client_id FROM public.mos_campaigns WHERE id = NEW.campaign_id) <> c.mkt_client_id THEN
-      RAISE EXCEPTION 'mkt_client_mixed: campaign_id belongs to another client' USING ERRCODE = 'WS409';
-    END IF;
-    IF NEW.account_id IS NOT NULL THEN
-      SELECT mkt_client_id, mkt_identity_id INTO a FROM public.mos_platform_accounts WHERE id = NEW.account_id;
-      -- The post's own identity's account, or the agency's identity's account when the project publishes as the agency.
-      IF a.mkt_identity_id IS NOT NULL AND a.mkt_identity_id <> c.mkt_identity_id THEN
-        SELECT * INTO p FROM public.app_mkt_projects WHERE project_id = c.project_id;
-        IF NOT coalesce(p.publish_as IN ('agency', 'both') AND a.mkt_identity_id = p.agency_identity_id, false) THEN
-          RAISE EXCEPTION 'mkt_account_mixed: This account does not belong to the post''s client or identity' USING ERRCODE = 'WS409';
-        END IF;
-      END IF;
+  IF TG_OP = 'UPDATE' AND NEW.content_id IS NOT DISTINCT FROM OLD.content_id AND NEW.campaign_id IS NOT DISTINCT FROM OLD.campaign_id
+     AND NEW.account_id IS NOT DISTINCT FROM OLD.account_id AND NEW.batch_id IS NOT DISTINCT FROM OLD.batch_id THEN
+    RETURN NEW;
+  END IF;
+  cid := CASE WHEN NEW.content_id IS NULL THEN app_private.mkt_default_client()
+              ELSE (SELECT mkt_client_id FROM public.mos_content WHERE id = NEW.content_id) END;
+  IF cid IS NULL THEN RETURN NEW; END IF;
+  IF NEW.campaign_id IS NOT NULL
+     AND (SELECT mkt_client_id FROM public.mos_campaigns WHERE id = NEW.campaign_id) <> cid THEN
+    RAISE EXCEPTION 'mkt_client_mixed: campaign_id belongs to another client' USING ERRCODE = 'WS409';
+  END IF;
+  IF NEW.batch_id IS NOT NULL
+     AND (SELECT mkt_client_id FROM public.app_content_batches WHERE id = NEW.batch_id) <> cid THEN
+    RAISE EXCEPTION 'mkt_client_mixed: batch_id belongs to another client' USING ERRCODE = 'WS409';
+  END IF;
+  IF NEW.account_id IS NOT NULL THEN
+    SELECT mkt_identity_id INTO aid FROM public.mos_platform_accounts WHERE id = NEW.account_id;
+    IF aid IS NOT NULL AND NOT (aid = ANY (app_private.mkt_publication_identities(NEW.content_id))) THEN
+      RAISE EXCEPTION 'mkt_account_mixed: This account is not one the post may go out on' USING ERRCODE = 'WS409';
     END IF;
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER ab_mkt_links BEFORE INSERT OR UPDATE ON public.mos_publications
+-- Named to run after mos_tg_publication_default_account (before-row triggers run in name order), so a filled-in
+-- account is checked too.
+CREATE TRIGGER zz_mkt_publication_links BEFORE INSERT OR UPDATE ON public.mos_publications
   FOR EACH ROW EXECUTE FUNCTION app_private.mkt_publication_check();
 
 -- A project keeps its client while it has marketing work there; identities keep theirs.
@@ -409,6 +525,11 @@ BEGIN
       IF EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass('public.' || t)) THEN
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE project_id = $1 AND mkt_client_id = $2)', t)
           INTO STRICT busy USING NEW.project_id, was;
+        -- A campaign may name several projects.
+        IF NOT busy AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = t AND column_name = 'project_ids') THEN
+          EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE to_jsonb(project_ids) ? $1::text AND mkt_client_id = $2)', t)
+            INTO STRICT busy USING NEW.project_id, was;
+        END IF;
         IF busy THEN
           RAISE EXCEPTION 'mkt_project_has_work: This project already has marketing work for its current client' USING ERRCODE = 'WS409';
         END IF;
@@ -440,6 +561,9 @@ ALTER TABLE public.app_mkt_client_staff ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_mkt_projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_mkt_approval_paths ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_mkt_approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_mkt_client_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_mkt_client_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_mkt_client_settings TO service_role;
 REVOKE ALL ON public.app_mkt_clients, public.app_mkt_identities, public.app_mkt_client_staff, public.app_mkt_projects,
   public.app_mkt_approval_paths, public.app_mkt_approvals FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_mkt_clients, public.app_mkt_identities, public.app_mkt_client_staff, public.app_mkt_projects,
@@ -471,6 +595,22 @@ BEGIN
   END IF;
   RETURN me;
 END $$;
+
+-- Reading clients needs a place in Marketing: the clients key, or a key of the work the clients' answers appear on.
+CREATE FUNCTION app_private.mkt_require_marketing() RETURNS uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE me uuid := app_private.mkt_require(NULL); k text;
+BEGIN
+  FOREACH k IN ARRAY ARRAY['mkt_clients.view', 'overview.view', 'content.view', 'campaigns.view', 'studio.view', 'performance.view'] LOOP
+    IF app_private.has('marketing', k) THEN RETURN me; END IF;
+  END LOOP;
+  RAISE EXCEPTION 'access_denied: Marketing access is needed' USING ERRCODE = 'WS403';
+END $$;
+
+CREATE FUNCTION app_private.mkt_agency_clients_open() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce((SELECT s.agency_clients_open FROM public.app_mkt_client_settings s WHERE s.singleton), false)
+$$;
 
 CREATE FUNCTION app_private.mkt_require_client(p_client uuid) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -512,6 +652,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     'name_ar', CASE WHEN c.is_default THEN (SELECT m->>'name_ar' FROM main) ELSE c.name_ar END,
     'name_en', CASE WHEN c.is_default THEN (SELECT m->>'name_en' FROM main) ELSE c.name_en END,
     'status', c.status, 'sales_source', c.sales_source, 'note', c.note, 'created_at', c.created_at,
+    'writing_profile_id', c.writing_profile_id, 'design_profile_id', c.design_profile_id, 'brochure_profile_id', c.brochure_profile_id,
     'identities', coalesce((SELECT jsonb_agg(app_private.mkt_identity_json(i) ORDER BY i.is_main DESC, i.created_at)
                               FROM public.app_mkt_identities i WHERE i.client_id = c.id AND i.archived_at IS NULL), '[]'::jsonb))
 $$;
@@ -523,16 +664,19 @@ CREATE FUNCTION public.app_mkt_clients_me() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE seen uuid[];
 BEGIN
-  PERFORM app_private.mkt_require(NULL);
+  PERFORM app_private.mkt_require_marketing();
   seen := app_private.mkt_visible_clients();
   RETURN jsonb_build_object(
     'default_client_id', app_private.mkt_default_client(),
-    'has_agency_clients', EXISTS (SELECT 1 FROM public.app_mkt_clients c WHERE NOT c.is_default AND c.status <> 'archived'),
+    -- The picker shows only to someone who sees more than one client in use.
+    'has_agency_clients', (SELECT count(*) FROM public.app_mkt_clients c WHERE c.id = ANY (seen) AND c.status <> 'archived') > 1,
+    'agency_clients_open', app_private.mkt_agency_clients_open(),
     'scope', app_private.can('marketing', 'mkt_clients.view'),
     'can', jsonb_build_object('manage', app_private.has('marketing', 'mkt_clients.manage'),
                               'staff', app_private.has('marketing', 'mkt_clients.staff'),
                               'publishing', app_private.has('marketing', 'mkt_clients.publishing'),
-                              'approvals', app_private.has('marketing', 'mkt_clients.approvals')),
+                              'approvals', app_private.has('marketing', 'mkt_clients.approvals'),
+                              'client_answer', app_private.has('marketing', 'mkt_clients.client_answer')),
     'clients', coalesce((SELECT jsonb_agg(app_private.mkt_client_json(c) ORDER BY c.is_default DESC, c.status = 'archived',
                                           coalesce(c.name_ar, c.name_en))
                            FROM public.app_mkt_clients c WHERE c.id = ANY (seen)), '[]'::jsonb));
@@ -544,7 +688,7 @@ CREATE FUNCTION public.app_mkt_client_file(p_client uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE c public.app_mkt_clients; projects_model uuid;
 BEGIN
-  PERFORM app_private.mkt_require(NULL);
+  PERFORM app_private.mkt_require('mkt_clients.view');
   PERFORM app_private.mkt_require_client(p_client);
   SELECT * INTO c FROM public.app_mkt_clients WHERE id = p_client;
   SELECT m.id INTO projects_model FROM public.models m WHERE m.name = 'all_projects';
@@ -607,6 +751,9 @@ DECLARE me uuid := app_private.mkt_require('mkt_clients.manage'); c public.app_m
 BEGIN
   cid := nullif(p->>'id', '')::uuid;
   IF cid IS NULL THEN
+    IF NOT app_private.mkt_agency_clients_open() THEN
+      RAISE EXCEPTION 'mkt_clients_closed: Clients besides the company itself are not open for this company yet' USING ERRCODE = 'WS409';
+    END IF;
     IF v_ar IS NULL AND v_en IS NULL THEN
       RAISE EXCEPTION 'mkt_client_name: A client needs a name' USING ERRCODE = 'WS422';
     END IF;
@@ -627,7 +774,11 @@ BEGIN
         RAISE EXCEPTION 'mkt_client_default: The company itself keeps its name and stays active' USING ERRCODE = 'WS409';
       END IF;
       UPDATE public.app_mkt_clients SET note = CASE WHEN p ? 'note' THEN nullif(btrim(p->>'note'), '') ELSE note END,
-             sales_source = coalesce(p->>'sales_source', sales_source), updated_at = now()
+             sales_source = coalesce(p->>'sales_source', sales_source),
+             writing_profile_id = CASE WHEN p ? 'writing_profile_id' THEN nullif(p->>'writing_profile_id', '')::uuid ELSE writing_profile_id END,
+             design_profile_id = CASE WHEN p ? 'design_profile_id' THEN nullif(p->>'design_profile_id', '')::uuid ELSE design_profile_id END,
+             brochure_profile_id = CASE WHEN p ? 'brochure_profile_id' THEN nullif(p->>'brochure_profile_id', '')::uuid ELSE brochure_profile_id END,
+             updated_at = now()
        WHERE id = cid RETURNING * INTO c;
     ELSE
       UPDATE public.app_mkt_clients
@@ -636,6 +787,9 @@ BEGIN
              status = coalesce(p->>'status', status),
              sales_source = coalesce(p->>'sales_source', sales_source),
              note = CASE WHEN p ? 'note' THEN nullif(btrim(p->>'note'), '') ELSE note END,
+             writing_profile_id = CASE WHEN p ? 'writing_profile_id' THEN nullif(p->>'writing_profile_id', '')::uuid ELSE writing_profile_id END,
+             design_profile_id = CASE WHEN p ? 'design_profile_id' THEN nullif(p->>'design_profile_id', '')::uuid ELSE design_profile_id END,
+             brochure_profile_id = CASE WHEN p ? 'brochure_profile_id' THEN nullif(p->>'brochure_profile_id', '')::uuid ELSE brochure_profile_id END,
              updated_at = now()
        WHERE id = cid RETURNING * INTO c;
     END IF;
@@ -755,6 +909,22 @@ EXCEPTION
     RAISE EXCEPTION 'mkt_project_publish: Choose how the project publishes' USING ERRCODE = 'WS422';
 END $$;
 
+-- Whether this company has advertised on a platform (Meta counts its Facebook and Instagram placements).
+CREATE FUNCTION app_private.mkt_platform_advertised(p_platform text) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE names text[] := CASE WHEN p_platform IN ('meta', 'facebook', 'instagram') THEN ARRAY['meta', 'facebook', 'instagram'] ELSE ARRAY[p_platform] END;
+  found boolean := false;
+BEGIN
+  IF p_platform IS NULL THEN RETURN false; END IF;
+  IF to_regclass('public.app_ad_platform_objects') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.app_ad_platform_objects WHERE platform = ANY ($1))' INTO found USING names;
+  END IF;
+  IF NOT found AND to_regclass('public.app_ad_holds') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.app_ad_holds WHERE platform = ANY ($1))' INTO found USING names;
+  END IF;
+  RETURN found;
+END $$;
+
 -- Moves an account or a style to another client (and identity). Refused while records of the old client use it.
 CREATE FUNCTION public.app_mkt_owner_move(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -775,9 +945,22 @@ BEGIN
       WHEN 'platform_account' THEN EXISTS (SELECT 1 FROM public.mos_publications x WHERE x.account_id = rid)
       WHEN 'design_profile' THEN EXISTS (SELECT 1 FROM public.mos_designs x WHERE x.profile_id = rid)
       WHEN 'brochure_profile' THEN EXISTS (SELECT 1 FROM public.mos_brochures x WHERE x.profile_id = rid)
+      -- An ad account stays with its connection; a connection or ad account the client already advertised through
+      -- on that platform stays where it is (ad objects and holds record the platform, not the account).
       WHEN 'ad_account' THEN EXISTS (SELECT 1 FROM public.app_social_connections s JOIN public.app_ad_platform_accounts a
                                        ON a.connection_id = s.id WHERE a.id = rid AND s.mkt_client_id <> cid)
+                          OR app_private.mkt_platform_advertised((SELECT platform FROM public.app_ad_platform_accounts WHERE id = rid))
+      WHEN 'social_connection' THEN app_private.mkt_platform_advertised((SELECT platform FROM public.app_social_connections WHERE id = rid))
+                          AND (EXISTS (SELECT 1 FROM public.app_ad_platform_accounts a WHERE a.connection_id = rid)
+                               OR (SELECT account_kind FROM public.app_social_connections WHERE id = rid) IN ('ad_account', 'business', 'customer', 'login'))
+      WHEN 'writing_profile' THEN EXISTS (SELECT 1 FROM public.mos_writing_cards x WHERE x.brief->>'writing_profile_id' = rid::text)
+                          OR EXISTS (SELECT 1 FROM public.mos_writing_settings x WHERE x.default_profile_id = rid)
+                          OR EXISTS (SELECT 1 FROM public.app_mkt_clients x WHERE x.writing_profile_id = rid)
       ELSE false END;
+    IF v_kind = 'design_profile' AND EXISTS (SELECT 1 FROM public.app_mkt_clients x WHERE x.design_profile_id = rid)
+       OR v_kind = 'brochure_profile' AND EXISTS (SELECT 1 FROM public.app_mkt_clients x WHERE x.brochure_profile_id = rid) THEN
+      used := true;
+    END IF;
     IF used THEN
       RAISE EXCEPTION 'mkt_move_in_use: It is already used for this client''s work' USING ERRCODE = 'WS409';
     END IF;
@@ -799,15 +982,33 @@ END $$;
 CREATE FUNCTION public.app_mkt_approval_path_save(p_client uuid, p_subject text, p_steps jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.mkt_require('mkt_clients.approvals'); s jsonb; clean jsonb := '[]'::jsonb;
+  ws uuid := app_private.workspace_of_kind('marketing'); is_default boolean := p_client = app_private.mkt_default_client();
 BEGIN
   PERFORM app_private.mkt_require_client(p_client);
-  IF p_subject NOT IN ('plan', 'content', 'publishing', 'spend', 'report') THEN
+  -- Reports have no approvals yet; their area adds the subject with its table.
+  IF p_subject NOT IN ('plan', 'content', 'publishing', 'spend') THEN
     RAISE EXCEPTION 'mkt_approval_subject: Unknown kind of work' USING ERRCODE = 'WS422';
   END IF;
   IF jsonb_typeof(p_steps) IS DISTINCT FROM 'array' OR jsonb_array_length(p_steps) > 8 THEN
     RAISE EXCEPTION 'mkt_approval_steps: Up to eight steps' USING ERRCODE = 'WS422';
   END IF;
   FOR s IN SELECT jsonb_array_elements(p_steps) LOOP
+    -- Every step must be answerable: its approver sees the client (and for the client's own answer, someone assigned
+    -- to the client may record it). Otherwise the work would wait on someone who can never answer.
+    IF NOT is_default AND (
+         (s->>'who' = 'person' AND NOT (app_private.user_scope(ws, (s->>'user_id')::uuid, 'mkt_clients.view') = 'all'
+            OR EXISTS (SELECT 1 FROM public.app_mkt_client_staff st WHERE st.client_id = p_client AND st.user_id = (s->>'user_id')::uuid)))
+      OR (s->>'who' = 'role' AND NOT (
+            EXISTS (SELECT 1 FROM public.app_workspace_role_permissions rp WHERE rp.role_id = (s->>'role_id')::uuid
+                      AND rp.permission_key = 'mkt_clients.view' AND rp.scope = 'all')
+            OR EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
+                        WHERE st.client_id = p_client AND (s->>'role_id')::uuid IN (SELECT app_private.user_role_ids(ws, st.user_id)))))) THEN
+      RAISE EXCEPTION 'mkt_approval_unreachable: This approver cannot see this client; assign them to it first' USING ERRCODE = 'WS422';
+    END IF;
+    IF s->>'who' = 'client' AND NOT EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
+                                             WHERE st.client_id = p_client AND app_private.user_scope(ws, st.user_id, 'mkt_clients.client_answer') <> 'none') THEN
+      RAISE EXCEPTION 'mkt_approval_unreachable: Nobody assigned to this client may record its answer' USING ERRCODE = 'WS422';
+    END IF;
     IF s->>'who' = 'role' AND EXISTS (SELECT 1 FROM public.app_workspace_roles r WHERE r.id = (s->>'role_id')::uuid
                                          AND r.workspace_id = app_private.workspace_of_kind('marketing')) THEN
       clean := clean || jsonb_build_array(jsonb_build_object('who', 'role', 'role_id', s->>'role_id'));
@@ -847,7 +1048,7 @@ CREATE FUNCTION public.app_mkt_approval_state(p_subject text, p_id uuid) RETURNS
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE cid uuid; steps jsonb; rnd int; out jsonb := '[]'::jsonb; s jsonb; n int := 0; d record; next_no int;
 BEGIN
-  PERFORM app_private.mkt_require(NULL);
+  PERFORM app_private.mkt_require_marketing();
   cid := app_private.mkt_subject_client(p_subject, p_id);
   IF cid IS NULL THEN RAISE EXCEPTION 'mkt_approval_missing: Nothing to approve' USING ERRCODE = 'WS404'; END IF;
   PERFORM app_private.mkt_require_client(cid);
@@ -856,7 +1057,9 @@ BEGIN
   FOR s IN SELECT jsonb_array_elements(steps) LOOP
     n := n + 1;
     SELECT a.decision, a.decided_by, a.decided_at, a.note INTO d FROM public.app_mkt_approvals a
-     WHERE a.subject = p_subject AND a.subject_id = p_id AND a.round = rnd AND a.step_no = n;
+     WHERE a.subject = p_subject AND a.subject_id = p_id AND a.round = rnd AND a.step_no = n
+       -- An answer counts only for the step it was given to: a path changed mid-round asks the new step again.
+       AND a.step = s;
     IF d.decision IS NULL AND next_no IS NULL THEN next_no := n; END IF;
     out := out || jsonb_build_array(s || jsonb_build_object('step_no', n, 'decision', d.decision, 'decided_by', d.decided_by,
                                                             'decided_at', d.decided_at, 'note', d.note));
@@ -881,7 +1084,9 @@ BEGIN
                               WHERE m.user_id = me AND m.status = 'active' AND mr.role_id = (p_step->>'role_id')::uuid)
                   OR EXISTS (SELECT 1 FROM public.app_workspaces w WHERE w.kind = 'marketing' AND w.default_role_id = (p_step->>'role_id')::uuid
                                AND NOT EXISTS (SELECT 1 FROM public.app_workspace_members m WHERE m.workspace_id = w.id AND m.user_id = me AND m.status <> 'active'))
-    WHEN 'client' THEN EXISTS (SELECT 1 FROM public.app_mkt_client_staff st WHERE st.client_id = p_client AND st.user_id = me)
+    -- The client's own answer: someone assigned to the client who may record it (never the External agency role).
+    WHEN 'client' THEN app_private.has('marketing', 'mkt_clients.client_answer')
+                   AND EXISTS (SELECT 1 FROM public.app_mkt_client_staff st WHERE st.client_id = p_client AND st.user_id = me)
     ELSE false END;
 END $$;
 
@@ -900,7 +1105,7 @@ BEGIN
   IF NOT (st->>'can_decide')::boolean THEN RAISE EXCEPTION 'mkt_approval_not_yours: This step is someone else''s' USING ERRCODE = 'WS403'; END IF;
   cid := (st->>'client_id')::uuid;
   INSERT INTO public.app_mkt_approvals(client_id, subject, subject_id, round, step_no, step, decision, note, decided_by)
-  VALUES (cid, p_subject, p_id, (st->>'round')::int, (st->>'next_step')::int, st->'steps'->((st->>'next_step')::int - 1),
+  VALUES (cid, p_subject, p_id, (st->>'round')::int, (st->>'next_step')::int, (st->'steps'->((st->>'next_step')::int - 1)) - 'step_no' - 'decision' - 'decided_by' - 'decided_at' - 'note',
           p_decision, nullif(btrim(p_note), ''), me);
   RETURN public.app_mkt_approval_state(p_subject, p_id);
 EXCEPTION WHEN unique_violation THEN
@@ -913,7 +1118,10 @@ REVOKE ALL ON FUNCTION app_private.mkt_default_client(), app_private.mkt_default
   app_private.mkt_owner_row(), app_private.mkt_links_check(), app_private.mkt_publication_check(), app_private.mkt_project_row(),
   app_private.mkt_identity_row(), app_private.mkt_require(text), app_private.mkt_require_client(uuid), app_private.mkt_audit(text, jsonb),
   app_private.mkt_identity_json(public.app_mkt_identities), app_private.mkt_client_json(public.app_mkt_clients),
-  app_private.mkt_subject_client(text, uuid), app_private.mkt_may_decide(uuid, jsonb) FROM PUBLIC, anon;
+  app_private.mkt_subject_client(text, uuid), app_private.mkt_may_decide(uuid, jsonb),
+  app_private.mkt_require_marketing(), app_private.mkt_agency_clients_open(), app_private.mkt_publication_identities(uuid),
+  app_private.mkt_client_styles_check(), app_private.mkt_writing_settings_check(), app_private.mkt_client_style(uuid, text),
+  app_private.mkt_platform_advertised(text) FROM PUBLIC, anon;
 -- Row security on the root tables calls these as the signed-in person.
 GRANT EXECUTE ON FUNCTION app_private.mkt_visible_clients(), app_private.mkt_client_visible(uuid), app_private.mkt_project_client(uuid),
   app_private.mkt_default_client(), app_private.mkt_default_identity() TO authenticated, service_role;

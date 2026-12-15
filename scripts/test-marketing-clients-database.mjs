@@ -75,7 +75,8 @@ const project = async (n) => {
 const content = (client, extra = {}) => scalar(`insert into mos_content(title,content_type_id,mkt_client_id,project_id,campaign_id,mkt_identity_id)
   values('Synthetic post',$1,$2,$3,$4,coalesce($5::uuid,'${BRAND}')) returning id`, [TYPE, client, extra.project ?? null, extra.campaign ?? null, extra.identity ?? null]);
 const campaign = (client, projectId = null) => scalar(`insert into mos_campaigns(name,mkt_client_id,project_id) values('Synthetic campaign',$1,$2) returning id`, [client, projectId]);
-const account = (client, identity) => scalar(`insert into mos_platform_accounts(platform,label_ar,label_en,mkt_client_id,mkt_identity_id) values('instagram','حساب','Account',$1,coalesce($2::uuid,'${BRAND}')) returning id`, [client, identity ?? null]);
+const account = (client, identity) => scalar(`insert into mos_platform_accounts(platform,label_ar,label_en,mkt_client_id,mkt_identity_id,is_connected,can_publish)
+  values('instagram','حساب','Account',$1,coalesce($2::uuid,'${BRAND}'),true,true) returning id`, [client, identity ?? null]);
 
 // ---------------------------------------------------------------- checks
 await check('nothing changes for a developer: one default client, existing work belongs to it, no picker', async () => {
@@ -108,6 +109,10 @@ await check('access is seeded so nobody loses or gains anything', async () => {
 let A; let B; let AGENCY_ID;
 await check('a client is added in one step with its main identity, and the picker appears', async () => {
   await refused(() => rpc('writer', 'app_mkt_client_save', { name_ar: 'عميل' }), /access_denied/);
+  // Closed until the company's older Marketing readers filter by client (fleet operations open it).
+  await refused(() => rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل' }), /mkt_clients_closed/);
+  assert.equal((await rpc('manager', 'app_mkt_clients_me')).agency_clients_open, false);
+  await q(`insert into app_mkt_client_settings(agency_clients_open) values (true)`);
   A = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل أ', name_en: 'Client A' })).id;
   B = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل ب' })).id;
   const file = await rpc('manager', 'app_mkt_client_file', A);
@@ -188,6 +193,31 @@ await check('a post goes out only on its own identity\'s account, or the agency\
   const accBrand = await account(DEFAULT, BRAND);
   await refused(() => publish(accBrand), /mkt_account_mixed/, 'only the agency identity the project chose');
   await refused(() => rpc('manager', 'app_mkt_project_save', { project_id: PA, publish_as: 'agency', agency_identity_id: idA }), /mkt_identity_other_client/);
+  // Publishing as the agency only: the developer's own account is no longer one the post may use.
+  await rpc('manager', 'app_mkt_project_save', { project_id: PA, publish_as: 'agency', agency_identity_id: AGENCY_ID });
+  await refused(() => publish(accA), /mkt_account_mixed/, 'agency-only project on the developer account');
+  // With no account named, the older default fills one the post may use, never another client's.
+  const filled = await scalar(`insert into mos_publications(content_id,platform) values($1,'instagram') returning account_id`, [await content(A, { project: PA })]);
+  assert.equal(filled, accAgency);
+  await rpc('manager', 'app_mkt_project_save', { project_id: PA, publish_as: 'developer' });
+  const filledB = await scalar(`insert into mos_publications(content_id,platform) values($1,'instagram') returning account_id`, [await content(B)]);
+  assert.equal(filledB, accB);
+  // New work for the project takes its client and its developer identity.
+  const plain = await scalar(`insert into mos_content(title,content_type_id,project_id) values('x',$1,$2) returning mkt_client_id`, [TYPE, PA]);
+  assert.equal(plain, A);
+});
+
+await check('a client\'s work is written only in that client\'s styles', async () => {
+  const styleB = await scalar(`insert into mos_writing_profiles(name_ar,name_en,mkt_client_id) values('أسلوب','Style',$1) returning id`, [B]);
+  await refused(() => q(`insert into mos_writing_cards(brief,mkt_client_id) values($1,$2)`, [JSON.stringify({ writing_profile_id: styleB }), A]),
+    /mkt_client_mixed: brief.writing_profile_id/);
+  await refused(() => q(`insert into mos_writing_settings(id,default_profile_id) values (true,$1) on conflict (id) do update set default_profile_id=excluded.default_profile_id`, [styleB]),
+    /mkt_client_mixed/, 'the company default must be the company\'s own');
+  await refused(() => rpc('manager', 'app_mkt_client_save', { id: A, writing_profile_id: styleB }), /mkt_client_mixed/);
+  await rpc('manager', 'app_mkt_client_save', { id: B, writing_profile_id: styleB });
+  assert.equal(await scalar(`select app_private.mkt_client_style($1,'writing')`, [B]), styleB);
+  assert.equal(await scalar(`select app_private.mkt_client_style($1,'writing')`, [A]), null);
+  await refused(() => rpc('manager', 'app_mkt_owner_move', { kind: 'writing_profile', id: styleB, client_id: A }), /mkt_move_in_use/);
 });
 
 await check('a record keeps its client; accounts and styles move only from the client file', async () => {
@@ -200,14 +230,23 @@ await check('a record keeps its client; accounts and styles move only from the c
   const used = await scalar(`select account_id from mos_publications limit 1`);
   await refused(() => rpc('manager', 'app_mkt_owner_move', { kind: 'platform_account', id: used, client_id: B }), /mkt_move_in_use/);
   await refused(() => rpc('manager', 'app_mkt_project_save', { project_id: PA, client_id: B }), /mkt_project_has_work/);
+  // A project named only in a campaign's list of projects counts as work too.
+  const PX = await project(903);
+  await q(`insert into mos_campaigns(name,project_ids) values('Synthetic campaign',$1)`, [JSON.stringify([PX])]);
+  await refused(() => rpc('manager', 'app_mkt_project_save', { project_id: PX, client_id: B }), /mkt_project_has_work/);
   await refused(() => rpc('agency', 'app_mkt_owner_move', { kind: 'platform_account', id: acc, client_id: B }), /access_denied/);
 });
 
 await check('each client has its own approval path, answered in order', async () => {
   const manager = await role('manager');
   await refused(() => rpc('agency', 'app_mkt_approval_path_save', A, 'content', [{ who: 'client' }]), /access_denied/);
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'report', [{ who: 'client' }]), /mkt_approval_subject/);
+  // Nobody assigned to B may record its answer, and the team lead cannot see A: steps nobody could answer are refused.
+  await rpc('manager', 'app_mkt_client_staff_save', { client_id: B, user_id: U.manager, remove: true });
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', B, 'content', [{ who: 'client' }]), /mkt_approval_unreachable/);
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'person', user_id: U.lead }]), /mkt_approval_unreachable/);
   await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: manager }, { who: 'client', label: 'مدير التسويق لدى العميل' }]);
-  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: uuid(9999) }]), /mkt_approval_steps/);
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: uuid(9999) }]), /mkt_approval_steps|mkt_approval_unreachable/);
   const post = await content(A);
   const other = await content(B);
   assert.equal((await rpc('manager', 'app_mkt_approval_state', 'content', other)).done, true, 'B has no path: nothing extra is asked');
@@ -218,13 +257,24 @@ await check('each client has its own approval path, answered in order', async ()
   await rpc('manager', 'app_mkt_approval_decide', 'content', post, 'approved', null);
   st = await rpc('agency', 'app_mkt_approval_state', 'content', post);
   assert.equal(st.next_step, 2);
-  assert.equal(st.can_decide, true, 'someone assigned to the client records the client\'s answer');
-  await refused(() => rpc('agency', 'app_mkt_approval_decide', 'content', post, 'changes', ''), /mkt_approval_note/);
-  st = await rpc('agency', 'app_mkt_approval_decide', 'content', post, 'changes', 'غيّروا الصورة');
+  // The outside agency is assigned to A but never records the client's own answer.
+  assert.equal(st.can_decide, false, 'the External agency role does not answer for the client');
+  await refused(() => rpc('agency', 'app_mkt_approval_decide', 'content', post, 'approved', null), /mkt_approval_not_yours/);
+  // The manager added A, so is assigned to it, and holds the client-answer key.
+  await refused(() => rpc('manager', 'app_mkt_approval_decide', 'content', post, 'changes', ''), /mkt_approval_note/);
+  st = await rpc('manager', 'app_mkt_approval_decide', 'content', post, 'changes', 'غيّروا الصورة');
   assert.equal(st.round, 2);
   assert.equal(st.next_step, 1);
   await rpc('manager', 'app_mkt_approval_decide', 'content', post, 'approved', null);
-  st = await rpc('agency', 'app_mkt_approval_decide', 'content', post, 'approved', null);
+  // The path changes mid-round: the answer given to the old first step does not count for the new one.
+  const designer = await role('designer');
+  await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: designer }, { who: 'client' }]);
+  st = await rpc('manager', 'app_mkt_approval_state', 'content', post);
+  assert.equal(st.next_step, 1);
+  await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: manager }, { who: 'client' }]);
+  st = await rpc('manager', 'app_mkt_approval_state', 'content', post);
+  assert.equal(st.next_step, 2, 'the same step again keeps its answer');
+  st = await rpc('manager', 'app_mkt_approval_decide', 'content', post, 'approved', null);
   assert.equal(st.done, true);
   await refused(() => rpc('lead', 'app_mkt_approval_state', 'content', post), /mkt_client_denied/);
 });

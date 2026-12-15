@@ -523,6 +523,12 @@ async function checkDeal(page, origin, width) {
   if (param(page, 'deal') !== 'd1') throw new Error(`${label}: the deal is not in the address`);
   await page.waitForFunction(() => document.activeElement?.hasAttribute('data-deal-title'));
   await page.locator('#deal-financing').waitFor({ state: 'visible' });
+  // The shared unit strip (docs/shared-unit.md) sits under the deal's header, before the next step, read through Sales.
+  const strip = page.locator('.unit-parts');
+  await strip.waitFor({ state: 'visible' });
+  if (!(await strip.innerText()).includes('للبيع')) throw new Error(`${label}: the unit strip lost its sale part`);
+  if (!(await page.evaluate(() => window.unitPartsViews.every((v) => v === 'sales')))) throw new Error(`${label}: the deal's unit strip read another workspace's view`);
+  if (!(await strip.evaluate((node) => !!(node.compareDocumentPosition(document.querySelector('.brokers-next')) & Node.DOCUMENT_POSITION_FOLLOWING)))) throw new Error(`${label}: the unit strip is not above the next step`);
   await checkBasics(page, label, width, 1);
   if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل: الموافقة') throw new Error(`${label}: the financing step is not the main button`);
   await page.goBack();

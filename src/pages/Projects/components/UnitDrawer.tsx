@@ -20,6 +20,7 @@ import { downloadPdf, type ChatPdfContext } from '@/lib/projects/sendPdfToChat';
 import SendUnitsPdfModal from '@/pages/Chats/components/SendUnitsPdfModal';
 import { resolveProjectLocationLink, buildLocationMessage } from '@/lib/projects/projectLocationLink';
 import SendLocationButton from '@/components/chat/SendLocationButton';
+import { UnitPartsStrip } from '@/components/units/UnitPartsStrip';
 
 import { UnitPlaceContext } from './unitPlace';
 import './unitCard.css';
@@ -123,6 +124,8 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
   }, [planValue]);
 
   const [pdfOpen, setPdfOpen] = useState(false);
+  // While the shared strip shows, its «للبيع» part says the sales state, so the card's own status chip is left out (P13.S2.2).
+  const [stripShown, setStripShown] = useState(false);
   const [downloading, setDownloading] = useState(false);
   // Reset the send/download modal when switching units.
   useEffect(() => { setPdfOpen(false); }, [unit?.id]);
@@ -187,6 +190,9 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
 
   const body = (
     <div className="inventory-commercial inventory-unit-details unit-card">
+      {/* The one-line strip every unit page shares (docs/shared-unit.md). The window opens from Inventory and from Sales,
+          so the strip tries each view in turn. A follow-up task only inspects the unit, so it has none. */}
+      {!taskView && <UnitPartsStrip unitId={unit.id} view={['inventory', 'sales']} refreshKey={unit.raw.updated_at} onShown={setStripShown} />}
       <div className={`unit-card__top${planUrl ? '' : ' unit-card__top--plain'}`}>
         {planUrl && <a className="unit-card__plan" href={planUrl} target="_blank" rel="noreferrer">
           <img src={planUrl} alt={L('مخطط الوحدة', 'Unit plan')} loading="lazy" />
@@ -195,7 +201,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
           {!place && projectName && <p className="unit-card__project">{projectName}</p>}
           {!place && codeLine && <p className="unit-card__project"><bdi>{codeLine}</bdi></p>}
           <div className="unit-card__chips">
-            <StatusChip tone={unit.status?.value === 'sold' ? 'quiet' : 'sand'}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>
+            {!stripShown && <StatusChip tone={unit.status?.value === 'sold' ? 'quiet' : 'sand'}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>}
             {unit.type && <StatusChip tone="quiet">{lab(unit.type)}</StatusChip>}
           </div>
           <p className="unit-card__price">{unit.totalPrice !== null ? <><bdi>{SAR(unit.totalPrice, isAr)}</bdi>{calc('total_price_calculated')}</> : L('لم يُحدد السعر', 'No price yet')}</p>

@@ -1,5 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { UnitPartsApiContext } from '@/lib/units/unitParts';
+import { unitPartsStandIn } from '../unitparts/standIn';
 import { BrowserRouter } from 'react-router-dom';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -122,4 +124,7 @@ function Preview() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);
+// The deal record's unit strip reads a stand-in (no network): a reserved unit, as the sample deals are.
+const unitParts = unitPartsStandIn(language, 'reserved');
+(window as unknown as { unitPartsViews: string[] }).unitPartsViews = unitParts.views;
+createRoot(document.getElementById('root')!).render(<React.StrictMode><UnitPartsApiContext.Provider value={unitParts}><Preview /></UnitPartsApiContext.Provider></React.StrictMode>);

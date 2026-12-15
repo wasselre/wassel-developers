@@ -27,6 +27,7 @@ import {
 import { dealError, dealMoneyError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 import BuyerNationalAddress from './BuyerNationalAddress';
+import { UnitPartsStrip } from '@/components/units/UnitPartsStrip';
 import ClientMoney from './ClientMoney';
 import { MoneyDecision } from './MoneyDecision';
 import { DealMoneyApiContext, MONEY_STATE, undecidedLine, type DealMoney } from '@/lib/deals/money';
@@ -202,6 +203,11 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
           </li>)}
         </ol>}
       </div>
+
+      {/* The one-line strip every unit page shares (docs/shared-unit.md): the deal's unit as Inventory and Property
+          Management see it. It reads again when the deal moves the unit (confirmed, transferred, keys handed over). */}
+      <UnitPartsStrip unitId={row.unit.id} view="sales" refreshKey={`${live.status}:${live.transfer?.status ?? ''}:${live.handover.completed_at ?? ''}`}
+        onChanged={() => { void reload().catch(() => undefined); onChanged(); }} />
 
       {next && <section className="brokers-next" aria-labelledby="deal-next-title">
         <div className="brokers-card__text">

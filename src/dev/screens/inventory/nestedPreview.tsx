@@ -9,6 +9,8 @@ import '@/brand.css';
 /** DEV-only actual nested inventory UI; synthetic records and local commands, no business writes. */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { UnitPartsApiContext } from '@/lib/units/unitParts';
+import { unitPartsStandIn } from '../unitparts/standIn';
 import { BrowserRouter } from 'react-router-dom';
 import { InventoryDateField, InventoryForm, InventorySelect, InventoryButton } from '@/pages/ProjectsInventory/InventoryControls';
 import ReservationGates, { ReservationGateActionsContext, type ReservationGateActions } from '@/pages/ProjectsInventory/ReservationGates';
@@ -118,4 +120,7 @@ function Preview() { const partnerCanManage = useAppStore((state) => state.profi
   {params.get('case')==='legacy-modal'?<LegacyModalCase/>:params.get('case') === 'gates' ? <GatePreview /> : params.get('case') === 'partner' ? <PartnerInventory isAr={ar} canManage={partnerCanManage} api={partnerApi} /> : params.get('case') === 'file' ? <ReservationFilePreview fileId="TEST-file" name="TEST original reservation PDF" viewLabel={ar ? 'عرض الملف' : 'View file'} isAr={ar} view={viewFile} />
     : params.get('case') === 'commercial' ? <DealMoneyApiContext.Provider value={moneyApi}><CommercialPanel unit={unit} isAr={ar} /></DealMoneyApiContext.Provider> : params.get('case') === 'units' ? params.get('host') === 'modal' ? <HostedUnits/> : <UnitsInventory isAr={ar} /> : <Controls />}
 </main></TaskPageBoundary></BrowserRouter>; }
-createRoot(document.getElementById('root')!).render(<Preview />);
+// The unit window's strip reads a stand-in (no network), so the window shows as it does in the app.
+const unitParts = unitPartsStandIn(ar ? 'ar' : 'en');
+(window as unknown as { unitPartsViews: string[] }).unitPartsViews = unitParts.views;
+createRoot(document.getElementById('root')!).render(<UnitPartsApiContext.Provider value={unitParts}><Preview /></UnitPartsApiContext.Provider>);

@@ -184,7 +184,7 @@ export interface PlanFile extends PlanSummary {
 export interface PlanVersion { version: number; kind: ChangeKind; at: string; snapshot: PlanFile }
 
 export type RequestSubject = 'plan' | 'content' | 'publishing' | 'spend' | 'report';
-export type RequestStatus = 'waiting' | 'approved' | 'changes' | 'rejected' | 'withdrawn';
+export type RequestStatus = 'waiting' | 'approved' | 'changes' | 'rejected' | 'withdrawn' | 'returned';
 export interface RequestStep {
   who: 'role' | 'person' | 'client';
   name: string | null;
@@ -308,6 +308,14 @@ export const approvalsApi = {
   decide: (id: string, decision: 'approved' | 'changes' | 'rejected', note?: string | null) =>
     call<ApprovalRequest>('app_mkt_approval_request_decide', { p_id: id, p_decision: decision, p_note: note ?? null }),
   withdraw: (id: string) => call<ApprovalRequest>('app_mkt_approval_request_withdraw', { p_id: id }),
+};
+
+/** Work sent back to the signed-in person with a note (a turned-down request, a report returned with changes). */
+export interface ReturnedItem { id: string; title_ar: string; title_en: string | null; note: string | null; url: string | null; at: string }
+
+export const returnedApi = {
+  mine: () => call<ReturnedItem[]>('app_mkt_returned_mine', {}),
+  done: (id: string) => call<{ ok: true }>('app_mkt_returned_done', { p_id: id }),
 };
 
 export const agentLogApi = {

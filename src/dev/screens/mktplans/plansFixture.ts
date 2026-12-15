@@ -130,6 +130,10 @@ const log: AgentEntry[] = [
     reason_en: 'The cost per interested lead is 22% under target.', subject: 'spend', subject_id: uuid(30), project_id: P1, project_name: 'مشروع الواحة', request_id: uuid(701), request_status: 'approved', link: `/m/campaigns/${uuid(30)}`, at: at(3), mkt_client_id: CLIENT },
 ];
 
+// Work sent back to the person viewing, with a note: one returned post.
+let returned = [{ id: uuid(900), title_ar: 'أُعيد إليك للتعديل: منشور افتتاح مشروع الواحة', title_en: 'Returned to you for changes: Al Waha opening post',
+  note: 'السعر في التصميم قديم؛ حدّثه إلى 1.2 مليون ثم أرسله.', url: '/m/content/' + uuid(901), at: at(0.2) }];
+
 const wait = <T,>(v: T) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(v)), 120));
 setPlansPreviewRpc(async (fn, args = {}) => {
   const p = (args.p ?? {}) as Record<string, unknown>;
@@ -139,6 +143,8 @@ setPlansPreviewRpc(async (fn, args = {}) => {
     case 'app_mkt_plan_file': return wait(file(String(args.p_id)));
     case 'app_mkt_plan_version': return wait({ version: 2, kind: 'approved', at: at(10), snapshot: { ...file(LAUNCH), budget: 360_000, starts_on: on(1, 20) } });
     case 'app_mkt_approvals_inbox': return wait({ waiting: plans[SEASON]!.status === 'pending' ? [request] : [], decided: [decided], me: uuid(4) });
+    case 'app_mkt_returned_mine': return wait(returned);
+    case 'app_mkt_returned_done': returned = returned.filter((r) => r.id !== args.p_id); return wait({ ok: true });
     case 'app_mkt_agent_log_list': {
       const mine = args.p_project ? log.filter((e) => e.project_id === args.p_project) : log;
       return wait({ entries: args.p_before ? [] : mine, since_yesterday: mine.length });

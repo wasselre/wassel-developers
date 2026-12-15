@@ -59,10 +59,10 @@ export function decisionNote(note: string | null, ar: boolean): string | null {
 /** What turning a request down does, for each kind of work. */
 const TURN_DOWN: Record<ApprovalRequest['subject'], [string, string]> = {
   plan: ['الرفض ينهي الطلب ويعيد الخطة مسودة.', 'Turning it down ends the request and returns the plan to a draft.'],
-  content: ['الرفض ينهي الطلب ويبقى المحتوى دون اعتماد.', 'Turning it down ends the request, and the content stays unapproved.'],
-  publishing: ['الرفض ينهي الطلب ولا يُعتمد نشر المنشور.', 'Turning it down ends the request, and the post is not approved for publishing.'],
+  content: ['الرفض يعيد المحتوى إلى من أرسله مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the content back to whoever sent it, with your note, to fix and send again.'],
+  publishing: ['الرفض يعيد المنشور إلى من أرسله مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the post back to whoever sent it, with your note, to fix and send again.'],
   spend: ['الرفض ينهي الطلب ولا تُعتمد الميزانية ولا الحملة المقترحة.', 'Turning it down ends the request, and neither the budget nor the proposed campaign is approved.'],
-  report: ['الرفض ينهي الطلب ويبقى التقرير دون اعتماد.', 'Turning it down ends the request, and the report stays unapproved.'],
+  report: ['الرفض يعيد التقرير إلى من أعدّه مع ملاحظتك، ليعدّله ويرسله من جديد.', 'Turning it down sends the report back to whoever prepared it, with your note, to fix and send again.'],
 };
 
 /** Where a request opens: its plan, post or campaign. */

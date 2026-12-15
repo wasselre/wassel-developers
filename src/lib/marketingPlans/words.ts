@@ -51,6 +51,7 @@ export const SUBJECT: Record<RequestSubject, Pair> = {
 export const REQUEST_STATUS: Record<RequestStatus, [string, string, 'quiet' | 'sand' | 'success' | 'danger']> = {
   waiting: ['ينتظر', 'Waiting', 'sand'], approved: ['اعتُمد', 'Approved', 'success'], changes: ['طُلب تعديله', 'Changes asked', 'danger'],
   rejected: ['رُفض', 'Turned down', 'danger'], withdrawn: ['سُحب', 'Withdrawn', 'quiet'],
+  returned: ['أُعيد للتعديل', 'Returned for changes', 'danger'],
 };
 
 export const AREA: Record<AgentArea, Pair> = {

@@ -6,7 +6,7 @@
  *     sideways; the agent's warnings and the latest changes are drawn;
  *   - the four plan pages (annual, launch, seasonal, monthly) open with their figures and back link;
  *   - «خطة جديدة» opens one dialog with a field-level error for a missing name, and closes on Escape;
- *   - Home (/m) draws its approvals list, Market's open opportunities and the agent's log;
+ *   - Home (/m) draws work sent back to the viewer, its approvals list, Market's open opportunities and the agent's log;
  *   - every state: no sideways scroll, touch targets at least 44 px on a phone and 40 on a computer, earth fills only the
  *     main button (B3.2), Latin digits, no page error.
  * Reads only the fixture; it sends nothing anywhere.
@@ -126,6 +126,12 @@ async function run(browser, origin, width, lang) {
     await page.locator('#mw-opportunities').waitFor();
     await page.locator('section[aria-labelledby="mw-opportunities"] .mp-agent__entry').first().waitFor();
     await measure(page, `marketing-home-approvals-opportunities-agent-${tag}`);
+    // Work sent back to the person viewing: its note shows, it opens the work, and Done clears it.
+    const returned = page.locator('section[aria-labelledby="mw-returned"]');
+    await returned.locator('.mp-agent__why').first().waitFor();
+    assert(await returned.locator('a[href*="/m/content/"]').count() === 1, `marketing-home-returned-${tag}: no link to the returned post`);
+    await returned.getByRole('button', { name: t('Done', 'تم') }).click();
+    await returned.waitFor({ state: 'detached' });
     assert(!errors.length, `marketing-plans-${tag}: page errors: ${errors.slice(0, 3).join(' | ')}`);
   } finally {
     await page.close();

@@ -5,6 +5,17 @@ cards join them, each filtered by the marketing client chosen at the top of Mark
 
 Migration: `supabase/migrations/20261220400000_marketing_plans_home.sql`. Code: `src/pages/Marketing/home/`.
 
+## «أُعيد إليك» Sent back to you (Home's `overview.view`)
+
+Work the signed-in person sent for approval that came back with a note, so they can fix it and send it again. Each row
+names the work, shows the note and opens the work; «تم» / Done clears it. The card shows only while something is there.
+It reads `app_mkt_returned_mine()` and clears with `app_mkt_returned_done(id)`: the caller's own unread
+`notifications` of kind `marketing_returned`, never anyone else's (20261226300000).
+
+Turning down a content, publishing or report request on the approvals list closes it as `returned` («أُعيد للتعديل»),
+keeping the note, and tells whoever sent it (not the agent, and not a person returning their own work). A plan or a spend
+request turned down stays `rejected`. Coordinator decision, owner may reverse.
+
 ## «الاعتمادات» Approvals (`approvals.view`)
 
 One list for everything waiting for approval:
@@ -60,3 +71,13 @@ access changes; the owner sets them per role in Roles. Both belong to the `marke
 - How a request ended: define `app_private.mkt_on_request_decided(p_request uuid, p_subject text, p_subject_id uuid,
   p_status text)` in the area's own migration. It is called in the same transaction when a request is approved, sent
   back for changes, turned down or withdrawn (`p_status`), for every subject; check `p_subject` and ignore the rest.
+
+### Sending work back
+
+Any area that returns work to a person calls
+`app_private.mkt_notify_returned(p_user, p_subject, p_subject_id, p_note, p_name DEFAULT NULL, p_link DEFAULT NULL)`
+from its own SECURITY DEFINER code (Results does for a report issue returned with changes). The link defaults by subject:
+`/m/plans/<id>`, `/m/content/<id>` (publishing: its post), `/m/campaigns/<id>`, `/m/results/reports/issues/<id>`. An area
+that wants to act on a request returned from the list defines
+`app_private.mkt_on_request_returned_<subject>(p_request uuid, p_subject_id uuid, p_note text)`; it runs in the same
+transaction when it exists.

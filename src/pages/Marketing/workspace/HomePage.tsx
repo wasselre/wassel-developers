@@ -22,6 +22,7 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import { AgentLogCard } from '../home/AgentLog';
 import { ApprovalsCard } from '../home/Approvals';
 import { OpportunitiesCard } from '../home/Opportunities';
+import { ReturnedCard } from '../home/Returned';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { useAssetUrls } from '../lib/assetUrls';
 import { displayNumber } from '../lib/displayNumber';
@@ -294,6 +295,7 @@ export function HomePage() {
               </>
             )}
           </Card>
+          <ReturnedCard />
           <ApprovalsCard />
           {narrow && <WeekPosts posts={posts} today={today} />}
           {!startBeside && start}

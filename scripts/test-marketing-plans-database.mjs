@@ -322,6 +322,47 @@ await check('other areas send work to the same list; a new request replaces a wa
   assert.ok((await rpc('manager', 'app_mkt_approvals_inbox')).decided.some((r) => r.id === two.id));
 });
 
+await check('turned-down content goes back to whoever sent it, with the note, and they see it on Home', async () => {
+  const post = await content(DEFAULT);
+  const req = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'content', subject_id: post, title: 'منشور الافتتاح', title_en: 'Opening post' });
+  await q('update app_mkt_approval_requests set requested_by=$1 where id=$2', [U.writer, req.id]);
+  // The area that owns the work takes it back through its own hook, when it has one.
+  await db.exec(`CREATE TABLE app_private.taken_back(request uuid, subject_id uuid, note text);
+    CREATE FUNCTION app_private.mkt_on_request_returned_content(p_request uuid, p_subject_id uuid, p_note text) RETURNS void
+    LANGUAGE sql AS $$ INSERT INTO app_private.taken_back VALUES (p_request, p_subject_id, p_note) $$`);
+  const back = await rpc('manager', 'app_mkt_approval_request_decide', req.id, 'rejected', 'السعر في التصميم قديم');
+  assert.equal(back.status, 'returned');
+  assert.equal(back.decision_note, 'السعر في التصميم قديم');
+  assert.deepEqual(await q('select subject_id, note from app_private.taken_back where request=$1', [req.id]), [{ subject_id: post, note: 'السعر في التصميم قديم' }]);
+  await db.exec('DROP FUNCTION app_private.mkt_on_request_returned_content(uuid,uuid,text); DROP TABLE app_private.taken_back');
+  const mine = await rpc('writer', 'app_mkt_returned_mine');
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, `/m/content/${post}`);
+  assert.equal(mine[0].note, 'السعر في التصميم قديم');
+  assert.ok(mine[0].title_ar.includes('منشور الافتتاح') && mine[0].title_en.startsWith('Returned to you for changes'));
+  // Nobody else sees it, and only its owner clears it.
+  assert.deepEqual(await rpc('manager', 'app_mkt_returned_mine'), []);
+  await rpc('manager', 'app_mkt_returned_done', mine[0].id);
+  assert.equal((await rpc('writer', 'app_mkt_returned_mine')).length, 1);
+  // Home's own key opens it (the default role holds it), and someone with no notices sees none.
+  assert.deepEqual(await rpc('plain', 'app_mkt_returned_mine'), []);
+  await rpc('writer', 'app_mkt_returned_done', mine[0].id);
+  assert.deepEqual(await rpc('writer', 'app_mkt_returned_mine'), []);
+  assert.ok((await rpc('manager', 'app_mkt_approvals_inbox')).decided.some((r) => r.id === req.id && r.status === 'returned'));
+  // The person who returns their own work is not told about it; work the agent sent tells no one.
+  const own = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'content', subject_id: post, title: 'منشور' });
+  await rpc('manager', 'app_mkt_approval_request_decide', own.id, 'rejected', 'لا');
+  assert.deepEqual(await rpc('manager', 'app_mkt_returned_mine'), []);
+  // A spend request turned down stays turned down.
+  const spend = await rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: CAMP, title: 'ميزانية' });
+  assert.equal((await rpc('manager', 'app_mkt_approval_request_decide', spend.id, 'rejected', 'لا')).status, 'rejected');
+  // Any area sends work back through the same helper (Results does for a report issue).
+  assert.equal(await asDefiner('manager', "select app_private.mkt_notify_returned($1, 'report', $2, 'أضف أرقام الأسبوع', 'تقرير الشهر') as v", [U.writer, uuid(555)]).then((r) => r[0].v), true);
+  assert.equal((await rpc('writer', 'app_mkt_returned_mine'))[0].url, `/m/results/reports/issues/${uuid(555)}`);
+  assert.equal(await asDefiner('writer', "select app_private.mkt_notify_returned($1, 'report', $2, 'x') as v", [U.writer, uuid(556)]).then((r) => r[0].v), false);
+  await refused(() => rpc('writer', 'app_mkt_approval_request_decide', req.id, 'approved'), /mkt_approval_done|not_yours/);
+});
+
 await check('the project page gets its plan in brief, and nothing it may not see', async () => {
   const brief = await rpc('manager', 'app_mkt_project_plan_brief', P1);
   assert.ok(brief && brief.link.startsWith('/m/plans/') && brief.items.length <= 6 && brief.status_ar && brief.title_en, JSON.stringify(brief));

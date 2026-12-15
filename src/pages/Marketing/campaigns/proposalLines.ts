@@ -4,6 +4,7 @@
 // company's old proposals read the same without a data change.
 
 import type { ProposalMessage, ProposalPlan } from '@/lib/marketingCampaigns/api';
+import { RECORD_ID } from '@/lib/projects/factWords';
 import { factValue, type FactNames } from '../workspace/facts';
 
 type Range = { min?: unknown; max?: unknown };
@@ -50,11 +51,25 @@ function kindOf(value: Record<string, unknown>, angle: string, inventory: Propos
   return nth === 0 ? 'area' : 'price';
 }
 
+/**
+ * An old location line with no {…}: the project's city as it was kept, a city record's id or a name typed by hand.
+ * The builder now says «في الرياض» / "In Riyadh"; an id it cannot name is «غير محدد» / "not stated", never shown.
+ */
+function oldPlaceLine(line: string, ar: boolean, names?: FactNames): string {
+  const typed = line.trim();
+  if (RECORD_ID.test(typed)) {
+    const said = factValue('city_name', typed, ar, names);
+    return said === '—' ? (ar ? 'غير محدد' : 'not stated') : `${ar ? 'في' : 'In'} ${said}`;
+  }
+  if (!typed || /^(في|in)\s/i.test(typed)) return line;
+  return `${ar ? 'في' : 'In'} ${typed}`;
+}
+
 /** The line to show: as stored when it holds no raw fact, otherwise each fact in words, as the builder writes it today. */
 export function proposalLine(m: ProposalMessage, inventory: ProposalPlan['inventory'] | undefined, ar: boolean, names?: FactNames): string {
   const line = ar ? m.line_ar : m.line_en;
   const found = typeof line === 'string' ? fragments(line) : [];
-  if (!found.length) return line;
+  if (!found.length) return m.angle === 'location' && typeof line === 'string' ? oldPlaceLine(line, ar, names) : line;
   let out = '', from = 0, ranges = 0;
   for (const f of found) {
     const kind = kindOf(f.value, m.angle, inventory, ranges);

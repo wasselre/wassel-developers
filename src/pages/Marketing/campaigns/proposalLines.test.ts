@@ -31,6 +31,17 @@ describe('a proposal made before the facts were put into words', () => {
     expect(proposalLine(msg('payment', 'دفعة {أولى} 10٪'), inventory, true, names)).toBe('دفعة {أولى} 10٪');
   });
 
+  it('words an old location line that kept the city as an id or as typed', () => {
+    expect(proposalLine(msg('location', CITY), inventory, true, names)).toBe('في الرياض');
+    expect(proposalLine(msg('location', CITY), inventory, false, names)).toBe('In Riyadh');
+    expect(proposalLine(msg('location', '00000000-0000-0000-0000-000000000000'), inventory, true, names)).toBe('غير محدد');
+    expect(proposalLine(msg('location', 'الرياض'), inventory, true, names)).toBe('في الرياض');
+    expect(proposalLine(msg('location', 'Riyadh'), inventory, false, names)).toBe('In Riyadh');
+    // A line the builder already wrote is left as it is.
+    expect(proposalLine(msg('location', 'في حي الدانة، الرياض', 'In Al Danah Dist., Riyadh'), inventory, true, names)).toBe('في حي الدانة، الرياض');
+    expect(proposalLine(msg('location', 'في حي الدانة، الرياض', 'In Al Danah Dist., Riyadh'), inventory, false, names)).toBe('In Al Danah Dist., Riyadh');
+  });
+
   it('says a place it cannot name is not stated, never an id', () => {
     expect(proposalLine(msg('location', '{"city": "00000000-0000-0000-0000-000000000000"}'), inventory, false, names)).toBe('not stated');
   });

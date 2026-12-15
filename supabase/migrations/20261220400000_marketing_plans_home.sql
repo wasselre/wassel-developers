@@ -333,7 +333,7 @@ BEGIN
 END $subject$;
 
 -- ---------------------------------------------------------------- shared helpers
-CREATE FUNCTION app_private.mkt_project_name(p_project uuid) RETURNS text
+CREATE FUNCTION app_private.mkt_plan_project_name(p_project uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT nullif(btrim(r.data->>'project_name'), '') FROM public.records r
    WHERE r.id = p_project AND r.model_id = (SELECT m.id FROM public.models m WHERE m.name = 'all_projects')
@@ -378,7 +378,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
        lines AS (SELECT i.budget FROM public.app_mkt_plan_items i WHERE i.plan_id = p.id AND i.campaign_id IS NULL AND i.status <> 'cancelled')
   SELECT jsonb_build_object('id', p.id, 'kind', p.kind, 'name', p.name, 'status', p.status, 'starts_on', p.starts_on,
     'ends_on', p.ends_on, 'month', p.month, 'parent_id', p.parent_id, 'project_id', p.project_id, 'project_ids', p.project_ids,
-    'project_name', app_private.mkt_project_name(p.project_id), 'goal', p.goal, 'budget', p.budget, 'idea', p.idea,
+    'project_name', app_private.mkt_plan_project_name(p.project_id), 'goal', p.goal, 'budget', p.budget, 'idea', p.idea,
     'cadence', p.cadence, 'themes', p.themes, 'version', p.version, 'approved_version', p.approved_version,
     'drafted_by_agent', p.drafted_by_agent, 'mkt_client_id', p.mkt_client_id, 'mkt_identity_id', p.mkt_identity_id,
     'created_at', p.created_at, 'updated_at', p.updated_at, 'approved_at', p.approved_at, 'archived_at', p.archived_at,
@@ -644,7 +644,7 @@ BEGIN
   END IF;
   out := app_private.mkt_plan_json(p) || jsonb_build_object(
     'stages', coalesce((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.ord) FROM public.app_mkt_plan_stages s WHERE s.plan_id = p.id), '[]'::jsonb),
-    'shares', coalesce((SELECT jsonb_agg(to_jsonb(s) || jsonb_build_object('project_name', app_private.mkt_project_name(s.project_id))
+    'shares', coalesce((SELECT jsonb_agg(to_jsonb(s) || jsonb_build_object('project_name', app_private.mkt_plan_project_name(s.project_id))
                           ORDER BY s.project_id NULLS LAST) FROM public.app_mkt_plan_shares s WHERE s.plan_id = p.id), '[]'::jsonb),
     'items', coalesce((SELECT jsonb_agg(app_private.mkt_plan_item_json(i) ORDER BY i.starts_on NULLS LAST, i.created_at)
                          FROM public.app_mkt_plan_items i WHERE i.plan_id = p.id), '[]'::jsonb),
@@ -873,7 +873,7 @@ BEGIN
      WHERE plan_id = pl.id AND project_id IS NOT DISTINCT FROM proj RETURNING * INTO sh;
   END IF;
   PERFORM app_private.mkt_plan_log(pl.id, 'edited', 'share', p->>'reason');
-  RETURN to_jsonb(sh) || jsonb_build_object('project_name', app_private.mkt_project_name(proj));
+  RETURN to_jsonb(sh) || jsonb_build_object('project_name', app_private.mkt_plan_project_name(proj));
 END $$;
 
 -- Lines: p {id?, plan_id, stage_id, kind, title, starts_on, ends_on, channels, budget, status, project_id,
@@ -1115,7 +1115,7 @@ END $$;
 CREATE FUNCTION app_private.mkt_request_json(r public.app_mkt_approval_requests) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT to_jsonb(r) || jsonb_build_object(
-    'project_name', app_private.mkt_project_name(r.project_id),
+    'project_name', app_private.mkt_plan_project_name(r.project_id),
     'requested_by_name', (SELECT coalesce(u.name_ar, u.name_en) FROM public.users u WHERE u.id = r.requested_by),
     'requested_by_name_en', (SELECT coalesce(u.name_en, u.name_ar) FROM public.users u WHERE u.id = r.requested_by),
     'decided_by_name', (SELECT coalesce(u.name_ar, u.name_en) FROM public.users u WHERE u.id = r.decided_by),
@@ -1273,7 +1273,7 @@ BEGIN
   seen := app_private.mkt_visible_clients();
   IF p_client IS NOT NULL THEN PERFORM app_private.mkt_require_client(p_client); seen := ARRAY[p_client]; END IF;
   RETURN jsonb_build_object('entries', coalesce((SELECT jsonb_agg(x ORDER BY (x->>'at') DESC) FROM (
-      SELECT to_jsonb(l) || jsonb_build_object('project_name', app_private.mkt_project_name(l.project_id),
+      SELECT to_jsonb(l) || jsonb_build_object('project_name', app_private.mkt_plan_project_name(l.project_id),
                'request_status', (SELECT r.status FROM public.app_mkt_approval_requests r WHERE r.id = l.request_id)) AS x
         FROM public.app_mkt_agent_log l
        WHERE l.mkt_client_id = ANY (seen) AND (p_area IS NULL OR l.area = p_area) AND (p_before IS NULL OR l.at < p_before)
@@ -1433,7 +1433,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- grants
-REVOKE ALL ON FUNCTION app_private.mkt_plan_link_check(), app_private.mkt_batch_post_plan(), app_private.mkt_project_name(uuid),
+REVOKE ALL ON FUNCTION app_private.mkt_plan_link_check(), app_private.mkt_batch_post_plan(), app_private.mkt_plan_project_name(uuid),
   app_private.mkt_campaign_spent(uuid), app_private.mkt_campaign_budget(public.mos_campaigns), app_private.mkt_plan_item_json(public.app_mkt_plan_items), app_private.mkt_plan_json(public.app_mkt_plans),
   app_private.mkt_plan_warnings(uuid[]), app_private.mkt_plan_log(uuid, text, text, text, boolean, boolean), app_private.mkt_plan_touch(uuid, boolean),
   app_private.mkt_plan_editable(uuid, boolean), app_private.mkt_uuid(jsonb, text), app_private.mkt_amount(jsonb, text), app_private.mkt_date(jsonb, text),

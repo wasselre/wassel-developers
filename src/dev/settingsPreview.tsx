@@ -48,7 +48,7 @@ document.documentElement.dir = ar ? 'rtl' : 'ltr';
 
 const at = '2026-11-01T09:00:00Z';
 const access = params.get('access') ?? 'owner';
-const pageAccess: Record<string, boolean> | undefined = access === 'limited' ? { settings_whatsapp: true, company_files: true }
+const pageAccess: Record<string, boolean> | undefined = access === 'limited' ? { company_profile: true, company_files: true }
   : access === 'none' ? {} : access === 'advanced' ? { settings_health: true } : undefined;
 const profile = { id: 'p1', label_ar: 'معاينة', label_en: 'Preview', is_admin: access === 'owner', is_system: false, model_permissions: [],
   page_access: pageAccess, created_at: at, updated_at: at } as unknown as Profile;

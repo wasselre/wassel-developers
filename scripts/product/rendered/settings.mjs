@@ -210,7 +210,7 @@ async function flows(page, origin, width, lang) {
   await page.locator('.standard-tabs').waitFor();
   const technical = await groupsFor();
   if (phone ? technical.shown > 3 : technical.shown !== 3 || technical.more) throw new Error(`${label}: Technical groups ${JSON.stringify(technical)}`);
-  const link = page.locator('a[href="/settings/whatsapp?tab=lines&section=alerts"]');
+  const link = page.locator('a[href="/whatsapp-workspace/lines?section=alerts"]');
   await link.waitFor();
   if (!(await where(page)).includes('group=general')) throw new Error(`${label}: the shared address lost its group`);
   if (await page.getByText(lang === 'ar' ? 'من يُبلَّغ عند انقطاع خط واتساب' : 'Who is told when a WhatsApp line drops').count()) throw new Error(`${label}: line alerts drawn twice`);

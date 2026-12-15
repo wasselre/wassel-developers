@@ -58,12 +58,16 @@ const items: PlanItem[] = [
   item(523, SEASON, 'زيارات مسائية', { kind: 'event', starts_on: on(2, 10), ends_on: on(3, 18), budget: 20_000 }),
   item(524, MONTH, 'تصوير الواجهات بعد التشطيب', { kind: 'shoot', starts_on: on(0, 18), budget: 8_000 }),
 ];
-const changes = (plan: string): PlanChange[] => [
-  { id: uuid(600), plan_id: plan, version: plans[plan]!.version, kind: plans[plan]!.status === 'approved' ? 'approved' : 'edited', summary: plans[plan]!.status === 'approved' ? 'approved' : 'dates,budget',
+// Each plan's changes get their own ids (the plan's last digits), as the database gives them.
+const changes = (plan: string): PlanChange[] => {
+  const n = parseInt(plan.slice(-3), 10) * 10;
+  return [
+  { id: uuid(6000 + n), plan_id: plan, version: plans[plan]!.version, kind: plans[plan]!.status === 'approved' ? 'approved' : 'edited', summary: plans[plan]!.status === 'approved' ? 'approved' : 'dates,budget',
     reason: plans[plan]!.status === 'approved' ? null : 'تأخر تسليم المخططات أسبوعين', by_agent: false, by_name: 'ريم', by_name_en: 'Reem', at: at(2), has_snapshot: true },
-  { id: uuid(601), plan_id: plan, version: 1, kind: plans[plan]!.drafted_by_agent ? 'suggested' : 'created', summary: plans[plan]!.drafted_by_agent ? 'agent_draft' : 'created', reason: null,
+  { id: uuid(6001 + n), plan_id: plan, version: 1, kind: plans[plan]!.drafted_by_agent ? 'suggested' : 'created', summary: plans[plan]!.drafted_by_agent ? 'agent_draft' : 'created', reason: null,
     by_agent: plans[plan]!.drafted_by_agent, by_name: plans[plan]!.drafted_by_agent ? null : 'ريم', by_name_en: plans[plan]!.drafted_by_agent ? null : 'Reem', at: at(20), has_snapshot: false },
-];
+  ];
+};
 const warnings: PlanWarning[] = [
   { kind: 'launch_overlap', plan_id: LAUNCH, other_id: SEASON, client_id: CLIENT, plan_name: 'إطلاق مشروع الواحة', other_name: 'عروض رمضان', other_from: on(2, 8), other_to: on(3, 20), date: on(2, 8), suggested: on(1, 3) },
   { kind: 'over_plan', plan_id: SEASON, client_id: CLIENT, plan_name: 'عروض رمضان', budget: 250_000, used: 265_000 },

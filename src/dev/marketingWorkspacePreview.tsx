@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { UndoProvider } from '../components/ui/standard/UndoProvider';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -516,7 +517,7 @@ function Preview() {
         </div>
       </div>}
       <div style={{ padding: 16 }}>
-        <HashRouter>
+        <UndoProvider><HashRouter>
           <Routes>
             <Route element={<MarketingShell key={role} shell={shell} api={api} costReport={costReport} metaConnection={metaConnection} />}>
               <Route path="/m" element={<HomePage />} />
@@ -547,7 +548,7 @@ function Preview() {
             </Route>
             <Route path="*" element={<Navigate to="/m" replace />} />
           </Routes>
-        </HashRouter>
+        </HashRouter></UndoProvider>
       </div>
     </>
   );

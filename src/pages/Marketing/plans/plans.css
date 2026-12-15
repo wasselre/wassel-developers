@@ -24,8 +24,10 @@
 .mp-num { text-align: end; font-variant-numeric: tabular-nums; }
 
 /* The period and its money */
-.mp-period { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; }
-.mp-period h2 { white-space: nowrap; }
+.mp-period { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; max-inline-size: 100%; }
+/* The period's two months stay together when they fit, and wrap at the dash on a narrow phone. */
+.mp-period h2 { min-width: 0; flex: 1 1 auto; font-size: var(--standard-text-16); }
+@media (min-width: 768px) { .mp-period h2 { white-space: nowrap; font-size: var(--standard-text-20); } }
 .mp-money { display: flex; flex-wrap: wrap; gap: var(--standard-space-4) var(--standard-space-16); margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
 .mp-money strong { color: var(--standard-shade); font-variant-numeric: tabular-nums; }
 
@@ -45,8 +47,8 @@
 .mp-bar:hover { box-shadow: inset 0 0 0 2px var(--standard-border-30); }
 .mp-bar:focus-visible { outline: 2px solid var(--standard-earth); outline-offset: 2px; }
 /* Bars keep their own colours over the page's link colour (B1 pairs, text at 4.5 : 1 or more). */
-.mp-page a.mp-bar--annual { background: var(--standard-cream); border: 1px solid var(--standard-border-30); color: var(--standard-shade); }
-.mp-page a.mp-bar--launch { background: var(--standard-earth); color: var(--standard-cream); }
+.mp-page a.mp-bar--annual { background: var(--standard-white); border: 1px solid var(--standard-border-30); color: var(--standard-shade); }
+.mp-page a.mp-bar--launch { background: var(--standard-cream); border: 2px solid var(--standard-earth); color: var(--standard-shade); }
 .mp-page a.mp-bar--seasonal { background: var(--standard-white); border: 2px solid var(--standard-copper); color: var(--standard-shade); }
 .mp-page a.mp-bar--monthly { background: var(--standard-sand); color: var(--standard-shade); }
 .mp-page a.mp-bar:hover { background-clip: padding-box; }

@@ -223,10 +223,14 @@ await check('approving makes a writer\'s request, a draft campaign or a plan cha
   assert.equal(camp.budget_total, null, 'no budget is set: spend is approved where it always is');
   assert.equal(camp.project_id, OUR);
   await refused(() => rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, {}), /market_plan_needed/);
-  const PLAN = await scalar(`insert into app_mkt_plans(name, starts_on, ends_on, mkt_client_id, version) values ('خطة يناير', current_date, current_date + 30, $1, 2) returning id`, [DEFAULT]);
-  const OTHER_PLAN = await scalar(`insert into app_mkt_plans(name, starts_on, ends_on, mkt_client_id) values ('خطة أخرى', current_date, current_date + 30, gen_random_uuid()) returning id`);
+  const PLAN = await scalar(`insert into app_mkt_plans(kind, name, starts_on, ends_on, mkt_client_id, version) values ('seasonal', 'خطة يناير', current_date, current_date + 30, $1, 2) returning id`, [DEFAULT]);
+  // Another client's plan (a real client: a plan's client must exist with its identity).
+  await q(`insert into app_mkt_client_settings(agency_clients_open) values (true) on conflict do nothing`);
+  const OTHER = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل آخر' })).id;
+  const OTHER_PLAN = await scalar(`insert into app_mkt_plans(kind, name, starts_on, ends_on, mkt_client_id) values ('seasonal', 'خطة أخرى', current_date, current_date + 30, $1) returning id`, [OTHER]);
   await refused(() => rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, { plan_id: OTHER_PLAN }), /mkt_client_mixed/);
-  const options = (await rpc('manager', 'app_mkt_market_opportunities', null, 'open')).plan_options;
+  // Read for the opportunity's own client, the other client's plan is not offered.
+  const options = (await rpc('manager', 'app_mkt_market_opportunities', DEFAULT, 'open')).plan_options;
   assert.deepEqual(options.map((x) => x.id), [PLAN]);
   const changed = await rpc('manager', 'app_mkt_market_opportunity_approve', plan.id, { plan_id: PLAN, note: 'نراجع الخطة الشهرية' });
   assert.equal(changed.result_subject, 'plan');
@@ -294,7 +298,7 @@ await check('the tables are read only through the functions', async () => {
 
 let A; let B; let CA; let PA; let PB;
 await check('each client\'s competitors and opportunities stay its own', async () => {
-  await q(`insert into app_mkt_client_settings(agency_clients_open) values (true)`);
+  await q(`insert into app_mkt_client_settings(agency_clients_open) values (true) on conflict do nothing`);
   A = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل أ' })).id;
   B = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل ب' })).id;
   PA = await project(601, { district: 'النرجس', min_price: '2000000' });

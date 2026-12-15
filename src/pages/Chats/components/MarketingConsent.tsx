@@ -89,7 +89,9 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   const [attempt, setAttempt] = useState(0);
   const [how, setHow] = useState<ConsentHow>('chat');
   const [wording, setWording] = useState<string>(t.wordingDefault);
-  const [busy, setBusy] = useState(false);
+  // Which button is working: only that one shows it; the other waits, saying why.
+  const [busyWith, setBusyWith] = useState<'main' | 'decline' | null>(null);
+  const busy = busyWith !== null;
   const running = useRef(false);
   const declining = useRef(false);
   const [failure, setFailure] = useState<{ attempt: number; message: string } | null>(null);
@@ -118,7 +120,7 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
   const act = async () => {
     if (running.current) return;
     running.current = true;
-    setBusy(true);
+    setBusyWith(declining.current ? 'decline' : 'main');
     let problem: string | null = null;
     try {
       if (canWithdraw || declining.current) await withdrawConsent(chatWid);
@@ -128,7 +130,7 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
     }
     running.current = false;
     declining.current = false;
-    setBusy(false);
+    setBusyWith(null);
     if (problem) {
       const message = problem;
       setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message }));
@@ -150,8 +152,8 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
       title={t.title}
       closeBlocked={busy}
       closeDisabledReason={busy ? runningText : undefined}
-      primary={canRecord ? { label: t.record, onClick: act, busy, disabledReason: wordingTooShort ? t.wordingHint : undefined }
-        : canWithdraw ? { label: t.withdraw, onClick: act, busy } : undefined}
+      primary={canRecord ? { label: t.record, onClick: act, busy: busyWith === 'main', disabledReason: busyWith === 'decline' ? runningText : wordingTooShort ? t.wordingHint : undefined }
+        : canWithdraw ? { label: t.withdraw, onClick: act, busy: busyWith === 'main', disabledReason: busyWith === 'decline' ? runningText : undefined } : undefined}
       secondary={{ label: canRecord || canWithdraw ? standardText[language].cancel : t.close, onClick: close, disabledReason: busy ? runningText : undefined, initialFocus: true }}
     >
       <div className="flex flex-col gap-3" data-marketing-consent>
@@ -169,7 +171,7 @@ export default function MarketingConsent({ open, chatWid, onClose }: { open: boo
             {optIn?.withdrawn_at && loaded.consent.required === false && <p className="chats-stop-line__ask">{t.withdrawnOff}</p>}
             {canDecline && <div className="flex flex-col items-start gap-1">
               <p className="chats-stop-line__ask">{t.declineHint}</p>
-              <Button tone="secondary" onClick={decline} busy={busy && declining.current} disabledReason={busy ? runningText : undefined} data-consent-decline>{t.decline}</Button>
+              <Button tone="secondary" onClick={decline} busy={busyWith === 'decline'} disabledReason={busyWith === 'main' ? runningText : undefined} data-consent-decline>{t.decline}</Button>
             </div>}
             {canRecord && <>
               <ChoiceButtons label={t.how} options={RECORDABLE_HOWS.map((value) => ({ value, label: howLabel(value, ar) }))} value={how} onChange={(value) => setHow(value as ConsentHow)} />

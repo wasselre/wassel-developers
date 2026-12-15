@@ -32,7 +32,7 @@ beforeEach(() => {
   f.canManage = true;
   f.mode.mockReset().mockResolvedValue({ require_opt_in: false, without_record: 412, version: 3 });
   f.saveMode.mockReset().mockResolvedValue({ require_opt_in: true, version: 4 });
-  f.list.mockReset().mockResolvedValue({ rows: [], counts: { agreed: 0, withdrawn: 0, stopped: 0, marketing_off: 0 } });
+  f.list.mockReset().mockResolvedValue({ rows: [], counts: { agreed: 0, none: 0, withdrawn: 0, stopped: 0, marketing_off: 0 } });
   f.words.mockReset().mockResolvedValue({ opt_out_phrases: [], opt_out_exact: [], version: 1 });
 });
 afterEach(() => { act(() => view?.unmount()); view = null; vi.unstubAllGlobals(); });
@@ -57,5 +57,17 @@ describe('ConsentSection: the recorded-agreement setting', () => {
     await mount();
     expect(all()).not.toContain('no agreement on record:');
     expect(all()).toContain('Changing it needs its own permission');
+  });
+});
+
+describe('ConsentSection: the list', () => {
+  it('does not repeat the page title, and has a group for conversations with no recorded consent', async () => {
+    f.list.mockImplementation(async (view: string) => ({
+      rows: view === 'none' ? [{ chat_wid: '966500000001@c.us', chat_record_id: 'r1', at: '2026-12-15T09:00:00.000Z', how: 'none', wording: null, done_by: null, phone: '+966500000001', name: 'Sara' }] : [],
+      counts: { agreed: 2, none: 1, withdrawn: 0, stopped: 0, marketing_off: 0 },
+    }));
+    await mount();
+    expect(view!.root.findAll((n) => n.type === 'h2' && words(n) === 'Contacts and consent')).toHaveLength(0);
+    expect(all()).toContain('No recorded consent');
   });
 });

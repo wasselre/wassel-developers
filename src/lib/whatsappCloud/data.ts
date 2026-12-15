@@ -214,8 +214,11 @@ export interface FlowStats {
   handed_off: number;
   failed: number;
   last_error: string | null;
-  /** Marketing steps not sent: the customer turned marketing off at WhatsApp (migration 20261221800000). */
+  /** Marketing steps not sent, for either reason (migration 20261221800000). */
   marketing_skipped?: number;
+  /** The part of `marketing_skipped` that was for no recorded consent (migration 20261224500000); the rest were
+   *  customers who turned marketing off in WhatsApp. */
+  consent_skipped?: number;
 }
 
 export interface FlowRun {

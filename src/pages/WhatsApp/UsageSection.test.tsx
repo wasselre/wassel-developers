@@ -1,7 +1,7 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ language: 'en', load: vi.fn() }));
+const f = vi.hoisted(() => ({ language: 'en', load: vi.fn(), phone: false }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/whatsappCloud/usage', () => ({ loadUsage: f.load }));
 
@@ -25,8 +25,8 @@ const all = () => words(view!.root);
 const mount = async () => { await act(async () => { view = create(<UsageSection ar={f.language === 'ar'} />); }); };
 
 beforeEach(() => {
-  vi.stubGlobal('window', Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) }));
-  f.language = 'en';
+  vi.stubGlobal('window', Object.assign(globalThis, { matchMedia: () => ({ matches: f.phone, addEventListener: vi.fn(), removeEventListener: vi.fn() }) }));
+  f.language = 'en'; f.phone = false;
   f.load.mockReset().mockResolvedValue({ overview, lines });
 });
 afterEach(() => { act(() => view?.unmount()); view = null; vi.unstubAllGlobals(); });
@@ -38,8 +38,8 @@ describe('UsageSection', () => {
     const text = all();
     expect(text).toContain('Employee lines');
     expect(text).toContain('2 connected');
-    expect(text).toContain('Paid Meta messages');
-    expect(text).toContain('Free: 9');
+    expect(text).toContain('Paid messages');
+    expect(text).toContain('free: 9');
     expect(text).toContain('At Meta list rate');
     expect(text).toContain('Main');
     expect(text).toContain('Sara');
@@ -62,5 +62,22 @@ describe('UsageSection', () => {
     await act(async () => { retry.props.onClick(); });
     expect(f.load).toHaveBeenCalledTimes(2);
     expect(all()).toContain('Employee lines');
+  });
+
+  it('keeps the tile titles short enough for two side by side on a phone', async () => {
+    f.language = 'ar';
+    await mount();
+    const titles = view!.root.findAll((n) => typeof n.props.className === 'string' && n.props.className.includes('standard-key-figure__label')).map(words);
+    expect(titles).toEqual(['خطوط الموظفين', 'الأرقام الرسمية', 'رسائل مدفوعة', 'التكلفة التقديرية']);
+    for (const title of titles) expect(title.length).toBeLessThanOrEqual(18);
+  });
+
+  it("gives each line's phone card the use that fits it: paid messages or data, never a row of dashes", async () => {
+    f.phone = true;
+    await mount();
+    const text = all();
+    expect(text).toContain('Paid messages: 6');
+    expect(text).toContain('Data: 1.3 GB');
+    expect(text).not.toContain('Marketing');
   });
 });

@@ -397,11 +397,15 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   run goes on to its next step (coordinator decision, owner may reverse: skipping one message should not end a run
   whose later steps are service). Meta's 131050 in the send's own answer to a flow's template records them as the
   broadcast trigger does (`app_whatsapp_marketing_off_flow`, service only: the client and broadcast links are kept),
-  and that step is skipped too. Known gaps (polish batch): a 131050 that Meta reports later, on a receipt of a flow's
-  message, is not recorded yet; and a person who takes the conversation after a skipped step sees no note of it in
-  the conversation, only the flow card's count. Each run counts its skipped steps (`marketing_skipped`, added by the service-only
-  `app_whatsapp_flow_run_marketing_skipped`), and the flow's card adds «رسائل تسويقية لم تُرسل لأن العملاء أوقفوا
-  التسويق في واتساب: N» to its last 30 days.
+  and that step is skipped too. A 131050 Meta reports later, on the receipt of a flow's message, is recorded the same
+  way (`ingestStatus`, migration `20261224500000`). Each run counts its skipped steps with their reason
+  (`app_whatsapp_flow_run_skipped`, service only: `marketing_skipped` for both, `consent_skipped` for no recorded
+  consent), and the flow's card gives each reason its own figure for the last 30 days: «رسائل تسويقية لم تُرسل: N
+  لعدم وجود موافقة مسجّلة · M لأن العميل أوقفها من واتساب». A step skipped for no consent is also said in the
+  conversation, as a line like the stop line («لم يُرسل المسار الآلي «…» رسالة تسويقية لعدم وجود موافقة مسجّلة»), with
+  the consent window for a consent key holder; it goes once consent is recorded (`app_whatsapp_chat_flow_skip`, as the
+  person: Sales `conversations.view` and a conversation they can open). A skip for marketing off needs no line: the
+  stop line already says marketing is off.
 
 ## Consent (step 3, sixth piece)
 
@@ -447,7 +451,9 @@ Where it applies, all in the database so the browser cannot skip it:
 - Flows: a MARKETING template step is skipped with `no_consent` (`app_whatsapp_marketing_consent`, service only), and
   the flow page counts those skips.
 
-The section lists four groups, each with its count: agreed, withdrawn, asked to stop, and marketing off in WhatsApp.
+The section lists five groups, each with its count: agreed, no recorded consent (conversations with no agreement, no
+stop and marketing on, counted as the setting's own figure counts them; migration `20261224500000`), withdrawn, asked
+to stop, and marketing off in WhatsApp.
 Only conversations the person may open are listed. A row opens the consent window and, for someone who may open chats,
 the conversation. The same window opens from the chat's tools («الموافقة على التسويق»), except in an operations chat.
 
@@ -521,6 +527,10 @@ chosen in «من يُبلَّغ عن الخطوط» (`whatsapp_line_recipients`,
 notification of kind `whatsapp_meta_alert`, the way a line down is told. They see it in the header's WhatsApp list
 («تنبيهات واتساب», `WhatsAppLineNotices`, `app_whatsapp_line_notices`; migration `20261223600000`, release check RV-1),
 beside a line down, with a link to Templates or Lines, until they mark it read; a line down still closes by itself.
+Each notice shows when it came. Good news (approved, usable again, quality or daily limit back up; `good` from
+migration `20261224500000`) shows with a check mark and a success toast; when every notice is good the header button
+is green. «إخفاء الكل» marks every Meta notice read. A template's name and a number keep their own direction in Arabic,
+and a language code is said as the language («العربية»).
 Nothing goes out over WhatsApp. A failure to
 keep one is logged; the line's health is still read from Meta as before.
 

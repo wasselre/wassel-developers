@@ -85,13 +85,19 @@ describe('FlowsPage cards', () => {
     let view = await mount();
     expect(text(view.root)).not.toContain('marketing');
     act(() => renderer?.unmount());
-    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 2 } });
+    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 3, consent_skipped: 1 } });
     view = await mount();
-    expect(text(view.root)).toContain('Marketing messages not sent to customers marketing does not reach: 2');
+    expect(text(view.root)).toContain('Marketing not sent: 1 without recorded consent · 2 turned off in WhatsApp');
     act(() => renderer?.unmount());
     f.language = 'ar';
     view = await mount();
-    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل لعملاء لا تصلهم الرسائل التسويقية: 2');
+    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل: 1 لعدم وجود موافقة مسجّلة · 2 لأن العميل أوقفها من واتساب');
+    act(() => renderer?.unmount());
+    // Before the reason was kept, every skip counts as turned off; one reason alone shows alone.
+    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 2 } });
+    view = await mount();
+    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل: 2 لأن العميل أوقفها من واتساب');
+    expect(text(view.root)).not.toContain('موافقة');
   });
 
   it('switches a flow off and on from its card, and blocks a flow with problems', async () => {

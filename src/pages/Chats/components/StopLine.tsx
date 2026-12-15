@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BellOff, MegaphoneOff } from 'lucide-react';
+import { BellOff, MegaphoneOff, Workflow } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { standardText, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useHas } from '@/lib/access/useAccess';
-import { loadMarketingOff, loadStopEntry, startAutomaticMessages, startMarketingMessages, type MarketingOffEntry, type StopEntry } from '@/lib/whatsappCloud/stopList';
+import { loadFlowSkip, loadMarketingOff, loadStopEntry, startAutomaticMessages, startMarketingMessages, type FlowSkipEntry, type MarketingOffEntry, type StopEntry } from '@/lib/whatsappCloud/stopList';
 import { whenText } from './chatFormat';
 import { failureWords } from './failureWords';
+import MarketingConsent from './MarketingConsent';
 
 const TEXT = {
   ar: {
@@ -24,6 +25,9 @@ const TEXT = {
     marketingConsequence: 'فقط إذا أعاد العميل تفعيلها في واتساب أو طلبها منك. إن بقيت موقوفة لدى واتساب يُسجَّل ذلك من جديد مع أول رسالة تسويقية. يُحفظ اسمك والوقت.',
     marketingAction: 'إعادة الرسائل التسويقية',
     marketingStill: 'لم يتغيّر شيء: ما زالت الرسائل التسويقية متوقفة. أعد المحاولة.',
+    flowSkipped: (name: string) => (name ? `لم يُرسل المسار الآلي «${name}» رسالة تسويقية لعدم وجود موافقة مسجّلة` : 'لم يُرسل مسار آلي رسالة تسويقية لعدم وجود موافقة مسجّلة'),
+    recordConsent: 'تسجيل الموافقة',
+    viewConsent: 'عرض الموافقة',
   },
   en: {
     stopped: 'Customer stopped automatic messages',
@@ -39,6 +43,9 @@ const TEXT = {
     marketingConsequence: 'Only if the customer turned them back on in WhatsApp or asked you for them. If they are still off at WhatsApp, that is recorded again with the first marketing message. Your name and the time are kept.',
     marketingAction: 'Send marketing again',
     marketingStill: 'Nothing changed: marketing messages are still off. Try again.',
+    flowSkipped: (name: string) => (name ? `Flow "${name}" did not send a marketing message: no recorded consent` : 'A flow did not send a marketing message: no recorded consent'),
+    recordConsent: 'Record consent',
+    viewConsent: 'View consent',
   },
 } as const;
 
@@ -50,6 +57,8 @@ const AFTER_MESSAGE_MS = 3000;
  * since when, and «Undo» for a mistake (Saad, 13 Dec 2026). Writing to the customer by hand still works, so nothing
  * here touches the message box. Without a stop, the same kind of line says the customer turned off marketing messages
  * in WhatsApp (Meta's 131050; marketing broadcasts skip them), with «Turn marketing on» for when they want it again.
+ * Without either, a flow's marketing step skipped for no recorded consent in the last 30 days is said the same way,
+ * with the consent window for whoever holds a consent key; it goes once consent is recorded.
  * Render it with `key={chatWid}`.
  * @param newest changes whenever the conversation moves; the list is read again then, with no polling of its own.
  * @param inbound the customer's newest message; a new one is followed by one later read.
@@ -68,6 +77,12 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
   const [entry, setEntry] = useState<StopEntry | null>(null);
   // Marketing turned off at WhatsApp (Meta's 131050): shown only while no full stop is, which covers it.
   const [marketing, setMarketing] = useState<MarketingOffEntry | null>(null);
+  // A flow's marketing step skipped for no recorded consent: shown only while neither line above is (each covers it).
+  const [skip, setSkip] = useState<FlowSkipEntry | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const canConsentView = useHas('whatsapp', 'whatsapp.consent.view');
+  const canConsentManage = useHas('whatsapp', 'whatsapp.consent.manage');
+  const canConsentRecord = useHas('sales', 'conversations.consent_record');
   const [asking, setAsking] = useState<false | 'stop' | 'marketing'>(false);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -83,6 +98,9 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
     void loadMarketingOff(chatWid)
       .then((row) => { if (turn.current === mine) setMarketing(row); })
       .catch((err: unknown) => console.error('[stop-line] marketing off:', err));
+    void loadFlowSkip(chatWid)
+      .then((row) => { if (turn.current === mine) setSkip(row); })
+      .catch((err: unknown) => console.error('[stop-line] flow skip:', err));
   }, [chatWid]);
 
   useEffect(() => {
@@ -159,6 +177,22 @@ export default function StopLine({ chatWid, newest, inbound, onUndone }: {
           </div>
         </div>
       )}
+      {!entry && !marketing && skip && (
+        <div className="chats-stop-line" data-stop-line="flow-skip">
+          <div className="chats-stop-line__row">
+            <Workflow className="chats-stop-line__icon" aria-hidden="true" />
+            <p className="chats-stop-line__text">
+              {t.flowSkipped(isAr ? skip.flow_name_ar || skip.flow_name_en : skip.flow_name_en || skip.flow_name_ar)} <span aria-hidden="true">·</span> <bdi>{whenText(skip.at, language)}</bdi>
+            </p>
+            {(canConsentManage || canConsentRecord || canConsentView) && (
+              <Button tone="quiet" onClick={() => setConsentOpen(true)} aria-haspopup="dialog">
+                {canConsentManage || canConsentRecord ? t.recordConsent : t.viewConsent}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {consentOpen && <MarketingConsent open chatWid={chatWid} onClose={() => { setConsentOpen(false); read(); }} />}
       {/* Not ConfirmAction: its red button is for what cannot be undone (P1.3), and a stop can be recorded again. */}
       <Overlay
         open={!!asking}

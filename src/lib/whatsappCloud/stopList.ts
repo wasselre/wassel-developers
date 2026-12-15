@@ -50,3 +50,23 @@ export async function startMarketingMessages(chatWid: string): Promise<boolean> 
   if (error) throw new Error(error.message);
   return (data as { back?: boolean } | null)?.back === true;
 }
+
+/** A flow's marketing step that did not go to this customer for want of a recorded consent (migration 20261224500000). */
+export interface FlowSkipEntry {
+  reason: 'no_consent';
+  flow_name_ar: string;
+  flow_name_en: string;
+  at: string;
+}
+
+/**
+ * The newest such skip in the last 30 days, while the customer still has no consent; null when there is none, or this
+ * person may not open the conversation. The database decides both.
+ */
+export async function loadFlowSkip(chatWid: string): Promise<FlowSkipEntry | null> {
+  const client = cloudDatabase();
+  if (!client) return null;
+  const { data, error } = await client.rpc('app_whatsapp_chat_flow_skip', { p_chat_wid: chatWid });
+  if (error) throw new Error(error.message);
+  return (data as FlowSkipEntry | null) ?? null;
+}

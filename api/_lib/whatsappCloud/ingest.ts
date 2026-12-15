@@ -194,7 +194,7 @@ export async function ingestStatus(status: CloudStatus): Promise<void> {
     return;
   }
   const supa = getServiceSupabase();
-  const { data, error } = await supa.from('chat_messages').select('ack, meta').eq('id', status.messageId).maybeSingle();
+  const { data, error } = await supa.from('chat_messages').select('ack, meta, chat_wid, conversation_record_id, send_source').eq('id', status.messageId).maybeSingle();
   if (error) throw new Error(`WhatsApp status lookup: ${error.message}`);
   // A message this app did not send (Meta's own tools, a test send) has no row to mark.
   if (!data) return;
@@ -207,4 +207,11 @@ export async function ingestStatus(status: CloudStatus): Promise<void> {
     .update({ ack: 'failed', meta: { ...meta, send_error: { code: first?.code ?? null, title: first?.title ?? null, details: first?.details ?? first?.message ?? null, at: status.at } } })
     .eq('id', status.messageId);
   if (updateError) throw new Error(`WhatsApp failure update: ${updateError.message}`);
+  // Meta's 131050 can come on the receipt rather than the send. A broadcast's is recorded by its own trigger; a flow's
+  // is recorded here as the runner records one in the send answer, so later marketing skips this customer too.
+  const row = data as { chat_wid?: string | null; conversation_record_id?: string | null; send_source?: string | null };
+  if (String(first?.code ?? '') === '131050' && row.send_source === 'flow' && row.chat_wid) {
+    const { error: offError } = await supa.rpc('app_whatsapp_marketing_off_flow', { p_chat_wid: row.chat_wid, p_chat_record_id: row.conversation_record_id ?? null });
+    if (offError) throw new Error(`WhatsApp marketing off: ${offError.message}`);
+  }
 }

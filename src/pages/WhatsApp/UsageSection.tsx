@@ -10,6 +10,7 @@ import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigu
 import { MonthPicker } from '@/components/ui/standard/MonthPicker';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { sar } from '@/lib/commerce/format';
 import { phoneText } from '@/lib/whatsappLineOrders/format';
 import { loadUsage, type UsageLine, type UsageOverview } from '@/lib/whatsappCloud/usage';
@@ -25,6 +26,7 @@ export default function UsageSection({ ar }: { ar: boolean }) {
   const [data, setData] = useState<{ overview: UsageOverview; lines: Row[] } | null>(null);
   const [failures, setFailures] = useState(0);
   const asked = useRef(0);
+  const phone = useNarrowScreen();
 
   const load = useCallback(async () => {
     const mine = ++asked.current;
@@ -48,17 +50,21 @@ export default function UsageSection({ ar }: { ar: boolean }) {
   const overview = data?.overview;
 
   const figures: KeyFigureItem[] = useMemo(() => overview ? [
-    { key: 'employee', label: t('Employee lines today', 'خطوط الموظفين اليوم'), value: num(overview.seats.employee),
-      hint: t(`${num(overview.seats.employee_connected)} connected`, `المتصل منها ${num(overview.seats.employee_connected)}`) },
-    { key: 'official', label: t('Official numbers today', 'الأرقام الرسمية اليوم'), value: num(overview.seats.official), hint: t('Numbers on Meta', 'أرقام لدى ميتا') },
-    { key: 'paid', label: t('Paid Meta messages', 'رسائل مدفوعة لدى ميتا'), value: num(overview.paid_total),
-      hint: t(`Free: ${num(overview.free_total)}`, `المجانية: ${num(overview.free_total)}`) },
-    { key: 'estimate', label: t('Estimated Meta cost', 'التكلفة التقديرية لدى ميتا'), kind: 'text',
+    // Short titles, so two tiles side by side on a 390 phone keep them whole (RV-1); the rest is in each hint.
+    { key: 'employee', label: t('Employee lines', 'خطوط الموظفين'), value: num(overview.seats.employee),
+      hint: t(`Today · ${num(overview.seats.employee_connected)} connected`, `اليوم · المتصل منها ${num(overview.seats.employee_connected)}`) },
+    { key: 'official', label: t('Official numbers', 'الأرقام الرسمية'), value: num(overview.seats.official), hint: t('Today · on Meta', 'اليوم · لدى ميتا') },
+    { key: 'paid', label: t('Paid messages', 'رسائل مدفوعة'), value: num(overview.paid_total),
+      hint: t(`At Meta · free: ${num(overview.free_total)}`, `لدى ميتا · المجانية: ${num(overview.free_total)}`) },
+    { key: 'estimate', label: t('Estimated cost', 'التكلفة التقديرية'), kind: 'text',
       value: overview.estimate_sar === null ? '—' : sar(overview.estimate_sar, ar),
       hint: overview.estimate_sar === null ? t('No list rate for every paid type yet', 'لا يوجد سعر معلن لكل الأنواع المدفوعة بعد') : t('At Meta list rate', 'بسعر ميتا المعلن') },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ] : [], [overview, ar]);
 
+  const useText = (row: Row) => (official(row)
+    ? t(`Paid messages: ${num(row.billable_count)}`, `رسائل مدفوعة: ${num(row.billable_count)}`)
+    : t(`Data: ${Number(row.proxy_gb ?? 0).toFixed(1)} GB`, `بيانات: ${Number(row.proxy_gb ?? 0).toFixed(1)} جيجابايت`));
   const rate = (value: number | null) => (value === null ? '—' : sar(value, ar));
   return <div className="grid min-w-0 gap-6" dir={ar ? 'rtl' : 'ltr'} data-usage-section>
     <section className="settings-std__section" aria-labelledby="wa-usage-month">
@@ -89,7 +95,11 @@ export default function UsageSection({ ar }: { ar: boolean }) {
             render: (row) => <StatusChip tone="quiet">{official(row) ? t('Official', 'رسمي') : t('Employee', 'موظف')}</StatusChip> },
           { key: 'number', kind: 'text', phone: 'fact', label: t('Number', 'الرقم'), value: (row) => row.phone ?? '—',
             render: (row) => (row.phone ? <bdi dir="ltr">{phoneText(row.phone)}</bdi> : '—') },
-          { key: 'marketing', kind: 'number', phone: 'fact', label: t('Marketing', 'تسويقية'), value: (row) => (official(row) ? Number(row.meta_marketing ?? 0) : null),
+          // On a phone a line's card has one "Use" fact that fits its kind (m7): an employee line has no Meta messages
+          // and an official number no cloud-phone data, so neither shows a row of dashes.
+          ...(phone ? [{ key: 'use', kind: 'text' as const, phone: 'fact' as const, label: t('Use this month', 'الاستهلاك'), value: (row: Row) => (useText(row)),
+            render: (row: Row) => <bdi>{useText(row)}</bdi> }] : []),
+          { key: 'marketing', kind: 'number', phone: false, label: t('Marketing', 'تسويقية'), value: (row) => (official(row) ? Number(row.meta_marketing ?? 0) : null),
             render: (row) => (official(row) ? num(row.meta_marketing) : '—') },
           { key: 'utility', kind: 'number', phone: false, label: t('Utility', 'خدمية'), value: (row) => (official(row) ? Number(row.meta_utility ?? 0) : null),
             render: (row) => (official(row) ? num(row.meta_utility) : '—') },
@@ -97,7 +107,7 @@ export default function UsageSection({ ar }: { ar: boolean }) {
             render: (row) => (official(row) ? num(row.meta_authentication) : '—') },
           { key: 'service', kind: 'number', phone: false, label: t('Replies', 'ردود'), value: (row) => (official(row) ? Number(row.meta_service ?? 0) : null),
             render: (row) => (official(row) ? num(row.meta_service) : '—') },
-          { key: 'paid', kind: 'number', phone: 'fact', label: t('Paid', 'مدفوعة'), value: (row) => (official(row) ? Number(row.billable_count ?? 0) : null),
+          { key: 'paid', kind: 'number', phone: false, label: t('Paid', 'مدفوعة'), value: (row) => (official(row) ? Number(row.billable_count ?? 0) : null),
             render: (row) => (official(row) ? num(row.billable_count) : '—') },
           { key: 'data', kind: 'text', phone: false, label: t('Cloud-phone data', 'بيانات الهاتف السحابي'), value: (row) => (official(row) ? '—' : `${Number(row.proxy_gb ?? 0).toFixed(1)} GB`),
             render: (row) => (official(row) ? '—' : <bdi>{t(`${Number(row.proxy_gb ?? 0).toFixed(1)} GB`, `${Number(row.proxy_gb ?? 0).toFixed(1)} جيجابايت`)}</bdi>) },

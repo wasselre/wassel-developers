@@ -258,3 +258,77 @@ describe('consent to marketing (migration 20261222100000)', () => {
     expect(await scalar<number>("select count(*)::int from app_permission_catalog where key like 'whatsapp.consent.%'")).toBe(2);
   });
 });
+
+describe('a flow step skipped for no consent (migration 20261224500000)', () => {
+  it('counts each reason, tells a person who may open the chat until consent is recorded, and replays', async () => {
+    // Its header list part reads Meta's events (20261222300000), which this chain has not needed so far.
+    await db.exec(migration('20261222300000_whatsapp_meta_alerts.sql'));
+    await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
+    const [c, hidden] = [await customer(), await customer([PEOPLE.owner])];
+    const flow = await scalar<string>(`insert into app_whatsapp_flows(name_ar, name_en) values ('ترحيب', 'Welcome') returning id`);
+    const lease = crypto.randomUUID();
+    const run = async (who: Customer) => scalar<string>(`insert into app_whatsapp_flow_runs(flow_id, flow_version, session_name, chat_wid, chat_record_id, status, state, trigger, lease_token)
+      values ($1,1,$2,$3,$4,'running','{}','keyword',$5) returning id`, [flow, LINE, who.wid, who.chat, lease]);
+    const [r1, r2] = [await run(c), await run(hidden)];
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r1, lease]));
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'marketing_off')`, [r1, lease]));
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r1, crypto.randomUUID()]));
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r2, lease]));
+    await expect(service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'other')`, [r1, lease]))).rejects.toThrow(/Unknown skip reason/);
+    await expect(as(PEOPLE.owner, () => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r1, lease]))).rejects.toThrow(/permission denied/);
+    expect((await q('select marketing_skipped, consent_skipped, last_skip_reason from app_whatsapp_flow_runs where id = $1', [r1]))[0])
+      .toEqual({ marketing_skipped: 2, consent_skipped: 1, last_skip_reason: 'marketing_off' });
+    const stats = await as(PEOPLE.owner, () => scalar<Record<string, Record<string, number>>>('select public.app_whatsapp_flow_stats()'));
+    expect([Number(stats[flow]!.marketing_skipped), Number(stats[flow]!.consent_skipped)]).toEqual([3, 2]);
+
+    // The chat's line follows the newest skip for no consent only: r1's last skip was for marketing off.
+    const line = (who: string, wid: string) => as(who, () => scalar<Record<string, unknown> | null>('select public.app_whatsapp_chat_flow_skip($1)', [wid]));
+    expect(await line(PEOPLE.manager, c.wid)).toBeNull();
+    await service(() => q(`select public.app_whatsapp_flow_run_skipped($1, $2, 'no_consent')`, [r1, lease]));
+    expect(await line(PEOPLE.manager, c.wid)).toMatchObject({ reason: 'no_consent', flow_name_ar: 'ترحيب', flow_name_en: 'Welcome' });
+    expect(await line(PEOPLE.manager, hidden.wid)).toBeNull();
+    expect(await line(PEOPLE.other, c.wid)).toBeNull();
+    await agree(c);
+    expect(await line(PEOPLE.manager, c.wid)).toBeNull();
+    await expect(q("update app_whatsapp_flow_runs set consent_skipped = marketing_skipped + 1 where id = $1", [r1])).rejects.toThrow(/consent_skipped_check/);
+
+    await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
+    expect(await scalar<number>("select count(*)::int from pg_proc where proname = 'app_whatsapp_chat_flow_skip'")).toBe(1);
+  });
+
+  it('lists the conversations with no recorded consent as their own group, as the setting counts them', async () => {
+    await db.exec(migration('20261224500000_whatsapp_flow_skips_polish.sql'));
+    const [c, hidden] = [await customer(), await customer([PEOPLE.owner])];
+    const list = (view: string, search: string) => as(PEOPLE.manager, () => scalar<{ rows: Array<{ chat_wid: string; how: string }>; counts: Record<string, number> }>(
+      'select public.app_whatsapp_consent_list($1, $2)', [view, search]));
+    const mine = await list('none', c.wid);
+    expect(mine.rows).toMatchObject([{ chat_wid: c.wid, how: 'none' }]);
+    expect(mine.counts.none).toBe(1);
+    expect((await list('none', hidden.wid)).rows).toEqual([]);
+    await agree(c);
+    expect((await list('none', c.wid)).rows).toEqual([]);
+    expect((await list('agreed', c.wid)).rows).toHaveLength(1);
+    await expect(as(PEOPLE.manager, () => q("select public.app_whatsapp_consent_list('other', null)"))).rejects.toThrow(/Unknown list/);
+  });
+});
+
+describe("the header's WhatsApp list says which Meta news is good (migration 20261224500000)", () => {
+  it('marks approved and back-to-high as good, a rejection and a line down as not', async () => {
+    await q('update app_whatsapp_line_alert_settings set recipient_user_ids = $1', [[PEOPLE.manager]]);
+    const record = (field: string, value: Record<string, unknown>) => service(() => scalar(
+      'select public.app_whatsapp_meta_event_record($1,$2,$3,$4)', [SIGNUP_WABA, field, JSON.stringify(value), '2026-12-15T09:00:00Z']));
+    await record('message_template_status_update', { event: 'APPROVED', message_template_id: 900101, message_template_name: 'offer', message_template_language: 'ar' });
+    await record('message_template_status_update', { event: 'REJECTED', message_template_id: 900102, message_template_name: 'promo', message_template_language: 'ar' });
+    await record('message_template_quality_update', { new_quality_score: 'GREEN', previous_quality_score: 'RED', message_template_id: 900103, message_template_name: 'hello', message_template_language: 'ar' });
+    await q(`insert into notifications(user_id, kind, title_ar, title_en, url) values ($1, 'whatsapp_line_down', 'خط المبيعات متوقف', 'Sales line is down', '/whatsapp-workspace/lines')`, [PEOPLE.manager]);
+    const list = await as(PEOPLE.manager, () => scalar<Array<{ kind: string; title_en: string; good: boolean }>>('select public.app_whatsapp_line_notices()'));
+    const good = Object.fromEntries(list.map((n) => [n.title_en, n.good]));
+    expect(good).toEqual({
+      'Template "offer" (ar) was approved': true,
+      'Template "promo" (ar) was rejected': false,
+      'Template "hello" (ar): quality is high again': true,
+      'Sales line is down': false,
+    });
+    await q("delete from notifications where kind in ('whatsapp_line_down', 'whatsapp_meta_alert')");
+  });
+});

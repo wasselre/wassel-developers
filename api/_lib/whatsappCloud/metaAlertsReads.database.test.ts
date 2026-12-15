@@ -142,6 +142,22 @@ describe('Meta alerts from each company\'s own reads (migration 20261223200000)'
     await q("update app_whatsapp_broadcasts set scheduled_at = now() + interval '2 minutes'");
     expect(await due()).toEqual([SIGNUP_WABA]);
     await q('delete from app_whatsapp_broadcasts');
+    // An active flow with a step using it, on every line (no line named) or on its own line: every 15 minutes too.
+    // A draft or paused flow, or a flow on another line, does not count.
+    await q("update app_whatsapp_templates set synced_at = now() - interval '20 minutes'");
+    const graph = JSON.stringify({ version: 1, start: 'n1', nodes: [{ id: 'n1', type: 'template', name: 'launch', language: 'ar' }] });
+    const flow = await scalar<string>(`insert into app_whatsapp_flows(name_ar, name_en, status, published_graph, sessions)
+      values ('ترحيب', 'Welcome', 'draft', $1::jsonb, '{}') returning id`, [graph]);
+    expect(await due()).toEqual([]);
+    await q("update app_whatsapp_flows set status = 'active' where id = $1", [flow]);
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    await q("update app_whatsapp_flows set sessions = '{app_cloud_other}' where id = $1", [flow]);
+    expect(await due()).toEqual([]);
+    await q("update app_whatsapp_flows set sessions = '{app_cloud_a}' where id = $1", [flow]);
+    expect(await due()).toEqual([SIGNUP_WABA]);
+    await q("update app_whatsapp_flows set status = 'paused' where id = $1", [flow]);
+    expect(await due()).toEqual([]);
+    await q('delete from app_whatsapp_flows where id = $1', [flow]);
     // Six hours old: due; a failed read holds the account an hour, a good one clears it.
     await q("update app_whatsapp_templates set synced_at = now() - interval '7 hours'");
     expect(await due()).toEqual([SIGNUP_WABA]);

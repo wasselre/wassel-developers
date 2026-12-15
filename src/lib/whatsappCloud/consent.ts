@@ -34,14 +34,15 @@ export interface ConsentMode {
   version: number;
 }
 
-export type ConsentView = 'agreed' | 'withdrawn' | 'stopped' | 'marketing_off';
-export const CONSENT_VIEWS: ConsentView[] = ['agreed', 'withdrawn', 'stopped', 'marketing_off'];
+/** `none` (migration 20261224500000): conversations with no agreement, no stop and marketing not off at WhatsApp. */
+export type ConsentView = 'agreed' | 'none' | 'withdrawn' | 'stopped' | 'marketing_off';
+export const CONSENT_VIEWS: ConsentView[] = ['agreed', 'none', 'withdrawn', 'stopped', 'marketing_off'];
 
 export interface ConsentRow {
   chat_wid: string;
   chat_record_id: string | null;
   at: string;
-  /** agreed: how they agreed; withdrawn: person | stop; stopped: keyword | person; marketing_off: meta. */
+  /** agreed: how they agreed; withdrawn: person | stop; stopped: keyword | person; marketing_off: meta; none: none. */
   how: string;
   /** What they agreed to (agreed, withdrawn), or the note on a stop. */
   wording: string | null;
@@ -119,6 +120,7 @@ export function howLabel(how: string, ar: boolean, view: ConsentView = 'agreed')
     person: ['By a team member', 'من أحد الفريق'],
     stop: ['Asked to stop', 'طلب الإيقاف'],
     meta: ['Turned off in WhatsApp', 'أوقفها من واتساب'],
+    none: ['No record', 'لا يوجد سجل'],
   };
   const pair = words[how];
   return pair ? pair[ar ? 1 : 0] : how;

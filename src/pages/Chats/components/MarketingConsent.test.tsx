@@ -117,4 +117,16 @@ describe('MarketingConsent', () => {
     expect(all()).toContain(failureWords(new Error('boom'), false));
     expect(button('Record the agreement')).toBeTruthy();
   });
+
+  it('shows "working" only on the button pressed: declining does not spin the main button', async () => {
+    f.consent.mockResolvedValue({ agreed: true, opt_in: null, required: false });
+    let finish: (value: unknown) => void = () => undefined;
+    f.withdraw.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await mount();
+    await press('Does not want marketing');
+    expect(button('Does not want marketing')!.props['aria-busy']).toBe(true);
+    expect(button('Record the agreement')!.props['aria-busy']).toBeUndefined();
+    expect(button('Record the agreement')!.props['aria-disabled']).toBe(true);
+    await act(async () => { finish({ ...optIn, how: 'declined', withdrawn_at: '2026-12-15T09:00:00.000Z' }); await Promise.resolve(); });
+  });
 });

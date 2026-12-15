@@ -1,10 +1,11 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ language: 'en', canSend: true, asked: [] as string[], load: vi.fn(), start: vi.fn(), marketing: vi.fn(), marketingBack: vi.fn() }));
+const f = vi.hoisted(() => ({ language: 'en', canSend: true, asked: [] as string[], load: vi.fn(), start: vi.fn(), marketing: vi.fn(), marketingBack: vi.fn(), skip: vi.fn(), consentOpened: 0 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: object) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (kind: string, key: string) => { f.asked.push(`${kind}/${key}`); return f.canSend; } }));
-vi.mock('@/lib/whatsappCloud/stopList', () => ({ loadStopEntry: f.load, startAutomaticMessages: f.start, loadMarketingOff: f.marketing, startMarketingMessages: f.marketingBack }));
+vi.mock('@/lib/whatsappCloud/stopList', () => ({ loadStopEntry: f.load, startAutomaticMessages: f.start, loadMarketingOff: f.marketing, startMarketingMessages: f.marketingBack, loadFlowSkip: f.skip }));
+vi.mock('./MarketingConsent', () => ({ default: ({ onClose }: { onClose: () => void }) => { f.consentOpened += 1; return <div data-consent-window><button onClick={onClose}>close consent</button></div>; } }));
 // The window's frame only (it needs a real page); its buttons are the shared ones, wired as the real footer does.
 vi.mock('@/components/ui/standard/Overlay', async () => {
   const { Button } = await import('@/components/ui/standard/Button');
@@ -43,6 +44,7 @@ beforeEach(() => {
   f.start.mockReset().mockResolvedValue(true);
   f.marketing.mockReset().mockResolvedValue(null);
   f.marketingBack.mockReset().mockResolvedValue(true);
+  f.skip.mockReset().mockResolvedValue(null); f.consentOpened = 0;
   undone.mockReset();
 });
 afterEach(() => {
@@ -275,5 +277,44 @@ describe('marketing turned off at WhatsApp', () => {
     await mount();
     expect(lines()).toHaveLength(1);
     expect(button('Turn marketing on')).toBeUndefined();
+  });
+});
+
+describe('a flow step skipped for no recorded consent', () => {
+  const skipped = { reason: 'no_consent', flow_name_ar: 'ترحيب', flow_name_en: 'Welcome', at: '2026-11-19T10:00:00.000Z' };
+
+  it('says which flow did not send, and when, only when no stop or marketing-off line is shown', async () => {
+    f.load.mockResolvedValue(null);
+    f.skip.mockResolvedValue(skipped);
+    await mount();
+    expect(f.skip).toHaveBeenCalledWith(WID);
+    expect(lines().map((l) => l.props['data-stop-line'])).toEqual(['flow-skip']);
+    expect(all()).toContain('Flow "Welcome" did not send a marketing message: no recorded consent');
+    act(() => view!.unmount());
+    f.language = 'ar';
+    await mount();
+    expect(all()).toContain('لم يُرسل المسار الآلي «ترحيب» رسالة تسويقية لعدم وجود موافقة مسجّلة');
+    act(() => view!.unmount());
+    f.load.mockResolvedValue(row);
+    await mount();
+    expect(lines().map((l) => l.props['data-stop-line'])).toEqual([true]);
+  });
+
+  it('opens the consent window for a consent key holder and reads again when it closes; nothing to press without one', async () => {
+    f.load.mockResolvedValue(null);
+    f.skip.mockResolvedValue(skipped);
+    await mount();
+    await press('Record consent');
+    expect(f.consentOpened).toBeGreaterThan(0);
+    f.skip.mockResolvedValue(null);
+    await press('close consent');
+    expect(lines()).toHaveLength(0);
+    expect(f.asked).toEqual(expect.arrayContaining(['whatsapp/whatsapp.consent.view', 'whatsapp/whatsapp.consent.manage', 'sales/conversations.consent_record']));
+    act(() => view!.unmount());
+    f.canSend = false;
+    f.skip.mockResolvedValue(skipped);
+    await mount();
+    expect(lines()).toHaveLength(1);
+    expect(view!.root.findAll((n) => n.type === 'button')).toHaveLength(0);
   });
 });

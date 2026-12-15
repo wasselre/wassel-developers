@@ -32,12 +32,14 @@ type Row = ConsentRow & DataRow;
 
 const VIEW_WORDS: Record<ConsentView, [string, string]> = {
   agreed: ['Agreed to marketing', 'وافقوا على التسويق'],
+  none: ['No recorded consent', 'بلا موافقة مسجّلة'],
   withdrawn: ['Agreement withdrawn', 'سُحبت موافقتهم'],
   stopped: ['Asked to stop', 'طلبوا الإيقاف'],
   marketing_off: ['Turned marketing off in WhatsApp', 'أوقفوا التسويق من واتساب'],
 };
 const EMPTY: Record<ConsentView, [string, string]> = {
   agreed: ['No customer has agreed to marketing yet. Record an agreement from a conversation: «Marketing consent».', 'لم يوافق أي عميل على التسويق بعد. سجّل الموافقة من المحادثة: «الموافقة على التسويق».'],
+  none: ['Every conversation has a consent record or a stop.', 'لكل محادثة موافقة مسجّلة أو طلب إيقاف.'],
   withdrawn: ['No agreement has been withdrawn.', 'لم تُسحب أي موافقة.'],
   stopped: ['No customer has asked to stop.', 'لم يطلب أي عميل إيقاف الرسائل.'],
   marketing_off: ['No customer has turned marketing off in WhatsApp.', 'لم يوقف أي عميل التسويق من واتساب.'],
@@ -230,8 +232,8 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
   const name = (row: Row) => row.name ?? row.phone ?? number(row.chat_wid);
 
   return <div className="grid min-w-0 gap-6" dir={ar ? 'rtl' : 'ltr'} data-consent-section>
-    <section className="settings-std__section" aria-labelledby="wa-consent-people">
-      <h2 id="wa-consent-people" className="settings-std__title">{t('Contacts and consent', 'جهات الاتصال والموافقات')}</h2>
+    {/* The page's own title already says «جهات الاتصال والموافقات»: the section does not say it again (RV-2). */}
+    <section className="settings-std__section" aria-label={t('Contacts and consent', 'جهات الاتصال والموافقات')}>
       <p className="settings-std__desc">{t('Who agreed to marketing, how and when, and who asked to stop. Imported customers are not counted as agreed. Service messages reach everyone who has not asked to stop.',
         'من وافق على التسويق وكيف ومتى، ومن طلب الإيقاف. العملاء المستوردون لا يُعدّون موافقين. ورسائل الخدمة تصل كل من لم يطلب الإيقاف.')}</p>
       <ConsentModeCard ar={ar} onChanged={() => { void load(); }} />
@@ -256,8 +258,9 @@ export default function ConsentSection({ ar }: { ar: boolean }) {
             { key: 'name', primary: true, kind: 'text', phone: 'title', label: t('Customer', 'العميل'), value: name },
             { key: 'number', kind: 'text', phone: 'fact', label: t('Number', 'الرقم'), value: (row) => row.phone ?? number(row.chat_wid),
               render: (row) => <bdi dir="ltr">{row.phone ?? number(row.chat_wid)}</bdi> },
-            { key: 'how', kind: 'text', phone: 'fact', label: view === 'agreed' ? t('How they agreed', 'كيف وافق') : t('How', 'كيف'), value: (row) => howLabel(row.how, ar, view) },
-            { key: 'when', kind: 'text', phone: 'fact', label: t('When', 'متى'), value: (row) => row.at, render: (row) => when(row.at) },
+            // With no record there is no "how": the conversation's last activity stands in for "when".
+            ...(view === 'none' ? [] : [{ key: 'how', kind: 'text' as const, phone: 'fact' as const, label: view === 'agreed' ? t('How they agreed', 'كيف وافق') : t('How', 'كيف'), value: (row: Row) => howLabel(row.how, ar, view) }]),
+            { key: 'when', kind: 'text', phone: 'fact', label: view === 'none' ? t('Last activity', 'آخر نشاط') : t('When', 'متى'), value: (row) => row.at, render: (row) => when(row.at) },
             ...(view === 'agreed' || view === 'withdrawn' ? [{ key: 'wording', kind: 'text' as const, label: t('What they agreed to', 'على ماذا وافق'), value: (row: Row) => row.wording ?? '—' }] : []),
           ]} />}
       {moreFailed > 0 && <FailedState message={t('More customers could not be loaded. The ones shown stay. Try again.', 'تعذّر تحميل المزيد من العملاء. يبقى المعروض كما هو. أعد المحاولة.')}

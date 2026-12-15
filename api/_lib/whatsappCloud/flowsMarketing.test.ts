@@ -50,8 +50,8 @@ describe('a marketing step in a flow', () => {
     await advanceRun('r1', 't1', { type: 'none' });
     // Both templates read as marketing here, so neither goes; each is counted.
     expect(f.send).not.toHaveBeenCalled();
-    expect(f.rpc.mock.calls.filter(([name]) => name === 'app_whatsapp_flow_run_marketing_skipped')).toEqual([
-      ['app_whatsapp_flow_run_marketing_skipped', { p_run: 'r1', p_lease: 't1' }], ['app_whatsapp_flow_run_marketing_skipped', { p_run: 'r1', p_lease: 't1' }]]);
+    expect(f.rpc.mock.calls.filter(([name]) => name === 'app_whatsapp_flow_run_skipped')).toEqual([
+      ['app_whatsapp_flow_run_skipped', { p_run: 'r1', p_lease: 't1', p_reason: 'no_consent' }], ['app_whatsapp_flow_run_skipped', { p_run: 'r1', p_lease: 't1', p_reason: 'no_consent' }]]);
     expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'done' });
   });
 
@@ -75,6 +75,7 @@ describe('a marketing step in a flow', () => {
       .mockResolvedValueOnce({ ok: true, wid: 'wamid.2' });
     await advanceRun('r1', 't1', { type: 'none' });
     expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_marketing_off_flow', { p_chat_wid: run.chat_wid, p_chat_record_id: 'c1' });
+    expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_flow_run_skipped', { p_run: 'r1', p_lease: 't1', p_reason: 'marketing_off' });
     expect(f.send).toHaveBeenCalledTimes(2);
     expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'done' });
   });

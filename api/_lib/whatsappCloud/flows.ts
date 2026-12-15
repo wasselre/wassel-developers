@@ -344,8 +344,9 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
       if (!(await stillMine(run, leaseToken, now))) return;
       const applied = await applyAction({ ...run, state }, line, action, tags);
       if (applied.skipped) {
-        // Counted on the run, so the flow's card says how many marketing steps did not go and why.
-        const { error: skipError } = await db().rpc('app_whatsapp_flow_run_marketing_skipped', { p_run: run.id, p_lease: leaseToken });
+        // Counted on the run with its reason, so the flow's card says how many marketing steps did not go and why, and
+        // the conversation can say a step was skipped for no consent.
+        const { error: skipError } = await db().rpc('app_whatsapp_flow_run_skipped', { p_run: run.id, p_lease: leaseToken, p_reason: applied.skipped });
         if (skipError) throw new Error(`Flow runs: ${skipError.message}`);
         continue;
       }

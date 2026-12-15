@@ -140,8 +140,13 @@ export async function syncDueTemplates(): Promise<{ read: number; failed: number
       failed += 1;
       console.warn('[whatsapp-cloud] template read failed', account, cause instanceof Error ? cause.message : cause);
     }
-    const { error: markError } = await db.rpc('app_whatsapp_templates_read', { p_waba: account, p_ok: ok });
-    if (markError) console.warn('[whatsapp-cloud] template read not marked', account, markError.message);
+    // Marked once more if the first try fails: an unmarked failure is read again on the next minute's timer instead of
+    // waiting its hour, and an unmarked success is read again too soon. Either costs a read, not a wrong answer.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const { error: markError } = await db.rpc('app_whatsapp_templates_read', { p_waba: account, p_ok: ok });
+      if (!markError) break;
+      console.warn('[whatsapp-cloud] template read not marked', account, `attempt ${attempt}`, markError.message);
+    }
   }
   return { read, failed };
 }

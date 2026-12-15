@@ -239,12 +239,22 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
             <Num>{t(`${count(stats.started, false)} started · ${count(stats.live, false)} now · ${count(stats.done, false)} finished · ${count(stats.handed_off, false)} to a person · ${count(stats.failed, false)} failed`,
               `${count(stats.started, true)} بدأ · ${count(stats.live, true)} الآن · ${count(stats.done, true)} اكتمل · ${count(stats.handed_off, true)} لموظف · ${count(stats.failed, true)} تعثّر`)}</Num>
           ) : t('no runs', 'لم يعمل')}
-          {/* In the same 30 days: marketing steps the flow did not send, to customers marketing does not reach (no
-              agreement where one is required, refused, or turned off in WhatsApp). */}
-          {stats && (stats.marketing_skipped ?? 0) > 0 && (
-            <span data-flow-marketing-skipped>{' · '}<Num>{t(`Marketing messages not sent to customers marketing does not reach: ${count(stats.marketing_skipped!, false)}`,
-              `رسائل تسويقية لم تُرسل لعملاء لا تصلهم الرسائل التسويقية: ${count(stats.marketing_skipped!, true)}`)}</Num></span>
-          )}
+          {/* In the same 30 days: marketing steps the flow did not send, by reason: no recorded consent where the
+              company requires it, or the customer turned marketing off in WhatsApp. Before 20261224500000 a run
+              kept no reason, so those count as turned off. */}
+          {stats && (stats.marketing_skipped ?? 0) > 0 && (() => {
+            const noConsent = Math.min(stats.consent_skipped ?? 0, stats.marketing_skipped!);
+            const off = stats.marketing_skipped! - noConsent;
+            return (
+              <span data-flow-marketing-skipped>
+                {' · '}<span className="font-bold">{t('Marketing not sent:', 'رسائل تسويقية لم تُرسل:')}</span>{' '}
+                <Num>{[
+                  noConsent > 0 ? t(`${count(noConsent, false)} without recorded consent`, `${count(noConsent, true)} لعدم وجود موافقة مسجّلة`) : null,
+                  off > 0 ? t(`${count(off, false)} turned off in WhatsApp`, `${count(off, true)} لأن العميل أوقفها من واتساب`) : null,
+                ].filter(Boolean).join(t(' · ', ' · '))}</Num>
+              </span>
+            );
+          })()}
         </div>
       </dl>
 

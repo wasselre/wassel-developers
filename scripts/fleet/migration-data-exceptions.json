@@ -18,6 +18,8 @@
     {"table": "public.app_pm_accounts", "reason": "product chart of accounts (20261206173000): adds the neutral office_expense (5100) and office_bank (1120) accounts to each property workspace, as the money migration seeded its chart; account rows only, no journal, balance or company data"},
     {"table": "public.file_enrichment_jobs", "reason": "queue clean-up only (20261201100000): drop File AI jobs still waiting for property management papers, which must stay in the Kingdom (Dammam move plan finding #8); it removes waiting work, never a file or a business record, and introduces no company data"},
     {"table": "public.app_deal_settlements", "reason": "schema backfill only (20261213210000): a refund already recorded on a cancelled reservation gets its settlement row, copied from that company's own reservation; no company data is introduced"},
-    {"table": "public.app_deal_money_steps", "reason": "schema backfill only (20261213210000): the same refund becomes its first money step with its own people and dates, so nothing is refunded twice; no company data is introduced"}
+    {"table": "public.app_deal_money_steps", "reason": "schema backfill only (20261213210000): the same refund becomes its first money step with its own people and dates, so nothing is refunded twice; no company data is introduced"},
+    {"table": "app_mkt_clients", "reason": "20261217300000: the single default client row, the company itself, with a fixed id and no name or company data"},
+    {"table": "app_mkt_identities", "reason": "20261217300000: the default client's main identity, a fixed-id pointer to the company's own brand with no name or company data"}
   ]
 }

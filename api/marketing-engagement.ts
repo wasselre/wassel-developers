@@ -174,16 +174,27 @@ const filters = (body: Body) => ({ client_id: id(body.clientId), project_id: id(
  * One batch: read, ask, save. The batch is read under the caller (their clients and inbox) or the scheduler; the
  * readings are always saved by the server (`writer`, the service role): only ids from that batch are saved.
  */
-async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>, writer: SupabaseClient = db): Promise<{ read: number; remaining: number } | Response> {
+async function readBatch(db: SupabaseClient, client: Anthropic, p: Record<string, unknown>, writer: SupabaseClient = db): Promise<{ read: number; asked: number; remaining: number } | Response> {
   const { data, error } = await db.rpc('app_mkt_eng_analysis_batch', { p });
   if (error) return dbError(error);
   const batch = data as { remaining: number; items: { id: string; body: string; platform: string; kind: string; post: string; project: string | null }[] };
-  if (!batch.items.length) return { read: 0, remaining: 0 };
-  const result = await structured(client, cap.readModel, READ_SYSTEM, ReadingsSchema, readPrompt(batch.items), 8_000);
-  const readings = keepAsked(result.readings, new Set(batch.items.map((i) => i.id)));
+  if (!batch.items.length) return { read: 0, asked: 0, remaining: 0 };
+  const ids = batch.items.map((i) => i.id);
+  // What was sent and is still unread waits 10 minutes and is given up after 3 tries (app_mkt_eng_read_tried), so a
+  // comment the AI never reads cannot spend the budget again and again. A budget refusal sent nothing.
+  const tried = () => writer.rpc('app_mkt_eng_read_tried', { p_ids: ids });
+  let result: import('zod').infer<typeof ReadingsSchema>;
+  try {
+    result = await structured(client, cap.readModel, READ_SYSTEM, ReadingsSchema, readPrompt(batch.items), 8_000);
+  } catch (err) {
+    if (!isAiBudgetRefusal(err)) await tried();
+    throw err;
+  }
+  const readings = keepAsked(result.readings, new Set(ids));
   const { data: n, error: applyError } = await writer.rpc('app_mkt_eng_analysis_apply', { p_readings: readings });
+  await tried();
   if (applyError) return dbError(applyError);
-  return { read: Number(n ?? 0), remaining: Math.max(0, batch.remaining - batch.items.length) };
+  return { read: Number(n ?? 0), asked: ids.length, remaining: Math.max(0, batch.remaining - batch.items.length) };
 }
 
 async function analyse(req: Request, body: Body, userId: string): Promise<Response> {
@@ -286,6 +297,7 @@ function bearerMatches(header: string | null, secret: string | undefined): boole
  * to call again (tickNote). With the switch off it answers 503 and parks the timer for an hour.
  */
 async function tick(req: Request): Promise<Response> {
+  const started = Date.now();
   if (!bearerMatches(req.headers.get('authorization'), process.env[ENGAGEMENT_TICK_SECRET_ENV])) return jsonError(401, 'unauthorized');
   const db = service();
   const note = (outcome: Parameters<typeof tickNote>[0]) => db.rpc('app_mkt_eng_tick_note', { p: tickNote(outcome) });
@@ -313,13 +325,14 @@ async function tick(req: Request): Promise<Response> {
   else if (!client) read = 'off';
   else {
     try {
-      // Up to 3 batches, none started after 50 s, so the call ends well inside the route's 120 s.
-      const started = Date.now();
+      // Up to 3 batches, none started 50 s after the request began (polling counts), so the call ends well inside 120 s.
       for (let round = 0; round < 3 && Date.now() - started < 50_000; round += 1) {
         const out = await readBatch(db, client, {}, db);
-        if (out instanceof Response) { read = 'off'; break; }
+        if (out instanceof Response) { read = 'failed'; break; }
         readCount += out.read;
-        if (out.read === 0 || out.remaining === 0) { read = 'done'; break; }
+        // A batch the AI answered without a single reading rests like a failure.
+        if (out.asked > 0 && out.read === 0) { read = 'failed'; break; }
+        if (out.asked === 0 || out.remaining === 0) { read = 'done'; break; }
         read = 'more';
       }
     } catch (err) {

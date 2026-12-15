@@ -180,6 +180,8 @@ async function act<T>(action: string, payload: Record<string, unknown>): Promise
 
 export const engagementApi = {
   me: () => rpc<EngagementMe>('app_mkt_eng_me', {}),
+  /** The timer answered with its switch on within 2 hours: reading on arrival works for this company. */
+  timerReady: () => rpc<boolean>('app_mkt_eng_timer_ready', {}),
   inbox: (q: InboxQuery) => rpc<InboxPage>('app_mkt_eng_inbox', { p: clean(q) }),
   thread: (id: string) => rpc<ThreadDetail>('app_mkt_eng_thread', { p_thread: id }),
   /** People who work the inbox; for a thread, the people it may be given to (inbox and its client). */

@@ -70,13 +70,16 @@ Reading stops when the person leaves the page. A person with the inbox can corre
 
 ## The timer (reading on arrival and polling)
 
-`app-mkt-eng-tick` (migration `20261221500000_marketing_engagement_tick.sql`) runs every 30 seconds and posts `{"action":"tick"}` to `/api/marketing-engagement`, following the pattern of `app-wa-agent-tick`. It posts only while all three hold:
+`app-mkt-eng-tick` (migration `20261221500000_marketing_engagement_tick.sql`) runs every 30 seconds and posts `{"action":"tick"}` to `/api/marketing-engagement`, following the pattern of `app-wa-agent-tick`. The cron calls `app_mkt_eng_tick_claim()`, which lets it post only when:
 - the vault holds `app_origin` and `mkt_eng_tick_secret`;
-- `app_mkt_eng_due()` finds work: an unread comment while the company reads on arrival (and reading is not resting), a poll of the switched-on platforms 5 minutes after the last one, or one call an hour so a platform switched on in the code is noticed.
+- no run is under way: the claim takes the run for 10 minutes and the route's note ends it, so runs never overlap and a post that gets no answer (refused before the route, cut off) waits 10 minutes;
+- `app_mkt_eng_due()` finds work: an unread comment or message while the company reads on arrival (and reading is not resting), a poll of the switched-on platforms 5 minutes after the last one, or one call an hour so a platform switched on in the code is noticed.
 
-The route answers only with `tickEnabled` on in `src/lib/isolation/marketingEngagement.ts` (off) and the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. With the switch off it answers 503 and parks the timer for an hour. Otherwise it polls, reads up to 3 batches of 40 (none started after 50 s), and tells the timer when to call again (`app_mkt_eng_tick_note`): 15 minutes after the AI budget refused, 5 after a failed read. The state row and both functions belong to the service role only.
+Each comment or message sent to the AI and still unread afterwards is marked (`read_tries`, `read_tried_at`, by `app_mkt_eng_read_tried`, never after a budget refusal). It is not sent again for 10 minutes and is left for a person to read by hand after 3 tries. A batch the AI answered without a single reading rests the timer 5 minutes.
 
-The settings switch «قراءة كل تعليق فور وصوله» opens only while `tickEnabled` is on. Until then it says the Wassel team switches it on.
+The route answers only with `tickEnabled` on in `src/lib/isolation/marketingEngagement.ts` (off) and the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. With the switch off it answers 503 and parks the timer for an hour. Otherwise it polls, reads up to 3 batches of 40 (none started 50 s after the request began), and tells the timer when to call again (`app_mkt_eng_tick_note`): 15 minutes after the AI budget refused, 5 after a failed read. The state row and both functions belong to the service role only.
+
+The settings switch «قراءة التعليقات والرسائل فور وصولها» opens only while `tickEnabled` is on and `app_mkt_eng_timer_ready()` says the timer answered with its switch on within 2 hours (so the bearer and the vault secret are set for this company). Until then it shows off and says the Wassel team switches it on.
 
 Switching the timer on (TEST first; a reviewed capability change): set `tickEnabled`, set `APP_MKT_ENGAGEMENT_TICK_SECRET` on the deployment, and put the same value in the company's vault as `mkt_eng_tick_secret` (and `app_origin` if missing).
 
@@ -106,7 +109,7 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 5. Comments are read per post with the account of the post's own identity, else of its client; a post with neither is skipped (`no_account`). Never another client's account.
 6. TikTok: TikTok's API for Business refuses Indian addresses, so every request to `business-api.tiktok.com` from a deployment goes through the relay in `sin1` (`api/tiktok-ads-relay.ts`, `src/lib/isolation/tiktokAdsRelay.ts`). The relay is open while TikTok ads **or** any TikTok engagement action is on, and its own network guard runs the reviewed rules again, so engagement being on opens no ads call, nor the reverse. The relay path sits in the always-on core module: it is an internal hop signed with the deployment's own secret, and each caller is gated by its own module.
 7. Instagram private replies go through the linked Page: `POST /me/messages` with the Page's token (Instagram Messaging through Facebook Login).
-8. Polling platforms (TikTok, X, LinkedIn) are read by `POST /api/marketing-engagement {"action":"tick"}` with the bearer `APP_MKT_ENGAGEMENT_TICK_SECRET`. No cron calls it yet. Adding one is part of switching on (owner may reverse).
+8. Polling platforms (TikTok, X, LinkedIn) are read by the timer below, every 5 minutes while their comments are on.
 
 ## Decisions (owner may reverse)
 

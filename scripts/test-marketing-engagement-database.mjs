@@ -299,11 +299,38 @@ await check('the timer: due only with work, rests when told, and people cannot r
   assert.equal(await service('app_mkt_eng_due'), false);
   await q(`update app_mkt_eng_tick_state set ticked_at = now() - interval '61 minutes'`);
   assert.equal(await service('app_mkt_eng_due'), true, 'once an hour with nothing else due');
+  // One run at a time: the claim takes the run; the next claim waits until the note ends it.
+  await refused(() => rpc('manager', 'app_mkt_eng_tick_claim'), /permission denied/);
+  await q(`update app_mkt_eng_tick_state set running_until = now() + interval '10 minutes'`);
+  assert.equal(await service('app_mkt_eng_due'), false, 'not while a run is under way');
+  await service('app_mkt_eng_tick_note', { switch_on: true, synced: true, sync_on_seconds: 0, read_rest_seconds: 0 });
+  await q(`update app_mkt_eng_tick_state set ticked_at = now() - interval '61 minutes'`);
+  assert.equal(await service('app_mkt_eng_due'), true, 'the note ended the run');
+  // timer_ready: the note with the switch on, within 2 hours; people with the section may ask.
+  assert.equal(await rpc('manager', 'app_mkt_eng_timer_ready'), true);
+  await q(`update app_mkt_eng_tick_state set answered_on_at = now() - interval '3 hours'`);
+  assert.equal(await rpc('manager', 'app_mkt_eng_timer_ready'), false);
+  // A comment the AI was sent but did not read: not offered again for 10 minutes, given up after 3 tries.
+  await rpc('manager', 'app_mkt_eng_settings_save', { analysis_on_arrival: true });
+  await service('app_mkt_eng_tick_note', { switch_on: true, synced: true, sync_on_seconds: 0, read_rest_seconds: 0 });
+  await refused(() => asApi('manager', `select public.app_mkt_eng_read_tried('{}'::uuid[])`), /permission denied|service_only/);
+  const batch = await service('app_mkt_eng_analysis_batch', {});
+  const ids = batch.items.map((i) => i.id);
+  assert.ok(ids.length > 0);
+  await db.exec(`SET ROLE service_role`);
+  try { await q(`select public.app_mkt_eng_read_tried($1::uuid[])`, [ids]); } finally { await reset(); }
+  assert.equal((await service('app_mkt_eng_analysis_batch', {})).items.length, 0, 'just tried: not offered again');
+  assert.equal(await service('app_mkt_eng_due'), false, 'just tried: no work');
+  await q(`update app_mkt_eng_items set read_tried_at = now() - interval '11 minutes' where id = any($1::uuid[])`, [ids]);
+  assert.equal((await service('app_mkt_eng_analysis_batch', {})).items.length, ids.length, 'offered again after 10 minutes');
+  await q(`update app_mkt_eng_items set read_tries = 3 where id = any($1::uuid[])`, [ids]);
+  assert.equal((await service('app_mkt_eng_analysis_batch', {})).items.length, 0, 'given up after 3 tries');
+  assert.equal(await service('app_mkt_eng_due'), false);
   const job = await q(`select schedule, command from cron.job where jobname = 'app-mkt-eng-tick'`).catch(() => []);
   if (job.length) {
     assert.equal(job[0].schedule, '30 seconds');
     assert.match(job[0].command, /mkt_eng_tick_secret/);
-    assert.match(job[0].command, /app_mkt_eng_due\(\)/);
+    assert.match(job[0].command, /app_mkt_eng_tick_claim\(\)/);
   }
 });
 

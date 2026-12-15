@@ -163,8 +163,9 @@ export function tiktokEngagementOn(env: Record<string, string | undefined> = typ
  * refused AI budget rests 15 minutes and a failed read 5; reading left unfinished asks again at once.
  */
 export function tickNote(outcome: { switchOn: boolean; polled: boolean; pollingOn: boolean; read: 'done' | 'more' | 'budget' | 'failed' | 'off' }) {
-  if (!outcome.switchOn) return { synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 };
+  if (!outcome.switchOn) return { switch_on: false, synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 };
   return {
+    switch_on: true,
     synced: outcome.polled,
     sync_on_seconds: outcome.pollingOn ? 3600 : 0,
     read_rest_seconds: outcome.read === 'budget' ? 900 : outcome.read === 'failed' ? 300 : outcome.read === 'off' ? 3600 : 0,

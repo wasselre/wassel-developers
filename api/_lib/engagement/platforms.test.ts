@@ -208,11 +208,11 @@ describe('the timer (app-mkt-eng-tick)', () => {
   });
 
   it('tells the timer when to call again', () => {
-    expect(tickNote({ switchOn: false, polled: false, pollingOn: true, read: 'more' })).toEqual({ synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 });
-    expect(tickNote({ switchOn: true, polled: true, pollingOn: true, read: 'more' })).toEqual({ synced: true, sync_on_seconds: 3600, read_rest_seconds: 0 });
+    expect(tickNote({ switchOn: false, polled: false, pollingOn: true, read: 'more' })).toEqual({ switch_on: false, synced: false, sync_on_seconds: 0, read_rest_seconds: 3600 });
+    expect(tickNote({ switchOn: true, polled: true, pollingOn: true, read: 'more' })).toEqual({ switch_on: true, synced: true, sync_on_seconds: 3600, read_rest_seconds: 0 });
     expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'budget' }).read_rest_seconds).toBe(900);
     expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'failed' }).read_rest_seconds).toBe(300);
-    expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'done' })).toEqual({ synced: false, sync_on_seconds: 0, read_rest_seconds: 0 });
+    expect(tickNote({ switchOn: true, polled: false, pollingOn: false, read: 'done' })).toEqual({ switch_on: true, synced: false, sync_on_seconds: 0, read_rest_seconds: 0 });
   });
 
   it('TikTok engagement is on only with a TikTok action and the environment flag', () => {

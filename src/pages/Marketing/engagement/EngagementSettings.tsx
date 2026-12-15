@@ -6,7 +6,7 @@ import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { marketingEngagementCapability, type EngagementAction } from '@/lib/isolation/marketingEngagement';
 import { ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
-import { useEngagementApi, useEngagementMe } from './shared';
+import { useEngagementApi, useEngagementMe, useRead } from './shared';
 import './engagement.css';
 
 const ACTIONS: EngagementAction[] = ['comments', 'messages', 'reply', 'hide'];
@@ -21,6 +21,8 @@ export function EngagementSettings() {
   const text = (ar: string, en: string) => (language === 'ar' ? ar : en);
   const api = useEngagementApi();
   const me = useEngagementMe();
+  // Asked only while the timer is switched on in the code; otherwise there is nothing to ask.
+  const timerReady = useRead(() => api.timerReady(), 'timer-ready', marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
 
@@ -36,8 +38,10 @@ export function EngagementSettings() {
       setFailure((b) => ({ message: reasonText(e, language), attempt: (b?.attempt ?? 0) + 1 }));
     } finally { setBusy(null); }
   };
-  // The timer's switch in the code (the bearer and the vault secret are the server's and the company's part).
-  const timerOn = marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled;
+  // The timer's switch in the code, and the timer answering for this company within 2 hours (its bearer and vault
+  // secret are set): until both hold, reading on arrival would not run, so the switch stays shut and shows off.
+  const timerOn = marketingEngagementCapability.enabled && marketingEngagementCapability.tickEnabled && timerReady.data === true;
+  const arrives = settings.analysis_on_arrival && settings.analysis_enabled && timerOn;
   const ask = text('يغيّره من يملك صلاحية «تعديل إعدادات التفاعل».', 'Someone with the "Change Engagement settings" permission changes this.');
   const actionName: Record<EngagementAction, [string, string]> = {
     comments: ['استقبال التعليقات', 'Receive comments'], messages: ['الرسائل الخاصة', 'Private messages'],
@@ -56,15 +60,15 @@ export function EngagementSettings() {
           description={can.settings ? text('يقرأ كل تعليق ورسالة ليعرف الرأي والموضوع والأسئلة والاهتمام بالشراء، ويُخصم من رصيد الذكاء الاصطناعي لشركتك.',
             'Reads each comment and message for its opinion, topic, questions and buying interest, using your company\'s AI budget.') : ask}
           onChange={(v) => void save('analysis_enabled', v)} />
-        <Switch label={text('قراءة كل تعليق فور وصوله', 'Read each comment as it arrives')} checked={settings.analysis_on_arrival}
+        <Switch label={text('قراءة التعليقات والرسائل فور وصولها', 'Read comments and messages as they arrive')} checked={arrives}
           disabled={!timerOn || !can.settings || !settings.analysis_enabled || busy !== null}
           description={!timerOn
-            ? text('لم يُشغَّل لشركتك بعد: يشغّله فريق وصل. إلى ذلك الحين تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
-              'Not switched on for your company yet: the Wassel team switches it on. Until then, opinions are read when someone asks on the opinion analysis page.')
+            ? text('لم يُفعَّل لشركتك بعد: يفعّله فريق وصل. وحتى ذلك الحين تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.',
+              'Not on for your company yet: the Wassel team switches it on. Until then, opinions are read when someone asks on the opinion analysis page.')
             : !can.settings ? ask
-              : !settings.analysis_enabled ? text('يعمل حين تُشغَّل قراءة الآراء بالذكاء الاصطناعي.', 'Works once reading opinions with AI is on.')
-                : text('تُقرأ التعليقات الجديدة خلال دقيقة من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. حين يتوقف، تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
-                  'New comments are read within a minute of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
+              : !settings.analysis_enabled ? text('شغّل قراءة الآراء بالذكاء الاصطناعي أولًا.', 'Turn on reading opinions with AI first.')
+                : text('تُقرأ التعليقات والرسائل الجديدة خلال دقائق من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. وإن أوقفته تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
+                  'New comments and messages are read within minutes of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
       </section>
       <section className="eng-card eng-card--wide" aria-labelledby="eng-set-platforms">

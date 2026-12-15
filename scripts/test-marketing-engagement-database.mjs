@@ -404,7 +404,7 @@ await check('leftovers: a reply or hide keeps a fixed reason; older threads name
   await q(`update app_mkt_eng_threads set person_external_id='replier2', person_name='فهد' where id=$1`, [old.thread_id]);
   await q(`update app_mkt_eng_threads set person_external_id='ig-b', person_name='saad.k', person_handle='saad.k' where id=$1`, [ig.thread_id]);
   const { readFileSync } = await import('node:fs');
-  const file = readFileSync(new URL('../supabase/migrations/20261222200000_marketing_engagement_leftovers.sql', import.meta.url), 'utf8');
+  const file = readFileSync(new URL('../supabase/migrations/20261222600000_marketing_engagement_leftovers.sql', import.meta.url), 'utf8');
   await db.exec(file.slice(file.indexOf('-- Repair 1'), file.lastIndexOf('COMMIT;')));
   assert.equal(await scalar('select send_error from app_mkt_eng_items where id=$1', [out]), 'no_answer', 'an unclear reply keeps no_answer');
   assert.equal(await scalar('select hide_error from app_mkt_eng_items where id=$1', [top]), 'switched_off');

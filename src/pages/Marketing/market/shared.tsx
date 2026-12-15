@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { SelectField } from '@/components/ui/standard/SelectField';
+import { ChoiceButtons, type ChoiceButtonsProps } from '@/components/ui/standard/ChoiceButtons';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { clientName, useMarketingClient } from '@/lib/marketingClients';
 import { marketApi, type MarketSource } from '@/lib/marketWatch';
@@ -71,4 +72,14 @@ export function sourceName(sources: MarketSource[] | null, key: string, ar: bool
 export function isNoAccess(error: unknown) {
   const message = error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : '';
   return /^access_denied:|^mkt_client_denied:/.test(message.trim());
+}
+
+/** Choice buttons with their question shown above them (P7.7); ChoiceButtons alone names the group for screen readers only. */
+export function LabelledChoice(props: ChoiceButtonsProps) {
+  return (
+    <div className="mk-choice">
+      <p className="mk-choice__label" aria-hidden="true">{props.label}</p>
+      <ChoiceButtons {...props} />
+    </div>
+  );
 }

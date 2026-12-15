@@ -38,7 +38,7 @@ export const OBSERVATION_KINDS: Record<ObservationKind, Words> = {
 
 export const CHANNELS: Record<Channel, Words> = {
   meta: ['فيسبوك وإنستغرام', 'Facebook and Instagram'],
-  google: ['قوقل', 'Google'],
+  google: ['جوجل', 'Google'],
   tiktok: ['تيك توك', 'TikTok'],
   snapchat: ['سناب شات', 'Snapchat'],
   x: ['X', 'X'],
@@ -169,9 +169,10 @@ export function opportunityHeadline(o: Pick<OpportunityBrief, 'kind' | 'facts' |
 }
 
 /** What approving makes, with the permission it also needs. */
-export function approvalNeeds(o: Pick<Opportunity, 'action'>, can: { make_content: boolean; make_campaign: boolean; change_plan: boolean }, ar: boolean): string | undefined {
+export function approvalNeeds(o: Pick<Opportunity, 'action'>, can: { make_content: boolean; make_campaign: boolean; change_plan: boolean; plans_ready?: boolean }, ar: boolean): string | undefined {
   if (o.action === 'content' && !can.make_content) return ar ? 'طلب المحتوى يحتاج صلاحية «إنشاء المحتوى».' : 'A content request needs the Make content permission.';
   if (o.action === 'campaign' && !can.make_campaign) return ar ? 'الحملة تحتاج صلاحية «إدارة الحملات».' : 'A campaign needs the Manage campaigns permission.';
+  if (o.action === 'plan' && can.plans_ready === false) return ar ? 'الخطط غير متاحة بعد في هذه الشركة.' : 'Plans are not available in this company yet.';
   if (o.action === 'plan' && !can.change_plan) return ar ? 'تعديل الخطة يحتاج صلاحية «إدارة خطط التسويق».' : 'A plan change needs the Manage marketing plans permission.';
   return undefined;
 }
@@ -194,7 +195,7 @@ const REFUSALS: Record<string, Words> = {
   market_observation_missing: ['لم يعد هذا الرصد موجودًا.', 'This record no longer exists.'],
   market_source: ['اختر المصدر الذي رأيته فيه.', 'Choose where you saw it.'],
   market_source_link: ['أضف رابط المكان الذي رأيته فيه.', 'Add the link to where you saw it.'],
-  market_future: ['لا يكون يوم الرصد بعد اليوم.', 'The day seen cannot be in the future.'],
+  market_future: ['اختر يومًا لا يتجاوز اليوم.', 'The day seen cannot be in the future.'],
   market_title: ['صِف الفرصة.', 'Say what the opportunity is.'],
   market_action: ['اختر ما تتحول إليه الفرصة.', 'Choose what it should become.'],
   market_opportunity_missing: ['لم تعد هذه الفرصة موجودة.', 'This opportunity no longer exists.'],

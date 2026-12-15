@@ -120,7 +120,7 @@ INSERT INTO public.app_mkt_market_sources(key, name_ar, name_en, access, covers,
    'https://www.facebook.com/ads/library/',
    'تفتح صفحة المنافس في المكتبة، وتسجّل الإعلان النشط الذي تراه مع رابطه وتاريخ بدايته. شروط ميتا تمنع الجمع الآلي.',
    'Open the competitor''s page in the library and record the active ad you see with its link and start date. Meta''s terms forbid automated collection, so nothing is collected automatically.', true, 20),
-  ('google_ads_transparency', 'مركز شفافية إعلانات قوقل', 'Google Ads Transparency Center', 'manual', ARRAY['ad', 'message', 'offer'],
+  ('google_ads_transparency', 'مركز شفافية إعلانات جوجل', 'Google Ads Transparency Center', 'manual', ARRAY['ad', 'message', 'offer'],
    'https://adstransparency.google.com/?region=SA',
    'تبحث باسم المعلن مع اختيار السعودية، وتسجّل الإعلان الذي تراه مع رابطه.', 'Search by advertiser with Saudi Arabia chosen and record the ad you see with its link.', true, 30),
   ('linkedin_ad_library', 'مكتبة إعلانات لينكدإن', 'LinkedIn Ad Library', 'manual', ARRAY['ad', 'message'],
@@ -599,15 +599,17 @@ BEGIN
     IF to_regclass('public.app_mkt_agent_log') IS NOT NULL THEN
       FOR r IN SELECT x.id, x.kind, x.project_id, x.facts FROM public.app_mkt_opportunities x
                 WHERE x.mkt_client_id = cid AND x.origin = 'agent' AND x.created_at = now() LOOP
+        -- The log is a record of the card, never a reason to lose it or the observation that led to it.
+        BEGIN
         PERFORM public.app_mkt_agent_note(jsonb_build_object('client_id', cid, 'area', 'market', 'outcome', 'proposed',
           'summary_ar', left(format('فرصة من السوق: %s', coalesce(r.facts->>'competitor', 'منافس')), 300),
           'summary_en', left(format('Market opportunity: %s', coalesce(r.facts->>'competitor', 'a competitor')), 300),
           'reason_ar', CASE r.kind WHEN 'competitor_cheaper' THEN 'مشروع منافس يبدأ بسعر أقل من مشروعنا.'
                                    WHEN 'we_are_cheaper' THEN 'مشروعنا يبدأ بسعر أقل من مشروع منافس.'
-                                   WHEN 'price_change' THEN 'منافس غيّر سعر مشروعه.'
-                                   WHEN 'competitor_launch' THEN 'منافس أطلق مشروعًا.'
-                                   WHEN 'competitor_offer' THEN 'منافس أعلن عرضًا.'
-                                   ELSE 'منافس توقفت إعلاناته.' END,
+                                   WHEN 'price_change' THEN 'غيّر أحد المنافسين سعر مشروعه.'
+                                   WHEN 'competitor_launch' THEN 'أطلق أحد المنافسين مشروعًا جديدًا.'
+                                   WHEN 'competitor_offer' THEN 'أعلن أحد المنافسين عن عرض.'
+                                   ELSE 'توقفت إعلانات أحد المنافسين.' END,
           'reason_en', CASE r.kind WHEN 'competitor_cheaper' THEN 'A competing project starts below ours.'
                                    WHEN 'we_are_cheaper' THEN 'Our project starts below a competing one.'
                                    WHEN 'price_change' THEN 'A competitor changed a project''s price.'
@@ -616,6 +618,9 @@ BEGIN
                                    ELSE 'A competitor stopped advertising.' END,
           'subject', 'market_opportunity', 'subject_id', r.id, 'project_id', r.project_id,
           'link', '/m/market/opportunities#' || r.id));
+        EXCEPTION WHEN OTHERS THEN
+          RAISE WARNING 'market agent log skipped for %: %', r.id, SQLERRM;
+        END;
       END LOOP;
     END IF;
 
@@ -666,8 +671,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     'make_content', app_private.has('marketing', 'studio.make'),
     'make_campaign', app_private.has('marketing', 'campaigns.manage'),
     -- A plan change lands on a plan of «الخطط» (app_mkt_plans, with its key plans.manage, docs/marketing/plans.md).
-    'change_plan', to_regclass('public.app_mkt_plans') IS NOT NULL
-                   AND app_private.has('marketing', 'plans.manage'))
+    'change_plan', app_private.has('marketing', 'plans.manage'),
+    'plans_ready', to_regclass('public.app_mkt_plans') IS NOT NULL)
 $$;
 
 CREATE FUNCTION app_private.mkt_market_competitor_json(c public.app_mkt_competitors) RETURNS jsonb
@@ -1098,7 +1103,7 @@ BEGIN
     RETURNING id INTO made;
     subject := 'campaign';
   ELSE
-    -- The change is written on the chosen plan's history as a suggestion, for whoever prepares the plan to act on
+    -- The change is written on the chosen plan's history as a market suggestion, for whoever prepares the plan to act on
     -- (app_mkt_plan_changes, docs/marketing/plans.md); the plan itself and its budget are not changed here.
     IF to_regclass('public.app_mkt_plans') IS NULL THEN
       RAISE EXCEPTION 'market_plans_missing: Plans are not available yet' USING ERRCODE = 'WS409';
@@ -1109,12 +1114,17 @@ BEGIN
     plan_ref := nullif(p->>'plan_id', '')::uuid;
     IF plan_ref IS NULL THEN RAISE EXCEPTION 'market_plan_needed: Choose the plan to change' USING ERRCODE = 'WS422'; END IF;
     IF app_private.mkt_market_text(pr, 'change', 2000) IS NULL THEN RAISE EXCEPTION 'market_change: Say what should change in the plan' USING ERRCODE = 'WS422'; END IF;
+    BEGIN
     EXECUTE $q$INSERT INTO public.app_mkt_plan_changes(plan_id, version, kind, summary, reason, by_agent, by_user)
-               SELECT p.id, p.version, 'suggested', $2, $3, false, $4 FROM public.app_mkt_plans p
+               SELECT p.id, p.version, 'market_suggestion', $2, $3, false, $4 FROM public.app_mkt_plans p
                 WHERE p.id = $1 AND p.mkt_client_id = $5 AND p.archived_at IS NULL
                RETURNING plan_id$q$
       INTO made USING plan_ref, left(app_private.mkt_market_text(pr, 'change', 2000), 500),
                       left(coalesce(nullif(btrim(p->>'note'), ''), 'من فرصة رصدها قسم السوق'), 1000), me, x.mkt_client_id;
+    EXCEPTION WHEN check_violation THEN
+      -- A plans section that does not yet take suggestions from the market.
+      RAISE EXCEPTION 'market_plans_missing: Plans do not take market suggestions yet' USING ERRCODE = 'WS409';
+    END;
     IF made IS NULL THEN RAISE EXCEPTION 'mkt_client_mixed: Choose one of this client''s own plans' USING ERRCODE = 'WS409'; END IF;
     subject := 'plan';
   END IF;

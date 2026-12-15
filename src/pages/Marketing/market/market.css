@@ -51,3 +51,6 @@
 
 /* Sources side by side where there is room; one column on a phone. */
 @media (min-width: 900px) { .mk-cards--grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.mk-choice { display: flex; flex-direction: column; gap: var(--standard-space-4); min-width: 0; }
+.mk-choice__label { margin: 0; color: var(--standard-shade); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }

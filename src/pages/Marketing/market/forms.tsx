@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, Plus } from 'lucide-react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { Button } from '@/components/ui/standard/Button';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FormRow, MoneyField, TextField } from '@/components/ui/standard/Field';
 import { MultiSelectField, SelectField } from '@/components/ui/standard/SelectField';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
@@ -16,7 +15,7 @@ import {
   CHANNELS, COMPETITOR_KINDS, OBSERVATION_KINDS, STAGES, marketApi, refusal, say,
   type Channel, type Competitor, type CompetitorKind, type CompetitorProject, type ObservationKind, type OurProject, type ProjectStage,
 } from '@/lib/marketWatch';
-import { ClientChoice, useNewRowClient, useSources, useText } from './shared';
+import { ClientChoice, useNewRowClient, useSources, useText, LabelledChoice } from './shared';
 
 const list = (text: string) => text.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
 export const PLATFORMS: [string, string][] = [
@@ -67,7 +66,7 @@ export function CompetitorDialog({ open, competitor, onClose, onSaved }: {
         <TextField label={t('الاسم بالعربية', 'Name in Arabic')} value={nameAr} onChange={setNameAr} dir="rtl" maxLength={120} />
         <TextField label={t('الاسم بالإنجليزية', 'Name in English')} value={nameEn} onChange={setNameEn} dir="ltr" maxLength={120} optional />
       </FormRow>
-      <ChoiceButtons label={t('نوع الشركة', 'Kind of company')} value={kind} onChange={(v) => setKind(v as CompetitorKind)}
+      <LabelledChoice label={t('نوع الشركة', 'Kind of company')} value={kind} onChange={(v) => setKind(v as CompetitorKind)}
         options={(Object.keys(COMPETITOR_KINDS) as CompetitorKind[]).map((k) => ({ value: k, label: say(COMPETITOR_KINDS[k], ar) }))} />
       <FormRow>
         <TextField label={t('الموقع', 'Website')} value={website} onChange={setWebsite} dir="ltr" type="url" optional placeholder="https://" />
@@ -137,7 +136,7 @@ export function ProjectDialog({ open, competitorId, project, ourProjects, onClos
         <TextField label={t('الحي', 'District')} value={district} onChange={setDistrict} maxLength={80} optional
           hint={t('يقارنه الوكيل بمشاريعنا في الحي نفسه.', 'The agent compares it with our projects in the same district.')} />
       </FormRow>
-      <ChoiceButtons label={t('المرحلة', 'Stage')} value={stage} onChange={setStage}
+      <LabelledChoice label={t('المرحلة', 'Stage')} value={stage} onChange={setStage}
         options={[{ value: '', label: t('غير معروفة', 'Not known') }, ...(Object.keys(STAGES) as ProjectStage[]).map((k) => ({ value: k, label: say(STAGES[k], ar) }))]} />
       <FormRow>
         <TextField label={t('أنواع الوحدات', 'Unit types')} value={units} onChange={setUnits} optional hint={t('مثل: شقق، فلل. افصل بفاصلة.', 'Such as flats, villas. Separate with commas.')} />
@@ -224,7 +223,7 @@ export function ObservationDialog({ open, competitorId, projects, canAddProject 
     <Overlay open={open} onClose={onClose} title={t('سجّل ما رأيته', 'Record what you saw')}
       primary={{ label: t('حفظ', 'Save'), onClick: save, busy, disabledReason: sources ? undefined : t('جارٍ تحميل المصادر…', 'Loading the sources…') }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
-      <ChoiceButtons label={t('ماذا رأيت؟', 'What did you see?')} value={kind} onChange={(v) => { setKind(v as ObservationKind); setSourceKey(''); }}
+      <LabelledChoice label={t('ماذا رأيت؟', 'What did you see?')} value={kind} onChange={(v) => { setKind(v as ObservationKind); setSourceKey(''); }}
         options={(Object.keys(OBSERVATION_KINDS) as ObservationKind[]).map((k) => ({ value: k, label: say(OBSERVATION_KINDS[k], ar) }))} />
       <FormRow>
         <SearchPicker label={t('المشروع', 'Project')} value={projectId} onChange={(v) => setProjectId(v)} noRecent

@@ -11,7 +11,6 @@ import { ListControls } from '@/components/ui/standard/ListControls';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { Button } from '@/components/ui/standard/Button';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FormRow, Switch, TextField } from '@/components/ui/standard/Field';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -25,7 +24,7 @@ import {
   type MarketSettings, type Opportunity, type OpportunityAction, type OpportunityList, type OpportunityStatus, type Proposal,
 } from '@/lib/marketWatch';
 import { MarketingPageHead } from '../MarketingPageHead';
-import { ClientChoice, isNoAccess, useMarketHref, useNewRowClient, useText } from './shared';
+import { ClientChoice, isNoAccess, useMarketHref, useNewRowClient, useText, LabelledChoice } from './shared';
 import './market.css';
 
 // The boxes are the three states; what each opportunity would make is a chip (P13.S2: at most four figures).
@@ -305,7 +304,7 @@ function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: Opp
       )}
       {o.action === 'content' && (
         <>
-          <ChoiceButtons label={t('شكل المحتوى: منشور أم إعلان', 'Form: a post or an ad')} value={proposal.purpose ?? 'organic'} onChange={set('purpose')}
+          <LabelledChoice label={t('منشور أم إعلان؟', 'A post or an ad?')} value={proposal.purpose ?? 'organic'} onChange={set('purpose')}
             options={[{ value: 'organic', label: t('منشور', 'Post') }, { value: 'paid', label: t('إعلان', 'Ad') }]} />
           <TextField label={t('عمّ يدور المحتوى', 'What it is about')} value={proposal.focus ?? ''} onChange={set('focus')} textarea rows={3} maxLength={600} />
           <TextField label={t('ملاحظة للكاتب', 'Note for the writer')} value={proposal.writer_note ?? ''} onChange={set('writer_note')} textarea rows={3} maxLength={600} optional />
@@ -329,9 +328,9 @@ function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: Opp
           {plans.length > 0
             ? <SearchPicker label={t('الخطة', 'Plan')} value={planId} onChange={(v) => setPlanId(v)} required noRecent
                 placeholder={t('اختر الخطة', 'Choose the plan')} options={plans.map((x) => ({ value: x.id, label: x.name }))} />
-            : <p className="mk-note" role="note">{t('لا خطة حالية لهذا العميل. أنشئ خطة في «الخطط» أولًا، ثم اعتمد التعديل عليها.', 'This client has no current plan. Make one in Plans first, then approve the change on it.')}</p>}
+            : <p className="mk-note" role="note">{t('ليس لهذا العميل خطة قائمة. أنشئ خطة في «الخطط» ثم اعتمد التعديل عليها.', 'This client has no current plan. Make one in Plans first, then approve the change on it.')}</p>}
           <TextField label={t('التعديل المطلوب', 'The change')} value={proposal.change ?? ''} onChange={set('change')} textarea rows={4} maxLength={2000} />
-          <p className="mk-note">{t('يُضاف التعديل إلى سجل الخطة مقترحًا ليعمل به من يعدّها، ولا تتغير الخطة نفسها ولا أسعارنا إلا بقرار منهم.', 'The change is added to the plan’s history as a suggestion for whoever prepares it; the plan itself and our prices change only by their decision.')}</p>
+          <p className="mk-note">{t('يُضاف التعديل إلى سجل الخطة مقترحًا لمن يعدّها، ولا تتغير الخطة إلا بقراره، ولا أسعارنا إلا بقرار الإدارة.', 'The change is added to the plan’s history as a suggestion for whoever prepares it; the plan changes only by their decision, and our prices only by management’s.')}</p>
         </>
       )}
       <TextField label={t('ملاحظة على القرار', 'Note on the decision')} value={note} onChange={setNote} maxLength={1000} optional />
@@ -370,7 +369,7 @@ function AddDialog({ data, onClose, onSaved }: { data: OpportunityList; onClose:
       <ClientChoice state={client} />
       <TextField label={t('الفرصة', 'The opportunity')} value={title} onChange={setTitle} maxLength={160} placeholder={t('مثل: معرض المنافس الأسبوع القادم', 'Such as the competitor’s exhibition next week')} />
       <TextField label={t('لماذا هي فرصة', 'Why it is one')} value={why} onChange={setWhy} textarea rows={3} maxLength={2000} optional />
-      <ChoiceButtons label={t('تتحول إلى', 'It becomes')} value={action} onChange={(v) => setAction(v as OpportunityAction)}
+      <LabelledChoice label={t('تتحول إلى', 'It becomes')} value={action} onChange={(v) => setAction(v as OpportunityAction)}
         options={(['content', 'campaign', 'plan'] as OpportunityAction[]).map((a) => ({ value: a, label: say(ACTIONS[a], ar) }))} />
       <FormRow>
         <SelectField label={t('المنافس', 'Competitor')} value={competitorId} onChange={setCompetitorId}
@@ -405,7 +404,7 @@ function SettingsDialog({ clientId, settings, onClose, onSaved }: { clientId: st
   const pct = (v: string) => (/^\d+(\.\d+)?$/.test(v) && Number(v) >= 1 && Number(v) <= 90 ? undefined : t('من 1 إلى 90', '1 to 90'));
   const days = (v: string) => (/^\d+$/.test(v) && Number(v) >= 7 && Number(v) <= 180 ? undefined : t('من 7 إلى 180', '7 to 180'));
   return (
-    <Overlay open onClose={onClose} title={t('إعدادات وكيل السوق', 'Market agent settings')}
+    <Overlay open onClose={onClose} title={t('إعدادات وكيل السوق الذكي', 'Market agent settings')}
       primary={{ label: t('حفظ', 'Save'), onClick: save, busy }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
       <Switch label={t('الوكيل يقترح فرصًا', 'The agent suggests opportunities')} checked={on} onChange={setOn}
         description={t('يقرأ ملفات المنافسين بعد كل رصد، ولا يفعل أكثر من الاقتراح.', 'It reads the competitors’ files after each record and only ever suggests.')} />

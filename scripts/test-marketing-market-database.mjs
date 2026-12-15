@@ -227,7 +227,7 @@ await check('approving makes a writer\'s request, a draft campaign or a plan cha
   assert.equal(changed.result_subject, 'plan');
   assert.equal(changed.result_id, PLAN);
   const noted = (await q('select kind, version, summary, reason, by_user from app_mkt_plan_changes where plan_id=$1', [PLAN]))[0];
-  assert.equal(noted.kind, 'suggested');
+  assert.equal(noted.kind, 'market_suggestion');
   assert.equal(noted.version, 2);
   assert.match(noted.summary, /غيّرت شركة/);
   assert.equal(noted.reason, 'نراجع الخطة الشهرية');

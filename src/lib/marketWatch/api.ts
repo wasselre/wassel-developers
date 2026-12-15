@@ -20,6 +20,8 @@ export interface MarketCan {
   opportunities_view: boolean; opportunities_add: boolean; opportunities_decide: boolean; settings: boolean;
   indicators_view: boolean; indicators_add: boolean;
   make_content: boolean; make_campaign: boolean; change_plan: boolean;
+  /** False where «الخطط» is not in this company yet: a plan change cannot be approved. */
+  plans_ready?: boolean;
 }
 
 export interface Competitor {

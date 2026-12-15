@@ -86,8 +86,9 @@ type, or a project of other types, is not compared with our project when both ty
 
 It never changes a price, spends, publishes or promises anything. Approving makes a writer's request at its brief (the
 person finishes and sends it), a campaign in planning with no budget, or a change added to a chosen plan's history as a
-suggestion (`app_mkt_plan_changes`, kind `suggested`) for whoever prepares the plan; the plan itself is not changed.
-A plan change is refused (`market_plans_missing`) where «الخطط» is not in the chain yet. Every new card is also written to
+market suggestion (`app_mkt_plan_changes`, kind `market_suggestion`, shown on the plan by «الخطط») for whoever prepares
+the plan; the plan itself is not changed.
+A plan change is refused (`market_plans_missing`) where «الخطط» is not in the chain yet or does not take that kind. Every new card is also written to
 the agent's log on «الرئيسية» (`app_mkt_agent_note`, area `market`, outcome `proposed`) once that log exists.
 
 Both lists filter by one of our projects: «الفرص» by the opportunity's project, «المنافسون» by competing with it

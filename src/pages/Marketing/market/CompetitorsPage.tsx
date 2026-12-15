@@ -116,7 +116,7 @@ export function CompetitorsPage() {
   return (
     <div className="mw-page mk-page">
       {head}
-      {!archived && (
+      {!archived && data.figures.competitors > 0 && (
         <KeyFigures label={t('ملخص المنافسين', 'Competitor figures')} items={figures} selected={box}
           onSelect={(key) => setBox((current) => (current === key && key !== 'all' ? 'all' : key as Box))} />
       )}
@@ -132,7 +132,7 @@ export function CompetitorsPage() {
             options={[{ value: '', label: t('كل مشاريعنا', 'All our projects') }, ...projectOptions]} onChange={setOurProject} />
         ) : undefined}
         outsideFiltersOn={box === 'all' ? 0 : 1} onClearFilters={() => { setSearch(''); setChips([]); setOurProject(''); setBox('all'); }} />
-      <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere={!archived}
+      <DataList rows={rows} columns={columns} onOpen={(c) => navigate(href(`/m/market/competitors/${c.id}`))} openCue totalShownElsewhere
         filtered={filtersOn || box !== 'all'} keepPlace="market-competitors"
         empty={archived
           ? { text: t('لا منافسين في الأرشيف.', 'No archived competitors.') }

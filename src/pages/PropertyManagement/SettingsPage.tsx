@@ -121,7 +121,7 @@ function OfficeSettings({ejarOffice,tables}:{ejarOffice:ReactNode;tables:ReactNo
   <TimingSetting setting="agreement_notice_days" s={data} serialize={queue.current!} onSaved={onSaved} hintId={endingsHint}/>
   <p id={endingsHint} className="pm-settings__hint">{t('يحددان متى تظهر النهايات في «اليوم»؛ 0 يعني يوم النهاية فقط.','They set when endings appear on Today; 0 means the ending day only.')}</p>
   {typeof data.next_tenant_days==='number'&&<TimingSetting setting="next_tenant_days" s={data} serialize={queue.current!} onSaved={onSaved}/>}
-  {/* enquiry_reply_minutes (20261219200000) shows once the server returns it as a number. */}
+  {/* enquiry_reply_minutes (20261219500000) shows once the server returns it as a number. */}
   {typeof data.enquiry_reply_minutes==='number'&&<TimingSetting setting="enquiry_reply_minutes" s={data} serialize={queue.current!} onSaved={onSaved}/>}
  </PlaceCard>:null;
  const office=<ScreenState key="office" status={!data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية إعدادات الأملاك.','Property settings permission is required.')}} failed={{message:read.error,onRetry:read.retry}}>

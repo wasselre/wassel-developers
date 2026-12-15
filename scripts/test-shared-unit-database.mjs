@@ -730,11 +730,11 @@ await test('5 from a chat with no client: the chat\'s number and the name given;
   assert.ok((await scalar(`select notes from app_pm_enquiries where id=$1`, [viaChat.enquiry_id])).endsWith('Newest request'));
 });
 
-// ---------------------------------------------------------------- the handoff in Sales' activity (20261219200000)
+// ---------------------------------------------------------------- the handoff in Sales' activity (20261219500000)
 if (!(await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='can_see_client'`)))
   await db.exec(`CREATE FUNCTION app_private.can_see_client(p_client uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = pg_catalog, public, app_private, pg_temp AS $f$ SELECT coalesce(app_private.sales_client_scope(p_client, 'clients.view'), false) $f$;`);
-await load(db, '20261219200000_route_to_leasing_timeline.sql');
+await load(db, '20261219500000_route_to_leasing_timeline.sql');
 const handoffs = (user, c) => asUser(user, () => scalar('select public.app_client_leasing_handoffs($1)', [c]));
 
 await test('6 the client\'s activity says «حُوّل لفريق التأجير»: who, when, the note, and a repeat; only for those who see the client', async () => {

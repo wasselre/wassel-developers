@@ -183,7 +183,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState<StepFailure | null>(null);
   // While the shared strip shows the unit's parts, the page leaves out what it would repeat (P13.S2.2).
-  const [stripShown, setStripShown] = useState(false);
+  // The strip heads every unit record, so its facts are left out from the first paint (UI review P4, O-1).
+  const [stripShown, setStripShown] = useState(true);
   const Back = backIcon(standardDirection(language));
   const navigate = useNavigate();
   // F5: back returns to the list as it was left, its filters and scroll kept; a shared link goes to the list.

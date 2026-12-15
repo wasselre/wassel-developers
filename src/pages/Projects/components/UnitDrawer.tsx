@@ -125,7 +125,7 @@ function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveT
 
   const [pdfOpen, setPdfOpen] = useState(false);
   // While the shared strip shows, its «للبيع» part says the sales state, so the card's own status chip is left out (P13.S2.2).
-  const [stripShown, setStripShown] = useState(false);
+  const [stripShown, setStripShown] = useState(!taskView);
   const [downloading, setDownloading] = useState(false);
   // Reset the send/download modal when switching units.
   useEffect(() => { setPdfOpen(false); }, [unit?.id]);

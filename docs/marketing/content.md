@@ -95,7 +95,7 @@ For each warning a person with `content.outdated_update` either:
   dialog names what was saved and what was not, and a retry sends only the rest; or
 - records that it is **no longer used** («لم تعد مستخدمة»): it is not warned about again.
 
-A compact line on «الحزم» says how many materials wait for a decision.
+A compact line on «الحزم» and at the top of the requests page «الطلبات» says how many materials wait for a decision.
 
 ## Styles
 

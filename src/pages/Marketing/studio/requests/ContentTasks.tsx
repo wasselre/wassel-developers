@@ -9,6 +9,7 @@ import { viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useHas } from '@/lib/access/useAccess';
 import { approved, filterContent, openTask, overdue } from '@/lib/marketingOS/app';
 import { dateText, useStudio } from '../../StudioWorkspace';
+import { OutdatedLine } from '../../content/OutdatedLine';
 import { useTight } from '../useTight';
 import { takeNewContent } from './address';
 import { blockedWords } from './blockedWords';
@@ -68,6 +69,8 @@ export function ContentTasks() {
       <RequestsHead view={view} onView={(next) => setShown(openView(shown, next))} canPlan={canPlan} onNew={create} />
       <div className="rq-panel" id={REQUESTS_PANEL} role="tabpanel" aria-labelledby={viewSwitchTabId(REQUESTS_VIEW, view)}>
         <>
+            {/* Approved materials a price change or a sold-out type made outdated (docs/marketing/content.md). */}
+            <OutdatedLine />
             <div className="standard-key-figures" role="group" aria-label={s.text('أرقام الطلبات', 'Request figures')}>
               {figures.map(({ key, label, value }) => (
                 <KeyFigure key={key} label={label} value={value} tone={key === 'overdue' && value > 0 ? 'danger' : 'default'}

@@ -418,6 +418,8 @@ async function checkWorkspacePostResults(page, origin, lang) {
   await page.goto(`${origin}/marketing-workspace-preview.html#/m/social/results`, { waitUntil: 'networkidle' });
   if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.getByLabel('Role', { exact: true }).selectOption('postResultsOnly');
+  // The role opens its first section (Market, seeded from performance.view); post results is its own view under Results.
+  await page.evaluate(() => { window.location.hash = '#/m/social/results'; });
   await page.getByRole('button', { name: lang === 'ar' ? 'تحديث الأرقام' : 'Update numbers', exact: true }).waitFor({ state: 'visible' });
   await page.locator('.post-card').first().waitFor({ state: 'visible' });
   await settle(page, label);

@@ -522,7 +522,8 @@ export const modulesConfig = {
         "/api/connect/",
         "/api/marketing-studio",
         "/api/marketing-engagement",
-        "/api/webhook/marketing-engagement"
+        "/api/webhook/marketing-engagement",
+        "/api/campaign-link"
       ],
       "permissionPrefixes": [
         {

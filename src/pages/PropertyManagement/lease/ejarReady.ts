@@ -66,6 +66,7 @@ export function readyGroups(read: EjarReadyRead): ReadyGroups {
 /** Where an item this task does not fill in is fixed. */
 export function elsewhereWords(item: ReadinessItem): [string, string] {
   if (item.area === 'office') return ['يُستكمل من إعدادات إيجار في الإعدادات.', 'Completed from Ejar settings in Settings.'];
+  if (item.code === 'brokerage_agreement_missing') return ['تُنشأ في موقع إيجار، ثم يُرسل العقد مرة أخرى.', 'Made on Ejar\'s website; then send the lease again.'];
   switch (item.code) {
     case 'version_missing': case 'version_not_approved': case 'start_not_future': case 'lease_closed':
       return ['يُستكمل من مراحل العقد في صفحة العقد.', 'Completed from the lease\'s stages on the lease page.'];

@@ -120,3 +120,54 @@ describe('review fixes on the screens', () => {
     expect(readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8')).not.toMatch(/<h[123][ >]/);
   });
 });
+
+describe('sending a lease and the required notices', () => {
+  it('shows the notices of articles 4.11 and 4.12 under the office link, in Arabic and English', async () => {
+    const { EJAR_LEGAL_NOTICES } = await import('@/lib/propertyManagement/ejar');
+    lang('ar');
+    const ar = draw({ activation_status: 'approved', linked: true });
+    expect(ar).toContain('يُبرم العقد في نظام وصل ويُوثَّق في شبكة إيجار عبر الربط التقني.');
+    expect(ar).toContain('البيانات المرسلة إلى إيجار مملوكة لإيجار وفق أنظمتها.');
+    lang('en');
+    const en = draw({});
+    for (const [, english] of EJAR_LEGAL_NOTICES) expect(en).toContain(english);
+  });
+
+  it('names the owner without a brokerage agreement, and only that item lets a lease still be sent', async () => {
+    const { sendBlocked } = await import('./EjarConnector');
+    const { readinessLine } = await import('@/lib/propertyManagement/ejar');
+    lang('en');
+    const item = { area: 'owner' as const, code: 'brokerage_agreement_missing', level: 'error' as const, entity: 'party' as const, entity_id: 'p1', name: 'Test Owner' };
+    const html = renderToStaticMarkup(<ReadinessBody data={{ lease_id: 'l1', ready: false, errors: 1, warnings: 0, items: [item],
+      derived: { contract_type: 'residential', billing_type: 'monthly', contract_start_date: null, contract_end_date: null, annual_rent: null }, checked_at: '' }} />);
+    expect(html).toContain('brokerage agreement on Ejar');
+    expect(html).toContain('Test Owner');
+    expect(readinessLine(item, true)).toContain('المالك: Test Owner');
+    expect(readinessLine({ ...item, name: null }, false)).not.toContain('Owner:');
+    const r = (items: LeaseReadiness['items']) => ({ lease_id: 'l', ready: false, errors: items.length, warnings: 0, items,
+      derived: { contract_type: null, billing_type: null, contract_start_date: null, contract_end_date: null, annual_rent: null }, checked_at: '' });
+    expect(sendBlocked(r([item]))).toBe(false);
+    expect(sendBlocked(r([item, { area: 'unit', code: 'unit_type_missing', level: 'error', entity: 'unit', entity_id: 'u' }]))).toBe(true);
+  });
+
+  it('keeps the send step to /api/ejar being served (rule 10) and puts the notices on its confirmation', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8');
+    expect(src).toContain('serviceOn(EJAR_SERVICE) && <EjarSendStep');
+    const confirmation = src.slice(src.indexOf('<Overlay open={open}'), src.indexOf('</Overlay>'));
+    expect(confirmation).toContain('<EjarLegalNotices');
+    expect(confirmation).toContain('Who pays Ejar');
+  });
+});
+
+describe('A9: the manual log\'s step picker', () => {
+  it('keeps renew, amend and terminate in every mode, and drops registering by hand only for a linked office in connected mode', async () => {
+    const { pmEjarAvailable, pmEjarOperations } = await import('./pmEjarDesign');
+    const all = ['register_contract', 'renew', 'amend', 'terminate'];
+    expect(pmEjarOperations({ mode: 'manual', office_linked: true }, all)).toEqual(all);
+    expect(pmEjarOperations({ mode: 'connector', office_linked: false }, all)).toEqual(all);
+    expect(pmEjarOperations({ mode: 'connector', office_linked: true }, all)).toEqual(['renew', 'amend', 'terminate']);
+    expect(pmEjarAvailable('start', { mode: 'connector', can: { record: true } })).toBe(true);
+    expect(pmEjarAvailable('start', { mode: 'manual', can: { record: false } })).toBe(false);
+  });
+});

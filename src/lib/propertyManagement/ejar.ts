@@ -123,7 +123,8 @@ export type EjarDetailsRead = EjarBuildingRead | EjarUnitRead | EjarPartyRead;
 /** Rows a paper can hang on from these screens, and the role a paper may have on each. */
 /** The rows a paper attaches to on its own page; a building since the places migration (owner decision 2026-12-06). */
 export type PaperEntity = 'unit' | 'building' | 'lease' | 'party';
-export type PaperRole = 'title_deed' | 'proxy_document';
+/** `ejar_contract` is the registered contract the send to Ejar keeps on the lease; nobody attaches it by hand. */
+export type PaperRole = 'title_deed' | 'proxy_document' | 'ejar_contract';
 
 export interface RecordPaper {
   /** The link's id (app_pm_files). */
@@ -161,6 +162,8 @@ export interface ReadinessItem {
   /** The record to open to fix it. */
   entity: 'office' | 'lease' | 'unit' | 'building' | 'party' | null;
   entity_id: string | null;
+  /** The person an item names, when the reader may see them (brokerage_agreement_missing names the owner). */
+  name?: string | null;
 }
 
 export interface LeaseReadiness {
@@ -222,11 +225,42 @@ export const READINESS_WORDS: Record<string, [string, string]> = {
   org_registration_date_missing: ['أدخل تاريخ قيد السجل التجاري للمنشأة.', 'Enter the organisation\'s CR registration date.'],
   birth_date_missing: ['أدخل تاريخ الميلاد؛ يستخدمه إيجار للتحقق من الهوية.', 'Enter the date of birth; Ejar uses it to verify identity.'],
   party_archived: ['هذا الشخص مؤرشف.', 'This person is archived.'],
+  brokerage_agreement_missing: ['لا توجد اتفاقية وساطة سارية في إيجار بين المكتب والمالك؛ تُنشأ في موقع إيجار.', 'There is no active brokerage agreement on Ejar between the office and the owner; it is made on Ejar\'s website.'],
 };
 
 export function readinessText(code: string, isAr: boolean): string {
   const w = READINESS_WORDS[code];
   return w ? w[isAr ? 0 : 1] : code;
+}
+
+/** An item's sentence with the person it names, when there is one («… المالك: …»). */
+export function readinessLine(item: Pick<ReadinessItem, 'code' | 'name'>, isAr: boolean): string {
+  const text = readinessText(item.code, isAr);
+  return item.name ? `${text} ${isAr ? 'المالك' : 'Owner'}: ${item.name}.` : text;
+}
+
+/**
+ * The notices the Ejar agreement requires (articles 4.11 and 4.12), shown on the Ejar panel and on the send
+ * confirmation. DRAFT WORDING, awaiting the owner's approval (docs/ejar-connector.md, "Required notices").
+ */
+export const EJAR_LEGAL_NOTICES: ReadonlyArray<readonly [string, string]> = [
+  ['يُبرم العقد في نظام وصل ويُوثَّق في شبكة إيجار عبر الربط التقني.', 'The contract is made in Wassel and documented on the Ejar network through the technical link.'],
+  ['البيانات المرسلة إلى إيجار مملوكة لإيجار وفق أنظمتها.', 'Data sent to Ejar is owned by Ejar under its regulations.'],
+];
+
+// ---------------------------------------------------------------- sending a lease (migration 20261228300000)
+
+/** What the screen is shown of a lease's send to Ejar (app_pm_ejar_journey): no Ejar ids, no identity numbers. */
+export interface EjarSendRead {
+  status: 'none' | 'running' | 'unknown' | 'refused' | 'failed' | 'awaiting_parties' | 'registered' | 'archived';
+  step?: string;
+  contract_number?: string | null;
+  archive_by?: string | null;
+  refusal?: { code: string; step: string | null; owners: Array<string | null>; ejar?: { ar: string | null; en: string | null; code: string | null } | null } | null;
+  pdf_saved?: boolean;
+  sending?: boolean;
+  updated_at?: string;
+  can: { send: boolean };
 }
 
 // ---------------------------------------------------------------- Ejar-ready in one task (migration 20261216200000)
@@ -263,6 +297,8 @@ export const ejarApi = {
   ready: (leaseId: string) => call<EjarReadyRead>('app_pm_ejar_ready', { p_lease: leaseId }),
   /** Saves every part in one transaction and answers the lease's fresh readiness. */
   readySave: (payload: EjarReadyPayload) => call<LeaseReadiness & { repeated?: boolean }>('app_pm_ejar_ready_save', { p_payload: payload }),
+  /** The lease's send to Ejar, as far as it went (pm.ejar.readiness or pm.ejar.send). */
+  send: (leaseId: string) => call<EjarSendRead>('app_pm_ejar_journey', { p_lease: leaseId }),
   readinessList: (limit = 100) => call<Array<Omit<LeaseReadiness, 'items'> & { number: string }>>('app_pm_ejar_readiness_list', { p_limit: limit }),
   office: () => call<EjarOffice>('app_pm_ejar_office'),
   saveOffice: (input: EjarOfficeInput) => call<{ ok: true; office: EjarOffice }>('app_pm_ejar_office_save', { p_payload: input }),

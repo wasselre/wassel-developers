@@ -1,10 +1,10 @@
 /**
  * /m/clients/:clientId: one client's file (docs/marketing/clients.md): its identities, accounts, projects with the
  * identity each publishes under, staff and approval paths. Every change goes through a checked database function; a
- * control a person may not use stays, greyed, with its reason.
+ * control a person may not use is left out, and one line says the file is view-only.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
@@ -12,7 +12,9 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { ChoiceCards, FormRow, TextField } from '@/components/ui/standard/Field';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
-import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { KeyFigures } from '@/components/ui/standard/KeyFigure';
+import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { useStandardLanguage } from '@/components/ui/standard/language';
@@ -29,7 +31,7 @@ const SUBJECTS: [ApprovalSubject, Words][] = [
   ['plan', ['الخطط', 'Plans']], ['content', ['المحتوى', 'Content']], ['publishing', ['النشر', 'Publishing']], ['spend', ['الإنفاق على الإعلانات', 'Ad spend']],
 ];
 const PUBLISH: Record<PublishAs, Words> = {
-  developer: ['باسم المطوّر', 'As the developer'], agency: ['باسم الوكالة', 'As the agency'], both: ['باسم الاثنين', 'As both'],
+  developer: ['باسم المطوّر', 'As the developer'], agency: ['باسم الوكالة', 'As the agency'], both: ['باسم المطوّر والوكالة', 'As both'],
 };
 const PLATFORMS: Record<string, string> = {
   meta: 'Meta', facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', snapchat: 'Snapchat', google_ads: 'Google Ads', linkedin: 'LinkedIn', x: 'X',
@@ -44,19 +46,21 @@ type Dialog =
   | { kind: 'move'; account: ClientAccount }
   | { kind: 'project'; project: ClientProject }
   | { kind: 'staff' }
-  | { kind: 'path'; subject: ApprovalSubject }
-  | { kind: 'unassign'; userId: string; name: string };
+  | { kind: 'path'; subject: ApprovalSubject };
 
 export function ClientFilePage() {
   const ar = useStandardLanguage() === 'ar';
   const t = useCallback((a: string, e: string) => (ar ? a : e), [ar]);
   const { clientId = '' } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { me, load: reloadMe } = useMarketingClients();
+  const { run: runUndoable } = useUndoableAction();
   const [file, setFile] = useState<ClientFile | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [actError, setActError] = useState('');
+  const [actFailure, setActFailure] = useState<{ message: string; attempt: number; retry: () => Promise<void> } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
 
   const read = useCallback(async () => {
     setFailed(null);
@@ -83,131 +87,188 @@ export function ClientFilePage() {
   const company = me.clients.find((c) => c.is_default) ?? null;
   const identities = file.identities;
   const idName = (id: string | null) => identityName([...identities, ...(company?.identities ?? []), ...file.archived_identities].find((i) => i.id === id), ar);
-  const noManage = t('لمن يدير العملاء.', 'Needs the Manage clients permission.');
   const STATUS: Record<MarketingClient['status'], Words> = { active: ['نشط', 'Active'], paused: ['موقوف', 'Paused'], archived: ['مؤرشف', 'Archived'] };
+  const readOnly = !can.manage && !can.staff && !can.publishing && !can.approvals;
+  const arrow = ar ? ' ← ' : ' → ';
+
+  /** Runs a one-click change; a refusal shows the shared failure banner with a retry. */
+  async function act(work: () => Promise<unknown>) {
+    const attempt = async () => { await work(); setActFailure(null); await saved(); };
+    try { await attempt(); } catch (e) {
+      setActFailure((f) => ({ message: refusalText(e, ar, ['لم يُحفظ التغيير، والملف كما كان.', 'The change was not saved; the file is as it was.']), attempt: (f?.attempt ?? 0) + 1, retry: attempt }));
+    }
+  }
+  const archive = (id: string, name: string) => act(() => runUndoable({
+    action: async () => { await marketingClientsApi.saveIdentity({ id, archived: true }); },
+    undo: async () => { await marketingClientsApi.saveIdentity({ id, archived: false }); await saved(); },
+    message: t(`أُرشفت هوية «${name}»`, `Archived “${name}”`),
+  }));
+  const unassign = (s: ClientFile['staff'][number]) => act(() => runUndoable({
+    action: async () => { await marketingClientsApi.saveStaff({ client_id: file.id, user_id: s.user_id, remove: true }); },
+    undo: async () => { await marketingClientsApi.saveStaff({ client_id: file.id, user_id: s.user_id, duty: s.duty ?? '' }); await saved(); },
+    message: t(`لم يعد ${personLabel(s, ar)} من فريق العميل`, `${personLabel(s, ar)} is no longer on the client team`),
+  }));
+  const restore = (id: string) => act(() => marketingClientsApi.saveIdentity({ id, archived: false }));
+
+  const identitiesSection = (
+    <section className="mc-section" aria-labelledby="mc-identities">
+      <div className="mc-section__head">
+        <h2 id="mc-identities">{t('الهويات', 'Identities')}</h2>
+        {can.manage && <Button tone="secondary" onClick={() => setDialog({ kind: 'identity' })}>{t('إضافة هوية', 'Add identity')}</Button>}
+      </div>
+      <ul className="mc-list">
+        {identities.map((i) => (
+          <li key={i.id} className="mc-row mc-row--static">
+            <span className="mc-row__main">
+              <span className="mc-row__title">{identityName(i, ar)}</span>
+              <span className="mc-row__sub">
+                {i.is_main ? t('الهوية الرئيسية', 'Main identity') : i.kind === 'project' ? t('هوية مشروع', 'Project identity') : t('هوية', 'Identity')}
+                {i.website ? <> · <bdi>{i.website}</bdi></> : null}
+              </span>
+            </span>
+            {i.uses_company_brand
+              ? <Link className="standard-button standard-button--quiet" to={`/m/studio/brand${location.search}`}>{t('تعديلها في «الهوية»', 'Edit in Brand')}</Link>
+              : can.manage && <ActionsMenu compact label={t('خيارات الهوية', 'Identity options')} items={[
+                { key: 'edit', label: t('تعديل', 'Edit'), onClick: () => setDialog({ kind: 'identity', id: i.id }) },
+                ...(!i.is_main ? [
+                  { key: 'main', label: t('اجعلها الرئيسية', 'Make main'), onClick: () => { void act(() => marketingClientsApi.saveIdentity({ id: i.id, is_main: true })); },
+                    disabledReason: file.is_default ? t('الهوية الرئيسية للشركة هي هويتها في «الهوية».', 'The company’s main identity is its brand.') : undefined },
+                  { key: 'archive', label: t('أرشفة', 'Archive'), onClick: () => { void archive(i.id, identityName(i, ar)); } },
+                ] : []),
+              ]} />}
+          </li>
+        ))}
+      </ul>
+      {file.archived_identities.length > 0 && (
+        <div className="mc-archived">
+          <Button tone="quiet" onClick={() => setShowArchived((v) => !v)} aria-expanded={showArchived}>
+            {t(`الهويات المؤرشفة (${file.archived_identities.length})`, `Archived identities (${file.archived_identities.length})`)}
+          </Button>
+          {showArchived && (
+            <ul className="mc-list">
+              {file.archived_identities.map((i) => (
+                <li key={i.id} className="mc-row mc-row--static">
+                  <span className="mc-row__main"><span className="mc-row__title">{identityName(i, ar)}</span></span>
+                  {can.manage && <Button tone="quiet" onClick={() => { void restore(i.id); }}>{t('إعادة', 'Restore')}</Button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
+  const accountsSection = (
+    <section className="mc-section" aria-labelledby="mc-accounts">
+      <div className="mc-section__head"><h2 id="mc-accounts">{t('الحسابات', 'Accounts')}</h2></div>
+      {file.accounts.length === 0
+        ? <EmptyLine message={t('لا حسابات لهذا العميل بعد.', 'No accounts for this client yet.')}
+          action={{ label: t('ربط حساب', 'Connect an account'), onClick: () => navigate(`/m/connections${location.search}`) }} />
+        : <ul className="mc-list">
+          {file.accounts.map((a) => (
+            <li key={`${a.kind}-${a.id}`} className="mc-row mc-row--static">
+              <span className="mc-row__main">
+                <span className="mc-row__title"><bdi>{a.name || PLATFORMS[a.platform] || a.platform}</bdi></span>
+                <span className="mc-row__sub">{PLATFORMS[a.platform] ?? a.platform} · {t(...ACCOUNT_KIND[a.kind])} · {idName(a.identity_id)}</span>
+              </span>
+              {can.manage && <Button tone="quiet" onClick={() => setDialog({ kind: 'move', account: a })}>{t('نقل', 'Move')}</Button>}
+            </li>
+          ))}
+        </ul>}
+    </section>
+  );
+
+  const projectsSection = (
+    <section className="mc-section" aria-labelledby="mc-projects">
+      <div className="mc-section__head"><h2 id="mc-projects">{t('المشاريع', 'Projects')}</h2></div>
+      {file.projects.length === 0
+        ? <EmptyLine message={t('لا مشاريع لهذا العميل. يُنقل المشروع إليه من ملف الشركة نفسها.', 'No projects for this client. Move a project to it from the company’s own file.')}
+          action={company && company.id !== file.id && can.publishing ? { label: t('فتح ملف الشركة', 'Open the company’s file'), onClick: () => navigate(`/m/clients/${company.id}${location.search}`) } : undefined} />
+        : <ul className="mc-list">
+          {file.projects.map((p) => (
+            <li key={p.project_id} className="mc-row mc-row--static">
+              <span className="mc-row__main">
+                <span className="mc-row__title">{p.name || t('مشروع بلا اسم', 'Unnamed project')}</span>
+                <span className="mc-row__sub">
+                  {t(...PUBLISH[p.publish_as])}: {p.publish_as === 'agency' ? idName(p.agency_identity_id) : p.publish_as === 'both' ? (ar ? `${idName(p.developer_identity_id)} و${idName(p.agency_identity_id)}` : `${idName(p.developer_identity_id)} & ${idName(p.agency_identity_id)}`) : idName(p.developer_identity_id)}
+                  {' · '}{t(`المنشورات ${p.posts} · الحملات ${p.campaigns}`, `Posts ${p.posts} · Campaigns ${p.campaigns}`)}
+                </span>
+              </span>
+              {can.publishing && <Button tone="quiet" onClick={() => setDialog({ kind: 'project', project: p })}>{t('تغيير', 'Change')}</Button>}
+            </li>
+          ))}
+        </ul>}
+    </section>
+  );
+
+  const staffSection = (
+    <section className="mc-section" aria-labelledby="mc-staff">
+      <div className="mc-section__head">
+        <h2 id="mc-staff">{t('فريق العميل', 'Client team')}</h2>
+        {can.staff && <Button tone="secondary" onClick={() => setDialog({ kind: 'staff' })}>{t('إسناد موظف', 'Assign someone')}</Button>}
+      </div>
+      {file.staff.length === 0
+        ? <EmptyLine message={t('لا أحد في فريق هذا العميل، فلن يراه من يرى عملاءه فقط.', 'Nobody is on this client’s team, so people who see only their own clients will not see it.')} />
+        : <ul className="mc-list">
+          {file.staff.map((s) => (
+            <li key={s.user_id} className="mc-row mc-row--static">
+              <span className="mc-row__main">
+                <span className="mc-row__title">{personLabel(s, ar)}</span>
+                {s.duty && <span className="mc-row__sub">{s.duty}</span>}
+              </span>
+              {can.staff && <Button tone="quiet" onClick={() => { void unassign(s); }}>{t('إخراج من الفريق', 'Remove from team')}</Button>}
+            </li>
+          ))}
+        </ul>}
+    </section>
+  );
+
+  const approvalsSection = (
+    <section className="mc-section" aria-labelledby="mc-approvals">
+      <div className="mc-section__head"><h2 id="mc-approvals">{t('مسارات الاعتماد', 'Approval paths')}</h2></div>
+      <ul className="mc-list">
+        {SUBJECTS.map(([subject, words]) => {
+          const steps = file.approval_paths[subject] ?? [];
+          return (
+            <li key={subject} className="mc-row mc-row--static">
+              <span className="mc-row__main">
+                <span className="mc-row__title">{t(...words)}</span>
+                <span className="mc-row__sub">{steps.length === 0 ? t('بلا اعتماد إضافي', 'No extra approval') : steps.map((s) => <StepName key={JSON.stringify(s)} step={s} />).reduce<ReactNode[]>((all, n, i) => (i ? [...all, arrow, n] : [n]), [])}</span>
+              </span>
+              {can.approvals && <Button tone="quiet" onClick={() => setDialog({ kind: 'path', subject })}>{t('تعديل', 'Edit')}</Button>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 
   return (
     <div className="mw-page mc-page">
       <MarketingPageHead title={clientName(file, ar)} back={back} kind={t('عميل', 'Client')}
         tags={file.is_default ? [{ key: 'self', label: t('الشركة نفسها', 'The company itself') }] : file.status !== 'active' ? [{ key: 's', label: t(...STATUS[file.status]) }] : undefined}
-        menu={file.is_default ? undefined : [{ key: 'edit', label: t('تعديل العميل', 'Edit client'), onClick: () => setDialog({ kind: 'client' }), disabledReason: can.manage ? undefined : noManage }]}
-        note={t(`الخطط ${file.work.plans} · الحملات ${file.work.campaigns} · المنشورات ${file.work.posts}`, `Plans ${file.work.plans} · campaigns ${file.work.campaigns} · posts ${file.work.posts}`)} />
+        menu={file.is_default || !can.manage ? undefined : [{ key: 'edit', label: t('تعديل العميل', 'Edit client'), onClick: () => setDialog({ kind: 'client' }) }]} />
 
+      <KeyFigures label={t('أعمال العميل', 'Client work')} items={[
+        { key: 'plans', label: t('الخطط', 'Plans'), value: file.work.plans },
+        { key: 'campaigns', label: t('الحملات', 'Campaigns'), value: file.work.campaigns },
+        { key: 'posts', label: t('المنشورات', 'Posts'), value: file.work.posts },
+        { key: 'styles', label: t('الأساليب', 'Styles'), value: file.styles.writing + file.styles.design + file.styles.brochure,
+          hint: t(`كتابة ${file.styles.writing} · تصميم ${file.styles.design} · بروشور ${file.styles.brochure}`, `Writing ${file.styles.writing} · Design ${file.styles.design} · Brochure ${file.styles.brochure}`) },
+      ]} />
+
+      {readOnly && <p className="mc-note">{t('تطّلع على الملف فقط، والتعديل يحتاج صلاحية «إدارة العملاء».', 'You can view this file only; changing it needs the Manage clients permission.')}</p>}
       {me.scope !== 'all' && (
         <p className="mc-note">{t('ترى العملاء المسندين إليك' + (me.scope === 'team' ? ' وإلى فريقك' : '') + ' فقط، ولا ترى أعمال الشركة نفسها إلا إذا أُسندت إليها.',
           'You see only the clients assigned to you' + (me.scope === 'team' ? ' or your team' : '') + '; the company’s own work shows only if you are assigned to it.')}</p>
       )}
+      {actFailure && <FailureBanner message={actFailure.message} attempt={actFailure.attempt} onRetry={actFailure.retry} onClose={() => setActFailure(null)} />}
 
-      <section className="mc-section" aria-labelledby="mc-identities">
-        <div className="mc-section__head">
-          <h2 id="mc-identities">{t('الهويات', 'Identities')}</h2>
-          <Button tone="secondary" onClick={() => setDialog({ kind: 'identity' })} disabledReason={can.manage ? undefined : noManage}>{t('إضافة هوية', 'Add identity')}</Button>
-        </div>
-        {actError && <p className="mc-error" role="alert">{actError}</p>}
-        <ul className="mc-list">
-          {identities.map((i) => (
-            <li key={i.id} className="mc-row mc-row--static">
-              <span className="mc-row__main">
-                <span className="mc-row__title">{identityName(i, ar)}</span>
-                <span className="mc-row__sub">
-                  {i.is_main ? t('الهوية الرئيسية', 'Main identity') : i.kind === 'project' ? t('هوية مشروع', 'Project identity') : t('هوية', 'Identity')}
-                  {i.website ? <> · <bdi>{i.website}</bdi></> : null}
-                </span>
-              </span>
-              {i.uses_company_brand
-                ? <Link className="standard-button standard-button--quiet" to={`/m/studio/brand${location.search}`}>{t('تُعدَّل من «الهوية»', 'Edited in Brand')}</Link>
-                : <ActionsMenu compact label={t('خيارات الهوية', 'Identity options')} items={[
-                  { key: 'edit', label: t('تعديل', 'Edit'), onClick: () => setDialog({ kind: 'identity', id: i.id }), disabledReason: can.manage ? undefined : noManage },
-                  ...(!i.is_main ? [
-                    { key: 'main', label: t('اجعلها الرئيسية', 'Make main'), onClick: () => { void act(() => marketingClientsApi.saveIdentity({ id: i.id, is_main: true }), saved); },
-                      disabledReason: !can.manage ? noManage : file.is_default ? t('الهوية الرئيسية للشركة هي هويتها في «الهوية».', 'The company’s main identity is its brand.') : undefined },
-                    { key: 'archive', label: t('أرشفة', 'Archive'), onClick: () => { void act(() => marketingClientsApi.saveIdentity({ id: i.id, archived: true }), saved); }, disabledReason: can.manage ? undefined : noManage },
-                  ] : []),
-                ]} />}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="mc-section" aria-labelledby="mc-accounts">
-        <div className="mc-section__head"><h2 id="mc-accounts">{t('الحسابات', 'Accounts')}</h2></div>
-        {file.accounts.length === 0
-          ? <EmptyLine message={t('لا حسابات لهذا العميل بعد. تُربط من «الحسابات المتصلة» و«حسابات النشر».', 'No accounts for this client yet. Connect them from Connections and Publishing accounts.')} />
-          : <ul className="mc-list">
-            {file.accounts.map((a) => (
-              <li key={`${a.kind}-${a.id}`} className="mc-row mc-row--static">
-                <span className="mc-row__main">
-                  <span className="mc-row__title"><bdi>{a.name || PLATFORMS[a.platform] || a.platform}</bdi></span>
-                  <span className="mc-row__sub">{PLATFORMS[a.platform] ?? a.platform} · {t(...ACCOUNT_KIND[a.kind])} · {idName(a.identity_id)}</span>
-                </span>
-                <Button tone="quiet" onClick={() => setDialog({ kind: 'move', account: a })} disabledReason={can.manage ? undefined : noManage}>{t('نقل', 'Move')}</Button>
-              </li>
-            ))}
-          </ul>}
-        <p className="mc-note">{t(`أساليب الكتابة ${file.styles.writing} · أساليب التصميم ${file.styles.design} · أساليب البروشورات ${file.styles.brochure}`,
-          `Styles: ${file.styles.writing} writing, ${file.styles.design} design, ${file.styles.brochure} brochure.`)}</p>
-      </section>
-
-      <section className="mc-section" aria-labelledby="mc-projects">
-        <div className="mc-section__head"><h2 id="mc-projects">{t('المشاريع', 'Projects')}</h2></div>
-        {file.projects.length === 0
-          ? <EmptyLine message={t('لا مشاريع لهذا العميل. يُنقل المشروع إليه من ملف الشركة نفسها.', 'No projects for this client. Move a project to it from the company’s own file.')} />
-          : <ul className="mc-list">
-            {file.projects.map((p) => (
-              <li key={p.project_id} className="mc-row mc-row--static">
-                <span className="mc-row__main">
-                  <span className="mc-row__title">{p.name || t('مشروع بلا اسم', 'Unnamed project')}</span>
-                  <span className="mc-row__sub">
-                    {t(...PUBLISH[p.publish_as])}: {p.publish_as === 'agency' ? idName(p.agency_identity_id) : p.publish_as === 'both' ? `${idName(p.developer_identity_id)} ${t('و', '&')} ${idName(p.agency_identity_id)}` : idName(p.developer_identity_id)}
-                    {' · '}{t(`المنشورات ${p.posts} · الحملات ${p.campaigns}`, `Posts ${p.posts} · campaigns ${p.campaigns}`)}
-                  </span>
-                </span>
-                <Button tone="quiet" onClick={() => setDialog({ kind: 'project', project: p })}
-                  disabledReason={can.publishing ? undefined : t('لمن يحدد هوية النشر للمشاريع.', 'Needs the project publishing permission.')}>{t('تغيير', 'Change')}</Button>
-              </li>
-            ))}
-          </ul>}
-      </section>
-
-      <section className="mc-section" aria-labelledby="mc-staff">
-        <div className="mc-section__head">
-          <h2 id="mc-staff">{t('فريق العميل', 'Client team')}</h2>
-          <Button tone="secondary" onClick={() => setDialog({ kind: 'staff' })} disabledReason={can.staff ? undefined : t('لمن يُسند الموظفين.', 'Needs the Assign staff permission.')}>{t('إسناد موظف', 'Assign someone')}</Button>
-        </div>
-        {file.staff.length === 0
-          ? <EmptyLine message={t('لا أحد مسند إلى هذا العميل. من يرى عملاءه فقط لن يراه.', 'Nobody is assigned. People who see only their own clients will not see it.')} />
-          : <ul className="mc-list">
-            {file.staff.map((s) => (
-              <li key={s.user_id} className="mc-row mc-row--static">
-                <span className="mc-row__main">
-                  <span className="mc-row__title">{personLabel(s, ar)}</span>
-                  {s.duty && <span className="mc-row__sub">{s.duty}</span>}
-                </span>
-                <Button tone="quiet" onClick={() => setDialog({ kind: 'unassign', userId: s.user_id, name: personLabel(s, ar) })}
-                  disabledReason={can.staff ? undefined : t('لمن يُسند الموظفين.', 'Needs the Assign staff permission.')}>{t('إلغاء الإسناد', 'Unassign')}</Button>
-              </li>
-            ))}
-          </ul>}
-      </section>
-
-      <section className="mc-section" aria-labelledby="mc-approvals">
-        <div className="mc-section__head"><h2 id="mc-approvals">{t('مسارات الاعتماد', 'Approval paths')}</h2></div>
-        <ul className="mc-list">
-          {SUBJECTS.map(([subject, words]) => {
-            const steps = file.approval_paths[subject] ?? [];
-            return (
-              <li key={subject} className="mc-row mc-row--static">
-                <span className="mc-row__main">
-                  <span className="mc-row__title">{t(...words)}</span>
-                  <span className="mc-row__sub">{steps.length === 0 ? t('بلا اعتماد إضافي', 'No extra approval') : steps.map((s) => <StepName key={JSON.stringify(s)} step={s} />).reduce<ReactNode[]>((all, n, i) => (i ? [...all, ' ← ', n] : [n]), [])}</span>
-                </span>
-                <Button tone="quiet" onClick={() => setDialog({ kind: 'path', subject })}
-                  disabledReason={can.approvals ? undefined : t('لمن يحدد مسارات الاعتماد.', 'Needs the Approval paths permission.')}>{t('تعديل', 'Edit')}</Button>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      <div className="mc-columns">
+        <div className="mc-column mc-column--main">{projectsSection}{approvalsSection}</div>
+        <div className="mc-column mc-column--side">{identitiesSection}{accountsSection}{staffSection}</div>
+      </div>
 
       {dialog?.kind === 'client' && <ClientDialog file={file} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'identity' && <IdentityDialog clientId={file.id} identity={identities.find((i) => i.id === dialog.id) ?? null} onClose={() => setDialog(null)} onSaved={saved} />}
@@ -215,18 +276,8 @@ export function ClientFilePage() {
       {dialog?.kind === 'project' && <ProjectDialog project={dialog.project} file={file} company={company} clients={me.clients} canMoveClient={can.manage} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'staff' && <StaffDialog clientId={file.id} taken={file.staff.map((s) => s.user_id)} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'path' && <PathDialog clientId={file.id} subject={dialog.subject} steps={file.approval_paths[dialog.subject] ?? []} staff={file.staff} onClose={() => setDialog(null)} onSaved={saved} />}
-      <ConfirmAction open={dialog?.kind === 'unassign'} onClose={() => setDialog(null)}
-        title={t('إلغاء الإسناد', 'Unassign')}
-        consequence={dialog?.kind === 'unassign' ? t(`لن يرى ${dialog.name} هذا العميل إن كان يرى عملاءه فقط.`, `${dialog.name} will no longer see this client if they see only their own clients.`) : ''}
-        actionLabel={t('إلغاء الإسناد', 'Unassign')}
-        onConfirm={async () => { if (dialog?.kind === 'unassign') { await marketingClientsApi.saveStaff({ client_id: file.id, user_id: dialog.userId, remove: true }); await saved(); } }} />
     </div>
   );
-
-  async function act(run: () => Promise<unknown>, after: () => Promise<void>) {
-    setActError('');
-    try { await run(); await after(); } catch (e) { setActError(refusalText(e, ar, ['تعذّر الحفظ. حاول مرة أخرى.', 'Could not save. Try again.'])); }
-  }
 }
 
 function StepName({ step }: { step: ApprovalStep }) {
@@ -416,10 +467,12 @@ function PathDialog({ clientId, subject, steps: given, staff, onClose, onSaved }
   const [steps, setSteps] = useState<ApprovalStep[]>(given);
   const { busy, error, run } = useSave(onSaved);
   const title = SUBJECTS.find(([s]) => s === subject)?.[1] ?? ['', ''];
+  const empty = steps.findIndex((s) => (s.who === 'person' && !s.user_id) || (s.who === 'role' && !s.role_id));
+  const missing = empty < 0 ? undefined : t(`اختر من يعتمد في الخطوة ${empty + 1}.`, `Choose who approves in step ${empty + 1}.`);
   const set = (i: number, step: ApprovalStep) => setSteps((all) => all.map((s, n) => (n === i ? step : s)));
   return (
     <Overlay open onClose={onClose} title={t(`اعتماد ${title[0]}`, `${title[1]} approval`)}
-      primary={{ label: t('حفظ', 'Save'), busy, onClick: () => run(() => marketingClientsApi.saveApprovalPath(clientId, subject, steps)) }}
+      primary={{ label: t('حفظ', 'Save'), busy, onClick: () => run(() => marketingClientsApi.saveApprovalPath(clientId, subject, steps)), disabledReason: missing }}
       secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose, initialFocus: true }}>
       {steps.length === 0 && <p className="mc-note">{t('بلا خطوات: لا يُطلب اعتماد غير ما في سير عمل التسويق.', 'No steps: nothing is asked beyond Marketing’s own workflow.')}</p>}
       <ol className="mc-steps">

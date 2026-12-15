@@ -23,3 +23,10 @@ a.mc-row:hover, a.mc-row:focus-visible { background: var(--standard-cream); }
   .mc-row { min-height: var(--standard-tap-phone); }
   .mw-client { flex: 1 1 0; width: auto; max-width: 180px; }
 }
+.mc-columns { display: flex; flex-direction: column; gap: var(--standard-space-24); }
+.mc-column { display: flex; flex-direction: column; gap: var(--standard-space-24); min-width: 0; }
+.mc-archived { display: flex; flex-direction: column; gap: var(--standard-space-8); align-items: flex-start; }
+.mc-archived .mc-list { align-self: stretch; }
+@media (min-width: 1200px) {
+  .mc-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+}

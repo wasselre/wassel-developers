@@ -30,7 +30,9 @@ export function ClientsPage() {
   const [error, setError] = useState('');
   const Chevron = ar ? ChevronLeft : ChevronRight;
 
-  const addReason = !me?.can.manage ? t('إضافة العملاء لمن يدير العملاء في أدوار التسويق.', 'Adding clients needs the Manage clients permission.')
+  const addReason = status === 'error' ? t('تعذّر تحميل العملاء، فأعد المحاولة أولًا.', 'The clients could not be loaded; try again first.')
+    : !me ? t('جارٍ التحميل…', 'Loading…')
+    : !me.can.manage ? t('إضافة العملاء تحتاج صلاحية «إدارة العملاء».', 'Adding clients needs the Manage clients permission.')
     : !me.agency_clients_open ? t('إضافة عملاء غير الشركة لم تُفتح لهذه الشركة بعد.', 'Adding clients besides the company is not open for this company yet.')
       : undefined;
 
@@ -72,9 +74,10 @@ export function ClientsPage() {
                     <span className="mc-row__main">
                       <span className="mc-row__title">{clientName(c, ar)}</span>
                       <span className="mc-row__sub">
-                        {c.is_default ? t('الشركة نفسها', 'The company itself') : main ? identityName(main, ar) : ''}
-                        {' · '}
-                        {t(`الهويات ${c.identities.length}`, `${c.identities.length} ${c.identities.length === 1 ? 'identity' : 'identities'}`)}
+                        {[
+                          c.is_default ? t('الشركة نفسها', 'The company itself') : main && identityName(main, ar) !== clientName(c, ar) ? identityName(main, ar) : null,
+                          identityCount(c.identities.length, ar),
+                        ].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     {c.status !== 'active' && <span className="mc-tag">{t(...STATUS[c.status])}</span>}
@@ -92,9 +95,18 @@ export function ClientsPage() {
           <TextField label={t('الاسم بالعربية', 'Name in Arabic')} value={nameAr} onChange={setNameAr} dir="rtl" autoFocus />
           <TextField label={t('الاسم بالإنجليزية', 'Name in English')} value={nameEn} onChange={setNameEn} dir="ltr" optional />
         </FormRow>
-        <p className="mc-note">{t('تُنشأ له هوية رئيسية باسمه، وتُسنَد إليه أنت. تكمل الباقي من ملفه.', 'A main identity is made in its name and you are assigned to it. Fill in the rest from its file.')}</p>
+        <p className="mc-note">{t('تُنشأ له هوية رئيسية باسمه، وتصبح من فريقه. تكمل الباقي من ملفه.', 'A main identity is made in its name and you are assigned to it. Fill in the rest from its file.')}</p>
         {error && <p className="mc-error" role="alert">{error}</p>}
       </Overlay>
     </div>
   );
+}
+
+/** «هوية واحدة»، «هويتان»، «3 هويات»، «11 هوية». */
+function identityCount(n: number, ar: boolean): string {
+  if (!ar) return `${n} ${n === 1 ? 'identity' : 'identities'}`;
+  if (n === 1) return 'هوية واحدة';
+  if (n === 2) return 'هويتان';
+  if (n >= 3 && n <= 10) return `${n} هويات`;
+  return `${n} هوية`;
 }

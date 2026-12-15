@@ -894,13 +894,16 @@ BEGIN
     IF NOT p ? 'content_id' THEN cid := it.content_id; END IF;
     IF NOT p ? 'campaign_id' THEN gid := it.campaign_id; END IF;
   END IF;
-  -- Money or dates are what was approved; a line's progress, note or a post joining is the plan's work.
+  -- Money or dates are what was approved; a line's progress, note or a post joining is the plan's work. A line linked to a
+  -- post or campaign keeps no dates of its own (they are the post's or campaign's), so only an unlinked line's dates count.
   reopen := CASE
     WHEN coalesce((p->>'delete')::boolean, false) THEN it.budget IS NOT NULL OR it.campaign_id IS NOT NULL
-    WHEN iid IS NULL THEN b IS NOT NULL OR gid IS NOT NULL OR p ? 'starts_on' OR p ? 'ends_on'
+    WHEN iid IS NULL THEN b IS NOT NULL OR gid IS NOT NULL
+      OR (cid IS NULL AND (app_private.mkt_date(p, 'starts_on') IS NOT NULL OR app_private.mkt_date(p, 'ends_on') IS NOT NULL))
     ELSE (p ? 'budget' AND b IS DISTINCT FROM it.budget) OR gid IS DISTINCT FROM it.campaign_id
-      OR (p ? 'starts_on' AND app_private.mkt_date(p, 'starts_on') IS DISTINCT FROM it.starts_on)
-      OR (p ? 'ends_on' AND app_private.mkt_date(p, 'ends_on') IS DISTINCT FROM it.ends_on) END;
+      OR (cid IS NULL AND gid IS NULL AND (
+            (p ? 'starts_on' AND app_private.mkt_date(p, 'starts_on') IS DISTINCT FROM it.starts_on)
+         OR (p ? 'ends_on' AND app_private.mkt_date(p, 'ends_on') IS DISTINCT FROM it.ends_on))) END;
   pl := app_private.mkt_plan_editable(pid, reopen);
   IF coalesce((p->>'delete')::boolean, false) THEN
     DELETE FROM public.app_mkt_plan_items WHERE id = iid;
@@ -1192,7 +1195,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'mkt_approval_missing: Nothing to approve' USING ERRCODE = 'WS404'; END IF;
   PERFORM app_private.mkt_require_client(r.mkt_client_id);
   IF r.status <> 'waiting' THEN RAISE EXCEPTION 'mkt_approval_done: Nothing is waiting for approval' USING ERRCODE = 'WS409'; END IF;
-  IF r.requested_by IS DISTINCT FROM me AND NOT app_private.mkt_can_request(r.subject) THEN
+  -- Someone else's request is withdrawn only with the kind's main key (campaigns.manage for spend).
+  IF r.requested_by IS DISTINCT FROM me AND NOT app_private.has('marketing', app_private.mkt_request_key(r.subject)) THEN
     RAISE EXCEPTION 'permission_required: %', app_private.mkt_request_key(r.subject) USING ERRCODE = 'WS403';
   END IF;
   UPDATE public.app_mkt_approval_requests SET status = 'withdrawn', decided_by = me, decided_at = now() WHERE id = r.id RETURNING * INTO r;

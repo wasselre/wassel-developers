@@ -266,6 +266,11 @@ await check('doing the plan\'s work keeps it approved; changing its money or dat
   await rpc('manager', 'app_mkt_plan_attach', { plan_id: MONTH, content_ids: [post] });
   const line = await rpc('manager', 'app_mkt_plan_item_save', { plan_id: MONTH, kind: 'other', title: 'تصوير' });
   await rpc('manager', 'app_mkt_plan_item_save', { id: line.id, status: 'doing' });
+  // The edit dialog sends every field: a post's line with the post's own dates, a new line for a dated post.
+  const dated = await content(DEFAULT);
+  await q(`update mos_content set target_publish_at='2027-02-12T09:00:00Z' where id=$1`, [dated]);
+  const linked = await rpc('manager', 'app_mkt_plan_item_save', { plan_id: MONTH, content_id: dated, kind: 'post', title: 'منشور', starts_on: '2027-02-12', ends_on: '2027-02-12' });
+  await rpc('manager', 'app_mkt_plan_item_save', { id: linked.id, title: 'منشور', status: 'done', starts_on: '2027-02-12', ends_on: '2027-02-12', budget: null });
   assert.equal(await scalar('select status from app_mkt_plans where id=$1', [MONTH]), 'approved', 'its work did not reopen it');
   await rpc('manager', 'app_mkt_plan_item_save', { id: line.id, budget: '3000' });
   assert.equal(await scalar('select status from app_mkt_plans where id=$1', [MONTH]), 'draft', 'money reopens it');

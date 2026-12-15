@@ -1027,14 +1027,12 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN 'publishing' THEN 'publishing.schedule' WHEN 'spend' THEN 'campaigns.manage' WHEN 'report' THEN 'performance.view' END
 $$;
 
--- Who may ask for a kind of work to be approved. A campaign's budget is asked for from several places (an offline
--- campaign, the budget plan, a proposal the agent drafted at a person's request), so any of those keys sends it.
+-- Who may ask for a kind of work to be approved: the kind's sending key. Campaigns, which adds more ways to ask for a
+-- campaign's budget (offline campaigns, the budget plan, the agent's proposal), redefines this function in its own
+-- migration together with the keys it adds.
 CREATE FUNCTION app_private.mkt_can_request(p_subject text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT CASE WHEN p_subject = 'spend'
-    THEN app_private.has('marketing', 'campaigns.manage') OR app_private.has('marketing', 'campaigns.offline')
-      OR app_private.has('marketing', 'campaigns.budget_plan') OR app_private.has('marketing', 'campaigns.agent_request')
-    ELSE app_private.has('marketing', app_private.mkt_request_key(p_subject)) END
+  SELECT app_private.has('marketing', app_private.mkt_request_key(p_subject))
 $$;
 
 CREATE FUNCTION app_private.mkt_has_path(p_client uuid, p_subject text) RETURNS boolean

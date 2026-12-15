@@ -39,4 +39,3 @@ export function SectionPending({ section }: { section: SectionKey }) {
     </div>
   );
 }
-

@@ -81,6 +81,19 @@ describe('FlowsPage cards', () => {
     expect(cards).toHaveLength(3);
   });
 
+  it('says on the card how many marketing messages a flow did not send, and why; nothing when none', async () => {
+    let view = await mount();
+    expect(text(view.root)).not.toContain('marketing');
+    act(() => renderer?.unmount());
+    f.loadFlowStats.mockResolvedValue({ f1: { started: 5, live: 0, done: 2, handed_off: 0, failed: 3, last_error: null, marketing_skipped: 2 } });
+    view = await mount();
+    expect(text(view.root)).toContain('2 marketing messages not sent: the customer turned marketing off at WhatsApp.');
+    act(() => renderer?.unmount());
+    f.language = 'ar';
+    view = await mount();
+    expect(text(view.root)).toContain('رسائل تسويقية لم تُرسل لعملاء أوقفوها من واتساب: 2');
+  });
+
   it('switches a flow off and on from its card, and blocks a flow with problems', async () => {
     const view = await mount();
     const [on, off, blocked] = switches(view);

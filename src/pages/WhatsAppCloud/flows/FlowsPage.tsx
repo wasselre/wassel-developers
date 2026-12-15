@@ -240,6 +240,13 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
               `${count(stats.started, true)} بدأ · ${count(stats.live, true)} الآن · ${count(stats.done, true)} اكتمل · ${count(stats.handed_off, true)} لموظف · ${count(stats.failed, true)} تعثّر`)}</Num>
           ) : t('no runs', 'لم يعمل')}
         </div>
+        {/* Marketing steps the flow did not send: those customers turned marketing off at WhatsApp. */}
+        {stats && (stats.marketing_skipped ?? 0) > 0 && (
+          <div className="min-w-0" data-flow-marketing-skipped>
+            <Num>{t(`${count(stats.marketing_skipped!, false)} marketing ${stats.marketing_skipped === 1 ? 'message' : 'messages'} not sent: the customer turned marketing off at WhatsApp.`,
+              `رسائل تسويقية لم تُرسل لعملاء أوقفوها من واتساب: ${count(stats.marketing_skipped!, true)}`)}</Num>
+          </div>
+        )}
       </dl>
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-2" style={{ borderColor: 'rgba(107,66,38,0.10)' }}>

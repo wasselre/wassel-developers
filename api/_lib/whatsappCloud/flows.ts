@@ -147,6 +147,32 @@ interface Applied {
   ok: boolean;
   retry: boolean;
   error: string | null;
+  /** The step was not sent and the run goes on: the customer turned marketing off at WhatsApp. */
+  skipped?: 'marketing_off';
+}
+
+/** A MARKETING template, as Meta classed it for this line's account. */
+async function marketingTemplate(line: CloudLineRecord, name: string, language: string): Promise<boolean> {
+  const { data, error } = await db().from('app_whatsapp_templates').select('category')
+    .eq('waba_id', line.wabaId).eq('name', name).eq('language', language).maybeSingle();
+  if (error) throw new Error(`Templates: ${error.message}`);
+  return (data as { category?: string } | null)?.category === 'MARKETING';
+}
+
+/** The customer turned marketing off at WhatsApp and has not come back (docs/whatsapp/workspace.md). */
+async function marketingOff(chatWid: string): Promise<boolean> {
+  const { data, error } = await db().from('app_whatsapp_marketing_off').select('chat_wid').eq('chat_wid', chatWid).is('back_at', null).maybeSingle();
+  if (error) throw new Error(`Marketing off: ${error.message}`);
+  return !!data;
+}
+
+/** Meta's 131050 on a flow's template: recorded as for a broadcast, so later marketing skips them too. */
+async function recordMarketingOff(run: RunRow): Promise<void> {
+  const { error } = await db().from('app_whatsapp_marketing_off').upsert(
+    { chat_wid: run.chat_wid, chat_record_id: run.chat_record_id, off_at: new Date().toISOString(), broadcast_id: null, back_at: null, back_how: null, back_by: null },
+    { onConflict: 'chat_wid' },
+  );
+  if (error) throw new Error(`Marketing off: ${error.message}`);
 }
 
 async function setTags(flowId: string, chatRecordId: string | null, chatWid: string, add: string[], remove: string[], tags: Set<string>): Promise<void> {
@@ -197,6 +223,10 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
         sent = await sendCloudList(line, phone, { body: action.text, header: action.header, footer: action.footer }, action.button, action.rows, reference);
         break;
       case 'template':
+        // A marketing step is not sent to a customer who turned marketing off; the run goes on (as a broadcast skips).
+        if (await marketingTemplate(line, action.name, action.language) && await marketingOff(run.chat_wid)) {
+          return { ok: true, retry: false, error: null, skipped: 'marketing_off' };
+        }
         sent = await sendCloudTemplate(line, phone, { name: action.name, language: action.language, bodyParams: action.params, shape: action.shape ?? null }, reference);
         break;
       case 'tag':
@@ -221,7 +251,11 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
     return { ok: true, retry: false, error: null };
   } catch (err) {
     if (err instanceof HaberchatError) {
-      const body = err.body as { code?: string; retryable?: boolean } | undefined;
+      const body = err.body as { code?: string; meta_code?: string | number; retryable?: boolean } | undefined;
+      if (action.type === 'template' && String(body?.meta_code ?? body?.code ?? '') === '131050') {
+        await recordMarketingOff(run);
+        return { ok: true, retry: false, error: null, skipped: 'marketing_off' };
+      }
       return { ok: false, retry: body?.retryable === true, error: (body?.code ?? err.message).slice(0, 500) };
     }
     throw err;
@@ -309,6 +343,12 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
     for (const action of step.actions) {
       if (!(await stillMine(run, leaseToken, now))) return;
       const applied = await applyAction({ ...run, state }, line, action, tags);
+      if (applied.skipped === 'marketing_off') {
+        // Counted on the run, so the flow's card says how many marketing steps did not go and why.
+        const { error: skipError } = await db().rpc('app_whatsapp_flow_run_marketing_skipped', { p_run: run.id, p_lease: leaseToken });
+        if (skipError) throw new Error(`Flow runs: ${skipError.message}`);
+        continue;
+      }
       if (applied.ok) continue;
       if (applied.retry) {
         // Nothing after this send happened; the timer runs the same step again.

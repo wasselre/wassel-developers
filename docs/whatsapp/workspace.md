@@ -373,8 +373,9 @@ turn (`LINE_NOT_ACTIVE`). The list lives twice and must stay the same: `app_priv
   origin, and a send-again's own results sheet offers none, so send-agains never chain.
 - The audience reads «retired» from the linked client row, as the ordinary branch does: `whatsapp_chat_client_retired`
   is not the caller's to run, and Postgres checks that when it plans the query, for every audience.
-- Known gap, from before this piece: the cost estimate (`app_whatsapp_broadcast_estimate`) runs with its owner's rights,
-  so its count may be higher than what scheduling takes as the person. The schedule's own count is the real one.
+- The cost estimate (`app_whatsapp_broadcast_estimate`, migration `20261221800000`) counts a draft's audience as the
+  person asking, as scheduling does, so the two counts agree. Its module and permission checks, the prices and a
+  scheduled broadcast's recipients (all of them) are read with the owner's rights in `wa_broadcast_estimate_parts`.
 
 ### Marketing turned off at WhatsApp (migration `20261221200000`)
 
@@ -391,8 +392,12 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   conversation they can open (coordinator decision, owner may reverse: no key of its own, because it is the same act as
   undoing a stop). Their name and the time are kept. A later 131050 turns it off again.
 - Read under row security: a holder of broadcasts or conversations access, only for a conversation they can open.
-- Known gap: automated flows (`flows.ts`) neither record nor skip it; Meta refuses those steps, so they fail rather
-  than reach anyone.
+- Flows (migration `20261221800000`, `flows.ts`): a template step Meta classed MARKETING is not sent to them, and the
+  run goes on to its next step (coordinator decision, owner may reverse: skipping one message should not end a run
+  whose later steps are service). Meta's 131050 on a flow's template records them as for a broadcast, and that step
+  is skipped too. Each run counts its skipped steps (`marketing_skipped`, added by the service-only
+  `app_whatsapp_flow_run_marketing_skipped`), and the flow's card says «رسائل تسويقية لم تُرسل لعملاء أوقفوها من
+  واتساب: N» for the last 30 days.
 
 Next piece of this step: consent.
 

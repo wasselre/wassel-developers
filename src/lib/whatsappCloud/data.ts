@@ -214,6 +214,8 @@ export interface FlowStats {
   handed_off: number;
   failed: number;
   last_error: string | null;
+  /** Marketing steps not sent: the customer turned marketing off at WhatsApp (migration 20261221800000). */
+  marketing_skipped?: number;
 }
 
 export interface FlowRun {

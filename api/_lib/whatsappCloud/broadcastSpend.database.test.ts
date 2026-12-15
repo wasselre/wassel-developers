@@ -77,3 +77,49 @@ describe('broadcast estimate keeps the wallet fields and adds Meta’s list rate
     expect(await scalar<number>("select count(*) from pg_proc where proname = 'app_whatsapp_broadcast_spend_month'")).toBe(1);
   });
 });
+
+describe('the estimate counts a draft as the person asking (migration 20261221800000)', () => {
+  const NEXT = readFileSync('supabase/migrations/20261221800000_whatsapp_flows_marketing_estimate.sql', 'utf8');
+  beforeAll(async () => {
+    await db.exec(NEXT);
+    // As on a company: signed-in people read the chat history under its row rules (the foundation leaves the grant out).
+    await db.exec('GRANT SELECT ON public.chat_messages TO authenticated');
+  });
+
+  it('runs as the caller, so its count is the one scheduling takes, with the same fields as before', async () => {
+    expect(await scalar<boolean>("select prosecdef from pg_proc where proname = 'app_whatsapp_broadcast_estimate'")).toBe(false);
+    const estimate = await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [uuid(901)]));
+    const audience = await as(PEOPLE.owner, () => scalar<number>(`select count(*)::int from app_private.whatsapp_audience(
+      (select audience from app_whatsapp_broadcasts where id = $1))`, [uuid(901)]));
+    expect(estimate.count).toBe(audience);
+    expect(estimate).toMatchObject({ price_sar: 0.25, currency: 'SAR' });
+    expect(Number(estimate.meta_price_sar)).toBe(0.1875);
+    expect(Number(estimate.meta_total_sar)).toBe(Math.round(audience * 0.1875 * 100) / 100);
+  });
+
+  it('still refuses without the broadcast permission, and counts all of a scheduled broadcast\'s recipients', async () => {
+    await expect(as(PEOPLE.agent, () => scalar('select public.app_whatsapp_broadcast_estimate($1)', [uuid(901)]))).rejects.toThrow(/Broadcast permission required/);
+    await q(`insert into app_whatsapp_broadcasts(id,name,session_name,template_name,template_language,status,audience) values ($1,'Sent','app_cloud_a','visit_reminder','ar','done','{}')`, [uuid(902)]);
+    await q(`insert into app_whatsapp_broadcast_recipients(broadcast_id,chat_wid,status) values ($1,'966500000001@c.us','delivered'),($1,'966500000002@c.us','failed'),($1,'966500000003@c.us','skipped')`, [uuid(902)]);
+    expect(await as(PEOPLE.owner, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [uuid(902)]))).toMatchObject({ count: 2 });
+  });
+
+  it('adds what each flow skipped to its figures, and replays', async () => {
+    await q(`insert into app_whatsapp_flows(id, name_ar, name_en) values ($1, 'ترحيب', 'Welcome')`, [uuid(903)]);
+    await q(`insert into app_whatsapp_flow_runs(flow_id, flow_version, session_name, chat_wid, status, state, trigger, marketing_skipped)
+      values ($1,1,'app_cloud_a','966500000009@c.us','done','{}','keyword',2), ($1,1,'app_cloud_a','966500000008@c.us','done','{}','keyword',0)`, [uuid(903)]);
+    const stats = await as(PEOPLE.owner, () => scalar<Record<string, Record<string, number>>>('select public.app_whatsapp_flow_stats()'));
+    expect(stats[uuid(903)]).toMatchObject({ started: 2, done: 2 });
+    expect(Number(stats[uuid(903)]!.marketing_skipped)).toBe(2);
+    // The runner adds one on the run it holds, and only there; nobody signed in may call it.
+    const run = await scalar<string>("select id from app_whatsapp_flow_runs where chat_wid = '966500000008@c.us'");
+    await q(`update app_whatsapp_flow_runs set lease_token = $2 where id = $1`, [run, uuid(904)]);
+    await q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, uuid(905)]);
+    await q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, uuid(904)]);
+    expect(await scalar<number>('select marketing_skipped from app_whatsapp_flow_runs where id = $1', [run])).toBe(1);
+    await expect(as(PEOPLE.owner, () => q('select public.app_whatsapp_flow_run_marketing_skipped($1, $2)', [run, uuid(904)]))).rejects.toThrow(/permission denied/);
+    await expect(q("update app_whatsapp_flow_runs set marketing_skipped = -1")).rejects.toThrow(/marketing_skipped_check/);
+    await db.exec(NEXT);
+    expect(await scalar<number>("select count(*)::int from pg_proc where proname = 'app_whatsapp_broadcast_estimate'")).toBe(1);
+  });
+});

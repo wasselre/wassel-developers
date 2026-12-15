@@ -3,7 +3,7 @@
  * PAGE_GRANTS (src/lib/whatsapp/pageGrants.ts, whatsapp_*); scripts/product/check-access.mjs reads this list.
  * `modules` is what the company must have for the section to show at all: any one of them (config/modules.json).
  */
-import { Megaphone, MessageCircle, Phone, Settings2, FileText, Workflow, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Megaphone, MessageCircle, Phone, Settings2, FileText, Workflow, ShieldCheck, Gauge, type LucideIcon } from 'lucide-react';
 
 export interface WhatsAppSection {
   id: string;
@@ -27,6 +27,8 @@ export const WHATSAPP_SECTIONS: WhatsAppSection[] = [
   { id: 'consent', page: 'whatsapp_consent', label_ar: 'جهات الاتصال والموافقات', label_en: 'Contacts and consent', icon: ShieldCheck, modules: ANY_LINE },
   { id: 'automations', page: 'whatsapp_automations', label_ar: 'الردود الآلية والمساعد', label_en: 'Auto-replies and assistant', icon: Workflow, modules: ['whatsapp_official', 'ai_agent'] },
   { id: 'lines', page: 'whatsapp_lines', label_ar: 'الخطوط', label_en: 'Lines', icon: Phone, modules: ANY_LINE },
+  // Seats, Meta's messages per line and category, and the month's estimated Meta cost.
+  { id: 'usage', page: 'whatsapp_usage', label_ar: 'الاستهلاك والتكلفة', label_en: 'Usage and costs', icon: Gauge, modules: ANY_LINE },
   { id: 'settings', page: 'whatsapp_settings', label_ar: 'إعدادات المساحة', label_en: 'Workspace settings', icon: Settings2, modules: ANY_LINE },
 ];
 

@@ -154,6 +154,7 @@ export const modulesConfig = {
         "whatsapp_automations",
         "whatsapp_campaigns",
         "whatsapp_lines",
+        "whatsapp_usage",
         "whatsapp_settings",
         "whatsapp_templates",
         "whatsapp_workspace",

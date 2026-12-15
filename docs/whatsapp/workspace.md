@@ -447,6 +447,28 @@ Coordinator decisions (owner may reverse): the chat entry is a tool in «أدو�
 every chat; a person without the manage key sees the state but no action; the wording box starts with a plain
 default the person edits.
 
+## Usage and costs (step 3, seventh piece)
+
+Section «الاستهلاك والتكلفة» (`/whatsapp-workspace/usage`, page `whatsapp_usage`, key `whatsapp.usage.view`, module
+core as `whatsapp_lines`). Migration `20261222200000_whatsapp_usage_section.sql`. Read only, month by month.
+
+- Seats: the lines the company holds today. Employee lines (and how many are connected) and official numbers.
+- Paid Meta messages this month, each once, with the free ones beside them (as the broadcast spend card reads them).
+- The estimated Meta cost: paid messages at the list rate the price list records per type (USD, no margin, converted
+  with the AI billing rate). No amount is shown while a paid type has no rate. Meta charges the card in the company's
+  Meta account; the amount paid is on Meta's invoice (route 3).
+- By line: an official number's messages by category (marketing, utility, authentication, replies) and how many were
+  paid; an employee line's cloud-phone data.
+
+Fix in the same migration: `app_whatsapp_cloud_usage_prepare` added a message to the day's use once per receipt (sent,
+delivered, read), so official lines showed about three times their messages. Now only a message's first receipt
+counts (a transaction lock on the message id keeps two receipts from both counting it), and the official daily rows
+were rebuilt from the receipt log. Costs and cloud-phone data were kept. The wallet path was not affected: it is keyed
+by message id.
+
+Coordinator decisions (owner may reverse): seats are counted from the lines the company holds, not priced here (prices
+are in the sales agreement); the estimate uses the recorded list rate and says so, with the rates in its help.
+
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 
 The rule is in `docs/shared-unit.md` (Inquiries): a buying inquiry goes to Sales and a renting one to Property

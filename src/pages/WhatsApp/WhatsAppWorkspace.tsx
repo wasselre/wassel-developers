@@ -20,6 +20,7 @@ import WorkspacesSettings from '@/pages/Settings/Workspaces/WorkspacesSettings';
 import { WHATSAPP_BASE } from '@/lib/whatsapp/navigation';
 import AutomationsSection from './AutomationsSection';
 import ConsentSection from './ConsentSection';
+import UsageSection from './UsageSection';
 import { WHATSAPP_SECTIONS } from './sections';
 import { useInboxPlacement } from './useInboxPlacement';
 // The workspace look (headings, buttons, colours) and the inbox's full-height frame are the Sales workspace's.
@@ -53,6 +54,7 @@ export default function WhatsAppWorkspace() {
     templates: useCanAccessPage('whatsapp_templates'),
     automations: useCanAccessPage('whatsapp_automations'),
     consent: useCanAccessPage('whatsapp_consent'),
+    usage: useCanAccessPage('whatsapp_usage'),
     lines: useCanAccessPage('whatsapp_lines'),
     settings: useCanAccessPage('whatsapp_settings'),
   };
@@ -72,6 +74,7 @@ export default function WhatsAppWorkspace() {
     templates: true,
     automations: automations.flows || automations.assistant,
     consent: true,
+    usage: true,
     lines: [...Object.values(wassel), ...Object.values(official)].some((part) => part.allowed),
     settings: tags || configures,
   };
@@ -106,6 +109,7 @@ export default function WhatsAppWorkspace() {
         {active === 'campaigns' && realPanel('broadcasts')}
         {active === 'templates' && realPanel('templates')}
         {active === 'consent' && <ConsentSection ar={isAr} />}
+        {active === 'usage' && <UsageSection ar={isAr} />}
         {active === 'automations' && <AutomationsSection ar={isAr} flows={automations.flows} assistant={automations.assistant} />}
         {active === 'lines' && <WhatsAppLinesTab wassel={wassel} official={official} />}
         {active === 'settings' && <>

@@ -65,7 +65,8 @@ export function DecideDialog({ request: r, onClose, onDecided }: { request: Appr
           {r.project_name && <><bdi>{r.project_name}</bdi> · </>}
           {r.by_agent ? text('أرسله الوكيل', 'Sent by the agent') : text(`أرسله ${r.requested_by_name ?? ''}`, `Sent by ${r.requested_by_name_en ?? r.requested_by_name ?? ''}`)} · {whenText(r.requested_at, ar)}
         </p>
-        {r.summary && <p dir="auto">{r.summary}</p>}
+        {/* A plan's request carries its kind as its summary, already said in the title. */}
+        {r.summary && !r.plan && <p dir="auto">{r.summary}</p>}
         <div className="mp-decide">
           <div><h3 className="mp-form__group">{text('ما يشمله الاعتماد', 'What this approves')}</h3>
             {r.scope.length ? <ul className="mp-decide__list">{r.scope.map((x) => <li key={x} dir="auto">{x}</li>)}</ul> : <p className="mp-form__hint">{text('الخطة كما هي في نسختها المرسلة.', 'The plan as it is in the version sent.')}</p>}</div>

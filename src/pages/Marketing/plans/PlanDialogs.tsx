@@ -265,8 +265,8 @@ export function SendDialog({ plan, onClose, onSent }: { plan: PlanFile; onClose:
       secondary={{ label: text('إلغاء', 'Cancel'), onClick: onClose }}>
       <div className="mp-form">
         <p className="mp-form__fixed">{planName(plan, ar)} · {text(`النسخة ${plan.version}`, `Version ${plan.version}`)} · {rangeText(plan.starts_on, plan.ends_on, ar)}{plan.budget != null && <> · <bdi>{amount(plan.budget, ar)}</bdi></>}</p>
-        <p className="mp-form__hint">{text('تظهر الخطة في قائمة الاعتمادات في الرئيسية لمن يعتمدها، وتتبع مسار اعتماد العميل إن كان له مسار. أي تعديل بعد الإرسال يسحب الطلب.',
-          'The plan shows in the approvals list on Home for whoever approves it, along the client’s approval path when it has one. Any change after sending withdraws the request.')}</p>
+        <p className="mp-form__hint">{text('تظهر الخطة في قائمة الاعتمادات في الرئيسية لمن يعتمدها، وتتبع مسار اعتماد العميل إن كان له مسار. وتغيير تواريخها أو ميزانيتها أو مراحلها بعد الإرسال يسحب الطلب.',
+          'The plan shows in the approvals list on Home for whoever approves it, along the client’s approval path when it has one. Changing its dates, budget or stages after sending withdraws the request.')}</p>
         <TextField label={text('ملاحظة للمعتمِد', 'A note for the approver')} value={note} onChange={setNote} textarea rows={3} optional />
         <Err text={save.error} />
       </div>

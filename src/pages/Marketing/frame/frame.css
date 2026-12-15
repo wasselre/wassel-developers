@@ -1,5 +1,12 @@
 /* The seven-section frame's own pieces (src/pages/Marketing/frame). */
 
+/* The empty state and what the section will hold: side by side from 900 px, one column below. */
+.mf-pending__body { display: grid; gap: var(--standard-space-16); align-items: stretch; }
+@media (min-width: 900px) {
+  .mf-pending__body { grid-template-columns: 1fr 1fr; }
+}
+.mf-pending__body > .standard-state { justify-content: center; }
+
 /* What a section not filled yet will hold: a white card with a border and no shadow (B1.1, B4.1). */
 .mf-pending__holds {
   background: var(--standard-white);

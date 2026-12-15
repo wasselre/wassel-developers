@@ -65,12 +65,15 @@ export function SectionPending({ section }: { section: SectionKey }) {
   return (
     <div className="mw-page mf-pending">
       <MarketingPageTitle>{text(tab.ar, tab.en)}</MarketingPageTitle>
-      <EmptyState icon={SectionIcon} message={text(...pending.message)}
-        action={next ? { label: text(...next.label), onClick: () => navigate(next.to) } : undefined} />
-      <section className="mf-pending__holds" aria-labelledby={`mf-holds-${section}`}>
-        <h2 id={`mf-holds-${section}`}>{text('ما سيضمّه هذا القسم', 'What this section will hold')}</h2>
-        <ul>{pending.holds.map(([a, e]) => <li key={e}>{text(a, e)}</li>)}</ul>
-      </section>
+      {/* Two short cards share one row on a computer (OWNER-UI-RULES 16), one column on a phone. */}
+      <div className="mf-pending__body">
+        <EmptyState icon={SectionIcon} message={text(...pending.message)}
+          action={next ? { label: text(...next.label), onClick: () => navigate(next.to) } : undefined} />
+        <section className="mf-pending__holds" aria-labelledby={`mf-holds-${section}`}>
+          <h2 id={`mf-holds-${section}`}>{text('ما سيضمّه هذا القسم', 'What this section will hold')}</h2>
+          <ul>{pending.holds.map(([a, e]) => <li key={e}>{text(a, e)}</li>)}</ul>
+        </section>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,13 @@
+/* The budget on /m/spend (BudgetSection.tsx), on the shared tokens. */
+.budget-section h2 { margin: 0; font-size: var(--standard-text-18); }
+.budget-section h3 { margin: 0; font-size: var(--standard-text-16); }
+.budget-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); }
+.budget-quiet { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); margin: 0; }
+.budget-partial { color: var(--standard-earth); }
+.budget-note { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.budget-requests { display: grid; gap: var(--standard-space-8); }
+.budget-requests ul { display: grid; gap: var(--standard-space-8); margin: 0; padding: 0; list-style: none; }
+.budget-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8);
+  padding: var(--standard-space-12); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); }
+.budget-request > div:first-child { min-width: 0; flex: 1 1 16rem; }
+.budget-request__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); }

@@ -11,6 +11,7 @@ import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigu
 import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
+import { BudgetSection } from './BudgetSection';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { MarketingPageHead } from '../MarketingPageHead';
 import { platformLabel } from '../connections/model';
@@ -205,6 +206,8 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
         </div>
       </details>
     </section>
+
+    <BudgetSection range={loaded} ar={ar} />
 
     {ready && <KeyFigures className={`spend-figures spend-figures--${fee.show ? 'four' : 'three'}`} label={text('أرقام الفترة', 'Figures for the range')} items={figures} />}
 

@@ -29,6 +29,8 @@ export type CloudBinding = {
   usageMeteringEnabled: boolean;
   /** Route 1 only. Route 3 (the client's card pays Meta) is the default. */
   walletMetaBillingEnabled: boolean;
+  /** The business profile customers see on an official number: read and save it, and upload its picture. */
+  businessProfileEnabled?: boolean;
 };
 
 export const whatsappCloudCapability: CloudBinding = {
@@ -45,6 +47,9 @@ export const whatsappCloudCapability: CloudBinding = {
   coexistenceEnabled: false,
   usageMeteringEnabled: true,
   walletMetaBillingEnabled: false,
+  // WhatsApp workspace step 3 (15 Dec 2026, coordinator decision on the owner's build order): reviewed with the
+  // business profile piece. Built to Meta's published spec, not observed live.
+  businessProfileEnabled: true,
 };
 
 const META_ID = '[0-9]{5,30}';
@@ -74,6 +79,8 @@ export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = w
       return binding.flowsEnabled === true && binding.sendingEnabled === true;
     case '/api/whatsapp/cloud-broadcast':
       return binding.broadcastsEnabled === true;
+    case '/api/whatsapp/cloud-profile':
+      return binding.businessProfileEnabled === true && (binding.inboundEnabled === true || binding.sendingEnabled === true);
     case '/api/whatsapp/cloud-tick':
       return binding.flowsEnabled === true || binding.broadcastsEnabled === true || binding.templateManagementEnabled === true;
     default:
@@ -88,6 +95,31 @@ function graphPath(binding: CloudBinding): string {
 export function cloudPhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
   if (url.origin !== GRAPH_ORIGIN) return null;
   return url.pathname.match(new RegExp(`${graphPath(binding)}/messages$`))?.[1] ?? null;
+}
+
+/** The business profile of one number: `/{v}/{phone-number-id}/whatsapp_business_profile`. */
+export function cloudProfilePhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
+  if (url.origin !== GRAPH_ORIGIN) return null;
+  return url.pathname.match(new RegExp(`${graphPath(binding)}/whatsapp_business_profile$`))?.[1] ?? null;
+}
+
+/** The app whose upload sessions may carry a profile picture: this deployment's own Meta app, from the environment. */
+export function cloudAppId(value = typeof process !== 'undefined' ? process.env.VITE_WA_CLOUD_APP_ID : undefined): string | null {
+  return value && /^[0-9]{5,30}$/.test(value.trim()) ? value.trim() : null;
+}
+
+/** A profile picture upload: starting a session on this app, then sending its bytes (Resumable Upload API). */
+function permitsProfileUpload(url: URL, method: string, binding: CloudBinding): boolean {
+  if (binding.businessProfileEnabled !== true || method !== 'POST') return false;
+  const version = binding.graphVersion.replace('.', '\\.');
+  const app = cloudAppId();
+  if (app && url.pathname === `/${binding.graphVersion}/${app}/uploads`) {
+    return onlyKeys(url, ['file_name', 'file_length', 'file_type'])
+      && /^profile\.(jpg|png)$/.test(url.searchParams.get('file_name') ?? '')
+      && /^[0-9]{1,8}$/.test(url.searchParams.get('file_length') ?? '')
+      && /^image\/(jpeg|png)$/.test(url.searchParams.get('file_type') ?? '');
+  }
+  return url.search === '' && new RegExp(`^/${version}/upload:[A-Za-z0-9_=-]{1,300}$`).test(url.pathname);
 }
 
 export function cloudRegisterPhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
@@ -138,6 +170,12 @@ export function permitsWhatsAppCloud(url: URL, method: string, binding: CloudBin
   if (binding.signupEnabled === true && method === 'POST' && !url.search
       && (cloudSubscriptionAccountId(url, binding) !== null || cloudRegisterPhoneNumberId(url, binding) !== null)) return true;
   if (cloudAccountId(url, binding) !== null) return permitsTemplates(url, method, binding);
+  if (cloudProfilePhoneNumberId(url, binding) !== null) {
+    if (binding.businessProfileEnabled !== true || !(binding.inboundEnabled === true || binding.sendingEnabled === true)) return false;
+    if (method === 'GET') return /^\?fields=[a-z_,]{1,300}$/.test(url.search);
+    return method === 'POST' && url.search === '';
+  }
+  if (permitsProfileUpload(url, method, binding)) return true;
   if (method === 'POST') {
     return binding.sendingEnabled === true && !url.search && cloudPhoneNumberId(url, binding) !== null;
   }

@@ -39,6 +39,7 @@
     "api/whatsapp/agent-turn.ts",
     "api/whatsapp/basic-reply.ts",
     "api/whatsapp/cloud-line.ts",
+    "api/whatsapp/cloud-profile.ts",
     "api/whatsapp/cloud-signup.ts",
     "api/whatsapp/cloud-broadcast.ts",
     "api/whatsapp/cloud-send.ts",

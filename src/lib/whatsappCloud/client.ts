@@ -144,3 +144,25 @@ export async function refreshCloudLineHealth(session: string): Promise<Partial<C
 export function cloudCapability(): CloudBinding {
   return preview?.capability ?? whatsappCloudCapability;
 }
+
+/** The business profile customers see on an official number, as Meta holds it (docs/whatsapp/workspace.md). */
+export interface CloudBusinessProfile {
+  about: string;
+  address: string;
+  description: string;
+  email: string;
+  websites: string[];
+  vertical: string;
+  profile_picture_url?: string | null;
+}
+
+export async function loadBusinessProfile(session: string): Promise<CloudBusinessProfile> {
+  const answer = await cloudFetch<{ profile: CloudBusinessProfile }>(`/api/whatsapp/cloud-profile?session=${encodeURIComponent(session)}`, { method: 'GET' });
+  return answer.profile;
+}
+
+export async function saveBusinessProfile(session: string, profile: CloudBusinessProfile, picture: { type: string; data: string } | null): Promise<CloudBusinessProfile> {
+  const { profile_picture_url: _shown, ...fields } = profile;
+  const answer = await cloudFetch<{ profile: CloudBusinessProfile }>('/api/whatsapp/cloud-profile', { body: { session, profile: { ...fields, websites: fields.websites.map((w) => w.trim()).filter(Boolean) }, ...(picture ? { picture } : {}) } });
+  return answer.profile;
+}

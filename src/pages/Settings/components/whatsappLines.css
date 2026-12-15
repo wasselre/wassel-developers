@@ -199,3 +199,11 @@
 .wa-limits .wa-line-facts dd { flex-shrink: 0; }
 /* Beside the phone the four facts sit two by two, so none is cut (KeyFigures' own column setting). */
 .wa-official__overview { --standard-key-figures-columns: 2; }
+
+/* The business profile card (src/pages/WhatsAppCloud/BusinessProfileCard.tsx): the picture beside the fields on wide screens. */
+.wa-profile__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); align-items: start; min-width: 0; }
+@media (min-width: 900px) {
+  .wa-profile__body { grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); }
+}
+.wa-profile__picture { display: grid; gap: var(--standard-space-12); justify-items: center; min-width: 0; }
+.wa-profile__image { width: 6rem; height: 6rem; border-radius: 50%; object-fit: cover; background: var(--standard-shade); display: block; }

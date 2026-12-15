@@ -21,6 +21,7 @@ import { lineHealth, messagingLimitLabel, nameStatusLabel, qualityLabel } from '
 import OfficialSignupButton from './OfficialSignupButton';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
+import BusinessProfileCard from './BusinessProfileCard';
 import { KeyFigures } from '@/components/ui/standard/KeyFigure';
 import WhatsAppLinePhone from '@/pages/Settings/components/WhatsAppLinePhone';
 
@@ -76,6 +77,7 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
   const canCheckSignup = useHas('technical', 'whatsapp.official.connect');
   // Official sales lines belong to a salesperson like any other line (BW-S7-6); the owner is chosen on the line's own card.
   const canAssignOwner = useHas('sales', 'lines.assign');
+  const canEditProfile = useHas('whatsapp', 'whatsapp.lines.profile');
   const capability = cloudCapability();
   const live = capability.inboundEnabled || capability.sendingEnabled;
   const [lines, setLines] = useState<CloudLineDraft[]>([]);
@@ -201,6 +203,8 @@ export default function OfficialLinesPanel({ signup = true, readiness = true, se
         actionLabel={t('Pause the line', 'إيقاف الخط')}
         onConfirm={async () => { setPausing(false); await run(index, async () => ({ ...line, ...(await services.setPairing(line, false)) }), t('The line is paused. To resume, open it, then check it with Meta.', 'أُوقف الخط. وليعود افتحه ثم تحقق منه مع ميتا.')); }} />}
     </article>
+    {/* What customers see on the chosen number, once Meta has it active (docs/whatsapp/workspace.md). */}
+    {line && line.inbound_enabled && canEditProfile && capability.businessProfileEnabled === true && <BusinessProfileCard ar={ar} session={line.session_name} />}
     {readiness && canCheckSignup && <OfficialReadinessCard ar={ar} />}
   </section>;
 }

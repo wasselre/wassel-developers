@@ -4,18 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudLineDraft } from '@/lib/whatsappCloud/client';
 
 const f = vi.hoisted(() => ({
-  language: 'en', manage: true, assign: false, lines: [] as CloudLineDraft[], load: vi.fn(), save: vi.fn(), check: vi.fn(), pairing: vi.fn(),
+  language: 'en', manage: true, assign: false, profile: false, lines: [] as CloudLineDraft[], load: vi.fn(), save: vi.fn(), check: vi.fn(), pairing: vi.fn(),
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: f.language }), { getState: () => ({ loadWhatsAppNumbers: vi.fn(async () => undefined) }) }) }));
-vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'connections.manage' ? f.manage : key === 'lines.assign' ? f.assign : key === 'whatsapp.official.connect' }));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'whatsapp.lines.profile' ? f.profile : key === 'connections.manage' ? f.manage : key === 'lines.assign' ? f.assign : key === 'whatsapp.official.connect' }));
 vi.mock('@/lib/whatsappCloud/client', () => ({
-  cloudCapability: () => ({ inboundEnabled: true, sendingEnabled: true, signupEnabled: false }),
+  cloudCapability: () => ({ inboundEnabled: true, sendingEnabled: true, signupEnabled: false, businessProfileEnabled: true }),
   loadCloudLines: f.load, saveCloudLine: f.save, checkCloudLine: f.check,
 }));
 vi.mock('@/lib/whatsappSetup/client', () => ({ setWhatsAppPairing: f.pairing }));
 vi.mock('@/lib/whatsappSetup/config', () => ({ normalizeWhatsAppPhone: (value: string) => value, validOwnSession: () => true }));
 vi.mock('./OfficialSignupButton', () => ({ default: () => <div data-testid="official-signup-slot">Official sign-up control</div> }));
 vi.mock('./OfficialReadinessCard', () => ({ default: () => <div data-testid="official-readiness-slot">Readiness</div> }));
+vi.mock('./BusinessProfileCard', () => ({ default: () => <div data-testid="business-profile-slot" /> }));
 // The owner picker saves through its own RPC (tested with the gateway lines); here it is the card's side of its callbacks.
 vi.mock('@/pages/Settings/components/WhatsAppLineOwner', () => ({ LineOwnerPicker: () => <div data-testid="owner-picker-slot" /> }));
 
@@ -41,7 +42,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
-  f.language = 'en'; f.manage = true; f.assign = false; f.lines = [{ ...line }];
+  f.language = 'en'; f.manage = true; f.assign = false; f.profile = false; f.lines = [{ ...line }];
   f.load.mockReset().mockImplementation(async () => f.lines);
   f.save.mockReset(); f.check.mockReset(); f.pairing.mockReset();
 });
@@ -52,6 +53,18 @@ afterEach(async () => {
 });
 
 describe('official line settings', () => {
+  it('shows the business profile only on an active line, to holders of whatsapp.lines.profile', async () => {
+    const slot = (view: ReactTestRenderer) => view.root.findAll((node) => node.props['data-testid'] === 'business-profile-slot').length;
+    f.profile = true;
+    expect(slot(await mount())).toBe(0); // the line is open but not yet checked with Meta
+    await act(async () => { renderer?.unmount(); }); renderer = null;
+    f.lines = [{ ...line, inbound_enabled: true }];
+    expect(slot(await mount())).toBe(1);
+    await act(async () => { renderer?.unmount(); }); renderer = null;
+    f.profile = false;
+    expect(slot(await mount())).toBe(0);
+  });
+
   it('picks one official line at a time at the top of the card, and a new line opens picked (Saad, 12 Dec 2026)', async () => {
     f.lines = [{ ...line, cloud: null }, { ...line, session_name: 'app_official_2', label_en: 'Customer care', expected_phone: '+15551945086', pairing_enabled: false, cloud: null }];
     const view = await mount();

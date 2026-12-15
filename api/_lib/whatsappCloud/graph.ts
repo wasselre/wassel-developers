@@ -359,3 +359,75 @@ export function serviceWindowOpen(lastCustomerMessageAt: string | null, now: num
   const at = Date.parse(lastCustomerMessageAt);
   return Number.isFinite(at) && now - at < 24 * 60 * 60 * 1000;
 }
+
+// ---------------------------------------------------------------- the business profile (docs/whatsapp/workspace.md)
+// Meta's Business Profiles reference: GET/POST /{phone-number-id}/whatsapp_business_profile. Built to the published
+// spec (read 15 Dec 2026), not observed live.
+export const PROFILE_FIELDS = 'about,address,description,email,profile_picture_url,websites,vertical';
+/** Meta's business categories (the reference's 21 values). An empty value clears the category. */
+export const PROFILE_VERTICALS = ['ALCOHOL', 'APPAREL', 'AUTO', 'BEAUTY', 'EDU', 'ENTERTAIN', 'EVENT_PLAN', 'FINANCE', 'GOVT', 'GROCERY', 'HEALTH',
+  'HOTEL', 'NONPROFIT', 'ONLINE_GAMBLING', 'OTC_DRUGS', 'OTHER', 'PHYSICAL_GAMBLING', 'PROF_SERVICES', 'RESTAURANT', 'RETAIL', 'TRAVEL'] as const;
+
+export interface BusinessProfile {
+  about: string;
+  address: string;
+  description: string;
+  email: string;
+  websites: string[];
+  vertical: string;
+  profile_picture_url?: string | null;
+}
+
+export function profileRequest(auth: GraphAuth, phoneNumberId: string): GraphRequest {
+  return {
+    url: `${graphUrl(`${graphId(phoneNumberId, 'The phone number id')}/whatsapp_business_profile`, auth.version)}?fields=${PROFILE_FIELDS}`,
+    init: { method: 'GET', headers: { Authorization: `Bearer ${auth.token}` } },
+  };
+}
+
+/** Meta's limits, checked before anything is sent: about 1–139, address 256, description 512, email 128, two websites. */
+export function checkedProfile(input: Partial<BusinessProfile>): Omit<BusinessProfile, 'profile_picture_url'> {
+  const text = (value: unknown, max: number, what: string): string => {
+    const v = typeof value === 'string' ? value.trim() : '';
+    if (v.length > max) throw new GraphInputError(`${what} may have at most ${max} characters.`);
+    return v;
+  };
+  const about = text(input.about, 139, 'About');
+  if (!about) throw new GraphInputError('About is required.');
+  const email = text(input.email, 128, 'Email');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new GraphInputError('Email is not a valid address.');
+  const websites = (Array.isArray(input.websites) ? input.websites : []).map((w) => text(w, 256, 'A website')).filter(Boolean);
+  if (websites.length > 2) throw new GraphInputError('At most two websites.');
+  if (websites.some((w) => !/^https?:\/\/\S+$/i.test(w))) throw new GraphInputError('A website must start with http:// or https://.');
+  const vertical = typeof input.vertical === 'string' ? input.vertical : '';
+  if (vertical && !(PROFILE_VERTICALS as readonly string[]).includes(vertical)) throw new GraphInputError('Unknown category.');
+  return { about, address: text(input.address, 256, 'Address'), description: text(input.description, 512, 'Description'), email, websites, vertical };
+}
+
+export function profileUpdateRequest(auth: GraphAuth, phoneNumberId: string, profile: Omit<BusinessProfile, 'profile_picture_url'>, pictureHandle: string | null = null): GraphRequest {
+  return post(auth, `${graphId(phoneNumberId, 'The phone number id')}/whatsapp_business_profile`, {
+    messaging_product: 'whatsapp', ...profile, ...(pictureHandle ? { profile_picture_handle: pictureHandle } : {}),
+  });
+}
+
+/** The profile picture: JPEG or PNG, uploaded through Meta's Resumable Upload API for a handle. */
+export const PICTURE_TYPES = ['image/jpeg', 'image/png'] as const;
+export const PICTURE_MAX_BYTES = 3 * 1024 * 1024;
+
+export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number, type: string): GraphRequest {
+  if (!(PICTURE_TYPES as readonly string[]).includes(type)) throw new GraphInputError('The picture must be JPEG or PNG.');
+  if (!Number.isInteger(bytes) || bytes < 1 || bytes > PICTURE_MAX_BYTES) throw new GraphInputError('The picture must be at most 3 MB.');
+  const name = type === 'image/png' ? 'profile.png' : 'profile.jpg';
+  return {
+    url: `${graphUrl(`${graphId(appId, 'The app id')}/uploads`, auth.version)}?file_name=${name}&file_length=${bytes}&file_type=${encodeURIComponent(type)}`,
+    init: { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } },
+  };
+}
+
+export function uploadBytesRequest(auth: GraphAuth, session: string, body: Uint8Array): GraphRequest {
+  if (!/^upload:[A-Za-z0-9_=-]{1,300}$/.test(session)) throw new GraphInputError('Meta did not start the upload.');
+  return {
+    url: graphUrl(session, auth.version),
+    init: { method: 'POST', headers: { Authorization: `OAuth ${auth.token}`, file_offset: '0' }, body },
+  };
+}

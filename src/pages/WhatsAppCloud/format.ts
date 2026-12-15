@@ -115,3 +115,28 @@ export function lineHealth(facts: HealthFacts | null | undefined, ar: boolean, n
   if (!worst) return facts.quality_rating && facts.quality_rating !== 'UNKNOWN' ? { tone: 'success', label: t('Healthy', 'سليم'), reason: null } : null;
   return { tone: worst[0], label: worst[0] === 'danger' ? t('Needs action', 'يحتاج إجراء') : t('Needs attention', 'يحتاج انتباهاً'), reason: reasons.map(([, text]) => text).join(' ') };
 }
+
+// ---------------------------------------------------------------- the business profile (BusinessProfileCard)
+export const PROFILE_PICTURE_MAX_BYTES = 3 * 1024 * 1024;
+
+/** Meta's categories a company may choose (api/_lib/whatsappCloud/graph.ts PROFILE_VERTICALS); the alcohol, gambling
+ *  and medicine ones are not offered (coordinator decision, owner may reverse), though one already set stays shown. */
+const VERTICALS: [string, string, string][] = [
+  ['PROF_SERVICES', 'Professional services', 'خدمات مهنية'], ['FINANCE', 'Finance', 'خدمات مالية'], ['RETAIL', 'Retail', 'تجزئة'],
+  ['HOTEL', 'Hotels and stays', 'فنادق وإقامة'], ['TRAVEL', 'Travel', 'سفر وسياحة'], ['EVENT_PLAN', 'Event planning', 'تنظيم فعاليات'],
+  ['AUTO', 'Automotive', 'سيارات'], ['BEAUTY', 'Beauty and care', 'تجميل وعناية'], ['APPAREL', 'Clothing', 'أزياء وملابس'],
+  ['EDU', 'Education', 'تعليم'], ['ENTERTAIN', 'Entertainment', 'ترفيه'], ['GROCERY', 'Groceries', 'بقالة'], ['HEALTH', 'Health', 'صحة'],
+  ['RESTAURANT', 'Restaurants', 'مطاعم'], ['GOVT', 'Government', 'جهة حكومية'], ['NONPROFIT', 'Non-profit', 'جهة غير ربحية'], ['OTHER', 'Other', 'أخرى'],
+];
+
+export function profileVerticals(ar: boolean): { value: string; label: string }[] {
+  return [{ value: '', label: ar ? 'بلا تصنيف' : 'No category' }, ...VERTICALS.map(([value, en, arText]) => ({ value, label: ar ? arText : en }))];
+}
+
+/** Why the profile cannot be saved yet, in the words the card shows; null when Meta's limits are met. */
+export function profileProblem(profile: { about: string; email: string; websites: string[] }, ar: boolean): string | null {
+  if (!profile.about.trim()) return ar ? 'اكتب النبذة أولاً.' : 'Write the about line first.';
+  if (profile.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email.trim())) return ar ? 'البريد الإلكتروني غير صحيح.' : 'The email is not valid.';
+  if (profile.websites.some((w) => w.trim() && !/^https?:\/\/\S+$/i.test(w.trim()))) return ar ? 'يبدأ الموقع الإلكتروني بـ https://' : 'A website starts with https://';
+  return null;
+}

@@ -145,9 +145,34 @@ An official line's health is kept current without a click, and read in one verdi
   (`docs/whatsapp/line-alerts.md`).
 - Tests: `src/pages/WhatsAppCloud/lineHealth.test.ts`, `scripts/test-whatsapp-line-health-database.mjs`.
 
-Next pieces of this step, in order:
-- the business profile (photo, about, address, website: new Meta calls and their own permission);
-- the add-a-line checklist.
+## Business profile (step 3, second piece)
+
+What customers see when they open an official number on WhatsApp: the picture, the about line, the description,
+address, email, up to two websites and the category. It lives at Meta; Wassel reads it and saves it back and keeps
+no copy. Built to Meta's published Business Profiles and Resumable Upload references (read 15 Dec 2026), not
+observed live.
+
+- **Where:** a card «ملف النشاط على واتساب» under the chosen line on the official lines page, once Meta has the line
+  active. Fields are edited in place; «حفظ لدى ميتا» saves only a change, then shows the profile as Meta now holds it.
+- **Who:** WhatsApp `whatsapp.lines.profile` (migration `20261218600000_whatsapp_business_profile.sql`), given when
+  the key is added to the roles that connect official numbers (`whatsapp.official.connect`); a replay never gives back
+  a grant the owner removed. It also opens the official lines page.
+- **The route:** `GET/POST /api/whatsapp/cloud-profile` (`api/_lib/whatsappCloud/profile.ts`), served while the switch
+  `businessProfileEnabled` (`src/lib/isolation/whatsappCloud.ts`, on) and an official line route are on.
+  - Meta's limits are checked before anything is sent: about 1–139 characters, description 512, address 256, email
+    128, two `http(s)` websites, one of Meta's categories. The alcohol, gambling and medicine categories are not
+    offered (coordinator decision, owner may reverse); one already set stays shown.
+  - A new picture (JPEG or PNG, up to 3 MB) is uploaded through Meta's Resumable Upload API on this deployment's own
+    app (`VITE_WA_CLOUD_APP_ID`) for a handle, then saved with the fields.
+- **Egress:** `permitsWhatsAppCloud` admits `GET ?fields=…` and `POST` on `/{number}/whatsapp_business_profile`, a
+  `POST` starting an upload on this deployment's app (JPEG or PNG, named `profile.*`) and the `POST` of its bytes to
+  the `upload:` session Meta returned. `permitsWhatsAppCloudLine` and the global Meta transport guard pass a profile
+  call only for the number of this company's open line.
+- Tests: `api/_lib/whatsappCloud/profile.test.ts`, `api/_lib/whatsappCloud/profileEgress.test.ts`,
+  `src/lib/isolation/whatsappCloudProfile.test.ts`, `src/pages/WhatsAppCloud/BusinessProfileCard.render.test.tsx`,
+  `scripts/test-whatsapp-business-profile-database.mjs`.
+
+Next piece of this step: the add-a-line checklist.
 
 Meta's alerts as in-app notices come with «usage and alerts».
 

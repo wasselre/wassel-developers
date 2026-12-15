@@ -1,5 +1,5 @@
 import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from '../whatsappCloud/lines.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
@@ -18,7 +18,8 @@ async function permitsOfficialLine(url: URL, method: string): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
   const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return cloudAccountApproved(account);
-  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url);
+  // A number's messages, registration or business profile: only an open line's number.
+  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url) ?? cloudProfilePhoneNumberId(url);
   return number !== null && cloudNumberApproved(number);
 }
 

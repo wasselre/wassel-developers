@@ -42,7 +42,7 @@ export const WHATSAPP_TAB_ALIASES: SettingsTabAliases = {
 /** What this person may open on the page; each flag is its own permission key (see WhatsAppSettingsPage). */
 export interface WhatsAppAccess {
   connect: boolean; assignLines: boolean; alerts: boolean; assistant: boolean; orderLines: boolean; cancelLines: boolean;
-  viewUsage: boolean; official: boolean; templates: boolean; tags: boolean; flows: boolean; broadcasts: boolean;
+  viewUsage: boolean; official: boolean; /** Edits the business profile customers see on an official number. */ profile?: boolean; templates: boolean; tags: boolean; flows: boolean; broadcasts: boolean;
   /** Whether /api/whatsapp/line-order is served. */
   lineOrderService: boolean;
   /** Whether the company has the staff-number product (module whatsapp_line); absent means yes. */
@@ -66,7 +66,7 @@ export function whatsappLinesParts(can: WhatsAppAccess, panel: (id: WhatsAppPane
     alerts: { id: 'alerts', allowed: line && can.alerts, render: () => panel('alerts') },
   };
   const official = {
-    lines: { id: 'official', allowed: officialOn && (can.connect || can.official), render: () => panel('official', can.official) },
+    lines: { id: 'official', allowed: officialOn && (can.connect || can.official || can.profile === true), render: () => panel('official', can.official) },
     add: { id: 'add-official', allowed: officialOn && can.official, render: () => panel('add-official') },
     // The sign-up readiness card is off this page (Saad, 12 Dec 2026: keep it simple); its check stays for Wassel's own use.
     readiness: { id: 'official-readiness', allowed: false, render: () => panel('official-readiness') },
@@ -138,6 +138,7 @@ export function useWhatsAppAccess(): WhatsAppAccess {
   return {
     connect: useHas('technical', 'connections.manage'),
     assignLines: useHas('whatsapp', 'whatsapp.lines.assign'),
+    profile: useHas('whatsapp', 'whatsapp.lines.profile'),
     alerts: useHas('whatsapp', 'whatsapp.alerts.manage'),
     assistant: useHas('whatsapp', 'whatsapp.assistant.view'),
     orderLines: useHas('whatsapp', 'whatsapp.lines.order'),

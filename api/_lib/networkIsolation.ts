@@ -14,7 +14,7 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup, permitsWhatsAppCloudSignupHealth } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudProfilePhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup, permitsWhatsAppCloudSignupHealth } from '../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
@@ -60,7 +60,8 @@ export async function permitsWhatsAppCloudLine(
   if (!permitsWhatsAppCloud(url, method)) return false;
   const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return accountApproved(account);
-  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url);
+  // A number's messages, registration or business profile: only an open line's number.
+  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url) ?? cloudProfilePhoneNumberId(url);
   return number === null || approved(number);
 }
 

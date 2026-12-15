@@ -147,8 +147,8 @@ interface Applied {
   ok: boolean;
   retry: boolean;
   error: string | null;
-  /** The step was not sent and the run goes on: the customer turned marketing off at WhatsApp. */
-  skipped?: 'marketing_off';
+  /** The step was not sent and the run goes on: the customer has not agreed to marketing, or turned it off at WhatsApp. */
+  skipped?: 'marketing_off' | 'no_consent';
 }
 
 /** A MARKETING template, as Meta classed it for this line's account. */
@@ -159,11 +159,14 @@ async function marketingTemplate(line: CloudLineRecord, name: string, language: 
   return (data as { category?: string } | null)?.category === 'MARKETING';
 }
 
-/** The customer turned marketing off at WhatsApp and has not come back (docs/whatsapp/workspace.md). */
-async function marketingOff(chatWid: string): Promise<boolean> {
-  const { data, error } = await db().from('app_whatsapp_marketing_off').select('chat_wid').eq('chat_wid', chatWid).is('back_at', null).maybeSingle();
-  if (error) throw new Error(`Marketing off: ${error.message}`);
-  return !!data;
+/**
+ * Agreed to marketing now: an agreement recorded and not withdrawn, no stop, and marketing not turned off at WhatsApp
+ * (app_whatsapp_marketing_consent, docs/whatsapp/workspace.md "Consent").
+ */
+async function marketingConsent(chatWid: string): Promise<boolean> {
+  const { data, error } = await db().rpc('app_whatsapp_marketing_consent', { p_chat_wid: chatWid });
+  if (error) throw new Error(`Consent: ${error.message}`);
+  return data === true;
 }
 
 /** Meta's 131050 on a flow's template: recorded as for a broadcast, so later marketing skips them too. */
@@ -220,9 +223,9 @@ async function applyAction(run: RunRow, line: CloudLineRecord, action: FlowActio
         sent = await sendCloudList(line, phone, { body: action.text, header: action.header, footer: action.footer }, action.button, action.rows, reference);
         break;
       case 'template':
-        // A marketing step is not sent to a customer who turned marketing off; the run goes on (as a broadcast skips).
-        if (await marketingTemplate(line, action.name, action.language) && await marketingOff(run.chat_wid)) {
-          return { ok: true, retry: false, error: null, skipped: 'marketing_off' };
+        // A marketing step goes only to a customer who agreed to marketing; the run goes on (as a broadcast skips).
+        if (await marketingTemplate(line, action.name, action.language) && !await marketingConsent(run.chat_wid)) {
+          return { ok: true, retry: false, error: null, skipped: 'no_consent' };
         }
         sent = await sendCloudTemplate(line, phone, { name: action.name, language: action.language, bodyParams: action.params, shape: action.shape ?? null }, reference);
         break;
@@ -340,7 +343,7 @@ export async function advanceRun(runId: string, leaseToken: string, input: FlowI
     for (const action of step.actions) {
       if (!(await stillMine(run, leaseToken, now))) return;
       const applied = await applyAction({ ...run, state }, line, action, tags);
-      if (applied.skipped === 'marketing_off') {
+      if (applied.skipped) {
         // Counted on the run, so the flow's card says how many marketing steps did not go and why.
         const { error: skipError } = await db().rpc('app_whatsapp_flow_run_marketing_skipped', { p_run: run.id, p_lease: leaseToken });
         if (skipError) throw new Error(`Flow runs: ${skipError.message}`);

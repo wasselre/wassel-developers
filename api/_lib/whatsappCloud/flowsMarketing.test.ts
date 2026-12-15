@@ -1,5 +1,5 @@
-// A flow's marketing template step for a customer who turned marketing off at WhatsApp (docs/whatsapp/workspace.md
-// "Marketing turned off at WhatsApp"): not sent, counted on the run, and the run goes on to its next step.
+// A flow's marketing template step for a customer who has not agreed to marketing (docs/whatsapp/workspace.md
+// "Consent"): not sent, counted on the run, and the run goes on to its next step.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HaberchatError } from '../whatsappTypes.js';
 
@@ -36,15 +36,17 @@ const graph = { version: 1, start: 'tpl', nodes: [
 const run = { id: 'r1', flow_id: 'f1', session_name: 'app_official', chat_wid: '966511111111@c.us', chat_record_id: 'c1', contact_name: null,
   status: 'running', state: { node: 'tpl', waiting: null, vars: {}, steps: 0 }, lease_token: 't1' };
 
+const consent = (agreed: boolean) => f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_whatsapp_marketing_consent' ? agreed : null, error: null }));
+
 beforeEach(() => {
-  f.rpc.mockReset().mockResolvedValue({ data: null, error: null }); f.updates = []; f.upserts = []; f.lists = {}; f.line.mockReset().mockResolvedValue(line); f.send.mockReset();
+  f.rpc.mockReset(); consent(true); f.updates = []; f.upserts = []; f.lists = {}; f.line.mockReset().mockResolvedValue(line); f.send.mockReset();
   f.rows = { app_whatsapp_flow_runs: run, app_whatsapp_flows: { id: 'f1', status: 'active', published_graph: graph } };
 });
 
 describe('a marketing step in a flow', () => {
-  it('is not sent to a customer who turned marketing off; it is counted and the run goes on', async () => {
+  it('is not sent to a customer who has not agreed to marketing; it is counted and the run goes on', async () => {
     f.rows.app_whatsapp_templates = { category: 'MARKETING' };
-    f.rows.app_whatsapp_marketing_off = { chat_wid: run.chat_wid };
+    consent(false);
     await advanceRun('r1', 't1', { type: 'none' });
     // Both templates read as marketing here, so neither goes; each is counted.
     expect(f.send).not.toHaveBeenCalled();
@@ -53,15 +55,16 @@ describe('a marketing step in a flow', () => {
     expect(f.updates.filter((u) => u.table === 'app_whatsapp_flow_runs').at(-1)!.patch).toMatchObject({ status: 'done' });
   });
 
-  it('still goes when the template is not marketing, or the customer did not turn marketing off', async () => {
+  it('still goes when the template is not marketing, or the customer agreed', async () => {
     f.send.mockResolvedValue({ ok: true, wid: 'wamid.1' });
     f.rows.app_whatsapp_templates = { category: 'UTILITY' };
-    f.rows.app_whatsapp_marketing_off = { chat_wid: run.chat_wid };
+    consent(false);
     await advanceRun('r1', 't1', { type: 'none' });
     expect(f.send).toHaveBeenCalledTimes(2);
     f.send.mockClear();
     f.rows.app_whatsapp_templates = { category: 'MARKETING' };
-    delete f.rows.app_whatsapp_marketing_off;
+    consent(true);
+    expect(f.rpc).not.toHaveBeenCalledWith('app_whatsapp_marketing_consent', expect.anything());
     await advanceRun('r1', 't1', { type: 'none' });
     expect(f.send).toHaveBeenCalledTimes(2);
   });

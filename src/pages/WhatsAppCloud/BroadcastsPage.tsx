@@ -128,6 +128,8 @@ export default function BroadcastsPage() {
   const [reachFailed, setReachFailed] = useState(false);
   const [reachAttempt, setReachAttempt] = useState(0);
   const [optedOut, setOptedOut] = useState(0);
+  // A marketing template leaves out those who have not agreed to marketing (docs/whatsapp/workspace.md "Consent").
+  const [withoutConsent, setWithoutConsent] = useState(0);
   const [when, setWhen] = useState('');
   const [review, setReview] = useState<Review | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -189,13 +191,17 @@ export default function BroadcastsPage() {
     if (audience.resend_of && !hasResendKey) { setReach(null); setOptedOut(0); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
-      void audienceCount(audience).then((result) => { if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); } }).catch((error: unknown) => {
+      const template = draft.session_name && draft.template_name && draft.template_language
+        ? { session: draft.session_name, name: draft.template_name, language: draft.template_language } : undefined;
+      void audienceCount(audience, template).then((result) => {
+        if (alive) { setReach(result.count); setOptedOut(Number(result.opted_out) || 0); setWithoutConsent(Number(result.without_consent) || 0); }
+      }).catch((error: unknown) => {
         console.error('[broadcasts] audience:', error);
         if (alive) { setReach(null); setReachFailed(true); }
       });
     }, 400);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [draft?.audience, reachAttempt, hasResendKey]);
+  }, [draft?.audience, draft?.session_name, draft?.template_name, draft?.template_language, reachAttempt, hasResendKey]);
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setMessage(null);
@@ -374,7 +380,9 @@ export default function BroadcastsPage() {
             <p className="broadcasts-reach self-end" aria-live="polite"><Users size={20} aria-hidden="true" /><span>{draft.audience.resend_of && !hasResendKey ? t('Sending again needs its own permission, which you do not have.', 'إعادة الإرسال تحتاج صلاحية خاصة لا تملكها.')
                 : reachFailed ? t('The customers could not be counted.', 'تعذّر عدّ العملاء.') : reach === null ? (draft.audience.resend_of ? t('Counting…', 'جارٍ العدّ…') : t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.')) : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}
               {reachFailed && <Button tone="quiet" onClick={() => setReachAttempt((value) => value + 1)}>{t('Try again', 'أعد المحاولة')}</Button>}
-              {reach !== null && optedOut > 0 && !draft.audience.resend_of && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}</span></p>
+              {reach !== null && optedOut > 0 && !draft.audience.resend_of && <span className="broadcasts-reach__out">{t(`Left out: ${count(optedOut, false)} asked to stop`, `مستبعدون: ${count(optedOut, true)} طلبوا الإيقاف`)}</span>}
+              {reach !== null && withoutConsent > 0 && <span className="broadcasts-reach__out" data-reach-no-consent>{t(`A marketing message: ${count(withoutConsent, false)} left out who have not agreed to marketing`,
+                `رسالة تسويقية: يُستبعد ${count(withoutConsent, true)} لم يوافقوا على التسويق`)}</span>}</span></p>
           </div>
           <div className="broadcasts-actions">
             <Button tone={review ? 'secondary' : 'main'} icon={<Send />} disabled={busy} disabledReason={missing || undefined} onClick={prepareReview}>{t('Review cost', 'مراجعة التكلفة')}</Button>

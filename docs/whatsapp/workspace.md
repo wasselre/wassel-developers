@@ -403,9 +403,49 @@ from the send or a later receipt, records the chat in `app_whatsapp_marketing_of
   `app_whatsapp_flow_run_marketing_skipped`), and the flow's card adds «رسائل تسويقية لم تُرسل لأن العملاء أوقفوا
   التسويق في واتساب: N» to its last 30 days.
 
-Next piece of this step: consent.
-
 Meta's alerts as in-app notices come with «usage and alerts».
+
+## Consent (step 3, sixth piece)
+
+Section «جهات الاتصال والموافقات» (`/whatsapp-workspace/consent`, page `whatsapp_consent`). Migration
+`20261222100000_whatsapp_consent.sql`. Owner decision 2: imported customers are not counted as agreed. Marketing
+reaches only customers with an agreement on record. Service messages are not affected.
+
+Keys, both WhatsApp kind, module Sales (`config/modules.json`, as `whatsapp.inbox.`):
+- `whatsapp.consent.view`: opens the section and the chat's «الموافقة على التسويق». Seeded to roles that hold
+  `whatsapp.inbox.view`, `broadcasts.view` or `broadcasts.send`.
+- `whatsapp.consent.manage`: records and withdraws an agreement, and edits the company's stop words. Seeded to roles
+  that hold `broadcasts.send`, and to WhatsApp roles that follow a Sales role holding `conversations.send`.
+
+The record, `app_whatsapp_opt_ins` (one row per conversation), keeps how (`chat`, `call`, `in_person`, `written`,
+`keyword`), the words the customer agreed to (3–500 characters, required except for the start word), who recorded it
+and when, and a withdrawal with who and how (`person` or `stop`). `app_whatsapp_consent_log` keeps every agreement and
+withdrawal and is never changed. Nobody writes either table directly: `app_whatsapp_consent_record` and
+`app_whatsapp_consent_withdraw` check the manage key and that the person can open the conversation.
+
+A customer has agreed when the record is active, they have not asked to stop and WhatsApp has not reported marketing
+off (131050). A stop word withdraws the agreement (how `stop`). The start word records a new one (how `keyword`).
+Recording over a stop is refused (WS409): the stop line's way back or the customer's start word comes first.
+
+Where it applies, all in the database so the browser cannot skip it:
+- Broadcasts: the audience gets `consent_required` from the template's own category (MARKETING) when it is scheduled
+  and estimated. The claim skips a customer without an agreement with reason `no_consent` («لم تُرسل: لم يوافق
+  العميل على الرسائل التسويقية»). `app_whatsapp_broadcast_reach` gives the count, how many are left out for no
+  agreement, and how many asked to stop; the broadcast form shows that line before review.
+- Flows: a MARKETING template step is skipped with `no_consent` (`app_whatsapp_marketing_consent`, service only), and
+  the flow page counts those skips.
+
+The section lists four groups, each with its count: agreed, withdrawn, asked to stop, and marketing off in WhatsApp.
+Only conversations the person may open are listed. A row opens the consent window and, for someone who may open chats,
+the conversation. The same window opens from the chat's tools («الموافقة على التسويق»), except in an operations chat.
+
+Start and stop words: the built-in words show locked. The company's own words are edited here with the manage key
+(`app_whatsapp_consent_words_save`, versioned; a change made meanwhile is refused and nothing is saved). They are the
+same list as the assistant's settings. The start words (`OPT_BACK_WORDS`) are fixed.
+
+Coordinator decisions (owner may reverse): the chat entry is a tool in «أدوات» and the chat actions, not a line in
+every chat; a person without the manage key sees the state but no action; the wording box starts with a plain
+default the person edits.
 
 ## The assistant: buy or rent (shared unit, owner 15 Dec 2026)
 

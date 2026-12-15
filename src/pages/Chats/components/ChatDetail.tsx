@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useNavigate } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
 import { useChatsBasePath } from '../chatsBasePath';
-import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw, KeyRound } from 'lucide-react';
+import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw, KeyRound, BadgeCheck } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
 import type { AppRecord } from '@/types';
@@ -42,7 +42,8 @@ import OfficerIntakeModal from './OfficerIntakeModal';
 import LogInteractionModal from './LogInteractionModal';
 import QuickAppointmentModal from '@/pages/Followups/components/QuickAppointmentModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
-import ChatToolsMenu from './ChatToolsMenu';
+import ChatToolsMenu, { consentHint, consentLabel } from './ChatToolsMenu';
+import MarketingConsent from './MarketingConsent';
 import ChatTaskBar from './ChatTaskBar';
 import type { ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
 import { taskTypeLabel, useChatOutcomeSuggestion } from '../lib/useChatOutcomeSuggestion';
@@ -461,6 +462,11 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   // Project-officer capture (unlinked chat → save a developer/marketer officer).
   const [showOfficerIntake, setShowOfficerIntake] = useState(false);
   const [showRouteToLeasing, setShowRouteToLeasing] = useState(false);
+  // «الموافقة على التسويق»: for whoever holds a WhatsApp consent key (docs/whatsapp/workspace.md "Consent").
+  const [showConsent, setShowConsent] = useState(false);
+  const canConsentView = useHas('whatsapp', 'whatsapp.consent.view');
+  const canConsentManage = useHas('whatsapp', 'whatsapp.consent.manage');
+  const canConsent = canConsentView || canConsentManage;
   const canRouteToLeasing = useCanRouteToLeasing();
   // "Log an interaction" — record an off-task call/visit result.
   const [showLogInteraction, setShowLogInteraction] = useState(false);
@@ -695,6 +701,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     // A renter goes to Property Management «التأجير والعقود»; never from an internal operations conversation.
     // A chat with no number and no client has nobody for the leasing team to reach (review BW m3).
     onRouteToLeasing: canRouteToLeasing && !operationsChat && (phone || clientLinkId) ? () => setShowRouteToLeasing(true) : null,
+    onMarketingConsent: canConsent && !operationsChat && chatWid ? () => setShowConsent(true) : null,
   };
 
   // The header-collapse only takes effect on desktop (the mobile header is
@@ -1004,6 +1011,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         />
       )}
 
+      {chatWid && <MarketingConsent open={showConsent} chatWid={chatWid} onClose={() => setShowConsent(false)} />}
       {/* «تحويل لفريق التأجير»: a real name only, never the number the chat shows in its place (review UI-RTL-1). */}
       <RouteToLeasingOverlay
         open={showRouteToLeasing}
@@ -1239,6 +1247,7 @@ function CrmActions({
   onContactIntake,
   onOfficerIntake,
   onRouteToLeasing,
+  onMarketingConsent,
   layout,
   close,
   compact = false,
@@ -1267,6 +1276,8 @@ function CrmActions({
   onOfficerIntake: () => void;
   /** «تحويل لفريق التأجير»: null when the person may not, the company does not rent, or it is an operations chat. */
   onRouteToLeasing: (() => void) | null;
+  /** «الموافقة على التسويق»: null without a WhatsApp consent key, or on an operations chat. */
+  onMarketingConsent: (() => void) | null;
   layout: 'inline' | 'sheet';
   clientId?: string | null;
   close?: () => void;
@@ -1330,6 +1341,7 @@ function CrmActions({
             onBookAppointment={run(onBookAppointment)}
             onRecordVisit={run(onRecordVisit)}
             onRouteToLeasing={onRouteToLeasing ? run(onRouteToLeasing) : undefined}
+            onMarketingConsent={onMarketingConsent ? run(onMarketingConsent) : undefined}
           />
           {action('agent', <Sparkles />, isAr ? 'مراجعة المساعد' : 'Agent review', onAgentReview)}
         </>
@@ -1342,6 +1354,7 @@ function CrmActions({
           {!matchedOfficer && action('add-officer', <UserCheck />, isAr ? 'إضافة كمسؤول مشروع' : 'Add as project officer', onOfficerIntake,
             isAr ? 'حفظ الرقم كمسؤول مشروع (من مطوّر أو مسوّق) ننسّق معه الزيارات' : 'Save this number as a developer/marketer project officer we coordinate visits with')}
           {onRouteToLeasing && action('leasing', <KeyRound />, routeToLeasingLabel(isAr ? 'ar' : 'en'), onRouteToLeasing, routeToLeasingHint(isAr ? 'ar' : 'en'))}
+          {onMarketingConsent && action('consent', <BadgeCheck />, consentLabel(isAr ? 'ar' : 'en'), onMarketingConsent, consentHint(isAr ? 'ar' : 'en'))}
         </>
       )}
     </div>

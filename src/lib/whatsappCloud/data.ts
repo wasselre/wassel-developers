@@ -352,7 +352,21 @@ export function saveBroadcast(b: Partial<CloudBroadcast>): Promise<CloudBroadcas
   return rpc('app_whatsapp_broadcast_save', { p_broadcast: { id, name, session_name, template_name, template_language, params, audience, version } });
 }
 
-export function audienceCount(audience: Audience): Promise<{ count: number; opted_out: number }> {
+export interface AudienceReach {
+  /** Who would receive it. With a marketing template, only those who agreed to marketing. */
+  count: number;
+  opted_out: number;
+  /** With a template: everyone the audience matches, and how many a marketing template leaves out for no agreement. */
+  matched?: number;
+  without_consent?: number;
+  marketing?: boolean;
+}
+
+/** The audience's count; with the draft's line and template, the database also applies marketing consent. */
+export function audienceCount(audience: Audience, template?: { session: string; name: string; language: string }): Promise<AudienceReach> {
+  if (template?.session && template.name && template.language) {
+    return rpc('app_whatsapp_broadcast_reach', { p_audience: audience, p_session: template.session, p_template: template.name, p_language: template.language });
+  }
   return rpc('app_whatsapp_broadcast_audience', { p_audience: audience });
 }
 

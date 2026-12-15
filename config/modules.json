@@ -154,6 +154,7 @@
         "sw_unanswered",
         "sw_whatsapp",
         "whatsapp_inbox",
+        "whatsapp_consent",
         "sw_work_queue"
       ],
       "apiPrefixes": [
@@ -183,6 +184,7 @@
         { "kind": "sales", "prefix": "templates." },
         { "kind": "whatsapp", "prefix": "whatsapp.automations." },
         { "kind": "whatsapp", "prefix": "whatsapp.broadcasts." },
+        { "kind": "whatsapp", "prefix": "whatsapp.consent." },
         { "kind": "whatsapp", "prefix": "whatsapp.inbox." },
         { "kind": "whatsapp", "prefix": "whatsapp.lines.assign" },
         { "kind": "whatsapp", "prefix": "whatsapp.tags." },

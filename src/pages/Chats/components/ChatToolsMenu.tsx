@@ -9,7 +9,7 @@
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Wrench, NotebookPen, CalendarPlus, MapPin, KeyRound, type LucideIcon } from 'lucide-react';
+import { Wrench, NotebookPen, CalendarPlus, MapPin, KeyRound, BadgeCheck, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useStandardLanguage } from '@/components/ui/standard/language';
@@ -23,6 +23,8 @@ export interface ChatToolsMenuProps {
   onRecordVisit: () => void;
   /** «تحويل لفريق التأجير» (shared unit, docs/shared-unit.md): only for a holder of the key in a company that rents. */
   onRouteToLeasing?: () => void;
+  /** «الموافقة على التسويق» (docs/whatsapp/workspace.md "Consent"): only for a holder of a WhatsApp consent key. */
+  onMarketingConsent?: () => void;
   /** List the tools in place (inside the phone's actions sheet) instead of a button that opens them. */
   inline?: boolean;
 }
@@ -35,7 +37,13 @@ interface Item {
   onSelect: () => void;
 }
 
-export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, onRouteToLeasing, inline = false }: ChatToolsMenuProps) {
+/** The consent tool's words, shared with the chat's actions when no client is linked. */
+export const consentLabel = (language: 'ar' | 'en') => (language === 'ar' ? 'الموافقة على التسويق' : 'Marketing consent');
+export const consentHint = (language: 'ar' | 'en') => (language === 'ar'
+  ? 'هل وافق العميل على الرسائل التسويقية، وتسجيل موافقته'
+  : 'Whether the customer agreed to marketing messages, and recording it');
+
+export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, onRouteToLeasing, onMarketingConsent, inline = false }: ChatToolsMenuProps) {
   const { t } = useTranslation();
   const language = useStandardLanguage();
   const [open, setOpen] = useState(false);
@@ -45,6 +53,7 @@ export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onR
     { key: 'appt', icon: CalendarPlus, label: t('chats.tools.book_appointment'), hint: t('chats.tools.book_appointment_hint'), onSelect: onBookAppointment },
     { key: 'visit', icon: MapPin, label: t('chats.tools.record_visit'), hint: t('chats.tools.record_visit_hint'), onSelect: onRecordVisit },
     ...(onRouteToLeasing ? [{ key: 'leasing', icon: KeyRound, label: routeToLeasingLabel(language), hint: routeToLeasingHint(language), onSelect: onRouteToLeasing }] : []),
+    ...(onMarketingConsent ? [{ key: 'consent', icon: BadgeCheck, label: consentLabel(language), hint: consentHint(language), onSelect: onMarketingConsent }] : []),
   ];
 
   const list = (

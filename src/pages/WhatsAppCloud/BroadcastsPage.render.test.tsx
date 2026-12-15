@@ -298,7 +298,7 @@ describe('campaign results, copies and going back to drafts', () => {
     await click(view, 'Send again');
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     expect(view.root.find((node) => node.type === 'input' && node.props.value === 'Visit reminders, sent again')).toBeTruthy();
-    expect(f.audienceCount).toHaveBeenLastCalledWith({ include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: draft.id });
+    expect(f.audienceCount.mock.lastCall?.[0]).toEqual({ include_tags: [], exclude_tags: [], wrote_within_days: null, resend_of: draft.id });
     expect(text(view.root)).toContain('Those "Visit reminders" did not reach for a reason that can pass.');
     expect(text(view.root)).not.toContain('Only customers who wrote within');
     expect(f.saveBroadcast).not.toHaveBeenCalled();
@@ -407,5 +407,14 @@ describe('campaign results, copies and going back to drafts', () => {
     await open(view);
     expect(text(view.root)).toContain('Customers: 40');
     expect(text(view.root)).toContain('Left out: 3 asked to stop');
+  });
+
+  it('asks the count with the draft\'s template and says how many a marketing one leaves out for no agreement', async () => {
+    f.audienceCount.mockResolvedValue({ count: 12, opted_out: 0, matched: 40, without_consent: 28, marketing: true });
+    const view = await mount();
+    await open(view);
+    expect(f.audienceCount.mock.lastCall?.[1]).toEqual({ session: draft.session_name, name: draft.template_name, language: draft.template_language });
+    expect(text(view.root)).toContain('Customers: 12');
+    expect(text(view.root)).toContain('A marketing message: 28 left out who have not agreed to marketing');
   });
 });

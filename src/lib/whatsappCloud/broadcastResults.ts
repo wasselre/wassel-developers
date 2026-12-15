@@ -114,6 +114,7 @@ const SKIPPED: Record<string, Words> = {
   broadcast_stopped: ['Left out: the broadcast was stopped before their turn.', 'لم تُرسل: أُوقفت الرسالة الجماعية قبل دوره.'],
   template_changed: ['Left out: the template changed before their turn.', 'لم تُرسل: تغيّر القالب قبل دوره.'],
   marketing_off: ['Left out: the customer turned off marketing messages in WhatsApp.', 'لم تُرسل: أوقف العميل الرسائل التسويقية من واتساب.'],
+  no_consent: ['Left out: the customer has not agreed to marketing messages.', 'لم تُرسل: لم يوافق العميل على الرسائل التسويقية.'],
 };
 
 /** Failures that can pass (Meta held it back, too many in a short time, the sending speed, Meta down or in

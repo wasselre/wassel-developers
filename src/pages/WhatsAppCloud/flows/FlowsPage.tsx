@@ -239,10 +239,10 @@ function FlowCard({ flow, stats, ar, canManage, busy, lineNames, onOpen, onToggl
             <Num>{t(`${count(stats.started, false)} started · ${count(stats.live, false)} now · ${count(stats.done, false)} finished · ${count(stats.handed_off, false)} to a person · ${count(stats.failed, false)} failed`,
               `${count(stats.started, true)} بدأ · ${count(stats.live, true)} الآن · ${count(stats.done, true)} اكتمل · ${count(stats.handed_off, true)} لموظف · ${count(stats.failed, true)} تعثّر`)}</Num>
           ) : t('no runs', 'لم يعمل')}
-          {/* In the same 30 days: marketing steps the flow did not send, because those customers turned marketing off. */}
+          {/* In the same 30 days: marketing steps the flow did not send, because those customers have not agreed to marketing. */}
           {stats && (stats.marketing_skipped ?? 0) > 0 && (
-            <span data-flow-marketing-skipped>{' · '}<Num>{t(`Marketing messages not sent because those customers turned marketing off in WhatsApp: ${count(stats.marketing_skipped!, false)}`,
-              `رسائل تسويقية لم تُرسل لأن العملاء أوقفوا التسويق في واتساب: ${count(stats.marketing_skipped!, true)}`)}</Num></span>
+            <span data-flow-marketing-skipped>{' · '}<Num>{t(`Marketing messages not sent because the customers have not agreed to marketing: ${count(stats.marketing_skipped!, false)}`,
+              `رسائل تسويقية لم تُرسل لعدم موافقة العملاء على التسويق: ${count(stats.marketing_skipped!, true)}`)}</Num></span>
           )}
         </div>
       </dl>

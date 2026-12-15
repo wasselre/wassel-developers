@@ -1,0 +1,193 @@
+/**
+ * Migration 20261222100000_whatsapp_consent on the real migrations, in a throwaway database: a customer's agreement to
+ * marketing is recorded with how, wording, who and when; a marketing broadcast reaches only those who agreed (the
+ * count, the estimate, scheduling and the claim), a utility one everyone; STOP withdraws it and START records it.
+ * Synthetic data only; nothing is sent.
+ */
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { PGlite } from '@electric-sql/pglite';
+// @ts-expect-error A plain script helper, shared with no build.
+import { bootAssistantDatabase, PEOPLE } from '../../../scripts/lib/assistant-database.mjs';
+import { prepareSignupDatabase, SIGNUP_WABA } from './signupTestDatabase';
+
+const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8');
+const LINE = 'app_cloud_a';
+
+let db: PGlite;
+const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows;
+const scalar = async <T = unknown>(sql: string, args: unknown[] = []): Promise<T> => Object.values((await q<Record<string, T>>(sql, args))[0] ?? { v: null })[0] as T;
+const as = async <T>(user: string, run: () => Promise<T>): Promise<T> => {
+  await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
+  try { return await run(); } finally { await db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`); }
+};
+const service = async <T>(run: () => Promise<T>): Promise<T> => { await db.exec('SET ROLE service_role'); try { return await run(); } finally { await db.exec('RESET ROLE'); } };
+
+let seq = 100;
+interface Customer { chat: string; wid: string }
+async function customer(visible: string[] = [PEOPLE.manager]): Promise<Customer> {
+  const n = seq++;
+  const wid = `96650${String(n).padStart(7, '0')}@c.us`;
+  const chat = crypto.randomUUID();
+  await q('insert into records(id,model_id,data) select $1, id, $2::jsonb from models where name=$3', [chat, JSON.stringify({ wid, visible_to: visible }), 'chats']);
+  return { chat, wid };
+}
+async function broadcast(template: string, people: Customer[], status = 'scheduled'): Promise<string> {
+  const id = await scalar<string>(`insert into app_whatsapp_broadcasts(name, session_name, template_name, template_language, status, scheduled_at, total)
+    values ('Launch', $1, $2, 'ar', $3, now() - interval '1 minute', $4) returning id`, [LINE, template, status, people.length]);
+  for (const c of people) await q('insert into app_whatsapp_broadcast_recipients(broadcast_id, chat_wid, chat_record_id, name) values ($1,$2,$3,$4)', [id, c.wid, c.chat, 'Customer']);
+  return id;
+}
+const claim = async () => (await service(() => q<{ chat_wid: string }>('select * from public.app_whatsapp_broadcast_claim(50)'))).map((r) => r.chat_wid);
+const recipient = async (id: string, c: Customer) => (await q<{ status: string; error: unknown }>('select status, error from app_whatsapp_broadcast_recipients where broadcast_id=$1 and chat_wid=$2', [id, c.wid]))[0];
+const offRow = async (c: Customer) => (await q<{ off_at: Date; back_at: Date | null; back_how: string | null; back_by: string | null }>(
+  'select off_at, back_at, back_how, back_by from app_whatsapp_marketing_off where chat_wid=$1', [c.wid]))[0];
+/** Meta refused the marketing message with 131050: from the send (meta_code) or a receipt (code). */
+async function refused(c: Customer, via: 'send' | 'receipt' = 'receipt'): Promise<void> {
+  const id = await broadcast('launch', [c], 'sending');
+  await q(`update app_whatsapp_broadcast_recipients set status = 'sending', claimed_at = now() where broadcast_id = $1`, [id]);
+  if (via === 'send') {
+    await service(() => q(`select public.app_whatsapp_broadcast_sent($1,$2,null,'{"code":"RECIPIENT_UNAVAILABLE","meta_code":131050}'::jsonb,false)`, [id, c.wid]));
+  } else {
+    const message = `wamid.${seq++}`;
+    await service(() => q('select public.app_whatsapp_broadcast_sent($1,$2,$3,null,false)', [id, c.wid, message]));
+    await service(() => q(`select public.app_whatsapp_broadcast_ack($1,'failed','{"code":131050}'::jsonb)`, [message]));
+  }
+}
+
+beforeAll(async () => {
+  db = await bootAssistantDatabase('./');
+  await prepareSignupDatabase(db);
+  for (const name of ['20261112701000_whatsapp_broadcast_settle_late.sql', '20261112701200_whatsapp_broadcast_spend.sql']) await db.exec(migration(name));
+  const retired = migration('20261213120000_wa_agent_retired_client.sql');
+  const from = retired.indexOf('CREATE OR REPLACE FUNCTION app_private.client_is_retired');
+  const end = 'REVOKE ALL ON FUNCTION app_private.client_is_retired(uuid) FROM PUBLIC, anon, authenticated;';
+  await db.exec(retired.slice(from, retired.indexOf(end) + end.length));
+  await db.exec(migration('20261213170000_whatsapp_broadcasts_skip_retired.sql'));
+  await db.exec(migration('20261219600000_whatsapp_broadcast_results.sql'));
+  // The way back after a stop (20261214100000) needs the assistant's tables; its table and the chats of a chat stand in.
+  await db.exec(`CREATE TABLE IF NOT EXISTS public.app_whatsapp_opt_backs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_wid text NOT NULL,
+      chat_record_id uuid, client_id uuid, how text NOT NULL, message_id text, done_by uuid, stopped_at timestamptz, back_at timestamptz NOT NULL);
+    CREATE OR REPLACE FUNCTION app_private.wa_chat_records(p_chat text) RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER AS
+      $f$ SELECT coalesce(array_agg(r.id), '{}') FROM public.records r WHERE r.data->>'wid' = p_chat $f$;`);
+  await db.exec(migration('20261221200000_whatsapp_marketing_off.sql'));
+  await db.exec(`GRANT SELECT ON public.chat_messages TO authenticated;
+    CREATE POLICY test_visible ON public.records FOR SELECT TO authenticated USING (data->'visible_to' ? auth.uid()::text);`);
+  const sales = await scalar<string>("select id from app_workspaces where kind='sales'");
+  const role = await scalar<string>('select id from app_workspace_roles where workspace_id=$1 and key=$2', [sales, 'manager']);
+  await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [sales, 'member_save', JSON.stringify({ user_id: PEOPLE.manager, role_ids: [role] })]));
+  await q(`insert into app_whatsapp_templates(template_id, waba_id, name, language, category, status) values
+    ('900001', $1, 'launch', 'ar', 'MARKETING', 'APPROVED'), ('900002', $1, 'reminder', 'ar', 'UTILITY', 'APPROVED')`, [SIGNUP_WABA]);
+  // The WhatsApp workspace (20261218400000) is outside this chain: its kind stands in, with a role for the manager.
+  await db.exec(`ALTER TABLE app_permission_catalog DROP CONSTRAINT IF EXISTS app_permission_catalog_workspace_kind_check;
+    ALTER TABLE app_workspaces DROP CONSTRAINT IF EXISTS app_workspaces_kind_check;
+    ALTER TABLE app_workspace_roles ADD COLUMN IF NOT EXISTS follows_role_id uuid;
+    INSERT INTO app_workspaces(kind, name_en, name_ar) VALUES ('whatsapp', 'WhatsApp', 'واتساب');`);
+  await db.exec(migration('20261221100000_whatsapp_broadcast_resend.sql'));
+  await db.exec(migration('20261221800000_whatsapp_flows_marketing_estimate.sql'));
+  await db.exec(migration('20261222100000_whatsapp_consent.sql'));
+  const wa = await scalar<string>("select id from app_workspaces where kind='whatsapp'");
+  const waRole = await scalar<string>(`insert into app_workspace_roles(workspace_id, key, name_ar, name_en) values ($1, 'campaigns', 'الحملات', 'Campaigns') returning id`, [wa]);
+  await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'whatsapp.consent.manage', 'all'), ($1, 'whatsapp.consent.view', 'all')`, [waRole]);
+  await as(PEOPLE.owner, () => scalar('select public.app_access_save($1,$2,$3)', [wa, 'member_save', JSON.stringify({ user_id: PEOPLE.manager, role_ids: [waRole] })]));
+}, 180_000);
+afterAll(async () => { await db?.close(); });
+
+beforeEach(async () => {
+  await db.exec(`DELETE FROM app_whatsapp_broadcasts; DELETE FROM app_whatsapp_marketing_off; DELETE FROM app_whatsapp_opt_backs;
+    DELETE FROM app_whatsapp_opt_outs; DELETE FROM app_whatsapp_opt_ins; DELETE FROM app_whatsapp_consent_log;`);
+});
+
+const agree = (c: Customer, how = 'call', wording = 'Offers on new projects by WhatsApp') =>
+  as(PEOPLE.manager, () => scalar('select public.app_whatsapp_consent_record($1,$2,$3)', [c.wid, how, wording]));
+async function draft(template: string, tag: string): Promise<string> {
+  return scalar<string>(`insert into app_whatsapp_broadcasts(name, session_name, template_name, template_language, status, audience)
+    values ('Fair', $1, $2, 'ar', 'draft', $3) returning id`, [LINE, template, JSON.stringify({ include_tags: [tag], exclude_tags: [], wrote_within_days: null })]);
+}
+async function tagged(people: Customer[]): Promise<string> {
+  const tag = await scalar<string>(`insert into app_whatsapp_tags(key, label_ar, label_en) values ($1, 'معرض', 'Fair') returning id`, [`t${seq++}`]);
+  for (const c of people) await q('insert into app_whatsapp_chat_tags(chat_record_id, chat_wid, tag_id) values ($1,$2,$3)', [c.chat, c.wid, tag]);
+  return tag;
+}
+const reach = (tag: string, template: string) => as(PEOPLE.manager, () => scalar<Record<string, number | boolean>>(
+  'select public.app_whatsapp_broadcast_reach($1,$2,$3,$4)', [JSON.stringify({ include_tags: [tag], exclude_tags: [], wrote_within_days: null }), LINE, template, 'ar']));
+
+describe('consent to marketing (migration 20261222100000)', () => {
+  it('seeds its two keys to whoever sends campaigns, and records each agreement with how, wording and who', async () => {
+    expect(await scalar<number>("select count(*)::int from app_permission_catalog where key in ('whatsapp.consent.view','whatsapp.consent.manage')")).toBe(2);
+    const c = await customer();
+    await agree(c, 'in_person', 'Offers by WhatsApp, signed at the sales office');
+    expect((await q('select how, wording, recorded_by, withdrawn_at from app_whatsapp_opt_ins where chat_wid=$1', [c.wid]))[0])
+      .toEqual({ how: 'in_person', wording: 'Offers by WhatsApp, signed at the sales office', recorded_by: PEOPLE.manager, withdrawn_at: null });
+    expect(await scalar<number>("select count(*)::int from app_whatsapp_consent_log where chat_wid=$1 and action='agreed'", [c.wid])).toBe(1);
+    await expect(agree(c, 'call', 'x')).rejects.toThrow(/agreed to is required/);
+    await expect(agree(c, 'import', 'Imported list')).rejects.toThrow(/How they agreed/);
+    // Without the key, and for a conversation they cannot open, it is refused.
+    await expect(as(PEOPLE.agent, () => q('select public.app_whatsapp_consent_record($1,$2,$3)', [c.wid, 'call', 'Offers please']))).rejects.toThrow(/denied|permission/i);
+    const hidden = await customer([PEOPLE.owner]);
+    await expect(agree(hidden)).rejects.toThrow(/Conversation access denied/);
+    // Nobody writes the tables directly.
+    await expect(as(PEOPLE.manager, () => q(`insert into app_whatsapp_opt_ins(chat_wid, how, wording) values ('x@c.us','call','Offers please')`))).rejects.toThrow(/permission denied/);
+  });
+
+  it('marketing reaches only those who agreed, in the count, the estimate, scheduling and the claim; utility reaches all', async () => {
+    const [a, b, c] = [await customer(), await customer(), await customer()];
+    const tag = await tagged([a, b, c]);
+    await agree(a);
+    await agree(b);
+    expect(await reach(tag, 'launch')).toMatchObject({ count: 2, matched: 3, without_consent: 1, marketing: true });
+    expect(await reach(tag, 'reminder')).toMatchObject({ count: 3, without_consent: 0, marketing: false });
+    const d = await draft('launch', tag);
+    expect((await as(PEOPLE.manager, () => scalar<Record<string, number>>('select public.app_whatsapp_broadcast_estimate($1)', [d]))).count).toBe(2);
+    // The browser cannot ask for everyone: scheduling reads the template itself.
+    await q(`update app_whatsapp_broadcasts set audience = audience || '{"consent_required":false}' where id=$1`, [d]);
+    await as(PEOPLE.manager, () => q('select public.app_whatsapp_broadcast_schedule($1, null, 1)', [d]));
+    expect(await scalar<number>('select count(*)::int from app_whatsapp_broadcast_recipients where broadcast_id=$1', [d])).toBe(2);
+    // Withdrawn after scheduling: the claim leaves them out at their turn.
+    await as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_withdraw($1)', [b.wid]));
+    expect((await claim()).sort()).toEqual([a.wid]);
+    expect(await recipient(d, b)).toMatchObject({ status: 'skipped', error: { reason: 'no_consent' } });
+    // A utility template still reaches someone who never agreed.
+    const u = await broadcast('reminder', [c]);
+    expect(await claim()).toEqual([c.wid]);
+    expect(await recipient(u, c)).toMatchObject({ status: 'sending' });
+  });
+
+  it('STOP withdraws it, START records it, and a person cannot record one over a stop', async () => {
+    const c = await customer();
+    await agree(c);
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source) values ($1,$2,'keyword')`, [c.wid, c.chat]);
+    expect((await q('select withdrawn_how from app_whatsapp_opt_ins where chat_wid=$1', [c.wid]))[0]).toEqual({ withdrawn_how: 'stop' });
+    await expect(agree(c)).rejects.toThrow(/asked to stop/);
+    await q('delete from app_whatsapp_opt_outs where chat_wid=$1', [c.wid]);
+    await q(`insert into app_whatsapp_opt_backs(chat_wid, chat_record_id, how, message_id, back_at) values ($1,$2,'keyword','wamid.s',now())`, [c.wid, c.chat]);
+    expect((await q('select how, withdrawn_at from app_whatsapp_opt_ins where chat_wid=$1', [c.wid]))[0]).toEqual({ how: 'keyword', withdrawn_at: null });
+    expect(await scalar<string[]>('select array_agg(action order by id) from app_whatsapp_consent_log where chat_wid=$1', [c.wid])).toEqual(['agreed', 'withdrawn', 'agreed']);
+    // Turned marketing off at WhatsApp: not agreed while it lasts.
+    await q(`insert into app_whatsapp_marketing_off(chat_wid, chat_record_id, off_at) values ($1,$2,now())`, [c.wid, c.chat]);
+    expect((await as(PEOPLE.manager, () => scalar<Record<string, unknown>>('select public.app_whatsapp_consent_of($1)', [c.wid]))).agreed).toBe(false);
+  });
+
+  it('lists each group with counts, only for conversations the person may open', async () => {
+    const [a, b] = [await customer(), await customer()];
+    const hidden = await customer([PEOPLE.owner]);
+    await agree(a);
+    await as(PEOPLE.owner, () => q('select public.app_whatsapp_consent_record($1,$2,$3)', [hidden.wid, 'chat', 'Offers please']));
+    await q(`insert into app_whatsapp_opt_outs(chat_wid, chat_record_id, source) values ($1,$2,'keyword')`, [b.wid, b.chat]);
+    const list = await as(PEOPLE.manager, () => scalar<{ rows: { chat_wid: string }[]; counts: Record<string, number> }>('select public.app_whatsapp_consent_list($1)', ['agreed']));
+    expect(list.rows.map((r) => r.chat_wid)).toEqual([a.wid]);
+    expect(list.counts).toMatchObject({ agreed: 1, stopped: 1, withdrawn: 0, marketing_off: 0 });
+    await expect(as(PEOPLE.agent, () => q("select public.app_whatsapp_consent_list('agreed')"))).rejects.toThrow(/Permission required/);
+  });
+
+  it('saves the company\'s stop words with the built-in ones kept, and replays', async () => {
+    const words = await as(PEOPLE.manager, () => scalar<{ opt_out_exact: string[]; opt_out_phrases: string[]; version: number }>('select public.app_whatsapp_consent_words()'));
+    const saved = await as(PEOPLE.manager, () => scalar<{ opt_out_exact: string[]; version: number }>('select public.app_whatsapp_consent_words_save($1,$2,$3)',
+      [words.opt_out_phrases, [...words.opt_out_exact, ' كفى '], words.version]));
+    expect(saved.opt_out_exact).toContain('كفى');
+    await expect(as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_words_save($1,$2,$3)', [[], [], saved.version]))).rejects.toThrow(/opt_out_kept/);
+    await expect(as(PEOPLE.manager, () => q('select public.app_whatsapp_consent_words_save($1,$2,$3)', [words.opt_out_phrases, words.opt_out_exact, words.version]))).rejects.toThrow(/version_mismatch/);
+    await db.exec(migration('20261222100000_whatsapp_consent.sql'));
+    expect(await scalar<number>("select count(*)::int from app_permission_catalog where key like 'whatsapp.consent.%'")).toBe(2);
+  });
+});

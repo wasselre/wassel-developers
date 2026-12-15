@@ -417,7 +417,7 @@
         "property_portal"
       ],
       "apiPrefixes": ["/api/ejar"],
-      "permissionPrefixes": [{ "kind": "property", "prefix": "pm." }],
+      "permissionPrefixes": [{ "kind": "property", "prefix": "pm." }, { "kind": "sales", "prefix": "clients.route_rent" }],
       "configs": ["config/ejar.json"],
       "workerLanes": [],
       "cronJobs": []

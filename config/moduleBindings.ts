@@ -245,6 +245,7 @@ export const modulesConfig = {
         "sw_unanswered",
         "sw_whatsapp",
         "whatsapp_inbox",
+        "whatsapp_consent",
         "sw_work_queue"
       ],
       "apiPrefixes": [
@@ -333,6 +334,10 @@ export const modulesConfig = {
         {
           "kind": "whatsapp",
           "prefix": "whatsapp.broadcasts."
+        },
+        {
+          "kind": "whatsapp",
+          "prefix": "whatsapp.consent."
         },
         {
           "kind": "whatsapp",

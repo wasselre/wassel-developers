@@ -59,8 +59,8 @@ const SCREENS = [
   { screen: 'sales', framed: true, tabs: 7, active: 'clients' },
   // The Brokers workspace: its six sections on the shared bar.
   { screen: 'brokers', framed: true, tabs: 6, active: 'directory' },
-  // The WhatsApp workspace (owner, 2026-12-15): its six sections on the shared bar.
-  { screen: 'whatsapp-ws', framed: true, tabs: 6, active: 'campaigns' },
+  // The WhatsApp workspace (owner, 2026-12-15): its seven sections on the shared bar (consent joined the same day).
+  { screen: 'whatsapp-ws', framed: true, tabs: 7, active: 'campaigns' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
   // Property management's eight places (owner, 2026-12-06): Agreements, Ejar, Papers and Import left the bar; the

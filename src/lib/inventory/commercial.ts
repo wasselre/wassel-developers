@@ -60,21 +60,19 @@ export function linkedId(value: unknown): string | null {
       ? value[0]
       : null;
 }
-const LIST_STATUS = new Set<string>(COMMERCIAL_STATUSES);
 /**
- * The unit's sale status, as the database reads it (app_private.unit_list_status, kept on every unit record as
- * sale_status: 20261223500000_unit_sale_status_everywhere.sql). Every screen reads availability here, never the
- * raw status (scripts/product/check-unit-status.mjs). A record without the key yet is read the same way.
+ * The unit's sale status, read exactly as the database's app_private.unit_list_status
+ * (20261223500000_unit_sale_status_everywhere.sql), which the server keeps on every unit as sale_status. Every
+ * screen reads availability here, never the raw status (scripts/product/check-unit-status.mjs). It reads the
+ * record itself rather than the stored key, so a status just edited on this device shows at once.
  */
 export function commercialStatus(unit: AppRecord): CommercialStatus | null {
-  const stored = unit.data.sale_status;
-  if (typeof stored === "string") return LIST_STATUS.has(stored) ? (stored as CommercialStatus) : null;
-  const v = unit.data.unit_status; // unit-status-ok: the same reading as unit_list_status, for a record without sale_status
+  const v = unit.data.unit_status; // unit-status-ok: the one browser reading, the same as unit_list_status
   // A legacy construction status is never read as a hold.
   if (v === "blocked" || (unit.data.management_hold === true || unit.data.management_hold === "true") && v !== "under_construction") return "blocked";
   const open = v === "available" || v === "under_construction" || v === "متاح" || v === "متاحة" || v === "under_offer";
-  // A lease closes the sale offer; a repair or an unfit unit pauses it, a request not yet firm included.
-  if (open && unit.data.sale_closed_by_lease === true) return "leased";
+  // A lease closes the sale offer; a repair or an unfit unit pauses it, a request not yet firm included in both.
+  if ((open || v === "requested_reservation") && unit.data.sale_closed_by_lease === true) return "leased";
   if ((open || v === "requested_reservation") && unit.data.sale_paused_for_repair === true)
     return unit.data.sale_paused_unfit === true ? "not_usable" : "under_repair";
   if (open) return v === "under_offer" ? "under_offer" : "available";

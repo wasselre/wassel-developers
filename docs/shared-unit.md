@@ -108,8 +108,16 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   `inventory_counts` read it too. The assistant tells a client only sold, reserved or "not available now"; a tenant
   is never mentioned. `scripts/product/check-unit-status.mjs` (verify and CI) fails on any new read of the raw
   `unit_status` for availability.
-  - A reservation request made before a repair opened reads under_repair (or not_usable) and is not counted open.
-    A new request on such a unit is refused by the sale gate (`unit_paused`), as before.
+  - A reservation request made before a lease, a repair or an unfit reading reads leased, under_repair or
+    not_usable and is not counted open; confirming it is refused (`unit_leased`, `unit_paused`). The deal list and
+    the deal panel flag it «الوحدة متوقفة عن البيع الآن» (`unit_paused`, also for a held unit) so nobody asks the
+    client to pay. A new request on such a unit is refused by the sale gate, as before; one from the website or
+    the assistant is created as `unit_unavailable` (`reservation_request_create`).
+  - Also on the sale status: Marketing's price-change warnings (`mkt_flag_price_trg`), the PM unit record's
+    "developer's sales status" (`pm_unit_facts`), the worker's unit PDF (`worker/src/lib/unitView.ts`).
+  - Left as they are, on purpose: the public project pages label a unit from its raw status option
+    (`get_public_project_units`, `search_public_projects`); nothing calls them and only the service role can. A
+    unit with no status at all reads unknown, not available, so Home no longer counts it as free.
   - **Not fit for use** (coordinator decision, 2026-12-15, polish RP-2/UI-P5B-2): a unit whose PM readiness is
     blocked carries `sale_paused_unfit` beside `sale_paused_for_repair` and reads `not_usable`,
     «غير صالحة للاستخدام» / "Not fit for use", not «تحت الصيانة»: it may be waiting for a decision, not a repair,

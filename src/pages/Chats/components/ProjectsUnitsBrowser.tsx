@@ -305,8 +305,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
   const openView = useMemo(() => (openId ? views.find((v) => v.id === openId) ?? null : null), [views, openId]);
-  // Facts the project's record does not keep (bedrooms, bathrooms) and its area, from its own units: those open for sale,
-  // or all of them when none is.
+  // Facts the project's record does not keep (bedrooms, bathrooms) and its area, from its own units open for sale; with
+  // none open the card says so, never the facts of units already sold or held.
   const unitsModel = useMemo(() => modelByName(models, 'units'), [models]);
   const scopedUnits = useApplyViewScope(unitsModel ?? null, unitsModel ? records[unitsModel.id] ?? NO_RECORDS : NO_RECORDS);
   const unitsByProject = useMemo(() => {
@@ -315,13 +315,13 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     return map;
   }, [scopedUnits]);
   const factsOf = (v: ProjectView): ProjectCardFacts => {
-    const all = unitsByProject.get(v.id) ?? [], open = all.filter(isOpenForSale), from = open.length ? open : all;
+    const all = unitsByProject.get(v.id) ?? [], from = all.filter(isOpenForSale);
     const range = (field: string): NumericRange | null => {
       const values = from.map((unit) => unit.data[field]).filter((x) => x !== null && x !== undefined && x !== '').map(Number).filter((x) => Number.isFinite(x) && x > 0);
       return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
     };
     const types = v.unitTypes.length ? [] : [...new Set([...new Map(from.map((unit) => [String(unit.data.unit_type ?? ''), unit])).values()].map((unit) => resolveUnitView({ models, records }, unit, { isAr, translate: getEntityFieldText }).type).map((type) => type && (isAr ? type.label_ar : type.label_en)).filter((type): type is string => !!type))];
-    return { types, price: priceRangeFor(v, projectsModel), area: range('unit_area') ?? v.areaRange, bedrooms: range('bedrooms'), bathrooms: range('bathrooms') };
+    return { types, price: priceRangeFor(v, projectsModel), area: range('unit_area') ?? v.areaRange, bedrooms: range('bedrooms'), bathrooms: range('bathrooms'), empty: all.length > 0 && !from.length };
   };
   const matchingOf = (id: string): UnitView[] | null => {
     const ids = suitableUnitIds?.(id);

@@ -10,9 +10,9 @@
  *   node scripts/product/check-unit-status.mjs              check; exits 1 on any finding
  *   node scripts/product/check-unit-status.mjs --baseline   print the counts to paste below after a decrease
  *
- * Code (src/, api/, worker/src/; tests and src/dev/ previews not scanned): each file may mention unit_status
+ * Code (src/, api/, worker/src/, supabase/functions/; tests and src/dev/ previews not scanned): each file may mention unit_status
  * at most as often as BASELINE says. The files there write the status (imports, inventory actions, field
- * definitions) or hand it on unread; a decrease is lowered here, never raised. A line that must name it,
+ * definitions) or hand it on unread; a decrease must be lowered here (the check fails until it is), never raised. A line that must name it,
  * e.g. to write it, carries the comment `unit-status-ok` with its reason.
  * Migrations after 20261223500000: any line naming 'unit_status' fails unless it carries `unit-status-ok`
  * (a write, a transition or the field definition). Readers use app_private.unit_list_status(data),
@@ -39,7 +39,7 @@ const BASELINE = {
   'worker/src/runProjectUpdateJob.ts': 2,
 };
 
-const tracked = execFileSync('git', ['ls-files', 'src', 'api', 'worker/src', 'supabase/migrations'], { encoding: 'utf8' })
+const tracked = execFileSync('git', ['ls-files', 'src', 'api', 'worker/src', 'supabase/functions', 'supabase/migrations'], { encoding: 'utf8' })
   .split('\n').filter(Boolean);
 const code = tracked.filter((f) => /\.(ts|tsx|mjs|js)$/.test(f) && !/\.test\.|__tests__|^src\/dev\//.test(f));
 const counts = {};
@@ -62,7 +62,8 @@ for (const f of tracked.filter((x) => /^supabase\/migrations\/\d{14}_.*\.sql$/.t
     }
   });
 }
-for (const [f, n] of lower) console.log(`check-unit-status: ${f} now mentions unit_status ${counts[f] ?? 0} times (baseline ${n}); lower BASELINE.`);
+// A decrease is recorded at once, so a stale allowance never lets a new read back in.
+for (const [f, n] of lower) findings.push(`${f}: unit_status ${counts[f] ?? 0} times, baseline ${n}. Lower BASELINE in this file to ${counts[f] ?? 0}${counts[f] ? '' : ' (remove the line)'}.`);
 if (findings.length) {
   console.error(`check-unit-status: ${findings.length} new read(s) of the raw unit status:\n  ${findings.join('\n  ')}`);
   process.exit(1);

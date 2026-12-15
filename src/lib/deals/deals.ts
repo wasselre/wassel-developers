@@ -137,10 +137,11 @@ export const TRANSFER_LABEL: Record<TransferStatus, [string, string]> = {
 };
 
 // ---------------------------------------------------------------- what a deal waits for
-export type DealFlag = 'unit_taken' | 'expiring' | 'hold_ended' | 'not_sent' | 'awaiting_confirmation' | 'choose_method' | 'financing_stale' | 'financing_decision'
+export type DealFlag = 'unit_taken' | 'unit_paused' | 'expiring' | 'hold_ended' | 'not_sent' | 'awaiting_confirmation' | 'choose_method' | 'financing_stale' | 'financing_decision'
   | 'transfer_overdue' | 'handover_unplanned' | 'handover_overdue' | 'refund_pending';
 export const FLAG_LABEL: Record<DealFlag, [string, string]> = {
   unit_taken: ['الوحدة محجوزة لعميل آخر', 'The unit is reserved for another client'],
+  unit_paused: ['الوحدة متوقفة عن البيع الآن', 'The unit is off sale for now'],
   expiring: ['ينتهي الحجز خلال ٣ أيام', 'Hold ends within 3 days'],
   hold_ended: ['انتهت مدة الحجز', 'The hold has ended'],
   not_sent: ['لم يُرسل النموذج للعميل', 'Form not sent to the client'],
@@ -153,6 +154,8 @@ export const FLAG_LABEL: Record<DealFlag, [string, string]> = {
   handover_overdue: ['موعد التسليم مضى', 'Handover date has passed'],
   refund_pending: ['مبلغ العميل لم يُسوَّ', 'The client’s money is not settled'],
 };
+/** A unit's sale status (app_deals reads app_private.unit_list_status) that stops a request from being confirmed for now. */
+export const UNIT_OFF_SALE: ReadonlySet<string> = new Set(['leased', 'under_repair', 'not_usable', 'blocked']);
 const DAY = 86_400_000;
 /** Riyadh calendar day of a moment, as YYYY-MM-DD. */
 export const riyadhDay = (at: Date | string) => new Date(new Date(at).getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
@@ -167,6 +170,8 @@ export function dealFlags(d: DealRow, now: Date = new Date()): DealFlag[] {
   if (stage === 'requested') {
     // A request never holds its unit as reserved or sold: another reservation won it (Nuzul audit I02).
     if (d.unit.status === 'reserved' || d.unit.status === 'sold') flags.push('unit_taken');
+    // Leased, under repair, unfit or held since the request: confirming it is refused until the unit is back on sale.
+    else if (UNIT_OFF_SALE.has(d.unit.status ?? '')) flags.push('unit_paused');
     if (!d.sent_at) flags.push('not_sent');
     if (d.receipt_at) flags.push('awaiting_confirmation');
     else if (expires !== null && expires - t <= 3 * DAY) flags.push('expiring');
@@ -230,6 +235,7 @@ export function dealLines(d: DealRow, now: Date = new Date()): { now: Words; wai
   const stage = dealStage(d);
   if (stage === 'requested') {
     if (d.unit.status === 'reserved' || d.unit.status === 'sold') return { now: FLAG_LABEL.unit_taken, waiting: ['إلغاء الطلب أو اختيار وحدة أخرى', 'Cancelling the request or choosing another unit'] };
+    if (UNIT_OFF_SALE.has(d.unit.status ?? '')) return { now: FLAG_LABEL.unit_paused, waiting: ['عودة الوحدة للبيع أو اختيار وحدة أخرى', 'The unit back on sale, or another unit'] };
     const at: Words = d.receipt_at ? ['وصل إيصال الدفع', 'Payment receipt received']
       : d.client_signed_at ? ['وقّع العميل النموذج', 'The client signed the form']
         : d.sent_at ? ['أُرسل النموذج للعميل', 'Form sent to the client'] : ['لم يُرسل النموذج بعد', 'Form not sent yet'];

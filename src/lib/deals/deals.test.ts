@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_FLAGS, dealFlags, dealLines, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
+import { CARD_FLAGS, dealFlags, FLAG_LABEL, dealLines, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
 import { dealError } from './errors';
 import { commerceError } from '@/lib/commerce/errors';
 import { money } from '@/components/ui/standard/format';
@@ -44,6 +44,10 @@ describe('what a deal waits for', () => {
     expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), unit: { ...requestedUnit, status: 'reserved' } }), NOW)).toEqual(['unit_taken', 'awaiting_confirmation']);
     expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), unit: { ...requestedUnit, status: 'sold' } }), NOW)[0]).toBe('unit_taken');
     expect(dealFlags(row({ unit: { ...requestedUnit, status: 'reserved' } }), NOW)).not.toContain('unit_taken');
+    for (const status of ['leased', 'under_repair', 'not_usable', 'blocked']) {
+      expect(dealFlags(row({ status: 'draft', unit: { ...requestedUnit, status } }), NOW)[0]).toBe('unit_paused');
+      expect(dealLines(row({ status: 'draft', unit: { ...requestedUnit, status } }), NOW).now).toEqual(FLAG_LABEL.unit_paused);
+    }
   });
   it('flags a confirmed hold ending, a missing method and stale or refused financing', () => {
     expect(dealFlags(row({ expires_at: at(2) }), NOW)).toEqual(['expiring', 'choose_method']);

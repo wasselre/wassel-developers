@@ -17,6 +17,16 @@ import {
   lookupNameLocalized,
 } from './projectView.js';
 
+/**
+ * The sale statuses the unit field has no option for, as the browser's list shows them (src/lib/inventory/commercial.ts).
+ * The server keeps sale_status on every unit (20261223500000_unit_sale_status_everywhere.sql).
+ */
+const OFF_SALE: Record<string, OptionView> = {
+  leased: { value: 'leased', label_ar: 'مؤجرة', label_en: 'Leased', color: null },
+  under_repair: { value: 'under_repair', label_ar: 'تحت الصيانة', label_en: 'Under repair', color: null },
+  not_usable: { value: 'not_usable', label_ar: 'غير صالحة للاستخدام', label_en: 'Not fit for use', color: null },
+};
+
 export interface UnitView {
   id: string;
   raw: AppRecord;
@@ -110,7 +120,7 @@ export function resolveUnitView(
     model: tr('unit_model', asString(data.unit_model)),
     developer: lookupNameLocalized(store, developerField, developerField ? data[developerField.name] : null, opts),
     type: optionFor(typeField, typeField ? data[typeField.name] : null),
-    status: optionFor(statusField, statusField ? data[statusField.name] : null),
+    status: OFF_SALE[String(data.sale_status)] ?? optionFor(statusField, statusField ? data[statusField.name] : null),
     bedrooms: asFiniteNumber(data.bedrooms),
     bathrooms: asFiniteNumber(data.bathrooms),
     floor: optionFor(floorField, floorField ? data[floorField.name] : null),

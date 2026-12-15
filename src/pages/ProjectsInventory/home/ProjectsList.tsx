@@ -120,17 +120,19 @@ export function ProjectsList({ views, units, projectId, onProjectChange, onOpen,
     </div>
   );
 
-  // The statuses the project has, with their counts (all of them at 0 shows «متاحة 0»); each pair stays on one line.
+  // The statuses the project has, with their counts; units with no status the list knows are «دون حالة» (none at all:
+  // «متاحة 0»). Each pair stays on one line.
   const statusLine = (totals: Totals) => {
     const count = (value: string) => totals[value as keyof Totals] as number;
     const present = STATUS_OPTIONS.filter((s) => count(s.value) > 0);
     return (
     <span className="inventory-status-line">
-      {(present.length ? present : STATUS_OPTIONS.slice(0, 1)).map((s) => (
+      {(present.length || totals.unknown ? present : STATUS_OPTIONS.slice(0, 1)).map((s) => (
         <span key={s.value} className="inventory-nowrap">
           {isAr ? s.label_ar : s.label_en} <Num>{number(count(s.value))}</Num>
         </span>
       ))}
+      {totals.unknown > 0 && <span className="inventory-nowrap">{isAr ? 'دون حالة' : 'No status'} <Num>{number(totals.unknown)}</Num></span>}
     </span>
     );
   };

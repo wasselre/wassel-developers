@@ -18,7 +18,8 @@ import { useSignedImage } from '@/lib/projects/useSignedImage';
 import '@/pages/Followups/followups.css';
 import './projectCard.css';
 
-export interface ProjectCardFacts { price: NumericRange | null; area: NumericRange | null; bedrooms: NumericRange | null; bathrooms: NumericRange | null; /** The units' types, for a project that does not carry its own. */ types?: string[] }
+export interface ProjectCardFacts { price: NumericRange | null; area: NumericRange | null; bedrooms: NumericRange | null; bathrooms: NumericRange | null; /** The units' types, for a project that does not carry its own. */ types?: string[];
+  /** No unit of the project is open for sale: the card says so, and its unit facts stay empty. */ empty?: boolean }
 /** null onSend with a reason: the button stays, grey, and says why (owner UI rule 3). */
 export interface ProjectCardSend { onSend: (() => void) | null; reason?: string }
 
@@ -115,6 +116,7 @@ export default function ProjectCard({ v, facts, units = null, unitTotal = 0, pla
           {fact(<Building2 />, L('النوع', 'Type'), types)}
           {fact(<Bath />, L('دورات المياه', 'Bathrooms'), formatRange(facts.bathrooms, ''))}
         </dl>
+        {facts.empty && <p className="text-sm text-charcoal/60" data-no-open-units="">{L('لا وحدات معروضة حاليًا', 'No units on offer right now')}</p>}
         {variant === 'list' && units && <div className="fu-project__units" data-matching-units={units.length}>
           <p className="fu-text fu-strong">{L('وحدات تناسب العميل', 'Units that suit the client')}: <Num>{units.length}</Num></p>
           {units.length === 0 && <p className="fu-text">{L('لا توجد وحدة متاحة تطابق كل طلبات العميل.', 'No available unit meets all the client’s wishes.')}</p>}

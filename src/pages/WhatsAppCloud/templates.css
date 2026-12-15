@@ -22,5 +22,5 @@
 .wa-tpl__progress {
   inline-size: 100%;
   block-size: 0.5rem;
-  accent-color: var(--standard-green, #4e6b3a);
+  accent-color: var(--standard-success);
 }

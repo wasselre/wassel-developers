@@ -229,4 +229,29 @@ export async function seedSales(db: Db, owner: string) {
   await refer(13, office, 6, 'fixed', null, 5000, 'pending', null);
   await refer(27, salma, 30, 'percent', 7.5, null, 'pending', null);
   await refer(38, salma, 45, 'percent', 7.5, null, 'cancelled', null);
+
+  // Sizes: the research file's class for some; the rest follow the estimate from their projects, or have none.
+  const CLASSES = ['كبير جدًا', 'كبير', 'متوسط', 'صغير', 'صغير جدًا', 'غير محدد'];
+  for (const [index, id] of ids.entries()) {
+    if (index % 3 === 0) await db.query(`UPDATE public.hq_sales_prospects SET size_class = $2 WHERE id = $1`, [id, CLASSES[(index / 3) % CLASSES.length]]);
+    else if (index % 5 === 4) await db.query(`UPDATE public.hq_sales_prospects SET projects = NULL WHERE id = $1`, [id]);
+  }
+
+  // «زيارات اليوم»: the signed-in person's plan for today and tomorrow, one company visited yesterday and one not
+  // reached, and the colleague's own plan for today.
+  const visit = async (user: string, day: number, company: number, position: number, status = 'planned') =>
+    (await db.query<{ id: string }>(`INSERT INTO public.hq_sales_visits(user_id, day, prospect_id, position, status)
+      VALUES ($1, control_private.hq_today() + $2::integer, $3, $4, $5) RETURNING id`, [user, day, ids[company], position, status])).rows[0]!.id;
+  await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.sales.visits') ON CONFLICT DO NOTHING`, [colleague]);
+  for (const [position, company] of [20, 22, 24, 12].entries()) await visit(owner, 0, company, position + 1);
+  const done = await visit(owner, -1, 0, 1, 'visited');
+  const met = (await db.query<{ id: string }>(`INSERT INTO public.hq_sales_activities(prospect_id, happened_at, kind, with_whom, outcome, by_user)
+    VALUES ($1, now() - interval '20 hours', 'visit', 'مدير المبيعات', 'زرت المكتب وتركت ملف التعريف، وطلبوا عرضًا الأسبوع القادم', $2) RETURNING id`,
+  [ids[0], owner])).rows[0]!.id;
+  await db.query(`UPDATE public.hq_sales_visits SET activity_id = $2 WHERE id = $1`, [done, met]);
+  await visit(owner, -1, 14, 2);
+  await visit(owner, 1, 29, 1);
+  await visit(owner, 1, 25, 2);
+  await visit(colleague, 0, 21, 1);
+  await visit(colleague, 0, 27, 2);
 }

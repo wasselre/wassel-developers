@@ -1,0 +1,223 @@
+// HQ sales, third part (control migration 20261216100000): each company's size (the file's class, else the estimate
+// from its projects, else none; a person's choice stays theirs) and «زيارات اليوم», a person's plan of visits. On the
+// full control chain, with the size backfill run on companies that exist before the migration.
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
+const ADMIN = '00000000-0000-4000-8000-000000000601';
+const SELLER = '00000000-0000-4000-8000-000000000602';
+const OTHER = '00000000-0000-4000-8000-000000000603';
+const VIEWER = '00000000-0000-4000-8000-000000000604';
+const db = new PGlite();
+
+async function as(user, sql, params = []) {
+  await db.query(`SELECT set_config('test.auth_uid', $1, false), set_config('test.jwt', $2, false)`,
+    [user ?? '', user ? JSON.stringify({ sub: user, aal: 'aal2' }) : '']);
+  await db.exec(`SET ROLE ${user ? 'authenticated' : 'service_role'}`);
+  try {
+    return (await db.query(sql, params)).rows;
+  } finally {
+    await db.exec('RESET ROLE');
+  }
+}
+
+async function call(user, fn, ...args) {
+  const placeholders = args.map((arg, i) => {
+    if (Array.isArray(arg)) return `$${i + 1}::uuid[]`;
+    return `$${i + 1}${typeof arg === 'object' && arg !== null ? '::jsonb' : ''}`;
+  });
+  const [row] = await as(user, `SELECT public.${fn}(${placeholders.join(', ')}) AS r`,
+    args.map((arg) => (typeof arg === 'object' && arg !== null && !Array.isArray(arg) ? JSON.stringify(arg) : arg)));
+  return row.r;
+}
+
+async function refusal(promise, code, message, detail) {
+  const error = await promise.then(() => { throw new Error(`Expected ${message}`); }, (cause) => cause);
+  expect(error).toMatchObject({ code, message });
+  if (detail !== undefined) expect(error.detail).toBe(detail);
+}
+
+const today = async () => (await db.query(`SELECT control_private.hq_today()::text AS d`)).rows[0].d;
+const plusDays = async (n) => (await db.query(`SELECT (control_private.hq_today() + $1::integer)::text AS d`, [n])).rows[0].d;
+const sizeOf = async (id) => (await db.query(`SELECT size, size_from FROM public.hq_sales_prospects WHERE id = $1`, [id])).rows[0];
+
+let early;
+beforeAll(async () => {
+  await db.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA storage TO authenticated,anon,service_role;
+    CREATE SCHEMA auth;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+      $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
+      $$ SELECT coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
+    GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
+  `);
+  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+  const before = files.filter((name) => name < '20261216100000');
+  for (const file of before.filter((name) => name < '20261214200000')) await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  await db.exec(`
+    INSERT INTO auth.users VALUES ('${ADMIN}');
+    INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES ('${ADMIN}', 'admin@example.test', 'Admin Example');
+    INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${ADMIN}', 'hq.users.manage');
+  `);
+  for (const file of before.filter((name) => name >= '20261214200000')) await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  // Companies imported before this migration: its backfill sizes them.
+  early = (await db.query(`SELECT control_private.hq_sales_import($1::jsonb) AS r`, [JSON.stringify([
+    { ref: 'A-0001', name: 'Very Small Co', sizeClass: 'صغير جدًا', projects: 9 },
+    { ref: 'A-0002', name: 'Large Co', sizeClass: 'كبير', projects: 1 },
+    { ref: 'A-0003', name: 'Unknown Twelve', sizeClass: 'غير محدد', projects: 12 },
+    { ref: 'A-0004', name: 'Nothing Known' },
+    { ref: 'A-0005', name: 'Two Projects', projects: 2 },
+  ])])).rows[0].r;
+  for (const file of files.filter((name) => name >= '20261216100000')) await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  await db.exec(`
+    INSERT INTO auth.users VALUES ('${SELLER}'), ('${OTHER}'), ('${VIEWER}');
+    INSERT INTO public.fleet_operators(user_id, email, full_name) VALUES
+      ('${SELLER}', 'seller@example.test', 'Seller Example'), ('${OTHER}', 'other@example.test', 'Other Example'),
+      ('${VIEWER}', 'viewer@example.test', NULL);
+    INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES
+      ('${SELLER}', 'hq.sales.view'), ('${SELLER}', 'hq.sales.manage'), ('${SELLER}', 'hq.sales.visits'),
+      ('${OTHER}', 'hq.sales.view'), ('${OTHER}', 'hq.sales.manage'), ('${OTHER}', 'hq.sales.visits'),
+      ('${VIEWER}', 'hq.sales.view');
+  `);
+}, 120_000);
+
+beforeEach(async () => {
+  await db.exec(`DELETE FROM public.hq_sales_visits;`);
+});
+
+afterAll(async () => { await db.close(); });
+
+const idOf = async (ref) => (await db.query(`SELECT id FROM public.hq_sales_prospects WHERE ref = $1`, [ref])).rows[0].id;
+
+describe('size', () => {
+  it('backfills the file\'s class, estimates from projects, and leaves the rest without a size', async () => {
+    expect(early).toMatchObject({ added: 5 });
+    expect(await sizeOf(await idOf('A-0001'))).toEqual({ size: 'very_small', size_from: 'file' });
+    expect(await sizeOf(await idOf('A-0002'))).toEqual({ size: 'large', size_from: 'file' });
+    expect(await sizeOf(await idOf('A-0003'))).toEqual({ size: 'large', size_from: 'estimate' });
+    expect(await sizeOf(await idOf('A-0004'))).toEqual({ size: null, size_from: null });
+    expect(await sizeOf(await idOf('A-0005'))).toEqual({ size: 'very_small', size_from: 'estimate' });
+  });
+
+  it('keeps a person\'s size through a later import and a projects change, and shows it in the list', async () => {
+    const id = await idOf('A-0004');
+    await call(SELLER, 'hq_sales_prospect_save', id, { size: 'medium' });
+    expect(await sizeOf(id)).toEqual({ size: 'medium', size_from: 'person' });
+    await db.query(`SELECT control_private.hq_sales_import($1::jsonb)`, [JSON.stringify([{ ref: 'A-0004', name: 'Nothing Known', sizeClass: 'كبير جدا' }])]);
+    await call(SELLER, 'hq_sales_prospect_save', id, { projects: 30 });
+    expect(await sizeOf(id)).toEqual({ size: 'medium', size_from: 'person' });
+    const list = await call(VIEWER, 'hq_sales_list');
+    expect(list.items.find((row) => row.id === id)).toMatchObject({ size: 'medium', sizeFrom: 'person' });
+    expect((await call(VIEWER, 'hq_sales_prospect', id)).prospect).toMatchObject({ size: 'medium', sizeFrom: 'person' });
+    // A person may clear it too; it stays theirs (empty) after that.
+    await call(SELLER, 'hq_sales_prospect_save', id, { size: null });
+    expect(await sizeOf(id)).toEqual({ size: null, size_from: 'person' });
+    await refusal(call(SELLER, 'hq_sales_prospect_save', id, { size: 'huge' }), '22023', 'invalid_request', 'size');
+  });
+
+  it('follows the file and the projects for sizes that are not a person\'s', async () => {
+    const id = await idOf('A-0005');
+    await call(SELLER, 'hq_sales_prospect_save', id, { projects: 7 });
+    expect(await sizeOf(id)).toEqual({ size: 'medium', size_from: 'estimate' });
+    await db.query(`SELECT control_private.hq_sales_import($1::jsonb)`, [JSON.stringify([{ ref: 'A-0005', name: 'Two Projects', sizeClass: 'متوسط' }])]);
+    expect(await sizeOf(id)).toEqual({ size: 'medium', size_from: 'file' });
+    const { id: added } = await call(SELLER, 'hq_sales_prospect_save', null, { name: 'Fresh Co', projects: 20 });
+    expect(await sizeOf(added)).toEqual({ size: 'very_large', size_from: 'estimate' });
+  });
+});
+
+describe('visits', () => {
+  it('seeds the keys: planning to those who work on companies, everyone\'s plans to those who manage users', async () => {
+    const keys = (await db.query(`SELECT key FROM public.fleet_operator_permissions WHERE user_id = $1 ORDER BY key`, [ADMIN])).rows.map((r) => r.key);
+    expect(keys).toEqual(expect.arrayContaining(['hq.sales.visits', 'hq.sales.visits.all']));
+    const catalog = (await db.query(`SELECT key, label_ar FROM public.fleet_permission_catalog WHERE key LIKE 'hq.sales.visits%' ORDER BY key`)).rows;
+    expect(catalog.map((r) => r.key)).toEqual(['hq.sales.visits', 'hq.sales.visits.all']);
+  });
+
+  it('plans today or later, without repeats, in the order given', async () => {
+    const [a, b, c] = [await idOf('A-0001'), await idOf('A-0002'), await idOf('A-0003')];
+    const day = await today();
+    const first = await call(SELLER, 'hq_sales_visit_add', day, [b, a, b]);
+    expect(first).toMatchObject({ added: 2 });
+    expect(first.ids).toHaveLength(2);
+    expect(await call(SELLER, 'hq_sales_visit_add', day, [a, c])).toMatchObject({ added: 1 });
+    const plan = await call(SELLER, 'hq_sales_visits', day, null);
+    expect(plan.items.map((item) => item.name)).toEqual(['Large Co', 'Very Small Co', 'Unknown Twelve']);
+    expect(plan).toMatchObject({ own: true, canPlan: true, leftover: [], people: null });
+    await refusal(call(SELLER, 'hq_sales_visit_add', await plusDays(-1), [a]), '22023', 'invalid_request', 'day');
+    await refusal(call(SELLER, 'hq_sales_visit_add', day, ['00000000-0000-4000-8000-0000000000ff']), 'P0002', 'prospect_not_found');
+    await refusal(call(VIEWER, 'hq_sales_visit_add', day, [a]), '42501', 'permission_required', 'hq.sales.visits');
+    const list = await call(SELLER, 'hq_sales_list');
+    expect(list.myVisits.map((v) => v.prospectId).sort()).toEqual([a, b, c].sort());
+    expect((await call(OTHER, 'hq_sales_list')).myVisits).toEqual([]);
+  });
+
+  it('shows another person\'s plan only to those who see everyone\'s, and only to read', async () => {
+    const a = await idOf('A-0001');
+    const day = await today();
+    await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    await refusal(call(OTHER, 'hq_sales_visits', day, SELLER), '42501', 'permission_required', 'hq.sales.visits.all');
+    const seen = await call(ADMIN, 'hq_sales_visits', day, SELLER);
+    expect(seen).toMatchObject({ own: false, canPlan: false });
+    expect(seen.items.map((item) => item.prospectId)).toEqual([a]);
+    expect(seen.people.map((person) => person.id)).toEqual([ADMIN, SELLER]);
+    const [{ id }] = seen.items;
+    await refusal(call(ADMIN, 'hq_sales_visit_remove', id), 'P0002', 'visit_not_found');
+    await refusal(call(OTHER, 'hq_sales_visit_drop', id), 'P0002', 'visit_not_found');
+  });
+
+  it('records a planned visit as a contact and marks it visited; another person\'s visit is refused', async () => {
+    const a = await idOf('A-0001');
+    const day = await today();
+    await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    const [{ id }] = (await call(SELLER, 'hq_sales_visits', day, null)).items;
+    await refusal(call(OTHER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Met', visitId: id }), 'P0002', 'visit_not_found');
+    await refusal(call(SELLER, 'hq_sales_activity_add', await idOf('A-0002'), { kind: 'visit', outcome: 'Met', visitId: id }), 'P0002', 'visit_not_found');
+    const saved = await call(SELLER, 'hq_sales_activity_add', a, { kind: 'call', outcome: 'Met the manager', visitId: id });
+    const [item] = (await call(SELLER, 'hq_sales_visits', day, null)).items;
+    expect(item).toMatchObject({ status: 'visited', activityId: saved.id, outcome: 'Met the manager' });
+    const kind = (await db.query(`SELECT kind FROM public.hq_sales_activities WHERE id = $1`, [saved.id])).rows[0].kind;
+    expect(kind).toBe('visit');
+    await refusal(call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Again', visitId: id }), 'P0002', 'visit_not_found');
+    await refusal(call(SELLER, 'hq_sales_visit_remove', id), '22023', 'visit_done');
+  });
+
+  it('lists what was not reached in the last week, moves it to today or drops it', async () => {
+    const [a, b] = [await idOf('A-0001'), await idOf('A-0002')];
+    await db.query(`INSERT INTO public.hq_sales_visits(user_id, day, prospect_id, position) VALUES
+      ($1, control_private.hq_today() - 1, $2, 1), ($1, control_private.hq_today() - 2, $3, 1), ($1, control_private.hq_today() - 9, $3, 2)`,
+    [SELLER, a, b]);
+    const day = await today();
+    let plan = await call(SELLER, 'hq_sales_visits', day, null);
+    expect(plan.leftover.map((item) => item.prospectId)).toEqual([a, b]);
+    expect((await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).leftover).toEqual([]);
+    await call(SELLER, 'hq_sales_visit_move', plan.leftover[0].id, day);
+    await call(SELLER, 'hq_sales_visit_drop', plan.leftover[1].id, false);
+    await call(SELLER, 'hq_sales_visit_drop', plan.leftover[1].id, true);
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).leftover.map((item) => item.prospectId)).toEqual([b]);
+    await call(SELLER, 'hq_sales_visit_drop', plan.leftover[1].id, false);
+    plan = await call(SELLER, 'hq_sales_visits', day, null);
+    expect(plan.items.map((item) => item.prospectId)).toEqual([a]);
+    expect(plan.leftover).toEqual([]);
+    await refusal(call(SELLER, 'hq_sales_visit_move', plan.items[0].id, await plusDays(-1)), '22023', 'invalid_request', 'day');
+    // Moving onto a day that has it already makes them one.
+    await call(SELLER, 'hq_sales_visit_add', await plusDays(1), [a]);
+    await call(SELLER, 'hq_sales_visit_move', plan.items[0].id, await plusDays(1));
+    expect((await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items).toHaveLength(1);
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).items).toHaveLength(0);
+  });
+
+  it('keeps the table closed to signed-in people', async () => {
+    await refusal(as(SELLER, 'SELECT * FROM public.hq_sales_visits'), '42501', /permission denied/);
+  });
+});

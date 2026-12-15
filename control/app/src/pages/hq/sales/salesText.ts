@@ -1,6 +1,6 @@
 // The sales section's words (docs/hq/sales.md). Arabic is written as Arabic first; English follows its meaning.
 // The menu's name, the permission labels and the database's refusals live in hqI18n.ts with the rest of HQ.
-import type { ActivityKind, Checked, CommissionStatus, LeadSource, LostReason, SalesStage } from '../../../data/sales';
+import type { ActivityKind, Checked, CommissionStatus, CompanySize, LeadSource, LostReason, SalesStage } from '../../../data/sales';
 import type { Language } from '../../../i18n';
 
 const ar = {
@@ -406,6 +406,74 @@ const ar = {
   allDistricts: 'كل الأحياء',
   colPlace: 'الحي',
   colDeal: 'قيمة الصفقة',
+
+  // Size (control migration 20261216100000).
+  sizeFilter: 'الحجم',
+  allSizes: 'كل الأحجام',
+  noSize: 'لم يُقدَّر',
+  sizes: { very_large: 'كبير جدًا', large: 'كبير', medium: 'متوسط', small: 'صغير', very_small: 'صغير جدًا' } as Record<CompanySize, string>,
+  sizeEstimated: '(تقدير)',
+  sizeEstimateHint: 'الحجم الحالي تقدير من عدد مشاريعها. اختر غيره إن كنت تعرفه.',
+  sizeInFile: 'الحجم في ملف البحث',
+
+  // «زيارات اليوم».
+  visits: 'زيارات اليوم',
+  addToday: 'أضف لزيارات اليوم',
+  addTomorrow: 'للغد',
+  addTomorrowLong: 'أضف لزيارات الغد',
+  inToday: 'في زيارات اليوم',
+  inTomorrow: 'في زيارات الغد',
+  visitedToday: 'زرتها اليوم',
+  removeFromPlan: 'إزالة من الخطة',
+  addedTo: (count: number, tomorrow: boolean) => {
+    const plan = tomorrow ? 'زيارات الغد' : 'زيارات اليوم';
+    if (count === 0) return `هذه الشركات في ${plan} من قبل`;
+    if (count === 1) return `أُضيفت شركة إلى ${plan}`;
+    if (count === 2) return `أُضيفت شركتان إلى ${plan}`;
+    return count <= 10 ? `أُضيفت ${count} شركات إلى ${plan}` : `أُضيفت ${count} شركة إلى ${plan}`;
+  },
+  removedFromPlan: (name: string) => `أُزيلت «${name}» من الخطة`,
+  dayLabel: 'يوم الخطة',
+  wholePlan: 'خطة من',
+  me: 'أنا',
+  readOnlyPlan: 'هذه خطة زميل، للاطلاع فقط.',
+  loadingVisits: 'نحمّل خطة الزيارات…',
+  visitsFailed: 'تعذّر تحميل خطة الزيارات.',
+  noVisitsAccess: 'لا تملك صلاحية خطة الزيارات.',
+  visitsGrantedBy: 'يمنحها من يدير مستخدمي المقر من صفحة المستخدمين.',
+  progress: (done: number, total: number) => `زرت ${done} من ${total}`,
+  sortByMe: 'رتّب حسب موقعي',
+  sortedByMe: 'مرتّبة من الأقرب إليك',
+  planOrder: 'بترتيب الخطة',
+  directions: 'الاتجاهات',
+  directionsApprox: 'الاتجاهات (موقع تقريبي)',
+  callCompany: 'اتصال',
+  recordVisit: 'سجّل الزيارة',
+  visitDone: 'تمت الزيارة',
+  noPlace: 'بلا موقع',
+  openRoute: 'افتح المسار كاملًا',
+  routePart: (part: number, parts: number) => `المسار ${part} من ${parts}`,
+  routeSplit: 'خرائط Google تقبل عشر محطات في الرابط الواحد، لذلك قسّمنا المسار.',
+  routeLeftOut: (count: number) => (count === 1 ? 'شركة واحدة بلا موقع ليست في المسار.' : count === 2 ? 'شركتان بلا موقع ليستا في المسار.'
+    : count <= 10 ? `${count} شركات بلا موقع ليست في المسار.` : `${count} شركة بلا موقع ليست في المسار.`),
+  leftoverTitle: 'لم تتم زيارتها',
+  leftoverHint: 'شركات كانت في خططك خلال الأسبوع الماضي ولم تُسجَّل زيارتها.',
+  plannedFor: (day: string) => `كانت في خطة ${day}`,
+  moveToday: 'انقلها لليوم',
+  moveTomorrow: 'انقلها للغد',
+  dropIt: 'احذفها',
+  movedToday: (name: string) => `نُقلت «${name}» إلى زيارات اليوم`,
+  movedTomorrow: (name: string) => `نُقلت «${name}» إلى زيارات الغد`,
+  dropped: (name: string) => `حُذفت «${name}» من القائمة`,
+  emptyToday: 'لا توجد زيارات في خطة اليوم.',
+  emptyTomorrow: 'لا توجد زيارات في خطة الغد.',
+  emptyOther: 'لا توجد زيارات في هذه الخطة.',
+  emptyHint: 'افتح الخريطة واضغط «أضف لزيارات اليوم» في بطاقة الشركة، أو حدّد عدة شركات من القائمة وأضفها معًا.',
+  openMap: 'افتح الخريطة',
+  visitLogTitle: (name: string) => `تسجيل زيارة «${name}»`,
+  visitLogged: (name: string) => `سُجّلت زيارة «${name}»`,
+  plannedMark: 'في الخطة',
+  visitMore: (name: string) => `إجراءات أخرى لزيارة «${name}»`,
 };
 
 type Words = typeof ar;
@@ -791,6 +859,69 @@ const en: Words = {
   allDistricts: 'All districts',
   colPlace: 'District',
   colDeal: 'Deal value',
+
+  sizeFilter: 'Size',
+  allSizes: 'All sizes',
+  noSize: 'Not estimated',
+  sizes: { very_large: 'Very large', large: 'Large', medium: 'Medium', small: 'Small', very_small: 'Very small' },
+  sizeEstimated: '(estimate)',
+  sizeEstimateHint: 'This size is an estimate from the number of their projects. Choose another if you know it.',
+  sizeInFile: 'Size in the research file',
+
+  visits: "Today's visits",
+  addToday: "Add to today's visits",
+  addTomorrow: 'Tomorrow',
+  addTomorrowLong: "Add to tomorrow's visits",
+  inToday: "In today's visits",
+  inTomorrow: "In tomorrow's visits",
+  visitedToday: 'Visited today',
+  removeFromPlan: 'Remove from the plan',
+  addedTo: (count, tomorrow) => {
+    const plan = tomorrow ? "tomorrow's visits" : "today's visits";
+    if (count === 0) return `These companies are already in ${plan}`;
+    return `Added ${count === 1 ? 'a company' : `${count} companies`} to ${plan}`;
+  },
+  removedFromPlan: (name) => `Removed “${name}” from the plan`,
+  dayLabel: 'Day of the plan',
+  wholePlan: 'Whose plan',
+  me: 'Me',
+  readOnlyPlan: "This is a colleague's plan, to read only.",
+  loadingVisits: 'Loading the visit plan…',
+  visitsFailed: 'The visit plan could not be loaded.',
+  noVisitsAccess: 'You do not have access to the visit plan.',
+  visitsGrantedBy: 'Whoever manages HQ users grants it on the Users page.',
+  progress: (done, total) => `Visited ${done} of ${total}`,
+  sortByMe: 'Sort by my location',
+  sortedByMe: 'Nearest to you first',
+  planOrder: 'In plan order',
+  directions: 'Directions',
+  directionsApprox: 'Directions (approximate place)',
+  callCompany: 'Call',
+  recordVisit: 'Record the visit',
+  visitDone: 'Visited',
+  noPlace: 'No location',
+  openRoute: 'Open the whole route',
+  routePart: (part, parts) => `Route ${part} of ${parts}`,
+  routeSplit: 'Google Maps takes ten stops in one link, so the route is split.',
+  routeLeftOut: (count) => `${count === 1 ? 'One company' : `${count} companies`} with no location ${count === 1 ? 'is' : 'are'} not in the route.`,
+  leftoverTitle: 'Not visited',
+  leftoverHint: 'Companies in your plans over the past week whose visit was not recorded.',
+  plannedFor: (day) => `Was planned for ${day}`,
+  moveToday: 'Move to today',
+  moveTomorrow: 'Move to tomorrow',
+  dropIt: 'Remove it',
+  movedToday: (name) => `Moved “${name}” to today's visits`,
+  movedTomorrow: (name) => `Moved “${name}” to tomorrow's visits`,
+  dropped: (name) => `Removed “${name}” from the list`,
+  emptyToday: 'There are no visits in today\'s plan.',
+  emptyTomorrow: 'There are no visits in tomorrow\'s plan.',
+  emptyOther: 'There are no visits in this plan.',
+  emptyHint: "Open the map and press “Add to today's visits” on a company's card, or select several companies in the list and add them together.",
+  openMap: 'Open the map',
+  visitLogTitle: (name) => `Record the visit to “${name}”`,
+  visitLogged: (name) => `Recorded the visit to “${name}”`,
+  plannedMark: 'In the plan',
+  visitMore: (name) => `More actions for the visit to “${name}”`,
 };
 
 export type SalesWords = Words;

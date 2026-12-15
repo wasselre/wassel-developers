@@ -5,7 +5,7 @@
 // neither key says so instead of a broken map. On a phone the map takes the screen between the top and bottom bars,
 // and the counts, colour key and «بلا موقع» list open in a sheet over it (UI-M2).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Info, LocateFixed, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Info, LocateFixed, SlidersHorizontal, X } from 'lucide-react';
 import PlacesMap, { type PlacePin } from '@/components/map/PlacesMap';
 import { firstMapService } from '@/components/map/mapEngine';
 import { isArcgisKeyConfigured } from '@/lib/map/arcgisKey';
@@ -17,7 +17,8 @@ import { money } from '@/components/ui/standard/format';
 import type { SalesList, SalesRow, SalesStage } from '../../../data/sales';
 import type { Navigate } from '../routes';
 import { lastOpenedFromMap, placeCompanies, rememberOpenedFromMap, stageColour, STAGE_COLOURS, type SalesCityGroup } from './salesMapPins';
-import { ownerName, stageTone, useSalesWords } from './salesUi';
+import { ownerName, sizeWords, stageTone, useSalesWords } from './salesUi';
+import { PlanButtons, type VisitPlanner } from './visitPlan';
 
 /** Whether this build can draw streets at all: a key for either service, or Esri's public style on a developer's machine. */
 export function mapAvailable(search = typeof window === 'undefined' ? '' : window.location.search ?? ''): boolean {
@@ -51,8 +52,10 @@ function useFillHeight(on: boolean) {
   return { ref, height };
 }
 
-export default function SalesMap({ rows, data, navigate, focusId, phone, filters, filtersOn = 0 }: {
+export default function SalesMap({ rows, data, navigate, focusId, phone, filters, filtersOn = 0, planner }: {
   rows: SalesRow[]; data: SalesList; navigate: Navigate; focusId?: string; phone: boolean;
+  /** Adds a company to the person's visit plan from its card; planned companies' pins carry a check. */
+  planner?: VisitPlanner;
   /** On a phone: the list's search and filters, opened from «بحث وتصفية» on the map instead of standing above it. */
   filters?: ReactNode; filtersOn?: number;
 }) {
@@ -66,9 +69,10 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
   const cityById = useMemo(() => new Map(places.cities.map((group) => [group.id, group])), [places]);
   const cityName = (group: SalesCityGroup) => named(group.cityAr, group.cityEn, language);
   const pins: PlacePin[] = useMemo(() => [
-    ...places.pins.map((pin) => ({ id: pin.row.id, lat: pin.lat, lng: pin.lng, name: pin.row.name, color: stageColour(pin.row.stage), approx: pin.approx !== null })),
+    ...places.pins.map((pin) => ({ id: pin.row.id, lat: pin.lat, lng: pin.lng, name: pin.row.name, color: stageColour(pin.row.stage), approx: pin.approx !== null,
+      marked: Boolean(planner?.can && planner.of(pin.row.id)) })),
     ...cities.map((group) => ({ id: group.id, lat: group.lat, lng: group.lng, name: w.cityGroup(cityName(group), String(group.rows.length)), color: CITY_COLOUR, approx: true, alone: true })),
-  ], [places, cities, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [places, cities, language, data.myVisits]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMissing, setShowMissing] = useState(false);
   const [sheet, setSheet] = useState<'info' | 'filters' | null>(null);
   // N1: a phone opens with the map box at the top of the screen, under the top bar, its zoom controls in sight.
@@ -146,6 +150,7 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
       { label: w.colOwner, value: ownerName(data.owners, row.ownerId, w.noName) },
       { label: w.colNext, value: row.nextStep },
       { label: w.colDeal, value: row.dealValueSar === null ? null : money(Number(row.dealValueSar), language) },
+      { label: w.size, value: row.size ? sizeWords(row.size, row.sizeFrom ?? null, w) : null },
     ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
     return (
       <div className="flex flex-col gap-3 p-5 pe-16" dir={isAr ? 'rtl' : 'ltr'}>
@@ -165,6 +170,7 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
             ))}
           </dl>
         )}
+        {planner && <PlanButtons planner={planner} prospect={row} />}
         <div><Button tone="main" onClick={() => open(row.id)}>{w.openCompany}</Button></div>
       </div>
     );
@@ -203,6 +209,11 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
       <li className="flex items-center gap-1.5">
         <span aria-hidden="true" className="inline-block size-3 rounded-full border-2 border-dashed border-brand-earth bg-white" />{w.mapApprox}
       </li>
+      {planner?.can && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-grid size-4 place-items-center rounded-full bg-brand-copper text-white"><Check size={11} strokeWidth={3} /></span>{w.plannedMark}
+        </li>
+      )}
     </ul>
   );
   const preciseSwitch = places.cities.length > 0 && (

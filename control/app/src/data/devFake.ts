@@ -97,7 +97,7 @@ async function seed(db: Db) {
 }
 
 // The sales calls (data/sales.ts): each argument with its type, in the order of the database function.
-const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text' | 'bigint'][]> = {
+const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text' | 'bigint' | 'date' | 'uuid[]' | 'boolean'][]> = {
   hq_sales_list: [], hq_sales_prospect: [['p_id', 'uuid']], hq_sales_prospect_save: [['p_id', 'uuid'], ['p_fields', 'jsonb']],
   hq_sales_activity_add: [['p_prospect', 'uuid'], ['p_activity', 'jsonb']],
   hq_sales_contact_save: [['p_prospect', 'uuid'], ['p_id', 'uuid'], ['p_contact', 'jsonb']], hq_sales_contact_delete: [['p_id', 'uuid']],
@@ -107,6 +107,8 @@ const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text' | 'bigint']
   hq_sales_geo: [['p_level', 'text'], ['p_parent', 'uuid']],
   hq_sales_file_reserve: [['p_prospect', 'uuid'], ['p_name', 'text']], hq_sales_file_register: [['p_prospect', 'uuid'], ['p_file', 'jsonb']],
   hq_sales_file_get: [['p_id', 'uuid']], hq_sales_activity_outcome: [['p_id', 'bigint'], ['p_outcome', 'text']],
+  hq_sales_visits: [['p_day', 'date'], ['p_user', 'uuid']], hq_sales_visit_add: [['p_day', 'date'], ['p_prospects', 'uuid[]']],
+  hq_sales_visit_remove: [['p_id', 'uuid']], hq_sales_visit_move: [['p_id', 'uuid'], ['p_day', 'date']], hq_sales_visit_drop: [['p_id', 'uuid'], ['p_undo', 'boolean']],
 };
 
 type Bucket = 'hq-dev' | 'hq-sales';

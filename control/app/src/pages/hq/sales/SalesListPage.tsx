@@ -1,6 +1,9 @@
 // The sales list (P13.K2): the companies with their key-figure boxes as filters, one filter row, the table on a computer
-// and compact cards on a phone; the same filtered companies on a map (SalesMap.tsx); the brokers are the page's third view.
+// and compact cards on a phone; the same filtered companies on a map (SalesMap.tsx); «زيارات اليوم», the person's plan
+// of visits (VisitsView.tsx); the brokers are the page's last view. Companies are added to the plan from the map's card
+// or several at once from the list.
 import { useEffect, useMemo, useState } from 'react';
+import { CalendarCheck } from 'lucide-react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { ListControls, type ActiveFilter, type QuickFilter } from '@/components/ui/standard/ListControls';
@@ -16,7 +19,7 @@ import { money } from '@/components/ui/standard/format';
 import type { StatusTone } from '@/components/ui/standard/Chips';
 import type { HqSource } from '../../../data/hq';
 import {
-  BROKERS_MANAGE, BROKERS_VIEW, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, STAGES, isLate, isQuiet, loadBrokers, loadSales,
+  BROKERS_MANAGE, BROKERS_VIEW, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, SIZES, STAGES, VISITS, VISITS_ALL, isLate, isQuiet, loadBrokers, loadSales,
   type SalesBroker, type SalesList, type SalesRow,
 } from '../../../data/sales';
 import { useCan } from '../access';
@@ -25,55 +28,70 @@ import type { Navigate } from '../routes';
 import { AddBroker, AddCompany } from './AddRecords';
 import SalesMap from './SalesMap';
 import { rememberOpenedFromMap } from './salesMapPins';
-import { SalesState, dayWords, lateBy, ownerName, stageTone, termsText, useSalesWords, whenWords } from './salesUi';
+import { SalesState, dayWords, lateBy, ownerName, stageTone, termsText, useSaveFailure, useSalesWords, whenWords } from './salesUi';
+import VisitsView from './VisitsView';
+import { useVisitPlanner, type VisitPlanner } from './visitPlan';
 
 const PAGE_SIZE = 50;
 const BOXES = ['late', 'open', 'quiet', 'won'] as const;
 type Box = typeof BOXES[number];
-const EXTRAS = ['stage', 'region', 'city', 'district', 'owner', 'checked', 'source'] as const;
+const EXTRAS = ['stage', 'size', 'region', 'city', 'district', 'owner', 'checked', 'source'] as const;
 const NO_OWNER = 'none';
+/** The size filter's «لم يُقدَّر». */
+const NO_SIZE = 'none';
 
 type CompanyRow = DataRow & {
   id: string; name: string; stage: { label: string; tone: StatusTone }; city: string; owner: string; next: string;
   nextOn: string; lateBy: string; nextOnSort: string; lastContact: string; broker: string; late: string; closed: boolean;
-  place: string; deal: number | null;
+  place: string; deal: number | null; planned: string;
 };
 
 /** The city a company is filtered by: the picked city's Arabic name, else the research list's city text (one list). */
 export const cityKey = (row: Pick<SalesRow, 'cityAr' | 'city'>) => (row.cityAr ?? row.city?.trim()) || '';
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
 
+export type SalesView = 'companies' | 'map' | 'visits' | 'brokers';
+
 export default function SalesListPage({ source, view, focus, navigate }: {
-  source: HqSource; view: 'companies' | 'map' | 'brokers'; focus?: string; navigate: Navigate;
+  source: HqSource; view: SalesView; focus?: string; navigate: Navigate;
 }) {
   const { w } = useSalesWords();
   const phone = useNarrowScreen();
   const seeBrokers = useCan(BROKERS_VIEW);
   const canAddCompany = useCan(SALES_MANAGE);
   const canAddBroker = useCan(BROKERS_MANAGE);
-  const [state, reload] = useLoad(() => loadSales(source), [source]);
+  const planOwn = useCan(VISITS);
+  const planAll = useCan(VISITS_ALL);
+  const seeVisits = planOwn || planAll;
+  const [state, reload, , refresh] = useLoad(() => loadSales(source), [source]);
   const [adding, setAdding] = useState(false);
   const [brokerCount, setBrokerCount] = useState<number | undefined>(undefined);
-  const shown = view === 'brokers' ? (seeBrokers ? 'brokers' : 'companies') : view;
+  const shown: SalesView = view === 'brokers' ? (seeBrokers ? 'brokers' : 'companies') : view === 'visits' ? (seeVisits ? 'visits' : 'companies') : view;
   const ready = state.kind === 'ready' ? state.data : null;
+  const failure = useSaveFailure();
+  const planner = useVisitPlanner(source, ready, refresh, failure.report);
   // P13.S1.6: the page's views sit in the header row; brokers only for those who may see them.
   const views = (
     <ViewSwitch id="sales-views" panelId="sales-panel" label={w.viewsLabel}
-      items={[{ key: 'companies', label: w.companies }, { key: 'map', label: w.map }, ...(seeBrokers ? [{ key: 'brokers', label: w.brokers }] : [])]}
-      value={shown} onChange={(key) => navigate(key === 'brokers' || key === 'map' ? { name: 'sales', view: key } : { name: 'sales' })} />
+      items={[{ key: 'companies', label: w.companies }, { key: 'map', label: w.map }, ...(seeVisits ? [{ key: 'visits', label: w.visits }] : []),
+        ...(seeBrokers ? [{ key: 'brokers', label: w.brokers }] : [])]}
+      value={shown} onChange={(key) => navigate(key === 'brokers' || key === 'map' || key === 'visits' ? { name: 'sales', view: key } : { name: 'sales' })} />
   );
   // A phone's map is the whole screen with its card at the bottom: no bar over it.
-  const primary = shown !== 'brokers'
+  const primary = shown === 'visits' ? undefined : shown !== 'brokers'
     ? (canAddCompany && ready && !(phone && shown === 'map') ? { label: w.addCompany, onClick: () => setAdding(true) } : undefined)
     : (canAddBroker ? { label: w.addBroker, onClick: () => setAdding(true) } : undefined);
 
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {/* L1.1: the count sits beside the title, so the filter row does not repeat it (P13.S5.6). */}
-      <PageTop title={w.title} count={shown !== 'brokers' ? ready?.items.length : brokerCount} views={views} primary={primary} phone={phone} />
+      <PageTop title={w.title} count={shown === 'visits' ? undefined : shown !== 'brokers' ? ready?.items.length : brokerCount} views={views} primary={primary} phone={phone} />
+      {failure.banner}
       <div id="sales-panel" role="tabpanel" aria-labelledby={viewSwitchTabId('sales-views', shown)}
         className="flex flex-col gap-4">
-        {shown === 'brokers' ? (
+        {shown === 'visits' ? (
+          <VisitsView source={source} navigate={navigate} onPlanChanged={refresh} />
+        ) : shown === 'brokers' ? (
           <BrokersView source={source} navigate={navigate} adding={adding} onAddingEnd={() => setAdding(false)} onAdd={() => setAdding(true)}
             onCount={setBrokerCount} />
         ) : (
@@ -81,7 +99,7 @@ export default function SalesListPage({ source, view, focus, navigate }: {
             <SalesState state={state} onRetry={reload} loading={w.loadingCompanies} failed={w.listFailed} denied={w.noAccess} />
             {ready && (ready.items.length === 0
               ? <EmptyState message={w.companiesEmpty} action={canAddCompany ? { label: w.addCompany, icon: <icons.plus />, onClick: () => setAdding(true) } : undefined} />
-              : <Companies data={ready} navigate={navigate} phone={phone} map={shown === 'map'} focus={focus} />)}
+              : <Companies data={ready} navigate={navigate} phone={phone} map={shown === 'map'} focus={focus} planner={planner} />)}
             {ready && (
               <AddCompany source={source} open={adding} onClose={() => setAdding(false)} existing={ready.items}
                 onAdded={(id) => navigate({ name: 'salesCompany', id })} />
@@ -93,9 +111,12 @@ export default function SalesListPage({ source, view, focus, navigate }: {
   );
 }
 
-function Companies({ data, navigate, phone, map, focus }: { data: SalesList; navigate: Navigate; phone: boolean; map: boolean; focus?: string }) {
+function Companies({ data, navigate, phone, map, focus, planner }: {
+  data: SalesList; navigate: Navigate; phone: boolean; map: boolean; focus?: string; planner: VisitPlanner;
+}) {
   const { language, w } = useSalesWords();
   const list = useListState('sales', { extras: [...EXTRAS], pageSize: PAGE_SIZE });
+  const [selected, setSelected] = useState<string[]>([]);
   const { today, items, owners, brokersVisible } = data;
   const view = (BOXES as readonly string[]).includes(list.view) ? list.view as Box : '';
   const extra = (name: typeof EXTRAS[number]) => list.extras[name] ?? '';
@@ -133,6 +154,7 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
     if (list.filters.includes('nonext') && (!OPEN_STAGES.includes(row.stage) || row.nextStep)) return false;
     if (list.filters.includes('broker') && !(row.brokers && row.brokers.length > 0)) return false;
     if (extra('stage') && row.stage !== extra('stage')) return false;
+    if (extra('size') && (extra('size') === NO_SIZE ? Boolean(row.size) : row.size !== extra('size'))) return false;
     if (extra('region') && row.regionId !== extra('region')) return false;
     if (extra('city') && cityKey(row) !== extra('city')) return false;
     if (extra('district') && row.districtId !== extra('district')) return false;
@@ -144,7 +166,13 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [items, flags, view, list.search, list.filters.join(','), EXTRAS.map(extra).join('|')]);
 
-  const rows = useMemo(() => matching.map((row): CompanyRow => toRow(row)), [matching, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => matching.map((row): CompanyRow => toRow(row)), [matching, language, data.myVisits]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A company already in the person's plan for today or tomorrow says so beside its name.
+  function plannedWords(id: string): string {
+    const visit = planner.can ? planner.of(id) : null;
+    if (!visit) return '';
+    return visit.status === 'visited' ? w.visitedToday : visit.day === planner.today ? w.inToday : w.inTomorrow;
+  }
   function toRow(row: SalesRow): CompanyRow {
     const lateness = flags.get(row.id)!.late ? lateBy(row.nextStepOn!, today, language) : '';
     const late = lateness ? `${w.colNext} ${lateness}` : '';
@@ -165,6 +193,7 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
       closed: row.stage === 'lost',
       place: row.districtId ? named(row.districtAr, row.districtEn, language) : row.cityId ? named(row.cityAr, row.cityEn, language) : row.city ?? '',
       deal: row.dealValueSar === null ? null : Number(row.dealValueSar),
+      planned: plannedWords(row.id),
     };
   }
 
@@ -172,13 +201,18 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
   // filter and on the company page, so the row keeps room for the name. U8: a phone card
   // is the name, the stage (with its lateness) and the step with its day, without labels.
   const text = (value: string, cut = false) => (value ? <bdi className={cut ? 'block max-w-[18rem] truncate' : undefined} title={cut ? value : undefined}>{value}</bdi> : '—');
+  const plannedMark = (row: CompanyRow) => (row.planned ? (
+    <span className="ms-2 inline-flex items-center align-middle text-brand-copper" title={row.planned}>
+      <CalendarCheck aria-hidden="true" size={16} /><span className="sr-only">{row.planned}</span>
+    </span>
+  ) : null);
   const columns: DataColumn<CompanyRow>[] = phone ? [
-    { key: 'name', label: w.colCompany, kind: 'text', primary: true, phone: 'title', render: (row) => text(row.name) },
+    { key: 'name', label: w.colCompany, kind: 'text', primary: true, phone: 'title', render: (row) => <>{text(row.name)}{plannedMark(row)}</> },
     { key: 'stage', label: w.colStage, kind: 'status', phone: 'chip' },
     { key: 'next', label: '', kind: 'text', phone: 'fact',
       render: (row) => (row.next ? <bdi>{row.next}{row.nextOn ? ` · ${row.nextOn}` : ''}</bdi> : '—') },
   ] : [
-    { key: 'name', label: w.colCompany, kind: 'text', primary: true, render: (row) => <bdi className="whitespace-nowrap">{row.name}</bdi> },
+    { key: 'name', label: w.colCompany, kind: 'text', primary: true, render: (row) => <span className="whitespace-nowrap"><bdi>{row.name}</bdi>{plannedMark(row)}</span> },
     { key: 'stage', label: w.colStage, kind: 'status' },
     { key: 'next', label: w.colNext, kind: 'text', render: (row) => text(row.next, true) },
     { key: 'nextOn', label: w.colNextOn, kind: 'text', render: (row) => (row.nextOn ? (
@@ -206,6 +240,7 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
   const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
   const choices: Record<typeof EXTRAS[number], { label: string; options: { value: string; label: string }[] }> = {
     stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.stage[stage] }))] },
+    size: { label: w.sizeFilter, options: [{ value: '', label: w.allSizes }, ...SIZES.map((size) => ({ value: size, label: w.sizes[size] })), { value: NO_SIZE, label: w.noSize }] },
     region: { label: w.regionFilter, options: [{ value: '', label: w.allRegions }, ...places.regions] },
     city: { label: w.cityFilter, options: [{ value: '', label: w.allCities }, ...places.cities] },
     district: { label: w.districtFilter, options: [{ value: '', label: w.allDistricts }, ...places.districts] },
@@ -254,10 +289,17 @@ function Companies({ data, navigate, phone, map, focus }: { data: SalesList; nav
       {/* A phone's map keeps the screen for the map: the boxes stay with the list (UI-M2). */}
       {!(phone && map) && <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />}
       {!(phone && map) && controls}
-      {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone}
+      {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone} planner={planner}
         filters={phone ? controls : undefined} filtersOn={list.filters.length + extraFilters.length + (view ? 1 : 0) + (list.search.trim() ? 1 : 0)} /> : <DataList
         rows={rows}
         columns={columns}
+        // Several companies into today's or tomorrow's visits at once.
+        selectedKeys={planner.can ? selected : undefined}
+        onSelectionChange={planner.can ? setSelected : undefined}
+        selectionActions={planner.can ? [
+          { key: 'today', label: w.addToday, onClick: (chosen) => { setSelected([]); void planner.add(chosen.map((row) => ({ id: row.id, name: row.name })), false); } },
+          { key: 'tomorrow', label: w.addTomorrowLong, tone: 'secondary', onClick: (chosen) => { setSelected([]); void planner.add(chosen.map((row) => ({ id: row.id, name: row.name })), true); } },
+        ] : undefined}
         onOpen={(row) => { rememberOpenedFromMap(null); navigate({ name: 'salesCompany', id: row.id }); }}
         lateReason={(row) => row.late || undefined}
         lateReasonLine={phone}

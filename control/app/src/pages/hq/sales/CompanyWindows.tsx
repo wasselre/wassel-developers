@@ -31,8 +31,10 @@ function momentOf(when: When, day: string, time: string): string {
   return new Date(`${day}T${time || '12:00'}:00+03:00`).toISOString();
 }
 
-export function LogContactWindow({ source, prospect, contacts, open, onClose, onSaved }: {
+export function LogContactWindow({ source, prospect, contacts, open, onClose, onSaved, visitId = null }: {
   source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; open: boolean; onClose: () => void; onSaved: (message: string) => void;
+  /** Recording a visit from «زيارات اليوم»: the contact is a visit, and the plan marks it done in the same save. */
+  visitId?: string | null;
 }) {
   const { w } = useSalesWords();
   const [kind, setKind] = useState<ActivityKind>('call');
@@ -51,7 +53,7 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
 
   useEffect(() => {
     if (!open) return;
-    setKind('call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setVoice(null); setTried(false); failure.clear();
+    setKind(visitId ? 'visit' : 'call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setVoice(null); setTried(false); failure.clear();
     setWho(contacts.find((contact) => contact.main)?.name ?? contacts[0]?.name ?? '');
     setNextStep(prospect.nextStep ?? ''); setNextOn(prospect.nextStepOn ?? '');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,11 +73,12 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
         kind, outcome: clean(outcome), at: momentOf(when, day, time),
         withWhom: who === OTHER ? clean(otherName) : (who || null),
         ...(stepChanged ? { nextStep: clean(nextStep), nextStepOn: nextOn || null } : {}),
+        ...(visitId ? { visitId } : {}),
       }, voice ? { file: voice.file, durationS: voice.durationS } : null);
       // The voice note goes to the transcriber after the save; if that cannot start, the log offers «تحويل إلى نص».
       const voiceId = (saved as { voiceId?: string | null }).voiceId;
       if (voiceId) await transcribeVoice(source, voiceId).catch(() => undefined);
-      onSaved(w.logged(prospect.name));
+      onSaved(visitId ? w.visitLogged(prospect.name) : w.logged(prospect.name));
     } catch (error) {
       failure.report(error);
     } finally {
@@ -85,12 +88,14 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
 
   const people = [...contacts.map((contact) => ({ value: contact.name, label: contact.name })), { value: OTHER, label: w.someoneElse }];
   return (
-    <Overlay open={open} onClose={onClose} title={w.logTitle(prospect.name)} closeBlocked={busy}
+    <Overlay open={open} onClose={onClose} title={visitId ? w.visitLogTitle(prospect.name) : w.logTitle(prospect.name)} closeBlocked={busy}
       primary={{ label: w.saveLog, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
       <div className="flex flex-col gap-4">
-        <Choices label={w.how} value={kind} onChange={(value) => setKind(value as ActivityKind)}
-          options={ACTIVITY_KINDS.map((value) => ({ value, label: w.kind[value] }))} />
+        {!visitId && (
+          <Choices label={w.how} value={kind} onChange={(value) => setKind(value as ActivityKind)}
+            options={ACTIVITY_KINDS.map((value) => ({ value, label: w.kind[value] }))} />
+        )}
         <Choices label={w.when} value={when} onChange={(value) => setWhen(value as When)}
           options={[{ value: 'now', label: w.now }, { value: 'hour', label: w.hourAgo }, { value: 'yesterday', label: w.yesterday }, { value: 'other', label: w.otherTime }]} />
         {when === 'other' && (

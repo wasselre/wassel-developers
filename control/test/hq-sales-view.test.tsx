@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, uploadSalesFile, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, type SalesList } from '../app/src/data/sales';
+import { DataList } from '@/components/ui/standard/DataList';
 import { readMapsPoint } from '@/lib/urlUtils';
 import type { HqSource } from '../app/src/data/hq';
 import { ControlI18nProvider, type Language } from '../app/src/i18n';
@@ -22,19 +23,20 @@ vi.mock('@/lib/map/arcgisKey', () => ({ isArcgisKeyConfigured: () => mapKeys.esr
 vi.mock('@/lib/mapsLoader', async (original) => ({ ...await original<typeof import('@/lib/mapsLoader')>(), isMapsKeyConfigured: () => false }));
 vi.mock('@/components/map/PlacesMap', async () => {
   const { useEffect, useState, createElement: h } = await import('react');
-  type Pin = { id: string; name: string; color?: string; approx?: boolean };
+  type Pin = { id: string; name: string; color?: string; approx?: boolean; marked?: boolean };
   return {
     default: function StandInMap({ pins, focus, renderCard }: { pins: Pin[]; focus: { id: string } | null; renderCard: (id: string) => unknown }) {
       const [open, setOpen] = useState<string | null>(null);
       useEffect(() => { if (focus) setOpen(focus.id); }, [focus]);
       return h('div', { 'data-map': 'stand-in' },
-        ...pins.map((pin) => h('button', { key: pin.id, type: 'button', 'data-pin': pin.id, 'data-approx': pin.approx ? 'yes' : 'no', 'data-color': pin.color, onClick: () => setOpen(pin.id) }, pin.name)),
+        ...pins.map((pin) => h('button', { key: pin.id, type: 'button', 'data-pin': pin.id, 'data-approx': pin.approx ? 'yes' : 'no', 'data-color': pin.color, 'data-marked': pin.marked ? 'yes' : 'no', onClick: () => setOpen(pin.id) }, pin.name)),
         open ? h('div', { 'data-card': open }, renderCard(open) as never) : null);
     },
   };
 });
 
 const ALL = ['hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage'];
+const PLANNING = [...ALL, 'hq.sales.visits'];
 const mounted: ReactTestRenderer[] = [];
 
 beforeEach(() => {
@@ -127,7 +129,8 @@ const rowNames = (renderer: ReactTestRenderer) => renderer.root
 describe('sales routes', () => {
   it('round-trips every sales address', () => {
     const routes: HqRoute[] = [{ name: 'sales' }, { name: 'sales', view: 'brokers' }, { name: 'sales', view: 'map' },
-      { name: 'sales', view: 'map', focus: 'd15a0003-0000-4000-8000-000000000001' }, { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
+      { name: 'sales', view: 'map', focus: 'd15a0003-0000-4000-8000-000000000001' }, { name: 'sales', view: 'visits' },
+      { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });
 });
@@ -449,6 +452,130 @@ describe('sales map', () => {
     await settle(renderer, 'Log a contact');
     expect(shown(renderer)).toContain(rough.name);
   }, 60000);
+});
+
+describe('company size', () => {
+  it('filters the list by size, «not estimated» included, and says when a size is an estimate', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const large = data.items.filter((row) => row.size === 'very_large');
+    const none = data.items.filter((row) => !row.size);
+    const estimated = data.items.find((row) => row.sizeFrom === 'estimate')!;
+    expect(large.length).toBeGreaterThan(0);
+    expect(none.length).toBeGreaterThan(0);
+    expect(estimated).toBeTruthy();
+    let renderer = await render({ name: 'sales' }, source, ALL, 'en', '?sales-x-size=very_large');
+    await settle(renderer, () => rowNames(renderer).length === large.length);
+    expect(new Set(rowNames(renderer))).toEqual(new Set(large.map((row) => row.name)));
+    expect(shown(renderer)).toContain('Size: Very large');
+    await act(async () => renderer.unmount());
+    renderer = await render({ name: 'sales' }, source, ALL, 'en', '?sales-x-size=none');
+    await settle(renderer, () => rowNames(renderer).length === none.length);
+    await act(async () => renderer.unmount());
+    renderer = await render({ name: 'salesCompany', id: estimated.id }, source);
+    await settle(renderer, 'Contacts log');
+    expect(shown(renderer)).toContain('(estimate)');
+  }, 60000);
+});
+
+describe('visit plan', () => {
+  afterEach(() => { mapKeys.esri = false; });
+
+  it('offers the plan only with its key', async () => {
+    const source = createFakeHqSource();
+    await loadSales(source);
+    const renderer = await render({ name: 'sales', view: 'visits' }, source);
+    await settle(renderer, 'Need follow-up');
+    expect(shown(renderer)).not.toContain("Today's visits");
+  }, 60000);
+
+  it('adds a company from its map card, marks its pin, and takes it out again', async () => {
+    mapKeys.esri = true;
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const planned = new Set((data.myVisits ?? []).map((visit) => visit.prospectId));
+    const company = data.items.find((row) => row.officeLat !== null && !planned.has(row.id))!;
+    const renderer = await render({ name: 'sales', view: 'map' }, source, PLANNING);
+    const pin = () => renderer.root.find((node) => node.type === 'button' && node.props['data-pin'] === company.id);
+    await settle(renderer, () => renderer.root.findAll((node) => node.props['data-pin'] === company.id).length > 0);
+    expect(pin().props['data-marked']).toBe('no');
+    await act(async () => { pin().props.onClick(); });
+    await click(renderer, "Add to today's visits");
+    await settle(renderer, "Added a company to today's visits");
+    await settle(renderer, () => pin().props['data-marked'] === 'yes');
+    expect(textOf(renderer.root.find((node) => node.props['data-card'] === company.id))).toContain("In today's visits");
+    const today = (await loadVisits(source, data.today)).items.map((item) => item.prospectId);
+    expect(today).toContain(company.id);
+    await click(renderer, 'Remove from the plan');
+    await settle(renderer, () => pin().props['data-marked'] === 'no');
+  }, 60000);
+
+  it('adds several companies from the list at once', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const planned = new Set((data.myVisits ?? []).map((visit) => visit.prospectId));
+    const chosen = data.items.filter((row) => !planned.has(row.id)).slice(0, 3);
+    const renderer = await render({ name: 'sales' }, source, PLANNING);
+    await settle(renderer, 'Need follow-up');
+    const list = renderer.root.findByType(DataList);
+    expect(list.props.selectionActions.map((action: { label: string }) => action.label)).toEqual(["Add to today's visits", "Add to tomorrow's visits"]);
+    await act(async () => { list.props.selectionActions[1].onClick(chosen.map((row) => ({ id: row.id, name: row.name }))); });
+    await settle(renderer, "Added 3 companies to tomorrow's visits");
+    const tomorrow = (await loadVisits(source, new Date(Date.parse(`${data.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10))).items;
+    for (const row of chosen) expect(tomorrow.map((item) => item.prospectId)).toContain(row.id);
+  }, 60000);
+
+  it('shows today\'s plan, records a visit, and moves a company not reached to today', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const plan = await loadVisits(source, data.today);
+    expect(plan.items).toHaveLength(4);
+    expect(plan.leftover).toHaveLength(1);
+    const renderer = await render({ name: 'sales', view: 'visits' }, source, PLANNING);
+    await settle(renderer, 'Visited 0 of 4');
+    for (const item of plan.items) expect(shown(renderer)).toContain(item.name);
+    // Directions for those with a place; the whole route in one Google Maps link.
+    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node).startsWith('Directions')).length).toBeGreaterThan(0);
+    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Open the whole route')).toHaveLength(1);
+    // Not reached yesterday: moved to today.
+    expect(shown(renderer)).toContain('Not visited');
+    await click(renderer, 'Move to today');
+    await settle(renderer, 'Visited 0 of 5');
+    // «Record the visit» opens the company's log window as a visit; saving marks it visited.
+    const first = plan.items[0]!;
+    await act(async () => { renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')[0]!.props.onClick(); });
+    await settle(renderer, 'Record the visit to');
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Met the sales manager at the office');
+    await click(renderer, 'Save the contact');
+    await settle(renderer, 'Visited 1 of 5');
+    expect(shown(renderer)).toContain('Met the sales manager at the office');
+    const detail = await loadProspect(source, (await loadVisits(source, data.today)).items.find((item) => item.status === 'visited')!.prospectId);
+    expect(detail.activities[0]).toMatchObject({ kind: 'visit', outcome: 'Met the sales manager at the office' });
+    expect(first).toBeTruthy();
+  }, 60000);
+
+  it('lets those who see everyone\'s plans read a colleague\'s, without its buttons', async () => {
+    const source = createFakeHqSource();
+    await loadSales(source);
+    const renderer = await render({ name: 'sales', view: 'visits' }, source, [...ALL, 'hq.sales.visits.all']);
+    await settle(renderer, 'Whose plan');
+    const picker = renderer.root.findAll((node) => typeof node.props.onChange === 'function' && node.props.label === 'Whose plan')[0]!;
+    const colleague = picker.props.options[1].value as string;
+    await act(async () => { picker.props.onChange(colleague); });
+    await settle(renderer, "This is a colleague's plan, to read only.");
+    expect(shown(renderer)).toContain('Visited 0 of 2');
+    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')).toHaveLength(0);
+  }, 60000);
+
+  it('orders stops nearest first and splits a long route into links of ten stops', () => {
+    const at = (lat: number) => ({ officeLat: lat, officeLng: 46, approxLat: null, approxLng: null });
+    expect(nearestFirst([at(24.9), at(24.1), null as never].filter(Boolean), { lat: 24, lng: 46 }).map((visit) => visit.officeLat)).toEqual([24.1, 24.9]);
+    const points = Array.from({ length: 12 }, (_, i) => ({ lat: 24 + i / 100, lng: 46 }));
+    const urls = routeUrls(points);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain(`destination=${points[9]!.lat},46`);
+    expect(urls[1]).toContain(`origin=${points[9]!.lat},46`);
+  });
 });
 
 describe('Google Maps links', () => {

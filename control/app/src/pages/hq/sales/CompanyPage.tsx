@@ -17,9 +17,9 @@ import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { money, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
-  BROKERS_MANAGE, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, STAGES, daysFrom, deleteContact, deleteReferral, isLate,
+  BROKERS_MANAGE, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, SIZES, STAGES, daysFrom, deleteContact, deleteReferral, isLate,
   loadProspect, loadSales, saveContact, saveProspect, saveReferral, transcribeVoice, unpayReferral,
-  type Checked, type LeadSource, type ProspectFields, type SalesContact, type SalesDetail, type SalesOwner, type SalesReferral, type SalesStage,
+  type Checked, type CompanySize, type LeadSource, type ProspectFields, type SalesContact, type SalesDetail, type SalesOwner, type SalesReferral, type SalesStage,
 } from '../../../data/sales';
 import { useCan } from '../access';
 import { useLoad } from '../ui';
@@ -29,7 +29,7 @@ import { lastOpenedFromMap } from './salesMapPins';
 import { FilesCard, LocationCard, OutcomeInLog, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
-  Card, EditActions, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
 } from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
@@ -235,7 +235,7 @@ function LogCard({ source, detail, canManage, onChanged, onFailure }: {
 
 type DetailsDraft = {
   name: string; ownerId: string; source: string; checked: Checked; phone: string; email: string; website: string;
-  projects: string; units: string; notes: string;
+  projects: string; units: string; notes: string; size: string;
 };
 
 function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: {
@@ -253,6 +253,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
       name: prospect.name, ownerId: prospect.ownerId ?? '', source: prospect.source ?? '', checked: prospect.checked,
       phone: prospect.phone ?? '', email: prospect.email ?? '', website: prospect.website ?? '',
       projects: prospect.projects === null ? '' : String(prospect.projects), units: prospect.units ?? '', notes: prospect.notes ?? '',
+      size: prospect.size ?? '',
     });
   };
   const problems = draft ? {
@@ -272,6 +273,8 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
         name: draft.name.trim(), ownerId: draft.ownerId || null, source: (draft.source || null) as LeadSource | null,
         checked: draft.checked, phone: text(draft.phone), email: text(draft.email), website: text(draft.website),
         projects: draft.projects.trim() ? Number(draft.projects) : null, units: text(draft.units), notes: text(draft.notes),
+        // Sent only when the person changed it: from then on the size is theirs, never the file's or the estimate's.
+        ...(draft.size !== (prospect.size ?? '') ? { size: (draft.size || null) as CompanySize | null } : {}),
       });
       setDraft(null);
       setDone(true);
@@ -305,6 +308,11 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
           <TextField label={w.website} value={draft.website} onChange={(value) => set('website', value)} optional dir="ltr" inputMode="url" />
           <TextField label={w.projects} value={draft.projects} onChange={(value) => set('projects', value)} optional dir="ltr" inputMode="numeric" error={tried ? problems.projects : undefined} />
           <TextField label={w.units} value={draft.units} onChange={(value) => set('units', value)} optional />
+          <div className="flex flex-col gap-1">
+            <SelectField label={w.size} value={draft.size} onChange={(value) => set('size', value)}
+              options={[{ value: '', label: w.noSize }, ...SIZES.map((value) => ({ value, label: w.sizes[value] }))]} />
+            {prospect.sizeFrom === 'estimate' && draft.size === (prospect.size ?? '') && <p className="m-0 text-sm text-brand-earth">{w.sizeEstimateHint}</p>}
+          </div>
           <TextField label={w.notes} value={draft.notes} onChange={(value) => set('notes', value)} optional textarea rows={3} />
           <EditActions>
             <Button tone="main" busy={busy} onClick={save}>{w.saveDetails}</Button>
@@ -321,6 +329,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
           { label: w.website, value: website, wide: true },
           { label: w.projects, value: prospect.projects === null ? null : <bdi>{prospect.projects}</bdi> },
           { label: w.units, value: prospect.units && <bdi>{prospect.units}</bdi> },
+          { label: w.size, value: sizeWords(prospect.size ?? null, prospect.sizeFrom ?? null, w) },
           ...(prospect.notes ? [{ label: w.notes, value: <bdi className="whitespace-pre-line">{prospect.notes}</bdi>, wide: true }] : []),
         ]} />
       )}
@@ -465,7 +474,7 @@ function ResearchCard({ detail }: { detail: SalesDetail }) {
     { label: w.ref, value: prospect.ref ? <bdi>{prospect.ref}</bdi> : null },
     { label: w.wafi, value: prospect.wafiLicences, wide: true },
     { label: w.cr, value: prospect.crNumber ? <bdi>{prospect.crNumber}</bdi> : null },
-    { label: w.size, value: prospect.sizeClass },
+    { label: w.sizeInFile, value: prospect.sizeClass },
     { label: w.types, value: prospect.projectTypes, wide: true },
     { label: w.otherCities, value: prospect.cities, wide: true },
     { label: w.social, value: prospect.social, wide: true },

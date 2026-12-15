@@ -21,7 +21,7 @@ export type HqRoute =
   | { name: 'job'; id: string }
   | { name: 'applications'; id: string; applicationId?: string }
   | { name: 'clients' }
-  | { name: 'sales'; view?: 'brokers' | 'map'; focus?: string }
+  | { name: 'sales'; view?: 'brokers' | 'map' | 'visits'; focus?: string }
   | { name: 'salesCompany'; id: string }
   | { name: 'salesBroker'; id: string }
   | { name: 'client'; slug: string }
@@ -69,6 +69,7 @@ export function parseRoute(hash: string): HqRoute {
   if (parts[0] === 'sales') {
     const params = new URLSearchParams(query), view = params.get('view'), focus = params.get('focus');
     if (view === 'brokers') return { name: 'sales', view: 'brokers' };
+    if (view === 'visits') return { name: 'sales', view: 'visits' };
     if (view === 'map') return focus && /^[0-9a-f-]{36}$/i.test(focus) ? { name: 'sales', view: 'map', focus } : { name: 'sales', view: 'map' };
     return { name: 'sales' };
   }
@@ -109,7 +110,7 @@ export function routeHref(route: HqRoute): string {
   if (route.name === 'job') return `#/jobs/${encodeURIComponent(route.id)}`;
   if (route.name === 'applications') return `#/applications/${encodeURIComponent(route.id)}${route.applicationId ? '/' + encodeURIComponent(route.applicationId) : ''}`;
   if (route.name === 'client') return `#/clients/${encodeURIComponent(route.slug)}`;
-  if (route.name === 'sales') return `#/sales${route.view === 'brokers' ? '?view=brokers' : route.view === 'map' ? `?view=map${route.focus ? `&focus=${route.focus}` : ''}` : ''}`;
+  if (route.name === 'sales') return `#/sales${route.view === 'brokers' ? '?view=brokers' : route.view === 'visits' ? '?view=visits' : route.view === 'map' ? `?view=map${route.focus ? `&focus=${route.focus}` : ''}` : ''}`;
   if (route.name === 'salesCompany') return `#/sales/${encodeURIComponent(route.id)}`;
   if (route.name === 'salesBroker') return `#/sales-broker/${encodeURIComponent(route.id)}`;
   if (route.name === 'ticket') return `#/tickets/${encodeURIComponent(route.id)}`;

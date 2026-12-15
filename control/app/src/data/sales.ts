@@ -7,6 +7,10 @@ export const SALES_VIEW = 'hq.sales.view';
 export const SALES_MANAGE = 'hq.sales.manage';
 export const BROKERS_VIEW = 'hq.sales.brokers.view';
 export const BROKERS_MANAGE = 'hq.sales.brokers.manage';
+/** Plan and record your own visits («زيارات اليوم»). */
+export const VISITS = 'hq.sales.visits';
+/** See everyone's visit plans, to read. */
+export const VISITS_ALL = 'hq.sales.visits.all';
 
 export type SalesStage = 'lead' | 'contacted' | 'meeting' | 'demo' | 'trial' | 'won' | 'lost';
 /** The pipeline in order; won and lost close it. */
@@ -20,6 +24,11 @@ export type LostReason = 'price' | 'other_system' | 'timing' | 'no_need' | 'no_r
 export const LOST_REASONS: LostReason[] = ['price', 'other_system', 'timing', 'no_need', 'no_reply', 'not_developer', 'other'];
 export type ActivityKind = 'call' | 'whatsapp' | 'email' | 'meeting' | 'demo' | 'visit' | 'other';
 export const ACTIVITY_KINDS: ActivityKind[] = ['call', 'whatsapp', 'email', 'meeting', 'demo', 'visit', 'other'];
+/** A company's size, largest first; null is «لم يُقدَّر». */
+export type CompanySize = 'very_large' | 'large' | 'medium' | 'small' | 'very_small';
+export const SIZES: CompanySize[] = ['very_large', 'large', 'medium', 'small', 'very_small'];
+/** Where a size comes from: the research file, the estimate from the number of projects, or a person. */
+export type SizeFrom = 'file' | 'estimate' | 'person';
 export type CommissionKind = 'percent' | 'fixed';
 export type CommissionStatus = 'pending' | 'due' | 'paid' | 'cancelled';
 export const COMMISSION_STATUSES: CommissionStatus[] = ['pending', 'due', 'paid', 'cancelled'];
@@ -42,10 +51,15 @@ export type SalesRow = {
   /** For a city-level position: the city it stands for, so the map gathers those companies into one marker. */
   approxCityId?: string | null; approxCityAr?: string | null; approxCityEn?: string | null;
   projectsValueSar: number | null; dealValueSar: number | null;
+  size?: CompanySize | null; sizeFrom?: SizeFrom | null;
 };
+
+/** One company in the caller's plan for today or tomorrow, as the list and the map mark it. */
+export type MyVisit = { id: string; prospectId: string; day: string; status: VisitStatus };
 
 export type SalesList = {
   today: string; brokersVisible: boolean; owners: SalesOwner[]; items: SalesRow[]; meetingsThisWeek: number;
+  myVisits?: MyVisit[];
 };
 
 export type SalesProspect = {
@@ -58,6 +72,7 @@ export type SalesProspect = {
   stageChangedAt: string; createdAt: string; updatedAt: string;
   officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
   projectsValueSar: number | null; dealValueSar: number | null;
+  size?: CompanySize | null; sizeFrom?: SizeFrom | null;
 };
 
 export type SalesLocation = {
@@ -126,6 +141,7 @@ export type ProspectFields = Partial<{
   countryId: string | null; regionId: string | null; cityId: string | null; districtId: string | null;
   officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
   projectsValueSar: number | null; dealValueSar: number | null;
+  size: CompanySize | null;
 }>;
 
 /** A stored voice note, sent with the contact it belongs to. */
@@ -134,6 +150,8 @@ export type ActivityInput = {
   kind: ActivityKind; outcome?: string | null; at?: string | null; withWhom?: string | null; voice?: VoiceInput | null;
   /** Present to change the company's next step in the same save. */
   nextStep?: string | null; nextStepOn?: string | null;
+  /** The caller's own planned visit this contact records: saved as a visit, and the plan marks it done. */
+  visitId?: string | null;
 };
 export type ContactInput = { name: string; role?: string | null; phone?: string | null; email?: string | null; main?: boolean };
 export type BrokerInput = {
@@ -295,4 +313,102 @@ export function isQuiet(row: Pick<SalesRow, 'stage' | 'lastContactAt'>, today: s
   if (!['contacted', 'meeting', 'demo', 'trial'].includes(row.stage)) return false;
   if (!row.lastContactAt) return true;
   return daysFrom(row.lastContactAt.slice(0, 10), today) > 14;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// «زيارات اليوم»: a person's plan of visits (control migration 20261216100000).
+
+export type VisitStatus = 'planned' | 'visited' | 'dropped';
+export type SalesVisit = {
+  id: string; prospectId: string; day: string; position: number; status: VisitStatus;
+  activityId: number | null; outcome: string | null; visitedAt: string | null;
+  name: string; stage: SalesStage; nextStep: string | null; nextStepOn: string | null; phone: string | null;
+  officeLat: number | null; officeLng: number | null; mapsUrl: string | null;
+  /** With no office point: the district's or city's centre, drawn as approximate. */
+  approxLat: number | null; approxLng: number | null; approxOf: 'district' | 'city' | null;
+  districtAr: string | null; districtEn: string | null; cityAr: string | null; cityEn: string | null; city: string | null;
+};
+export type SalesVisitPlan = {
+  today: string; day: string; userId: string; own: boolean; canPlan: boolean;
+  items: SalesVisit[];
+  /** For today: what was planned in the last seven days and not reached. */
+  leftover: SalesVisit[];
+  /** With hq.sales.visits.all: the people with plans around these days (the caller first). */
+  people: SalesOwner[] | null;
+};
+
+export const loadVisits = (source: HqSource, day: string, user: string | null = null) =>
+  call<SalesVisitPlan>(source, 'hq_sales_visits', { p_day: day, p_user: user });
+export const addVisits = (source: HqSource, day: string, prospects: string[]) =>
+  call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects });
+export const removeVisit = (source: HqSource, id: string) => call<Saved>(source, 'hq_sales_visit_remove', { p_id: id });
+export const moveVisit = (source: HqSource, id: string, day: string) => call<Saved>(source, 'hq_sales_visit_move', { p_id: id, p_day: day });
+/** Lets a company not reached leave «لم تتم زيارتها»; undo brings it back. */
+export const dropVisit = (source: HqSource, id: string, undo = false) => call<Saved>(source, 'hq_sales_visit_drop', { p_id: id, p_undo: undo });
+
+/** The day after a YYYY-MM-DD day. */
+export function nextDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Where a visit is: the office's point, else its district's or city's centre (approximate), else nowhere. */
+export function visitPoint(visit: Pick<SalesVisit, 'officeLat' | 'officeLng' | 'approxLat' | 'approxLng'>): { lat: number; lng: number; approx: boolean } | null {
+  if (visit.officeLat !== null && visit.officeLng !== null) return { lat: Number(visit.officeLat), lng: Number(visit.officeLng), approx: false };
+  if (visit.approxLat !== null && visit.approxLng !== null) return { lat: Number(visit.approxLat), lng: Number(visit.approxLng), approx: true };
+  return null;
+}
+
+/** Kilometres between two points on the earth. */
+export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * The visits in walking order from a starting point: each next stop the nearest to the last (those without a place keep
+ * their plan order at the end).
+ */
+export function nearestFirst<T extends Pick<SalesVisit, 'officeLat' | 'officeLng' | 'approxLat' | 'approxLng'>>(
+  visits: T[], from: { lat: number; lng: number },
+): T[] {
+  const placed = visits.map((visit) => ({ visit, point: visitPoint(visit) }));
+  const left = placed.filter((entry) => entry.point);
+  const order: T[] = [];
+  let at = from;
+  while (left.length > 0) {
+    let best = 0;
+    for (let i = 1; i < left.length; i += 1) if (kmBetween(at, left[i]!.point!) < kmBetween(at, left[best]!.point!)) best = i;
+    const [next] = left.splice(best, 1);
+    order.push(next!.visit);
+    at = next!.point!;
+  }
+  return [...order, ...placed.filter((entry) => !entry.point).map((entry) => entry.visit)];
+}
+
+/** Google Maps directions to one place: its point, else its Maps link. */
+export function directionsUrl(visit: Pick<SalesVisit, 'officeLat' | 'officeLng' | 'approxLat' | 'approxLng' | 'mapsUrl'>): string | null {
+  if (visit.officeLat === null && visit.mapsUrl) return visit.mapsUrl;
+  const point = visitPoint(visit);
+  return point ? `https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lng}&travelmode=driving` : visit.mapsUrl;
+}
+
+/** Google allows nine stops between the start and the destination of one link. */
+export const ROUTE_STOPS = 10;
+
+/** Google Maps directions through stops in order, from where the person is: one link per ten stops. */
+export function routeUrls(points: { lat: number; lng: number }[]): string[] {
+  const urls: string[] = [];
+  for (let start = 0; start < points.length; start += ROUTE_STOPS) {
+    const part = points.slice(start, start + ROUTE_STOPS);
+    const destination = part[part.length - 1]!;
+    const waypoints = part.slice(0, -1).map((point) => `${point.lat},${point.lng}`).join('|');
+    // The first part starts where the person is; the next ones from the last stop before them.
+    const origin = start > 0 ? `&origin=${points[start - 1]!.lat},${points[start - 1]!.lng}` : '';
+    urls.push(`https://www.google.com/maps/dir/?api=1${origin}&destination=${destination.lat},${destination.lng}${
+      waypoints ? `&waypoints=${encodeURIComponent(waypoints)}` : ''}&travelmode=driving`);
+  }
+  return urls;
 }

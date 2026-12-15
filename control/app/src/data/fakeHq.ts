@@ -75,6 +75,8 @@ const PERMISSIONS: HqPermission[] = [
   { key: 'hq.sales.manage', labelEn: 'Work on sales companies', labelAr: 'متابعة شركات المبيعات' },
   { key: 'hq.sales.brokers.view', labelEn: 'See brokers and their commission', labelAr: 'عرض الوسطاء وعمولاتهم' },
   { key: 'hq.sales.brokers.manage', labelEn: 'Manage brokers and their commission', labelAr: 'إدارة الوسطاء وعمولاتهم' },
+  { key: 'hq.sales.visits', labelEn: 'Plan and record your own sales visits', labelAr: 'تخطيط زياراتك للشركات وتسجيلها' },
+  { key: 'hq.sales.visits.all', labelEn: 'See everyone\'s visit plans', labelAr: 'عرض خطط الزيارات للجميع' },
 ];
 
 const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
@@ -125,7 +127,7 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.goals.manage', 'hq.users.manage', 'fleet.view', 'hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage'];
+  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.goals.manage', 'hq.users.manage', 'fleet.view', 'hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage', 'hq.sales.visits', 'hq.sales.visits.all'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const users: HqUser[] = [
     { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },

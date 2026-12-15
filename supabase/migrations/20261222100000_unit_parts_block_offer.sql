@@ -1,14 +1,15 @@
 -- The sale part agrees with the inventory list (docs/shared-unit.md, "The sale part and the inventory list").
--- TEST showed two gaps in 20261218300000_shared_unit.sql's unit_parts:
+-- TEST showed the sale part (20261218300000_shared_unit.sql's unit_parts) and the inventory list apart:
 -- * a blocked unit read "available". The approved rules say a block pauses both offers, as repairs do;
 --   now both offers read paused while the unit is blocked, and the hold part still gives the reason.
 -- * a unit under a price offer («تحت العرض») read plain "available"; it now reads under_offer, still open
 --   for sale and paused like an available unit.
--- A unit the inventory list shows as available but with an approved or active lease keeps reading
--- not_for_sale, closed by the lease: that is the approved rule (a lease closes the sale offer, and the
--- sale gate refuses it with unit_leased).
--- Only the function is replaced: no table, grant or data changes; the old body is restored by re-running
--- its definition from 20261218300000.
+-- * the inventory list showed a unit with an approved or active lease as available, though the lease
+--   closes the sale offer (the sale gate refuses it with unit_leased). The unit record now carries two
+--   server keys the list reads, sale_closed_by_lease and leased_until, kept by the database from the
+--   leases and the offers; the list shows such a unit as «مؤجرة» and leaves it out of what is open for sale.
+-- * imported Arabic statuses (مباع، محجوز) read sold and reserved; any other status the inventory does not
+--   know reads not offered, as the inventory refuses to reserve it.
 
 CREATE OR REPLACE FUNCTION app_private.unit_parts(p_unit uuid, p_pm_unit uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -44,10 +45,12 @@ BEGIN
   -- Sale.
   IF u.id IS NULL THEN sale := 'not_for_sale';
   ELSIF tr.id IS NOT NULL THEN sale := 'transferred';
-  ELSIF status = 'sold' THEN sale := 'sold';
-  ELSIF status = 'reserved' THEN sale := 'reserved';
+  ELSIF status IN ('sold', 'مباع', 'مباعة') THEN sale := 'sold';
+  ELSIF status IN ('reserved', 'محجوز', 'محجوزة') THEN sale := 'reserved';
   ELSIF status = 'requested_reservation' THEN sale := 'reservation_requested';
   ELSIF NOT (offers->>'for_sale')::boolean THEN sale := 'not_for_sale';
+  -- A status the inventory does not know is not offered: the inventory refuses to reserve it.
+  ELSIF coalesce(status, '') NOT IN ('', 'available', 'under_offer', 'blocked', 'under_construction') THEN sale := 'not_for_sale';
   ELSIF firm_lease.id IS NOT NULL AND NOT (offers->>'sale_with_tenant')::boolean THEN sale := 'not_for_sale'; sale_closed := 'leased';
   -- A price offer sent to a client and still valid: open for sale, as the inventory list says («تحت العرض»).
   ELSIF status = 'under_offer' THEN sale := 'under_offer';
@@ -123,4 +126,96 @@ BEGIN
     'condition', jsonb_build_object('state', cond, 'legacy_readiness', pmu.readiness),
     'marketing', jsonb_build_object('campaigns', mkt),
     'hold', hold);
+END $$;
+
+-- ---------------------------------------------------------------- the list's lease keys
+-- The lease that closes the unit's sale offer: an approved or active lease, unless the owner reopened the
+-- sale with its tenant. NULL when there is none.
+CREATE FUNCTION app_private.unit_lease_closing_sale(p_unit uuid) RETURNS public.app_pm_leases
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE l public.app_pm_leases;
+BEGIN
+  l := app_private.unit_rent_firm((app_private.unit_pm(p_unit)).id);
+  IF l.id IS NULL OR coalesce((app_private.unit_offers_of(p_unit)->>'sale_with_tenant')::boolean, false) THEN RETURN NULL; END IF;
+  RETURN l;
+END $$;
+
+-- Every write of a unit record carries the keys as the database reads them; nobody else sets them.
+CREATE FUNCTION app_private.unit_lease_keys_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE l public.app_pm_leases;
+BEGIN
+  IF NEW.model_id IS DISTINCT FROM (SELECT id FROM public.models WHERE name = 'units') THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' THEN l := app_private.unit_lease_closing_sale(NEW.id); END IF;
+  NEW.data := coalesce(NEW.data, '{}'::jsonb) - 'sale_closed_by_lease' - 'leased_until';
+  IF l.id IS NOT NULL THEN
+    NEW.data := NEW.data || jsonb_build_object('sale_closed_by_lease', true, 'leased_until', l.ends_on);
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER zzzzzz_unit_lease_keys BEFORE INSERT OR UPDATE OF data ON public.records
+  FOR EACH ROW EXECUTE FUNCTION app_private.unit_lease_keys_trg();
+
+-- A lease, an offer choice or the PM link changed: rewrite the unit's keys when they differ.
+CREATE FUNCTION app_private.unit_lease_keys_sync(p_unit uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE l public.app_pm_leases; cur jsonb; was text; closed text;
+BEGIN
+  IF p_unit IS NULL OR NOT app_private.unit_model_is(p_unit, 'units') THEN RETURN; END IF;
+  l := app_private.unit_lease_closing_sale(p_unit);
+  closed := CASE WHEN l.id IS NOT NULL THEN 'true' END;
+  SELECT data INTO cur FROM public.records WHERE id = p_unit;
+  IF (cur->>'sale_closed_by_lease') IS NOT DISTINCT FROM closed
+     AND (cur->>'leased_until') IS NOT DISTINCT FROM l.ends_on::text THEN RETURN; END IF;
+  -- The inventory guard admits this write as it admits the inventory's own; the flag is put back after.
+  was := current_setting('app.inventory_action', true);
+  PERFORM set_config('app.inventory_action', 'on', true);
+  UPDATE public.records SET data = data WHERE id = p_unit;
+  PERFORM set_config('app.inventory_action', coalesce(was, ''), true);
+END $$;
+
+CREATE FUNCTION app_private.unit_lease_keys_lease_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    PERFORM app_private.unit_lease_keys_sync((SELECT inventory_unit_id FROM public.app_pm_units WHERE id = OLD.pm_unit_id));
+  END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    PERFORM app_private.unit_lease_keys_sync((SELECT inventory_unit_id FROM public.app_pm_units WHERE id = NEW.pm_unit_id));
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_unit_lease_keys AFTER INSERT OR DELETE OR UPDATE OF status, pm_unit_id ON public.app_pm_leases
+  FOR EACH ROW EXECUTE FUNCTION app_private.unit_lease_keys_lease_trg();
+
+CREATE FUNCTION app_private.unit_lease_keys_offers_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.unit_lease_keys_sync(CASE WHEN TG_OP = 'DELETE' THEN OLD.unit_id ELSE NEW.unit_id END);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_unit_lease_keys AFTER INSERT OR DELETE OR UPDATE ON public.app_unit_offers
+  FOR EACH ROW EXECUTE FUNCTION app_private.unit_lease_keys_offers_trg();
+
+CREATE FUNCTION app_private.unit_lease_keys_pm_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.inventory_unit_id IS DISTINCT FROM NEW.inventory_unit_id THEN
+    PERFORM app_private.unit_lease_keys_sync(OLD.inventory_unit_id);
+  END IF;
+  PERFORM app_private.unit_lease_keys_sync(NEW.inventory_unit_id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_unit_lease_keys AFTER INSERT OR UPDATE OF inventory_unit_id, status ON public.app_pm_units
+  FOR EACH ROW EXECUTE FUNCTION app_private.unit_lease_keys_pm_trg();
+
+REVOKE ALL ON FUNCTION app_private.unit_lease_closing_sale(uuid), app_private.unit_lease_keys_trg(), app_private.unit_lease_keys_sync(uuid),
+  app_private.unit_lease_keys_lease_trg(), app_private.unit_lease_keys_offers_trg(), app_private.unit_lease_keys_pm_trg() FROM PUBLIC, anon, authenticated;
+
+-- The units leased today get their keys.
+DO $$ DECLARE u uuid; BEGIN
+  FOR u IN SELECT DISTINCT pu.inventory_unit_id FROM public.app_pm_units pu JOIN public.app_pm_leases l ON l.pm_unit_id = pu.id
+            WHERE pu.inventory_unit_id IS NOT NULL AND l.status IN ('approved', 'active') LOOP
+    PERFORM app_private.unit_lease_keys_sync(u);
+  END LOOP;
 END $$;

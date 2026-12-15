@@ -9,13 +9,14 @@ const base = (sale: Partial<UnitParts['sale']> = {}, rent: Partial<UnitParts['re
 
 describe('saleWords', () => {
   it('reads a unit under a price offer as the inventory list does', () => {
-    expect(saleWords(base({ state: 'under_offer', legacy_status: 'under_offer' }), 'ar')).toEqual({ text: 'تحت العرض', tone: 'sand' });
-    expect(saleWords(base({ state: 'under_offer' }), 'en').text).toBe('Under offer');
+    expect(saleWords(base({ state: 'under_offer', legacy_status: 'under_offer' }), 'ar')).toEqual({ text: 'عليها عرض سعر', tone: 'sand' });
+    expect(saleWords(base({ state: 'under_offer' }), 'en').text).toBe('Price offer sent');
   });
 
-  it('reads both offers of a blocked unit as paused, never available', () => {
+  it('reads both offers of a blocked unit as waiting for the block, never available', () => {
     const p = base({ paused: true, legacy_status: 'blocked' }, { paused: true }, true);
-    expect(saleWords(p, 'ar').text).toBe('موقوفة');
-    expect(rentWords(p, 'ar').text).toBe('موقوفة');
+    expect(saleWords(p, 'ar').text).toBe('تنتظر فك الإيقاف');
+    expect(rentWords(p, 'ar').text).toBe('تنتظر فك الإيقاف');
+    expect(saleWords(base({ paused: true }), 'ar').text).toBe('موقوفة');
   });
 });

@@ -847,6 +847,8 @@ const SALE_FOR = {
   reserved: { state: 'reserved', paused: false },
   sold: { state: 'sold', paused: false },
   blocked: { state: 'available', paused: true },
+  // Not a stored status: the list reads it from the keys the database keeps (sale_closed_by_lease).
+  leased: { state: 'not_for_sale', paused: false },
 };
 
 await test('the sale part agrees with the inventory list for every unit status', async () => {
@@ -855,12 +857,15 @@ await test('the sale part agrees with the inventory list for every unit status',
     const unit = await mkUnit();
     await offers(U.owner, unit, true, true);
     if (status === 'blocked') await inv(U.owner, 'block', unit, null, { notes: 'Synthetic hold' });
+    else if (status === 'leased') await lease(await pmUnitOf(unit), 'active');
     else await setData(unit, { unit_status: status });
-    assert.equal((await data(unit)).unit_status, status);
+    const row = await data(unit);
+    assert.equal(row.sale_closed_by_lease === true ? 'leased' : row.unit_status, status, `${status}: what the list reads`);
     const p = await parts(unit);
     assert.equal(p.sale.state, SALE_FOR[status].state, `${status}: sale state`);
     assert.equal(p.sale.paused, SALE_FOR[status].paused, `${status}: sale paused`);
-    assert.equal(p.sale.legacy_status, status);
+    assert.equal(p.sale.legacy_status, status === 'leased' ? 'available' : status);
+    if (status === 'leased') assert.equal(p.sale.closed_by, 'leased');
     // Open for sale on the list ⇔ open and not paused in the part.
     const listOpen = ['available', 'under_offer', 'requested_reservation'].includes(status);
     const partOpen = ['available', 'under_offer'].includes(p.sale.state) && !p.sale.paused;
@@ -888,13 +893,40 @@ await test('the sale part: a blocked unit under repair, an under-offer unit unde
   await inv(U.owner, 'unblock', held, null, { notes: 'Released' });
   const free = await parts(held);
   assert.deepEqual([free.sale.state, free.sale.paused, free.rent.paused, free.hold.blocked], ['available', false, false, false]);
-  // The one deliberate difference: the list says available, but an approved lease closes the sale offer.
-  const let_ = await mkUnit();
-  await offers(U.owner, let_, true, true);
-  await lease(await pmUnitOf(let_), 'approved');
-  const l = await parts(let_);
-  assert.equal((await data(let_)).unit_status, 'available');
-  assert.deepEqual([l.sale.state, l.sale.closed_by], ['not_for_sale', 'leased']);
+  // Imported Arabic statuses, and a status the inventory does not know.
+  for (const [st, want] of [['مباعة', 'sold'], ['محجوز', 'reserved'], ['unexpected', 'not_for_sale']]) {
+    const u = await mkUnit();
+    await setData(u, { unit_status: st });
+    assert.equal((await parts(u)).sale.state, want, st);
+  }
+});
+
+await test('the list\'s lease keys follow the lease, the sale with its tenant and the PM link, and nobody else sets them', async () => {
+  const unit = await mkUnit();
+  await offers(U.owner, unit, true, true);
+  const pmu = await pmUnitOf(unit);
+  const keys = async () => { const d = await data(unit); return [d.sale_closed_by_lease ?? null, d.leased_until ?? null]; };
+  assert.deepEqual(await keys(), [null, null]);
+  const draft = await lease(pmu, 'draft', { ends: '2027-06-30' });
+  assert.deepEqual(await keys(), [null, null], 'a draft lease closes nothing');
+  await q(`update app_pm_leases set status='approved' where id=$1`, [draft]);
+  assert.deepEqual(await keys(), [true, '2027-06-30'], 'an approved lease closes the sale');
+  const v = await scalar(`select version from records where id=$1`, [unit]);
+  await q(`update app_pm_leases set status='active' where id=$1`, [draft]);
+  assert.equal(await scalar(`select version from records where id=$1`, [unit]), v, 'no rewrite when nothing changes');
+  await offers(U.owner, unit, true, true, true, 'Sell with the tenant');
+  assert.deepEqual(await keys(), [null, null], 'reopened with its tenant: open for sale again');
+  assert.equal((await parts(unit)).sale.state, 'available');
+  await offers(U.owner, unit, true, true, false, 'Not with the tenant');
+  assert.deepEqual(await keys(), [true, '2027-06-30']);
+  await q(`update app_pm_leases set status='ended' where id=$1`, [draft]);
+  assert.deepEqual(await keys(), [null, null], 'the lease ended: open again');
+  // A person's save cannot put the keys on or take them off.
+  await setData(unit, { sale_closed_by_lease: true, leased_until: '2030-01-01' });
+  assert.deepEqual(await keys(), [null, null]);
+  await q(`update app_pm_leases set status='active' where id=$1`, [draft]);
+  await setData(unit, { sale_closed_by_lease: false });
+  assert.deepEqual(await keys(), [true, '2027-06-30']);
 });
 
 console.log(`${passed} shared unit checks passed, ${process.exitCode ? 'some' : 0} failed`);

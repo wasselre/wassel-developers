@@ -8,6 +8,7 @@ export const COMMERCIAL_STATUSES = [
   "reserved",
   "sold",
   "blocked",
+  "leased",
 ] as const;
 export type CommercialStatus = (typeof COMMERCIAL_STATUSES)[number];
 export const STATUS_OPTIONS: OptionView[] = [
@@ -42,6 +43,9 @@ export const STATUS_OPTIONS: OptionView[] = [
     label_en: "Blocked",
     color: "#6B7280",
   },
+  // Read, not set: the database marks a unit whose approved or active lease closes its sale offer
+  // (sale_closed_by_lease, 20261222100000_unit_parts_block_offer.sql).
+  { value: "leased", label_ar: "مؤجرة", label_en: "Leased", color: "#0EA5E9" },
 ];
 export function linkedId(value: unknown): string | null {
   return typeof value === "string"
@@ -53,9 +57,11 @@ export function linkedId(value: unknown): string | null {
 export function commercialStatus(unit: AppRecord): CommercialStatus | null {
   const v = unit.data.unit_status;
   // Legacy construction status is never interpreted as a management hold.
-  if (v === "under_construction") return "available";
-  return COMMERCIAL_STATUSES.includes(v as CommercialStatus)
-    ? (v as CommercialStatus)
+  const status = v === "under_construction" ? "available" : v;
+  // A lease closes the sale offer, as the unit's sale part says; a reservation or sale already made stays as it is.
+  if (unit.data.sale_closed_by_lease === true && (status === "available" || status === "under_offer")) return "leased";
+  return status !== "leased" && COMMERCIAL_STATUSES.includes(status as CommercialStatus)
+    ? (status as CommercialStatus)
     : null;
 }
 export function isOpenForSale(unit: AppRecord): boolean {
@@ -69,6 +75,7 @@ export function inventoryTotals(units: AppRecord[]) {
     reserved: 0,
     sold: 0,
     blocked: 0,
+    leased: 0,
     unknown: 0,
   };
   let value = 0;

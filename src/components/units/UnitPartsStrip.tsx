@@ -124,7 +124,7 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, 
       <ul className="unit-parts__line">
         {parts.hold.blocked && (
           <li className="unit-parts__item">
-            <StatusChip tone="danger">{parts.hold.reason ? t(`موقوفة: ${parts.hold.reason}`, `On hold: ${parts.hold.reason}`) : t('موقوفة', 'On hold')}</StatusChip>
+            <StatusChip tone="danger">{parts.hold.reason ? t(`الوحدة موقوفة: ${parts.hold.reason}`, `Blocked: ${parts.hold.reason}`) : t('الوحدة موقوفة', 'Blocked')}</StatusChip>
           </li>
         )}
         {parts.unit_id && !omit?.includes('sale') && (

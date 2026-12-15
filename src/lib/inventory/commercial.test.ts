@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { AppModel, AppRecord } from "@/types";
-import { inventoryTotals, activeOffer, activeReservation } from "./commercial";
+import { inventoryTotals, activeOffer, activeReservation, commercialStatus, isOpenForSale } from "./commercial";
 import { resolveProjectView } from "@/lib/projects/projectView";
 const record = (data: Record<string, unknown>) =>
   ({ id: "fixture", model_id: "units", data }) as AppRecord;
@@ -35,6 +35,13 @@ describe("commercial inventory", () => {
       sellableValue: 100,
       missingPrices: 1,
     });
+  });
+  it("shows a unit whose lease closes its sale as leased, never open", () => {
+    const leased = (unit_status: string) => record({ unit_status, total_price: 100, sale_closed_by_lease: true, leased_until: "2027-03-31" });
+    expect(inventoryTotals([leased("available"), leased("under_offer"), leased("reserved"), record({ unit_status: "leased", total_price: 100 })]))
+      .toMatchObject({ leased: 2, reserved: 1, available: 0, under_offer: 0, open: 0, sellableValue: 0, unknown: 1 });
+    expect(isOpenForSale(leased("available"))).toBe(false);
+    expect(commercialStatus(leased("available"))).toBe("leased");
   });
   it("shows requested reservations separately and keeps them open until confirmation", () => {
     expect(inventoryTotals([record({unit_status:"requested_reservation",total_price:100}),record({unit_status:"reserved",total_price:200})])).toMatchObject({requested_reservation:1,reserved:1,open:1,sellableValue:100,unknown:0});

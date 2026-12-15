@@ -82,13 +82,19 @@ Each rule has a check in `scripts/test-shared-unit-database.mjs`. The checks run
   `app_inventory_events`, as before. A blocked unit pauses both offers: a lease is refused with `unit_blocked`.
   The strip shows both offers as paused, beside the hold and its reason.
 - **The sale part agrees with the inventory list** (`20261222100000_unit_parts_block_offer.sql`). For each list status
-  the sale part reads: available → available; under offer («تحت العرض») → under offer; reservation requested →
-  reservation requested; reserved → reserved; sold → sold, or transferred once the transfer completes; blocked →
-  paused, with the rent offer paused too. Repairs pause an available or under-offer unit the same way. The one
-  deliberate difference: a unit the list shows as available but with an approved or active lease reads «غير معروضة
-  لأنها مؤجرة», because the lease closes the sale offer and the sale gate refuses it with `unit_leased`. The check
-  reads the list's statuses from `src/lib/inventory/commercial.ts`, so a new status fails it until it has its reading.
-
+  the sale part reads: available → available; under offer («تحت العرض») → under offer, shown as «عليها عرض سعر»;
+  reservation requested → reservation requested; reserved → reserved; sold → sold, or transferred once the transfer
+  completes; blocked → both offers wait for the block to lift («تنتظر فك الإيقاف»), beside «الوحدة موقوفة» and its
+  reason. Repairs pause an available or under-offer unit the same way. Imported Arabic statuses (مباع، محجوز) read
+  sold and reserved; any other status the inventory does not know reads not offered.
+- **A lease shows on the list.** A unit with an approved or active lease, not reopened for sale with its tenant,
+  carries two server keys on its record, `sale_closed_by_lease` and `leased_until`. The database keeps them from the
+  leases, the offer choice and the PM link; a person's save cannot set them. The list reads them
+  (`commercialStatus` in `src/lib/inventory/commercial.ts`): the unit shows «مؤجرة», is counted apart, and is left
+  out of what is open for sale (the reservation tool, the units browser in chats, the "open" filter and the sellable
+  value). A reservation or sale already made keeps its own status.
+- The check reads the list's statuses from `src/lib/inventory/commercial.ts`, so a new status fails it until it has
+  its reading.
 ## People
 
 `app_people` holds one person or company. `app_person_links` joins it to the records that already exist: the Sales

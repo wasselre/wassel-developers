@@ -100,10 +100,10 @@ export function saleWords(p: UnitParts, language: StandardLanguage): Words {
   const t = (ar: string, en: string) => pick(language, ar, en);
   const tenant = p.sale.with_tenant ? t(' مع المستأجر', ' with its tenant') : '';
   // The building or hold part beside it says why (under repair, not usable, blocked), so the offer says only that it waits.
-  if (p.sale.paused) return { text: t('موقوفة', 'Paused'), tone: 'sand' };
+  if (p.sale.paused) return p.hold.blocked ? { text: t('تنتظر فك الإيقاف', 'Waits for the block to lift'), tone: 'sand' } : { text: t('موقوفة', 'Paused'), tone: 'sand' };
   switch (p.sale.state) {
     case 'available': return { text: t('متاحة', 'Available') + tenant, tone: 'success' };
-    case 'under_offer': return { text: t('تحت العرض', 'Under offer') + tenant, tone: 'sand' };
+    case 'under_offer': return { text: t('عليها عرض سعر', 'Price offer sent') + tenant, tone: 'sand' };
     case 'reservation_requested': return { text: t('عليها طلب حجز', 'Reservation requested') + tenant, tone: 'sand' };
     case 'reserved': return { text: t('محجوزة', 'Reserved') + tenant, tone: 'sand' };
     case 'sold': return { text: t('مباعة', 'Sold') + tenant, tone: 'quiet' };
@@ -118,7 +118,7 @@ export function saleWords(p: UnitParts, language: StandardLanguage): Words {
 export function rentWords(p: UnitParts, language: StandardLanguage): Words {
   const t = (ar: string, en: string) => pick(language, ar, en);
   const until = monthOf(p.rent.until, language);
-  if (p.rent.paused) return { text: t('موقوفة', 'Paused'), tone: 'sand' };
+  if (p.rent.paused) return p.hold.blocked ? { text: t('تنتظر فك الإيقاف', 'Waits for the block to lift'), tone: 'sand' } : { text: t('موقوفة', 'Paused'), tone: 'sand' };
   switch (p.rent.state) {
     case 'available': return { text: t('متاحة', 'Available'), tone: 'success' };
     case 'lease_being_prepared': return { text: t('عقد قيد الإعداد', 'Lease being prepared'), tone: 'sand' };

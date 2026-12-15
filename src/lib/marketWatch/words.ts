@@ -186,6 +186,17 @@ function headline(o: Pick<OpportunityBrief, 'kind' | 'facts' | 'title'>, languag
   }
 }
 
+/**
+ * Free text written by the market agent (a proposal's «التعديل المقترح», stored on the row) puts signed percents,
+ * amounts and Latin names inside Arabic sentences. Each such run gets its own isolate so «(-4.9%)» never shows as
+ * «(%4.9-)». Isolates already in the text are dropped first, so the result is the same however often it runs.
+ */
+export function isolateRuns(text: string): string {
+  return text
+    .replace(/[\u2066-\u2069]/g, '')
+    .replace(/[-+]?\d[\d,]*(?:\.\d+)?%?|[A-Za-z](?:[A-Za-z0-9&'’. -]*[A-Za-z0-9])?/g, (run) => `\u2068${run}\u2069`);
+}
+
 /** What approving makes, with the permission it also needs. */
 export function approvalNeeds(o: Pick<Opportunity, 'action'>, can: { make_content: boolean; make_campaign: boolean; change_plan: boolean; plans_ready?: boolean }, ar: boolean): string | undefined {
   if (o.action === 'content' && !can.make_content) return ar ? 'طلب المحتوى يحتاج صلاحية «إنشاء المحتوى».' : 'A content request needs the Make content permission.';

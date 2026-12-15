@@ -96,7 +96,7 @@ export function installMarketFixture(options: MarketFixtureOptions = {}) {
         writer_note: 'رصدنا مشروعًا منافسًا قريبًا يبدأ بسعر أقل. لا نذكر المنافس بالاسم ولا نعد بخصم لم يُعتمد.' } }),
     opportunity({ id: 'op2', kind: 'price_change', action: 'plan', created_at: at(2),
       facts: { competitor: 'السهم للتطوير العقاري', competitor_project: 'السهم ريزيدنس', old_from: 820000, new_from: 780000, change_pct: -4.9 },
-      proposal: { change: 'خفّضت شركة السهم سعر مشروعها. راجع رسائل الخطة وميزانيتها للمشاريع التي تنافسه، دون تغيير أسعارنا إلا بقرار من الإدارة.' } }),
+      proposal: { change: 'غيّرت شركة السهم للتطوير العقاري سعر مشروع Alsahm Residence من 820,000 ر.س إلى 780,000 ر.س (-4.9%). راجع رسائل الخطة وميزانيتها للمشاريع التي تنافسه، ولا تُغيَّر أسعارنا إلا بقرار من الإدارة.' } }),
     opportunity({ id: 'op3', kind: 'competitor_launch', action: 'campaign', created_at: at(4), competitor_id: 'k2', competitor_name: 'الواحة العمرانية',
       facts: { competitor: 'الواحة العمرانية', competitor_project: 'الواحة جاردنز', district: 'الياسمين' },
       proposal: { name: 'حضور أمام إطلاق الواحة جاردنز', objective: 'leads', audience: 'المهتمون بحي الياسمين', note: 'حملة قصيرة تذكّر المهتمين بمشروعنا في الفترة نفسها، بلا مقارنة بالاسم.' } }),

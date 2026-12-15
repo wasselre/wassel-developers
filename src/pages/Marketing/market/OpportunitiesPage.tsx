@@ -20,7 +20,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { searchMatches } from '@/components/ui/standard/search';
 import { clientName, useMarketingClient } from '@/lib/marketingClients';
 import {
-  ACTIONS, OPPORTUNITY_KINDS, approvalNeeds, day, marketApi, opportunityHeadline, refusal, say,
+  ACTIONS, OPPORTUNITY_KINDS, approvalNeeds, day, isolateRuns, marketApi, opportunityHeadline, refusal, say,
   type MarketSettings, type Opportunity, type OpportunityAction, type OpportunityList, type OpportunityStatus, type Proposal,
 } from '@/lib/marketWatch';
 import { MarketingPageHead } from '../MarketingPageHead';
@@ -254,7 +254,7 @@ function ProposalView({ o }: { o: Opportunity }) {
   if (shown.length === 0) return null;
   return (
     <div className="mk-proposal">
-      {shown.map(([label, value]) => <div key={label}><span className="mk-proposal__label">{label}</span><p>{value}</p></div>)}
+      {shown.map(([label, value]) => <div key={label}><span className="mk-proposal__label">{label}</span><p>{isolateRuns(value ?? '')}</p></div>)}
     </div>
   );
 }
@@ -273,7 +273,7 @@ function ResultLine({ o }: { o: Opportunity }) {
 function ApproveDialog({ o, data, onClose, onDone }: { o: Opportunity; data: OpportunityList; onClose: () => void; onDone: (o: Opportunity) => void }) {
   const { ar, t } = useText();
   const p = o.proposal ?? {};
-  const [proposal, setProposal] = useState<Proposal>({ ...p, purpose: p.purpose ?? 'organic', objective: p.objective ?? 'leads' });
+  const [proposal, setProposal] = useState<Proposal>({ ...p, purpose: p.purpose ?? 'organic', objective: p.objective ?? 'leads', ...(p.change ? { change: isolateRuns(p.change) } : {}) });
   const [projectId, setProjectId] = useState(o.project_id ?? '');
   const [planId, setPlanId] = useState('');
   const [note, setNote] = useState('');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { opportunityHeadline } from './words';
+import { isolateRuns, opportunityHeadline } from './words';
 
 const FSI = '⁨';
 const PDI = '⁩';
@@ -37,5 +37,27 @@ describe('opportunityHeadline', () => {
 
   it('keeps a person’s own title as written', () => {
     expect(opportunityHeadline({ kind: 'manual', title: 'فرصة يدوية', facts: {} }, 'ar')).toBe('فرصة يدوية');
+  });
+
+  it('isolates names, places and offers in English too', () => {
+    expect(opportunityHeadline({ kind: 'competitor_launch', title: null, facts: { competitor: 'شركة الواحة', competitor_project: 'Oasis', district: 'الياسمين' } }, 'en'))
+      .toBe(`${FSI}شركة الواحة${PDI} launched ${FSI}Oasis${PDI} in ${FSI}الياسمين${PDI}`);
+    expect(opportunityHeadline({ kind: 'competitor_offer', title: null, facts: { competitor: 'X', offer: 'خصم 5%' } }, 'en'))
+      .toBe(`An offer by ${FSI}X${PDI}: ${FSI}خصم 5%${PDI}`);
+  });
+});
+
+describe('isolateRuns', () => {
+  const change = 'غيّرت شركة السهم سعر مشروع Alsahm Residence من 820,000 ر.س إلى 780,000 ر.س (-4.9%). راجع الخطة.';
+
+  it('isolates signed percents, amounts and Latin names in agent text', () => {
+    const text = isolateRuns(change);
+    expect(text).toContain(`(${FSI}-4.9%${PDI})`);
+    expect(text).toContain(`${FSI}820,000${PDI} ر.س`);
+    expect(text).toContain(`مشروع ${FSI}Alsahm Residence${PDI} من`);
+  });
+
+  it('gives the same text however often it runs', () => {
+    expect(isolateRuns(isolateRuns(change))).toBe(isolateRuns(change));
   });
 });

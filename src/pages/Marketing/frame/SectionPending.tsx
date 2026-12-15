@@ -25,11 +25,6 @@ const PENDING: Partial<Record<SectionKey, Pending>> = {
       'Every marketing plan will appear here on one timeline: annual, project launch, seasonal and monthly.'],
     next: { to: '/m/calendar', label: ['افتح تقويم المحتوى', 'Open the content calendar'] },
   },
-  engagement: {
-    message: ['هنا ستصلك التعليقات والرسائل من كل حساباتك المتصلة في صندوق واحد.',
-      'Comments and messages from every connected account will arrive here in one inbox.'],
-    next: { to: '/m/social', label: ['اربط حسابات النشر', 'Connect publishing accounts'] },
-  },
 };
 
 export function SectionPending({ section }: { section: SectionKey }) {
@@ -51,4 +46,3 @@ export function SectionPending({ section }: { section: SectionKey }) {
 }
 
 export const PlansPage = () => <SectionPending section="plans" />;
-export const EngagementPage = () => <SectionPending section="engagement" />;

@@ -80,7 +80,9 @@ const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/Marketing
 // the pages below the same Studio context as before.
 const MarketingShell = lazy(() => import('@/pages/Marketing/workspace/MarketingShell'));
 const MarketingPlans = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.PlansPage })));
-const MarketingEngagement = lazy(() => import('@/pages/Marketing/frame/SectionPending').then((m) => ({ default: m.EngagementPage })));
+const MarketingEngagement = lazy(() => import('@/pages/Marketing/engagement/InboxPage').then((m) => ({ default: m.InboxPage })));
+const MarketingEngagementThread = lazy(() => import('@/pages/Marketing/engagement/ThreadPage').then((m) => ({ default: m.ThreadPage })));
+const MarketingEngagementAnalysis = lazy(() => import('@/pages/Marketing/engagement/AnalysisPage').then((m) => ({ default: m.AnalysisPage })));
 const MarketCompetitors = lazy(() => import('@/pages/Marketing/market/CompetitorsPage').then((m) => ({ default: m.CompetitorsPage })));
 const MarketCompetitorFile = lazy(() => import('@/pages/Marketing/market/CompetitorFilePage').then((m) => ({ default: m.CompetitorFilePage })));
 const MarketOpportunities = lazy(() => import('@/pages/Marketing/market/OpportunitiesPage').then((m) => ({ default: m.OpportunitiesPage })));
@@ -620,6 +622,8 @@ export default function App() {
             <Route path="/m/projects/:projectId" element={<RequirePageAccess pageId="marketing_projects"><MarketingProject /></RequirePageAccess>} />
             <Route path="/m/plans" element={<RequirePageAccess pageId="marketing_plans"><MarketingPlans /></RequirePageAccess>} />
             <Route path="/m/engagement" element={<RequirePageAccess pageId="marketing_engagement"><MarketingEngagement /></RequirePageAccess>} />
+            <Route path="/m/engagement/analysis" element={<RequirePageAccess pageId="marketing_engagement_analysis"><MarketingEngagementAnalysis /></RequirePageAccess>} />
+            <Route path="/m/engagement/:threadId" element={<RequirePageAccess pageId="marketing_engagement"><MarketingEngagementThread /></RequirePageAccess>} />
             <Route path="/m/market" element={<RequirePageAccess pageId="marketing_market_competitors"><MarketCompetitors /></RequirePageAccess>} />
             <Route path="/m/market/competitors/:competitorId" element={<RequirePageAccess pageId="marketing_market_competitors"><MarketCompetitorFile /></RequirePageAccess>} />
             <Route path="/m/market/opportunities" element={<RequirePageAccess pageId="marketing_market_opportunities"><MarketOpportunities /></RequirePageAccess>} />

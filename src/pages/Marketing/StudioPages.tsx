@@ -1,4 +1,5 @@
 import { Tabs } from '@/components/ui/standard/Tabs';
+import { EngagementSettings } from "./engagement/EngagementSettings";
 import { marketingSafeError } from './MarketingFeedback';
 import { MarketingButton } from './StandardControls';
 import { MarketingPageTitle } from './StandardControls';
@@ -144,6 +145,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
   const canAi = useHas("technical", "ai.manage");
   const canBrand = useHas("marketing", "studio.brand");
   const canConfigure = useHas("marketing", "workspace.settings.view");
+  const canEngagement = useHas("marketing", "engagement.view");
   const [params, setParams] = useSearchParams();
   const views = [
     ...(canAds ? [["ads", s.text("الإعلانات المدفوعة", "Paid ads")]] : []),
@@ -151,6 +153,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
     ...(canConnect || canSeeConnections ? [["connections", s.text("الربط", "Connections")]] : []),
     ...(canAi || canBrand ? [["writer", s.text("الكاتب", "The writer")]] : []),
     ...(canAi ? [["designer", s.text("المصمم", "The designer")]] : []),
+    ...(canEngagement ? [["engagement", s.text("التفاعل", "Engagement")]] : []),
   ] as [string, string][];
   const asked = params.get("tab");
   const view = views.some(([key]) => key === asked) ? asked : views[0]?.[0];
@@ -242,6 +245,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
       )}
       {view === "writer" && <WriterSettingsCard />}
       {view === "designer" && <DesignerSettingsCard />}
+      {view === "engagement" && <EngagementSettings />}
       {editing !== undefined && (
         <PresetEditor
           preset={editing ?? undefined}

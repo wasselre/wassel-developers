@@ -15,7 +15,7 @@
 --   * The Sales intake accepts the source 'social', the same way it accepted 'website' (20261102900100).
 --
 -- Platforms reach this only through the server (api/marketing-engagement.ts) with the service role, behind
--- config/marketing-engagement.json, whose switches are all off. Without them the inbox is empty and says why.
+-- src/lib/isolation/marketingEngagement.ts, whose platform switches are all off. Without them the inbox is empty and says why.
 -- Backward compatible. No company data. Replayable on a blank database.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

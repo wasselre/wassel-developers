@@ -39,6 +39,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // one has its own key, seeded by 20261217600000_marketing_frame_sections.sql to the roles that opened it before.
   marketing_plans: { kind: 'marketing', key: 'plans.view' },
   marketing_engagement: { kind: 'marketing', key: 'engagement.view' },
+  marketing_engagement_analysis: { kind: 'marketing', key: 'engagement.analysis' },
   marketing_market: { kind: 'marketing', key: 'market_watch.view' },
   // «السوق» (docs/marketing/market.md, 20261220300000_marketing_market.sql): each view has its own key.
   marketing_market_competitors: { kind: 'marketing', key: 'market_watch.competitors_view' },

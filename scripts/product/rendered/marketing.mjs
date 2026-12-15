@@ -441,7 +441,8 @@ const TOP = {
 const TOP_PAGES = [
   { hash: '/m', open: 0, place: null }, { hash: '/m/plans', open: 1, place: { ar: 'الخطط', en: 'Plans' } },
   { hash: '/m/campaigns', open: 2, place: { ar: 'الحملات', en: 'Campaigns' } }, { hash: '/m/studio', open: 3, place: { ar: 'الكاتب', en: 'Writer' } },
-  { hash: '/m/content', open: 3, place: { ar: 'الطلبات', en: 'Requests' } }, { hash: '/m/engagement', open: 4, place: null },
+  { hash: '/m/content', open: 3, place: { ar: 'الطلبات', en: 'Requests' } }, { hash: '/m/engagement', open: 4, place: { ar: 'الوارد', en: 'Inbox' } },
+  { hash: '/m/engagement/analysis', open: 4, place: { ar: 'تحليل الآراء', en: 'Opinion analysis' } },
   { hash: '/m/market', open: 5, place: { ar: 'المنافسون', en: 'Competitors' } }, { hash: '/m/results', open: 6, place: { ar: 'النتائج والعائد', en: 'Results and return' } },
 ];
 // The workspace preview mounts every /m page inside the real MarketingShell (marketing-preview.html only the Studio).
@@ -567,7 +568,7 @@ async function checkTopBar(page, origin, width, lang, spec) {
  * «آخر 30 يومًا» once chosen; nothing on the page carries an Arabic-Indic digit (B1.2, B1.3, B6.1, P1.2).
  */
 const PERIOD_WORDS = { ar: ['آخر 30 يومًا', 'آخر 90 يومًا', 'آخر 180 يومًا'], en: ['Last 30 days', 'Last 90 days', 'Last 180 days'] };
-const SWEEP_PAGES = ['/m', '/m/projects', '/m/rules', '/m/readiness', '/m/campaigns'];
+const SWEEP_PAGES = ['/m', '/m/projects', '/m/rules', '/m/readiness', '/m/campaigns', '/m/engagement', '/m/engagement/analysis', '/m/engagement/00000000-0000-4000-9000-000000000101'];
 
 async function checkResultsPeriods(page, origin, width, lang) {
   const label = `marketing-results-periods-${width}-${lang}`;

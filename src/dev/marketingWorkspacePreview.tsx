@@ -9,9 +9,13 @@ import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import type { StudioShellApi } from '../pages/Marketing/StudioWorkspace';
-import { EngagementPage, PlansPage } from '../pages/Marketing/frame/SectionPending';
+import { PlansPage } from '../pages/Marketing/frame/SectionPending';
 import { CompetitorsPage } from '../pages/Marketing/market/CompetitorsPage';
 import { installMarketFixture } from './marketFixture';
+import { InboxPage as EngagementPage } from '../pages/Marketing/engagement/InboxPage';
+import { ThreadPage as EngagementThreadPage } from '../pages/Marketing/engagement/ThreadPage';
+import { AnalysisPage as EngagementAnalysisPage } from '../pages/Marketing/engagement/AnalysisPage';
+import { EngagementPreview } from './engagementPreview';
 import { useStudio } from '../pages/Marketing/StudioWorkspace';
 import { CampaignCardLive, CampaignLive, type CampaignApis } from '../pages/Marketing/StudioCampaignView';
 import { ContentTable } from '../pages/Marketing/studio/requests/ContentTable';
@@ -518,7 +522,9 @@ function Preview() {
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
               <Route path="/m/plans" element={<PreviewPageAccess pageId="marketing_plans"><PlansPage /></PreviewPageAccess>} />
-              <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPage /></PreviewPageAccess>} />
+              <Route path="/m/engagement" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPreview><EngagementPage /></EngagementPreview></PreviewPageAccess>} />
+              <Route path="/m/engagement/analysis" element={<PreviewPageAccess pageId="marketing_engagement_analysis"><EngagementPreview><EngagementAnalysisPage /></EngagementPreview></PreviewPageAccess>} />
+              <Route path="/m/engagement/:threadId" element={<PreviewPageAccess pageId="marketing_engagement"><EngagementPreview><EngagementThreadPage /></EngagementPreview></PreviewPageAccess>} />
               <Route path="/m/market" element={<PreviewPageAccess pageId="marketing_market_competitors"><CompetitorsPage /></PreviewPageAccess>} />
               <Route path="/m/calendar" element={<CalendarPage />} />
               {RESULTS_PREVIEW_PAGES.map(([path, pageId, el]) => <Route key={path} path={path} element={<PreviewPageAccess pageId={pageId}>{el}</PreviewPageAccess>} />)}

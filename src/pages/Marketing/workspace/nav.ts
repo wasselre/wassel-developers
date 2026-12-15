@@ -73,7 +73,14 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
       { to: '/m/social', ar: 'حسابات النشر', en: 'Publishing accounts', page: 'marketing_accounts', owns: ['/m/social'] },
     ],
   },
-  { key: 'engagement', to: '/m/engagement', ar: 'التفاعل', en: 'Engagement', Icon: MessagesSquare, page: 'marketing_engagement', pending: true, owns: ['/m/engagement'], links: [] },
+  {
+    key: 'engagement', to: '/m/engagement', ar: 'التفاعل', en: 'Engagement', Icon: MessagesSquare, page: 'marketing_engagement',
+    owns: ['/m/engagement'],
+    links: [
+      { to: '/m/engagement', ar: 'الوارد', en: 'Inbox', page: 'marketing_engagement', owns: ['/m/engagement'] },
+      { to: '/m/engagement/analysis', ar: 'تحليل الآراء', en: 'Opinion analysis', page: 'marketing_engagement_analysis', owns: ['/m/engagement/analysis'] },
+    ],
+  },
   {
     // docs/marketing/market.md: competitors and each one's file, opportunities, district figures; the sources page
     // opens from the competitors' menu.

@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { Switch } from '@/components/ui/standard/Field';
+import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import type { EngagementAction } from '@/lib/isolation/marketingEngagement';
+import { ENGAGEMENT_PLATFORMS, platformCan, platformWord, reasonText, unsupported } from '@/lib/marketingEngagement/words';
+import { useEngagementApi, useEngagementMe } from './shared';
+import './engagement.css';
+
+const ACTIONS: EngagementAction[] = ['comments', 'messages', 'reply', 'hide'];
+
+/**
+ * Engagement's settings in the Marketing gear (P13.K5): the company's switch for reading opinions with AI and for
+ * reading each comment as it arrives, and, for every platform, what Wassel does there today. The platform switches
+ * are the deployment's (src/lib/isolation/marketingEngagement.ts) and are read here, never changed.
+ */
+export function EngagementSettings() {
+  const language = useStandardLanguage();
+  const text = (ar: string, en: string) => (language === 'ar' ? ar : en);
+  const api = useEngagementApi();
+  const me = useEngagementMe();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+
+  if (me.error && !me.data) return <FailedState message={reasonText(me.error, language)} onRetry={() => void me.reload()} />;
+  if (!me.data) return <LoadingShapes variant="form" label={text('جارٍ تحميل إعدادات التفاعل', 'Loading Engagement settings')} />;
+  const { settings, can } = me.data;
+  const save = async (key: 'analysis_enabled' | 'analysis_on_arrival', value: boolean) => {
+    setBusy(key); setFailure(null);
+    try {
+      const next = await api.saveSettings({ [key]: value });
+      me.set({ ...me.data!, settings: next });
+    } catch (e) {
+      setFailure((b) => ({ message: reasonText(e, language), attempt: (b?.attempt ?? 0) + 1 }));
+    } finally { setBusy(null); }
+  };
+  const ask = text('يغيّره من يملك صلاحية «تعديل إعدادات التفاعل».', 'Someone with the "Change Engagement settings" permission changes this.');
+  const actionName: Record<EngagementAction, [string, string]> = {
+    comments: ['استقبال التعليقات', 'Receive comments'], messages: ['الرسائل الخاصة', 'Private messages'],
+    reply: ['الرد على التعليقات', 'Reply to comments'], hide: ['إخفاء التعليقات', 'Hide comments'],
+  };
+  const state = (p: string, a: EngagementAction) => unsupported(p, a)
+    ? <StatusChip tone="quiet">{text('لا تتيحه المنصة', 'Not offered by the platform')}</StatusChip>
+    : platformCan(p, a) ? <StatusChip tone="success">{text('مفعّل', 'On')}</StatusChip> : <StatusChip tone="sand">{text('لم يُفعَّل بعد', 'Not on yet')}</StatusChip>;
+
+  return (
+    <div className="eng-settings">
+      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+      <section className="eng-card" aria-labelledby="eng-set-ai">
+        <h2 id="eng-set-ai" className="eng-card__title">{text('قراءة الآراء', 'Reading opinions')}</h2>
+        <Switch label={text('قراءة الآراء بالذكاء الاصطناعي', 'Read opinions with AI')} checked={settings.analysis_enabled} disabled={!can.settings || busy !== null}
+          description={can.settings ? text('يقرأ كل تعليق ورسالة ليعرف الرأي والموضوع والأسئلة والاهتمام بالشراء، ويُخصم من رصيد الذكاء الاصطناعي لشركتك.',
+            'Reads each comment and message for its opinion, topic, questions and buying interest, using your company\'s AI budget.') : ask}
+          onChange={(v) => void save('analysis_enabled', v)} />
+        <Switch label={text('قراءة كل تعليق فور وصوله', 'Read each comment as it arrives')} checked={settings.analysis_on_arrival}
+          disabled={!can.settings || !settings.analysis_enabled || busy !== null}
+          description={!can.settings ? ask : !settings.analysis_enabled ? text('يعمل حين تُشغَّل قراءة الآراء بالذكاء الاصطناعي.', 'Works once reading opinions with AI is on.')
+            : text('حين يتوقف، تُقرأ الآراء حين يطلبها أحد من صفحة تحليل الآراء.', 'When off, opinions are read when someone asks on the opinion analysis page.')}
+          onChange={(v) => void save('analysis_on_arrival', v)} />
+      </section>
+      <section className="eng-card" aria-labelledby="eng-set-platforms">
+        <h2 id="eng-set-platforms" className="eng-card__title">{text('المنصات', 'Platforms')}</h2>
+        <p className="eng-line">{text('ما يعمل في كل منصة. يفعّله فريق وصل لشركتك بعد موافقة المنصة.', 'What works on each platform. The Wassel team switches it on for your company once the platform approves.')}</p>
+        <div className="app-table-wrap">
+          <table className="app-table eng-platforms">
+            <caption className="standard-visually-hidden">{text('ما يعمل في كل منصة', 'What works on each platform')}</caption>
+            <thead><tr><th scope="col">{text('المنصة', 'Platform')}</th>{ACTIONS.map((a) => <th key={a} scope="col">{text(...actionName[a])}</th>)}</tr></thead>
+            <tbody>{ENGAGEMENT_PLATFORMS.map((p) => (
+              <tr key={p}><th scope="row">{platformWord(p, language)}</th>{ACTIONS.map((a) => <td key={a}>{state(p, a)}</td>)}</tr>))}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

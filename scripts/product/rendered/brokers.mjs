@@ -523,12 +523,13 @@ async function checkDeal(page, origin, width) {
   if (param(page, 'deal') !== 'd1') throw new Error(`${label}: the deal is not in the address`);
   await page.waitForFunction(() => document.activeElement?.hasAttribute('data-deal-title'));
   await page.locator('#deal-financing').waitFor({ state: 'visible' });
-  // The shared unit strip (docs/shared-unit.md) sits under the deal's header, before the next step, read through Sales.
+  // The shared unit strip (docs/shared-unit.md) comes after the next step, read through Sales. This confirmed deal is the
+  // unit's sale, which the stage already says, so the strip leaves its «للبيع» part out and keeps the rest.
   const strip = page.locator('.unit-parts');
   await strip.waitFor({ state: 'visible' });
-  if (!(await strip.innerText()).includes('للبيع')) throw new Error(`${label}: the unit strip lost its sale part`);
+  { const text = await strip.innerText(); if (text.includes('للبيع') || !text.includes('المالك') || !text.includes('البناء')) throw new Error(`${label}: the deal's unit strip repeats the sale or lost its other parts: ${text}`); }
   if (!(await page.evaluate(() => window.unitPartsViews.every((v) => v === 'sales')))) throw new Error(`${label}: the deal's unit strip read another workspace's view`);
-  if (!(await strip.evaluate((node) => !!(node.compareDocumentPosition(document.querySelector('.brokers-next')) & Node.DOCUMENT_POSITION_FOLLOWING)))) throw new Error(`${label}: the unit strip is not above the next step`);
+  if (!(await strip.evaluate((node) => !!(node.compareDocumentPosition(document.querySelector('.brokers-next')) & Node.DOCUMENT_POSITION_PRECEDING)))) throw new Error(`${label}: the next step does not come before the unit strip`);
   await checkBasics(page, label, width, 1);
   if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل: الموافقة') throw new Error(`${label}: the financing step is not the main button`);
   await page.goBack();

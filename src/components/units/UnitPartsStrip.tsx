@@ -23,7 +23,7 @@ import './UnitPartsStrip.css';
 type Offer = 'both' | 'sale' | 'rent' | 'none';
 const offerOf = (p: UnitParts): Offer => p.offers.for_sale && p.offers.for_rent ? 'both' : p.offers.for_sale ? 'sale' : p.offers.for_rent ? 'rent' : 'none';
 
-export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, onShown }: {
+export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, onShown, omit }: {
   /** The inventory unit (records). Leave out on a unit that is only in Property Management, and pass pmUnitId. */
   unitId?: string | null;
   pmUnitId?: string | null;
@@ -38,6 +38,11 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, 
   onChanged?: () => void;
   /** Whether the strip shows its parts, so the page leaves out the facts it would repeat (P13.S2.2). */
   onShown?: (shown: boolean) => void;
+  /**
+   * Parts the page already says, left out so nothing shows twice (P13.S2.2): the deal record names its own sale and,
+   * once transferred, its buyer as the owner.
+   */
+  omit?: ReadonlyArray<'sale' | 'owner'>;
 }) {
   const api = useUnitPartsApi();
   const language = useStandardLanguage();
@@ -75,8 +80,17 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, 
     }
   }, [api, unitId, pmUnitId, views]);
 
-  useEffect(() => { setState('loading'); load().catch(() => undefined); }, [load, refreshKey]);
-  useEffect(() => { onShown?.(state === 'ready'); }, [state, onShown]);
+  // A re-read of the same unit keeps its parts on screen, so the page does not jump; another unit starts afresh.
+  const lastLoad = useRef(load);
+  useEffect(() => {
+    const same = lastLoad.current === load;
+    lastLoad.current = load;
+    setState((now) => (same && now === 'ready' ? now : 'loading'));
+    load().catch(() => undefined);
+  }, [load, refreshKey]);
+  // Shown while it reads too, so the page's own fact does not flash before the strip arrives (review UI-P4-1); the
+  // page gets it back only when the read failed or the strip left itself out.
+  useEffect(() => { onShown?.(state === 'ready' || state === 'loading'); }, [state, onShown]);
 
   if (state === 'hidden') return null;
   if (state === 'loading') {
@@ -113,11 +127,11 @@ export function UnitPartsStrip({ unitId, pmUnitId, view, refreshKey, onChanged, 
             <StatusChip tone="danger">{parts.hold.reason ? t(`موقوفة: ${parts.hold.reason}`, `On hold: ${parts.hold.reason}`) : t('موقوفة', 'On hold')}</StatusChip>
           </li>
         )}
-        {parts.unit_id && (
+        {parts.unit_id && !omit?.includes('sale') && (
           <li className="unit-parts__item"><span className="unit-parts__label">{t('للبيع', 'Sale')}</span><StatusChip tone={sale.tone}>{sale.text}</StatusChip></li>
         )}
         <li className="unit-parts__item"><span className="unit-parts__label">{t('للإيجار', 'Rent')}</span><StatusChip tone={rent.tone}>{rent.text}</StatusChip></li>
-        <li className="unit-parts__item"><span className="unit-parts__label">{t('المالك', 'Owner')}</span><bdi className="unit-parts__value" title={ownerWords(parts, language)}>{ownerWords(parts, language)}</bdi></li>
+        {!omit?.includes('owner') && <li className="unit-parts__item"><span className="unit-parts__label">{t('المالك', 'Owner')}</span><bdi className="unit-parts__value" title={ownerWords(parts, language)}>{ownerWords(parts, language)}</bdi></li>}
         {management && (
           <li className="unit-parts__item"><span className="unit-parts__label">{t('الإدارة', 'Management')}</span><StatusChip tone={management.tone}>{management.text}</StatusChip></li>
         )}

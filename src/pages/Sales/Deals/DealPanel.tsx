@@ -204,11 +204,6 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         </ol>}
       </div>
 
-      {/* The one-line strip every unit page shares (docs/shared-unit.md): the deal's unit as Inventory and Property
-          Management see it. It reads again when the deal moves the unit (confirmed, transferred, keys handed over). */}
-      <UnitPartsStrip unitId={row.unit.id} view="sales" refreshKey={`${live.status}:${live.transfer?.status ?? ''}:${live.handover.completed_at ?? ''}`}
-        onChanged={() => { void reload().catch(() => undefined); onChanged(); }} />
-
       {next && <section className="brokers-next" aria-labelledby="deal-next-title">
         <div className="brokers-card__text">
           <h3 id="deal-next-title" className="brokers-next__eyebrow">{t('الخطوة التالية', 'Next step')}</h3>
@@ -217,6 +212,13 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         </div>
         <Button tone="secondary" fullWidth={narrow} onClick={() => goToSection(next.section)}>{t('انتقل إلى الخطوة', 'Go to the step')}</Button>
       </section>}
+      {/* The one-line strip every unit page shares (docs/shared-unit.md): the deal's unit as Inventory and Property
+          Management see it, after the next step (L2.2). This deal's own sale and, once transferred, its buyer as the
+          owner are already the record's stage and title, so the strip leaves them out (P13.S2.2). It reads again when
+          the deal moves the unit. */}
+      <UnitPartsStrip key={row.unit.id ?? 'none'} unitId={row.unit.id} view="sales" refreshKey={`${live.status}:${live.transfer?.status ?? ''}:${live.handover.completed_at ?? ''}`}
+        omit={active ? ['sale', ...(live.transfer?.status === 'completed' ? ['owner' as const] : [])] : undefined}
+        onChanged={() => { void reload().catch(() => undefined); onChanged(); }} />
       {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
 
       <ScreenState

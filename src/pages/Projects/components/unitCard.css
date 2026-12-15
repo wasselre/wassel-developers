@@ -37,7 +37,7 @@
 .unit-card__facts:empty { display: none; }
 
 /* ---- In a window's own place, with that window's rounder corners ---- */
-.unit-page :is(.unit-card__top, .unit-card__more, .unit-card__more > summary) { border-radius: 24px; }
+.unit-page :is(.unit-card__top, .unit-card__more, .unit-card__more > summary, .unit-parts) { border-radius: 24px; }
 .unit-page { display: flex; height: 100%; flex-direction: column; font-family: var(--standard-font-family); }
 .unit-page__head { display: flex; flex: 0 0 auto; align-items: center; gap: var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); background: var(--standard-white); }
 .unit-page__head div { min-width: 0; }

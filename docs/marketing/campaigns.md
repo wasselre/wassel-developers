@@ -80,8 +80,8 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    (`20261222900000`): places by the names of their city and district (`public.cities`, `public.districts`), ranges
    with their unit («من 317 إلى 480 م²»), amounts with separators, days by name and platforms by name. A project keeps
    its location as ids and its prices as `{min, max}`; neither is ever shown as stored. Screens word facts through
-   `factValue` with `useFactNames()` (the project field's own option labels, and place names), over the wording meant to
-   be shared with the project's Marketing tab (which moves to it next) in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
+   `factValue` with `useFactNames()` (the project field's own option labels, and place names), over the wording shared
+   with the project's Marketing tab in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
    reserve, tiers, limits) live in `app_private.mkt_campaign_proposal_figures`; `mkt_campaign_proposal_build` is only
    the wording over them. A change to the figures goes in the first, never by copying the original builder back.
    Proposals made before `20261222900000` keep their text until proposed again or edited.

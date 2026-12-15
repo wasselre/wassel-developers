@@ -1,6 +1,6 @@
 /**
- * One wording for a project's stored facts, for every screen that quotes them (Marketing's project page and the
- * agent's proposal; the project's Marketing tab is to move to it, agreed with its owner): an option value by the project field's own label first,
+ * One wording for a project's stored facts, for every screen that quotes them: Marketing's project page, the agent's
+ * proposal and the project's Marketing tab, all through `factValue` with `useFactNames()` (src/pages/Marketing/workspace): an option value by the project field's own label first,
  * then these words, and a place by its name. A key or a record id is never shown.
  */
 import type { AppModel, AppRecord } from '@/types';

@@ -109,6 +109,7 @@ await check('keys are seeded to the people who saw these numbers before, and onl
   assert.deepEqual(await held(MKT, 'performance.reports_manage'), ['manager']);
   assert.ok(!(await held(MKT, 'performance.journey_view')).includes('external_agency'), 'an outside agency never sees a client journey');
   assert.deepEqual(await held(INV, 'projects.marketing_view'), ['editor', 'manager']);
+  assert.deepEqual(await held(MKT, 'performance.project_tab_view'), ['content_writer', 'designer', 'manager'], 'the project tab follows the Results view in Marketing');
   assert.deepEqual(await held(SALES, 'clients.source_rule'), ['manager']);
 });
 
@@ -246,6 +247,8 @@ await check('a report is issued with its numbers frozen; a client path makes it 
 
 await check('the project page\'s Marketing tab: demand and campaigns for inventory, results only with the key', async () => {
   await refused(() => rpc('viewer', 'app_mkt_project_marketing', P1), /permission_required/);
+  // A marketing person with no Projects & Inventory editor role opens the tab through Marketing's own key.
+  assert.equal((await rpc('writer', 'app_mkt_project_marketing', P1)).visible, true);
   const forInventory = await rpc('inv', 'app_mkt_project_marketing', P1);
   assert.equal(forInventory.visible, true);
   assert.deepEqual(forInventory.campaigns.map((c) => c.id), [C1]);

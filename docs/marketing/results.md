@@ -16,7 +16,7 @@ filter (`?project=`) narrows to one project.
 | `/m/results/sources` «المصادر» | First and last source side by side, who moved between them, and what each source led to | `performance.sources_view` |
 | `/m/results/journeys` «رحلة العميل» | The most common paths (first source → furthest step) and a paged list; `/m/results/journeys/:clientId` one client's steps | `performance.journey_view` |
 | `/m/results/reports` «التقارير» | Reports and their issues; `/reports/:id` a report, `/reports/issues/:id` an issue with print, note, approval and withdraw | `performance.reports_view`; preparing and issuing `performance.reports_manage` |
-| Projects & Inventory → a project → «التسويق» | Who markets it, demand each month and by source, its campaigns, and the last 90 days' results; links into Marketing only for the parts the role opens | Projects & Inventory `projects.marketing_view`, then each Marketing key |
+| Projects & Inventory → a project → «التسويق» | Who markets it, demand each month and by source, its campaigns, and the last 90 days' results; links into Marketing only for the parts the role opens | Projects & Inventory `projects.marketing_view` or Marketing `performance.project_tab_view`, then each Marketing key |
 | Sales settings → Selling → «مصدر العميل» | Whether «كيف عرفت عنا؟» is required, and whether the campaign is asked | Sales `clients.source_rule` |
 
 The migration seeds each key to the roles that already saw what it shows, so the release changes no one's access:
@@ -90,3 +90,10 @@ made needs no answer.
   - Each new-client form reads the campaign list afresh; a named campaign the database refuses for a moment is tried
     again for about a minute.
   - The journeys list keeps its page in the address, so Back returns to it.
+- The project's «التسويق» tab is for marketing people too (coordinator, 15 Dec; owner may reverse). Roles belong to one
+  workspace, so Marketing has its own key, `performance.project_tab_view`, seeded to the Marketing roles holding
+  `performance.funnel_view` (migration `20261220900200`). The reader `app_mkt_project_marketing` and the project page
+  accept it or Projects & Inventory's `projects.marketing_view`. The page itself still opens only for someone who can
+  open Projects & Inventory.
+- Polish (daily batch): the period and the filters share one row on a computer; the English choices are shorter
+  («Last campaign before the step», «First campaign the client came from»).

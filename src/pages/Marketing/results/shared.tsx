@@ -114,8 +114,8 @@ export function controlFilters(c: ResultsControls, lang: Lang, parts: { basis?: 
   if (parts.model) out.push({
     key: 'model', label: ar ? 'الحملة المنسوب إليها' : 'Credited to', value: c.model,
     options: [
-      { value: 'last', label: ar ? 'آخر حملة قبل الخطوة' : 'The last campaign before the step' },
-      { value: 'first', label: ar ? 'أول حملة جاء منها العميل' : 'The campaign the client first came from' },
+      { value: 'last', label: ar ? 'آخر حملة قبل الخطوة' : 'Last campaign before the step' },
+      { value: 'first', label: ar ? 'أول حملة جاء منها العميل' : 'First campaign the client came from' },
     ],
     onChange: (v) => c.set('model', v === 'last' ? null : v),
   });

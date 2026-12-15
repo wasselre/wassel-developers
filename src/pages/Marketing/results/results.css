@@ -67,6 +67,14 @@ a.mr-row:hover, a.mr-row:focus-visible { background: var(--standard-cream); }
   .mr-controls > .marketing-filter-row { flex: 1 1 360px; min-width: 0; }
   .mr-controls .marketing-filter { width: auto; flex: 1 1 180px; min-width: 0; max-width: 280px; }
 }
+/* On a computer the period and the filters are one row (rule 16: nothing alone on a row): the period at its own width,
+   the filters sharing the rest and reading their choice in full. */
+@media (min-width: 1024px) {
+  .mr-controls { flex-wrap: nowrap; }
+  .mr-controls > :first-child, .mr-controls .standard-choice-buttons { flex: 0 0 auto; width: auto; flex-wrap: nowrap; }
+  .mr-controls > .marketing-filter-row { flex: 1 1 0; flex-wrap: nowrap; }
+  .mr-controls .marketing-filter { flex: 1 1 0; max-width: 300px; }
+}
 /* A figure's reason (why the return is not worked out) is read in full, on the phone too (rule 16). */
 .mr-page .standard-key-figure__hint { white-space: normal; overflow: visible; text-overflow: clip; }
 

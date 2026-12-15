@@ -75,8 +75,11 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
   // The reader tab is for people who may read files into units (inventory.reader); the database enforces it too.
   const canRead = useHas('inventory', 'inventory.reader');
   // Without the reader, its link opens the overview, never an empty tab (UI review r1, UI-11).
-  // The Marketing tab (docs/marketing/results.md) is for people who may see a project's marketing (projects.marketing_view).
-  const canMarketing = useHas('inventory', 'projects.marketing_view');
+  // The Marketing tab (docs/marketing/results.md) is for the project's editors (projects.marketing_view) and for marketing
+  // people (Marketing performance.project_tab_view); the database reader accepts the same two keys.
+  const canMarketingHere = useHas('inventory', 'projects.marketing_view');
+  const canMarketingThere = useHas('marketing', 'performance.project_tab_view');
+  const canMarketing = canMarketingHere || canMarketingThere;
   const shownTab: ProjectTab = (tab === 'reader' && !canRead) || (tab === 'marketing' && !canMarketing) ? 'overview' : tab;
   // C2: the page's heading takes focus when a project opens.
   const heading = useRef<HTMLHeadingElement>(null);

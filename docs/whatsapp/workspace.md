@@ -241,12 +241,17 @@ components, media headers, buttons, authentication templates, supported language
 - **Header files:** the file goes up through Meta's Resumable Upload as the sample Meta reviews (`sample.jpg/png/mp4/
   pdf`, each name with its own type) and is kept in this company's private `whatsapp-templates` bucket (migration
   `20261219100000`), so every send carries it from a 24-hour signed link. A template made at Meta has no kept file:
-  Broadcasts greys it with «يحتاج ملف العنوان», and editing it here with its file fixes that. Coordinator decision,
-  owner may reverse: files up to 3 MB (the file travels in one request; Meta itself takes more).
+  chats, Broadcasts and flow steps grey it with «يحتاج ملف العنوان», and its sheet in Templates adds the file
+  (`keep_file`) with no new review, since a send only carries a link to it. A copy reuses the original's kept file. A
+  file must fit its header's kind (JPEG/PNG, MP4, PDF); choosing another kind while editing asks for a new file.
+  Coordinator decision, owner may reverse: files up to 3 MB (the file travels in one request; Meta itself takes more).
 - **Sending:** `sendCloudTemplate` reads the template's parts (`src/lib/whatsappCloud/templateParts.ts`) and fills the
   header file or value, the body, each link's ending and the offer code; a verification-code template takes the code
-  alone. The sender's values stay one list with the body first, so lists saved before keep their meaning; chats,
-  broadcasts and flow steps name each value («نهاية رابط الزر 1», «رمز العرض»).
+  alone, also once Meta stores its copy button as a URL to Meta's own address. The sender's values stay one list with
+  the body first, so lists saved before keep their meaning; chats, broadcasts and flow steps name each value («نهاية
+  رابط الزر 1», «رمز العرض»). A saved broadcast or flow step whose template now takes more values, or an empty link
+  ending, offer code or header value, is refused (`TEMPLATE_VALUES_CHANGED`) rather than sending «-»; a missing kept
+  file fails that one recipient, never the whole batch.
 - **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
   and the quality Meta gives.
 - **Egress:** a template's edit names only the template, so the transport and egress guards bind it to a template

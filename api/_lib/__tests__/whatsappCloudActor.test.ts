@@ -110,7 +110,7 @@ describe('submitting a template', () => {
   it('records the person as its creator', async () => {
     const res = await post(templatesRoute, '/api/whatsapp/cloud-templates', { action: 'create', waba_id: 'waba-1', draft });
     expect(res.status).toBe(201);
-    expect(f.createTemplate).toHaveBeenCalledWith('waba-1', draft, f.PERSON, undefined, null);
+    expect(f.createTemplate).toHaveBeenCalledWith('waba-1', draft, f.PERSON, undefined, null, null);
   });
 
   it('is refused before Meta is asked when the login has no active person', async () => {

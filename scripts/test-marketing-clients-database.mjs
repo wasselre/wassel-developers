@@ -227,7 +227,7 @@ await check('a record keeps its client; accounts and styles move only from the c
   const moved = await rpc('manager', 'app_mkt_owner_move', { kind: 'platform_account', id: acc, client_id: A });
   assert.equal(moved.client_id, A);
   assert.equal(await scalar('select mkt_identity_id from mos_platform_accounts where id=$1', [acc]), await scalar('select id from app_mkt_identities where client_id=$1 and is_main', [A]));
-  const used = await scalar(`select account_id from mos_publications limit 1`);
+  const used = await scalar(`select p.account_id from mos_publications p join mos_platform_accounts a on a.id = p.account_id where a.mkt_client_id = $1 limit 1`, [A]);
   await refused(() => rpc('manager', 'app_mkt_owner_move', { kind: 'platform_account', id: used, client_id: B }), /mkt_move_in_use/);
   await refused(() => rpc('manager', 'app_mkt_project_save', { project_id: PA, client_id: B }), /mkt_project_has_work/);
   // A project named only in a campaign's list of projects counts as work too.
@@ -267,7 +267,10 @@ await check('each client has its own approval path, answered in order', async ()
   assert.equal(st.next_step, 1);
   await rpc('manager', 'app_mkt_approval_decide', 'content', post, 'approved', null);
   // The path changes mid-round: the answer given to the old first step does not count for the new one.
-  const designer = await role('designer');
+  // Another role that approves Marketing work, made the way the owner would in Roles.
+  const designer = await scalar(`insert into app_workspace_roles(workspace_id,key,name_en,name_ar,sort) values($1,'art_director','Art director','مدير فني',60) returning id`, [MKT]);
+  await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values ($1,'mkt_clients.view','all'),($1,'designer.approve','all')`, [designer]);
+  await refused(() => rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: TEAM_ROLE }]), /mkt_approval_steps/, 'a role that approves nothing');
   await rpc('manager', 'app_mkt_approval_path_save', A, 'content', [{ who: 'role', role_id: designer }, { who: 'client' }]);
   st = await rpc('manager', 'app_mkt_approval_state', 'content', post);
   assert.equal(st.next_step, 1);

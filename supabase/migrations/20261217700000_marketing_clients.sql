@@ -994,6 +994,12 @@ BEGIN
     RAISE EXCEPTION 'mkt_approval_steps: Up to eight steps' USING ERRCODE = 'WS422';
   END IF;
   FOR s IN SELECT jsonb_array_elements(p_steps) LOOP
+    -- A role step needs a role that may approve Marketing work: one holding an approving key (never a role that only
+    -- prepares work, such as the External agency role).
+    IF s->>'who' = 'role' AND NOT EXISTS (SELECT 1 FROM public.app_workspace_role_permissions rp WHERE rp.role_id = (s->>'role_id')::uuid
+         AND rp.permission_key IN ('content.override', 'studio.approve', 'designer.approve', 'campaigns.activate', 'publishing.publish')) THEN
+      RAISE EXCEPTION 'mkt_approval_steps: This role approves no Marketing work' USING ERRCODE = 'WS422';
+    END IF;
     -- Every step must be answerable: its approver sees the client (and for the client's own answer, someone assigned
     -- to the client may record it). Otherwise the work would wait on someone who can never answer.
     IF NOT is_default AND (
@@ -1005,10 +1011,6 @@ BEGIN
             OR EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
                         WHERE st.client_id = p_client AND (s->>'role_id')::uuid IN (SELECT app_private.user_role_ids(ws, st.user_id)))))) THEN
       RAISE EXCEPTION 'mkt_approval_unreachable: This approver cannot see this client; assign them to it first' USING ERRCODE = 'WS422';
-    END IF;
-    -- The External agency role prepares work and approves none of it.
-    IF s->>'who' = 'role' AND EXISTS (SELECT 1 FROM public.app_workspace_roles r WHERE r.id = (s->>'role_id')::uuid AND r.key = 'external_agency') THEN
-      RAISE EXCEPTION 'mkt_approval_steps: The External agency role approves nothing' USING ERRCODE = 'WS422';
     END IF;
     IF s->>'who' = 'client' AND NOT EXISTS (SELECT 1 FROM public.app_mkt_client_staff st JOIN public.users u ON u.id = st.user_id AND u.is_active
                                              WHERE st.client_id = p_client AND app_private.user_scope(ws, st.user_id, 'mkt_clients.client_answer') <> 'none') THEN

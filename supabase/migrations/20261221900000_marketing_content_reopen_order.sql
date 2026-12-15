@@ -63,10 +63,12 @@ BEGIN
     SELECT * INTO pk FROM public.app_mkt_packages p WHERE p.brochure_id = NEW.id AND p.replaces IS NOT NULL;
   END IF;
   IF pk.id IS NOT NULL THEN
-    UPDATE public.app_mkt_material_flags SET state = 'open', update_package_id = NULL
-     WHERE update_package_id = pk.id AND state IN ('preparing', 'ready')
-       AND CASE WHEN prepared_seq IS NULL THEN last_at > pk.created_at ELSE change_seq > prepared_seq END;
-    UPDATE public.app_mkt_material_flags SET state = 'updated', decided_at = now()
+    -- One statement: a change that takes the row's lock meanwhile is re-read before the choice is made, so it can never
+    -- slip between a reopen and a close.
+    UPDATE public.app_mkt_material_flags
+       SET state = CASE WHEN (CASE WHEN prepared_seq IS NULL THEN last_at > pk.created_at ELSE change_seq > prepared_seq END) THEN 'open' ELSE 'updated' END,
+           update_package_id = CASE WHEN (CASE WHEN prepared_seq IS NULL THEN last_at > pk.created_at ELSE change_seq > prepared_seq END) THEN NULL ELSE update_package_id END,
+           decided_at = CASE WHEN (CASE WHEN prepared_seq IS NULL THEN last_at > pk.created_at ELSE change_seq > prepared_seq END) THEN decided_at ELSE now() END
      WHERE update_package_id = pk.id AND state IN ('preparing', 'ready');
   END IF;
   RETURN NULL;

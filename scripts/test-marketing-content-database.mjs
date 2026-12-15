@@ -240,6 +240,33 @@ await check('a change counted before the update was asked for is answered by it,
   assert.deepEqual(await q(`select state, prepared_seq::int from app_mkt_material_flags where id=$1`, [flag.id]), [{ state: 'updated', prepared_seq: 2 }]);
 });
 
+await check('archiving an update clears its count, and a warning asked for before the count existed keeps the time rule', async () => {
+  const old = await approvedCard(PA);
+  await q(`update records set data = data || '{"total_price": 840000}' where id=$1`, [U3]);
+  const [flag] = await q(`select id from app_mkt_material_flags where material_id=$1 and state='open'`, [old]);
+  const ask = async () => {
+    const card = await scalar(`insert into mos_writing_cards(project_id) values($1) returning id`, [PA]);
+    const pkg = await scalar(`insert into app_mkt_packages(project_id,title,parts,card_id,replaces) values($1,'Update','{text}',$2,$3) returning id`,
+      [PA, card, JSON.stringify({ kind: 'words', id: old })]);
+    await q(`update app_mkt_material_flags set state='preparing', update_package_id=$1 where id=$2`, [pkg, flag.id]);
+    return { card, pkg };
+  };
+  const first = await ask();
+  assert.equal(await scalar(`select prepared_seq::int from app_mkt_material_flags where id=$1`, [flag.id]), 1);
+  // Archiving the package (the endpoint's package_archive) hands the warning back with no count.
+  await q(`update app_mkt_material_flags set state='open', update_package_id=null where update_package_id=$1`, [first.pkg]);
+  assert.equal(await scalar(`select prepared_seq from app_mkt_material_flags where id=$1`, [flag.id]), null);
+  // Asked for before this release: no count, so the package's time decides. A change dated after it reopens.
+  const second = await ask();
+  await q(`update app_mkt_material_flags set prepared_seq=null, last_at = now() + interval '1 hour' where id=$1`, [flag.id]);
+  await q(`update mos_writing_cards set step='approved' where id=$1`, [second.card]);
+  assert.equal(await scalar(`select state from app_mkt_material_flags where id=$1`, [flag.id]), 'open');
+  const third = await ask();
+  await q(`update app_mkt_material_flags set prepared_seq=null, last_at = now() - interval '1 hour' where id=$1`, [flag.id]);
+  await q(`update mos_writing_cards set step='approved' where id=$1`, [third.card]);
+  assert.equal(await scalar(`select state from app_mkt_material_flags where id=$1`, [flag.id]), 'updated');
+});
+
 await check('one ad gives one warning, work being made is warned too, and dismissed work is not warned again', async () => {
   const post = await approvedPost(PA);
   const words = await scalar(`insert into mos_writing_cards(project_id,step,content_id) values($1,'approved',$2) returning id`, [PA, post]);

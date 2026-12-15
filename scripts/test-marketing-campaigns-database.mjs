@@ -391,4 +391,31 @@ await check('the client\'s spend approval in the shared list gates the budget, a
   await db.exec(`DROP FUNCTION public.app_mkt_approval_request_open(jsonb); DROP FUNCTION public.app_mkt_agent_note(jsonb); DROP FUNCTION public.app_mkt_approval_request_withdraw(uuid); DROP TABLE test_approvals; DROP TABLE test_notes; DROP TABLE test_withdrawn;`);
 });
 
+await check('spend may be asked for with any key that opens a budget request or a proposal', async () => {
+  const { readFileSync } = await import('node:fs');
+  const file = readFileSync(new URL('../supabase/migrations/20261220950000_marketing_campaigns_spend_keys.sql', import.meta.url), 'utf8');
+  // Without Plans and Home's function the migration changes nothing (it ran in the chain above).
+  assert.equal(await scalar(`select to_regprocedure('app_private.mkt_can_request(text)') is null`), true);
+  // With Plans and Home's functions (20261220400000), it widens spend only.
+  await db.exec(`
+    CREATE FUNCTION app_private.mkt_request_key(p_subject text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+      SELECT CASE p_subject WHEN 'plan' THEN 'plans.manage' WHEN 'spend' THEN 'campaigns.manage' END $$;
+    CREATE FUNCTION app_private.mkt_can_request(p_subject text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+      SELECT app_private.has('marketing', app_private.mkt_request_key(p_subject)) $$;`);
+  await db.exec(file);
+  const can = async (who, subject) => {
+    await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false)`);
+    try { return await scalar(`select app_private.mkt_can_request($1)`, [subject]); } finally { await reset(); }
+  };
+  // The external agency asks for budgets (campaigns.budget_plan or offline) without campaigns.manage, if its role says so.
+  const keys = await q(`select p.key from app_role_permissions rp join app_permission_catalog p on p.id = rp.permission_id
+     where rp.role_id = $1 and p.key in ('campaigns.manage','campaigns.offline','campaigns.budget_plan','campaigns.agent_request')`, [await role('external_agency')]).catch(() => null);
+  assert.equal(await can('manager', 'spend'), true);
+  assert.equal(await can('plain', 'spend'), false);
+  assert.equal(await can('plain', 'plan'), false);
+  if (keys) assert.equal(await can('agency', 'spend'), keys.length > 0);
+  assert.equal(await scalar(`select has_function_privilege('authenticated', 'app_private.mkt_can_request(text)', 'execute')`), false);
+  await db.exec(`DROP FUNCTION app_private.mkt_can_request(text); DROP FUNCTION app_private.mkt_request_key(text);`);
+});
+
 console.log(`${passed} marketing campaign checks passed`);

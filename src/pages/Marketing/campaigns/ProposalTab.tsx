@@ -18,6 +18,7 @@ import { dateText, useStudio } from '../StudioWorkspace';
 import type { TabProps } from './CampaignPage';
 import { factValue } from '../workspace/facts';
 import { useFactNames } from '../workspace/useFactNames';
+import { proposalLine } from './proposalLines';
 import { GOAL_WORDS, arabicCount, clientApprovalWait, errorText, numberOrNull, platformWord, say } from './words';
 
 type F = TabProps['f'];
@@ -121,7 +122,7 @@ export function ProposalTab({ data, api, f, reload, ask }: TabProps) {
               <h3 id="cmp-messages">{t('الرسائل والإعلانات', 'Messages and ads')}</h3>
               {plan.messages.length === 0 ? <p className="cmp-quiet">{t('لا رسائل مقترحة.', 'No messages proposed.')}</p> : (
                 <ul className="cmp-log">{plan.messages.map((m) => (
-                  <li key={m.angle}><strong>{ar ? m.title_ar : m.title_en}</strong><p>{ar ? m.line_ar : m.line_en}</p>
+                  <li key={m.angle}><strong>{ar ? m.title_ar : m.title_en}</strong><p>{proposalLine(m, plan.inventory, ar, names)}</p>
                     <p className="cmp-quiet">{m.platforms.map((p) => platformWord(ar, p)).join('، ')}</p></li>))}</ul>
               )}
             </section>

@@ -85,7 +85,8 @@ only the link row through `app_mkt_campaign_link_hit` (service role) and makes n
    with the project's Marketing tab in `src/lib/projects/factWords.ts`; a value nothing names reads «قيمة غير مدرجة». The figures (split,
    reserve, tiers, limits) live in `app_private.mkt_campaign_proposal_figures`; `mkt_campaign_proposal_build` is only
    the wording over them. A change to the figures goes in the first, never by copying the original builder back.
-   Proposals made before `20261222900000` keep their text until proposed again or edited.
+   Proposals made before `20261222900000` keep their stored text; the proposal tab words their raw facts when it shows
+   them (`proposalLines.ts`: a range by the proposal's own inventory, a place by name), so no data is rewritten.
 4. Approving it (`campaigns.agent_approve`) sets the approved budget and adds one «launch» step per platform, waiting
    for a person (`launch_by_person`). Nothing is created or turned on at a platform by approval.
 5. With the agent on, its changes stay within the approved budget (`agent_limits.max_total` is always clamped to it).

@@ -103,6 +103,15 @@ describe('Campaign page', () => {
     expect(text()).toContain('Waiting for the client’s spend approval');
   });
 
+  it('words the facts of a proposal made before they were put into words, without showing the stored ranges', async () => {
+    const old = proposal(65);
+    old.plan = { ...old.plan, inventory: { ...old.plan.inventory, area: { min: 317, max: 480 }, price: { min: 1610000, max: 2615000 } },
+      messages: [{ angle: 'price', title_ar: 'السعر', title_en: 'Price', line_ar: 'الأسعار {"max": 2615000, "min": 1610000}', line_en: 'Prices {"max": 2615000, "min": 1610000}', platforms: ['meta'] }] };
+    await open(detail({ proposal: old }, { origin: 'agent' }), 'proposal');
+    expect(text()).toContain('Prices from SAR 1,610,000 to 2,615,000');
+    expect(text()).not.toContain('"min"');
+  });
+
   it('says the client asked for changes, not that their answer is still awaited', async () => {
     await open(detail({ proposal: { ...proposal(65, false), approval_status: 'changes' }, can: { ...allCan, push: false } }, { origin: 'agent' }), 'proposal');
     expect(buttons('Approve the proposal')[0]!.props.disabled).toBe(true);

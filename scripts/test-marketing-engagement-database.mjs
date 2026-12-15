@@ -1,0 +1,261 @@
+// Local PGlite checks for 20261220700000_marketing_engagement.sql (docs/marketing/engagement.md): comments and messages
+// in one inbox, kept per client and per inbox scope; replies, hiding and AI readings recorded; a person sent to Sales
+// through the Sales intake. On every migration of the repository. Synthetic data only: no environment files, remote
+// database or provider calls.
+//   node scripts/test-marketing-engagement-database.mjs
+import assert from 'node:assert/strict';
+
+const { allMigrationsDatabase } = await import('./lib/all-migrations-database.mjs');
+const db = await allMigrationsDatabase();
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const DEFAULT = 'a1000000-0000-4000-8000-000000000001';
+const U = { owner: uuid(1), manager: uuid(2), agency: uuid(3), writer: uuid(4), lead: uuid(5), teammate: uuid(6), plain: uuid(7) };
+const reset = () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false)`);
+const json = (a) => (a && typeof a === 'object' && !Array.isArray(a) ? JSON.stringify(a) : a);
+const rpc = async (who, fn, ...args) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false); SET ROLE authenticated`);
+  try { return await scalar(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args.map(json)); } finally { await reset(); }
+};
+/** The server's own steps: no signed-in person, the service role. */
+const service = async (fn, ...args) => {
+  await db.exec(`SET ROLE service_role`);
+  try { return await scalar(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args.map(json)); } finally { await reset(); }
+};
+const asApi = async (who, sql, args = []) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${U[who]}',false); SET ROLE authenticated`);
+  try { return await q(sql, args.map(json)); } finally { await reset(); }
+};
+const refused = async (call, pattern, label) => {
+  let error = null;
+  try { await call(); } catch (e) { error = e; }
+  assert.ok(error, `${label ?? pattern}: it was allowed`);
+  assert.match(error.message, pattern, label);
+};
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
+  finally { await reset(); }
+};
+
+// ---------------------------------------------------------------- people, roles, clients
+for (const [who, id] of Object.entries(U)) {
+  await q('insert into auth.users(id,email) values($1,$2)', [id, `${who}@example.test`]);
+  await db.exec('SET session_replication_role = replica');
+  await q('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,(select id from profiles limit 1)) on conflict (id) do nothing', [id, who, `${who}@example.test`]);
+  await db.exec('SET session_replication_role = origin');
+}
+await q('insert into app_system_owners(user_id) values($1) on conflict do nothing', [U.owner]);
+const MKT = await scalar(`select id from app_workspaces where kind='marketing'`);
+const role = (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [MKT, key]);
+// A role whose inbox reaches its team, made the way the owner would in Roles.
+const TEAM_ROLE = await scalar(`insert into app_workspace_roles(workspace_id,key,name_en,name_ar,sort) values($1,'eng_team','Inbox team','فريق الوارد',50) returning id`, [MKT]);
+await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values ($1,'engagement.view','all'),($1,'engagement.inbox','team'),($1,'mkt_clients.view','all')`, [TEAM_ROLE]);
+const OWN_ROLE = await scalar(`insert into app_workspace_roles(workspace_id,key,name_en,name_ar,sort) values($1,'eng_own','Inbox own','الوارد الخاص',51) returning id`, [MKT]);
+await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values ($1,'engagement.view','all'),($1,'engagement.inbox','own'),($1,'mkt_clients.view','all')`, [OWN_ROLE]);
+for (const [who, roles] of [['manager', [await role('manager')]], ['agency', [await role('external_agency')]], ['writer', [await role('content_writer')]],
+  ['lead', [TEAM_ROLE]], ['teammate', [OWN_ROLE]]]) {
+  await rpc('owner', 'app_access_save', MKT, 'member_save', { user_id: U[who], role_ids: roles });
+}
+const TEAM = await scalar(`insert into app_workspace_teams(workspace_id,name_ar,name_en,leader_user_id) values($1,'فريق','Team',$2) returning id`, [MKT, U.lead]);
+await q(`update app_workspace_members set team_id=$1 where workspace_id=$2 and user_id in ($3,$4)`, [TEAM, MKT, U.lead, U.teammate]);
+
+await q(`insert into app_mkt_client_settings(agency_clients_open) values (true)`);
+const A = (await rpc('manager', 'app_mkt_client_save', { name_ar: 'عميل أ', name_en: 'Client A' })).id;
+const A_ID = await scalar('select id from app_mkt_identities where client_id=$1 and is_main', [A]);
+
+const PROJECTS = await scalar(`select id from models where name='all_projects'`);
+const project = async (n) => {
+  const id = uuid(n);
+  await db.exec('SET session_replication_role = replica');
+  try { await q(`insert into records(id,model_id,data) values($1,$2,$3)`, [id, PROJECTS, JSON.stringify({ project_name: `Project ${n}` })]); }
+  finally { await db.exec('SET session_replication_role = origin'); }
+  return id;
+};
+const P1 = await project(901);
+const connection = (client, identity, ext) => scalar(`insert into app_social_connections(platform,account_kind,external_id,display_name,mkt_client_id,mkt_identity_id)
+  values('meta','page',$3,'Synthetic page',$1,$2) returning id`, [client, identity, ext]);
+const COMPANY_PAGE = await connection(DEFAULT, 'a1000000-0000-4000-8000-000000000002', 'page-1');
+const A_PAGE = await connection(A, A_ID, 'page-2');
+
+const comment = (conn, thread, items, extra = {}) => service('app_mkt_eng_ingest', {
+  platform: 'facebook', kind: 'comment', connection_id: conn, external_thread_id: thread, post_external_id: extra.post ?? null,
+  person_external_id: `p-${thread}`, person_name: extra.name ?? 'محمد', person_handle: '@synthetic', items,
+});
+// Times around now: what arrived before a reply is in the past; what arrives after it, in the next minutes.
+const at = (min) => new Date(Date.now() + (min < 4 ? min - 60 : min) * 60_000).toISOString();
+const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const PERIOD = { from: day(-7), to: day(7) };
+
+// ---------------------------------------------------------------- checks
+await check('nine keys, each its own, seeded to the people who work the accounts; the outside agency gets none', async () => {
+  const keys = (await q(`select key from app_permission_catalog where key like 'engagement.%' order by key`)).map((r) => r.key);
+  for (const k of ['engagement.view', 'engagement.inbox', 'engagement.reply', 'engagement.moderate', 'engagement.assign', 'engagement.close',
+    'engagement.to_sales', 'engagement.analysis', 'engagement.analysis_run', 'engagement.settings']) assert.ok(keys.includes(k), k);
+  assert.equal(await scalar(`select scoped from app_permission_catalog where key='engagement.inbox'`), true);
+  const agencyKeys = (await q(`select permission_key from app_workspace_role_permissions where role_id=$1 and permission_key like 'engagement.%'`, [await role('external_agency')])).map((r) => r.permission_key);
+  assert.deepEqual(agencyKeys.filter((k) => k !== 'engagement.view'), [], 'the external agency speaks for nobody');
+  const manager = (await q(`select permission_key from app_workspace_role_permissions where role_id=$1 and permission_key like 'engagement.%'`, [await role('manager')])).map((r) => r.permission_key);
+  for (const k of ['engagement.inbox', 'engagement.reply', 'engagement.to_sales', 'engagement.analysis']) assert.ok(manager.includes(k), `manager holds ${k}`);
+});
+
+let T1; let T2;
+await check('a comment arrives once, on its account\'s client, and waits for a reply', async () => {
+  const r1 = await comment(COMPANY_PAGE, 'c-1', [{ external_id: 'c-1', direction: 'in', body: 'كم السعر؟ رقمي ٠٥٥١٢٣٤٥٦٧', sent_at: at(1) }]);
+  T1 = r1.thread_id;
+  assert.equal(r1.added.length, 1);
+  assert.equal(r1.client_id, DEFAULT);
+  const again = await comment(COMPANY_PAGE, 'c-1', [{ external_id: 'c-1', direction: 'in', body: 'كم السعر؟ رقمي ٠٥٥١٢٣٤٥٦٧', sent_at: at(1) }]);
+  assert.equal(again.added.length, 0, 'the same comment twice is kept once');
+  const r2 = await comment(A_PAGE, 'c-2', [{ external_id: 'c-2', direction: 'in', body: 'مشروع رائع', sent_at: at(2) }]);
+  T2 = r2.thread_id;
+  assert.equal(r2.client_id, A);
+  assert.equal(await scalar('select mkt_identity_id from app_mkt_eng_threads where id=$1', [T2]), A_ID);
+  const inbox = await rpc('manager', 'app_mkt_eng_inbox', {});
+  assert.equal(inbox.counts.needs_reply, 2);
+  assert.equal(inbox.threads[0].id, T2, 'newest first');
+  assert.equal(inbox.threads[0].needs_reply, true);
+});
+
+await check('people never read the tables; a signed-in caller cannot ingest', async () => {
+  await refused(() => asApi('manager', 'select * from app_mkt_eng_threads'), /permission denied/);
+  await refused(() => asApi('manager', 'select * from app_mkt_eng_items'), /permission denied/);
+  await refused(() => rpc('manager', 'app_mkt_eng_ingest', { platform: 'facebook', kind: 'comment', external_thread_id: 'x' }), /permission denied|service_only/);
+});
+
+await check('the inbox filters by the chosen client, and a person without the client sees only the company', async () => {
+  const onlyA = await rpc('manager', 'app_mkt_eng_inbox', { client_id: A, box: 'all' });
+  assert.deepEqual(onlyA.threads.map((t) => t.id), [T2]);
+  // The writer is not assigned to client A and holds no mkt_clients scope beyond the company itself.
+  await q(`delete from app_workspace_role_permissions where role_id=$1 and permission_key='mkt_clients.view'`, [await role('content_writer')]);
+  const writer = await rpc('writer', 'app_mkt_eng_inbox', { box: 'all' });
+  assert.deepEqual(writer.threads.map((t) => t.id), [T1]);
+  await refused(() => rpc('writer', 'app_mkt_eng_inbox', { client_id: A }), /mkt_client_denied/);
+  await refused(() => rpc('writer', 'app_mkt_eng_thread', T2), /mkt_eng_missing/);
+});
+
+await check('inbox scope: own sees what is assigned to me; team sees the team\'s and the unassigned', async () => {
+  assert.deepEqual((await rpc('teammate', 'app_mkt_eng_inbox', { box: 'all' })).threads, []);
+  assert.equal((await rpc('lead', 'app_mkt_eng_inbox', { box: 'all' })).threads.length, 2);
+  await refused(() => rpc('lead', 'app_mkt_eng_assign', T1, U.teammate), /access_denied/);
+  await rpc('manager', 'app_mkt_eng_assign', T1, U.teammate);
+  assert.deepEqual((await rpc('teammate', 'app_mkt_eng_inbox', { box: 'all' })).threads.map((t) => t.id), [T1]);
+  assert.equal((await rpc('teammate', 'app_mkt_eng_inbox', { assigned: 'me', box: 'all' })).threads.length, 1);
+  assert.equal((await rpc('lead', 'app_mkt_eng_inbox', { box: 'all' })).threads.length, 2, 'the teammate\'s thread stays in the team');
+  await refused(() => rpc('manager', 'app_mkt_eng_assign', T1, U.plain), /mkt_eng_person/);
+});
+
+await check('a reply is queued, sent by the server, and the thread no longer waits', async () => {
+  await refused(() => rpc('writer', 'app_mkt_eng_reply_prepare', T1, 'أهلًا', null), /access_denied/);
+  await refused(() => rpc('manager', 'app_mkt_eng_reply_prepare', T1, '   ', null), /mkt_eng_empty/);
+  const prep = await rpc('manager', 'app_mkt_eng_reply_prepare', T1, 'أهلًا بك، أرسلنا لك التفاصيل', null);
+  assert.equal(prep.reply_to, 'c-1');
+  assert.equal(prep.connection_id, COMPANY_PAGE);
+  await refused(() => rpc('manager', 'app_mkt_eng_reply_prepare', T1, 'مرة أخرى', null), /mkt_eng_busy/);
+  await refused(() => rpc('manager', 'app_mkt_eng_send_result', prep.item_id, 'sent', 'r-1', null), /permission denied|service_only/);
+  await service('app_mkt_eng_send_result', prep.item_id, 'sent', 'r-1', null);
+  const t = await rpc('manager', 'app_mkt_eng_thread', T1);
+  assert.equal(t.needs_reply, false);
+  assert.equal(t.items.at(-1).send_state, 'sent');
+  // The platform reports our reply back: it is not a second copy.
+  await comment(COMPANY_PAGE, 'c-1', [{ external_id: 'r-1', parent_external_id: 'c-1', direction: 'out', body: 'أهلًا بك، أرسلنا لك التفاصيل', sent_at: at(3) }]);
+  assert.equal(await scalar(`select count(*)::int from app_mkt_eng_items where thread_id=$1 and direction='out'`, [T1]), 1);
+  // A failed send keeps the reason and leaves the thread waiting.
+  await comment(COMPANY_PAGE, 'c-1', [{ external_id: 'c-1b', parent_external_id: 'c-1', direction: 'in', body: 'وين الموقع؟', sent_at: at(4) }]);
+  const second = await rpc('manager', 'app_mkt_eng_reply_prepare', T1, 'في شمال الرياض', null);
+  await service('app_mkt_eng_send_result', second.item_id, 'failed', null, 'The platform refused the token');
+  assert.equal((await rpc('manager', 'app_mkt_eng_thread', T1)).needs_reply, true);
+});
+
+await check('done and opened again; a person writing again opens a done conversation', async () => {
+  await refused(() => rpc('agency', 'app_mkt_eng_set_status', T2, 'done'), /access_denied/);
+  await rpc('manager', 'app_mkt_eng_set_status', T2, 'done');
+  assert.equal((await rpc('manager', 'app_mkt_eng_inbox', { box: 'done' })).threads.length, 1);
+  await comment(A_PAGE, 'c-2', [{ external_id: 'c-2b', parent_external_id: 'c-2', direction: 'in', body: 'متى التسليم؟', sent_at: at(5) }]);
+  assert.equal(await scalar('select status from app_mkt_eng_threads where id=$1', [T2]), 'open');
+});
+
+await check('hiding a comment goes through the server; only people\'s comments', async () => {
+  const item = await scalar(`select id from app_mkt_eng_items where external_id='c-1b'`);
+  const out = await scalar(`select id from app_mkt_eng_items where external_id='r-1'`);
+  await refused(() => rpc('manager', 'app_mkt_eng_hide_prepare', out, true), /mkt_eng_hide_kind/);
+  const prep = await rpc('manager', 'app_mkt_eng_hide_prepare', item, true);
+  assert.equal(prep.comment_external_id, 'c-1b');
+  await service('app_mkt_eng_hide_result', item, true, null);
+  assert.equal(await scalar('select hidden from app_mkt_eng_items where id=$1', [item]), true);
+});
+
+await check('AI readings: only while the switch is on; a person\'s reading stays; the thread\'s opinion follows', async () => {
+  await refused(() => rpc('manager', 'app_mkt_eng_analysis_batch', {}), /mkt_eng_analysis_off/);
+  await refused(() => rpc('writer', 'app_mkt_eng_settings_save', { analysis_enabled: true }), /access_denied/);
+  await rpc('manager', 'app_mkt_eng_settings_save', { analysis_enabled: true });
+  const batch = await rpc('manager', 'app_mkt_eng_analysis_batch', {});
+  assert.equal(batch.items.length, 4);
+  const byBody = Object.fromEntries(batch.items.map((i) => [i.body, i.id]));
+  const first = byBody['كم السعر؟ رقمي ٠٥٥١٢٣٤٥٦٧'];
+  await rpc('manager', 'app_mkt_eng_label', first, 'neutral', ['price'], true, true);
+  const n = await rpc('manager', 'app_mkt_eng_analysis_apply', batch.items.map((i) => ({ id: i.id, sentiment: i.body.includes('رائع') ? 'positive' : 'negative',
+    topics: ['delivery', 'not_a_topic'], buying_signal: false, is_question: true })));
+  assert.equal(n, 3, 'the person\'s reading is not replaced');
+  assert.equal(await scalar('select read_by from app_mkt_eng_items where id=$1', [first]), 'person');
+  assert.deepEqual(await scalar(`select topics from app_mkt_eng_items where id=$1`, [byBody['مشروع رائع']]), ['delivery']);
+  assert.equal(await scalar('select sentiment from app_mkt_eng_threads where id=$1', [T2]), 'mixed');
+  assert.equal(await scalar('select buying_signal from app_mkt_eng_threads where id=$1', [T1]), true);
+  // New words drop an AI reading.
+  await comment(A_PAGE, 'c-2', [{ external_id: 'c-2', direction: 'in', body: 'مشروع رائع جدًا', sent_at: at(2) }]);
+  assert.equal(await scalar(`select read_by from app_mkt_eng_items where external_id='c-2'`), null);
+  await refused(() => rpc('manager', 'app_mkt_eng_label', first, 'angry', [], false, false), /mkt_eng_sentiment/);
+});
+
+await check('the analysis counts per client and never shows the unread as neutral', async () => {
+  const all = await rpc('manager', 'app_mkt_eng_analysis', { ...PERIOD });
+  assert.equal(all.total, 4);
+  assert.equal(all.unread, 1);
+  assert.equal(all.read, 3);
+  assert.equal(all.sentiment.neutral, 1);
+  assert.ok(all.topics.find((t) => t.topic === 'price'));
+  const onlyA = await rpc('manager', 'app_mkt_eng_analysis', { client_id: A, ...PERIOD });
+  assert.equal(onlyA.total, 2);
+  await refused(() => rpc('agency', 'app_mkt_eng_analysis', {}), /access_denied/);
+  const saved = await rpc('manager', 'app_mkt_eng_digest_save', { client_id: A, ...PERIOD, summary_ar: 'ملخص', summary_en: 'Summary', item_count: 2 });
+  assert.ok(saved.id);
+  assert.equal((await rpc('manager', 'app_mkt_eng_analysis', { client_id: A, ...PERIOD })).digest.summary_ar, 'ملخص');
+  assert.equal((await rpc('manager', 'app_mkt_eng_analysis', { ...PERIOD })).digest, null, 'another client choice has its own summary');
+});
+
+await check('a person goes to Sales once, through the Sales intake, with the phone they wrote', async () => {
+  const t = await rpc('manager', 'app_mkt_eng_thread', T1);
+  assert.equal(t.phone_hint, await scalar(`select public.ksa_phone_canon('0551234567')`));
+  await refused(() => rpc('agency', 'app_mkt_eng_to_sales', { thread_id: T1, phone: '0551234567' }), /access_denied/);
+  await refused(() => rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T1, phone: '12' }), /mkt_eng_phone/);
+  const sent = await rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T1, phone: t.phone_hint, project_id: P1, note: 'سأل عن السعر' });
+  assert.equal(sent.existing, false);
+  const client = (await q('select data from records where id=$1', [sent.client_id]))[0].data;
+  assert.equal(client.creation_source, 'social');
+  assert.equal(client.main_project_id, P1);
+  assert.equal(await scalar(`select source from app_sales_interactions where event_key=$1`, [`social:${T1}`]), 'social');
+  await refused(() => rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T1, phone: t.phone_hint }), /mkt_eng_already_sent/);
+  // The same number from another conversation joins the client it already is.
+  const again = await rpc('manager', 'app_mkt_eng_to_sales', { thread_id: T2, phone: '0551234567' });
+  assert.equal(again.existing, true);
+  assert.equal(again.client_id, sent.client_id);
+});
+
+await check('an incoming message thread and the reader for what the caller may do', async () => {
+  const dm = await service('app_mkt_eng_ingest', { platform: 'instagram', kind: 'message', connection_id: COMPANY_PAGE, external_thread_id: 'conv-1',
+    person_external_id: 'igsid-1', person_name: 'Sara', items: [{ external_id: 'm-1', direction: 'in', body: 'Hello', sent_at: at(6) }] });
+  assert.equal((await rpc('manager', 'app_mkt_eng_inbox', { kind: 'message', box: 'all' })).threads[0].id, dm.thread_id);
+  const me = await rpc('manager', 'app_mkt_eng_me');
+  assert.equal(me.can.reply, true);
+  assert.equal(me.settings.analysis_enabled, true);
+  assert.ok(me.accounts.some((a) => a.id === A_PAGE));
+  const writerMe = await rpc('writer', 'app_mkt_eng_me');
+  assert.ok(!writerMe.accounts.some((a) => a.id === A_PAGE), 'another client\'s accounts are not listed');
+  const agencyMe = await rpc('agency', 'app_mkt_eng_me');
+  assert.equal(agencyMe.can.reply || agencyMe.can.to_sales || agencyMe.can.inbox, false, 'an outside agency opens the section but reads and does nothing');
+});
+
+console.log(`${passed} marketing engagement checks passed`);

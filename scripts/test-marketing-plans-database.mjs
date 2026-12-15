@@ -308,6 +308,9 @@ await check('other areas send work to the same list; a new request replaces a wa
   await refused(() => rpc('manager', 'app_mkt_approval_request_open', { subject: 'spend', subject_id: CAMP, title: 'x', link: 'https://example.test' }), /check|violat/i);
   await refused(() => rpc('writer', 'app_mkt_approval_request_decide', two.id, 'rejected', 'لا'), /mkt_approval_not_yours/);
   // The area that owns the work hears how it ended, in the same transaction.
+  // Campaigns' own listener (20261220100000) steps aside for a stand-in that records what it hears, and comes back after.
+  const campaigns = await scalar("select to_regprocedure('app_private.mkt_on_request_decided(uuid,text,uuid,text)') is not null");
+  if (campaigns) await db.exec('ALTER FUNCTION app_private.mkt_on_request_decided(uuid,text,uuid,text) RENAME TO mkt_on_request_decided_campaigns');
   await db.exec(`CREATE TABLE app_private.heard(request uuid, subject text, subject_id uuid, status text);
     CREATE FUNCTION app_private.mkt_on_request_decided(p_request uuid, p_subject text, p_subject_id uuid, p_status text) RETURNS void
     LANGUAGE sql AS $$ INSERT INTO app_private.heard VALUES (p_request, p_subject, p_subject_id, p_status) $$`);
@@ -315,6 +318,7 @@ await check('other areas send work to the same list; a new request replaces a wa
   assert.equal(turned.status, 'rejected');
   assert.deepEqual(await q('select subject, subject_id, status from app_private.heard where request=$1', [two.id]), [{ subject: 'spend', subject_id: CAMP, status: 'rejected' }]);
   await db.exec('DROP FUNCTION app_private.mkt_on_request_decided(uuid,text,uuid,text); DROP TABLE app_private.heard');
+  if (campaigns) await db.exec('ALTER FUNCTION app_private.mkt_on_request_decided_campaigns(uuid,text,uuid,text) RENAME TO mkt_on_request_decided');
   assert.ok((await rpc('manager', 'app_mkt_approvals_inbox')).decided.some((r) => r.id === two.id));
 });
 

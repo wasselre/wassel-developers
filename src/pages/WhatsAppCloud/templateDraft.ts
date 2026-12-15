@@ -10,7 +10,8 @@ export type ButtonKind = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
 
 export interface DraftButton { kind: ButtonKind; text: string; /** The address, the number, or the offer code's example. */ value: string; /** A link ending's example. */ example: string }
 
-export interface HeaderFileChoice { type: string; data: string; name: string; size: number }
+/** A file chosen in the editor; it is uploaded when the template is sent. */
+export interface HeaderFileChoice { file: File; type: string; name: string; size: number }
 
 export interface Draft {
   /** Set when editing: Meta keeps the name and language, and an approved template its kind. */

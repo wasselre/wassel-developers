@@ -18,7 +18,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import {
   audienceCount, broadcastResults, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadHeldLines, loadTags, loadTemplates,
-  saveBroadcast, scheduleBroadcast, templateBody,
+  saveBroadcast, scheduleBroadcast, templateBody, templateSendError,
   type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
@@ -116,7 +116,7 @@ export default function BroadcastsPage() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const fail = (error: unknown) => setMessage((last) => ({ ok: false, text: error instanceof Error ? error.message : String(error), attempt: (last?.attempt ?? 0) + 1 }));
+  const fail = (error: unknown) => setMessage((last) => ({ ok: false, text: templateSendError(error, ar), attempt: (last?.attempt ?? 0) + 1 }));
   const reload = useCallback(() => loadBroadcasts().then(setBroadcasts).catch(fail).finally(() => setLoaded(true)), []);
   useEffect(() => {
     void reload();
@@ -323,6 +323,11 @@ export default function BroadcastsPage() {
                     ? <><StatusChip tone="sand">{t('Waiting for the line', 'بانتظار الخط')}</StatusChip>
                       <span>{t('The line is not active; sending resumes once you open it and check it with Meta.', 'الخط غير مفعّل، ويُستأنف الإرسال حين تفتحه وتتحقق منه مع ميتا.')}</span></>
                     : <StatusChip tone={STATUS[broadcast.status][2]}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</StatusChip>}
+                  {broadcast.last_error === 'template_values_changed' && (
+                    <span>{broadcast.status === 'draft'
+                      ? t('Back in drafts: the template now asks for different values. Check them and save, then schedule it again.', 'عادت إلى المسودات لأن القيم التي يحتاجها القالب تغيّرت. راجع القيم واحفظها، ثم جدولها من جديد.')
+                      : t('Stopped: the template now asks for different values. Make the broadcast again for the rest.', 'توقفت لأن القيم التي يحتاجها القالب تغيّرت. أنشئ الرسالة من جديد لمن بقي.')}</span>
+                  )}
                   {broadcast.total > 0 && <span>{t('Customers', 'العملاء')}: <bdi>{count(broadcast.total, ar)}</bdi></span>}
                   {broadcast.scheduled_at && <span><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
                 </div>

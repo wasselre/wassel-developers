@@ -74,9 +74,13 @@ describe("a template's parts", () => {
     const before = templateLayout([{ type: 'BODY', text: 'Hi {{1}}, see it.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'See', url: 'https://example.com/u/{{1}}' }] }]);
     const after = templateLayout([{ type: 'BODY', text: 'Hi {{1}}, units at {{2}} now.' }]);
     expect(templateFields(before)).toHaveLength(templateFields(after).length);
-    expect(templateShape(before)).toBe('none|body:1,url:0');
-    expect(templateShape(after)).not.toBe(templateShape(before));
-    // Wording alone keeps the shape.
-    expect(templateShape(templateLayout([{ type: 'BODY', text: 'Hello {{1}}, have a look.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Open', url: 'https://example.com/v/{{1}}' }] }]))).toBe(templateShape(before));
+    expect(templateShape(before)).toBe('b1h0u1c0');
+    expect(templateShape(after)).toBe('b2h0u0c0');
+  });
+
+  it('keeps the shape when only the wording, the header file or the order of the buttons changes', () => {
+    const one = templateLayout([{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi {{1}}.' }, { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Yes' }, { type: 'URL', text: 'See', url: 'https://example.com/u/{{1}}' }] }]);
+    const two = templateLayout([{ type: 'HEADER', format: 'VIDEO' }, { type: 'BODY', text: 'Hello {{1}}, have a look.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Open', url: 'https://example.com/v/{{1}}' }, { type: 'PHONE_NUMBER', text: 'Call' }] }]);
+    expect(templateShape(one)).toBe(templateShape(two));
   });
 });

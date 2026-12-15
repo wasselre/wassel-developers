@@ -13,9 +13,9 @@ import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
-import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, loadTemplateUses, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
+import { createTemplate, deleteTemplate, editTemplate, keepTemplateFile, loadTemplateUses, uploadHeaderFile, type TemplateChangeResult, templateFileMissing, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { templateLayout } from '@/lib/whatsappCloud/templateParts';
-import TemplateEditor, { ACCEPT, HEADER_FILE_MAX, readFile } from './TemplateEditor';
+import TemplateEditor, { ACCEPT, headerFileHint, headerFileProblem } from './TemplateEditor';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
 import TemplateUsesNote, { usesSummary, type UsesState } from './TemplateUsesNote';
 import { draftComponents, draftFrom, draftProblem, emptyDraft, isRtl, keptFileFits, LANGUAGES, type Draft } from './templateDraft';
@@ -87,6 +87,33 @@ export function checkedAt(iso: string, ar: boolean, now = new Date()): string {
 
 type Row = CloudTemplate & { id: string; preview: string } & Record<string, unknown>;
 
+/** What sends a template, read when `templateId` is set; the second item reads it again. */
+function useTemplateUses(templateId: string | null): [UsesState | null, () => void] {
+  const [state, setState] = useState<UsesState | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!templateId) { setState(null); return; }
+    let live = true;
+    setState({ status: 'loading' });
+    loadTemplateUses(templateId).then((found) => { if (live) setState({ status: 'ready', uses: found }); }, () => { if (live) setState({ status: 'failed' }); });
+    return () => { live = false; };
+  }, [templateId, round]);
+  return [state, () => setRound((n) => n + 1)];
+}
+
+/** What a change of the values a template needs did to what sends it; empty when nothing changed. */
+function changeNote(changed: TemplateChangeResult | undefined, ar: boolean): string {
+  if (!changed) return '';
+  const parts: Array<[number, string, string]> = [
+    [changed.returned, 'scheduled broadcasts back in drafts', 'الرسائل المجدولة التي عادت إلى المسودات'],
+    [changed.stopped, 'broadcasts stopped while sending', 'الرسائل التي توقف إرسالها'],
+    [changed.flows, 'flows whose steps wait for their values', 'المسارات التي تنتظر خطواتها تعبئة قيمها'],
+  ];
+  const shown = parts.filter(([n]) => n > 0).map(([n, en, arText]) => `${ar ? arText : en}: ${n}`);
+  if (shown.length === 0) return '';
+  return ar ? `تغيّرت القيم التي يحتاجها القالب. ${shown.join('، ')}.` : `The values it needs changed. ${shown.join(', ')}.`;
+}
+
 export default function TemplatesPanel() {
   const ar = useAppStore((s) => s.language === 'ar');
   const t = (enText: string, arText: string) => (ar ? arText : enText);
@@ -137,35 +164,31 @@ export default function TemplatesPanel() {
     .filter((tpl) => !query || tpl.name.toLowerCase().includes(query) || templateBody(tpl).text.toLowerCase().includes(query))
     .map((tpl) => ({ ...tpl, id: tpl.template_id, preview: templateBody(tpl).text.replace(/\s+/g, ' ').trim() }));
 
-  const act = async (work: () => Promise<unknown>, done: string) => {
+  const act = async (work: () => Promise<unknown>, done: string | (() => string)) => {
     setBusy(true); setError(null); setNotice(null);
-    try { await work(); setNotice(done); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
+    try { await work(); setNotice(typeof done === 'string' ? done : done()); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   };
   const problem = draft ? fileProblem ?? draftProblem(draft, ar) : null;
   const submit = () => {
     if (!draft || problem) return;
-    const file = draft.headerFile ? { type: draft.headerFile.type, data: draft.headerFile.data, name: draft.headerFile.name } : null;
+    let changed: TemplateChangeResult | undefined;
     void act(async () => {
+      // The file goes straight to the company's bucket (up to Meta's 100 MB for a PDF), then the server reads it there.
+      const file = draft.headerFile ? await uploadHeaderFile(draft.headerFile.file) : null;
       if (draft.templateId) {
-        await editTemplate(draft.templateId, { ...(draft.status === 'APPROVED' ? {} : { category: draft.category }), components: draftComponents(draft) }, file);
+        changed = (await editTemplate(draft.templateId, { ...(draft.status === 'APPROVED' ? {} : { category: draft.category }), components: draftComponents(draft) }, file)).changed;
       } else {
         await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: draftComponents(draft) }, file,
           !file && keptFileFits(draft) ? draft.copyFrom : null);
       }
       setDraft(null);
-    }, t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'));
+    }, () => [t('Sent to Meta for review. Its status updates here.', 'أُرسل إلى ميتا للمراجعة، وتتحدث حالته هنا.'), changeNote(changed, ar)].filter(Boolean).join(' '));
   };
   const editorRef = useRef<HTMLDivElement>(null);
   // What sends the template being edited or deleted, read before Meta is asked.
-  const [uses, setUses] = useState<UsesState | null>(null);
-  const usesFor = draft?.templateId ?? removing?.template_id ?? null;
-  useEffect(() => {
-    if (!usesFor) { setUses(null); return; }
-    let live = true;
-    setUses({ status: 'loading' });
-    loadTemplateUses(usesFor).then((found) => { if (live) setUses({ status: 'ready', uses: found }); }, () => { if (live) setUses({ status: 'failed' }); });
-    return () => { live = false; };
-  }, [usesFor]);
+  // The editor's and the delete question's own, so one never shows the other's template (review M1).
+  const [editUses, retryEditUses] = useTemplateUses(draft?.templateId ?? null);
+  const [removeUses, retryRemoveUses] = useTemplateUses(removing?.template_id ?? null);
   // The editor opens above the list: bring it into view and to the keyboard, or a press far down the list looks dead (review M2).
   useEffect(() => {
     if (!draft?.opened) return;
@@ -184,15 +207,11 @@ export default function TemplatesPanel() {
     const kind = templateLayout(tpl.components).headerMedia;
     const file = files[0];
     if (!kind || !file) return;
-    if (!ACCEPT[kind].split(',').includes(file.type)) {
-      setKeepProblem(kind === 'IMAGE' ? t('The picture must be JPEG or PNG.', 'يجب أن تكون الصورة JPEG أو PNG.') : kind === 'VIDEO' ? t('The video must be MP4.', 'يجب أن يكون الفيديو MP4.') : t('The document must be a PDF.', 'يجب أن يكون المستند PDF.'));
-      return;
-    }
-    if (file.size > HEADER_FILE_MAX) { setKeepProblem(t('The file must be at most 3 MB. Choose a smaller copy.', 'يجب ألا يزيد الملف على 3 ميجابايت. اختر نسخة أصغر.')); return; }
-    setKeepProblem(null);
-    const read = await readFile(file);
+    const refused = headerFileProblem(kind, file, ar);
+    setKeepProblem(refused);
+    if (refused) return;
     setViewing(null);
-    await act(() => keepTemplateFile(tpl.template_id, { type: read.type, data: read.data, name: read.name }), t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
+    await act(async () => keepTemplateFile(tpl.template_id, await uploadHeaderFile(file)), t('Header file kept. The template can be sent now.', 'حُفظ ملف العنوان، ويمكن إرسال القالب الآن.'));
   };
   /** Meta takes edits for an approved, rejected or paused template; one in review waits for Meta's answer. */
   const editReason = (tpl: CloudTemplate) => (!capability.templateManagementEnabled ? t('Template management is off here.', 'إدارة القوالب متوقفة هنا.')
@@ -264,7 +283,7 @@ export default function TemplatesPanel() {
 
         {draft && (
           <div ref={editorRef} tabIndex={-1} aria-label={draft.templateId ? t('Edit template', 'تعديل القالب') : t('New template', 'قالب جديد')} className="outline-none">
-          <TemplateEditor ar={ar} fileProblem={fileProblem} usesNote={<TemplateUsesNote state={uses} ar={ar} />} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
+          <TemplateEditor ar={ar} fileProblem={fileProblem} usesNote={<TemplateUsesNote state={editUses} ar={ar} onRetry={retryEditUses} />} draft={draft} setDraft={setDraft} accounts={accounts} line={lineOf(draft.wabaId)} busy={busy}
             problem={problem} onSubmit={submit} onCancel={() => { setDraft(null); setFileProblem(null); }} onFileProblem={setFileProblem} />
           </div>
         )}
@@ -321,7 +340,7 @@ export default function TemplatesPanel() {
               return (
                 <div className="grid gap-1">
                   <FileAdder multiple={false} accept={ACCEPT[kind]} label={t('Add the header file', 'إضافة ملف العنوان')}
-                    hint={kind === 'IMAGE' ? t('JPEG or PNG · up to 3 MB', 'JPEG أو PNG · حتى 3 ميجابايت') : kind === 'VIDEO' ? t('MP4 · up to 3 MB', 'MP4 · حتى 3 ميجابايت') : t('PDF · up to 3 MB', 'PDF · حتى 3 ميجابايت')}
+                    hint={headerFileHint(kind, ar, false)}
                     onAdd={(files) => void keepFile(viewing, files)} />
                   {keepProblem && <p role="alert" className="text-sm text-(--standard-danger)">{keepProblem}</p>}
                 </div>
@@ -348,11 +367,15 @@ export default function TemplatesPanel() {
         open={removing !== null}
         onClose={() => setRemoving(null)}
         title={removing ? t(`Delete the template ${removing.name} (${languageName(removing.language, false)}) at Meta?`, `حذف القالب ${removing.name} (${languageName(removing.language, true)}) لدى ميتا؟`) : ''}
-        consequence={[usesSummary(uses, ar), ['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
-          ? t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
-            'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
-          : t('Meta removes it for every line on this account. It is not approved now, so nothing can send it. If it was approved before an edit, its name cannot be used again for 30 days.',
-            'تحذفه ميتا من كل خطوط هذا الحساب. ليس معتمداً الآن، فلا يُرسَل به شيء. إن كان معتمداً قبل تعديله، فلا يمكن استخدام اسمه مرة أخرى قبل 30 يوماً.')].filter(Boolean).join(' ')}
+        consequence={[usesSummary(removeUses, ar), ['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
+          ? t('Meta removes it for every line on this account, and the broadcasts and flows that send it will fail. The name of an approved template cannot be used again for 30 days.',
+            'تحذفه ميتا من كل خطوط هذا الحساب، وستفشل الرسائل الجماعية والمسارات التي ترسله. ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
+          : [t('Meta removes it for every line on this account. It is not approved now, so it cannot be sent.', 'تحذفه ميتا من كل خطوط هذا الحساب. ليس معتمداً الآن، فلا يمكن الإرسال به.'),
+            usesSummary(removeUses, ar) ? t('The broadcasts and flows saved with it will fail once due.', 'وستفشل الرسائل الجماعية والمسارات المحفوظة به عند موعدها.') : '',
+            t('If it was approved before an edit, its name cannot be used again for 30 days.', 'وإن كان معتمداً قبل تعديله، فلا يمكن استخدام اسمه مرة أخرى قبل 30 يوماً.')].filter(Boolean).join(' ')].filter(Boolean).join(' ')}
+        // Read before deciding: held while loading; a failed read says so with a retry, and the delete stays possible (review M2).
+        details={removeUses?.status === 'ready' ? undefined : <TemplateUsesNote state={removeUses} ar={ar} onRetry={retryRemoveUses} />}
+        waitReason={removeUses?.status === 'loading' ? t('Checking what sends this template…', 'نتحقق مما يرسل هذا القالب…') : undefined}
         actionLabel={t('Delete template', 'حذف القالب')}
         onConfirm={async () => {
           if (!removing) return;

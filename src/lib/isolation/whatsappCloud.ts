@@ -121,14 +121,16 @@ const UPLOADS: Array<{ name: string; type: string; on: (binding: CloudBinding) =
 
 function permitsProfileUpload(url: URL, method: string, binding: CloudBinding): boolean {
   const kinds = UPLOADS.filter((kind) => kind.on(binding));
-  if (kinds.length === 0 || method !== 'POST') return false;
+  // GET only asks where an interrupted upload stopped; it is allowed on a session path alone.
+  if (kinds.length === 0 || (method !== 'POST' && method !== 'GET')) return false;
   const version = binding.graphVersion.replace('.', '\\.');
   const app = cloudAppId();
-  if (app && url.pathname === `/${binding.graphVersion}/${app}/uploads`) {
+  if (app && method === 'POST' && url.pathname === `/${binding.graphVersion}/${app}/uploads`) {
     const name = url.searchParams.get('file_name') ?? '', type = url.searchParams.get('file_type') ?? '';
     return onlyKeys(url, ['file_name', 'file_length', 'file_type'])
       && kinds.some((kind) => kind.name === name && kind.type === type)
-      && /^[0-9]{1,8}$/.test(url.searchParams.get('file_length') ?? '');
+      // Up to Meta's largest media limit, 100 MB for a PDF (9 digits).
+      && /^[0-9]{1,9}$/.test(url.searchParams.get('file_length') ?? '');
   }
   // Meta's session id may carry its signature as `?sig=` (the id is returned whole and posted back as it came).
   return (url.search === '' || (onlyKeys(url, ['sig']) && /^[A-Za-z0-9_-]{1,300}$/.test(url.searchParams.get('sig') ?? '')))

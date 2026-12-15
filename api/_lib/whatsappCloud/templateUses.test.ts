@@ -35,4 +35,10 @@ describe('what uses a template', () => {
     expect(uses.flows).toEqual([{ id: 'f1', name_ar: 'ترحيب', name_en: 'Welcome', status: 'active', steps: 1, live: true }]);
     expect(f.filters).toEqual(expect.arrayContaining([['app_whatsapp_broadcasts', 'session_name', ['line_a']], ['app_whatsapp_broadcasts', 'status', ['draft', 'scheduled', 'sending']]]));
   });
+
+  it('shows counts but no names to someone whose role opens neither broadcasts nor flows', async () => {
+    const uses = await templateUses('1234567890', { broadcastNames: false, flowNames: false });
+    expect(uses.broadcasts).toEqual([{ id: 'b1', name: null, status: 'scheduled', scheduled_at: '2026-12-16T09:00:00Z' }]);
+    expect(uses.flows).toEqual([{ id: 'f1', name_ar: null, name_en: null, status: 'active', steps: 1, live: true }]);
+  });
 });

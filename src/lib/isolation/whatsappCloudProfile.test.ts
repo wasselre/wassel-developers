@@ -33,7 +33,13 @@ describe('the business profile egress', () => {
     expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=profile.jpg&file_length=1024&file_type=image/jpeg`), 'POST', off)).toBe(false);
     expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4'), 'POST', on)).toBe(true);
     expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4?x=1'), 'POST', on)).toBe(false);
-    expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4'), 'GET', on)).toBe(false);
+    // GET asks where an interrupted upload stopped (Resumable Upload API); it never starts one.
+    expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4'), 'GET', on)).toBe(true);
+    expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=profile.jpg&file_length=1024&file_type=image/jpeg`), 'GET', on)).toBe(false);
+    expect(permitsWhatsAppCloud(graph('upload:MTphdHRhY2htZW50Ojk4'), 'DELETE', on)).toBe(false);
+    // Up to Meta's largest media limit, a 100 MB PDF, and no further.
+    expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=sample.pdf&file_length=104857600&file_type=application/pdf`), 'POST', on)).toBe(true);
+    expect(permitsWhatsAppCloud(graph(`${APP}/uploads?file_name=sample.pdf&file_length=1048576000&file_type=application/pdf`), 'POST', on)).toBe(false);
   });
 
   it('refuses an upload when the deployment has no app id', () => {

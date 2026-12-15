@@ -67,6 +67,9 @@ export async function scheduleCloudBroadcast(
       await waWalletHoldRelease(service, ref, 'broadcast_not_scheduled').catch(() => ({ ok: false }));
       await service.rpc('app_whatsapp_broadcast_hold_clear', { p_id: input.id });
     }
+    if (error.message === 'template_values_changed') {
+      throw new HaberchatError(409, 'The template now asks for different values. Open the broadcast, check its values and save it, then schedule it.', { code: 'TEMPLATE_VALUES_CHANGED' });
+    }
     throw new Error(`Broadcast was not scheduled: ${error.message}`);
   }
   return data;

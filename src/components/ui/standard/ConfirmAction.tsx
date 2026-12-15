@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { FailureBanner } from './FailureBanner';
 import { standardText, useStandardLanguage } from './language';
@@ -14,6 +14,10 @@ export interface ConfirmActionProps {
   actionLabel: string;
   onConfirm: () => void | Promise<void>;
   typeToConfirm?: string;
+  /** What the person should see before deciding, below the consequence (a list, a note that is still loading). */
+  details?: ReactNode;
+  /** Holds the action, with this reason, while something the decision needs is still being read. */
+  waitReason?: string;
 }
 
 const weakLabels = new Set(['موافق', 'تنفيذ', 'نعم', 'تأكيد', 'ok', 'execute', 'yes', 'confirm']);
@@ -26,6 +30,8 @@ export function ConfirmAction({
   actionLabel,
   onConfirm,
   typeToConfirm,
+  details,
+  waitReason,
 }: ConfirmActionProps) {
   const language = useStandardLanguage();
   const text = standardText[language];
@@ -36,7 +42,7 @@ export function ConfirmAction({
   const actionButton = useRef<HTMLButtonElement>(null);
   const operation = useRef(0);
   const matches = !typeToConfirm || typed.trim() === typeToConfirm.trim();
-  const disabledReason = matches ? undefined : language === 'ar'
+  const disabledReason = waitReason ? waitReason : matches ? undefined : language === 'ar'
     ? `اكتب «${typeToConfirm}» كما هو للمتابعة.`
     : `Type “${typeToConfirm}” exactly to continue.`;
 
@@ -107,6 +113,7 @@ export function ConfirmAction({
       }}
     >
       <p className="standard-confirm__consequence">{consequence}</p>
+      {details}
       {failure && (
         <FailureBanner
           message={failure.message}

@@ -1,54 +1,55 @@
--- WhatsApp templates (15 Dec 2026): a template that changes what it takes after a broadcast or a flow step filled its
--- values is no longer sent with those values (until now only a change in their number was caught). A template keeps
--- its shape (the header kind and, in order, each value it takes) and when that shape last changed; a broadcast keeps
--- when its values were saved; a flow's values are its published version's. The send compares the two.
--- Additive and replayable: nullable columns and two triggers; no company data. Existing rows get no change time, so
--- nothing saved before this release is refused for it.
+-- WhatsApp templates (15 Dec 2026): values filled for one template are not sent once the template asks for different
+-- ones, even when their number still matches (a body value added and a link ending removed). A template keeps its shape:
+-- what it asks a sender to fill, as kinds and counts (src/lib/whatsappCloud/templateParts.ts templateShape). A
+-- broadcast keeps the shape its values were saved for; a flow's template step keeps it in the step itself. The send
+-- compares the two; scheduling refuses a broadcast whose values are for another shape.
+-- Also: header files up to Meta's own limits (Cloud API media reference, "Supported media types": pictures 5 MB, MP4
+-- video 16 MB, PDF 100 MB), put in the bucket by the browser through a one-use signed upload.
+-- Additive and replayable: nullable columns, one trigger and the bucket's limit; no company data. Rows saved before
+-- this release carry no shape and keep the earlier count check until the server gives them one.
 
 ALTER TABLE public.app_whatsapp_templates
-  ADD COLUMN IF NOT EXISTS parts_shape text CHECK (parts_shape IS NULL OR length(parts_shape) <= 2000),
-  ADD COLUMN IF NOT EXISTS parts_changed_at timestamptz;
+  ADD COLUMN IF NOT EXISTS parts_shape text CHECK (parts_shape IS NULL OR parts_shape ~ '^(code|b[0-9]{1,3}h[01]u[0-9]c[01])$');
 
 COMMENT ON COLUMN public.app_whatsapp_templates.parts_shape IS
-  'The header kind and the values the template takes, in order (src/lib/whatsappCloud/templateParts.ts templateShape).';
-COMMENT ON COLUMN public.app_whatsapp_templates.parts_changed_at IS
-  'When the shape last changed; values saved before it are refused at send time (TEMPLATE_VALUES_CHANGED).';
-
-CREATE OR REPLACE FUNCTION app_private.wa_template_shape_changed()
-RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
-BEGIN
-  -- A write that does not know the shape keeps the stored one; the first shape recorded is not a change.
-  IF NEW.parts_shape IS NULL THEN
-    NEW.parts_shape := OLD.parts_shape;
-  ELSIF OLD.parts_shape IS NOT NULL AND NEW.parts_shape IS DISTINCT FROM OLD.parts_shape THEN
-    NEW.parts_changed_at := now();
-  END IF;
-  IF NEW.parts_changed_at IS NULL THEN NEW.parts_changed_at := OLD.parts_changed_at; END IF;
-  RETURN NEW;
-END $$;
-
-DROP TRIGGER IF EXISTS wa_template_shape_changed ON public.app_whatsapp_templates;
-CREATE TRIGGER wa_template_shape_changed BEFORE UPDATE ON public.app_whatsapp_templates
-  FOR EACH ROW EXECUTE FUNCTION app_private.wa_template_shape_changed();
+  'What the template asks a sender to fill (templateShape); written by the server from its parts.';
 
 ALTER TABLE public.app_whatsapp_broadcasts
-  ADD COLUMN IF NOT EXISTS params_saved_at timestamptz;
+  ADD COLUMN IF NOT EXISTS params_shape text CHECK (params_shape IS NULL OR params_shape ~ '^(code|b[0-9]{1,3}h[01]u[0-9]c[01])$');
 
-COMMENT ON COLUMN public.app_whatsapp_broadcasts.params_saved_at IS
-  'When the template and its values were last saved; null for a broadcast saved before 15 Dec 2026 (its created_at counts).';
+COMMENT ON COLUMN public.app_whatsapp_broadcasts.params_shape IS
+  'The template shape its values were saved for; null for a broadcast saved before 15 Dec 2026 whose template the server has not checked yet.';
 
-CREATE OR REPLACE FUNCTION app_private.wa_broadcast_params_saved()
-RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+-- Each save of a draft records the shape of the template as it stands (the person saw its values then); scheduling a
+-- draft whose values were saved for another shape is refused. The server's own changes (a draft returned by a change
+-- of template) do not count as a save.
+CREATE OR REPLACE FUNCTION app_private.wa_broadcast_shape()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v_shape text;
 BEGIN
-  IF TG_OP = 'INSERT' OR NEW.params IS DISTINCT FROM OLD.params OR NEW.template_name IS DISTINCT FROM OLD.template_name
-     OR NEW.template_language IS DISTINCT FROM OLD.template_language THEN
-    NEW.params_saved_at := now();
-  ELSE
-    NEW.params_saved_at := OLD.params_saved_at;
+  SELECT t.parts_shape INTO v_shape
+    FROM public.app_whatsapp_templates t JOIN public.app_whatsapp_cloud_lines l ON l.waba_id = t.waba_id
+   WHERE l.session_name = NEW.session_name AND t.name = NEW.template_name AND t.language = NEW.template_language
+   LIMIT 1;
+  IF TG_OP = 'INSERT' OR (OLD.status = 'draft' AND NEW.status = 'draft' AND NEW.version IS DISTINCT FROM OLD.version) THEN
+    NEW.params_shape := v_shape;
+    -- A save answers the note left when a change of template returned it to drafts.
+    IF TG_OP = 'UPDATE' AND OLD.last_error = 'template_values_changed' THEN NEW.last_error := NULL; END IF;
+  ELSIF OLD.status = 'draft' AND NEW.status = 'scheduled' AND NEW.params_shape IS NOT NULL AND v_shape IS NOT NULL
+        AND NEW.params_shape <> v_shape THEN
+    RAISE EXCEPTION 'template_values_changed' USING HINT = 'The template asks for different values since this broadcast was saved; open it and save its values again.';
   END IF;
   RETURN NEW;
 END $$;
 
-DROP TRIGGER IF EXISTS wa_broadcast_params_saved ON public.app_whatsapp_broadcasts;
-CREATE TRIGGER wa_broadcast_params_saved BEFORE INSERT OR UPDATE ON public.app_whatsapp_broadcasts
-  FOR EACH ROW EXECUTE FUNCTION app_private.wa_broadcast_params_saved();
+REVOKE ALL ON FUNCTION app_private.wa_broadcast_shape() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS wa_broadcast_shape ON public.app_whatsapp_broadcasts;
+CREATE TRIGGER wa_broadcast_shape BEFORE INSERT OR UPDATE ON public.app_whatsapp_broadcasts
+  FOR EACH ROW EXECUTE FUNCTION app_private.wa_broadcast_shape();
+
+DO $$
+BEGIN
+  IF to_regclass('storage.buckets') IS NULL THEN RETURN; END IF;
+  UPDATE storage.buckets SET file_size_limit = 104857600 WHERE id = 'whatsapp-templates';
+END $$;

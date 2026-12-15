@@ -111,12 +111,17 @@ export class TemplateFileMissing extends Error {
 }
 
 /**
- * The header kind and each value the template takes, in order. Values saved for one shape do not fit another even when
- * their number matches (a body value added and a link ending removed); the wording may change freely.
+ * What the template asks a sender to fill, as kinds and counts: body values, a header value, link endings, an offer
+ * code, a verification code. Values saved for one shape do not fit another even when their number matches (a body value
+ * added and a link ending removed). The wording, the header's file and the buttons' order may change freely.
  */
 export function templateShape(layout: TemplateLayout): string {
-  return `${layout.headerMedia ?? 'none'}|${templateFields(layout).map((f) => `${f.kind}:${f.index}`).join(',')}`;
+  if (layout.otp !== null) return 'code';
+  return `b${Math.min(layout.body, 999)}h${layout.headerText ? 1 : 0}u${Math.min(layout.urlEndings.length, 9)}c${layout.coupon !== null ? 1 : 0}`;
 }
+
+/** The shape of a template's parts as stored (`components`). */
+export const shapeOf = (components: unknown) => templateShape(templateLayout(Array.isArray(components) ? components as never : []));
 
 /** The template takes more values than were saved with the broadcast, flow step or message. */
 export class TemplateValuesChanged extends Error {

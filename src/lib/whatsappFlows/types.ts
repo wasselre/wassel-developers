@@ -77,7 +77,8 @@ export type FlowNode =
   | { id: NodeId; type: 'handoff'; note?: string }
   | { id: NodeId; type: 'wait'; minutes: number; next: NodeId | null }
   /** An approved template: the only kind of message that can go after the 24-hour window. */
-  | { id: NodeId; type: 'template'; name: string; language: string; params: string[]; next: NodeId | null }
+  // `shape`: what the template asked for when the values were filled (templateShape); the send refuses another.
+  | { id: NodeId; type: 'template'; name: string; language: string; params: string[]; shape?: string; next: NodeId | null }
   | { id: NodeId; type: 'set'; name: string; value: string; next: NodeId | null }
   | { id: NodeId; type: 'end' };
 
@@ -148,7 +149,7 @@ export type FlowAction =
       button: string;
       rows: Array<{ id: string; title: string; description: string | null }>;
     }
-  | { type: 'template'; node: NodeId; name: string; language: string; params: string[] }
+  | { type: 'template'; node: NodeId; name: string; language: string; params: string[]; shape?: string }
   | { type: 'tag'; node: NodeId; add: string[]; remove: string[] }
   | { type: 'assign'; node: NodeId; userId: string }
   | { type: 'handoff'; node: NodeId; note: string | null };

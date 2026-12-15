@@ -244,7 +244,15 @@ components, media headers, buttons, authentication templates, supported language
   chats, Broadcasts and flow steps grey it with «يحتاج ملف العنوان», and its sheet in Templates adds the file
   (`keep_file`) with no new review, since a send only carries a link to it. A copy reuses the original's kept file. A
   file must fit its header's kind (JPEG/PNG, MP4, PDF); choosing another kind while editing asks for a new file.
-  Coordinator decision, owner may reverse: files up to 3 MB (the file travels in one request; Meta itself takes more).
+  Sizes follow Meta's own limits for what a message carries (Cloud API media reference, "Supported media types",
+  https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media, read 15 Dec 2026): pictures 5 MB, MP4 video
+  16 MB, PDF 100 MB (brochures and floor plans fit). The browser asks for a one-use signed upload (`upload_slot`) and
+  puts the file in the bucket's `staging/` folder itself, so a large file never passes through a request to this
+  server; create, edit and `keep_file` name it as `header_upload`, and the server reads it back and checks its kind,
+  first bytes and size before keeping it at the template's own path. Staged files left over a day are dropped. The
+  upload to Meta resumes where it stopped (Resumable Upload API, `GET upload:<id>` gives `file_offset`), twice at most;
+  the egress guard allows that GET on an upload session only, and a `file_length` up to 9 digits. Migration
+  `20261219200000` raises the bucket's limit to 100 MB.
 - **Sending:** `sendCloudTemplate` reads the template's parts (`src/lib/whatsappCloud/templateParts.ts`) and fills the
   header file or value, the body, each link's ending and the offer code; a verification-code template takes the code
   alone, also once Meta stores its copy button as a URL to Meta's own address. The sender's values stay one list with
@@ -252,14 +260,23 @@ components, media headers, buttons, authentication templates, supported language
   رابط الزر 1», «رمز العرض»). A saved broadcast or flow step whose template now takes more values, or an empty link
   ending, offer code or header value, is refused (`TEMPLATE_VALUES_CHANGED`) rather than sending «-»; a missing kept
   file fails that one recipient, never the whole batch.
-- **What uses a template:** before an edit (in the editor) and a delete (in its question), the screen lists the
-  unfinished broadcasts on the template's account and the flows whose steps send it (`uses`, `templateUses.ts`, the
-  server reads them for a holder of `templates.manage`). Changing the wording leaves them as they are; changing what
-  the template takes stops them until their values are filled again. A template keeps its shape (header kind and each
-  value it takes, `templateShape`) and when the shape last changed (`parts_changed_at`, trigger
-  `wa_template_shape_changed`, migration `20261219200000`); a broadcast's values carry `params_saved_at`, a flow's are
-  its published version's. A send of values saved before a change of shape is refused (`TEMPLATE_VALUES_CHANGED`), also
-  when their number still matches; Meta reformatting a template on refresh is not a change of shape.
+- **What sends a template:** before an edit (in the editor) and a delete (in its question), the screen lists the
+  unfinished broadcasts on the template's account and the flows whose steps send it (`uses`, `templateUses.ts`, for a
+  holder of `templates.manage`). Everyone who manages templates sees how many; names only with Sales
+  `broadcasts.view`/`broadcasts.send` (broadcasts) or `automations.manage` (flows). The delete question waits while the
+  list loads, and a failed read says so with a retry.
+- **Values filled for another template:** a template keeps its shape, what it asks a sender to fill as kinds and counts
+  (`templateShape`: body values, a header value, link endings, an offer code, or a verification code; `parts_shape`,
+  migration `20261219200000`). Wording, the header's file kind and the order of the buttons are not part of it. A
+  broadcast keeps the shape its values were saved for (`params_shape`, set by trigger `wa_broadcast_shape` on every
+  draft save, which also refuses scheduling a draft saved for another shape); a flow's template step keeps it in the
+  step (`shape`, written by the step editor; «القيم صحيحة» keeps the values as they are). A send compares the two and
+  refuses another shape (`TEMPLATE_VALUES_CHANGED`), even when the number of values matches; a flow will not switch
+  on with such a step (`template_changed`). When an edit here or a refresh from Meta changes a template's shape
+  (`templateShapeChanged`): rows saved before shapes were recorded take the old shape; a scheduled broadcast goes
+  back to drafts (its pending recipients are drawn again on scheduling, any wallet hold is released) and one that is
+  sending stops for the rest, both marked `last_error = 'template_values_changed'` with the reason on their row; the
+  person who edited sees how many were affected.
 - **The list:** filter by kind and, with more than one, by account; columns for Meta's status, the reason for a refusal
   and the quality Meta gives.
 - **Egress:** a template's edit names only the template, so the transport and egress guards bind it to a template

@@ -2,15 +2,16 @@
 import { getServiceSupabase } from '../supabaseServer.js';
 import { HaberchatError } from '../whatsappTypes.js';
 import {
-  classifyGraphError, createTemplateRequest, deleteTemplateRequest, editTemplateRequest, GraphInputError, uploadBytesRequest, uploadStartRequest,
+  classifyGraphError, createTemplateRequest, deleteTemplateRequest, editTemplateRequest, GraphInputError, uploadBytesRequest, uploadStartRequest, uploadStatusRequest,
   listTemplatesRequest, type GraphRequest, type TemplateCategory, type TemplateDraft,
 } from './graph.js';
 import { cloudLines, type CloudLineRecord } from './lines.js';
 import { refusalFor } from './send.js';
 import { tokenForLine } from './token.js';
 import { cloudAppId } from '../../../src/lib/isolation/whatsappCloud.js';
-import { HEADER_FILE_TYPES, templateLayout, templateShape, type HeaderMedia } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { HEADER_FILE_TYPES, shapeOf, templateLayout, type HeaderMedia } from '../../../src/lib/whatsappCloud/templateParts.js';
 import { dropHeaderFiles, keepHeaderFile, readHeaderFile, type HeaderFile } from './templateMedia.js';
+import { templateShapeChanged, type ShapeChangeResult } from './templateShapeChange.js';
 
 interface MetaTemplate {
   id?: unknown;
@@ -51,8 +52,8 @@ export function templateRow(wabaId: string, t: MetaTemplate): Record<string, unk
     category: typeof t.category === 'string' ? t.category : 'UNKNOWN',
     status: typeof t.status === 'string' ? t.status : 'UNKNOWN',
     components: Array.isArray(t.components) ? t.components : [],
-    // The trigger wa_template_shape_changed dates a change of shape, so values saved before it are refused.
-    parts_shape: templateShape(templateLayout(Array.isArray(t.components) ? t.components as never : [])),
+    // What it asks a sender to fill: a saved broadcast or flow step must have been filled for the same.
+    parts_shape: shapeOf(t.components),
     quality_score: typeof t.quality_score?.score === 'string' ? t.quality_score.score : null,
     rejected_reason: typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason.slice(0, 400) : null,
     synced_at: new Date().toISOString(),
@@ -81,8 +82,19 @@ export async function syncTemplates(wabaId?: string, given?: string): Promise<nu
       const body = (await call(() => listTemplatesRequest(auth, account, after))) as { data?: MetaTemplate[]; paging?: { cursors?: { after?: string }; next?: string } } | null;
       const rows = (body?.data ?? []).map((t) => templateRow(account, t)).filter((r): r is Record<string, unknown> => r !== null);
       if (rows.length > 0) {
+        // A template edited at Meta (or here, now approved in another form) may ask for other values than before.
+        const { data: before, error: beforeError } = await db.from('app_whatsapp_templates').select('template_id, components')
+          .in('template_id', rows.map((r) => r.template_id as string));
+        if (beforeError) throw new Error(`Templates: ${beforeError.message}`);
+        const oldShapes = new Map(((before ?? []) as Array<{ template_id: string; components: unknown }>).map((r) => [r.template_id, shapeOf(r.components)]));
         const { error } = await db.from('app_whatsapp_templates').upsert(rows, { onConflict: 'template_id' });
         if (error) throw new Error(`Templates: ${error.message}`);
+        for (const r of rows) {
+          const old = oldShapes.get(r.template_id as string);
+          // While Meta reviews an edit its list may still give the old parts; the edit itself already counted.
+          if (r.status === 'PENDING' || r.status === 'IN_APPEAL') continue;
+          if (old !== undefined && old !== r.parts_shape) await templateShapeChanged(account, r.name as string, r.language as string, old, r.parts_shape as string);
+        }
       }
       seen.push(...rows.map((r) => r.template_id as string));
       count += rows.length;
@@ -112,10 +124,25 @@ export async function templatesPending(): Promise<boolean> {
 async function sampleHandle(lineToken: string, file: HeaderFile): Promise<string> {
   const app = cloudAppId();
   if (!app) throw new HaberchatError(503, 'The header file cannot be uploaded: this deployment has no Meta app id', { code: 'NO_APP_ID' });
-  const started = (await call(() => uploadStartRequest({ token: lineToken }, app, file.bytes.byteLength, file.type, 'sample'))) as { id?: unknown } | null;
-  const uploaded = (await call(() => uploadBytesRequest({ token: lineToken }, typeof started?.id === 'string' ? started.id : '', file.bytes))) as { h?: unknown } | null;
-  if (typeof uploaded?.h !== 'string' || !uploaded.h) throw new HaberchatError(502, 'Meta did not accept the header file', { code: 'TEMPLATE_FILE_REFUSED' });
-  return uploaded.h;
+  const auth = { token: lineToken };
+  const started = (await call(() => uploadStartRequest(auth, app, file.bytes.byteLength, file.type, 'sample'))) as { id?: unknown } | null;
+  const session = typeof started?.id === 'string' ? started.id : '';
+  // A large file (up to 100 MB) may be cut off on the way: ask Meta where it stopped and send the rest from there,
+  // twice at most (Resumable Upload API, https://developers.facebook.com/docs/graph-api/guides/upload).
+  let offset = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const uploaded = (await call(() => uploadBytesRequest(auth, session, file.bytes.subarray(offset), offset))) as { h?: unknown } | null;
+      if (typeof uploaded?.h !== 'string' || !uploaded.h) throw new HaberchatError(502, 'Meta did not accept the header file', { code: 'TEMPLATE_FILE_REFUSED' });
+      return uploaded.h;
+    } catch (err) {
+      const cutOff = err instanceof TypeError || (err instanceof HaberchatError && err.status >= 500 && (err.body as { code?: string } | undefined)?.code !== 'TEMPLATE_FILE_REFUSED');
+      if (!cutOff || attempt >= 2) throw err;
+    }
+    const status = (await call(() => uploadStatusRequest(auth, session))) as { file_offset?: unknown } | null;
+    const at = Number(status?.file_offset);
+    offset = Number.isInteger(at) && at >= 0 && at <= file.bytes.byteLength ? at : 0;
+  }
 }
 
 /** A picture header takes a JPEG or PNG, a video an MP4, a document a PDF (review BW-5). */
@@ -177,9 +204,9 @@ const EDITABLE = new Set(['APPROVED', 'REJECTED', 'PAUSED']);
  */
 export async function editTemplate(templateId: string, edit: { category?: TemplateCategory; components: unknown[] }, given?: string, file: HeaderFile | null = null): Promise<Record<string, unknown>> {
   const db = getServiceSupabase();
-  const { data, error } = await db.from('app_whatsapp_templates').select('template_id, waba_id, name, language, category, status, header_file').eq('template_id', templateId).maybeSingle();
+  const { data, error } = await db.from('app_whatsapp_templates').select('template_id, waba_id, name, language, category, status, header_file, components').eq('template_id', templateId).maybeSingle();
   if (error) throw new Error(`Templates: ${error.message}`);
-  const row = data as { waba_id: string; name: string; language: string; category: string; status: string; header_file: string | null } | null;
+  const row = data as { waba_id: string; name: string; language: string; category: string; status: string; header_file: string | null; components: unknown } | null;
   if (!row) throw new HaberchatError(404, 'This template is not in the list; refresh from Meta.');
   if (!EDITABLE.has(row.status)) throw new HaberchatError(409, 'Meta is still reviewing this template; edit it once Meta answers.', { code: 'TEMPLATE_IN_REVIEW' });
   const category = row.status === 'APPROVED' ? undefined : edit.category;
@@ -198,7 +225,9 @@ export async function editTemplate(templateId: string, edit: { category?: Templa
   if (saveError) throw new Error(`Templates: ${saveError.message}`);
   // Only once the row points elsewhere (review mn-3).
   if (row.header_file && row.header_file !== headerFile) await dropHeaderFiles([row.header_file]);
-  return { ...next, header_file: headerFile };
+  // What was filled for the old values stops: scheduled broadcasts back to drafts, one sending stops, flow steps wait.
+  const changed: ShapeChangeResult = await templateShapeChanged(row.waba_id, row.name, row.language, shapeOf(row.components), next.parts_shape as string);
+  return { ...next, header_file: headerFile, changed };
 }
 
 /**

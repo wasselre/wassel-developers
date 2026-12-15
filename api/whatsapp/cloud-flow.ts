@@ -1,3 +1,4 @@
+import { shapeOf } from '../../src/lib/whatsappCloud/templateParts.js';
 import { isolatedHandler } from '../_lib/isolation.js';
 /**
  * POST /api/whatsapp/cloud-flow
@@ -41,7 +42,7 @@ async function handler(req: Request): Promise<Response> {
         if (!flow) return jsonError(404, 'Flow not found');
         if (flow.version !== version) return Response.json({ error: 'The flow changed since it was opened. Reload it.', code: 'version_mismatch' }, { status: 409 });
         const check = checkFlow(flow.graph);
-        const problems = [...check.errors, ...checkTriggers(flow.triggers)];
+        const problems = [...check.errors, ...checkTriggers(flow.triggers), ...(await templateStepsChanged(flow.graph))];
         if (problems.length > 0) return Response.json({ error: 'Fix the flow before switching it on', code: 'FLOW_PROBLEMS', problems }, { status: 422 });
         // updated_by references users(id): the person's own id, never the login's.
         const actor = await appUserIdFor(user.userId, db);
@@ -70,6 +71,19 @@ async function handler(req: Request): Promise<Response> {
       throw err;
     }
   });
+}
+
+/** A template step whose values were filled for what the template asked before (its shape) waits to be filled again. */
+async function templateStepsChanged(graph: FlowGraph): Promise<Array<{ node: string; code: 'template_changed' }>> {
+  const steps = graph.nodes.filter((n): n is Extract<FlowGraph['nodes'][number], { type: 'template' }> => n.type === 'template' && typeof n.shape === 'string');
+  if (steps.length === 0) return [];
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('name, language, components').in('name', [...new Set(steps.map((s) => s.name))]);
+  if (error) throw new Error(`Templates: ${error.message}`);
+  const rows = (data ?? []) as Array<{ name: string; language: string; components: unknown }>;
+  return steps.filter((s) => {
+    const shapes = rows.filter((r) => r.name === s.name && r.language === s.language).map((r) => shapeOf(r.components));
+    return shapes.length > 0 && !shapes.includes(s.shape!);
+  }).map((s) => ({ node: s.id, code: 'template_changed' as const }));
 }
 
 export default isolatedHandler(handler);

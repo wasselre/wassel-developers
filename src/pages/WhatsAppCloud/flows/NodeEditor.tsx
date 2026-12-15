@@ -4,6 +4,7 @@ import { Flag, Plus, Trash2 } from 'lucide-react';
 import { BUILDER_TYPES, linksOf, setLink, type Slot } from '@/lib/whatsappFlows/edit';
 import type { FlowChoice, FlowCondition, FlowGraph, FlowNode, FlowNodeType, NodeId } from '@/lib/whatsappFlows/types';
 import { templateBody, type CloudTag, type CloudTemplate, templateFileMissing } from '@/lib/whatsappCloud/data';
+import { shapeOf } from '@/lib/whatsappCloud/templateParts';
 import { Button, Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { nodeLabel, nodeSummary, slotLabel } from './labels';
 
@@ -246,15 +247,23 @@ export default function NodeEditor({ node, graph, tags, templates, ar, isStart, 
             <select className={inputClass} value={chosen ? `${chosen.name}|${chosen.language}` : ''} onChange={(e) => {
               const [name, language] = e.target.value.split('|');
               const tpl = templates.find((x) => x.name === name && x.language === language);
-              onChange({ ...node, name: name ?? '', language: language ?? 'ar', params: Array.from({ length: tpl ? templateBody(tpl).params : 0 }, (_, i) => node.params[i] ?? '') });
+              const { shape: _old, ...rest } = node;
+              void _old;
+              onChange({ ...rest, name: name ?? '', language: language ?? 'ar', params: Array.from({ length: tpl ? templateBody(tpl).params : 0 }, (_, i) => node.params[i] ?? ''), ...(tpl ? { shape: shapeOf(tpl.components) } : {}) });
             }}>
               <option value="">—</option>
               {templates.filter((tpl) => tpl.status === 'APPROVED').map((tpl) => <option key={tpl.template_id} value={`${tpl.name}|${tpl.language}`} disabled={templateFileMissing(tpl)}>{`${tpl.name} (${tpl.language})${templateFileMissing(tpl) ? (ar ? ' · يحتاج ملف العنوان' : ' · header file needed') : ''}`}</option>)}
             </select>
           </Field>
           {chosen && <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-2 text-xs" dir="auto">{templateBody(chosen).text}</p>}
+          {chosen && node.shape && node.shape !== shapeOf(chosen.components) && (
+            <div role="alert" className="grid gap-2 text-sm text-(--standard-danger)">
+              <p>{t('The template now asks for different values. Check this step\'s values against it; until then this step does not send.', 'تغيّرت القيم التي يحتاجها القالب. راجع قيم هذه الخطوة عليه، ولن تُرسل حتى ذلك.')}</p>
+              <div><Button tone="secondary" onClick={() => onChange({ ...node, params: Array.from({ length: count }, (_, j) => node.params[j] ?? ''), shape: shapeOf(chosen.components) })}>{t('These values are right', 'القيم صحيحة')}</Button></div>
+            </div>
+          )}
           {Array.from({ length: count }, (_, i) => (
-            <Text key={i} label={chosen ? templateBody(chosen).label(i, ar) : `{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')) })} />
+            <Text key={i} label={chosen ? templateBody(chosen).label(i, ar) : `{{${i + 1}}}`} rows={1} value={node.params[i] ?? ''} onChange={(v) => onChange({ ...node, params: Array.from({ length: count }, (_, j) => (j === i ? v : node.params[j] ?? '')), ...(chosen ? { shape: shapeOf(chosen.components) } : {}) })} />
           ))}
         </>
       );

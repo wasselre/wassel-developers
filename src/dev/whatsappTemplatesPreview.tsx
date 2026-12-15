@@ -48,6 +48,8 @@ const database = {
   from: (table: string) => query(table),
   rpc: () => Promise.resolve({ data: null, error: { message: 'The preview does not simulate this.' } }),
   auth: { getSession: async () => ({ data: { session: { access_token: 'preview' } }, error: null }) },
+  // A header file "uploads" here and nowhere else.
+  storage: { from: () => ({ uploadToSignedUrl: async (path: string) => ({ data: { path }, error: null }) }) },
 } as unknown as SupabaseClient;
 setPreviewBackend({ database, capability: { ...whatsappCloudCapability, templateManagementEnabled: true, templateSendingEnabled: true } });
 
@@ -56,18 +58,19 @@ const originalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
   if (url.origin === location.origin && url.pathname === '/api/whatsapp/cloud-templates') {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { action: string; template_id?: string; waba_id?: string; draft?: Row; header_file?: unknown };
+    const body = JSON.parse(String(init?.body ?? '{}')) as { action: string; template_id?: string; waba_id?: string; draft?: Row; header_upload?: unknown; type?: string; size?: number };
     const rows = tables.app_whatsapp_templates!;
     if (body.action === 'create') {
-      const row = { template_id: String(900000000000100 + rows.length), waba_id: body.waba_id, ...body.draft, status: 'PENDING', quality_score: null, rejected_reason: null, synced_at: new Date().toISOString(), header_file: body.header_file ? 'x/header.jpg' : null };
+      const row = { template_id: String(900000000000100 + rows.length), waba_id: body.waba_id, ...body.draft, status: 'PENDING', quality_score: null, rejected_reason: null, synced_at: new Date().toISOString(), header_file: body.header_upload ? 'x/header.jpg' : null };
       rows.push(row);
       return answer(row);
     }
     if (body.action === 'edit') {
       const row = rows.find((r) => r.template_id === body.template_id)!;
-      Object.assign(row, { components: body.draft?.components, status: 'PENDING', ...(body.header_file ? { header_file: `${row.template_id}/header.mp4` } : {}) });
+      Object.assign(row, { components: body.draft?.components, status: 'PENDING', ...(body.header_upload ? { header_file: `${row.template_id}/header.mp4` } : {}) });
       return answer(row);
     }
+    if (body.action === 'upload_slot') return answer({ path: `staging/00000000-0000-4000-8000-000000000000.${body.type === 'video/mp4' ? 'mp4' : body.type === 'application/pdf' ? 'pdf' : 'jpg'}`, token: 'preview' });
     if (body.action === 'uses') {
       // The fileless video template is sent by a scheduled broadcast and a running flow; the others by nothing.
       return answer(body.template_id === '900000000000002'

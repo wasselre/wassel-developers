@@ -429,14 +429,21 @@ export const PICTURE_MAX_BYTES = 3 * 1024 * 1024;
 
 /** A template header's sample: what Meta reviews, and the file kept for sending (3 MB: it comes in one request). */
 export const SAMPLE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'video/mp4': 'mp4', 'application/pdf': 'pdf' } as const;
-export const SAMPLE_MAX_BYTES = 3 * 1024 * 1024;
+/**
+ * Meta's own limits for what a message carries (Cloud API media reference, "Supported media types", read 15 Dec 2026:
+ * https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media): pictures 5 MB, MP4 video 16 MB, PDF 100 MB.
+ * The header file is sent with every message, so its sample keeps to the same limits.
+ */
+const MB = 1024 * 1024;
+export const SAMPLE_MAX_BYTES: Record<keyof typeof SAMPLE_TYPES, number> = { 'image/jpeg': 5 * MB, 'image/png': 5 * MB, 'video/mp4': 16 * MB, 'application/pdf': 100 * MB };
+export const sampleLimitText = (type: string) => `${Math.round((SAMPLE_MAX_BYTES[type as keyof typeof SAMPLE_TYPES] ?? 0) / MB)} MB`;
 
 export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number, type: string, purpose: 'profile' | 'sample' = 'profile'): GraphRequest {
   let name: string;
   if (purpose === 'sample') {
     const ext = SAMPLE_TYPES[type as keyof typeof SAMPLE_TYPES];
     if (!ext) throw new GraphInputError('The file must be a JPEG or PNG picture, an MP4 video or a PDF.');
-    if (!Number.isInteger(bytes) || bytes < 1 || bytes > SAMPLE_MAX_BYTES) throw new GraphInputError('The file must be at most 3 MB.');
+    if (!Number.isInteger(bytes) || bytes < 1 || bytes > SAMPLE_MAX_BYTES[type as keyof typeof SAMPLE_TYPES]) throw new GraphInputError(`The file must be at most ${sampleLimitText(type)}.`);
     name = `sample.${ext}`;
   } else {
     if (!(PICTURE_TYPES as readonly string[]).includes(type)) throw new GraphInputError('The picture must be JPEG or PNG.');
@@ -449,10 +456,20 @@ export function uploadStartRequest(auth: GraphAuth, appId: string, bytes: number
   };
 }
 
-export function uploadBytesRequest(auth: GraphAuth, session: string, body: Uint8Array): GraphRequest {
-  if (!/^upload:[A-Za-z0-9_=-]{1,300}(\?sig=[A-Za-z0-9_-]{1,300})?$/.test(session)) throw new GraphInputError('Meta did not start the upload.');
+const SESSION = /^upload:[A-Za-z0-9_=-]{1,300}(\?sig=[A-Za-z0-9_-]{1,300})?$/;
+
+/** The file's bytes from `offset` on: 0 for a first send, where Meta stopped for a resumed one (Resumable Upload API). */
+export function uploadBytesRequest(auth: GraphAuth, session: string, body: Uint8Array, offset = 0): GraphRequest {
+  if (!SESSION.test(session)) throw new GraphInputError('Meta did not start the upload.');
+  if (!Number.isInteger(offset) || offset < 0) throw new GraphInputError('The upload offset is not valid.');
   return {
     url: graphUrl(session, auth.version),
-    init: { method: 'POST', headers: { Authorization: `OAuth ${auth.token}`, file_offset: '0' }, body },
+    init: { method: 'POST', headers: { Authorization: `OAuth ${auth.token}`, file_offset: String(offset) }, body },
   };
+}
+
+/** Where an interrupted upload stopped: Meta answers with `file_offset` (Resumable Upload API, "Resume an interrupted upload"). */
+export function uploadStatusRequest(auth: GraphAuth, session: string): GraphRequest {
+  if (!SESSION.test(session)) throw new GraphInputError('Meta did not start the upload.');
+  return { url: graphUrl(session, auth.version), init: { method: 'GET', headers: { Authorization: `OAuth ${auth.token}` } } };
 }

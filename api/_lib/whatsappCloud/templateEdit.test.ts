@@ -9,6 +9,8 @@ const f = vi.hoisted(() => ({
   kept: [] as string[],
   dropped: [] as string[],
   calls: [] as Array<{ url: string; method: string; body: unknown }>,
+  shapes: [] as string[][],
+  cutOff: 0,
 }));
 
 function builder() {
@@ -29,16 +31,25 @@ vi.mock('./templateMedia.js', () => ({
   headerFileLink: async (path: string) => `https://files.example/${path}?token=t`,
 }));
 
+vi.mock('./templateShapeChange.js', () => ({
+  templateShapeChanged: async (_waba: string, name: string, language: string, from: string, to: string) => {
+    if (from !== to) f.shapes.push([name, language, from, to]);
+    return { returned: from === to ? 0 : 1, stopped: 0, flows: 0 };
+  },
+}));
+
 const { createTemplate, editTemplate, keepTemplateFile } = await import('./templates');
 const { sendCloudTemplate } = await import('./send');
 
 beforeEach(() => {
   vi.stubEnv('APP_PROJECT_REF', 'fakeverifywhatsap001');
   vi.stubEnv('VITE_WA_CLOUD_APP_ID', '123456789012');
-  f.row = null; f.upserts = []; f.updates = []; f.kept = []; f.dropped = []; f.calls = [];
+  f.row = null; f.upserts = []; f.updates = []; f.kept = []; f.dropped = []; f.calls = []; f.shapes = []; f.cutOff = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     f.calls.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body });
     if (url.includes('/uploads?')) return Response.json({ id: 'upload:MTphdHRhY2htZW50' });
+    if (url.includes('/upload:') && (init.method ?? 'GET') === 'GET') return Response.json({ id: 'upload:MTphdHRhY2htZW50', file_offset: 2 });
+    if (url.includes('/upload:') && f.cutOff > 0) { f.cutOff -= 1; throw new TypeError('fetch failed'); }
     if (url.includes('/upload:')) return Response.json({ h: '4::aW1hZ2U=' });
     if (url.includes('/message_templates')) return Response.json({ id: '1234567890123', status: 'PENDING', category: 'MARKETING' });
     if (url.endsWith('/messages')) return Response.json({ messages: [{ id: 'wamid.1' }] });
@@ -60,6 +71,20 @@ describe('writing a template with a picture header', () => {
     expect(row.header_file).toBe('1234567890123/header.jpg');
   });
 
+  it('asks Meta where a cut-off upload stopped and sends the rest from there (Resumable Upload API)', async () => {
+    f.cutOff = 1;
+    await createTemplate('102290129340398', { name: 'spring_offer', language: 'ar', category: 'MARKETING', components: imageOffer }, 'person-1', undefined, file);
+    const uploads = f.calls.filter((c) => c.url.includes('/upload:'));
+    expect(uploads.map((c) => c.method)).toEqual(['POST', 'GET', 'POST']);
+    expect(Array.from(uploads[2]!.body as Uint8Array)).toEqual([3]);
+  });
+
+  it('gives up after two resumes', async () => {
+    f.cutOff = 5;
+    await expect(createTemplate('102290129340398', { name: 'spring_offer', language: 'ar', category: 'MARKETING', components: imageOffer }, 'person-1', undefined, file)).rejects.toBeTruthy();
+    expect(f.calls.filter((c) => c.url.includes('/upload:') && c.method === 'POST')).toHaveLength(3);
+  });
+
   it('is refused before Meta is asked when the picture is missing', async () => {
     await expect(createTemplate('102290129340398', { name: 'spring_offer', language: 'ar', category: 'MARKETING', components: imageOffer }, 'person-1')).rejects.toMatchObject({ status: 400 });
     expect(f.calls).toEqual([]);
@@ -68,14 +93,23 @@ describe('writing a template with a picture header', () => {
 
 describe('editing a template', () => {
   it("sends the kept picture again, keeps an approved one's category and shows it in review at once", async () => {
-    f.row = { template_id: '1234567890123', waba_id: '102290129340398', name: 'spring_offer', language: 'ar', category: 'MARKETING', status: 'APPROVED', header_file: '1234567890123/header.jpg' };
+    f.row = { template_id: '1234567890123', waba_id: '102290129340398', name: 'spring_offer', language: 'ar', category: 'MARKETING', status: 'APPROVED', header_file: '1234567890123/header.jpg', components: imageOffer };
     const row = await editTemplate('1234567890123', { category: 'UTILITY', components: imageOffer });
+    expect(f.shapes).toEqual([]);
     const edit = f.calls.at(-1)!;
     expect(edit.url).toMatch(/\/1234567890123$/);
     expect(edit.body).toMatchObject({ components: [{ type: 'HEADER', example: { header_handle: ['4::aW1hZ2U='] } }, expect.anything(), expect.anything()] });
     expect(edit.body).not.toHaveProperty('category');
     expect(row).toMatchObject({ status: 'PENDING', category: 'MARKETING', header_file: '1234567890123/header.jpg' });
     expect(f.dropped).toEqual([]);
+  });
+
+  it('stops what was filled for the old values when the edit asks for other ones, read from the stored parts', async () => {
+    f.row = { template_id: '1234567890123', waba_id: '102290129340398', name: 'spring_offer', language: 'ar', category: 'MARKETING', status: 'APPROVED', header_file: '1234567890123/header.jpg', components: imageOffer };
+    const twoValues = [imageOffer[0], { type: 'BODY', text: 'Hello {{1}}, units at {{2}}', example: { body_text: [['Sara', 'Riyadh']] } }];
+    const row = await editTemplate('1234567890123', { components: twoValues });
+    expect(f.shapes).toEqual([['spring_offer', 'ar', 'b1h0u1c0', 'b2h0u0c0']]);
+    expect(row).toMatchObject({ changed: { returned: 1 } });
   });
 
   it('is refused while Meta is still reviewing it', async () => {
@@ -108,18 +142,17 @@ describe('sending a template with a picture header and a link ending', () => {
 
 describe('values saved before the template changed shape', () => {
   const line = { open: true, active: true, wabaId: '102290129340398', phoneNumberId: '106540352242922', session: 'app_official_a' } as never;
-  it('are refused when the shape changed after they were saved, even with the same number of values', async () => {
-    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: '2026-12-15T10:00:00Z' };
-    await expect(sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-14T09:00:00Z' }, null, 'line-token'))
+  it('are refused when they were filled for another shape, even with the same number of values', async () => {
+    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg' };
+    await expect(sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], shape: 'b2h0u0c0' }, null, 'line-token'))
       .rejects.toMatchObject({ status: 422, body: { code: 'TEMPLATE_VALUES_CHANGED' } });
     expect(f.calls.some((c) => c.url.endsWith('/messages'))).toBe(false);
   });
 
-  it('go when they were saved after the change, or the shape never changed', async () => {
-    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: '2026-12-15T10:00:00Z' };
-    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-15T11:00:00Z' }, null, 'line-token').catch(() => undefined);
-    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg', parts_changed_at: null };
-    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], savedAt: '2026-12-14T09:00:00Z' }, null, 'line-token').catch(() => undefined);
+  it('go when filled for the same shape, or saved before shapes were recorded', async () => {
+    f.row = { components: imageOffer, header_file: '1234567890123/header.jpg' };
+    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], shape: 'b1h0u1c0' }, null, 'line-token').catch(() => undefined);
+    await sendCloudTemplate(line, '966500000001', { name: 'spring_offer', language: 'ar', bodyParams: ['Sara', 'a-12'], shape: null }, null, 'line-token').catch(() => undefined);
     expect(f.calls.filter((c) => c.url.endsWith('/messages'))).toHaveLength(2);
   });
 });

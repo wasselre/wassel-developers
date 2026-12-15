@@ -200,7 +200,7 @@ export function stepFlow(graph: FlowGraph, state: FlowRunState, ctx: FlowContext
       return finish({ ...counted, waiting: { kind: 'timer', node: node.id, until } }, 'wait_timer', { wakeAt: until });
     }
     case 'template':
-      return after(node.next, [{ type: 'template', node: node.id, name: node.name, language: node.language, params: node.params.map((p) => interpolate(p, scope)) }]);
+      return after(node.next, [{ type: 'template', node: node.id, name: node.name, language: node.language, params: node.params.map((p) => interpolate(p, scope)), ...(node.shape ? { shape: node.shape } : {}) }]);
     case 'set':
       return after(node.next, [], { ...counted.vars, [node.name]: interpolate(node.value, scope) });
     case 'end':

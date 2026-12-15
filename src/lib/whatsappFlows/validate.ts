@@ -49,6 +49,7 @@ export type FlowProblemCode =
   | 'unknown_variable'
   | 'bad_minutes'
   | 'bad_template'
+  | 'template_changed'
   | 'bad_hours'
   | 'bad_weekday'
   | 'no_rules'
@@ -217,7 +218,8 @@ export function checkFlow(graph: FlowGraph): FlowCheck {
         if (!(Number.isInteger(node.minutes) && node.minutes >= 1 && node.minutes <= FLOW_LIMITS.waitMinutes)) error(node.id, 'bad_minutes');
         break;
       case 'template':
-        if (!/^[a-z0-9_]{1,512}$/.test(node.name) || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(node.language) || node.params.length > FLOW_LIMITS.templateParams) error(node.id, 'bad_template');
+        if (!/^[a-z0-9_]{1,512}$/.test(node.name) || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(node.language) || node.params.length > FLOW_LIMITS.templateParams
+          || (node.shape !== undefined && !/^(code|b[0-9]{1,3}h[01]u[0-9]c[01])$/.test(node.shape))) error(node.id, 'bad_template');
         break;
       case 'set':
         if (!VARIABLE_NAME.test(node.name)) error(node.id, 'bad_variable', node.name);

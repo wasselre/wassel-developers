@@ -12,10 +12,9 @@ import { SelectField } from '@/components/ui/standard/SelectField';
 import type { CloudTemplate, OfficialLine } from '@/lib/whatsappCloud/data';
 import { TemplatePhone, templateMessage } from './TemplatePhone';
 import { buttonRoom, draftComponents, isRtl, LANGUAGES, LIMITS, variableCount, type ButtonKind, type Draft, type DraftButton, type HeaderKind, type TemplateKind, keptFileFits } from './templateDraft';
+import { HEADER_FILE_LIMITS } from '@/lib/whatsappCloud/data';
 import './templates.css';
 
-/** 3 MB: the file goes to the server in one request (migration 20261219100000). */
-export const HEADER_FILE_MAX = 3 * 1024 * 1024;
 export const ACCEPT: Record<'IMAGE' | 'VIDEO' | 'DOCUMENT', string> = { IMAGE: 'image/jpeg,image/png', VIDEO: 'video/mp4', DOCUMENT: 'application/pdf' };
 const ltr = (text: string) => `⁦${text}⁩`;
 
@@ -24,13 +23,28 @@ function Captioned({ caption, children }: { caption: string; children: ReactNode
   return <div className="wa-tpl__captioned"><span aria-hidden="true">{caption}</span>{children}</div>;
 }
 
-export function readFile(file: File): Promise<{ type: string; data: string; name: string; size: number }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => { const url = String(reader.result ?? ''); resolve({ type: file.type, data: url.slice(url.indexOf(',') + 1), name: file.name, size: file.size }); };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
+type FileKind = 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+
+/** Why a chosen file cannot be a header of this kind, in the person's language; null when it can. Meta's own limits. */
+export function headerFileProblem(kind: FileKind, file: File, ar: boolean): string | null {
+  const t = (en: string, arText: string) => (ar ? arText : en);
+  if (!ACCEPT[kind].split(',').includes(file.type)) {
+    return kind === 'IMAGE' ? t('The picture must be JPEG or PNG.', 'يجب أن تكون الصورة JPEG أو PNG.')
+      : kind === 'VIDEO' ? t('The video must be MP4.', 'يجب أن يكون الفيديو MP4.') : t('The document must be a PDF.', 'يجب أن يكون المستند PDF.');
+  }
+  if (file.size > HEADER_FILE_LIMITS[kind]) {
+    const mb = HEADER_FILE_LIMITS[kind] / 1024 / 1024;
+    return t(`Meta takes up to ${mb} MB for this kind of file. Choose a smaller copy.`, `تقبل ميتا لهذا النوع من الملفات حتى ${mb} ميجابايت. اختر نسخة أصغر.`);
+  }
+  return null;
+}
+
+/** What a header of this kind takes. */
+export function headerFileHint(kind: FileKind, ar: boolean, everyMessage = true): string {
+  const mb = HEADER_FILE_LIMITS[kind] / 1024 / 1024;
+  const types = kind === 'IMAGE' ? 'JPEG / PNG' : kind === 'VIDEO' ? 'MP4' : 'PDF';
+  const sent = everyMessage ? (ar ? ' · يُرسل مع كل رسالة' : ' · sent with every message') : '';
+  return ar ? `${types} · حتى ${mb} ميجابايت${sent}` : `${types} · up to ${mb} MB${sent}`;
 }
 
 export default function TemplateEditor({ ar, draft, setDraft, accounts, line, busy, problem, fileProblem, usesNote, onSubmit, onCancel, onFileProblem }: {
@@ -73,17 +87,12 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
   };
   const noRoom = t("Meta's limit for this kind of button is reached.", 'وصلت إلى حد ميتا لهذا النوع من الأزرار.');
 
-  const chooseFile = async (files: File[]) => {
+  const chooseFile = (files: File[]) => {
     const file = files[0];
     if (!file || draft.header === 'NONE' || draft.header === 'TEXT') return;
-    if (!ACCEPT[draft.header].split(',').includes(file.type)) {
-      onFileProblem(draft.header === 'IMAGE' ? t('The picture must be JPEG or PNG.', 'يجب أن تكون الصورة JPEG أو PNG.')
-        : draft.header === 'VIDEO' ? t('The video must be MP4.', 'يجب أن يكون الفيديو MP4.') : t('The document must be a PDF.', 'يجب أن يكون المستند PDF.'));
-      return;
-    }
-    if (file.size > HEADER_FILE_MAX) { onFileProblem(t('The file must be at most 3 MB.', 'يجب ألا يزيد الملف على 3 ميجابايت.')); return; }
-    onFileProblem(null);
-    set({ headerFile: await readFile(file) });
+    const refused = headerFileProblem(draft.header, file, ar);
+    onFileProblem(refused);
+    if (!refused) set({ headerFile: { file, type: file.type, name: file.name, size: file.size } });
   };
 
   const sendLabel = editing ? t('Send changes for review', 'إرسال التعديل للمراجعة') : t('Send for review', 'إرسال للمراجعة');
@@ -159,11 +168,9 @@ export default function TemplateEditor({ ar, draft, setDraft, accounts, line, bu
                   ? <p className="wa-card__line" role="status">{t('Chosen', 'الملف المختار')}: <bdi>{draft.headerFile.name}</bdi> · {ltr(`${(draft.headerFile.size / 1024 / 1024).toFixed(1)} MB`)}</p>
                   : keptFileFits(draft) && <p className="wa-card__line" role="status">{t('The kept file stays unless you choose another.', 'يبقى الملف الحالي ما لم تختر غيره.')}</p>}
                 <FileAdder multiple={false} accept={ACCEPT[draft.header]} label={t('Header file', 'ملف العنوان')}
-                  hint={draft.header === 'IMAGE' ? t('JPEG or PNG · up to 3 MB · sent with every message', 'JPEG أو PNG · حتى 3 ميجابايت · يُرسل مع كل رسالة')
-                    : draft.header === 'VIDEO' ? t('MP4 · up to 3 MB · sent with every message', 'MP4 · حتى 3 ميجابايت · يُرسل مع كل رسالة')
-                    : t('PDF · up to 3 MB · sent with every message', 'PDF · حتى 3 ميجابايت · يُرسل مع كل رسالة')}
-                  onAdd={(files) => void chooseFile(files)} />
-                {fileProblem && <p className="wa-card__line wa-tpl__problem" role="alert">{fileProblem}{fileProblem.includes('3') ? ` ${t('Choose a smaller copy.', 'اختر نسخة أصغر.')}` : ''}</p>}
+                  hint={headerFileHint(draft.header, ar)}
+                  onAdd={chooseFile} />
+                {fileProblem && <p className="wa-card__line wa-tpl__problem" role="alert">{fileProblem}</p>}
               </div>
             )}
             <TextField label={t('Message', 'الرسالة')} required textarea rows={4} maxLength={LIMITS.body} value={draft.body}

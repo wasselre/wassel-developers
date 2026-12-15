@@ -169,16 +169,16 @@ async function checkTemplates(page, origin, width, lang) {
   results.push(await checkBasics(page, `${label}-sheet`, width));
   await page.getByRole('button', { name: w('Edit', 'تعديل'), exact: true }).last().click();
   await editor.waitFor({ state: 'visible' });
-  await page.getByText(w('In use now', 'يُستخدم الآن'), { exact: true }).first().waitFor({ state: 'visible' });
+  await page.getByText(w('What sends this template', 'ما يرسل هذا القالب'), { exact: true }).first().waitFor({ state: 'visible' });
   await must(page, `${label}-edit`, [w('Meta keeps the name.', 'تحتفظ ميتا بالاسم.'), w('Choose the header file', 'اختر ملف العنوان'),
-    'Weekend visits', w('Visit follow-up', 'متابعة الزيارة'), w('Changing the wording leaves them as they are.', 'تغيير النص لا يمسّها.')]);
+    'Weekend visits', w('Visit follow-up', 'متابعة الزيارة'), w('Changing the wording leaves them as they are.', 'تغيير النص لا يؤثر فيها.'), w('up to 16 MB', 'حتى 16 ميجابايت')]);
   // The editor opened above the list comes into view and takes the keyboard (review M2).
   await page.waitForTimeout(700);
   if (!(await page.evaluate(() => { const r = document.querySelector('.wa-tpl')?.getBoundingClientRect(); return Boolean(r && r.top < window.innerHeight && r.bottom > 0) && document.activeElement?.contains(document.querySelector('.wa-tpl')); }))) throw new Error(`${label}-edit: the editor is not in view with focus`);
   results.push(await checkBasics(page, `${label}-edit`, width));
   // Choosing another header kind asks for a new file (review M1).
   await editor.getByRole('radiogroup', { name: w('Header', 'العنوان') }).getByRole('radio', { name: w('Document', 'مستند') }).click();
-  await must(page, `${label}-kind`, [w('Choose the header file', 'اختر ملف العنوان')]);
+  await must(page, `${label}-kind`, [w('Choose the header file', 'اختر ملف العنوان'), w('up to 100 MB', 'حتى 100 ميجابايت')]);
   return results.at(-1);
 }
 

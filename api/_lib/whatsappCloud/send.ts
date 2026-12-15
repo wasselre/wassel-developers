@@ -25,7 +25,7 @@ import {
 } from './graph.js';
 import type { CloudLineRecord } from './lines.js';
 import { tokenForLine } from './token.js';
-import { templateLayout, templateSendComponents, TemplateFileMissing, TemplateValuesChanged } from '../../../src/lib/whatsappCloud/templateParts.js';
+import { shapeOf, templateLayout, templateSendComponents, TemplateFileMissing, TemplateValuesChanged } from '../../../src/lib/whatsappCloud/templateParts.js';
 import { headerFileLink } from './templateMedia.js';
 
 /** A stored file as Meta fetches it: a short-lived signed link, as the gateway sends it. */
@@ -155,8 +155,9 @@ export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInp
 export async function sendCloudTemplate(
   line: CloudLineRecord,
   phone: string,
-  // `savedAt`: when a broadcast or a flow step saved these values; a template whose shape changed since refuses them.
-  template: { name: string; language: string; bodyParams: string[]; savedAt?: string | null },
+  // `shape`: what the template asked for when a broadcast or a flow step saved these values (templateShape); a
+  // template that now asks for other values refuses them.
+  template: { name: string; language: string; bodyParams: string[]; shape?: string | null },
   reference: string | null,
   token?: string,
 ): Promise<CloudSent> {
@@ -170,12 +171,12 @@ export async function sendCloudTemplate(
  * ending and the offer code (src/lib/whatsappCloud/templateParts.ts). `bodyParams` is the sender's whole list of values.
  * A template not in the list yet (made at Meta, not refreshed) fills its body only, as before.
  */
-async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[]; savedAt?: string | null }): Promise<unknown[]> {
-  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file, parts_changed_at')
+async function templateComponentsFor(line: CloudLineRecord, template: { name: string; language: string; bodyParams: string[]; shape?: string | null }): Promise<unknown[]> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_templates').select('components, header_file')
     .eq('waba_id', line.wabaId).eq('name', template.name).eq('language', template.language).maybeSingle();
   if (error) throw new HaberchatError(503, 'The template could not be read; it is tried again.', { code: 'TEMPLATE_UNREADABLE', retryable: true });
-  const row = data as { components: unknown; header_file: string | null; parts_changed_at?: string | null } | null;
-  if (row?.parts_changed_at && template.savedAt && Date.parse(row.parts_changed_at) > Date.parse(template.savedAt)) {
+  const row = data as { components: unknown; header_file: string | null } | null;
+  if (row && template.shape && shapeOf(row.components) !== template.shape) {
     throw new HaberchatError(422, new TemplateValuesChanged().message, { code: 'TEMPLATE_VALUES_CHANGED' });
   }
   if (!row) {

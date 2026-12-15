@@ -46,17 +46,31 @@ export function refreshTemplates(): Promise<{ count: number }> {
 }
 
 /** A media header's file, read in the browser: `{ type, data (base64), name }`. */
-export interface TemplateHeaderFile { type: string; data: string; name?: string }
+/** A header file the browser put in the company's private bucket (a one-use signed upload), named to the server. */
+export interface TemplateHeaderFile { path: string; name?: string }
+
+/** Meta's own limits for what a message carries (Cloud API media reference, "Supported media types"). */
+export const HEADER_FILE_LIMITS = { IMAGE: 5 * 1024 * 1024, VIDEO: 16 * 1024 * 1024, DOCUMENT: 100 * 1024 * 1024 } as const;
+
+/** Puts a header file in the company's bucket without passing through the server, so a 100 MB PDF fits. */
+export async function uploadHeaderFile(file: File): Promise<TemplateHeaderFile> {
+  const slot = await cloudFetch<{ path: string; token: string }>('/api/whatsapp/cloud-templates', { body: { action: 'upload_slot', type: file.type, size: file.size } });
+  const db = cloudDatabase();
+  if (!db) throw new Error('The file cannot be uploaded here.');
+  const { error } = await db.storage.from('whatsapp-templates').uploadToSignedUrl(slot.path, slot.token, file, { contentType: file.type });
+  if (error) throw new Error(`The file did not upload: ${error.message}`);
+  return { path: slot.path, name: file.name };
+}
 
 /** `copyFrom` names the template a copy takes its kept header file from when no new file is chosen. */
 export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null, copyFrom: string | null = null): Promise<CloudTemplate> {
-  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_file: headerFile } : copyFrom ? { copy_from: copyFrom } : {}) } });
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft, ...(headerFile ? { header_upload: headerFile } : copyFrom ? { copy_from: copyFrom } : {}) } });
 }
 
 /** The unfinished broadcasts and the flows that send a template (names, states and times only). */
 export interface TemplateUses {
-  broadcasts: Array<{ id: string; name: string; status: string; scheduled_at: string | null }>;
-  flows: Array<{ id: string; name_ar: string; name_en: string; status: string; steps: number; live: boolean }>;
+  broadcasts: Array<{ id: string; name: string | null; status: string; scheduled_at: string | null }>;
+  flows: Array<{ id: string; name_ar: string | null; name_en: string | null; status: string; steps: number; live: boolean }>;
 }
 
 export function loadTemplateUses(templateId: string): Promise<TemplateUses> {
@@ -65,7 +79,7 @@ export function loadTemplateUses(templateId: string): Promise<TemplateUses> {
 
 /** Keeps the header file of a template made at Meta; no review, since a send only carries a link to it. */
 export function keepTemplateFile(templateId: string, headerFile: TemplateHeaderFile): Promise<{ template_id: string; header_file: string }> {
-  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'keep_file', template_id: templateId, header_file: headerFile } });
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'keep_file', template_id: templateId, header_upload: headerFile } });
 }
 
 /** A file header whose file is not kept here: it cannot be sent until the file is added in Templates. */
@@ -75,13 +89,16 @@ export const templateFileMissing = (tpl: CloudTemplate) => templateLayout(tpl.co
 export function templateSendError(err: unknown, ar: boolean): string {
   const code = (err as { code?: string | null } | null)?.code;
   if (code === 'TEMPLATE_FILE_MISSING') return ar ? 'ملف عنوان هذا القالب غير محفوظ هنا. أضفه من مساحة واتساب ← القوالب.' : "This template's header file is not kept here. Add it in WhatsApp workspace → Templates.";
-  if (code === 'TEMPLATE_VALUES_CHANGED') return ar ? 'تغيّر القالب بعد تعبئة قيمه. املأ كل قيمه من جديد.' : 'The template changed since its values were filled in. Fill in every value again.';
+  if (code === 'TEMPLATE_VALUES_CHANGED') return ar ? 'تغيّرت القيم التي يحتاجها القالب بعد تعبئة هذه القيم. راجعها عليه واحفظها من جديد.' : 'The template now asks for different values than the ones filled in. Check them against it and save them again.';
   return err instanceof Error ? err.message : String(err);
 }
 
 /** Sends a template's new wording back to Meta's review; its name and language stay. */
-export function editTemplate(templateId: string, draft: { category?: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate> {
-  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'edit', template_id: templateId, draft, ...(headerFile ? { header_file: headerFile } : {}) } });
+/** What an edit that asks for other values did: scheduled broadcasts back to drafts, sending ones stopped, flows waiting. */
+export interface TemplateChangeResult { returned: number; stopped: number; flows: number }
+
+export function editTemplate(templateId: string, draft: { category?: string; components: unknown[] }, headerFile: TemplateHeaderFile | null = null): Promise<CloudTemplate & { changed?: TemplateChangeResult }> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'edit', template_id: templateId, draft, ...(headerFile ? { header_upload: headerFile } : {}) } });
 }
 
 export function deleteTemplate(template: CloudTemplate): Promise<{ deleted: boolean }> {

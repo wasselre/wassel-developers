@@ -62,10 +62,10 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_styles: { kind: 'marketing', key: 'content.styles_view' },
   // «النتائج» (docs/marketing/results.md): the results and return, sources, client journeys and reports, each its own key.
   // performance.view, the older single key, still opens the results page for roles not yet given the new one.
-  marketing_results: { kind: 'marketing', key: 'performance.funnel_view', or: [['marketing', 'performance.view']] },
+  marketing_results: { kind: 'marketing', key: 'performance.funnel_view' },
   marketing_results_sources: { kind: 'marketing', key: 'performance.sources_view' },
   marketing_results_journeys: { kind: 'marketing', key: 'performance.journey_view' },
-  marketing_results_reports: { kind: 'marketing', key: 'performance.reports_view', or: [['marketing', 'performance.reports_manage']] },
+  marketing_results_reports: { kind: 'marketing', key: 'performance.reports_view' },
   // The workspace around the developer's journey (src/pages/Marketing/workspace/nav.ts).
   marketing_home: { kind: 'marketing', key: 'overview.view' },
   marketing_readiness: { kind: 'marketing', key: 'overview.view' },

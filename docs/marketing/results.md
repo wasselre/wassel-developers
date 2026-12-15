@@ -12,7 +12,7 @@ filter (`?project=`) narrows to one project.
 
 | Address | What it shows | Permission (Marketing unless said) |
 | --- | --- | --- |
-| `/m/results` «النتائج والعائد» | Key figures, what changed against the same length before, the funnel, each month, and a table by campaign, source, project or month; the signed reservations behind each campaign (and correcting one) for `campaigns.cost_report` | `performance.funnel_view`, or the older `performance.view` |
+| `/m/results` «النتائج والعائد» | Key figures, what changed against the same length before, the funnel, each month, and a table by campaign, source, project or month; the signed reservations behind each campaign (and correcting one) for `campaigns.cost_report` | `performance.funnel_view` |
 | `/m/results/sources` «المصادر» | First and last source side by side, who moved between them, and what each source led to | `performance.sources_view` |
 | `/m/results/journeys` «رحلة العميل» | The most common paths (first source → furthest step) and a paged list; `/m/results/journeys/:clientId` one client's steps | `performance.journey_view` |
 | `/m/results/reports` «التقارير» | Reports and their issues; `/reports/:id` a report, `/reports/issues/:id` an issue with print, note, approval and withdraw | `performance.reports_view`; preparing and issuing `performance.reports_manage` |
@@ -64,4 +64,4 @@ made needs no answer.
 - Offline spend enters through `mkt_results_other_spend`; no spend is ever estimated.
 - Sales' campaign picker lists only the marketing clients the person sees.
 - Journey names are masked for people outside Sales; reports carry no client names.
-- `/m/results` moved from `performance.view` to `performance.funnel_view`, keeping the old key as an alternative.
+- `/m/results` moved from `performance.view` to `performance.funnel_view`, which the page and its database reader both require (release review F1, 15 Dec: an `or` on the page alone showed a role a page its reader refused). A role with only `performance.view` keeps «نتائج المنشورات» and the older Marketing pages; giving it the funnel's money figures is the owner's call, by granting `performance.funnel_view` in Roles. Reports likewise open with `performance.reports_view` alone.

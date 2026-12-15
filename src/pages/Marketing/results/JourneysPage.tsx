@@ -83,7 +83,7 @@ export function JourneysPage() {
           <ul className="mr-pairs">{r.patterns.slice(0, 8).map((p) => (
             <li key={`${p.first}|${p.reached}`}>
               <span>{t(`${sourceLabel(p.first, lang)} ← ${stepLabel(p.reached, lang)}`, `${sourceLabel(p.first, lang)} → ${stepLabel(p.reached, lang)}`)}
-                {p.median_days_to_sale !== null && <span className="mr-quiet"> · {t(`نصفهم اشترى خلال ${num(p.median_days_to_sale)} يومًا`, `half bought within ${num(p.median_days_to_sale)} days`)}</span>}</span>
+                {p.median_days_to_sale !== null && <span className="mr-quiet"> · {halfBought(p.median_days_to_sale, t)}</span>}</span>
               <strong>{t(countAr(p.clients, 'عميل', 'عميلان', 'عملاء', 'عميلًا'), `${num(p.clients)} ${p.clients === 1 ? 'client' : 'clients'}`)}</strong>
             </li>
           ))}</ul>
@@ -156,4 +156,13 @@ function Event({ event: e, lang }: { event: JourneyEvent; lang: Lang }) {
     <span className="mr-timeline__what">{eventLabel(e.kind, lang)}</span>
     {facts.length > 0 && <span className="mr-quiet">{facts.join(' · ')}</span>}
   </>;
+}
+
+/** The median wait to a sale, said as people say it: the same day, a day, two days, three to ten days, or more. */
+function halfBought(days: number, t: (ar: string, en: string) => string): string {
+  if (days <= 0) return t('نصفهم اشترى في يوم وصوله', 'half bought the day they arrived');
+  if (days === 1) return t('نصفهم اشترى خلال يوم', 'half bought within a day');
+  if (days === 2) return t('نصفهم اشترى خلال يومين', 'half bought within 2 days');
+  if (days <= 10) return t(`نصفهم اشترى خلال ${num(days)} أيام`, `half bought within ${num(days)} days`);
+  return t(`نصفهم اشترى خلال ${num(days)} يومًا`, `half bought within ${num(days)} days`);
 }

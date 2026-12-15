@@ -66,12 +66,14 @@ describe('one bar of seven sections', () => {
     expect(visibleTabs(writer).map((t) => t.key)).toEqual(['home', 'plans', 'content', 'engagement']);
     expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'content'), writer).map((l) => l.to))
       .toEqual(['/m/content', '/m/studio', '/m/studio/brand', '/m/calendar', '/m/publishing', '/m/social']);
-    const analyst = role(['performance.view', 'performance.posts_view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view', 'market_watch.view']);
+    // The Results release seeds performance.view's roles with sources_view and reports_view, not the funnel (money).
+    const analyst = role(['performance.view', 'performance.sources_view', 'performance.reports_view', 'performance.posts_view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view', 'market_watch.view']);
     expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'plans', 'campaigns', 'market', 'results']);
     const plans = WORKSPACE_TABS.find((t) => t.key === 'plans')!;
     expect(tabDestination(plans, analyst)).toBe('/m/projects');
     const results = WORKSPACE_TABS.find((t) => t.key === 'results')!;
-    expect(visibleLinks(results, analyst).map((l) => l.to)).toEqual(['/m/results', '/m/social/results']);
+    expect(visibleLinks(results, analyst).map((l) => l.to)).toEqual(['/m/results/sources', '/m/results/reports', '/m/social/results']);
+    expect(visibleLinks(results, role(['performance.view'])).map((l) => l.to)).toEqual([]);
     // campaigns.view also reads the connections list (marketing_connections); spend has its own key.
     expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'campaigns'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns', '/m/connections']);
     expect(visibleTabs(role([]))).toEqual([]);
@@ -118,10 +120,10 @@ describe('one bar of seven sections', () => {
     expect(linkOfPath(market, '/m/market/competitors/7')?.to).toBe('/m/market');
   });
   it('lands a role without the home on a section that holds something, never an empty one ahead of it', () => {
-    // A role holding the Market section but none of its views lands where it can do something: Results.
-    expect(landingTab(role(['market_watch.view', 'performance.view']))?.key).toBe('results');
+    // A role holding the Market section but none of its views lands where it can do something: Results (its sources key).
+    expect(landingTab(role(['market_watch.view', 'performance.view', 'performance.sources_view']))?.key).toBe('results');
     // With the competitors view (seeded with market_watch.view), Market comes first, in bar order.
-    expect(landingTab(role(['market_watch.view', 'market_watch.competitors_view', 'performance.view']))?.key).toBe('market');
+    expect(landingTab(role(['market_watch.view', 'market_watch.competitors_view', 'performance.view', 'performance.sources_view']))?.key).toBe('market');
     expect(landingTab(role(['plans.view', 'facts.view', 'performance.view']))?.key).toBe('plans');
     expect(landingTab(role(['engagement.view']))?.key).toBe('engagement');
     expect(landingTab(role([]))).toBeUndefined();

@@ -286,6 +286,7 @@
         { "kind": "marketing", "prefix": "content_intelligence." },
         { "kind": "marketing", "prefix": "facts." },
         { "kind": "marketing", "prefix": "marketing.connections_manage" },
+        { "kind": "marketing", "prefix": "mkt_clients." },
         { "kind": "marketing", "prefix": "marketing.connections_erase" },
         { "kind": "marketing", "prefix": "operations." },
         { "kind": "marketing", "prefix": "overview." },

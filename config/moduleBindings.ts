@@ -497,6 +497,10 @@ export const modulesConfig = {
         },
         {
           "kind": "marketing",
+          "prefix": "mkt_clients."
+        },
+        {
+          "kind": "marketing",
           "prefix": "marketing.connections_erase"
         },
         {

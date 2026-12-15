@@ -70,7 +70,7 @@ describe('Meta alerts from each company\'s own reads (migration 20261222400000)'
     expect(await record('message_template_quality_update',
       { message_template_id: '900001', message_template_name: 'launch', message_template_language: 'ar', new_quality_score: 'RED', previous_quality_score: 'GREEN' }))
       .toMatchObject({ recorded: true, alert: false, already_told: true });
-    expect(await told()).toEqual(['القالب «launch» (ar) أوقفته ميتا مؤقتًا', 'القالب «launch» (ar): جودة منخفضة']);
+    expect((await told()).sort()).toEqual(['القالب «launch» (ar) أوقفته ميتا مؤقتًا', 'القالب «launch» (ar): جودة منخفضة'].sort());
     await readTemplate({ status: 'APPROVED', quality_score: 'GREEN' });
   });
 
@@ -80,11 +80,13 @@ describe('Meta alerts from each company\'s own reads (migration 20261222400000)'
     await readNumber({ messaging_limit: 'TIER_250' });
     await readNumber({ name_status: 'DECLINED' });
     expect(await record('phone_number_name_update', { display_phone_number: '15551945085', decision: 'REJECTED' })).toMatchObject({ alert: false });
-    expect(await told()).toEqual(['الرقم +15551945085: جودته منخفضة', 'الرقم +15551945085: خُفّض حدّه اليومي', 'الرقم +15551945085: رُفض اسم العرض']);
+    // Notices made in the same instant have no order between them.
+    expect((await told()).sort()).toEqual(['الرقم +15551945085: جودته منخفضة', 'الرقم +15551945085: خُفّض حدّه اليومي', 'الرقم +15551945085: رُفض اسم العرض'].sort());
     // Medium quality moves the known value without an alert; back to high says so.
     await readNumber({ quality_rating: 'YELLOW' });
     await readNumber({ quality_rating: 'GREEN' });
-    expect((await told()).slice(3)).toEqual(['الرقم +15551945085: عادت جودته']);
+    expect((await told()).filter((t) => t.endsWith('عادت جودته'))).toEqual(['الرقم +15551945085: عادت جودته']);
+    expect(await told()).toHaveLength(4);
   });
 
   it('a first read of a value tells nobody, and an alert never stops a read from being stored', async () => {

@@ -107,7 +107,7 @@ client, the PM person, the developer and the broker. No existing list is rewritt
 ### «تحويل لفريق التأجير» (staff, by hand)
 
 Someone in Sales sends a person looking to rent to «التأجير والعقود», with
-`app_inquiry_route_to_leasing(from, ref, name, note)` (migration `20261218500000`, `src/components/units/RouteToLeasing.tsx`).
+`app_inquiry_route_to_leasing(from, ref, name, note)` (migration `20261218800000`, `src/components/units/RouteToLeasing.tsx`).
 
 - **Where:** in a chat, the fourth tool in «أدوات» when the chat has a client, or its own action beside «إضافة كعميل» when
   it has none (never in an internal operations chat); on a client's record, in «الأدوات».

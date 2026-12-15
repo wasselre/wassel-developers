@@ -636,7 +636,7 @@ await test('6 the PM line reads only the unit whose access it checked', async ()
   assert.equal(await code(asUser(U.owner, () => scalar('select public.app_inquiry_route($1,$2,$3)', ['buy', JSON.stringify({ name: 'x' }), crypto.randomUUID()]))), 'unit_not_found');
 });
 
-// ---------------------------------------------------------------- «تحويل لفريق التأجير» (20261218500000)
+// ---------------------------------------------------------------- «تحويل لفريق التأجير» (20261218800000)
 const routeGrantsBefore = await q(`select role_id, permission_key, scope from app_workspace_role_permissions order by 1, 2`);
 // The module switch is from the plans chain, not loaded here: a stand-in that the property check can turn off.
 const hasModuleOn = await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='module_on'`);
@@ -651,7 +651,7 @@ if (!(await scalar(`select count(*)::int from pg_proc p join pg_namespace n on n
       IF app_private.is_system_owner() OR s = 'all' THEN RETURN true; END IF;
       RETURN p_model = 'chats' AND s <> 'none' AND cid IS NOT NULL AND app_private.sales_client_scope(cid, 'conversations.view');
     END $f$;`);
-await load(db, '20261218500000_route_to_leasing.sql');
+await load(db, '20261218800000_route_to_leasing.sql');
 const toLeasing = (user, from, ref, name = null, note = null) =>
   asUser(user, () => scalar('select public.app_inquiry_route_to_leasing($1,$2,$3,$4)', [from, ref, name, note]));
 

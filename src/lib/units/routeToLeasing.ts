@@ -1,6 +1,6 @@
 /**
  * «تحويل لفريق التأجير»: a person in Sales sends a renting enquiry to Property Management by hand, from a chat or
- * a client's record (docs/shared-unit.md, Inquiries; migration 20261218500000). The database checks the key
+ * a client's record (docs/shared-unit.md, Inquiries; migration 20261218800000). The database checks the key
  * (Sales `clients.route_rent`), that the company has Property Management, and that the chat or client is one the
  * person sees; this module is the typed door and its words. Local QA injects a stand-in through the context.
  */

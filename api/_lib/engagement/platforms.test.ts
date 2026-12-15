@@ -238,9 +238,25 @@ describe('the digest speaks of people only in general', () => {
   it('takes emails, handles and numbers out of the sample and tells the model not to quote or name anyone', () => {
     expect(scrub('كلموني على 0551234567 أو ٠٥٥١٢٣٤٥٦٧ أو a.b@x.com وتابعوا @reem.d')).toBe('كلموني على [number] أو [number] أو [email] وتابعوا [handle]');
     expect(scrub('السعر 950 ألف للدور الثاني')).toBe('السعر 950 ألف للدور الثاني');
+    expect(scrub('السعر 12000000 ريال والتسليم 2026-12-15 وقطعة 1204')).toBe('السعر 12000000 ريال والتسليم 2026-12-15 وقطعة 1204');
+    expect(scrub('جوالي ۰۵۵۱۲۳۴۵۶۷')).toBe('جوالي [number]');
     expect(DIGEST_SYSTEM).toMatch(/Never quote anyone word for word/);
     const prompt = digestPrompt({ from: '2026-12-01', to: '2026-12-15', total: 1, read: 1, unread: 0, sentiment: { positive: 0, neutral: 1, negative: 0 }, topics: [],
       questions: 0, buying: 0, sample: [{ platform: 'instagram', sentiment: 'neutral', topics: [], body: 'رقمي +966 55 123 4567' }] } as never);
     expect(prompt).not.toMatch(/123/);
+  });
+});
+
+describe('a webhook reply never names the thread\'s person', () => {
+  it('only the top comment carries the person', () => {
+    const body = { object: 'page', entry: [{ id: 'page-1', changes: [
+      { field: 'feed', value: { item: 'comment', verb: 'add', comment_id: 'c2', parent_id: 'c1', post_id: 'post-1', message: 'وأنا كذلك', from: { id: 'b', name: 'B' }, created_time: 1 } },
+      { field: 'feed', value: { item: 'comment', verb: 'add', comment_id: 'c1', post_id: 'post-1', message: 'كم السعر', from: { id: 'a', name: 'A' }, created_time: 1 } },
+    ] }] };
+    const out = parseMetaWebhook(body, () => 'conn-1');
+    const reply = out.find((t) => t.items[0].external_id === 'c2')!;
+    const top = out.find((t) => t.items[0].external_id === 'c1')!;
+    expect([reply.person_external_id, reply.person_name, reply.items[0].author_external_id]).toEqual([null, null, 'b']);
+    expect([top.person_external_id, top.person_name]).toEqual(['a', 'A']);
   });
 });

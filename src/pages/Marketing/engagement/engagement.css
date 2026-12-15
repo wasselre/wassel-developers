@@ -69,6 +69,8 @@
 .eng-table-frame { max-width: 100%; min-width: 0; overflow-x: auto; border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
 .eng-table-frame:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
 .eng-table-frame .app-table { min-width: 100%; }
+/* P10.3: the platform names stay in view while the table scrolls. */
+.eng-platforms th[scope='row'], .eng-platforms thead th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--standard-white); }
 
 @media (max-width: 767px) {
   .eng-grid, .eng-settings { grid-template-columns: minmax(0, 1fr); }

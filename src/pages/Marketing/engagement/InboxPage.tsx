@@ -215,7 +215,7 @@ export function InboxPage() {
           {others.length > 0 && <SelectField label={text('مسندة إلى', 'Assigned to')} value={ex.person}
             options={[{ value: '', label: text('أي شخص', 'Anyone') }, ...others.map((p) => ({ value: p.id, label: p.name }))]} onChange={setPerson} />}
         </div>} />
-      {peopleFailed && <FailureBanner message={text(`لم تُحمَّل أسماء الزملاء لتصفية «مسندة إلى». ${peopleFailed.message}`, `Colleagues' names for the "Assigned to" filter did not load. ${peopleFailed.message}`)}
+      {peopleFailed && <FailureBanner message={text(`تعذّر تحميل أسماء الزملاء، فلا تظهر تصفية «مسندة إلى». ${peopleFailed.message}`, `Colleagues' names for the "Assigned to" filter did not load. ${peopleFailed.message}`)}
         attempt={peopleFailed.attempt} onRetry={() => setPeopleTry((n) => n + 1)} onClose={() => setPeopleFailed(null)} />}
       {moreFailed && <FailureBanner message={text(`لم تُحمَّل بقية المحادثات. ${moreFailed.message}`, `The rest of the conversations did not load. ${moreFailed.message}`)}
         attempt={moreFailed.attempt} onRetry={() => loadMore(moreFailed.limit)} onClose={() => setMoreFailed(null)} />}

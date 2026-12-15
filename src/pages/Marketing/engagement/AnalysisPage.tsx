@@ -76,7 +76,7 @@ export function AnalysisPage() {
     try { await api.summarise(query); await analysis.reload(); } catch (e) { fail(e); } finally { setWorking(null); }
   };
   const n = (count: number, ar: [string, string, string, string], en: [string, string]) => counted(count, ar, en, language);
-  const negativeHint = (k: number) => text(k === 1 ? 'منها واحدة سلبية' : k === 2 ? 'منها اثنتان سلبيتان' : `منها ${k} سلبية`, `${k} negative`);
+  const negativeHint = (k: number) => text(k === 1 ? 'منها واحدة سلبية' : k === 2 ? 'منها اثنتان سلبيتان' : `منها ${k} آراء سلبية`, `${k} negative`);
   const offReason = !can.analysis_run ? text('يحتاج صلاحية «قراءة الآراء بالذكاء الاصطناعي».', 'Needs the "Read opinions with AI" permission.')
     : !on ? text('قراءة الآراء بالذكاء الاصطناعي متوقفة لشركتك.', 'Reading opinions with AI is off for your company.') : undefined;
   const readReason = offReason ?? (a && a.unread === 0 ? text('قُرئ كل ما كُتب في هذه الفترة.', 'Everything written in this period is read.') : undefined);
@@ -130,7 +130,7 @@ export function AnalysisPage() {
                     <p className="eng-digest">{ar ? a.digest.summary_ar : a.digest.summary_en}</p>
                     {a.digest.points.length > 0 && <ul className="eng-points">{a.digest.points.map((p, i) => (
                       <li key={i}><StatusChip tone={sentimentTone(p.sentiment)}>{topicWord(p.topic, language)}</StatusChip> <span>{ar ? p.ar : p.en}</span></li>))}</ul>}
-                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')} من قراءة ${counted(a.digest.item_count, ['تعليق أو رسالة واحدة', 'تعليقين أو رسالتين', 'تعليقات ورسائل', 'تعليقًا ورسالة'], ['', ''], 'ar')}.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} ${a.digest.item_count === 1 ? 'comment or message' : 'comments and messages'}.`)}</p>
+                    <p className="eng-reason">{text(`كُتب ${whenText(a.digest.created_at, 'ar')} من قراءة ${a.digest.item_count === 1 ? 'تعليق أو رسالة واحدة' : a.digest.item_count === 2 ? 'اثنين من التعليقات والرسائل' : `${a.digest.item_count} من التعليقات والرسائل`}.`, `Written ${whenText(a.digest.created_at, 'en')} from ${a.digest.item_count} ${a.digest.item_count === 1 ? 'comment or message' : 'comments and messages'}.`)}</p>
                   </> : <EmptyLine message={text('لم يُكتب ملخص لهذه الفترة بعد.', 'No summary for this period yet.')}
                     action={can.analysis_run ? { label: text('كتابة ملخص الفترة', 'Write the period\'s summary'), onClick: () => void write(), disabledReason: writeReason } : undefined} />}
                 </section>

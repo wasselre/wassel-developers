@@ -349,6 +349,15 @@ await check('polish: the number is the person\'s own by platform id; the last po
   assert.equal((await rpc('manager', 'app_mkt_eng_thread', r.thread_id)).phone_hint ?? null, null, 'another person\'s number is not taken');
   await comment(COMPANY_PAGE, 'c-ph', [{ external_id: 'c-ph-3', direction: 'in', body: 'رقمي 0551112223', author_name: 'محمد', author_external_id: 'p-c-ph', sent_at: at(3) }]);
   assert.equal((await rpc('manager', 'app_mkt_eng_thread', r.thread_id)).phone_hint, await scalar(`select public.ksa_phone_canon('0551112223')`));
+  // A reply by someone else never takes the person's place, whether it arrives first or after.
+  const raw = (thread, person, items) => service('app_mkt_eng_ingest', { platform: 'facebook', kind: 'comment', connection_id: COMPANY_PAGE,
+    external_thread_id: thread, person_external_id: person?.id ?? null, person_name: person?.name ?? null, items });
+  const first = await raw('c-pr', null, [{ external_id: 'c-pr-2', parent_external_id: 'c-pr', direction: 'in', body: 'رقمي 0553334445', author_name: 'سعد', author_external_id: 'b', sent_at: at(1) }]);
+  await raw('c-pr', { id: 'a', name: 'نورة' }, [{ external_id: 'c-pr', direction: 'in', body: 'كم السعر؟ 0556667778', author_name: 'نورة', author_external_id: 'a', sent_at: at(2) }]);
+  await raw('c-pr', { id: 'b', name: 'سعد' }, [{ external_id: 'c-pr-3', parent_external_id: 'c-pr', direction: 'in', body: 'وأنا', author_name: 'سعد', author_external_id: 'b', sent_at: at(3) }]);
+  const pr = await rpc('manager', 'app_mkt_eng_thread', first.thread_id);
+  assert.equal(pr.person_name, 'نورة', 'the first comment\'s author stays the person');
+  assert.equal(pr.phone_hint, await scalar(`select public.ksa_phone_canon('0556667778')`), 'her number, not the replier\'s');
   // The timer's last poll.
   await service('app_mkt_eng_tick_note', { switch_on: true, synced: true, sync_on_seconds: 0, read_rest_seconds: 0, last_sync: { tiktok: { posts: 4, no_account: 2, failed: 0 } } });
   const st = await rpc('manager', 'app_mkt_eng_sync_status');

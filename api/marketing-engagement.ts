@@ -314,7 +314,11 @@ async function tick(req: Request): Promise<Response> {
   const synced: Record<string, unknown> = {};
   if (pollDue) {
     for (const platform of polling) {
-      try { synced[platform] = await syncPlatform(db, platform); } catch (err) { synced[platform] = { error: err instanceof Error ? err.message.slice(0, 200) : 'failed' }; }
+      try { synced[platform] = await syncPlatform(db, platform); } catch (err) {
+        // People see a fixed reason; the message stays in the server log.
+        console.error('[marketing-engagement] tick sync', platform, err instanceof Error ? err.message : String(err));
+        synced[platform] = { error: 'failed' };
+      }
     }
   }
   let read: Parameters<typeof tickNote>[0]['read'] = 'done';

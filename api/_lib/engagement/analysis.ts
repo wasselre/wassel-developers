@@ -53,12 +53,18 @@ Report only what the sample and counts show. Give numbers as given. Never invent
 
 The report is read by the whole team, so it speaks about people only in general. Never quote anyone word for word, and never name, describe or point to a single person (no names, handles, numbers, emails or details that tell who wrote it). Say what people said in your own words.`;
 
-/** Takes out what tells who wrote a comment before it goes to the model: emails, handles, phone and long numbers. */
+/**
+ * Takes out what tells who wrote a comment before it goes to the model: emails, handles and Saudi mobile numbers (in
+ * Latin, Arabic-Indic or Persian digits, as the phone hint reads them), and as a fallback any run of 10 or more digits.
+ * Prices, dates and unit numbers stay, so the summary can still speak of them.
+ */
 export function scrub(text: string): string {
-  return text
+  const latin = text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  return latin
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
     .replace(/@[\p{L}\p{N}_.]{2,}/gu, '[handle]')
-    .replace(/[+٠-٩0-9][٠-٩0-9 \-]{6,}[٠-٩0-9]/g, '[number]');
+    .replace(/(?:\+?966|00966|0)?5[0-9][ -]?[0-9]{3}[ -]?[0-9]{4}/g, '[number]')
+    .replace(/[0-9](?:[ -]?[0-9]){9,}/g, '[number]');
 }
 
 export interface DigestInput {

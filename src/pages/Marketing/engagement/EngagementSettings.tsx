@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useHas } from '@/lib/access/useAccess';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Switch } from '@/components/ui/standard/Field';
@@ -26,6 +27,9 @@ export function EngagementSettings() {
   const timerReady = useRead(() => api.timerReady(), 'timer-ready', timerSwitch);
   const [timerHidden, setTimerHidden] = useState(false);
   const [timerAttempt, setTimerAttempt] = useState(1);
+  const [syncHidden, setSyncHidden] = useState(false);
+  const canConnect = useHas('marketing', 'marketing.connections_manage');
+  const [syncAttempt, setSyncAttempt] = useState(1);
   const syncStatus = useRead(() => api.syncStatus(), 'sync-status', timerSwitch);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
@@ -46,6 +50,7 @@ export function EngagementSettings() {
   // secret are set): until both hold, reading on arrival would not run, so the switch stays shut and shows off.
   const timerOn = timerSwitch && timerReady.data === true;
   const unmatched = Object.entries(syncStatus.data?.platforms ?? {}).filter(([, r]) => (r.no_account ?? 0) > 0);
+  const unread = Object.entries(syncStatus.data?.platforms ?? {}).filter(([, r]) => Boolean(r.error)).map(([p]) => p);
   const arrives = settings.analysis_on_arrival && settings.analysis_enabled && timerOn;
   const ask = text('يغيّره من يملك صلاحية «تعديل إعدادات التفاعل».', 'Someone with the "Change Engagement settings" permission changes this.');
   const actionName: Record<EngagementAction, [string, string]> = {
@@ -78,9 +83,9 @@ export function EngagementSettings() {
                 : text('تُقرأ التعليقات والرسائل الجديدة خلال دقائق من وصولها، ويُخصم ذلك من رصيد الذكاء الاصطناعي لشركتك. وإن أوقفته تُقرأ حين يطلبها أحد من صفحة تحليل الآراء.',
                   'New comments and messages are read within minutes of arriving, using your company\'s AI budget. When off, they are read when someone asks on the opinion analysis page.')}
           onChange={(v) => void save('analysis_on_arrival', v)} />
-        {timerSwitch && Boolean(timerReady.error) && !timerHidden && (
+        {timerSwitch && Boolean(timerReady.error) && (!timerHidden || !timerOn) && (
           <FailureBanner message={reasonText(timerReady.error, language)} attempt={timerAttempt}
-            onRetry={() => { setTimerAttempt((n) => n + 1); void timerReady.reload(); }} onClose={() => setTimerHidden(true)} />)}
+            onRetry={() => { setTimerHidden(false); setTimerAttempt((n) => n + 1); void timerReady.reload(); }} onClose={() => setTimerHidden(true)} />)}
       </section>
       <section className="eng-card eng-card--wide" aria-labelledby="eng-set-platforms">
         <h2 id="eng-set-platforms" className="eng-card__title">{text('المنصات', 'Platforms')}</h2>
@@ -93,10 +98,16 @@ export function EngagementSettings() {
               <tr key={p}><th scope="row">{platformWord(p, language)}</th>{ACTIONS.map((a) => <td key={a}>{state(p, a)}</td>)}</tr>))}</tbody>
           </table>
         </div>
+        {timerSwitch && Boolean(syncStatus.error) && !syncHidden && (
+          <FailureBanner message={text(`تعذّر تحميل نتيجة آخر قراءة للمنصات. ${reasonText(syncStatus.error, language)}`, `The last platform read could not be loaded. ${reasonText(syncStatus.error, language)}`)}
+            attempt={syncAttempt} onRetry={() => { setSyncAttempt((n) => n + 1); void syncStatus.reload(); }} onClose={() => setSyncHidden(true)} />)}
         {unmatched.map(([p, r]) => (
           <p key={p} className="eng-line">{text(
-            `${platformWord(p, 'ar')}: ${counted(r.no_account ?? 0, ['منشور واحد لم يُعرف', 'منشوران لم يُعرفا', 'منشورات لم يُعرف', 'منشورًا لم يُعرف'], ['', ''], 'ar')} أيُّ حساب متصل نشره، فلم تُقرأ تعليقاته في آخر مرور. اربط الحساب الذي نُشر منه.`,
-            `${platformWord(p, 'en')}: ${r.no_account} ${r.no_account === 1 ? 'post was' : 'posts were'} not matched to a connected account, so their comments were not read on the last pass. Connect the account they were posted from.`)}</p>))}
+            `${platformWord(p, 'ar')}: لم تُقرأ في آخر قراءة تعليقات ${counted(r.no_account ?? 0, ['منشور واحد', 'منشورين', 'منشورات', 'منشورًا'], ['', ''], 'ar')} لأنها نُشرت من حساب غير مربوط. ${canConnect ? 'اربط الحساب الذي نُشرت منه من «حسابات النشر».' : 'اطلب ربط الحساب ممن يدير حسابات النشر.'}`,
+            `${platformWord(p, 'en')}: ${r.no_account} ${r.no_account === 1 ? 'post was' : 'posts were'} not matched to a connected account, so their comments were not read on the last read. ${canConnect ? 'Connect the account they were posted from in Publishing accounts.' : 'Ask whoever manages publishing accounts to connect it.'}`)}</p>))}
+        {unread.map((p) => (
+          <p key={`x-${p}`} className="eng-line">{text(`${platformWord(p, 'ar')}: تعذّرت قراءة تعليقاتها في آخر قراءة، وتُعاد المحاولة تلقائيًا.`,
+            `${platformWord(p, 'en')}: its comments could not be read on the last read; it tries again by itself.`)}</p>))}
       </section>
     </div>
   );

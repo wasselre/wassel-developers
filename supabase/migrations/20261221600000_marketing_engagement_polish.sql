@@ -1,5 +1,6 @@
 -- Marketing «التفاعل», polish (docs/marketing/engagement.md): the number a person gave is taken only from that person's
--- own words, matched by the platform's id rather than the display name (two people can share a name); the timer keeps
+-- own words, matched by the platform's id rather than the display name (two people can share a name), and a reply by
+-- someone else no longer renames the thread's person; the timer keeps
 -- its last poll's counts per platform, so the settings screen can say how many posts no connected account matched.
 -- Additive: one column on items, one on the timer's state; app_mkt_eng_ingest, mkt_eng_phone_hint (20261220700000) and
 -- app_mkt_eng_tick_note (20261221500000) replaced, otherwise unchanged (CREATE OR REPLACE keeps their grants).
@@ -36,8 +37,12 @@ BEGIN
       now())
   ON CONFLICT (platform, kind, external_thread_id) DO UPDATE SET
       connection_id = coalesce(app_mkt_eng_threads.connection_id, EXCLUDED.connection_id),
-      person_name = coalesce(EXCLUDED.person_name, app_mkt_eng_threads.person_name),
-      person_handle = coalesce(EXCLUDED.person_handle, app_mkt_eng_threads.person_handle),
+      -- The thread's person is set once, by the author of its first comment; a later event renames them only when it
+      -- comes from that same person (a reply by someone else never takes their place).
+      person_name = CASE WHEN app_mkt_eng_threads.person_external_id IS NULL OR app_mkt_eng_threads.person_external_id = EXCLUDED.person_external_id
+                         THEN coalesce(EXCLUDED.person_name, app_mkt_eng_threads.person_name) ELSE app_mkt_eng_threads.person_name END,
+      person_handle = CASE WHEN app_mkt_eng_threads.person_external_id IS NULL OR app_mkt_eng_threads.person_external_id = EXCLUDED.person_external_id
+                           THEN coalesce(EXCLUDED.person_handle, app_mkt_eng_threads.person_handle) ELSE app_mkt_eng_threads.person_handle END,
       person_external_id = coalesce(app_mkt_eng_threads.person_external_id, EXCLUDED.person_external_id),
       post_url = coalesce(app_mkt_eng_threads.post_url, EXCLUDED.post_url),
       post_excerpt = coalesce(app_mkt_eng_threads.post_excerpt, EXCLUDED.post_excerpt)

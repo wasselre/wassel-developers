@@ -127,7 +127,9 @@ Messages on Meta can be answered only within 24 hours of the person's last messa
 ## Polish (15 Dec 2026, migration `20261221600000_marketing_engagement_polish.sql`)
 
 - The number a person gave is taken only from that person's own words: items carry the platform's author id (`author_external_id`), and the hint matches it to the thread's person; older items without the id keep the name rule.
-- The period summary speaks of people only in general: emails, handles and phone numbers are taken out of the sample before it reaches the model, and the model is told never to quote or name anyone.
+- The thread's person is the author of its first comment. A webhook reply names no person, and a later event renames the person only when it comes from that same person, so a reply by someone else never takes their place.
+- The period summary speaks of people only in general: emails, handles and Saudi mobile numbers (in any digits), and any run of 10 or more digits, are taken out of the sample before it reaches the model; prices, dates and unit numbers stay. The model is told never to quote or name anyone.
+- The last poll's counts keep a fixed reason for a platform that could not be read (the message stays in the server log); settings says it will try again, and advises connecting an account only to people with `marketing.connections_manage`.
 - Counts read as Arabic for one and two («منها واحدة سلبية», «أُرسل واحد منهم»); the summary line says how many comments and messages it was written from.
 - The inbox says when colleagues' names for «مسندة إلى» did not load, with a retry; the empty inbox offers to connect accounts only to people with `marketing.connections_manage`.
 - The settings platforms table scrolls inside its own frame; a failed timer readiness check shows a retry.

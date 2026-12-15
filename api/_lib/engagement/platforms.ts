@@ -86,7 +86,8 @@ export function parseMetaWebhook(body: unknown, account: (platform: 'facebook' |
         const verb = str(v.verb);
         out.push({
           platform, kind: 'comment', connection_id: connection, external_thread_id: top, post_external_id: post,
-          person_external_id: ours ? null : str(from.id), person_name: ours ? null : str(from.name),
+          // Only the thread's first comment names its person: a reply under it may be someone else.
+          person_external_id: ours || id !== top ? null : str(from.id), person_name: ours || id !== top ? null : str(from.name),
           items: [{
             external_id: id, parent_external_id: parent && parent !== post ? parent : null, direction: ours ? 'out' : 'in',
             ...(verb === 'remove' ? { removed: true } : verb === 'hide' ? { hidden: true } : verb === 'unhide' ? { hidden: false } : { body: str(v.message) ?? '' }),
@@ -102,7 +103,8 @@ export function parseMetaWebhook(body: unknown, account: (platform: 'facebook' |
         const parent = str(v.parent_id);
         out.push({
           platform, kind: 'comment', connection_id: connection, external_thread_id: parent ?? id, post_external_id: str(rec(v.media).id),
-          person_external_id: ours ? null : str(from.id), person_handle: ours ? null : str(from.username), person_name: ours ? null : str(from.username),
+          person_external_id: ours || parent ? null : str(from.id), person_handle: ours || parent ? null : str(from.username),
+          person_name: ours || parent ? null : str(from.username),
           items: [{ external_id: id, parent_external_id: parent, direction: ours ? 'out' : 'in', body: str(v.text) ?? '', author_name: str(from.username),
             author_external_id: str(from.id), sent_at: iso(entry.time) }],
         });

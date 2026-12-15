@@ -62,7 +62,17 @@ END $$;
 CREATE TRIGGER zz_unit_repair_keys AFTER INSERT OR DELETE OR UPDATE OF status, blocks_letting, pm_unit_id ON public.app_pm_requests
   FOR EACH ROW EXECUTE FUNCTION app_private.unit_repair_keys_trg();
 
-REVOKE ALL ON FUNCTION app_private.unit_lease_keys_trg(), app_private.unit_lease_keys_sync(uuid), app_private.unit_repair_keys_trg()
+-- A PM unit removed (an import undone): its inventory unit's keys are read again.
+CREATE FUNCTION app_private.unit_keys_pm_deleted_trg() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.unit_lease_keys_sync(OLD.inventory_unit_id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_unit_keys_pm_deleted AFTER DELETE ON public.app_pm_units
+  FOR EACH ROW EXECUTE FUNCTION app_private.unit_keys_pm_deleted_trg();
+
+REVOKE ALL ON FUNCTION app_private.unit_lease_keys_trg(), app_private.unit_lease_keys_sync(uuid), app_private.unit_repair_keys_trg(), app_private.unit_keys_pm_deleted_trg()
   FROM PUBLIC, anon, authenticated;
 
 -- The project's counts read the same: lease first, then repair.
@@ -89,14 +99,17 @@ BEGIN
  UPDATE public.records SET data=jsonb_set(data,'{inventory_counts}',totals),updated_at=now(),version=version+1 WHERE id=p_project AND model_id=(SELECT id FROM public.models WHERE name='all_projects') AND data->'inventory_counts' IS DISTINCT FROM totals;
 END $f$;
 
--- Units under repair today get their key; every project's counts are read again.
+-- Units under repair today get their key (their projects' counts follow through the rollup trigger); projects
+-- with a leased unit are read again for their new under_repair count. Other projects' counts gain it on their
+-- next unit write.
 DO $$ DECLARE u uuid; p uuid; BEGIN
   FOR u IN SELECT pu.inventory_unit_id FROM public.app_pm_units pu
             WHERE pu.inventory_unit_id IS NOT NULL
               AND app_private.unit_condition(pu.inventory_unit_id, pu.id) IN ('under_maintenance', 'not_usable') LOOP
     PERFORM app_private.unit_lease_keys_sync(u);
   END LOOP;
-  FOR p IN SELECT id FROM public.records WHERE model_id = (SELECT id FROM public.models WHERE name = 'all_projects') ORDER BY id LOOP
+  FOR p IN SELECT DISTINCT app_private.inventory_id(data->'project_id') FROM public.records
+            WHERE model_id = (SELECT id FROM public.models WHERE name = 'units') AND data->>'sale_closed_by_lease' = 'true' LOOP
     PERFORM app_private.inventory_project_totals(p);
   END LOOP;
 END $$;

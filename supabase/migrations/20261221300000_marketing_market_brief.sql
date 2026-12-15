@@ -21,6 +21,11 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
   SELECT nullif(regexp_replace(translate(public._geo_norm_ar(p), 'ى', 'ي'), '[[:space:]]+', ' ', 'g'), '')
 $$;
 
+-- Looked up by that key for every one of our projects on every read, so each lookup is an index scan
+-- (public.districts holds thousands of rows).
+CREATE INDEX IF NOT EXISTS districts_mkt_market_place_key ON public.districts (app_private.mkt_market_place_key(name_ar));
+CREATE INDEX IF NOT EXISTS cities_mkt_market_place_key ON public.cities (app_private.mkt_market_place_key(name_ar));
+
 -- The name to keep for a district or city: the app's own Arabic name without «حي», else what was typed, tidied.
 CREATE FUNCTION app_private.mkt_market_place_name(p text, p_district boolean) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$

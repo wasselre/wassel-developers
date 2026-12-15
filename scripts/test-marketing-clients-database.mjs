@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261217300000_marketing_clients.sql (docs/marketing/clients.md): Marketing clients and
+// Local PGlite checks for 20261217700000_marketing_clients.sql (docs/marketing/clients.md): Marketing clients and
 // identities keep each client's work apart, and nobody's access changes. On every migration of the repository.
 // Synthetic data only: no environment files, remote database or provider calls.
 //   node scripts/test-marketing-clients-database.mjs

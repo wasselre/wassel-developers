@@ -3,7 +3,7 @@
 Owner decision, 15 Dec 2026 (`research/marketing-product/APPROVED-STRUCTURE.md`, "Agencies"): a company that markets
 for others keeps each client apart, in one account. A developer with no agency clients sees nothing new.
 
-Migration `20261217300000_marketing_clients.sql`. Checks: `node scripts/test-marketing-clients-database.mjs`
+Migration `20261217700000_marketing_clients.sql`. Checks: `node scripts/test-marketing-clients-database.mjs`
 (run by `scripts/marketing-clients-database.test.mjs`).
 
 ## Model

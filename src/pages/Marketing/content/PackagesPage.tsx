@@ -175,7 +175,7 @@ export function PackagesPage() {
           <TextField label={t('العنوان *', 'Title *')} value={draft.title} onChange={(v) => setDraft({ ...draft, title: v })} maxLength={200}
             placeholder={t('مثال: المرحلة الثانية', 'e.g. Phase two')} />
         </FormRow>
-        <TextField label={t('الفكرة', 'The idea')} textarea rows={3} value={draft.idea ?? ''} onChange={(v) => setDraft({ ...draft, idea: v })} maxLength={2000} optional
+        <TextField label={t('الفكرة', 'The idea')} textarea rows={2} value={draft.idea ?? ''} onChange={(v) => setDraft({ ...draft, idea: v })} maxLength={2000} optional
           hint={t('ما تريد أن يشعر به من يرى المادة أو يعرفه، بجملة أو جملتين.', 'What the viewer should feel or learn, in a sentence or two.')} />
         <Choice label={t('ما تحتاجه *', 'What you need *')}>
           <ChoiceButtons multiple label={t('ما تحتاجه', 'What you need')} value={draft.parts}
@@ -195,8 +195,8 @@ export function PackagesPage() {
             </Choice>
           </>
         )}
-        <p className="mct-note">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم تلقائيًا بعد اعتمادها. تغيير نمط جزء لم يبدأ بعد يحفظه فقط، ويبدأ العمل حين تضغط «شغّل الأجزاء المتوقفة».',
-          'The words are written in the client’s default style as soon as you send, and the design is drawn by itself once they are approved. Changing the style of a part that has not started only saves it; work starts when you press "Start the held parts".')}</p>
+        <p className="mct-note mct-form-tail">{t('تُكتب الكلمات بنمط العميل المعتاد فور الإرسال، ويُرسم التصميم بعد اعتمادها.',
+          'The words are written in the client’s default style as soon as you send; the design is drawn once they are approved.')}</p>
         {error && <p className="mct-error" role="alert">{error}</p>}
       </Overlay>
 

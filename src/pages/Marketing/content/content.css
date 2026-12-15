@@ -56,6 +56,8 @@
 .mct-styles > .mct-card:only-child > .mct-style { border-top: 0; padding-top: 0; }
 /* A choice in the request form keeps clear of the help text above it (UI-T2). */
 .mct-choice { margin-top: var(--standard-space-8); }
+/* The form's last line keeps clear of the send button when the form scrolls under it. */
+.mct-form-tail { margin-bottom: var(--standard-space-12); }
 
 /* A picture's versions and the editor. */
 .mct-versions { display: flex; flex-direction: column; gap: var(--standard-space-8); padding-top: var(--standard-space-12); border-top: 1px solid var(--standard-divider-10); }

@@ -143,15 +143,15 @@ export function OutdatedPage() {
                               <span className="mct-row__side">
                                 <StatusChip tone={tone}>{t(sa, se)}</StatusChip>
                                 {f.state !== 'open' && f.state !== 'preparing' && f.state !== 'ready' ? null : canUpdate && <>
-                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state === 'ready' ? t('التحديث جاهز للاعتماد؛ يُغلق التنبيه بعد اعتماده.', 'The update is ready for approval; the warning closes once it is approved.')
+                                  <Button tone="secondary" busy={busy === f.id} disabledReason={f.state === 'ready' ? t('التحديث جاهز للاعتماد؛ بعده يُغلق التنبيه، أو يعود إن تغيّرت المادة مرة أخرى.', 'The update is ready for approval; then the warning closes, or comes back if the material changed again.')
                                     : f.state !== 'open' ? t('التحديث قيد التجهيز؛ افتحه لمتابعته.', 'The update is being prepared; open it to follow it.')
                                     : busy && busy !== f.id ? reasonBusy : undefined} onClick={() => prepare(f)}>
                                     {t('جهّز التحديث', 'Prepare the update')}
                                   </Button>
                                   <ActionsMenu compact ariaLabel={t(`إجراءات أخرى: ${name}`, `More actions: ${name}`)} items={[
                                     { key: 'holds', label: t('ما زالت صحيحة', 'It still holds'), onClick: () => { setWhy(''); setWhyError(''); setForSiblings(false); setSettled([]); setHolding(f); },
-                                      disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ يُغلق حين يُعتمد.', 'An update is in progress; the warning closes once it is approved.') : undefined) ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
-                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ يُغلق حين يُعتمد.', 'An update is in progress; the warning closes once it is approved.') : undefined) },
+                                      disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ بعد اعتماده يُغلق، أو يعود إن تغيّرت المادة مرة أخرى.', 'An update is in progress; once approved the warning closes, or comes back if the material changed again.') : undefined) ?? (f.material_kind === 'post' && !canRecheck ? t('تأكيد صحة منشور يحتاج صلاحية مراجعة الحقائق.', 'Confirming a post needs the facts-check permission.') : undefined) },
+                                    { key: 'drop', label: t('لم تعد مستخدمة', 'No longer used'), onClick: () => setDropping(f), disabledReason: reasonBusy ?? (f.state !== 'open' ? t('للتنبيه تحديث قيد العمل؛ بعد اعتماده يُغلق، أو يعود إن تغيّرت المادة مرة أخرى.', 'An update is in progress; once approved the warning closes, or comes back if the material changed again.') : undefined) },
                                   ]} />
                                 </>}
                                 {(f.state === 'preparing' || f.state === 'ready') && f.update_package_id && (
@@ -196,7 +196,7 @@ export function OutdatedPage() {
           placeholder={t('مثال: المنشور لا يذكر السعر', 'For example: the post does not mention the price')} />
         {siblings.length > 0 && (
           <Switch label={siblings.length === 1 ? t(`احفظ القرار نفسه لـ«${nameOf(siblings[0]!)}»`, `Save the same decision for "${nameOf(siblings[0]!)}"`)
-            : t('احفظ القرار نفسه لمواد التغيير نفسه', 'Save the same decision for the other materials of this change')}
+            : t('احفظ القرار نفسه لبقية المواد المتأثرة', 'Save the same decision for the other affected materials')}
             description={siblings.length === 1
               ? t('تأثرت بالتغيير نفسه، ويُحفظ لها السبب نفسه.', 'It was affected by the same change, and the same reason is saved for it.')
               : t(`وهي: ${siblings.map(nameOf).join('، ')}. يُحفظ لها السبب نفسه.`, `They are: ${siblings.map(nameOf).join(', ')}. The same reason is saved for them.`)}

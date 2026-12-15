@@ -10,15 +10,20 @@
  *   under `pm.ejar.office`. ASSUMED: Ejar refuses a business call (403) until the manager approves
  *   the SMS, because the documents publish no call to read the request's state;
  * - `contract_status`: GetContractStatus (UAT-22) for a contract registered on Ejar, under
- *   `pm.ejar.send`.
- * Nothing here sends a contract, approves for a party, or moves money.
+ *   `pm.ejar.send`;
+ * - `send_lease`: sends one lease as one job (journey.ts), under `pm.ejar.send`: the brokerage agreement first,
+ *   then the contract's steps, then, once Ejar registers it, its PDF on the lease. Each call goes as far as Ejar allows
+ *   and resumes from the saved step; the state is kept by service-role functions (migration 20261228300000).
+ * Nothing here approves for a party or moves money.
  */
 import { EjarClient } from './client';
 import { EjarError } from './errors';
 import type { EjarConnection } from './transport';
+import { draftArchive, runLeaseJourney, type LeaseJourneyRefusal, type LeaseJourneyState, type LeasePackage, type LeasePerson } from './journey';
+import type { BillingType, CreateContractInput, EjarFeesPaidBy } from './types';
 
-export type EjarRouteAction = 'activate' | 'check_link' | 'contract_status';
-export const EJAR_ROUTE_ACTIONS: readonly EjarRouteAction[] = ['activate', 'check_link', 'contract_status'];
+export type EjarRouteAction = 'activate' | 'check_link' | 'contract_status' | 'send_lease';
+export const EJAR_ROUTE_ACTIONS: readonly EjarRouteAction[] = ['activate', 'check_link', 'contract_status', 'send_lease'];
 
 /** The database calls the route makes. `caller` runs as the signed-in person; `service` as the server. */
 export interface EjarRouteDb {
@@ -31,6 +36,9 @@ export interface EjarRouteDeps {
   /** Throws when the deployment has no Ejar connection configured. */
   connection(): EjarConnection;
   fetchImpl: typeof fetch;
+  /** Keeps a file in the company's own storage (the registered contract's PDF); the database then records it once. */
+  storeFile?: (path: string, bytes: Uint8Array, contentType: string) => Promise<void>;
+  now?: () => Date;
 }
 
 export interface EjarRouteResult {
@@ -94,6 +102,7 @@ export async function runEjarAction(action: string, body: Record<string, unknown
   try {
     if (action === 'activate') return await activate(deps);
     if (action === 'check_link') return await checkLink(deps);
+    if (action === 'send_lease') return await sendLease(body, deps);
     return await contractStatus(body, deps);
   } catch (e) {
     if (e instanceof EjarDbRefusal) return fail(e.httpStatus, e.code);
@@ -167,4 +176,112 @@ async function contractStatus(body: Record<string, unknown>, deps: EjarRouteDeps
     p_payload: { operation_id: operationId, contract_status: status.contract_status, status_date: status.status_date, actor: target.actor },
   });
   return { status: 200, body: { ok: true, ejar_status: status.contract_status, status_date: status.status_date, recorded } };
+}
+
+// ---------------------------------------------------------------- send a lease (A5, A11, A12)
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface DbJourney {
+  id: string; step: LeaseJourneyState['step']; status: LeaseJourneyState['status']; attempting: LeaseJourneyState['attempting'];
+  contract_id: string | null; contract_number: string | null; last_write_at: string | null; entities: Record<string, string> | null;
+  refusal: (Omit<LeaseJourneyRefusal, 'ownerPartyIds'> & { owner_party_ids?: string[] }) | null; pdf_saved: boolean;
+}
+interface DbPerson { party_id: string; name: string; kind: 'person' | 'organisation'; id_type: LeasePerson['idType'] | null; id_number: string | null;
+  birth_date?: string | null; birth_date_type?: 'hijri' | 'gregorian' | null; org_registration_date?: string | null }
+interface DbClaim {
+  token: string; bo_uuid: string; pdf_path: string; journey: DbJourney; known_contract_ids: string[] | null;
+  package: { contract: CreateContractInput; property_id: string; unit_ids: string[]; unit_rent: number | string; billing_type: BillingType;
+    deposit: number | string; iban: { iban_number: string; alias_name: string } | null; owners: DbPerson[]; tenants: DbPerson[]; fees_paid_by: EjarFeesPaidBy };
+}
+
+export function journeyFromDb(j: DbJourney): LeaseJourneyState {
+  const { owner_party_ids, ...refusal } = j.refusal ?? {} as NonNullable<DbJourney['refusal']>;
+  return {
+    id: j.id, step: j.step, status: j.status, attempting: j.attempting ?? null, contractId: j.contract_id ?? null, contractNumber: j.contract_number ?? null,
+    lastWriteAt: j.last_write_at ?? null, entities: j.entities ?? {}, pdfSaved: !!j.pdf_saved,
+    refusal: j.refusal ? { ...refusal, ...(owner_party_ids ? { ownerPartyIds: owner_party_ids } : {}) } as LeaseJourneyRefusal : null,
+  };
+}
+
+export function journeyToDb(s: LeaseJourneyState, token: string, release = false): Record<string, unknown> {
+  const { ownerPartyIds, ...refusal } = s.refusal ?? {} as LeaseJourneyRefusal;
+  return {
+    id: s.id, token, step: s.step, status: s.status, attempting: s.attempting, contract_id: s.contractId, contract_number: s.contractNumber,
+    last_write_at: s.lastWriteAt, entities: s.entities, release,
+    refusal: s.refusal ? { ...refusal, ...(ownerPartyIds ? { owner_party_ids: ownerPartyIds } : {}) } : null,
+  };
+}
+
+const person = (p: DbPerson): LeasePerson => ({
+  partyId: p.party_id, name: p.name, kind: p.kind, idType: (p.id_type ?? 'other') as LeasePerson['idType'], idNumber: p.id_number ?? '',
+  birthDate: p.birth_date ?? null, birthDateType: p.birth_date_type ?? null, orgRegistrationDate: p.org_registration_date ?? null,
+});
+
+export function packageFromDb(p: DbClaim['package']): LeasePackage {
+  const deposit = Number(p.deposit ?? 0);
+  return {
+    contract: { ...p.contract, custom_terms_accepted: false },
+    propertyId: String(p.property_id), unitIds: p.unit_ids.map(String), unitRent: Number(p.unit_rent), billingType: p.billing_type,
+    owners: p.owners.map(person), tenants: p.tenants.map(person), feesPaidBy: p.fees_paid_by,
+    financial: {
+      security_deposit_required: deposit > 0, ...(deposit > 0 ? { security_deposit: { amount: String(deposit), currency: 'SAR' as const } } : {}),
+      late_fees_charged_required: false, brokerage_fee_required: false,
+      ...(p.iban ? { iban_number: p.iban.iban_number, iban_belong_to: 'lessor' as const } : {}),
+    },
+  };
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** What the screen is told of a send: no Ejar ids, no identity numbers. */
+function journeyView(s: LeaseJourneyState, now: Date) {
+  return {
+    status: s.status, step: s.step, contract_number: s.contractNumber, pdf_saved: s.pdfSaved,
+    archive_by: draftArchive(s, now)?.archiveBy ?? null,
+    refusal: s.refusal ? { code: s.refusal.code, step: s.refusal.step ?? null, owners: s.refusal.owners ?? [] } : null,
+  };
+}
+
+async function sendLease(body: Record<string, unknown>, deps: EjarRouteDeps): Promise<EjarRouteResult> {
+  const leaseId = typeof body.leaseId === 'string' ? body.leaseId : '';
+  if (!UUID.test(leaseId)) return fail(400, 'lease_required');
+  const fees = body.feesPaidBy;
+  if (fees !== undefined && fees !== 'brokerage_office' && fees !== 'lessor') return fail(400, 'ejar_fees_payer');
+  const target = (await deps.db.caller('app_pm_ejar_send_target', { p_lease: leaseId })) as { lease_id: string; actor: string };
+  const client = platform(deps);
+  if (!(client instanceof EjarClient)) return client;
+  if (!deps.storeFile) return fail(503, 'ejar_not_configured');
+  const claim = (await deps.db.service('app_pm_ejar_journey_claim', { p_payload: { lease_id: target.lease_id, actor: target.actor, fees_paid_by: fees ?? null } })) as DbClaim;
+  const now = deps.now ?? (() => new Date());
+  const storeFile = deps.storeFile;
+  const store = {
+    save: async (s: LeaseJourneyState) => { await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb(s, claim.token) }); },
+    savePdf: async (s: LeaseJourneyState, pdf: Uint8Array) => {
+      // The database fixed the path when the send started, so a repeat overwrites the same object and
+      // app_pm_ejar_journey_pdf records it once.
+      await storeFile(claim.pdf_path, pdf, 'application/pdf');
+      await deps.db.service('app_pm_ejar_journey_pdf', { p_payload: { id: s.id, token: claim.token, path: claim.pdf_path, size: pdf.byteLength, sha256: await sha256(pdf) } });
+    },
+  };
+  let state = journeyFromDb(claim.journey);
+  let warnings: Array<Record<string, unknown>> = [];
+  try {
+    const out = await runLeaseJourney({ office: client.forOffice(claim.bo_uuid), pkg: packageFromDb(claim.package), state, store, knownContractIds: claim.known_contract_ids ?? [], now });
+    state = out.state;
+    warnings = out.warnings;
+  } finally {
+    // Release the lease for the next send; a crash leaves the lock to run out (3 minutes) and the saved step to resume.
+    await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb(state, claim.token, true) }).catch(() => undefined);
+  }
+  const view = journeyView(state, now());
+  const code = state.refusal?.code;
+  if (state.status === 'refused' && code === 'ejar_brokerage_missing') return fail(409, 'ejar_brokerage_missing', { owners: state.refusal?.owners ?? [], journey: view });
+  if (state.status === 'refused' && code === 'ejar_refused') return fail(502, 'ejar_refused', { ejar: state.refusal?.ejar, journey: view });
+  if (state.status === 'refused' || state.status === 'archived') return fail(409, code ?? 'ejar_refused', { journey: view });
+  if (state.status === 'failed') return fail(code === 'ejar_refused_locally' ? 422 : 503, code ?? 'ejar_unavailable', { journey: view, ejar: state.refusal?.ejar });
+  return { status: 200, body: { ok: true, journey: view, warnings } };
 }

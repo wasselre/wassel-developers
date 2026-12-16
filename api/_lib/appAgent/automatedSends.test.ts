@@ -91,7 +91,7 @@ describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026
     await c.message('out', 'Assistant reply', 'ai');
     expect(await block(c.chat)).toBeNull();
     // A delivered outbox row whose chat message carries no send_source (an echo that arrived first).
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [c.chat]);
     const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
     await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Happy to help.', actions: [], language: 'en' }));
     await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);
@@ -106,7 +106,7 @@ describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026
 
   it('an unconfirmed reply that reached the customer is the assistant\'s own, not a person\'s (live test, 12 Dec)', async () => {
     const c = await customer();
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [c.chat]);
     const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
     await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Your visit is today at 11 am.', actions: [], language: 'en' }));
     await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);
@@ -129,7 +129,7 @@ describe('automated sends and the assistant pause (A8, decision a on 30 Nov 2026
 
   it('a different text, or a media message, while a reply is unconfirmed still pauses (a person wrote)', async () => {
     const c = await customer();
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [c.chat]);
     const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
     await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Happy to help.', actions: [], language: 'en' }));
     await q(`update app_wa_agent_outbox set status='cancelled' where status='pending' and chat_wid<>$1`, [c.chat]);

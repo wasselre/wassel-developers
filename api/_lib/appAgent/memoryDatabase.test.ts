@@ -88,7 +88,7 @@ const honest = (calls: MemoryCall[] = [], before?: () => Promise<void>) => async
 
 type Seen = { history: string[]; memory: string[]; facts: Record<string, unknown>; gap: boolean; hidden: string[] };
 const claim = async (c: Chat) => {
-  await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.wid]);
+  await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [c.wid]);
   return call<{ id: string; token: string }>('app_wa_agent_claim', {});
 };
 /** One customer message, one real turn, and the assistant's reply in the chat. Returns what the model was shown. */

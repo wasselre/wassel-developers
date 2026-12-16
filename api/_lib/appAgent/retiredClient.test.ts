@@ -48,7 +48,7 @@ async function customer(otherNumber = false) {
 async function turnFor(c: Awaited<ReturnType<typeof customer>>, body: string) {
   const id = await c.message(body);
   await service(() => call('app_wa_agent_enqueue', LINE, id));
-  await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [c.chat]);
+  await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [c.chat]);
   const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
   const snapshot = await service(() => call('app_wa_agent_context', job.id, job.token)) as Record<string, unknown>;
   const ctx = { ...snapshot, language: 'en', profiles: [], settings: { ...DEFAULT_ASSISTANT_SETTINGS } } as unknown as AgentContext;

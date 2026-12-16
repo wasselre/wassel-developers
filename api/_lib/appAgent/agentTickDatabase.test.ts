@@ -47,7 +47,7 @@ const clear = () => db.exec(`update app_wa_agent_jobs set status='suppressed' wh
 async function queuedTurn() {
   const c = await customer();
   await service(() => call('app_wa_agent_enqueue', LINE, c.message));
-  await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1`, [c.chat]);
+  await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where chat_wid=$1 or status='queued'`, [c.chat]);
   return c;
 }
 /** A committed turn whose reply waits in the outbox. */
@@ -84,7 +84,7 @@ describe('the timer is inert without work or without its secret', () => {
     expect((await service(() => call('app_wa_agent_enqueue', LINE, c.message)) as { queued: boolean }).queued).toBe(true);
     // The debounce has not passed yet: nothing the claim would take.
     expect(await due()).toBe(false);
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where chat_wid=$1 or status='queued'`, [c.chat]);
     expect(await due()).toBe(true);
     expect(await tick()).toBe(1);
     const [post] = await q<{ url: string; headers: Record<string, string>; body: unknown }>('select * from net_posts');
@@ -94,7 +94,7 @@ describe('the timer is inert without work or without its secret', () => {
   it('posts nothing without the secret, or without the address, even with work due', async () => {
     const c = await customer();
     await service(() => call('app_wa_agent_enqueue', LINE, c.message));
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where chat_wid=$1 or status='queued'`, [c.chat]);
     expect(await due()).toBe(true);
     await db.exec(`delete from vault.decrypted_secrets where name='wa_agent_tick_secret'`);
     expect(await tick()).toBe(0);
@@ -106,7 +106,7 @@ describe('the timer is inert without work or without its secret', () => {
   it('is not due for a turn on a dead line, or behind a turn already running in that chat', async () => {
     const c = await customer();
     await service(() => call('app_wa_agent_enqueue', LINE, c.message));
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where chat_wid=$1 or status='queued'`, [c.chat]);
     await q(`insert into app_whatsapp_line_state(session_name,status,status_at,down_since) values($1,'STOPPED',now(),now())
       on conflict (session_name) do update set down_since=now(), status='STOPPED'`, [LINE]);
     expect(await due()).toBe(false);
@@ -120,7 +120,7 @@ describe('the timer is inert without work or without its secret', () => {
   it('is due for a pending delivery, but not one held behind an uncertain send', async () => {
     const c = await customer();
     await service(() => call('app_wa_agent_enqueue', LINE, c.message));
-    await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1`, [c.chat]);
+    await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where chat_wid=$1 or status='queued'`, [c.chat]);
     const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
     await service(() => call('app_wa_agent_commit', job.id, job.token, { reply: 'Happy to help.', actions: [], language: 'en' }));
     expect(await scalar(`select count(*)::int from app_wa_agent_outbox where chat_wid=$1 and status='pending'`, [c.chat])).toBeGreaterThan(0);

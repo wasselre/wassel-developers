@@ -44,7 +44,7 @@ async function customer(options: { phone?: string; line?: string; body?: string;
 }
 const enqueue = (id: string, line = LINE) => service(() => call('app_wa_agent_enqueue', line, id)) as Promise<{ queued: boolean; reason?: string; blocked_by?: string }>;
 async function claim(chat: string) {
-  await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [chat]);
+  await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end where status='queued'`, [chat]);
   return service(() => call('app_wa_agent_claim')) as Promise<{ id: string; token: string }>;
 }
 const commit = (job: { id: string; token: string }, plan: unknown) => service(() => call('app_wa_agent_commit', job.id, job.token, plan));

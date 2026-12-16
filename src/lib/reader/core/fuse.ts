@@ -529,6 +529,17 @@ const DISAGREES: Readonly<Record<string, string>> = {
  *  washroom rule anyway, so they never block a unit (business review S1). */
 const disagreementFlag = (key: string, counted: boolean): string | null => (key === 'bathrooms' && counted ? null : DISAGREES[key] ?? null);
 
+/** Two model names for one type: one is the other with more words ("1 BEDROOM" and "1 BEDROOM - TYPE 3"), word for
+ *  word, so "A" and "A1" stay two models (gap review r3, 2). */
+function sameModel(a: unknown, b: unknown): boolean {
+  const words = (v: unknown): string[] => String(v ?? '').toUpperCase().split(/[^A-Z0-9\u0600-\u06FF]+/).filter(Boolean);
+  const [x, y] = [words(a), words(b)];
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (!short.length) return false;
+  for (let i = 0; i + short.length <= long.length; i++) if (short.every((w, k) => long[i + k] === w)) return true;
+  return false;
+}
+
 const unitKey = (building: string | null, code: string, floor: string | null = null): string =>
   `${building ? `b${building}-` : ''}${floor ? `f${floor}-` : ''}u${code}`;
 
@@ -796,7 +807,8 @@ function fromNamedUnits(sources: readonly SourcePage[], units: Map<string, Propo
         known.evidence.unit_area = [...(known.evidence.unit_area ?? []), { ...areaEvidence, value: incoming.unit_area }];
       }
       // The more specific model name ("1 BEDROOM - TYPE 3" over "1 BEDROOM") is kept.
-      if (known && named.model && known.data.unit_model && named.model.length > String(known.data.unit_model).length && named.model.toUpperCase().includes(String(known.data.unit_model).toUpperCase())) {
+      // Whole words only: "A" is not "A1" (gap review r3).
+      if (known && named.model && known.data.unit_model && named.model.length > String(known.data.unit_model).length && sameModel(named.model, known.data.unit_model)) {
         known.data.unit_model = named.model;
         known.evidence.unit_model = [evidence];
       }
@@ -828,7 +840,11 @@ function fromNamedUnits(sources: readonly SourcePage[], units: Map<string, Propo
           if (measured && !fromWalls) known.conflicts = known.conflicts.filter((c) => c !== 'area_measured_not_printed');
           const wallNote = fromWalls ? wallNotes[field] : undefined;
           if (wallNote && !known.conflicts.includes(wallNote)) known.conflicts.push(wallNote);
-        } else if (!fromWalls && field !== 'unit_area' && field !== 'bedrooms') {
+        } else if (field === 'bathrooms' && !fromWalls && (known.evidence.bathrooms ?? []).some((e) => e.measured)) {
+          // A printed bathroom count replaces one counted on a plan, in either page order, with no flag (gap review r3, 1).
+          known.data.bathrooms = value as number;
+          known.evidence.bathrooms = [evidence];
+        } else if (!fromWalls && field !== 'unit_area' && field !== 'bedrooms' && !(field === 'unit_model' && sameModel(value, current))) {
           // Two text-read files in one reading that give this unit another printed price, status, model, kind, floor or
           // bathroom count: both are shown and the person picks (gap review r2, blocker; areas and bedrooms have their
           // own checks above).

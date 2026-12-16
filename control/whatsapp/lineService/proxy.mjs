@@ -281,7 +281,8 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   const currentId = typeof current?.proxy?.id === 'string' || typeof current?.proxy?.id === 'number' ? String(current.proxy.id) : '';
   if (currentId) {
     const exit = await proxyExit(duoplus, phone.duoplus_id, { ipScanChannel: settings.ipScanChannel });
-    if (!exit) return fail('proxy_check_failed');
+    // Only a live check counts here: DuoPlus's last saved reading (`source: phone_info`) can say Saudi for a dead proxy.
+    if (!exit || exit.source === 'phone_info') return fail('proxy_check_failed');
     if (String(exit.country ?? '').trim().toLowerCase() !== SAUDI) return fail('proxy_not_saudi');
     const kept = { mode: 'kept', country: SAUDI, set_by: 'kept', proxy_id: currentId.slice(0, 64), exit_ip: exit.ip ?? null, checked_at: new Date().toISOString() };
     try { await saveProxyNote(db, order.id, kept); } catch { /* the note is for people only */ }

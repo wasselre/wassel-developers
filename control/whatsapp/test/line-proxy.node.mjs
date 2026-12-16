@@ -5,7 +5,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { runRetries, startLineAutomation } from '../lineService/index.mjs';
+import { runResumes, runRetries, startLineAutomation, sweepAdb } from '../lineService/index.mjs';
 import {
   DEFAULT_PORTS, PHONE_LOCALE, PROXY_HOST, choosePort, proxySecretName, proxySettings, setPhoneProxy,
 } from '../lineService/proxy.mjs';
@@ -504,8 +504,8 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   });
   const run = harness({ duoplus });
   assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...run }), { status: 'waiting_for_code' });
-  // Identity, the current proxy (none), the check, initProxy, identity again, then the wait for the cloud IP (list).
-  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/cloudPhone/info', '/api/v1/cloudPhone/list']);
+  // Identity, the current proxy (none), the check, initProxy, identity again, the real power status, then the wait for the cloud IP (list).
+  assert.deepEqual(sent.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/cloudPhone/info', '/api/v1/cloudPhone/status', '/api/v1/cloudPhone/list']);
   const init = sent[3].body.images[0];
   assert.deepEqual(init.locale, { country: 'SA', timezone: 'Asia/Riyadh', language: 'en-GB' });
   assert.deepEqual([init.brand, init.model], [IDENTITY.brand, IDENTITY.model], 'the client passes brand and model through');
@@ -545,7 +545,7 @@ test('through the real DuoPlus client: the documented request shapes, and dry-ru
   });
   const reusedRun = harness({ duoplus: reusedClient });
   assert.deepEqual(await startLineAutomation({ db, order: await newOrder(), ...reusedRun }), { status: 'waiting_for_code' });
-  assert.deepEqual(reused.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/proxy/add', '/api/v1/cloudPhone/update', '/api/v1/cloudPhone/info', '/api/v1/cloudPhone/list']);
+  assert.deepEqual(reused.map((call) => call.path), ['/api/v1/cloudPhone/info', '/api/v1/cloudPhone/info', '/api/v1/proxy/check', '/api/v1/cloudPhone/initProxy', '/api/v1/proxy/add', '/api/v1/cloudPhone/update', '/api/v1/cloudPhone/info', '/api/v1/cloudPhone/status', '/api/v1/cloudPhone/list']);
   assert.deepEqual(reused[5].body, { images: [{ image_id: 'SYN-REAL-405', proxy: { id: 'foW91', dns: 1 } }] });
 
   // No fetch: the client stays dry-run, so nothing is confirmed and the phone is not touched.
@@ -610,4 +610,48 @@ test('fix 3 (16 Dec): the robot opens ADB on the order\'s phone before the scree
   const result = await startLineAutomation({ db, order: await newOrder(), ...failing });
   assert.equal(result.status, 'needs_help');
   assert.deepEqual(adbCalls.map(([c]) => c), ['openAdb', 'closeAdb']);
+});
+
+test('ADB sweep (16 Dec): an ADB left open by a killed run is closed on our own phones only; a run that just opened it is left alone', async () => {
+  await stockPhone('SYN-SWEEP-LEFT');
+  await stockPhone('SYN-SWEEP-BUSY');
+  const busy = await newOrder();
+  await q("UPDATE public.wa_phones SET line_order_id = $1 WHERE duoplus_id = 'SYN-SWEEP-BUSY'", [busy.id]);
+  await q(`INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, detail) VALUES ($1, 'adb:open:t', 'internal', 'adb', '{"action":"open"}')`, [busy.id]);
+  const closed = [];
+  const duoplus = {
+    async list(body) { return { list: [...body.image_id.map((id) => ({ id, adb_status: id.startsWith('SYN-SWEEP') ? 1 : 0 })), { id: 'NOT-OURS', adb_status: 1 }] }; },
+    async closeAdb(ids) { closed.push(...ids); return { success: ids, fail: [] }; },
+  };
+  assert.deepEqual(await sweepAdb({ db, duoplus }), ['SYN-SWEEP-LEFT']);
+  assert.deepEqual(closed, ['SYN-SWEEP-LEFT']);
+});
+
+test('fix 1 (review): a phone still starting when the run ends is not handed to a person; the nocode timer starts it again', async () => {
+  let up = false;
+  const starting = () => Object.assign(fakeDuoPlus(), {
+    async status(ids) { return { list: [{ id: ids[0], status: up ? 1 : 10 }] }; },
+    async list(body) { return { list: [{ id: body.image_id[0], status: up ? 1 : 10, ...(up ? { ip: '198.51.100.7' } : {}) }] }; },
+  });
+  await stockPhone('SYN-SLOW');
+  const order = await newOrder();
+  const run = harness({ duoplus: starting() });
+  const slow = { cloudIpTimeoutMs: 0, sleep: async () => {} };
+  const first = await startLineAutomation({ db, order, ...run, power: slow });
+  assert.deepEqual(first, { status: 'starting', resumes: 1 });
+  assert.deepEqual(run.callbacks, [], 'no hand-over and no phone_ready yet');
+  const marked = await orderRow(order.id);
+  assert.equal(typeof marked.automation.resume_start_at, 'string');
+  assert.equal(marked.automation.start_resumes, 1);
+
+  // Not before 30 s; then taken once, and the phone that is up now goes on to the number step.
+  assert.deepEqual(await runResumes({ db, automation: { ...run.automation, duoplus: starting(), power: slow }, advanceOrder: run.advanceOrder }), []);
+  await q(`UPDATE public.wa_line_service_orders SET automation = automation || '{"resume_start_at":"2000-01-01T00:00:00Z"}'::jsonb WHERE id = $1`, [order.id]);
+  up = true;
+  const resumed = await runResumes({ db, automation: { ...run.automation, duoplus: starting(), power: slow }, advanceOrder: run.advanceOrder, companies: ['alpha'] });
+  assert.deepEqual(resumed, [{ order: order.id, status: 'waiting_for_code' }]);
+  assert.deepEqual(run.callbacks.map((call) => call.state), ['phone_ready', 'number_sent', 'waiting_for_code']);
+  assert.equal('resume_start_at' in (await orderRow(order.id)).automation, false);
+  // Another company's order is never taken.
+  assert.deepEqual(await runResumes({ db, automation: run.automation, advanceOrder: run.advanceOrder, companies: [] }), []);
 });

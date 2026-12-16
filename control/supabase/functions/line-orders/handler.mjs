@@ -36,7 +36,7 @@
  * automatic retry from that step (hq_wa_line_retry), which then starts in a fresh run. Nothing is killed silently.
  */
 import {
-  advance, companyForRequest, companyOrderState, exitLoggerIn, exitProbeFor, receive, requestGatewayPairingCode, runNoCode, runRetries,
+  advance, companyForRequest, companyOrderState, exitLoggerIn, exitProbeFor, receive, requestGatewayPairingCode, runNoCode, runResumes, runRetries, sweepAdb,
   startLineAutomation, syncLiveOrders,
 } from '../../../whatsapp/lineService/index.mjs';
 import { proxyExit } from '../../../whatsapp/lineService/proxy.mjs';
@@ -346,7 +346,7 @@ async function automationFor({ deps, switches, allowed }) {
     // The phone's proxy exit (IP, city, region only) is logged on the order before each step.
     logExit: exitLoggerIn(deps.db, exitProbeFor(deps.db, duoplus)),
     runOptions: screenHelperOptions({ deps, switches }),
-    // HQ's choice per Control (line_service_settings.verification.call_fallback), off unless exactly true: when WhatsApp
+    // One Control-wide setting (line_service_settings.verification.call_fallback), off unless exactly true: when WhatsApp
     // will not send an SMS, or none came after no_code_minutes, the code is asked for by one voice call.
     callFallback: settings.verification?.call_fallback === true,
     noCodeMinutes: Number(settings.verification?.no_code_minutes) || undefined,
@@ -437,9 +437,14 @@ async function runTimer(job, deps, switches) {
     const allowed = (slug) => switches.automationCompanies.has(slug);
     const automation = switches.automationCompanies.size > 0 ? await automationFor({ deps, switches, allowed }) : null;
     if (!automation) return { status: 503, body: { error: 'automation off', job } };
-    if (!automation.callFallback) return { status: 200, body: { ok: true, job, skipped: 'call_fallback_off' } };
-    automation.defer(() => runNoCode({ db, automation, advanceOrder: advancer(deps), minutes: automation.noCodeMinutes, limit: 1 }));
-    return { status: 202, body: { ok: true, job, accepted: true } };
+    const companies = [...switches.automationCompanies];
+    // First the orders whose phone was still starting when their run ended; then (only with the call fallback on)
+    // the orders still waiting for an SMS code. One background run.
+    automation.defer(async () => [
+      ...await runResumes({ db, automation, advanceOrder: advancer(deps), limit: 1, companies }),
+      ...(automation.callFallback ? await runNoCode({ db, automation, advanceOrder: advancer(deps), minutes: automation.noCodeMinutes, limit: 1, companies }) : []),
+    ]);
+    return { status: 202, body: { ok: true, job, accepted: true, ...(automation.callFallback ? {} : { call_fallback: 'off' }) } };
   }
   if (job === 'live') {
     // Orders the company moved to live by itself (its gateway reported WORKING): closed here too.
@@ -501,7 +506,14 @@ async function runTimer(job, deps, switches) {
       }
     };
     if (typeof db.transaction === 'function') await db.transaction(save); else await save(db);
-    return { status: 200, body: { ok: true, job, sessions: Object.keys(result.state).length, changes: result.changes.length } };
+    // Safety net for ADB (16 Dec 2026): a robot run killed before its `finally` leaves ADB open; close it here.
+    let adbClosed = [];
+    if (switches.duoplusApiKey) {
+      const settings = await lineSettings(db);
+      const duoplus = createDuoPlusClient({ apiKey: switches.duoplusApiKey, fetchImpl: deps.fetch, settings, db, actor: 'edge:line-orders:adb-sweep' });
+      try { adbClosed = await sweepAdb({ db, duoplus }); } catch { adbClosed = []; }
+    }
+    return { status: 200, body: { ok: true, job, sessions: Object.keys(result.state).length, changes: result.changes.length, ...(adbClosed.length ? { adb_closed: adbClosed.length } : {}) } };
   }
   if (job === 'usage') {
     if (!switches.dataImpulse) return { status: 503, body: { error: 'not configured', job } };

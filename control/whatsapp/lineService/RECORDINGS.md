@@ -79,7 +79,7 @@ A fresh install on phone sCNkG, a real Saudi number, recorded with the robot's o
 | `confirm_number` | `confirm-number` | Yes |
 | `missed_call_offer` | `missed-call-offer` | "Verify another way" (never grants call permissions) |
 | `verify_method` | `verify-method`, `verify-method.sms-used` | Receive SMS, Continue, **once**. If the sheet comes back, or SMS says "Try again in …", a person takes over. Run 5 switched method three times in minutes and WhatsApp blocked the login. This sheet used to be misread as `too_many_attempts` |
-| `sms_failed` | `sms-failed` | Hands over (`sms_not_sent`); "Try another way" is never tapped |
+| `sms_failed` | `sms-failed` | Hands over (`sms_limited`, 16 Dec 2026; was `sms_not_sent`); "Try another way" is never tapped |
 | `login_blocked` | `login-blocked` | Hands over (`whatsapp_login_blocked`); HQ's automatic retry is refused for it |
 | `code_entry` (code sent to the old phone) | `code-entry.other-phone` | Types the client's code; if the screen then asks for another code, the client is asked again (`second_code`) |
 | `allow_access` | `allow-access` | Skip |

@@ -159,3 +159,13 @@ test('fix 4: no SMS came (nocode timer): "Didn\'t receive code?" → Voice call,
   assert.deepEqual(calls, [{ state: 'waiting_for_code', detail: { reason: 'voice_call' } }]);
 });
 
+
+test('16 Dec: a phone still on another number\'s code screen is not taken as this order\'s code request', async () => {
+  const left = () => phone({ code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'code');
+  const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
+  const other = await runStep(left(), 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([other.status, other.reason], ['needs_help', 'whatsapp_holds_other_number']);
+  // The same number the screen shows (a re-order of that number) still counts as the code requested.
+  const same = await runStep(left(), 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
+  assert.deepEqual([same.status, same.outcome], ['done', 'code_requested']);
+});

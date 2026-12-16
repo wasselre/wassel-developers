@@ -45,6 +45,16 @@ export function smsOffered(nodes) {
   return methodOffered(nodes, SMS_ROW);
 }
 
+/** Does the code screen name this phone number (digits of any text ending in the national number)? */
+export function codeScreenShows(nodes, phone) {
+  const national = String(phone?.national ?? '');
+  if (!national) return false;
+  return (Array.isArray(nodes) ? nodes : []).some((node) => {
+    const digits = String(node.text ?? '').replace(/\D/g, '');
+    return digits.length >= national.length && digits.endsWith(national);
+  });
+}
+
 const VOICE_ROW = /^Voice call$/i;
 
 /** The "Voice call" row label on the "Choose how to verify" sheet (recorded 6 Dec 2026), or null. */
@@ -246,7 +256,13 @@ export async function runStep(device, step, input = {}, {
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {
-        if (screen.name === 'code_entry') return { status: 'done', outcome: 'code_requested', trace };
+        if (screen.name === 'code_entry') {
+          // 16 Dec 2026: a phone left on "Verifying your number" for an earlier order opens straight on the code screen.
+          // Before this order's number was typed, the code screen counts only when it shows this order's number;
+          // another number means WhatsApp on the phone is not fresh, and nothing is typed.
+          if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+          return { status: 'done', outcome: 'code_requested', trace };
+        }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
         if (screen.name === 'phone_entry') {

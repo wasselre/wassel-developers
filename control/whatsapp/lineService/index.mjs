@@ -507,7 +507,10 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
   }
   if (!internet.ok) return handOver({ ...base, step: PROXY_STEP, result: { reason: internet.reason } });
   let starting = false;
-  if (phone.power_status !== 'on') {
+  // The row's power_status is only a note: DuoPlus's real status decides (a row left 'on' for a phone that is off would
+  // skip the power-on and wait for nothing).
+  const real = await phoneStatus(duoplus, phone.duoplus_id);
+  if (phone.power_status !== 'on' || (real !== null && real !== 1 && real !== 10)) {
     const powered = await powerPhoneOn({ duoplus, phone, power });
     if (!powered.ok) return handOver({ ...base, step: 'power_on', result: { reason: powered.reason } });
     starting = powered.starting === true;
@@ -515,9 +518,23 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
       try { await db.query(`UPDATE public.wa_phones SET power_status = 'on', updated_at = now() WHERE id = $1`, [phone.id]); } catch { /* the row's note only */ }
     }
   }
-  // Run 1 of test B (16 Dec 2026): a phone just switched on has no cloud IP for a while (DuoPlus status 10), and the
-  // device could not be reached, so the order went to a person 15 s after the order. Wait for status 1 and an IP first.
+  // Run 1 of test B (16 Dec 2026): a phone just switched on has no cloud IP for a while (DuoPlus status 10 for about
+  // 6.5 minutes that day), and the device could not be reached, so the order went to a person 15 s after the order.
+  // Wait for status 1 and an IP first. A phone still starting when this run's time is up is not handed to a person:
+  // the order is marked to start again (the `nocode` timer's resume, every minute), at most START_RESUMES times.
   if (!await waitForCloudIp(duoplus, phone.duoplus_id, power, automation.deadline)) {
+    const resumes = Number(order.automation?.start_resumes ?? 0) || 0;
+    const stillStarting = [10, 11].includes(await phoneStatus(duoplus, phone.duoplus_id));
+    if (stillStarting && resumes < START_RESUMES && db?.query) {
+      await db.query(
+        `UPDATE public.wa_line_service_orders
+            SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('resume_start_at', now()::text, 'start_resumes', $2::integer),
+                updated_at = now()
+          WHERE id = $1`,
+        [order.id, resumes + 1],
+      );
+      return { status: 'starting', resumes: resumes + 1 };
+    }
     return handOver({ ...base, step: 'power_on', result: { reason: 'phone_not_ready' } });
   }
   const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
@@ -830,6 +847,76 @@ export async function requestGatewayPairingCode(order, options = {}) {
   return { ok: true, eventId, code: result.code };
 }
 
+/** Longer than any robot run (worker limit 400 s): an ADB still open after this was left by a run that was killed. */
+export const ADB_STALE_MINUTES = 10;
+
+/**
+ * The safety net behind `withDevice`'s `finally` (a run killed by the worker limit never reaches it): Wassel's own
+ * phones that DuoPlus lists with ADB on, and whose last robot ADB step is not an open from the last 10 minutes, get
+ * closeAdb. Never touches a phone that is not in wa_phones. Answers the phones closed (ids only); never throws.
+ */
+export async function sweepAdb({ db, duoplus, staleMinutes = ADB_STALE_MINUTES, log = adbLoggerIn(db) }) {
+  if (!db?.query || typeof duoplus?.list !== 'function' || typeof duoplus?.closeAdb !== 'function') return [];
+  const ours = (await db.query('SELECT id, duoplus_id, line_order_id FROM public.wa_phones WHERE duoplus_id IS NOT NULL')).rows;
+  if (ours.length === 0) return [];
+  let listed = [];
+  try {
+    const answer = await duoplus.list({ image_id: ours.map((phone) => phone.duoplus_id).slice(0, 100), pagesize: 100 });
+    listed = Array.isArray(answer?.list) ? answer.list : [];
+  } catch { return []; }
+  const closed = [];
+  for (const phone of ours) {
+    const item = listed.find((entry) => entry?.id === phone.duoplus_id);
+    if (Number(item?.adb_status) !== 1) continue;
+    // A robot run that opened ADB in the last minutes is still working: leave it.
+    const recent = phone.line_order_id ? (await db.query(
+      `SELECT detail ->> 'action' AS action FROM public.wa_line_service_events
+        WHERE order_id = $1 AND kind = 'adb' AND at > now() - make_interval(mins => $2)
+        ORDER BY at DESC LIMIT 1`,
+      [phone.line_order_id, staleMinutes],
+    )).rows[0] : null;
+    if (recent?.action === 'open') continue;
+    try {
+      await duoplus.closeAdb([phone.duoplus_id], { apply: true });
+      closed.push(phone.duoplus_id);
+      if (phone.line_order_id) { try { await log({ id: phone.line_order_id }, { step: 'sweep', action: 'close', result: 'closed' }); } catch { /* log only */ } }
+    } catch { /* tried again at the next probe */ }
+  }
+  return closed;
+}
+
+/** How many times a run that found its phone still starting is started again before a person is told. */
+export const START_RESUMES = 3;
+
+/**
+ * Orders whose phone was still starting when their run's time was up (startLineAutomation marked `resume_start_at`):
+ * taken once each (the mark is removed in the same statement), at least 30 s later, and started again from the phone
+ * they hold. Robot companies only.
+ */
+export async function runResumes({ db, automation, advanceOrder, limit = 1, companies = null }) {
+  if (!db?.query || !automation || typeof automation.deviceFor !== 'function') return [];
+  const allowed = Array.isArray(companies) ? companies.filter((slug) => typeof slug === 'string') : null;
+  if (allowed && allowed.length === 0) return [];
+  const rows = (await db.query(
+    `UPDATE public.wa_line_service_orders o
+        SET automation = coalesce(o.automation, '{}'::jsonb) - 'resume_start_at', updated_at = now()
+      WHERE o.id IN (
+        SELECT id FROM public.wa_line_service_orders
+         WHERE queue = 'automation' AND state = 'ordered' AND phone IS NOT NULL
+           AND coalesce(automation, '{}'::jsonb) ? 'resume_start_at'
+           AND (automation ->> 'resume_start_at')::timestamptz < now() - interval '30 seconds'
+           AND ($2::text[] IS NULL OR company = ANY($2::text[]))
+         ORDER BY updated_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+      RETURNING o.*`,
+    [Math.max(1, Math.min(5, limit)), allowed],
+  )).rows;
+  const results = [];
+  for (const order of rows) {
+    results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
+  }
+  return results;
+}
+
 export const NO_CODE_MINUTES = 10;
 
 /**
@@ -837,8 +924,11 @@ export const NO_CODE_MINUTES = 10;
  * Each order is taken once (`automation.no_code_at` is set in the same statement that picks it), and only while the
  * company's call fallback is on; the robot then asks WhatsApp for the code by one voice call (automateNoCode).
  */
-export async function runNoCode({ db, automation, advanceOrder, minutes = NO_CODE_MINUTES, limit = 1 }) {
+export async function runNoCode({ db, automation, advanceOrder, minutes = NO_CODE_MINUTES, limit = 1, companies = null }) {
   if (!db?.query || !automation || typeof automation.deviceFor !== 'function' || automation.callFallback !== true) return [];
+  // Only companies the robot still serves (a company taken off the list is never handed to a person by this timer).
+  const allowed = Array.isArray(companies) ? companies.filter((slug) => typeof slug === 'string') : null;
+  if (allowed && allowed.length === 0) return [];
   const wait = Number.isSafeInteger(minutes) && minutes >= 3 && minutes <= 120 ? minutes : NO_CODE_MINUTES;
   const rows = (await db.query(
     `UPDATE public.wa_line_service_orders o
@@ -848,9 +938,10 @@ export async function runNoCode({ db, automation, advanceOrder, minutes = NO_COD
          WHERE queue = 'automation' AND state = 'waiting_for_code' AND phone IS NOT NULL
            AND updated_at < now() - make_interval(mins => $1)
            AND NOT (coalesce(automation, '{}'::jsonb) ? 'no_code_at')
+           AND ($3::text[] IS NULL OR company = ANY($3::text[]))
          ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,
-    [wait, Math.max(1, Math.min(5, limit))],
+    [wait, Math.max(1, Math.min(5, limit)), allowed],
   )).rows;
   const results = [];
   for (const order of rows) {

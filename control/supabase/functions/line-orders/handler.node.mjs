@@ -445,12 +445,13 @@ test('timers: Bearer from Vault first, then the function\'s own switch per job',
   assert.equal((await handleLineOrders(get, deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 405);
 });
 
-test('nocode timer (16 Dec 2026): does nothing while the call fallback is off; with it on, it accepts and runs in the background', async () => {
+test('nocode timer (16 Dec 2026): resumes starting phones always; asks for voice calls only with the call fallback on', async () => {
   const env = { ...AUTOMATIC, LINE_SERVICE_TIMERS: 'nocode' };
   assert.deepEqual(await json(await handleLineOrders(timerRequest('nocode'), deps(env))), {
-    status: 200, body: { ok: true, job: 'nocode', skipped: 'call_fallback_off' },
+    status: 202, body: { ok: true, job: 'nocode', accepted: true, call_fallback: 'off' },
   });
-  assert.equal(tasks.length, 0);
+  assert.deepEqual(await Promise.all(tasks), [[]]);
+  tasks.length = 0;
   await q(`INSERT INTO public.control_settings(key, value) VALUES ('line_service_settings', $1)
            ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [JSON.stringify({ verification: { call_fallback: true } })]);
   assert.deepEqual(await json(await handleLineOrders(timerRequest('nocode'), deps(env))), {

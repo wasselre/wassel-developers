@@ -3,6 +3,27 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Box } from '../types.ts';
 
+/** Whether the PDF's layers (optional content) show differently on screen and in print, once per document: a layer
+ *  shown on screen but not printed (CAD exports) must stay in the page image (release verifier F2). */
+const layersCache = new WeakMap<object, Promise<boolean>>();
+function layersDiffer(doc: { getOptionalContentConfig: (o?: { intent?: string }) => Promise<unknown> }): Promise<boolean> {
+  let p = layersCache.get(doc);
+  if (!p) {
+    p = (async () => {
+      try {
+        const [screen, print] = await Promise.all([doc.getOptionalContentConfig({ intent: 'display' }), doc.getOptionalContentConfig({ intent: 'print' })]);
+        const groups = (c: unknown): Array<[string, { visible?: boolean }]> => [...((c as { [Symbol.iterator]?: () => Iterator<[string, { visible?: boolean }]> })?.[Symbol.iterator] ? (c as Iterable<[string, { visible?: boolean }]>) : [])];
+        const printed = new Map(groups(print).map(([id, g]) => [id, !!g?.visible]));
+        return groups(screen).some(([id, g]) => printed.get(id) !== !!g?.visible);
+      } catch {
+        return true; // unsure: keep the screen drawing
+      }
+    })();
+    layersCache.set(doc, p);
+  }
+  return p;
+}
+
 export interface RenderedPage {
   /** Pixels per PDF point. */
   scale: number;
@@ -33,9 +54,10 @@ export async function renderPage(doc: PDFDocumentProxy, pageNumber: number, scal
   // with the default intent a reading stood still whenever the person switched tabs (real test, 16 Dec).
   // A markup shown on screen but set not to print (a red line through a sold row) would vanish with 'print': such a page
   // keeps the screen intent (gap review r2, S3).
+  // Comment pop-ups and links never draw ink; form fields (widgets) set not to print would vanish, so they count.
   const annotations = await page.getAnnotations().catch(() => [] as { annotationFlags?: number; subtype?: string }[]);
-  const screenOnly = annotations.some((a: { annotationFlags?: number; subtype?: string }) => a.subtype !== 'Link' && a.subtype !== 'Widget' && !((a.annotationFlags ?? 0) & 4) && !((a.annotationFlags ?? 0) & 2));
-  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport, intent: screenOnly ? 'display' : 'print' }).promise;
+  const screenOnly = annotations.some((a: { annotationFlags?: number; subtype?: string }) => a.subtype !== 'Link' && a.subtype !== 'Popup' && !((a.annotationFlags ?? 0) & 4) && !((a.annotationFlags ?? 0) & 2));
+  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport, intent: screenOnly || (await layersDiffer(doc)) ? 'display' : 'print' }).promise;
   page.cleanup();
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   const png = (): Promise<Blob> => ('convertToBlob' in canvas

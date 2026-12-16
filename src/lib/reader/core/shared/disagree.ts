@@ -16,7 +16,7 @@ function floorAsNumber(value: unknown): number | null {
 }
 /** Text values (model, kind, status, code, building) compared as a person would: case, spaces, dashes and dots,
  *  Arabic letter forms, Arabic-Indic digits and leading zeros of a number ("01" and "1") do not count. */
-const TEXT_KEYS = new Set(['unit_model', 'unit_type', 'unit_status', 'code', 'building']);
+const TEXT_KEYS = new Set(['unit_model', 'unit_type', 'unit_status', 'code', 'building']); // unit-status-ok: compares two files' words, not a sale-status read
 export function textKey(value: unknown): string {
   const s = String(value ?? '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).trim().toUpperCase()
     .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')

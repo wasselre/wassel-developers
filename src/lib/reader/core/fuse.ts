@@ -523,7 +523,7 @@ function unitIdentity(code: string): Pick<UnitData, 'unit_number' | 'developer_u
 const DISAGREES: Readonly<Record<string, string>> = {
   floor: 'listed_on_two_floors', unit_area: 'listed_with_two_areas', bedrooms: 'two_room_counts', bathrooms: 'two_room_counts',
   // Two files in one reading that name the model, kind or status differently (business review of the gaps, S4).
-  unit_model: 'two_models', unit_type: 'two_kinds', unit_status: 'two_statuses',
+  unit_model: 'two_models', unit_type: 'two_kinds', unit_status: 'two_statuses', // unit-status-ok: names the files' status word to compare two sources, not a sale-status read
 };
 /** The flag a value disagreement raises, or null: bathrooms the AI counted on a plan are replaced by the project's
  *  washroom rule anyway, so they never block a unit (business review S1). */

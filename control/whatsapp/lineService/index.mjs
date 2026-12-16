@@ -505,11 +505,19 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
   } catch {
     internet = { ok: false, reason: 'proxy_setup_failed' };
   }
+  // A resumed order that met a worker with too little time left is marked again, not handed over (review, 16 Dec).
+  if (!internet.ok && internet.reason === 'time_budget' && order.automation?.start_resumes) {
+    const again = await markResume(db, order, false);
+    if (again) return again;
+  }
   if (!internet.ok) return handOver({ ...base, step: PROXY_STEP, result: { reason: internet.reason } });
+  // A resumed order's phone may still be starting (DuoPlus status 10): treated as starting, so nothing is tapped
+  // before its screen answers.
   let starting = false;
   // The row's power_status is only a note: DuoPlus's real status decides (a row left 'on' for a phone that is off would
   // skip the power-on and wait for nothing).
   const real = await phoneStatus(duoplus, phone.duoplus_id);
+  if (real === 10 || real === 11) starting = true;
   if (phone.power_status !== 'on' || (real !== null && real !== 1 && real !== 10)) {
     const powered = await powerPhoneOn({ duoplus, phone, power });
     if (!powered.ok) return handOver({ ...base, step: 'power_on', result: { reason: powered.reason } });
@@ -521,19 +529,14 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
   // Run 1 of test B (16 Dec 2026): a phone just switched on has no cloud IP for a while (DuoPlus status 10 for about
   // 6.5 minutes that day), and the device could not be reached, so the order went to a person 15 s after the order.
   // Wait for status 1 and an IP first. A phone still starting when this run's time is up is not handed to a person:
-  // the order is marked to start again (the `nocode` timer's resume, every minute), at most START_RESUMES times.
+  // the order is marked to start again (the `nocode` timer's resume, every minute), for up to START_RESUME_MINUTES.
   if (!await waitForCloudIp(duoplus, phone.duoplus_id, power, automation.deadline)) {
-    const resumes = Number(order.automation?.start_resumes ?? 0) || 0;
-    const stillStarting = [10, 11].includes(await phoneStatus(duoplus, phone.duoplus_id));
-    if (stillStarting && resumes < START_RESUMES && db?.query) {
-      await db.query(
-        `UPDATE public.wa_line_service_orders
-            SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('resume_start_at', now()::text, 'start_resumes', $2::integer),
-                updated_at = now()
-          WHERE id = $1`,
-        [order.id, resumes + 1],
-      );
-      return { status: 'starting', resumes: resumes + 1 };
+    // Anything but a phone that is off (status 2) is given more time: starting, configuring, on without an IP yet, or
+    // unreadable. The limit is time since the first mark (START_RESUME_MINUTES), not a count of runs.
+    const status = await phoneStatus(duoplus, phone.duoplus_id);
+    if (status !== 2) {
+      const again = await markResume(db, order, true);
+      if (again) return again;
     }
     return handOver({ ...base, step: 'power_on', result: { reason: 'phone_not_ready' } });
   }
@@ -885,8 +888,35 @@ export async function sweepAdb({ db, duoplus, staleMinutes = ADB_STALE_MINUTES, 
   return closed;
 }
 
-/** How many times a run that found its phone still starting is started again before a person is told. */
-export const START_RESUMES = 3;
+/** How long (since the first mark) an order whose phone is still starting is started again before a person is told. */
+export const START_RESUME_MINUTES = 15;
+
+/**
+ * Mark an order to be started again by the `nocode` timer (runResumes), logged as an internal event so staff can see
+ * why it waits. Answers `{ status: 'starting', resumes }`, or null when the time limit since the first mark is used up.
+ */
+async function markResume(db, order, count) {
+  if (!db?.query) return null;
+  const first = Date.parse(order.automation?.first_resume_at ?? '') || Date.now();
+  if (Date.now() - first > START_RESUME_MINUTES * 60_000) return null;
+  const resumes = (Number(order.automation?.start_resumes ?? 0) || 0) + (count ? 1 : 0);
+  await db.query(
+    `UPDATE public.wa_line_service_orders
+        SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object(
+              'resume_start_at', now()::text, 'start_resumes', $2::integer, 'first_resume_at', $3::text),
+            updated_at = now()
+      WHERE id = $1`,
+    [order.id, resumes, new Date(first).toISOString()],
+  );
+  try {
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'phone_starting', $3, $4::text::jsonb)`,
+      [order.id, `starting:${randomUUID()}`, order.state ?? null, JSON.stringify({ resumes })],
+    );
+  } catch { /* a log line only */ }
+  return { status: 'starting', resumes };
+}
 
 /**
  * Orders whose phone was still starting when their run's time was up (startLineAutomation marked `resume_start_at`):

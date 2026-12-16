@@ -440,10 +440,12 @@ async function runTimer(job, deps, switches) {
     const companies = [...switches.automationCompanies];
     // First the orders whose phone was still starting when their run ended; then (only with the call fallback on)
     // the orders still waiting for an SMS code. One background run.
-    automation.defer(async () => [
-      ...await runResumes({ db, automation, advanceOrder: advancer(deps), limit: 1, companies }),
-      ...(automation.callFallback ? await runNoCode({ db, automation, advanceOrder: advancer(deps), minutes: automation.noCodeMinutes, limit: 1, companies }) : []),
-    ]);
+    // A resumed start can use the whole run, so the no-SMS step runs only in a run that resumed nothing.
+    automation.defer(async () => {
+      const resumed = await runResumes({ db, automation, advanceOrder: advancer(deps), limit: 1, companies });
+      if (resumed.length || !automation.callFallback) return resumed;
+      return runNoCode({ db, automation, advanceOrder: advancer(deps), minutes: automation.noCodeMinutes, limit: 1, companies });
+    });
     return { status: 202, body: { ok: true, job, accepted: true, ...(automation.callFallback ? {} : { call_fallback: 'off' }) } };
   }
   if (job === 'live') {

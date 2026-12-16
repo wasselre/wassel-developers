@@ -228,9 +228,15 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     return () => window.removeEventListener('beforeunload', warn);
   }, [running]);
 
-  const updateRow = (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[] = []): void => {
-    // A pick settles a field a later file had reopened.
-    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include, decided, reopened: (r.reopened ?? []).filter((f) => !decided.includes(f)) } : r));
+  const updateRow = (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[] = [], pickedFrom?: ReaderRow['alternatives']): void => {
+    // A pick counts only for the list it was made on; it settles a field a later file had reopened (business review r4, 4).
+    const same = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>
+      JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
+    const next = readRef.current.map((r) => {
+      if (r.key !== key) return r;
+      const kept = decided.filter((f) => same(pickedFrom?.[f], r.alternatives?.[f]));
+      return { ...r, edits, include, decided: kept, reopened: (r.reopened ?? []).filter((f) => !kept.includes(f)) };
+    });
     commitRead(next);
     keepDraft(files, next, true);
   };

@@ -83,3 +83,19 @@ describe('business review round 3', () => {
     expect(blockingFlags({ ...row, decided: ['bedrooms', 'bathrooms'] })).not.toContain('two_room_counts');
   });
 });
+
+describe('business review round 4', () => {
+  it('a pick made while a reading runs is asked again when that reading adds a value (1)', () => {
+    const now = base({ decided: ['floor'], edits: { floor: 'اول' }, alternatives: { floor: [{ value: '2' }, { value: '1' }] } });
+    const merged = base({ alternatives: { floor: [{ value: '2' }, { value: '1' }, { value: '3' }] } });
+    const [row] = keepDecisions([merged], [now]);
+    expect(blockingFlags(row!)).toContain('listed_on_two_floors');
+  });
+  it('a newer price list with another price raises two_prices with both prices (2)', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1000000 }, sources: { priceBeforeTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1200000 }, sources: { priceBeforeTax: src('new.pdf'), row: src('new.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['new.pdf']), false);
+    expect(row!.flags).toContain('two_prices');
+    expect(row!.alternatives?.priceBeforeTax?.map((a) => a.value)).toEqual([1000000, 1200000]);
+  });
+});

@@ -276,3 +276,4 @@
 
 /* A field with a "pick the right value" choice takes the whole row, so long options leave no empty space beside them. */
 .reader__fields > .reader__field--wide { grid-column: 1 / -1; }
+.reader__fields > .reader__field--wide > :first-child { max-width: 24rem; }

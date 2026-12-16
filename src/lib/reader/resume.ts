@@ -53,6 +53,8 @@ function identities(row: ReaderRow): string[] {
 const LATER_FILE: Readonly<Record<string, { key: string; flag: string }>> = {
   floor: { key: 'floor', flag: 'listed_on_two_floors' }, area: { key: 'unit_area', flag: 'listed_with_two_areas' },
   bedrooms: { key: 'bedrooms', flag: 'two_room_counts' }, bathrooms: { key: 'bathrooms', flag: 'two_room_counts' },
+  // A newer price list with another price is the disagreement that matters most (business review r4, 2).
+  priceBeforeTax: { key: 'total_price', flag: 'two_prices' }, priceWithTax: { key: 'total_price', flag: 'two_prices' },
 };
 const sameValues = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>
   JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
@@ -127,10 +129,14 @@ export function keepDecisions(rows: ReaderRow[], latest: readonly ReaderRow[]): 
   const decided = new Map(latest.map((r) => [r.key, r]));
   return rows.map((row) => {
     const now = decided.get(row.key);
-    if (!now || (now.edits === row.edits && now.include === row.include && now.decided === row.decided)) return row;
+    if (!now || (now.edits === row.edits && now.include === row.include && now.decided === row.decided && now.reopened === row.reopened)) return row;
     // A pick made earlier counts only for the values it chose between: a merge that added a value drops it (r3, B1).
-    const still = (now.decided ?? []).filter((f) => sameValues(now.alternatives?.[f], row.alternatives?.[f]));
-    return { ...row, edits: now.edits, include: now.include, ...(still.length ? { decided: still } : { decided: undefined }) };
+    const changed = (f: RowField): boolean => !sameValues(now.alternatives?.[f], row.alternatives?.[f]);
+    const still = (now.decided ?? []).filter((f) => !changed(f));
+    // A value typed or picked while the reading ran, then a new value from that reading: it asks again (r4, 1).
+    const reopened = new Set<RowField>([...(row.reopened ?? []), ...(now.reopened ?? [])].filter((f) => !still.includes(f)));
+    for (const f of Object.keys(row.alternatives ?? {}) as RowField[]) if (changed(f) && (f in now.edits || (now.decided ?? []).includes(f))) reopened.add(f);
+    return { ...row, edits: now.edits, include: now.include, decided: still.length ? still : undefined, reopened: reopened.size ? [...reopened] : undefined };
   });
 }
 

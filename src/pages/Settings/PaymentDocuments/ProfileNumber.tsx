@@ -17,4 +17,3 @@ export function ProfileNumber({ row, t, lang }: { row: PaperRow; t: Texts; lang:
     </span>
   );
 }
-

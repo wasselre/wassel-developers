@@ -403,6 +403,8 @@ export async function runStep(device, step, input = {}, {
           // sheet ("Verify another way" → Voice call), once; otherwise Continue sends the SMS now.
           if (state.voiceConfirm) { state.voiceConfirm = false; await tap(screen.nodes, CONTROLS.sendSms); continue; }
           if (state.submitted || state.otherWay) { await poll(); continue; }
+          // After "Try another way" only a voice call's confirm may be pressed here too, never a new SMS.
+          if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
           if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) { state.otherWay = true; await tap(screen.nodes, CONTROLS.sendOtherWay); }
           else { await tap(screen.nodes, CONTROLS.sendSms); state.submitted = true; }
           continue;

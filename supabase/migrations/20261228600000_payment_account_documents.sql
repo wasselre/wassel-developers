@@ -24,6 +24,11 @@
 --   role) reads or writes an object, and only at a path that belongs to a row of this table
 --   (<document id>/<random id>.<ext>). A file opens to a holder of payments.documents.view through a one-minute
 --   signed address the server makes after app_payment_document_file says yes.
+-- * Who signs for the company (app_payment_account.signatory_type): the owner, a signatory under the articles of
+--   association (commercial_contract) or a power of attorney (power_of_attorney), with how many signatories. It adds
+--   the papers the provider's document list names for that case; the provider's own list wins once it arrives.
+-- * The CR number and the VAT number are never typed here: they come from the Company profile
+--   (app_company_profile.commercial_registration and .vat_number), when saved and when sent.
 -- * No AI: these files are not rows of public.files, so the file AI worker, the project reader and every other reader
 --   never see them. They leave the company only to the payment provider.
 --
@@ -65,6 +70,9 @@ CREATE TABLE IF NOT EXISTS public.app_payment_account (
   signature_status text NOT NULL DEFAULT 'unsigned' CHECK (signature_status IN ('unsigned', 'initiated', 'signed')),
   signature_url text CHECK (char_length(signature_url) <= 2000 AND signature_url ~ '^https://[^[:space:]<>"]+$'),
   sent_for_review_at timestamptz,
+  -- Who signs the provider's contract for the company, as the person answered on the page.
+  signatory_type text NOT NULL DEFAULT 'owner' CHECK (signatory_type IN ('owner', 'commercial_contract', 'power_of_attorney')),
+  signatory_count integer NOT NULL DEFAULT 1 CHECK (signatory_count BETWEEN 1 AND 5),
   -- When the provider's review was last read back by a refresh (never the send's own answer). A paper sent before this
   -- that a reason still names needs a new file, however often the same reason comes back.
   reasons_read_at timestamptz,
@@ -107,7 +115,7 @@ REVOKE ALL ON public.app_payment_account, public.app_payment_account_documents F
 GRANT ALL ON public.app_payment_account, public.app_payment_account_documents TO service_role;
 -- Signed-in holders of the view key may read the columns that hold no personal data and no storage path; the details
 -- and the file path are never granted. Writes are not granted at all.
-GRANT SELECT (id, provider_status, reasons, required_documents, documents_complete, signature_status, sent_for_review_at,
+GRANT SELECT (id, provider_status, reasons, required_documents, documents_complete, signature_status, signatory_type, signatory_count, sent_for_review_at,
   reasons_read_at, last_read_at, updated_at) ON public.app_payment_account TO authenticated;
 GRANT SELECT (id, doc_type, doc_index, file_name, file_mime, file_size, state, sent_at, updated_at)
   ON public.app_payment_account_documents TO authenticated;
@@ -193,6 +201,23 @@ BEGIN
   RETURN out;
 END $$;
 
+-- The company's CR or VAT number from its Company profile, when it is one the provider accepts; otherwise null.
+CREATE OR REPLACE FUNCTION app_private.payment_docs_profile_number(p_type text) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v text;
+BEGIN
+  IF p_type = 'commercial_registration' THEN
+    SELECT btrim(p.commercial_registration) INTO v FROM public.app_company_profile p WHERE p.id;
+    RETURN CASE WHEN v ~ '^[17][0-9]{9}$' THEN v END;
+  ELSIF p_type = 'vat_certificate' THEN
+    SELECT btrim(p.vat_number) INTO v FROM public.app_company_profile p WHERE p.id;
+    RETURN CASE WHEN v ~ '^3[0-9]{13}3$' THEN v END;
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION app_private.payment_docs_profile_number(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.payment_docs_profile_number(text) TO service_role;
+
 -- ---------------------------------------------------------------- who
 -- The active person behind a call the server verified.
 CREATE OR REPLACE FUNCTION app_private.payment_docs_actor(p_auth_uid uuid) RETURNS uuid
@@ -251,7 +276,12 @@ BEGIN
       'signature_url', CASE WHEN a.signature_status = 'initiated' THEN a.signature_url END,
       'sent_for_review_at', a.sent_for_review_at,
       'reasons_read_at', a.reasons_read_at,
-      'last_read_at', a.last_read_at),
+      'last_read_at', a.last_read_at,
+      'signatory_type', coalesce(a.signatory_type, 'owner'),
+      'signatory_count', coalesce(a.signatory_count, 1)),
+    -- The company's own numbers from its Company profile (not personal data), as typed there.
+    'company', (SELECT jsonb_build_object('commercial_registration', btrim(p.commercial_registration), 'vat_number', btrim(p.vat_number))
+      FROM public.app_company_profile p WHERE p.id),
     'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id', d.id, 'type', d.doc_type, 'index', d.doc_index, 'details', app_private.payment_doc_masked(d.doc_type, d.details),
         'file', CASE WHEN d.file_path IS NULL THEN NULL ELSE jsonb_build_object('name', d.file_name, 'mime', d.file_mime, 'size', d.file_size) END,
@@ -288,6 +318,13 @@ BEGIN
     IF jsonb_typeof(v) = 'string' AND btrim(v #>> '{}') <> '' THEN v_new := v_new || jsonb_build_object(k, btrim(v #>> '{}')); END IF;
   END LOOP;
   SELECT * INTO v_row FROM public.app_payment_account_documents WHERE doc_type = p_type AND doc_index = coalesce(p_index, 1) FOR UPDATE;
+  -- The CR and VAT numbers come from the Company profile only, never from what was typed.
+  IF p_type IN ('commercial_registration', 'vat_certificate') THEN
+    v_new := v_new - 'number';
+    IF app_private.payment_docs_profile_number(p_type) IS NOT NULL THEN
+      v_new := v_new || jsonb_build_object('number', app_private.payment_docs_profile_number(p_type));
+    END IF;
+  END IF;
   v_merged := coalesce(v_row.details, '{}'::jsonb) || v_new;
   IF NOT app_private.payment_doc_details_ok(p_type, v_merged) THEN
     RAISE EXCEPTION 'details_invalid: %', p_type USING ERRCODE = 'WS422';
@@ -353,7 +390,12 @@ BEGIN
     INTO v_missing
     FROM jsonb_array_elements(a.required_documents) r WHERE jsonb_typeof(r) = 'object';
   RETURN jsonb_build_object('merchant_id', a.provider_merchant_id, 'missing', v_missing,
-    'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'type', d.doc_type, 'index', d.doc_index, 'details', d.details,
+    'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'type', d.doc_type, 'index', d.doc_index,
+        -- The CR and VAT numbers as the Company profile holds them now (none when it holds no valid one).
+        'details', CASE WHEN d.doc_type IN ('commercial_registration', 'vat_certificate')
+          THEN (d.details - 'number') || CASE WHEN app_private.payment_docs_profile_number(d.doc_type) IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object('number', app_private.payment_docs_profile_number(d.doc_type)) END
+          ELSE d.details END,
         'path', d.file_path, 'mime', d.file_mime, 'provider_document_id', d.provider_document_id,
         'requires_upload', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(a.required_documents) r
           WHERE r->>'type' = d.doc_type AND (r->>'requires_upload') = 'false')) ORDER BY d.doc_type, d.doc_index), '[]'::jsonb)
@@ -424,6 +466,22 @@ BEGIN
    WHERE id;
 END $$;
 
+-- Who signs for the company: the owner, a signatory under the articles of association, or a power of attorney, and how
+-- many signatories (1 for the owner). Changing it never deletes a saved paper; the page shows one no longer needed as so.
+CREATE OR REPLACE FUNCTION public.app_payment_signatory_save(p_auth_uid uuid, p_type text, p_count integer DEFAULT 1) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
+BEGIN
+  PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.edit');
+  IF p_type IS NULL OR p_type NOT IN ('owner', 'commercial_contract', 'power_of_attorney') OR coalesce(p_count, 1) NOT BETWEEN 1 AND 5 THEN
+    RAISE EXCEPTION 'signatory_invalid' USING ERRCODE = 'WS422';
+  END IF;
+  INSERT INTO public.app_payment_account(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+  UPDATE public.app_payment_account SET signatory_type = p_type,
+      signatory_count = CASE WHEN p_type = 'owner' THEN 1 ELSE coalesce(p_count, 1) END, updated_at = now()
+   WHERE id;
+END $$;
+
 -- The provider refused Wassel's own connection (its key) or answered in a way the server cannot read: one system alert
 -- for Wassel's team (app_private.lz_alert), with the kind of problem only: no person, detail, key or provider words.
 CREATE OR REPLACE FUNCTION public.app_payment_documents_alert(p_auth_uid uuid, p_problem text) RETURNS void
@@ -450,6 +508,7 @@ REVOKE ALL ON FUNCTION public.app_payment_document_save(uuid, text, integer, jso
   public.app_payment_account_merchant(uuid),
   public.app_payment_document_sent(uuid, uuid, text, text),
   public.app_payment_documents_alert(uuid, text),
+  public.app_payment_signatory_save(uuid, text, integer),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, jsonb),
@@ -459,6 +518,7 @@ GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, 
   public.app_payment_account_merchant(uuid),
   public.app_payment_document_sent(uuid, uuid, text, text),
   public.app_payment_documents_alert(uuid, text),
+  public.app_payment_signatory_save(uuid, text, integer),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) TO service_role;
 

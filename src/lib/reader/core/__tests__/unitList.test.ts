@@ -290,6 +290,36 @@ describe('a schedule whose header words come one item at a time', () => {
   });
 });
 
+describe('a price list whose flats are numbered again on every floor', () => {
+  const h = (str: string, x: number) => at(str, x, 100, str.length * 6, 10, 10);
+  const r = (str: string, x: number, y: number) => at(str, x, y, str.length * 5, 9, 9);
+  // Fake figures in the layout of a tower price list: Floor | Flat | Area (sq.m) | Price.
+  const items = [
+    h('Floor', 40), h('Flat', 100), h('Area (sq.m)', 160), h('Price', 280),
+    r('12', 40, 120), r('1', 100, 120), r('40.5', 160, 120), r('1,000,000', 280, 120),
+    r('11', 40, 135), r('1', 100, 135), r('40.5', 160, 135), r('990,000', 280, 135),
+    r('11', 40, 150), r('2', 100, 150), r('38.0', 160, 150), r('950,000', 280, 150),
+  ];
+  const units = readNamedUnits(pageOf({ text: items }), null, facts(items), false);
+
+  it('keeps flat 1 of floor 12 and flat 1 of floor 11 as two homes', () => {
+    expect(units.map((u) => `${u.floor}/${u.code}`)).toEqual(['12/1', '11/1', '11/2']);
+    expect(units.map((u) => u.perFloor)).toEqual([true, true, false]);
+  });
+
+  it('leaves a code that already carries its floor keyed by the code alone', () => {
+    const coded = [
+      h('Floor', 40), h('Unit', 100), h('Area (sq.m)', 160),
+      r('1', 40, 120), r('A101', 100, 120), r('80', 160, 120),
+      r('2', 40, 135), r('A201', 100, 135), r('80', 160, 135),
+      r('3', 40, 150), r('A301', 100, 150), r('80', 160, 150),
+    ];
+    const read = readNamedUnits(pageOf({ text: coded }), null, facts(coded), false);
+    expect(read.map((u) => u.code)).toEqual(['A101', 'A201', 'A301']);
+    expect(read.some((u) => u.perFloor)).toBe(false);
+  });
+});
+
 describe('floor titles written number first', () => {
   it('reads podium levels by name and a number before the word', () => {
     expect(facts([at('PODIUM 3 FLOOR PLAN', 0, 0, 200, 20, 20)]).floor?.value).toBe('PODIUM 3');

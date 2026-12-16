@@ -289,6 +289,12 @@ export function readUnitTables(page: PageData, used: Set<TextItem>): NamedUnit[]
         perFloor: false,
       });
     }
+    // A table that prints the same unit number on several floors ("Floor 40 | Unit 1", "Floor 39 | Unit 1",
+    // as Hong Kong price lists do) numbers each floor from 1 again: those are different homes, so their
+    // floor becomes part of who they are. A code printed once keeps matching other files by the code alone.
+    const floorsOf = new Map<string, Set<string>>();
+    for (const u of units) if (u.floor) floorsOf.set(`${u.building ?? ''}|${u.code}`, (floorsOf.get(`${u.building ?? ''}|${u.code}`) ?? new Set()).add(u.floor));
+    for (const u of units) if ((floorsOf.get(`${u.building ?? ''}|${u.code}`)?.size ?? 0) > 1) u.perFloor = true;
     if (units.length >= MIN_ROWS) {
       out.push(...units);
       for (const row of rows.slice(end + 1, j)) for (const cell of row) for (const item of page.text) if (item.box === cell.box) used.add(item);

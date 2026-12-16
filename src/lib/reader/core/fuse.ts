@@ -514,6 +514,25 @@ function unitIdentity(code: string): Pick<UnitData, 'unit_number' | 'developer_u
   return { unit_number: winged ? Number(winged[1]) : null, developer_unit_code: code };
 }
 
+/** A second file that gives a known unit another value for one of these raises this flag (person decides). */
+const DISAGREES: Readonly<Record<string, string>> = { floor: 'listed_on_two_floors', unit_area: 'listed_with_two_areas', bedrooms: 'two_room_counts', bathrooms: 'two_room_counts' };
+const FLOOR_WORDS = ['ارضي', 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر'];
+/** A floor as a number: "2", «الثاني», «ثاني», "G" and «أرضي» (0) compare equal to their number. */
+function floorAsNumber(value: unknown): number | null {
+  const s = String(value ?? '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).trim().toUpperCase().replace(/[أإآ]/g, 'ا').replace(/^ال/, '');
+  if (!s) return null;
+  if (/^(G|GF|GROUND)$/.test(s)) return 0;
+  const word = FLOOR_WORDS.indexOf(s);
+  if (word >= 0) return word;
+  const n = /-?\d+/.exec(s);
+  return n ? Number(n[0]) : null;
+}
+function differs(key: string, a: unknown, b: unknown): boolean {
+  if (key === 'floor') { const x = floorAsNumber(a), y = floorAsNumber(b); return x !== null && y !== null && x !== y; }
+  if (key === 'unit_area') return Number(a) > 0 && Number(b) > 0 && Math.abs(Number(a) - Number(b)) > Math.max(0.05, Number(a) * 0.005);
+  return Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) !== Number(b);
+}
+
 const unitKey = (building: string | null, code: string, floor: string | null = null): string =>
   `${building ? `b${building}-` : ''}${floor ? `f${floor}-` : ''}u${code}`;
 
@@ -1126,6 +1145,11 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');
           known.evidence[key] = [...(known.evidence[key] ?? []), evidence];
+        } else if (DISAGREES[key] && differs(key, current, value)) {
+          // Two files give the same unit different values: the first is kept, the other is shown beside it, and the
+          // flag stops the unit being saved in bulk, so a person decides (Rayyan, 15 Dec: never silently pick one).
+          if (!known.conflicts.includes(DISAGREES[key]!)) known.conflicts.push(DISAGREES[key]!);
+          known.evidence[key] = [...(known.evidence[key] ?? []), roomEvidence[key]?.[0] ?? evidence];
         }
       }
       }

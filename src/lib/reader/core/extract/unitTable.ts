@@ -25,7 +25,8 @@ const ROLES: ReadonlyArray<[Role, RegExp]> = [
   ['block', /^BLOCK$|^BUILDING$|^TOWER$|^BLDG\.?$|^(?:ال)?عماره$|^(?:ال)?مبني$|^(?:ال)?برج$/],
   ['bedrooms', /^(?:NO\.?\s*OF\s*)?BED(?:ROOM)?S?$|^BR$|^BEDS?\s*\/?\s*BR$|غرف\s*(?:ال)?نوم/],
   ['bathrooms', /^(?:NO\.?\s*OF\s*)?BATH(?:ROOM)?S?$|^WC$|^TOILETS?$|دورات\s*(?:ال)?مياه|^حمامات$/],
-  ['price', /PRICE|^SAR$|^AED$|^(?:ال)?سعر|ريال/],
+  // «الأسعار» (prices) comes out of PDFs as «األسعار» (the lam-alef ligature split), folded «االسعار».
+  ['price', /PRICE|^SAR$|^AED$|^(?:ال)?سعر|^(?:ا?ال)?اسعار$|ريال/],
   ['status', /^STATUS$|AVAILABILITY|^(?:ال)?حاله$/],
   ['area', /AREA|^GIA$|^NIA$|SQ\.?\s*M|SQM|SQ\.?\s*FT|^(?:ال)?مساحه/],
 ];
@@ -277,7 +278,8 @@ export function readUnitTables(page: PageData, used: Set<TextItem>): NamedUnit[]
         areaM2: area?.value ?? null,
         areaPrinted: area ? `${columns.find((c) => c.role === 'area')?.header ?? 'Area'}: ${areaText}` : null,
         price: price !== null && price > 0 ? price : null,
-        status: statusOfCell(joined(cells.get('status'))),
+        // Price lists without a status column write the status in the price cell («الوحدة مباعة», "SOLD").
+        status: statusOfCell(joined(cells.get('status'))) ?? (price === null ? statusOfCell(priceText) : null),
         printed: row.map((c) => c.text).join(' | ').slice(0, 160),
         box: { x0: Math.min(...row.map((c) => c.box.x0)), y0: Math.min(...row.map((c) => c.box.y0)), x1: Math.max(...row.map((c) => c.box.x1)), y1: Math.max(...row.map((c) => c.box.y1)) },
         source: 'table',

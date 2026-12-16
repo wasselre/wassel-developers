@@ -27,8 +27,10 @@ export interface PaymentDisputesApi {
   read(): Promise<DisputesRead>;
   /** `onProgress` gets 0–100 while a file travels; `signal` cancels it (P9.3). */
   addProof(proof: ProofInput, language: 'ar' | 'en', onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<void>;
-  /** The pack as a file, for the browser to save. */
-  pack(kind: PaymentKind, paymentId: string, language: 'ar' | 'en'): Promise<{ blob: Blob; fileName: string }>;
+  /** The pack as a file, for the browser to save, and how many proof files did not fit in it. */
+  pack(kind: PaymentKind, paymentId: string, language: 'ar' | 'en'): Promise<{ blob: Blob; fileName: string; leftOut: number }>;
+  /** Capture again: the server reads the payment back from the payment provider and fills what is missing. */
+  recapture(kind: PaymentKind, paymentId: string, language: 'ar' | 'en'): Promise<void>;
 }
 
 const say = (language: 'ar' | 'en', ar: string, en: string) => (language === 'ar' ? ar : en);
@@ -112,12 +114,30 @@ export const paymentDisputesApi: PaymentDisputesApi = {
     }
     if (res.ok && res.headers.get('Content-Type')?.includes('application/zip')) {
       const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'dispute-pack.zip';
-      return { blob: await res.blob(), fileName: name };
+      const leftOut = Number(res.headers.get('X-Evidence-Left-Out') ?? 0);
+      return { blob: await res.blob(), fileName: name, leftOut: Number.isFinite(leftOut) ? leftOut : 0 };
     }
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     throw refusalFrom(res.status, json, language);
   },
+  async recapture(kind, paymentId, language) {
+    const bearer = await token();
+    let res: Response;
+    try {
+      res = await fetch(PAYMENT_DISPUTES_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        body: JSON.stringify({ action: 'recapture', kind, payment_id: paymentId, language }),
+      });
+    } catch {
+      throw dropped(language);
+    }
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok && json.ok === true) return;
+    throw refusalFrom(res.status, json, language);
+  },
 };
+
 
 /** Saves a file the browser holds, through a temporary link (no new window, no address shown). */
 export function saveFile(blob: Blob, fileName: string): void {

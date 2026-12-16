@@ -46,20 +46,35 @@ payment's checklist (all ten), and in the pack.
   from the invoice the server already reads back (never anything the browser sent). Each field is checked on its own
   (`providerEvidence` in `src/lib/payments/disputeEvidence.ts`); one that fails is left out and named missing. A capture
   that fails never fails or undoes the payment: it records one system alert `payment_evidence_capture` (the kind of
-  problem only) and, if even that fails, one log line with no payment, payer or card detail.
+  problem only) and, if even that fails, one log line with no payment, payer or card detail. Each database call gives up
+  after 5 seconds, so the payment's confirm reply never waits on its evidence.
+- **Filling gaps** (review round 1): every capture fills only empty fields. A row a failed capture left empty is filled from
+  the database whenever it is used (`payment_evidence_row`: payer, invoice, delivery, amount, date and the provider ids
+  the database keeps), so the pack never names missing what the database has. **Capture again** («قراءة الدفعة مرة
+  أخرى», in a payment's checklist while its card or approval code is missing, edit key) reads the provider invoice back
+  through the existing read-only billing read (`GET /v1/invoices/<id>`, already allowed) and fills only what is empty.
+  A wallet top-up now keeps its provider invoice id (`app_wallet_payments.provider_invoice_ref`, a new nullable column
+  filled by a trigger when paying replaces `provider_ref` with the payment id); a top-up paid before this migration has
+  none, so it cannot be read again and the page says to add the proof by hand.
+- **Limits**: at most 10 proofs a payment, and 30 MB of proof files a pack (a file past it is left out and named in the
+  summary, never cut); each limit is said in plain words.
 - **Dispute pack** (`POST /api/payments/disputes`, `api/_lib/payments/disputesRoute.ts`, `disputePack.ts`, `zip.ts`): one
   ZIP: `00-summary.txt` (the ten items in English and Arabic, each with its value or «MISSING · ناقص», the missing
   ones listed, the notes added by hand), `01-payment.json`, `02-invoice.json` (when the payment has an invoice record),
   `03-confirmation-email.txt` (when recorded) and `04-proof-<n>-<name>` per file. Built from this company's own
   database and storage only; **nothing is emailed or sent anywhere**. The same route adds proof (`action: 'proof'`).
-- **Switch**: no new one. The route is served only while card payments are on, behind the existing billing switches
-  (`src/lib/isolation/paymentDisputes.ts`: wallet card top-ups or AI card payments). Both are **off**, so the route
-  answers 503 and the Settings card is hidden.
+- **Switch: its own, OFF** (review round 1): `src/lib/isolation/paymentDisputes.ts` `enabled` and the deployment's
+  `APP_PAYMENT_DISPUTES_ENABLED=true`. The billing card switches never open it. While off the route answers 503 and the
+  Settings card is hidden. **Blocker before it goes on: owner question 3** (who answers disputes about payments made to
+  Wassel).
 - **Screen** `src/pages/Settings/PaymentDisputes/`: a list page (P13.K2): four key figures that filter the list (all,
   evidence missing, complete, with proof added), one line saying the pack stays with the company, then every payment:
-  date, amount, card, evidence status chip and the missing items; actions «إضافة إثبات التسليم» (a centred pop-up) and
+  date (with its year), amount, card (brand and •••• last four only; the first six stay in the pack), evidence status
+  chip and the missing items; one search box (card's last four, amount, kind, date; the count only while searching); actions «إضافة إثبات التسليم» (a centred pop-up) and
   «تنزيل ملف الاعتراض». Opening a payment shows its ten items as a checklist. Without the edit key both actions are
-  left out and the line says why.
+  left out and the line says which permission is needed and who grants it. The words stay neutral: the page keeps
+  evidence and offers a pack when a dispute is raised; it never tells the company to answer a dispute or send the pack.
+  Notes added by hand are masked for view-only holders.
 
 ## Tests
 
@@ -70,7 +85,11 @@ payment's checklist (all ten), and in the pack.
 
 ## Not done
 
-- Applying the migration; switching card payments on.
+- Applying the migration; switching this page or card payments on.
+- **Refunds and credit notes are not linked**: a refunded payment keeps its evidence as it was, and no credit note is
+  attached to the pack.
+- Capture again for a wallet top-up paid before this migration (its provider invoice id was not kept).
+- Opening, replacing or deleting a proof; marking a payment as disputed; a deadline on the page.
 - **No payment-confirmation email is sent today**, by any flow: the item is missing for every payment until a sender
   calls `app_payment_evidence_email`.
 - The invoice's `payments[]` is the only provider read. If the provider leaves `source` out of an invoice's payments,
@@ -87,6 +106,7 @@ payment's checklist (all ten), and in the pack.
    has one? Today none is sent.
 2. Is reading each payment back by its own id (`GET /v1/payments/<id>`) approved, in case an invoice's payments come
    without the card details?
-3. Wallet top-ups and AI payments are paid **to Wassel**, so a dispute about them reaches Wassel, not the company: should
-   their packs also be available to Wassel's own team, or only in each company's app as built here?
+3. **Blocker before the switch goes on.** Wallet top-ups and AI payments are paid **to Wassel**, so a dispute about them
+   reaches Wassel, not the company. Who answers those disputes, and should the packs be available to Wassel's own team
+   rather than (or as well as) each company's app as built here?
 4. Who in the company should be told when a payment is disputed, once the provider's dispute notices are connected?

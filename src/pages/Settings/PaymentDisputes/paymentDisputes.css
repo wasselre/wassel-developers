@@ -69,3 +69,9 @@
 .pay-disputes__pairs > div { display: flex; flex-direction: column; gap: var(--standard-space-4); min-width: 0; }
 .pay-disputes__pairs dt { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
 .pay-disputes__pairs dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+/* Capture again: one compact line with its reason and its button (P13.S7.3). */
+.pay-disputes__reread {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); flex-wrap: wrap;
+  padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold);
+}

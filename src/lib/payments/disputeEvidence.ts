@@ -127,9 +127,9 @@ export interface DisputePayment {
   paid_at: string | null;
   amount_halalas: number | null;
   currency: string;
-  description: string | null;
   card_brand: ProviderEvidence['card_brand'] | null;
-  card_masked: string | null;
+  /** The card's last four digits only: the first six never reach the browser. */
+  card_last4: string | null;
   source_type: ProviderEvidence['source_type'] | null;
   approval_code: string | null;
   payer_name: string | null;

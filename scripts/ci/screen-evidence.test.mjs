@@ -18,7 +18,7 @@ function fakeChromium(shots) {
       emit: (event, value) => (handlers[event] ?? []).forEach((handler) => handler(value)),
       navigate: (to) => { url = to; page.emit('framenavigated', 'main'); },
       goto: async (to) => { page.navigate(to); },
-      screenshot: async ({ path }) => { shots.push(path.split('/').at(-1)); writeFileSync(path, 'jpeg'); },
+      screenshot: async ({ path }) => { shots.push(path.split(/[\\/]/).at(-1)); writeFileSync(path, 'jpeg'); },
       close: async () => { page.closed = true; page.emit('close'); },
     };
     return page;

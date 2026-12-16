@@ -368,7 +368,7 @@ describe('the real areas and workspaces', () => {
   }, 120_000);
 
   it('runs space.mjs for the page edits it guards, and keeps buttons, chips and tokens once (coordinator decision, 8 Dec 2026)', async () => {
-    const repo = join(dirname(new URL(import.meta.url).pathname), '../..');
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
     const map = await buildScreenMap(repo);
     expect(map.error).toBeUndefined();
     expect(map.checks).toContain(SPACE_GATE.check);

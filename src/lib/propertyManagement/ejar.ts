@@ -256,8 +256,14 @@ export interface EjarSendRead {
   step?: string;
   contract_number?: string | null;
   archive_by?: string | null;
-  refusal?: { code: string; step: string | null; owners: Array<string | null>; ejar?: { ar: string | null; en: string | null; code: string | null } | null } | null;
+  refusal?: { code: string; step: string | null; next?: string | null; owners: Array<string | null>; ejar?: { ar: string | null; en: string | null; code: string | null } | null } | null;
   pdf_saved?: boolean;
+  /** Registered, its PDF not kept yet: the send only fetches the file. */
+  pdf_pending?: boolean;
+  /** Who pays Ejar's fee is still asked (the terms are not on Ejar yet). */
+  fees_needed?: boolean;
+  /** Not yet submitted: the send can be cancelled (its Ejar draft archived). */
+  cancellable?: boolean;
   sending?: boolean;
   updated_at?: string;
   can: { send: boolean };

@@ -145,7 +145,7 @@ const readyLease = async (n) => {
 };
 
 await check('fixture: two ready leases and an office not yet linked', async () => {
-  Object.assign(S, { one: await readyLease(1), two: await readyLease(2) });
+  Object.assign(S, { one: await readyLease(1), two: await readyLease(2), three: await readyLease(3) });
   const r = await call(U.boss, 'app_pm_ejar_readiness', S.one.lease);
   assert.deepEqual(r.items.filter((i) => i.level === 'error').map((i) => i.code), ['office_not_linked'], JSON.stringify(r.items));
 });
@@ -166,16 +166,23 @@ await check('asking to send needs pm.ejar.send and a lease the person sees', asy
   assert.equal(await refusal(U.none, 'app_pm_ejar_send_target', S.one.lease), 'permission_required');
 });
 
+await check('manual mode: no send at all, and the Ejar log is exactly as before', async () => {
+  const p = { lease_id: S.one.lease, actor: U.boss, fees_paid_by: 'brokerage_office' };
+  assert.equal(await svcRefusal('app_pm_ejar_journey_claim', p), 'ejar_mode_manual');
+  assert.equal((await call(U.boss, 'app_pm_ejar')).mode, 'manual');
+});
+
 await check('a send is refused until the office is linked, Ejar\'s fee has a payer, and the building and unit are on Ejar', async () => {
+  await setMode('connector');
   const p = { lease_id: S.one.lease, actor: U.boss, fees_paid_by: 'brokerage_office' };
   assert.equal(await svcRefusal('app_pm_ejar_journey_claim', p), 'ejar_not_linked');
   await db.query(`insert into app_pm_ejar_office(workspace_id, cr_number, fal_number, fal_expires_on, ejar_registered, activation_status, bo_uuid, requested_at)
     values ($1, '1010101010', '1200000000', $2, true, 'approved', $3, now())`, [PM, day(400), uuid(9001)]);
   assert.equal(await svcRefusal('app_pm_ejar_journey_claim', { ...p, fees_paid_by: null }), 'ejar_fees_payer');
   assert.equal(await svcRefusal('app_pm_ejar_journey_claim', p), 'ejar_property_not_on_ejar');
-  for (const x of [S.one, S.two]) {
-    await db.query(`update app_pm_buildings set ejar_property_id = $2 where id = $1`, [x.b, uuid(9100 + Number(x === S.two))]);
-    await db.query(`update app_pm_units set ejar_unit_id = $2 where id = $1`, [x.u, `U-${x === S.two ? 2 : 1}`]);
+  for (const [i, x] of [S.one, S.two, S.three].entries()) {
+    await db.query(`update app_pm_buildings set ejar_property_id = $2 where id = $1`, [x.b, uuid(9100 + i)]);
+    await db.query(`update app_pm_units set ejar_unit_id = $2 where id = $1`, [x.u, `U-${i + 1}`]);
   }
   assert.equal(await scalar(`select count(*)::int from app_pm_ejar_journeys`), 0, 'nothing kept from a refused claim');
 });
@@ -197,50 +204,76 @@ await check('a claim gives the server what to send and locks the lease; a second
   S.claim = c;
 });
 
-await check('a save needs the claim\'s token', async () => {
+await check('a save needs the claim\'s token; the end of a run releases only the lock', async () => {
   const base = { id: S.claim.journey.id, step: 'brokerage', status: 'running', entities: {} };
   assert.equal(await svcRefusal('app_pm_ejar_journey_save', { ...base, token: uuid(1) }), 'ejar_send_running');
+  await svc('app_pm_ejar_journey_save', { ...base, token: S.claim.token, step: 'units', attempting: 'units', contract_id: uuid(9400), contract_number: '10027366000' });
+  const r = await svc('app_pm_ejar_journey_release', { id: S.claim.journey.id, token: S.claim.token });
+  assert.equal(r.released, true);
+  const j = (await q(`select step, attempting, contract_id, lock_token from app_pm_ejar_journeys where id = $1`, [S.claim.journey.id]))[0];
+  assert.deepEqual(j, { step: 'units', attempting: 'units', contract_id: uuid(9400), lock_token: null });
+  S.claim = await svc('app_pm_ejar_journey_claim', { lease_id: S.one.lease, actor: U.boss, fees_paid_by: 'brokerage_office' });
+  await svc('app_pm_ejar_journey_save', { ...base, token: S.claim.token, step: 'brokerage', status: 'running', contract_id: null });
 });
 
 await check('A11: no brokerage agreement becomes its own readiness item naming the owner, and does not block the next send', async () => {
   await svc('app_pm_ejar_journey_save', { id: S.claim.journey.id, token: S.claim.token, step: 'brokerage', status: 'refused', entities: {},
-    refusal: { code: 'ejar_brokerage_missing', step: 'brokerage', owners: ['Owner J1'], owner_party_ids: [S.one.owner] }, release: true });
+    refusal: { code: 'ejar_brokerage_missing', step: 'brokerage', next: 'create_agreement', owners: ['Owner J1'], owner_party_ids: [S.one.owner] } });
+  await svc('app_pm_ejar_journey_release', { id: S.claim.journey.id, token: S.claim.token });
   const r = await call(U.boss, 'app_pm_ejar_readiness', S.one.lease);
   const item = r.items.find((i) => i.code === 'brokerage_agreement_missing');
   assert.ok(item, JSON.stringify(r.items));
   assert.equal(item.area, 'owner'); assert.equal(item.level, 'error'); assert.equal(item.entity_id, S.one.owner); assert.equal(item.name, 'Owner J1');
   assert.equal(r.ready, false);
+  // The reason and the next step stay on the send record and are read after a reload.
   const shown = await call(U.boss, 'app_pm_ejar_journey', S.one.lease);
-  assert.equal(shown.status, 'refused'); assert.deepEqual(shown.refusal.owners, ['Owner J1']);
+  assert.equal(shown.status, 'refused'); assert.deepEqual(shown.refusal.owners, ['Owner J1']); assert.equal(shown.refusal.next, 'create_agreement');
+  assert.equal(shown.fees_needed, true); assert.equal(shown.cancellable, true);
   assert.ok(!JSON.stringify(shown).includes('1012345611'), 'no identity number');
-  // Made on Ejar's site meanwhile: the next send checks again.
   S.claim = await svc('app_pm_ejar_journey_claim', { lease_id: S.one.lease, actor: U.boss, fees_paid_by: 'brokerage_office' });
   assert.equal(S.claim.journey.status, 'refused');
 });
 
-await check('A9: registering by hand is refused while the lease is being sent', async () => {
-  assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.one.lease, operation: 'register_contract', request_key: key() }), 'ejar_send_open');
+await check('A9: in connected mode registering by hand is refused for a linked office, and while a send is open', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.one.lease, operation: 'register_contract', request_key: key() }), 'ejar_register_by_send');
+  await db.query(`update app_pm_ejar_office set activation_status = 'pending' where workspace_id = $1`, [PM]);
+  try {
+    assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.one.lease, operation: 'register_contract', request_key: key() }), 'ejar_send_open');
+  } finally { await db.query(`update app_pm_ejar_office set activation_status = 'approved' where workspace_id = $1`, [PM]); }
   const renew = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.one.lease, operation: 'renew', request_key: key() });
   assert.equal(renew.ok, true);
+  const src = await scalar(`select pg_get_functiondef('public.app_pm_ejar_action(text, jsonb)'::regprocedure)`);
+  assert.match(src, /workspace_id = ws FOR UPDATE;/, 'the lease row is locked when registering by hand');
 });
 
-await check('registration writes the lease\'s Ejar number once, from the connector', async () => {
+await check('registration writes the lease\'s Ejar number once, from the connector; who pays the fee is no longer asked', async () => {
   const j = S.claim.journey.id;
   await svc('app_pm_ejar_journey_save', { id: j, token: S.claim.token, step: 'awaiting_parties', status: 'awaiting_parties', contract_id: uuid(9500),
     contract_number: '10027366001', last_write_at: new Date().toISOString(), entities: { [S.one.tenant]: uuid(9600) } });
+  assert.equal((await call(U.boss, 'app_pm_ejar_journey', S.one.lease)).fees_needed, false);
+  assert.equal((await call(U.boss, 'app_pm_ejar_journey', S.one.lease)).cancellable, false);
   assert.equal(await scalar(`select ejar_number from app_pm_leases where id = $1`, [S.one.lease]), null, 'not before Ejar registers it');
   await svc('app_pm_ejar_journey_save', { id: j, token: S.claim.token, step: 'document', status: 'registered', contract_id: uuid(9500),
-    contract_number: '10027366001', entities: {} });
+    contract_number: '10027366001', entities: {}, refusal: { code: 'pdf_not_offered', step: 'document', next: 'fetch_pdf' } });
   const l = (await q(`select ejar_number, ejar_source, ejar_contract_id, ejar_entered_by from app_pm_leases where id = $1`, [S.one.lease]))[0];
   assert.deepEqual(l, { ejar_number: '10027366001', ejar_source: 'connector', ejar_contract_id: uuid(9500), ejar_entered_by: U.boss });
   assert.equal(await logs(S.one.lease, 'ejar_number_typed'), 1);
   assert.equal(await logs(S.one.lease, 'ejar_send_registered'), 1);
+  assert.equal((await call(U.boss, 'app_pm_ejar_journey', S.one.lease)).pdf_pending, true, 'M3: open for the PDF');
   await svc('app_pm_ejar_journey_save', { id: j, token: S.claim.token, step: 'document', status: 'registered', contract_id: uuid(9500), contract_number: '10027366001', entities: {} });
   assert.equal(await logs(S.one.lease, 'ejar_number_typed'), 1, 'a repeat writes nothing');
   assert.equal(await svcRefusal('app_pm_ejar_journey_save', { id: j, token: S.claim.token, step: 'awaiting_parties', status: 'awaiting_parties', entities: {} }), 'ejar_state');
+  assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.one.lease, actor: U.boss }), 'ejar_send_running');
+  await svc('app_pm_ejar_journey_release', { id: j, token: S.claim.token });
+  assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.one.lease, actor: U.boss }), 'ejar_send_submitted');
+  // Registered with the PDF pending: the send is taken again for the file only, without asking who pays the fee.
+  S.claim = await svc('app_pm_ejar_journey_claim', { lease_id: S.one.lease, actor: U.boss });
+  assert.equal(S.claim.journey.status, 'registered');
 });
 
-await check('A12: the contract PDF is kept exactly once as a lease paper', async () => {
+await check('A12: the contract PDF is kept exactly once as a lease paper, owned by a system owner, not the sender', async () => {
+  const sys = await scalar(`select so.user_id from app_system_owners so join users u on u.id = so.user_id where u.is_active order by so.user_id limit 1`);
+  assert.ok(sys && sys !== U.boss, 'the company has a system owner other than the sender');
   const j = (await q(`select * from app_pm_ejar_journeys where id = $1`, [S.claim.journey.id]))[0];
   const path = S.claim.pdf_path;
   assert.equal(path, `pm-ejar/${j.pdf_file_id}.pdf`);
@@ -252,9 +285,10 @@ await check('A12: the contract PDF is kept exactly once as a lease paper', async
   assert.equal(first.file_id, j.pdf_file_id); assert.equal(again.repeated, true);
   assert.equal(await scalar(`select count(*)::int from files where id = $1`, [j.pdf_file_id]), 1);
   assert.equal(await scalar(`select count(*)::int from app_pm_files where entity = 'lease' and entity_id = $1 and item_key = 'ejar_contract'`, [S.one.lease]), 1);
-  const f = (await q(`select origin, confidentiality, uploaded_by_user_id, mime_type from files where id = $1`, [j.pdf_file_id]))[0];
-  assert.deepEqual(f, { origin: 'property_management', confidentiality: 'restricted', uploaded_by_user_id: U.boss, mime_type: 'application/pdf' });
+  const f = (await q(`select origin, confidentiality, uploaded_by_user_id, owner_user_id, mime_type from files where id = $1`, [j.pdf_file_id]))[0];
+  assert.deepEqual(f, { origin: 'property_management', confidentiality: 'restricted', uploaded_by_user_id: sys, owner_user_id: sys, mime_type: 'application/pdf' });
   assert.equal(await logs(S.one.lease, 'ejar_contract_saved'), 1);
+  await svc('app_pm_ejar_journey_release', { id: j.id, token: S.claim.token });
   S.pdf = j.pdf_file_id;
 });
 
@@ -272,31 +306,70 @@ await check('A12: the PDF shows in the lease\'s papers to its team only; the por
   }
 });
 
-await check('a lease registered by hand, or with its number typed, is never sent', async () => {
+await check('M4: a lease changed after its draft was made is refused until the send is cancelled; cancel closes it and a new send starts afresh', async () => {
+  const p = { lease_id: S.three.lease, actor: U.boss, fees_paid_by: 'lessor' };
+  let c = await svc('app_pm_ejar_journey_claim', p);
+  await svc('app_pm_ejar_journey_save', { id: c.journey.id, token: c.token, step: 'financial', status: 'running', contract_id: uuid(9700), contract_number: '10027366002',
+    last_write_at: new Date().toISOString(), entities: {} });
+  await svc('app_pm_ejar_journey_release', { id: c.journey.id, token: c.token });
+  // The start date passing does not stop a draft that exists (Ejar keeps its dates).
+  await db.query(`update app_pm_lease_versions set starts_on = $2 where lease_id = $1`, [S.three.lease, today]);
+  c = await svc('app_pm_ejar_journey_claim', p);
+  await svc('app_pm_ejar_journey_release', { id: c.journey.id, token: c.token });
+  await db.query(`update app_pm_lease_versions set starts_on = $2 where lease_id = $1`, [S.three.lease, day(30)]);
+  // A new version of the lease.
+  const old = await scalar(`select current_version_id from app_pm_leases where id = $1`, [S.three.lease]);
+  const fresh = await scalar(`insert into app_pm_lease_versions(lease_id, version_no, starts_on, ends_on, annual_rent, payment_cycle, status)
+    select lease_id, version_no + 1, starts_on, ends_on, annual_rent + 1000, payment_cycle, 'approved' from app_pm_lease_versions where id = $1 returning id`, [old]);
+  await db.query(`update app_pm_leases set current_version_id = $2 where id = $1`, [S.three.lease, fresh]);
+  assert.equal(await svcRefusal('app_pm_ejar_journey_claim', p), 'ejar_lease_changed');
+  const cc = await svc('app_pm_ejar_journey_cancel_claim', { lease_id: S.three.lease, actor: U.boss });
+  assert.equal(cc.draft, true);
+  await svc('app_pm_ejar_journey_save', { id: cc.journey.id, token: cc.token, step: 'financial', status: 'cancelled', contract_id: uuid(9700), contract_number: '10027366002',
+    entities: {}, refusal: { code: 'ejar_send_cancelled', next: 'send_again' } });
+  await svc('app_pm_ejar_journey_release', { id: cc.journey.id, token: cc.token });
+  assert.equal(await logs(S.three.lease, 'ejar_send_cancelled'), 1);
+  assert.equal((await call(U.boss, 'app_pm_ejar_journey', S.three.lease)).status, 'none');
+  const again = await svc('app_pm_ejar_journey_claim', p);
+  assert.notEqual(again.journey.id, cc.journey.id);
+  assert.equal(await scalar(`select version_id from app_pm_ejar_journeys where id = $1`, [again.journey.id]), fresh);
+  assert.equal(Number(again.package.unit_rent), 61000);
+  await svc('app_pm_ejar_journey_release', { id: again.journey.id, token: again.token });
+  assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.two.lease, actor: U.boss }), 'ejar_send_none');
+});
+
+await check('a lease registered by hand is never sent; manual mode registers by hand as before', async () => {
+  await setMode('manual');
   const op = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation: 'register_contract', request_key: key() });
   assert.equal(op.ok, true, 'manual mode: registering by hand is as before');
+  await setMode('connector');
   assert.equal(await svcRefusal('app_pm_ejar_journey_claim', { lease_id: S.two.lease, actor: U.boss, fees_paid_by: 'lessor' }), 'ejar_registered_by_hand');
   assert.equal(await scalar(`select count(*)::int from app_pm_ejar_journeys where lease_id = $1`, [S.two.lease]), 0);
   await call(U.boss, 'app_pm_ejar_action', 'resolve', { id: op.id, outcome: 'refused', note: 'test' });
 });
 
-await check('A9: connected mode keeps renew, amend and terminate open and refuses registering by hand for a linked office', async () => {
-  await setMode('connector');
+await check('A9: connected mode keeps renew, amend and terminate open; an unlinked office may still register by hand', async () => {
+  const shown = await call(U.boss, 'app_pm_ejar');
+  assert.equal(shown.mode, 'connector'); assert.equal(shown.office_linked, true);
+  for (const operation of ['renew', 'amend', 'terminate']) {
+    const r = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation, request_key: key() });
+    assert.equal(r.ok, true, operation);
+  }
+  assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation: 'register_contract', request_key: key() }), 'ejar_register_by_send');
+  await db.query(`update app_pm_ejar_office set activation_status = 'pending' where workspace_id = $1`, [PM]);
   try {
-    const shown = await call(U.boss, 'app_pm_ejar');
-    assert.equal(shown.mode, 'connector'); assert.equal(shown.office_linked, true);
-    for (const operation of ['renew', 'amend', 'terminate']) {
-      const r = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation, request_key: key() });
-      assert.equal(r.ok, true, operation);
-    }
-    assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation: 'register_contract', request_key: key() }), 'ejar_register_by_send');
-    await db.query(`update app_pm_ejar_office set activation_status = 'pending' where workspace_id = $1`, [PM]);
     const r = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation: 'register_contract', request_key: key() });
     assert.equal(r.ok, true, 'not linked: recorded by hand as the only way');
     assert.equal((await call(U.boss, 'app_pm_ejar')).office_linked, false);
   } finally {
     await setMode('manual');
     await db.query(`update app_pm_ejar_office set activation_status = 'approved' where workspace_id = $1`, [PM]);
+  }
+});
+
+await check('only the server releases or cancels', async () => {
+  for (const fn of ['app_pm_ejar_journey_release', 'app_pm_ejar_journey_cancel_claim']) {
+    assert.match(String(await refusal(U.boss, fn, { lease_id: S.one.lease })), /permission denied/, fn);
   }
 });
 

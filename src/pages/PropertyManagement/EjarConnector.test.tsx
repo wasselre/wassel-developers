@@ -171,3 +171,29 @@ describe('A9: the manual log\'s step picker', () => {
     expect(pmEjarAvailable('start', { mode: 'manual', can: { record: false } })).toBe(false);
   });
 });
+
+describe('M2, M3 and the minors: what the send panel says after a reload', () => {
+  it('keeps the last reason, its next step and Ejar\'s own words; a stale «running» and a stop by Wassel are said plainly', async () => {
+    const { sendLines } = await import('./EjarConnector');
+    const base = { can: { send: true } };
+    const refused = sendLines({ ...base, status: 'refused', refusal: { code: 'ejar_brokerage_missing', step: 'brokerage', next: 'create_agreement', owners: ['Test Owner', null] } }, false);
+    expect(refused.join(' ')).toContain('Owner: Test Owner.');
+    expect(refused.join(' ')).toContain('Create the brokerage agreement on Ejar');
+    const ejar = sendLines({ ...base, status: 'unknown', refusal: { code: 'ejar_refused', step: 'rent', next: 'send_again', owners: [], ejar: { ar: 'نص إيجار', en: 'Ejar text', code: null } } }, true);
+    expect(ejar.join(' ')).toContain('نص إيجار');
+    expect(sendLines({ ...base, status: 'running', sending: false }, false)[0]).toContain('stopped before it finished');
+    const local = sendLines({ ...base, status: 'failed', refusal: { code: 'ejar_refused_locally', step: 'submit', next: 'check_on_ejar', owners: [] } }, false);
+    expect(local[0]).toBe('Wassel stopped the send before it reached Ejar');
+    expect(local.join(' ')).not.toContain('could not be reached');
+    expect(sendLines({ ...base, status: 'registered', pdf_pending: true, refusal: { code: 'pdf_not_offered', step: 'document', next: 'fetch_pdf', owners: [] } }, false).join(' '))
+      .toContain('Fetch the contract file');
+  });
+
+  it('shows the archive warning from day 5', async () => {
+    const { sendLines } = await import('./EjarConnector');
+    const now = new Date('2027-01-15T09:00:00Z');
+    const lines = (archive_by: string) => sendLines({ can: { send: true }, status: 'running', sending: false, archive_by }, false, now).join(' ');
+    expect(lines('2027-01-17T08:00:00Z')).toContain('archives the draft within 2 day(s)');
+    expect(lines('2027-01-20T08:00:00Z')).not.toContain('archives the draft');
+  });
+});

@@ -11,6 +11,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
+import { standardLinkClassName } from '@/components/ui/standard/Link';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { formatFull } from '@/components/ui/standard/dates';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -72,18 +73,20 @@ function detailsLine(row: PaperRow, t: Texts, lang: Lang): ReactNode {
   ));
 }
 
-/** The routed page: whether the person may open the Company profile decides if its link is shown. */
+/** The routed page: whether the person may open the Company profile, or the Website settings, decides if each link is shown. */
 export default function PaymentDocumentsScreen() {
-  return <PaymentDocumentsPage canOpenProfile={useCanAccessPage('company_profile')} />;
+  return <PaymentDocumentsPage canOpenProfile={useCanAccessPage('company_profile')} canOpenWebsite={useCanAccessPage('settings_website')} />;
 }
 
-export function PaymentDocumentsPage({ api = paymentDocumentsApi, now = () => new Date(), initialUpload, canOpenProfile = false }: {
+export function PaymentDocumentsPage({ api = paymentDocumentsApi, now = () => new Date(), initialUpload, canOpenProfile = false, canOpenWebsite = false }: {
   api?: PaymentDocumentsApi;
   now?: () => Date;
   /** Preview only: open the upload pop-up for this row at once ("uploading" state). */
   initialUpload?: string;
   /** Shows «غيّرها من ملف الشركة» only to people who may open the Company profile. */
   canOpenProfile?: boolean;
+  /** Owner, 16 Dec: the Public page line links to the Website settings, for people who may open them. */
+  canOpenWebsite?: boolean;
 }) {
   const lang = useStandardLanguage() as Lang;
   const t = T[lang];
@@ -322,7 +325,8 @@ export function PaymentDocumentsPage({ api = paymentDocumentsApi, now = () => ne
   );
 
   const publicPage = model.publicPageReasons.length > 0 && (
-    <p className="pay-docs__line pay-docs__line--danger"><strong>{t.publicPage}:</strong> {model.publicPageReasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
+    <p className="pay-docs__line pay-docs__line--danger"><strong>{t.publicPage}:</strong> {model.publicPageReasons.map((code) => reasonWords(code, lang)).join(' ')}
+      {canOpenWebsite && <> <a href="/settings/website" className={standardLinkClassName('pay-docs__profile-link', true)}>{t.changeInWebsite}</a></>}</p>
   );
   const unknown = model.unknownReasons.length > 0 && <p className="pay-docs__line">{reasonWords(model.unknownReasons[0] ?? '', lang)}</p>;
 

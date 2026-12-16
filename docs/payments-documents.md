@@ -105,12 +105,16 @@ The screen never names the provider and never shows a fee or a price: it says «
 - A cancelled upload may already have saved the typed details; the list reloads to show what was kept.
 - Applying the migration, wiring the secret to Cloud Run, switching anything on.
 
+## Owner decisions (16 Dec 2026)
+
+1. Wassel opens each company's payment account at the provider; the opening step reads the who-signs
+   answer through `app_payment_account_opening()`.
+2. 3 MB per file stays.
+3. The papers keys stay with owners and admins only (the Technical roles that hold `billing.pay`).
+4. Status changes come with the refresh button for now; the provider's webhooks come later.
+5. The «الصفحة العامة» line links to the Website settings (`/settings/website`), for people who may open them.
+
 ## Questions for the owner
 
-1. Who opens the payment account at the provider, and when: a Wassel step per company, or a screen later?
-2. Is 3 MB per file enough? (The provider published no limit; more needs a different upload path than the JSON body.)
-3. Should the papers keys go to anyone besides the roles that pay Wassel by card?
-4. Should status changes come by themselves (the provider's webhooks) instead of the refresh button?
-5. The «الصفحة العامة» reasons: should that line open the company's website settings?
-6. Who signs can only be changed through Wassel's support once the account is opened: is that the support process the
+1. Who signs can only be changed through Wassel's support once the account is opened: is that the support process the
    owner wants?

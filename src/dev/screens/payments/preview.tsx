@@ -87,5 +87,5 @@ const api: PaymentDocumentsApi = {
 
 const initialUpload = state === 'uploading' ? 'bank_iban_certificate:1' : undefined;
 createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><UndoProvider><PaymentDocumentsPage api={api} now={now} initialUpload={initialUpload} canOpenProfile={params.get('profileAccess') !== 'no'} /></UndoProvider></React.StrictMode>,
+  <React.StrictMode><UndoProvider><PaymentDocumentsPage api={api} now={now} initialUpload={initialUpload} canOpenProfile={params.get('profileAccess') !== 'no'} canOpenWebsite={params.get('websiteAccess') !== 'no'} /></UndoProvider></React.StrictMode>,
 );

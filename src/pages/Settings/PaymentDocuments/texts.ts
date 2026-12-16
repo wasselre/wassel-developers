@@ -18,7 +18,7 @@ const ar = {
   keptNotNeeded: 'محفوظ، ولم يعد مطلوباً', saved: 'تم الحفظ',
   lockLine: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.',
   profileChanged: 'تغيّر الرقم في ملف الشركة بعد الإرسال؛ أرسله مرة أخرى.', useNewNumber: 'استخدم الرقم الجديد',
-  fromProfile: 'من ملف الشركة', changeInProfile: 'غيّرها من ملف الشركة',
+  fromProfile: 'من ملف الشركة', changeInProfile: 'غيّرها من ملف الشركة', changeInWebsite: 'عدّلها من إعدادات الموقع',
   profileMissing: (label: string) => `لا يوجد ${label} في ملف الشركة.`, profileInvalid: (label: string) => `${label} في ملف الشركة غير صحيح.`,
   signatory: {
     question: 'من يوقّع عن الشركة؟', count: 'عدد المفوّضين', failed: 'لم يُحفظ الاختيار. اختيارك السابق باقٍ.',
@@ -92,7 +92,7 @@ const en: Texts0 = {
   keptNotNeeded: 'Kept, no longer needed', saved: 'Saved',
   lockLine: 'Files go only to the payment provider for review.',
   profileChanged: 'The number changed in the Company profile after it was sent; send it again.', useNewNumber: 'Use the new number',
-  fromProfile: 'from the Company profile', changeInProfile: 'Change in Company profile',
+  fromProfile: 'from the Company profile', changeInProfile: 'Change in Company profile', changeInWebsite: 'Edit in Website settings',
   profileMissing: (label) => `No ${label} in the Company profile.`, profileInvalid: (label) => `The ${label} in the Company profile is not valid.`,
   signatory: {
     question: 'Who signs for the company?', count: 'Number of signatories', failed: 'The choice was not saved. Your earlier choice stays.',

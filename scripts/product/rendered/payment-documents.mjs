@@ -70,10 +70,10 @@ const W = {
     sign: 'وقّع عبر نفاذ', upload: 'ارفع', reason: 'اسم صاحب الحساب في الشهادة', afterMissing: 'بعد رفع', refused: 'يُقبل ملف PDF', saved: 'تم الحفظ',
     uploading: 'يُرفع 60%', waiting: 'ننتظر رد مزود الدفع', publicPage: 'الصفحة العامة', empty: 'لم يُفتح حساب الدفع بعد', failed: 'تعذّر تحميل',
     noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', lock: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.', signQ: 'من يوقّع عن الشركة؟', signedFixed: 'حُدّد عند فتح الحساب', refreshName: 'تحديث', poa: 'وكيل بصك وكالة', owner: 'المالك نفسه',
-    poaPaper: 'صك الوكالة', profileLink: 'غيّرها من ملف الشركة', fromProfile: 'من ملف الشركة', noVat: 'لا يوجد الرقم الضريبي في ملف الشركة', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
+    poaPaper: 'صك الوكالة', profileLink: 'غيّرها من ملف الشركة', websiteLink: 'عدّلها من إعدادات الموقع', fromProfile: 'من ملف الشركة', noVat: 'لا يوجد الرقم الضريبي في ملف الشركة', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
   en: { h1: 'Payment account documents', needsNew: 'Needs a new file', missing: 'Missing', uploaded: 'Uploaded', accepted: 'Accepted', send: 'Send for review',
     sign: 'Sign with Nafath', upload: 'Upload', reason: "account holder's name", afterMissing: 'After uploading', refused: 'Only a PDF', saved: 'Saved',
-    uploading: 'Uploading 60%', waiting: 'waiting for the payment provider', publicPage: 'Public page', empty: 'The payment account is not opened yet', failed: 'could not be loaded',
+    uploading: 'Uploading 60%', waiting: 'waiting for the payment provider', publicPage: 'Public page', websiteLink: 'Edit in Website settings', empty: 'The payment account is not opened yet', failed: 'could not be loaded',
     noAccess: 'This page is for people', owner2: 'Owner ID 2', lock: 'Files go only to the payment provider for review.', signQ: 'Who signs for the company?', signedFixed: 'Set when the account was opened', refreshName: 'Refresh', poa: 'A power of attorney', owner: 'The owner',
     poaPaper: 'Power of attorney', profileLink: 'Change in Company profile', fromProfile: 'from the Company profile', noVat: 'No VAT number in the Company profile', cancelUpload: 'Cancel the upload', cancelled: 'Upload cancelled', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
 };
@@ -248,6 +248,11 @@ async function flows(page, origin, width, lang) {
   await open(page, origin, width, lang, 'state=needs-new');
   await page.locator('.pay-docs__line', { hasText: w.publicPage }).first().waitFor();
   done.push(`needs-new: ${await checkBasics(page, `${label}-needs-new`, width)}`);
+  // Owner, 16 Dec: the public page line links to the Website settings, only for people who may open them.
+  if (!(await page.getByRole('link', { name: w.websiteLink }).count())) throw new Error(`${label}: the public page line has no Website settings link`);
+  await open(page, origin, width, lang, 'state=needs-new&websiteAccess=no');
+  await page.locator('.pay-docs__line', { hasText: w.publicPage }).first().waitFor();
+  if (await page.getByRole('link', { name: w.websiteLink }).count()) throw new Error(`${label}: the Website settings link shows without access`);
 
   // View only: uploading greyed with its reason.
   await open(page, origin, width, lang, 'access=view');

@@ -83,7 +83,10 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   const disputed = (Object.keys(row.alternatives ?? {}) as RowField[]).filter((f) => new Set((row.alternatives?.[f] ?? []).map((a) => String(a.value))).size > 1);
   // Fields of a disagreement flag that came without the other value: offered as "keep this value".
   const keepOnly = row.flags.flatMap((f) => (DISAGREEMENT_FIELDS[f] ?? []).some((x) => disputed.includes(x)) ? [] : (DISAGREEMENT_FIELDS[f] ?? []))
-    .filter((field) => row.values[field] !== null && row.values[field] !== undefined && !row.calculated.includes(field));
+    .filter((field) => row.values[field] !== null && row.values[field] !== undefined
+      // A worked-out top floor is the one calculated value a person confirms (UI recheck of c67f3ec74, 1).
+      && (!row.calculated.includes(field) || (field === 'floor' && row.flags.includes('top_floor_worked_out'))));
+  const workedFloor = (field: RowField): boolean => field === 'floor' && row.calculated.includes('floor') && row.flags.includes('top_floor_worked_out');
   // The choice under a field says what the flag would say: its chip is not shown twice (UI review, "say it once").
   // The flag's own words name the decision, so the field's name is not said twice and the reason stays visible.
   const reasonFor = (field: RowField): string => t.flags[row.flags.find((f) => (DISAGREEMENT_FIELDS[f] ?? []).includes(field)) ?? ''] ?? t.fields[field] ?? '';
@@ -100,7 +103,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     if (keepOnly.includes(field)) return (
       <Tick
         id={`reader-keep-${field}`}
-        label={`${t.keepThis}: ${optionsFor(row, field, t, language)[0]?.label.split(' · ')[0] ?? ''}`}
+        label={`${workedFloor(field) ? t.keepWorkedFloor : t.keepThis}: ${optionsFor(row, field, t, language)[0]?.label.split(' · ')[0] ?? ''}`}
         description={reasonFor(field)}
         // Ticked only while the box still holds the value read: typing another value is a decision of its own (r4, 3).
         checked={decided.includes(field) && (NUMBER_FIELDS.includes(field) ? asNumber(draft[field] ?? '') === row.values[field] : (draft[field] ?? '') === asText(row.values[field]))}
@@ -145,7 +148,8 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     return key && flags.includes(key) ? t.flags[key] : undefined;
   };
   const note = (field: RowField): string | undefined =>
-    row.calculated.includes(field) && !(field in row.edits) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
+    // While the person still confirms a worked-out floor, the tick says it: not said twice (UI recheck, 3).
+    row.calculated.includes(field) && !(field in row.edits) && !(workedFloor(field) && keepOnly.includes(field)) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
   const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'code_matches_two_units'].includes(f)
     && !(DISAGREEMENT_FIELDS[f] ?? []).some((field) => disputed.includes(field) || keepOnly.includes(field)));
   return (

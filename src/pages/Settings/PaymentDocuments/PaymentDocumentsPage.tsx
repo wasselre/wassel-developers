@@ -29,8 +29,12 @@ import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { paymentDocumentsApi, PaymentDocumentsError, type PaymentDocumentsApi } from '@/lib/payments/api';
 import { DOC_SPECS, docTitle } from '@/lib/payments/documentTypes';
 import { reasonWords } from '@/lib/payments/reasons';
-import { actionFirst, pageModel, type PageModel, type PaperRow, type PaperStatus, type PaymentAccountRead, type ProviderStatus, type StepBlock } from '@/lib/payments/status';
+import { ChoiceCards } from '@/components/ui/standard/Field';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { actionFirst, pageModel, SIGNATORY_TYPES, type SignatoryType, type PageModel, type PaperRow, type PaperStatus, type PaymentAccountRead, type ProviderStatus, type StepBlock } from '@/lib/payments/status';
 import { UploadPaper } from './UploadPaper';
+import { ProfileNumber } from './ProfileNumber';
+import { icons } from '@/components/ui/standard/icons';
 import { T, type Lang, type Texts } from './texts';
 import '@/components/ui/standard/tokens.css';
 import './paymentDocuments.css';
@@ -41,7 +45,7 @@ const STATUS_TONE: Record<ProviderStatus, StatusTone> = {
   not_opened: 'quiet', pending: 'sand', missing_docs: 'danger', under_review: 'sand', semi_active: 'sand',
   active: 'success', hold: 'danger', rejected: 'danger', disabled: 'danger',
 };
-const PAPER_TONE: Record<PaperStatus, StatusTone> = { missing: 'danger', needs_new: 'danger', uploaded: 'sand', accepted: 'success' };
+const PAPER_TONE: Record<PaperStatus, StatusTone> = { missing: 'danger', needs_new: 'danger', uploaded: 'sand', accepted: 'success', not_needed: 'quiet' };
 
 /** The one main button of the screen state (P1.2): the current step's action when it can be pressed, else the first paper to act on. */
 function mainTarget(model: PageModel, canEdit: boolean): string | null {
@@ -56,6 +60,7 @@ function mainTarget(model: PageModel, canEdit: boolean): string | null {
 function detailsLine(row: PaperRow, t: Texts, lang: Lang): ReactNode {
   const paper = row.paper;
   if (!paper) return '';
+  if (row.profile) return '';
   const parts = DOC_SPECS[row.type].fields.flatMap((field) => {
     const value = paper.details[field.key];
     return value ? [{ key: field.key, label: lang === 'ar' ? field.ar : field.en, value, latin: field.kind !== 'text' || !/[\u0600-\u06FF]/.test(value) }] : [];
@@ -231,7 +236,7 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
     <p className="pay-docs__reason"><strong>{t.reasonFrom}</strong> {row.reasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
   );
   const chip = (row: PaperRow) => <StatusChip tone={PAPER_TONE[row.status]}>{t.paper[row.status]}</StatusChip>;
-  const need = (row: PaperRow) => (row.required ? (row.count > 1 ? t.requiredEach : t.required) : t.optional);
+  const need = (row: PaperRow) => (row.required ? (row.count > 1 ? t.requiredEach : t.required) : row.status === 'not_needed' ? t.keptNotNeeded : t.optional);
 
   const list = narrow ? (
     <ul className="pay-docs__cards" aria-label={t.papers}>
@@ -244,6 +249,7 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
             </div>
             {chip(row)}
           </div>
+          {row.profile && <ProfileNumber row={row} t={t} lang={lang} />}
           {reasonLine(row)}
           {rowAction(row)}
         </li>
@@ -263,7 +269,12 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
                 <span className="pay-docs__quiet">{need(row)}</span>
               </th>
               <td>
-                {row.paper ? (
+                {row.profile ? (
+                  <>
+                    <ProfileNumber row={row} t={t} lang={lang} />
+                    {row.paper?.file && <span className="pay-docs__file"><bdi>{row.paper.file.name}</bdi></span>}
+                  </>
+                ) : row.paper ? (
                   <>
                     <span className="pay-docs__details">{detailsLine(row, t, lang)}</span>
                     {row.paper.file && <span className="pay-docs__file"><bdi>{row.paper.file.name}</bdi></span>}
@@ -292,6 +303,10 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
         <HelpButton topic={t.papers}><p>{t.papersHelp}</p></HelpButton>
         <span className="pay-docs__quiet pay-docs__formats">{t.formats}</span>
       </div>
+      <p className="pay-docs__lock"><icons.lock aria-hidden="true" size={20} /> {t.lockLine}</p>
+      <SignatoryQuestion t={t} type={account.signatory_type ?? 'owner'} count={account.signatory_count ?? 1}
+        disabledReason={read.can_edit ? undefined : t.needEdit}
+        onSave={async (type, count) => { await api.signatory(type, count, lang); await load().catch(() => undefined); }} />
       {list}
       {publicPage}
       {unknown}
@@ -335,6 +350,34 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
       )}
       <FilePreview file={preview?.file ?? null} onClose={() => setPreview(null)}
         resolveUrl={async () => { if (!preview) throw new Error('no file'); return api.fileUrl(preview.id, lang); }} />
+    </div>
+  );
+}
+
+/** Who signs for the company: one question as choice cards (the owner, a signatory under the articles of association,
+ * or a power of attorney), and how many signatories when it is not the owner. Saves on its own (L7.3). */
+function SignatoryQuestion({ t, type, count, disabledReason, onSave }: {
+  t: Texts; type: SignatoryType; count: number; disabledReason?: string;
+  onSave: (type: SignatoryType, count: number) => Promise<void>;
+}) {
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const save = async (next: SignatoryType, n: number) => {
+    setState('saving');
+    try { await onSave(next, n); setState('saved'); window.setTimeout(() => setState('idle'), 2000); } catch { setState('failed'); }
+  };
+  const disabled = Boolean(disabledReason) || state === 'saving';
+  return (
+    <div className="pay-docs__signatory">
+      <ChoiceCards label={t.signatory.question} value={type}
+        options={SIGNATORY_TYPES.map((v) => ({ value: v, label: t.signatory[v], description: t.signatory[`${v}Hint` as const], disabled }))}
+        onChange={(v) => { const next = SIGNATORY_TYPES.find((x) => x === v); if (next && next !== type) void save(next, next === 'owner' ? 1 : count); }} />
+      {type !== 'owner' && (
+        <ChoiceButtons label={t.signatory.count} value={String(count)}
+          options={['1', '2', '3'].map((v) => ({ value: v, label: v, disabled }))}
+          onChange={(v) => { const n = Number(v); if (n !== count) void save(type, n); }} />
+      )}
+      {disabledReason && <p className="pay-docs__quiet">{disabledReason}</p>}
+      <span className="pay-docs__saved" role="status" aria-live="polite">{state === 'saved' ? t.saved : state === 'failed' ? t.signatory.failed : ''}</span>
     </div>
   );
 }

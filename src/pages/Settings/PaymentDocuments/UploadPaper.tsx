@@ -17,7 +17,8 @@ import { cleanDetails, DOC_SPECS, docTitle, detailsProblems, problemWords, type 
 import { checkPaperFile, fileProblemWords, PAPER_ACCEPT } from '@/lib/payments/fileRules';
 import { reasonWords } from '@/lib/payments/reasons';
 import type { PaperRow } from '@/lib/payments/status';
-import { U, type Lang } from './texts';
+import { T, U, type Lang } from './texts';
+import { ProfileNumber } from './ProfileNumber';
 
 const EXAMPLES: Partial<Record<FieldSpec['key'], string>> = {
   number: '7000000001', iban: `SA${'0'.repeat(22)}`, id: '1000000000', mobile: '0500000000', holder: 'شركة …', postal_code: '12345',
@@ -34,7 +35,10 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
   const u = U[lang];
   const spec = DOC_SPECS[row.type];
   const saved = row.paper?.details ?? {};
-  const savedKeys = useMemo(() => new Set(Object.keys(saved)), [saved]);
+  // The CR and VAT numbers come from the Company profile: never typed here, never asked for.
+  const fromProfile = Boolean(row.profile);
+  const savedKeys = useMemo(() => new Set([...Object.keys(saved), ...(fromProfile ? ['number'] : [])]), [saved, fromProfile]);
+  const typed = spec.fields.filter((f) => !(fromProfile && f.key === 'number'));
   const [values, setValues] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [file, setFile] = useState<File | null>(null);
@@ -123,8 +127,9 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
         {row.status === 'needs_new' && row.reasons.length > 0 && (
           <p className="pay-docs__reason"><strong>{u.reason}</strong> {row.reasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
         )}
-        {spec.fields.length > 0 && (
-          <FormRow className="pay-docs__fields">{spec.fields.map(field)}</FormRow>
+        {fromProfile && <ProfileNumber row={row} t={T[lang]} lang={lang} />}
+        {typed.length > 0 && (
+          <FormRow className="pay-docs__fields">{typed.map(field)}</FormRow>
         )}
         <div className="pay-docs__file-pick">
           <h3>{u.file}</h3>

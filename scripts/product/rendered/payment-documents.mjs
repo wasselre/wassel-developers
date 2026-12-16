@@ -69,11 +69,13 @@ const W = {
   ar: { h1: 'مستندات حساب الدفع', needsNew: 'يحتاج ملفاً جديداً', missing: 'ناقص', uploaded: 'تم الرفع', accepted: 'مقبول', send: 'أرسل للمراجعة',
     sign: 'وقّع عبر نفاذ', upload: 'ارفع', reason: 'اسم صاحب الحساب في الشهادة', afterMissing: 'بعد رفع', refused: 'يُقبل ملف PDF', saved: 'تم الحفظ',
     uploading: 'يُرفع 60%', waiting: 'ننتظر رد مزود الدفع', publicPage: 'الصفحة العامة', empty: 'لم يُفتح حساب الدفع بعد', failed: 'تعذّر تحميل',
-    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
+    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', lock: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.', signQ: 'من يوقّع عن الشركة؟', poa: 'وكيل بصك وكالة', owner: 'المالك نفسه',
+    poaPaper: 'صك الوكالة', profileLink: 'غيّرها من ملف الشركة', fromProfile: 'من ملف الشركة', noVat: 'لا يوجد الرقم الضريبي في ملف الشركة', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
   en: { h1: 'Payment account documents', needsNew: 'Needs a new file', missing: 'Missing', uploaded: 'Uploaded', accepted: 'Accepted', send: 'Send for review',
     sign: 'Sign with Nafath', upload: 'Upload', reason: "account holder's name", afterMissing: 'After uploading', refused: 'Only a PDF', saved: 'Saved',
     uploading: 'Uploading 60%', waiting: 'waiting for the payment provider', publicPage: 'Public page', empty: 'The payment account is not opened yet', failed: 'could not be loaded',
-    noAccess: 'This page is for people', owner2: 'Owner ID 2', cancelUpload: 'Cancel the upload', cancelled: 'Upload cancelled', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
+    noAccess: 'This page is for people', owner2: 'Owner ID 2', lock: 'Files go only to the payment provider for review.', signQ: 'Who signs for the company?', poa: 'A power of attorney', owner: 'The owner',
+    poaPaper: 'Power of attorney', profileLink: 'Change in Company profile', fromProfile: 'from the Company profile', noVat: 'No VAT number in the Company profile', cancelUpload: 'Cancel the upload', cancelled: 'Upload cancelled', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
 };
 
 async function checkBasics(page, label, width) {
@@ -158,6 +160,11 @@ async function flows(page, origin, width, lang) {
     const main = page.locator('button[data-tone="main"]:not([disabled])');
     if (await main.count() !== 1 || !(await main.innerText()).trim()) throw new Error(`${label}: the screen's one main button is not the paper to act on`);
   }
+  // The lock line, the question of who signs, and the CR and VAT numbers read from the Company profile with the way to change them.
+  await page.getByText(w.lock).waitFor();
+  await page.getByText(w.signQ).waitFor();
+  if (!await page.locator('.pay-docs__profile', { hasText: '7000000001' }).first().isVisible() || !await page.locator('.pay-docs__profile', { hasText: '300000000000003' }).first().isVisible()) throw new Error(`${label}: the CR and VAT numbers are not read from the Company profile`);
+  if (await page.getByRole('link', { name: w.profileLink }).count() < 2) throw new Error(`${label}: no way to change a number in the Company profile`);
   // Every step keeps its button on a phone too, greyed with its reason until it can be pressed (owner UI rule 3).
   const signStep = page.locator('.standard-stage-strip').getByRole('button', { name: w.sign });
   if (!await signStep.isVisible() || !await signStep.isDisabled()) throw new Error(`${label}: sign with Nafath is not shown greyed in the steps`);
@@ -167,6 +174,13 @@ async function flows(page, origin, width, lang) {
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `payment-documents-${lang}-${width}.png`), fullPage: true });
   }
+
+  // Who signs: a power of attorney adds its papers; back to the owner they go (nothing saved, so nothing kept).
+  await page.getByRole('radio', { name: new RegExp(w.poa) }).or(page.getByRole('button', { name: new RegExp(w.poa) })).first().click();
+  await page.waitForFunction((word) => [...document.querySelectorAll('.pay-docs__name, .pay-docs__card-name h3')].some((e) => e.textContent.trim() === word), w.poaPaper);
+  done.push(`power of attorney: ${await checkBasics(page, `${label}-poa`, width)}`);
+  await page.getByRole('radio', { name: new RegExp(w.owner) }).or(page.getByRole('button', { name: new RegExp(w.owner) })).first().click();
+  await page.waitForFunction((word) => ![...document.querySelectorAll('.pay-docs__name, .pay-docs__card-name h3')].some((e) => e.textContent.includes(word)), w.poaPaper);
 
   // Upload the missing owner's ID: the pop-up stands in the middle (a sheet on a phone), refuses a text file, saves a PNG.
   await page.getByRole('button', { name: `${w.upload}: ${w.owner2}` }).click();
@@ -217,6 +231,11 @@ async function flows(page, origin, width, lang) {
   const accepted = await page.locator('.pay-docs .standard-status-chip', { hasText: w.accepted }).count();
   if (accepted < 8) throw new Error(`${label}: expected every paper accepted, saw ${accepted}`);
   done.push(`active: ${await checkBasics(page, `${label}-active`, width)}`);
+
+  // The Company profile has no VAT number: said, with the link, and sending waits for it.
+  await open(page, origin, width, lang, 'profile=no-vat');
+  await page.getByText(w.noVat).first().waitFor();
+  done.push(`no VAT in profile: ${await checkBasics(page, `${label}-no-vat`, width)}`);
 
   // Needs a new file, with the public page's reasons on their own line.
   await open(page, origin, width, lang, 'state=needs-new');

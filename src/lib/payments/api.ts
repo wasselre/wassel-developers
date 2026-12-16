@@ -32,6 +32,8 @@ export interface PaymentDocumentsApi {
   fileUrl(id: string, language: 'ar' | 'en'): Promise<string>;
   refresh(language: 'ar' | 'en'): Promise<void>;
   send(language: 'ar' | 'en'): Promise<void>;
+  /** Who signs for the company; it adds the papers that case needs. */
+  signatory(type: 'owner' | 'commercial_contract' | 'power_of_attorney', count: number, language: 'ar' | 'en'): Promise<void>;
 }
 
 const say = (language: 'ar' | 'en', ar: string, en: string) => (language === 'ar' ? ar : en);
@@ -111,4 +113,5 @@ export const paymentDocumentsApi: PaymentDocumentsApi = {
   },
   async refresh(language) { await post({ action: 'refresh' }, language); },
   async send(language) { await post({ action: 'send' }, language); },
+  async signatory(type, count, language) { await post({ action: 'signatory', type, count }, language); },
 };

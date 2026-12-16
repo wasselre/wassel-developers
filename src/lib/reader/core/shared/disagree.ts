@@ -19,7 +19,10 @@ function floorAsNumber(value: unknown): number | null {
 const TEXT_KEYS = new Set(['unit_model', 'unit_type', 'unit_status', 'code', 'building']);
 export function textKey(value: unknown): string {
   const s = String(value ?? '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).trim().toUpperCase()
-    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s\-_./]/g, '');
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    // "Type A" / «نموذج A» and "A", "Block A" / «مبنى A» and "A" are one name.
+    .replace(/^(?:TYPE|MODEL|BLOCK|BUILDING|BLDG|TOWER|نموذج|النموذج|مبني|المبني|عماره|العماره|برج|البرج)\s*/, '')
+    .replace(/[\s\-_./]/g, '');
   return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s;
 }
 export function differs(key: string, a: unknown, b: unknown): boolean {

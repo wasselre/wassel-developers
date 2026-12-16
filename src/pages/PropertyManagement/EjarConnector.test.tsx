@@ -154,18 +154,17 @@ describe('sending a lease and the required notices', () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8');
     expect(src).toContain('serviceOn(EJAR_SERVICE) && <EjarSendStep');
-    const start = src.indexOf('<Overlay open={open}');
+    const start = src.indexOf("<Overlay open={open === 'send'}");
     const confirmation = src.slice(start, src.indexOf('</Overlay>', start));
     expect(confirmation).toContain('<EjarLegalNotices');
     expect(confirmation).toContain('Who pays Ejar');
-    // Every send that may reach submit shows the notices: only a check on the parties or fetching the file goes direct.
-    expect(src).toContain('const direct = waiting || pdfPending;');
-    // Cancelling asks first, in a centred confirmation, with the consequence in plain words.
-    const cancelStart = src.indexOf('<Overlay open={cancelOpen}');
-    expect(src.slice(cancelStart, src.indexOf('</Overlay>', cancelStart))).toContain('archived for good');
-    expect(src).toContain("onClick={() => setCancelOpen(true)}");
-    // In manual mode the send button is greyed with its reason instead of refusing after the click.
-    expect(src).toContain('Ejar is in manual mode: record the steps in the Ejar log.');
+    const cancelStart = src.indexOf("<Overlay open={open === 'cancel'}");
+    const cancel = src.slice(cancelStart, src.indexOf('</Overlay>', cancelStart));
+    expect(cancel).toContain('archived for good');
+    expect(cancel).toContain("tone: 'danger'");
+    // The outer banner is not drawn while a pop-up is open; a failed read shows its state, never a vanished step.
+    expect(src).toContain('{failure && !open && <FailureBanner');
+    expect(src).toContain('if (data && !data.can.send) return null;');
   });
 });
 
@@ -176,6 +175,10 @@ describe('A9: the manual log\'s step picker', () => {
     expect(pmEjarOperations({ mode: 'manual', office_linked: true }, all)).toEqual(all);
     expect(pmEjarOperations({ mode: 'connector', office_linked: false }, all)).toEqual(all);
     expect(pmEjarOperations({ mode: 'connector', office_linked: true }, all)).toEqual(['renew', 'amend', 'terminate']);
+    const { pmEjarOperationBlocked } = await import('./pmEjarDesign');
+    // Listed but greyed (owner UI rule 3), not dropped from the picker.
+    expect(pmEjarOperationBlocked({ mode: 'connector', office_linked: true }, 'register_contract')).toBe(true);
+    expect(pmEjarOperationBlocked({ mode: 'manual', office_linked: true }, 'register_contract')).toBe(false);
     expect(pmEjarAvailable('start', { mode: 'connector', can: { record: true } })).toBe(true);
     expect(pmEjarAvailable('start', { mode: 'manual', can: { record: false } })).toBe(false);
     const { pmEjarSendWaiting } = await import('./pmEjarDesign');
@@ -187,7 +190,8 @@ describe('A9: the manual log\'s step picker', () => {
 
 describe('M2, M3 and the minors: what the send panel says after a reload', () => {
   it('keeps the last reason, its next step and Ejar\'s own words; a stale «running» and a stop by Wassel are said plainly', async () => {
-    const { sendLines } = await import('./EjarConnector');
+    const { sendLines: lines0 } = await import('./EjarConnector');
+    const sendLines = (...a: Parameters<typeof lines0>) => lines0(...a).map((l) => l.text);
     const base = { can: { send: true } };
     const refused = sendLines({ ...base, status: 'refused', refusal: { code: 'ejar_brokerage_missing', step: 'brokerage', next: 'create_agreement', owners: ['Test Owner', null] } }, false);
     expect(refused.join(' ')).toContain('Owner: Test Owner.');
@@ -203,10 +207,47 @@ describe('M2, M3 and the minors: what the send panel says after a reload', () =>
   });
 
   it('shows the archive warning from day 5', async () => {
-    const { sendLines } = await import('./EjarConnector');
+    const { sendLines: lines0 } = await import('./EjarConnector');
+    const sendLines = (...a: Parameters<typeof lines0>) => lines0(...a).map((l) => l.text);
     const now = new Date('2027-01-15T09:00:00Z');
     const lines = (archive_by: string) => sendLines({ can: { send: true }, status: 'running', sending: false, archive_by }, false, now).join(' ');
-    expect(lines('2027-01-17T08:00:00Z')).toContain('archives the draft within 2 day(s)');
+    expect(lines('2027-01-17T08:00:00Z')).toContain('archives the draft in 2 days');
+    const { sendLines: raw } = await import('./EjarConnector');
+    expect(raw({ can: { send: true }, status: 'running', sending: false, archive_by: '2027-01-17T08:00:00Z' }, false, now).at(-1)!.warn).toBe(true);
     expect(lines('2027-01-20T08:00:00Z')).not.toContain('archives the draft');
+  });
+});
+
+describe('round 3: the send step\'s buttons and words', () => {
+  const ready: LeaseReadiness = { lease_id: 'l', ready: true, errors: 0, warnings: 0, items: [],
+    derived: { contract_type: null, billing_type: null, contract_start_date: null, contract_end_date: null, annual_rent: null }, checked_at: '' };
+  it('confirms with the notices before any send that may reach submit; only checking the parties or fetching the file goes direct', async () => {
+    const { sendButtons } = await import('./EjarConnector');
+    const can = { send: true };
+    expect(sendButtons({ status: 'none', mode: 'connector', can }, ready, false)).toMatchObject({ direct: false, asksFees: true, cancelReason: null, sendReason: undefined });
+    expect(sendButtons({ status: 'unknown', step: 'terms', mode: 'connector', fees_needed: false, cancellable: true, can }, ready, false)).toMatchObject({ direct: false, asksFees: false, cancelReason: undefined });
+    expect(sendButtons({ status: 'awaiting_parties', mode: 'connector', cancellable: false, can }, ready, false)).toMatchObject({ direct: true, cancelReason: "Already submitted to Ejar; settle it on Ejar's website." });
+    expect(sendButtons({ status: 'registered', pdf_pending: true, mode: 'connector', can }, ready, false)).toMatchObject({ direct: true, label: 'Fetch the contract file' });
+    expect(sendButtons({ status: 'none', mode: 'manual', can }, ready, false).sendReason).toBe('Ejar is in manual mode: record the steps in the Ejar log.');
+    expect(sendButtons({ status: 'running', sending: true, mode: 'connector', cancellable: true, can }, ready, true).cancelReason).toBe('يُرسل الآن؛ انتظر قليلاً.');
+  });
+
+  it('words the archive warning for 2, 1 and 0 days, with the day', async () => {
+    const { archiveWarning } = await import('./EjarConnector');
+    const now = new Date('2027-01-15T09:00:00Z');
+    expect(archiveWarning('2027-01-17T08:00:00Z', true, now)).toContain('خلال يومين');
+    expect(archiveWarning('2027-01-16T08:00:00Z', true, now)).toContain('خلال يوم واحد');
+    expect(archiveWarning('2027-01-15T08:00:00Z', true, now)).toContain('اليوم');
+    expect(archiveWarning('2027-01-17T08:00:00Z', false, now)).toMatch(/^Ejar archives the draft in 2 days \(.+\) unless it is updated\.$/);
+    expect(archiveWarning('2027-01-16T08:00:00Z', false, now)).toContain('tomorrow');
+    expect(archiveWarning('2027-01-20T08:00:00Z', false, now)).toBeNull();
+  });
+
+  it('every refusal without another try says what to do', async () => {
+    const { SEND_NO_RETRY } = await import('./EjarConnector');
+    const { EJAR_ROUTE_WORDS } = await import('@/lib/ejar/routeClient');
+    expect(EJAR_ROUTE_WORDS.ejar_property_not_on_ejar![1]).toContain('Register the building and unit on Ejar first, then send again');
+    for (const code of ['lease_not_found', 'ejar_journey_not_found', 'ejar_refused']) expect(EJAR_ROUTE_WORDS[code]![1], code).toMatch(/\. [A-Z].+\.$/);
+    for (const code of ['ejar_property_not_on_ejar', 'lease_not_found', 'ejar_journey_not_found', 'ejar_refused']) expect(SEND_NO_RETRY.has(code), code).toBe(true);
   });
 });

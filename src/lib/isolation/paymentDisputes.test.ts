@@ -1,20 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { apiPathEnabled } from './policy';
-import { cardPaymentsOn, paymentDisputesPathEnabled } from './paymentDisputes';
+import { paymentDisputesCapability, paymentDisputesPathEnabled, paymentDisputesServerOn } from './paymentDisputes';
+import { billingCapability } from './billing';
+import { aiBillingCapability } from './aiBilling';
 
-const OFF = { walletEnabled: false, cardTopupsEnabled: false, cardPaymentsEnabled: false };
+const ON = { ...paymentDisputesCapability, enabled: true };
 
 describe('dispute evidence route', () => {
-  it('is not served while card payments are off (today)', () => {
+  it('is off with its own switch (today)', () => {
+    expect(paymentDisputesCapability.enabled).toBe(false);
     expect(apiPathEnabled('/api/payments/disputes')).toBe(false);
-    expect(paymentDisputesPathEnabled('/api/payments/disputes')).toBe(false);
-    expect(cardPaymentsOn(OFF)).toBe(false);
+    expect(paymentDisputesServerOn({ APP_PAYMENT_DISPUTES_ENABLED: 'true' })).toBe(false);
   });
 
-  it('follows the existing billing switches: wallet card top-ups or AI card payments', () => {
-    expect(paymentDisputesPathEnabled('/api/payments/disputes', { ...OFF, walletEnabled: true })).toBe(false);
-    expect(paymentDisputesPathEnabled('/api/payments/disputes', { ...OFF, walletEnabled: true, cardTopupsEnabled: true })).toBe(true);
-    expect(paymentDisputesPathEnabled('/api/payments/disputes', { ...OFF, cardPaymentsEnabled: true })).toBe(true);
-    expect(paymentDisputesPathEnabled('/api/payments/other', { ...OFF, cardPaymentsEnabled: true })).toBe(false);
+  it('never follows the billing switches', () => {
+    // Its gate reads only its own capability: the card payment switches are not among its inputs.
+    expect(paymentDisputesPathEnabled('/api/payments/disputes', { ...paymentDisputesCapability })).toBe(false);
+    expect(billingCapability.cardTopupsEnabled || aiBillingCapability.cardPaymentsEnabled).toBe(false);
+    expect(paymentDisputesPathEnabled.toString()).not.toMatch(/billing|cardPayments|cardTopups/i);
+  });
+
+  it('serves its one path once its own switch and the deployment are on', () => {
+    expect(paymentDisputesPathEnabled('/api/payments/disputes', ON)).toBe(true);
+    expect(paymentDisputesPathEnabled('/api/payments/other', ON)).toBe(false);
+    expect(paymentDisputesServerOn({ APP_PAYMENT_DISPUTES_ENABLED: 'true' }, ON)).toBe(true);
+    expect(paymentDisputesServerOn({ APP_PAYMENT_DISPUTES_ENABLED: 'yes' }, ON)).toBe(false);
   });
 });

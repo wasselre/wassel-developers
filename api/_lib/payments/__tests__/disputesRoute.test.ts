@@ -11,6 +11,8 @@ const EVIDENCE_ID = '40000000-0000-4000-8000-000000000001';
 const PROOF_ID = 'bbbbbbbb-0000-4000-8000-000000000001';
 const PNG = new Uint8Array(Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex'));
 const PDF = new TextEncoder().encode('%PDF-1.4 sample');
+const INVOICE_ID = 'a1b2c3d4-0000-4000-8000-000000000002';
+const PROVIDER_PAYMENT = 'a1b2c3d4-0000-4000-8000-000000000001';
 
 const PACK: PackData = {
   kind: 'wallet_topup', payment_id: PAYMENT_ID, provider_payment_id: 'a1b2c3d4-0000-4000-8000-000000000001', provider_invoice_id: null,
@@ -33,6 +35,8 @@ function context(over: Partial<DisputesDb> = {}, files: Record<string, Uint8Arra
     pack: vi.fn(async () => structuredClone(PACK)),
     slot: vi.fn(async () => EVIDENCE_ID),
     proofAdd: vi.fn(async (_k, _p, proof) => proof.id ?? 'note-id'),
+    reread: vi.fn(async () => ({ invoice_id: INVOICE_ID, payment_id: PROVIDER_PAYMENT })),
+    capture: vi.fn(async () => undefined),
     ...over,
   };
   const storage = {
@@ -164,5 +168,60 @@ describe('the ZIP writer', () => {
     expect(back.map((e) => e.name)).toEqual(['a.txt', 'b.bin']);
     expect(text(back[0]!.bytes)).toBe('مرحبا');
     expect(() => zipFiles([{ name: 'a', bytes: PNG }, { name: 'a', bytes: PNG }])).toThrow();
+  });
+});
+
+describe('capture again', () => {
+  const invoice = { id: INVOICE_ID, status: 'paid', payments: [
+    { id: 'a1b2c3d4-0000-4000-8000-0000000000ff', status: 'failed' },
+    { id: PROVIDER_PAYMENT, status: 'paid', source: { company: 'visa', number: '4111111111111111', authorization_code: '654321' } },
+  ] };
+
+  it('reads the invoice this database keeps and fills only what is empty, with the payment it recorded', async () => {
+    const { ctx, db } = context();
+    const readInvoice = vi.fn(async () => invoice);
+    const result = await runPaymentDisputes({ action: 'recapture', kind: 'wallet_topup', payment_id: PAYMENT_ID, language: 'en' }, { ...ctx, readInvoice });
+    expect(result).toMatchObject({ kind: 'json', status: 200, body: { ok: true } });
+    expect(readInvoice).toHaveBeenCalledWith('wallet_topup', INVOICE_ID);
+    expect(db.capture).toHaveBeenCalledWith('wallet_topup', PAYMENT_ID, invoice.payments[1], INVOICE_ID);
+  });
+
+  it('says plainly when card payments are off, the invoice is unknown or the provider cannot be reached', async () => {
+    const off = context();
+    expect(await runPaymentDisputes({ action: 'recapture', kind: 'wallet_topup', payment_id: PAYMENT_ID }, { ...off.ctx, readInvoice: null }))
+      .toMatchObject({ status: 503 });
+    expect(off.db.capture).not.toHaveBeenCalled();
+    const unknown = context({ reread: vi.fn(async () => ({ invoice_id: null, payment_id: null })) });
+    expect(await runPaymentDisputes({ action: 'recapture', kind: 'wallet_topup', payment_id: PAYMENT_ID }, { ...unknown.ctx, readInvoice: vi.fn() }))
+      .toMatchObject({ status: 409 });
+    const down = context();
+    expect(await runPaymentDisputes({ action: 'recapture', kind: 'ai_payment', payment_id: PAYMENT_ID },
+      { ...down.ctx, readInvoice: vi.fn(async () => { throw new Error('HTTP 500 provider words'); }) })).toMatchObject({ status: 502, body: { retryable: true } });
+  });
+
+  it('needs the edit key', async () => {
+    const { ctx, db } = context({ may: vi.fn(async () => { throw new DisputesDatabaseError('WS403'); }) });
+    expect(await runPaymentDisputes({ action: 'recapture', kind: 'wallet_topup', payment_id: PAYMENT_ID }, { ...ctx, readInvoice: vi.fn() }))
+      .toMatchObject({ status: 403 });
+    expect(db.reread).not.toHaveBeenCalled();
+  });
+});
+
+describe('limits', () => {
+  it('says the proof limit in plain words', async () => {
+    const { ctx } = context({ proofAdd: vi.fn(async () => { throw new DisputesDatabaseError('WS409'); }) });
+    const result = await runPaymentDisputes({ action: 'proof', kind: 'wallet_topup', payment_id: PAYMENT_ID, note: 'x', language: 'en' }, ctx);
+    expect(result).toMatchObject({ status: 409, body: { error: expect.stringMatching(/10 proofs/) } });
+  });
+
+  it('leaves out and names proof files past the pack limit, never cutting one', async () => {
+    const big = new Uint8Array(20 * 1024 * 1024); big.set(PDF);
+    const proofs = [1, 2].map((n) => ({ ...PACK.proofs[0]!, id: `p${n}`, path: `${EVIDENCE_ID}/p${n}.pdf`, file_name: `big-${n}.pdf`, file_size: big.length }));
+    const { ctx } = context({ pack: vi.fn(async () => ({ ...PACK, proofs })) }, { [`${EVIDENCE_ID}/p1.pdf`]: big, [`${EVIDENCE_ID}/p2.pdf`]: big });
+    const result = await runPaymentDisputes({ action: 'pack', kind: 'wallet_topup', payment_id: PAYMENT_ID }, ctx);
+    if (result.kind !== 'file') throw new Error('no file');
+    expect(result.leftOut).toBe(1);
+    const summary = text(readStoredZip(result.bytes)[0]!.bytes);
+    expect(summary).toMatch(/Left out to keep the pack under 30 MB.*big-2\.pdf/);
   });
 });

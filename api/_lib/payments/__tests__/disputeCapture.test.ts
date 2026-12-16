@@ -32,6 +32,13 @@ describe('recordDisputeEvidence', () => {
     expect(rpc).toHaveBeenLastCalledWith('app_payment_evidence_alert', { p_problem: 'not_recorded' });
   });
 
+  it('never makes the payment wait: a capture that hangs is given up and alerted', async () => {
+    const rpc = vi.fn((name: string) => (name === 'app_payment_evidence_capture' ? new Promise(() => undefined) : Promise.resolve({ data: true, error: null })));
+    const started = Date.now();
+    expect(await recordDisputeEvidence({ rpc } as never, 'wallet_topup', PAYMENT_ID, PROVIDER, undefined, 30)).toBe('alerted');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('records an alert when the call itself throws', async () => {
     const rpc = vi.fn(async (name: string) => { if (name === 'app_payment_evidence_capture') throw new Error('network'); return { data: true, error: null }; });
     expect(await recordDisputeEvidence({ rpc } as never, 'wallet_topup', PAYMENT_ID, PROVIDER)).toBe('alerted');

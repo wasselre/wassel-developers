@@ -4,8 +4,10 @@
  *
  *   { action: 'proof', kind, payment_id, note?, file?: { name, data } }   add proof of delivery (a note, a file or both)
  *   { action: 'pack', kind, payment_id }                                   the payment's dispute pack, one ZIP file
+ *   { action: 'recapture', kind, payment_id }                              capture again: read the provider invoice back
+ *                                                                          (read only) and fill the fields still empty
  *
- * Both need payments.disputes.edit, checked under the caller's own token first and again by the database for the person
+ * All need payments.disputes.edit, checked under the caller's own token first and again by the database for the person
  * behind the call. A proof file goes to this company's private bucket at the proof's own path; the pack is built from
  * this company's own database and storage and handed back to that person; nothing is emailed or sent anywhere. Answers
  * carry plain words only: never a payer's detail, a path or an id from the provider.
@@ -30,7 +32,14 @@ export interface DisputesDb {
   pack(kind: PaymentKind, paymentId: string): Promise<PackData>;
   slot(kind: PaymentKind, paymentId: string): Promise<string>;
   proofAdd(kind: PaymentKind, paymentId: string, proof: { note: string | null; id?: string; path?: string; name?: string; mime?: PaperMime; size?: number }): Promise<string>;
+  /** The provider invoice and payment ids this database keeps for the payment (and its empty fields filled from it). */
+  reread(kind: PaymentKind, paymentId: string): Promise<{ invoice_id: string | null; payment_id: string | null }>;
+  /** The service-role capture: fills only the empty fields. */
+  capture(kind: PaymentKind, paymentId: string, providerPayment: unknown, invoiceId: string): Promise<void>;
 }
+
+/** A provider invoice as the existing billing read returns it (only its payments are used). */
+export interface ProviderInvoice { id: string; status: string; payments?: Array<{ id: string; status: string } & Record<string, unknown>> }
 
 export interface DisputesStorage {
   put(path: string, bytes: Uint8Array, mime: PaperMime): Promise<void>;
@@ -43,11 +52,16 @@ export interface DisputesContext {
   storage: DisputesStorage;
   newId: () => string;
   now?: () => Date;
+  /**
+   * Reads one provider invoice back through the existing, already allowed billing read; null while card payments of that
+   * kind are off on this deployment (nothing is then read).
+   */
+  readInvoice?: ((kind: PaymentKind, invoiceId: string) => Promise<ProviderInvoice>) | null;
 }
 
 export type DisputesResult =
   | { kind: 'json'; status: number; body: Record<string, unknown> }
-  | { kind: 'file'; bytes: Uint8Array; fileName: string; missing: number };
+  | { kind: 'file'; bytes: Uint8Array; fileName: string; missing: number; leftOut: number };
 
 const say = (lang: Lang, ar: string, en: string) => (lang === 'ar' ? ar : en);
 
@@ -61,10 +75,16 @@ export const WORDS = {
   fileType: (l: Lang) => say(l, 'لم يُحفظ: يُقبل ملف PDF أو صورة PNG أو JPEG أو WEBP فقط. ملاحظتك ما زالت هنا.', 'Not saved: only a PDF, PNG, JPEG or WEBP file is accepted. Your note is still here.'),
   fileSize: (l: Lang) => say(l, 'لم يُحفظ: الملف أكبر من 3 ميجابايت. صغّره ثم ارفعه.', 'Not saved: the file is larger than 3 MB. Make it smaller, then upload it.'),
   failed: (l: Lang) => say(l, 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.', 'The request did not complete. Nothing changed; try again.'),
+  proofLimit: (l: Lang) => say(l, 'لم يُحفظ: لهذه الدفعة 10 إثباتات، وهو الحد. اجمع الملفات في ملف PDF واحد.', 'Not saved: this payment already has 10 proofs, the limit. Combine the files into one PDF.'),
+  rereadOff: (l: Lang) => say(l, 'لا يمكن قراءة الدفعة مرة أخرى الآن: الدفع بالبطاقة متوقف. ما حُفظ باقٍ كما هو.', 'The payment cannot be read again now: card payments are switched off. What was kept stays as it is.'),
+  rereadUnknown: (l: Lang) => say(l, 'لا نعرف رقم هذه الدفعة لدى مزود الدفع، فلا يمكن قراءتها مرة أخرى. أضف الإثبات يدوياً.', 'We do not know this payment at the payment provider, so it cannot be read again. Add the proof by hand.'),
+  rereadFailed: (l: Lang) => say(l, 'لم نصل إلى مزود الدفع. لم يتغير شيء؛ أعد المحاولة بعد دقيقة.', 'We could not reach the payment provider. Nothing changed; try again in a minute.'),
+  reread: (l: Lang) => say(l, 'قرأنا الدفعة مرة أخرى وأكملنا ما كان ناقصاً منها.', 'We read the payment again and filled what was missing.'),
 } as const;
 
-function refusal(error: unknown, lang: Lang): DisputesResult {
+function refusal(error: unknown, lang: Lang, step: 'pack' | 'proof' | 'recapture' = 'pack'): DisputesResult {
   const code = error instanceof DisputesDatabaseError ? error.code : '';
+  if (code === 'WS409') return { kind: 'json', status: 409, body: { error: step === 'proof' ? WORDS.proofLimit(lang) : WORDS.rereadUnknown(lang) } };
   if (code === 'WS403' || code === '42501') return { kind: 'json', status: 403, body: { error: WORDS.noAccess(lang) } };
   if (code === 'WS404') return { kind: 'json', status: 404, body: { error: WORDS.notFound(lang) } };
   if (code === 'WS422' || code === '23514') return { kind: 'json', status: 422, body: { error: WORDS.badRequest(lang) } };
@@ -83,13 +103,41 @@ export async function runPaymentDisputes(body: Record<string, unknown>, ctx: Dis
   const lang: Lang = body.language === 'en' ? 'en' : 'ar';
   const kind = body.kind;
   const paymentId = typeof body.payment_id === 'string' ? body.payment_id.toLowerCase() : '';
-  if ((body.action !== 'proof' && body.action !== 'pack') || !isPaymentKind(kind) || !UUID.test(paymentId)) {
+  if (!['proof', 'pack', 'recapture'].includes(String(body.action)) || !isPaymentKind(kind) || !UUID.test(paymentId)) {
     return { kind: 'json', status: 400, body: { error: WORDS.badRequest(lang) } };
   }
   try {
     await ctx.db.may('edit');
   } catch (error) {
     return refusal(error, lang);
+  }
+
+  if (body.action === 'recapture') {
+    let ids: { invoice_id: string | null; payment_id: string | null };
+    try {
+      ids = await ctx.db.reread(kind, paymentId);
+    } catch (error) {
+      return refusal(error, lang, 'recapture');
+    }
+    if (!ids.invoice_id) return { kind: 'json', status: 409, body: { error: WORDS.rereadUnknown(lang) } };
+    if (!ctx.readInvoice) return { kind: 'json', status: 503, body: { error: WORDS.rereadOff(lang) } };
+    let invoice: ProviderInvoice;
+    try {
+      invoice = await ctx.readInvoice(kind, ids.invoice_id);
+    } catch {
+      return { kind: 'json', status: 502, body: { error: WORDS.rereadFailed(lang), retryable: true } };
+    }
+    // The payment this database recorded, else the invoice's paid one; never the browser's word.
+    const payments = invoice.payments ?? [];
+    const paid = payments.find((p) => ids.payment_id && p.id?.toLowerCase() === ids.payment_id)
+      ?? payments.find((p) => p.status === 'paid' || p.status === 'captured');
+    if (!paid) return { kind: 'json', status: 409, body: { error: WORDS.rereadUnknown(lang) } };
+    try {
+      await ctx.db.capture(kind, paymentId, paid, ids.invoice_id);
+    } catch (error) {
+      return refusal(error, lang, 'recapture');
+    }
+    return { kind: 'json', status: 200, body: { ok: true, message: WORDS.reread(lang) } };
   }
 
   if (body.action === 'pack') {
@@ -101,7 +149,7 @@ export async function runPaymentDisputes(body: Record<string, unknown>, ctx: Dis
     }
     // Only a path the database gave back for this payment's own proofs is read.
     const built = await buildDisputePack(pack, (path) => ctx.storage.get(path), ctx.now?.() ?? new Date());
-    return { kind: 'file', bytes: built.bytes, fileName: built.fileName, missing: built.missing.length };
+    return { kind: 'file', bytes: built.bytes, fileName: built.fileName, missing: built.missing.length, leftOut: built.leftOut };
   }
 
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
@@ -113,7 +161,7 @@ export async function runPaymentDisputes(body: Record<string, unknown>, ctx: Dis
       const id = await ctx.db.proofAdd(kind, paymentId, { note });
       return { kind: 'json', status: 200, body: { ok: true, id } };
     } catch (error) {
-      return refusal(error, lang);
+      return refusal(error, lang, 'proof');
     }
   }
   const bytes = decodeFileData(file.data);
@@ -127,7 +175,7 @@ export async function runPaymentDisputes(body: Record<string, unknown>, ctx: Dis
   try {
     evidenceId = await ctx.db.slot(kind, paymentId);
   } catch (error) {
-    return refusal(error, lang);
+    return refusal(error, lang, 'proof');
   }
   const proofId = ctx.newId();
   const path = `${evidenceId}/${proofId}.${paperExtension(mime)}`;
@@ -142,6 +190,6 @@ export async function runPaymentDisputes(body: Record<string, unknown>, ctx: Dis
   } catch (error) {
     // The file is not recorded: take it back so no object without a row is left in the bucket.
     await ctx.storage.remove(path).catch(() => undefined);
-    return refusal(error, lang);
+    return refusal(error, lang, 'proof');
   }
 }

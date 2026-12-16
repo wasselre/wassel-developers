@@ -215,7 +215,9 @@ BEGIN
   SELECT * INTO j FROM public.app_pm_ejar_journeys WHERE lease_id = l.id AND status <> 'cancelled' FOR UPDATE;
   IF j.id IS NULL THEN RAISE EXCEPTION 'ejar_send_none: This lease has no send to Ejar to cancel' USING ERRCODE = 'WS404'; END IF;
   IF j.lock_until > now() THEN RAISE EXCEPTION 'ejar_send_running: This lease is being sent to Ejar now' USING ERRCODE = 'WS409'; END IF;
-  IF j.status = 'registered' OR (j.status <> 'archived' AND j.step IN ('awaiting_parties', 'document', 'done')) THEN
+  -- An unanswered submit may have reached Ejar: it is settled there, never cancelled here (the server also reads the
+  -- contract on Ejar before cancelling and refuses anything but a draft).
+  IF j.status = 'registered' OR (j.status <> 'archived' AND (j.step IN ('awaiting_parties', 'document', 'done') OR j.attempting = 'submit')) THEN
     RAISE EXCEPTION 'ejar_send_submitted: The contract is already submitted on Ejar; its parties approve or reject it there, and a change goes through Ejar''s amendment' USING ERRCODE = 'WS409';
   END IF;
   SELECT * INTO o FROM public.app_pm_ejar_office WHERE workspace_id = ws;
@@ -319,7 +321,9 @@ BEGIN
   SELECT * INTO l FROM public.app_pm_leases WHERE id = p_lease AND workspace_id = app_private.pm_ws();
   IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
   SELECT * INTO j FROM public.app_pm_ejar_journeys WHERE lease_id = l.id AND status <> 'cancelled';
-  IF j.id IS NULL THEN RETURN jsonb_build_object('status', 'none', 'can', jsonb_build_object('send', app_private.pm_holds('pm.ejar.send'))); END IF;
+  IF j.id IS NULL THEN RETURN jsonb_build_object('status', 'none', 'mode', coalesce(app_private.pm_settings()->>'ejar_mode', 'manual'),
+    'mode', coalesce(app_private.pm_settings()->>'ejar_mode', 'manual'),
+    'can', jsonb_build_object('send', app_private.pm_holds('pm.ejar.send'))); END IF;
   RETURN jsonb_build_object('status', j.status, 'step', j.step, 'contract_number', j.contract_number,
     'archive_by', CASE WHEN j.contract_id IS NOT NULL AND j.step IN ('contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit')
       THEN j.last_write_at + interval '7 days' END,
@@ -329,8 +333,9 @@ BEGIN
       'ejar', j.refusal->'ejar') END,
     'pdf_saved', j.pdf_saved_at IS NOT NULL, 'pdf_pending', j.status = 'registered' AND j.pdf_saved_at IS NULL,
     'fees_needed', j.status = 'archived' OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee') OR (j.step = 'terms' AND j.attempting IS NULL),
-    'cancellable', j.status <> 'registered' AND (j.status = 'archived' OR j.step NOT IN ('awaiting_parties', 'document', 'done')),
+    'cancellable', j.status <> 'registered' AND (j.status = 'archived' OR (j.step NOT IN ('awaiting_parties', 'document', 'done') AND j.attempting IS DISTINCT FROM 'submit')),
     'sending', coalesce(j.lock_until > now(), false), 'updated_at', j.updated_at,
+    'mode', coalesce(app_private.pm_settings()->>'ejar_mode', 'manual'),
     'can', jsonb_build_object('send', app_private.pm_holds('pm.ejar.send')));
 END $$;
 
@@ -500,6 +505,9 @@ BEGIN
   PERFORM app_private.pm_require('pm.leasing.view');
   RETURN jsonb_build_object('mode', app_private.pm_settings()->>'ejar_mode',
     'office_linked', EXISTS (SELECT 1 FROM public.app_pm_ejar_office o WHERE o.workspace_id = app_private.pm_ws() AND o.activation_status = 'approved' AND o.bo_uuid IS NOT NULL),
+    -- Leases with a send to Ejar waiting for the parties: registering one by hand warns that it may be registered twice.
+    'sends_waiting', (SELECT coalesce(jsonb_agg(j.lease_id), '[]'::jsonb) FROM public.app_pm_ejar_journeys j JOIN public.app_pm_leases l ON l.id = j.lease_id
+      WHERE j.workspace_id = app_private.pm_ws() AND j.status = 'awaiting_parties' AND app_private.pm_lease_visible(l)),
     'capabilities', (SELECT coalesce(jsonb_agg(jsonb_build_object('operation', c.operation, 'label_ar', c.label_ar, 'label_en', c.label_en, 'status', c.status,
         'note', c.note, 'source', c.source, 'updated_at', c.updated_at, 'updated_by', app_private.pm_user_name(c.updated_by)) ORDER BY c.operation), '[]'::jsonb)
       FROM public.app_pm_ejar_capabilities c WHERE c.workspace_id = app_private.pm_ws()),

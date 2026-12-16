@@ -264,6 +264,8 @@ export interface EjarSendRead {
   fees_needed?: boolean;
   /** Not yet submitted: the send can be cancelled (its Ejar draft archived). */
   cancellable?: boolean;
+  /** `ejar_mode`: sending is connected mode only, so in manual mode the send button is greyed with the reason. */
+  mode?: string;
   sending?: boolean;
   updated_at?: string;
   can: { send: boolean };

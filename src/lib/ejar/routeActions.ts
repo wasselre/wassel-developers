@@ -281,6 +281,7 @@ async function sendLease(body: Record<string, unknown>, deps: EjarRouteDeps): Pr
     archive_by: draftArchive(state, now())?.archiveBy ?? null, refusal: state.refusal ? { code: state.refusal.code, step: state.refusal.step ?? null, next: state.refusal.next ?? null, owners: [] } : null };
   const code = state.refusal?.code;
   const owners = ((view.refusal as { owners?: Array<string | null> } | null)?.owners ?? []).filter((n): n is string => !!n);
+  if (state.status === 'registered' && code === 'ejar_pdf_not_given') return fail(502, 'ejar_pdf_not_given', { ejar: state.refusal?.ejar, journey: view });
   if (state.status === 'refused' && code === 'ejar_brokerage_missing') return fail(409, 'ejar_brokerage_missing', { owners, journey: view });
   if (state.status === 'refused' && code === 'ejar_refused') return fail(502, 'ejar_refused', { ejar: state.refusal?.ejar, journey: view });
   if (state.status === 'refused' || state.status === 'archived') return fail(409, code ?? 'ejar_refused', { journey: view });
@@ -291,9 +292,12 @@ async function sendLease(body: Record<string, unknown>, deps: EjarRouteDeps): Pr
 }
 
 /**
- * Closes a send that cannot go on (the lease changed, a draft a person must look at): an Ejar draft it made is archived
- * first, so nothing is left behind, then the send is marked cancelled and the next send starts afresh. A contract
- * already submitted is Ejar's to settle (approve, reject or amend there), so it is not cancelled here.
+ * Closes a send that cannot go on (the lease changed, a draft a person must look at). The send's contract is read on
+ * Ejar first: a draft is archived, one already archived or gone needs nothing, and any other state (submitted after an
+ * unanswered submit, or by hand on Ejar's site) is refused, because cancelling it here would let the next send submit a
+ * second contract; it is settled on Ejar. Then the send is marked cancelled and the next send starts afresh. A draft the
+ * send never learned of (a lost "make the draft" that no read could tie to this lease) may remain on Ejar until Ejar
+ * archives it after 7 days.
  */
 async function cancelSend(body: Record<string, unknown>, deps: EjarRouteDeps): Promise<EjarRouteResult> {
   const leaseId = typeof body.leaseId === 'string' ? body.leaseId : '';
@@ -306,10 +310,14 @@ async function cancelSend(body: Record<string, unknown>, deps: EjarRouteDeps): P
     if (claim.draft && state.contractId) {
       const client = platform(deps);
       if (!(client instanceof EjarClient)) return client;
-      try { await client.forOffice(claim.bo_uuid).archiveDraft(state.contractId); } catch (e) {
-        // Already archived or no longer a draft on Ejar: nothing to undo. Ejar not answering: nothing changes here.
-        if (!(e instanceof EjarError) || e.kind === 'unavailable' || e.kind === 'rate_limited' || e.kind === 'auth') throw e;
+      const office = client.forOffice(claim.bo_uuid);
+      let onEjar: string | null = null;
+      try { onEjar = (await office.getContract(state.contractId)).state; } catch (e) {
+        // Gone from Ejar: nothing to undo. Any other failure (Ejar not answering) changes nothing here.
+        if (!(e instanceof EjarError) || e.kind !== 'not_found') throw e;
       }
+      if (onEjar === 'draft') await office.archiveDraft(state.contractId); // a refusal here is not swallowed: nothing is cancelled
+      else if (onEjar !== null && onEjar !== 'archived') return fail(409, 'ejar_send_submitted', { ejar_state: onEjar });
     }
     await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb({ ...state, status: 'cancelled', attempting: null,
       refusal: { code: 'ejar_send_cancelled', step: state.step, next: 'send_again' } }, claim.token, true) });

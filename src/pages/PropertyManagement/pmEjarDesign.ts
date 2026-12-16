@@ -6,5 +6,7 @@ export function pmEjarAvailable(kind:PmEjarCommand,data:Row,target?:string){cons
 /** The steps a person may record by hand. Renew, amend and terminate are never in Ejar's API, so they stay in every mode;
  * registering by hand is not offered in connected mode once the office is linked (send the lease instead; plan A9). */
 export function pmEjarOperations(data:Row,all:string[]){return all.filter(op=>op!=='register_contract'||data.mode==='manual'||!data.office_linked);}
+/** Registering by hand a lease whose send to Ejar waits for the parties: allowed, with a warning that it may be registered twice. */
+export function pmEjarSendWaiting(data:Row,lease:string,operation:string){return operation==='register_contract'&&!!lease&&((data.sends_waiting??[]) as unknown[]).includes(lease);}
 export function pmEjarContext(kind:PmEjarCommand,data:Row,target?:string){return JSON.stringify([data.mode,data.can,kind==='start'?null:(((kind==='capability'?data.capabilities:data.operations)??[]) as Row[]).find((row:Row)=>kind==='capability'?row.operation===target:row.id===target)]);}
 export function pmEjarEventKey(row:Row){return JSON.stringify([row.at,row.actor,row.from,row.to,row.details]);}

@@ -154,9 +154,18 @@ describe('sending a lease and the required notices', () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8');
     expect(src).toContain('serviceOn(EJAR_SERVICE) && <EjarSendStep');
-    const confirmation = src.slice(src.indexOf('<Overlay open={open}'), src.indexOf('</Overlay>'));
+    const start = src.indexOf('<Overlay open={open}');
+    const confirmation = src.slice(start, src.indexOf('</Overlay>', start));
     expect(confirmation).toContain('<EjarLegalNotices');
     expect(confirmation).toContain('Who pays Ejar');
+    // Every send that may reach submit shows the notices: only a check on the parties or fetching the file goes direct.
+    expect(src).toContain('const direct = waiting || pdfPending;');
+    // Cancelling asks first, in a centred confirmation, with the consequence in plain words.
+    const cancelStart = src.indexOf('<Overlay open={cancelOpen}');
+    expect(src.slice(cancelStart, src.indexOf('</Overlay>', cancelStart))).toContain('archived for good');
+    expect(src).toContain("onClick={() => setCancelOpen(true)}");
+    // In manual mode the send button is greyed with its reason instead of refusing after the click.
+    expect(src).toContain('Ejar is in manual mode: record the steps in the Ejar log.');
   });
 });
 
@@ -169,6 +178,10 @@ describe('A9: the manual log\'s step picker', () => {
     expect(pmEjarOperations({ mode: 'connector', office_linked: true }, all)).toEqual(['renew', 'amend', 'terminate']);
     expect(pmEjarAvailable('start', { mode: 'connector', can: { record: true } })).toBe(true);
     expect(pmEjarAvailable('start', { mode: 'manual', can: { record: false } })).toBe(false);
+    const { pmEjarSendWaiting } = await import('./pmEjarDesign');
+    expect(pmEjarSendWaiting({ sends_waiting: ['l1'] }, 'l1', 'register_contract')).toBe(true);
+    expect(pmEjarSendWaiting({ sends_waiting: ['l1'] }, 'l1', 'renew')).toBe(false);
+    expect(pmEjarSendWaiting({ sends_waiting: [] }, 'l1', 'register_contract')).toBe(false);
   });
 });
 

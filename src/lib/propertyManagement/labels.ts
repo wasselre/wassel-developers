@@ -301,7 +301,7 @@ const ERRORS: Words = {
   ejar_mode_manual: ['إيجار في الوضع اليدوي: سجّل الخطوات التي تتم على موقع إيجار في سجل إيجار.', 'Ejar is in manual mode: record the steps taken on Ejar\'s site in the Ejar log.'],
   ejar_lease_changed: ['تغيّر العقد بعد إنشاء المسودة في إيجار: ألغِ هذا الإرسال ثم أرسل مرة أخرى.', 'The lease changed after the draft was made on Ejar: cancel this send and send again.'],
   ejar_send_none: ['لا يوجد إرسال لهذا العقد إلى إيجار لإلغائه.', 'This lease has no send to Ejar to cancel.'],
-  ejar_send_submitted: ['قُدّم العقد في إيجار: يوافق عليه أطرافه أو يرفضونه هناك، وأي تغيير يتم بتعديل العقد في إيجار.', 'The contract is submitted on Ejar: its parties approve or reject it there, and any change goes through Ejar\'s amendment.'],
+  ejar_send_submitted: ['هذا العقد قُدّم إلى إيجار من قبل؛ يُسوّى في موقع إيجار: يوافق عليه أطرافه أو يرفضونه هناك، وأي تغيير يتم بتعديل العقد في إيجار.', 'This contract was already submitted to Ejar; settle it on Ejar\'s website: its parties approve or reject it there, and any change goes through Ejar\'s amendment.'],
   ejar_send_open: ['يُرسل هذا العقد إلى إيجار من وصل؛ لا يُسجَّل يدوياً أيضاً.', 'This lease is being sent to Ejar from Wassel; it cannot also be registered by hand.'],
   cr_required: ['أدخل رقم السجل التجاري أو الرقم الموحد.', 'Enter the CR number or the unified number.'],
   cr_format: ['رقم السجل التجاري 10 أرقام.', 'The CR number is 10 digits.'],

@@ -91,7 +91,7 @@ export function pageModel(read: PaymentAccountRead): PageModel {
   for (const r of account.required_documents) if (isDocType(r.type)) required.set(r.type, r);
 
   const rows: PaperRow[] = [];
-  const statusOf = (type: DocType, paper: SavedPaper | null, requiresUpload: boolean, reasons: string[]): PaperStatus => {
+  const statusOf = (paper: SavedPaper | null, requiresUpload: boolean, reasons: string[]): PaperStatus => {
     const has = paper && (paper.file || (!requiresUpload && Object.keys(paper.details).length > 0));
     if (!paper || !has) return 'missing';
     const replacedSince = reasonsAt !== null && Date.parse(paper.updated_at) > reasonsAt;
@@ -112,7 +112,7 @@ export function pageModel(read: PaymentAccountRead): PageModel {
       const requiresUpload = want?.requires_upload ?? true;
       const reasons = reasonsFor(type);
       rows.push({ key: `${type}:${index}`, type, index, count, required: isRequired, requiresUpload, paper,
-        status: statusOf(type, paper, requiresUpload, reasons), reasons });
+        status: statusOf(paper, requiresUpload, reasons), reasons });
     }
   }
   // A paper the provider no longer asks for and that has no file is not a row to act on.

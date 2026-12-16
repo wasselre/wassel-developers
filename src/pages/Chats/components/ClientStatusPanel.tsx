@@ -65,7 +65,7 @@ const TEXT = {
     openTasks: 'مهام مفتوحة', late: 'متأخرة', projects: 'مشاريع',
     copy: 'نسخ الرقم', copied: 'تم النسخ', salesperson: 'مسؤول المبيعات', line: 'الخط',
     windowOpen: (h: number) => `النافذة مفتوحة ${h} س`, windowClosed: 'النافذة مغلقة: قالب فقط',
-    waCall: 'واتساب', waCallOff: 'اتصال واتساب غير متاح على خطوط وصل بعد.',
+    waCall: 'واتساب', waCallOff: 'اتصال واتساب غير متاح بعد.',
     stage: 'المرحلة', next: 'التالي', latest: 'آخر النشاط', nothingNext: 'لا مهام مفتوحة.', nothingLatest: 'لا نشاط مسجّل بعد.',
     taskLate: (late: string) => `المهمة ${late}`, due: 'موعدها ', done: 'تمّت', lastFromClient: 'آخر رسالة من العميل', lastFromUs: 'آخر رسالة منّا',
     openFile: 'فتح ملف العميل', addClient: 'إضافة كعميل', previousNote: 'كما كانت أدوات العميل في المحادثة من قبل.',
@@ -76,7 +76,7 @@ const TEXT = {
     openTasks: 'Open tasks', late: 'Late', projects: 'Projects',
     copy: 'Copy the number', copied: 'Copied', salesperson: 'Salesperson', line: 'Line',
     windowOpen: (h: number) => `Window open ${h} h`, windowClosed: 'Window closed: templates only',
-    waCall: 'WhatsApp', waCallOff: 'WhatsApp calls are not available on Wassel lines yet.',
+    waCall: 'WhatsApp', waCallOff: 'WhatsApp calls are not available yet.',
     stage: 'Stage', next: 'Next', latest: 'Latest', nothingNext: 'No open tasks.', nothingLatest: 'Nothing recorded yet.',
     taskLate: (late: string) => `Task ${late}`, due: 'Due ', done: 'Done', lastFromClient: 'Last message from the client', lastFromUs: 'Last message from us',
     openFile: 'Open client file', addClient: 'Add as a client', previousNote: 'The client actions as the conversation had them before.',
@@ -109,7 +109,7 @@ export function ClientStatusPanel(props: ClientStatusPanelProps) {
         <span className="client-panel__avatar" aria-hidden="true">{letter}</span>
         <h3 className="client-panel__name" dir="auto">{props.name}</h3>
         <p className="client-panel__role">
-          {client ? (props.ownerName ? t.clientOf(props.ownerName) : t.noOwner) : t.notClient}
+          {client ? (props.ownerName ? <>{t.clientOf('')}<bdi>{props.ownerName}</bdi></> : t.noOwner) : t.notClient}
           {client && props.projectName && <> · <span dir="auto">{props.projectName}</span></>}
         </p>
         {client && (
@@ -143,7 +143,7 @@ export function ClientStatusPanel(props: ClientStatusPanelProps) {
         {props.lineName && (
           <div className="client-panel__row">
             <span className="client-panel__wa-mark" aria-hidden="true" />
-            <span className="client-panel__row-main"><span className="standard-visually-hidden">{t.line}: </span>{props.lineName}</span>
+            <span className="client-panel__row-main"><span className="standard-visually-hidden">{t.line}: </span><bdi>{props.lineName}</bdi></span>
             {props.officialLine && props.windowHoursLeft !== undefined && (props.windowHoursLeft !== null
               ? <StatusChip tone="success"><Num>{t.windowOpen(props.windowHoursLeft)}</Num></StatusChip>
               : <StatusChip tone="sand">{t.windowClosed}</StatusChip>)}
@@ -152,7 +152,7 @@ export function ClientStatusPanel(props: ClientStatusPanelProps) {
         {client && (
           <div className="client-panel__row">
             <User aria-hidden="true" />
-            <span className="client-panel__row-main">{t.salesperson}: {props.ownerName ?? t.noOwner}</span>
+            <span className="client-panel__row-main">{t.salesperson}: <bdi>{props.ownerName ?? t.noOwner}</bdi></span>
           </div>
         )}
       </section>

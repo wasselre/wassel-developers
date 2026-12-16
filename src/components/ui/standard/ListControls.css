@@ -374,3 +374,32 @@
     inset-block-start: calc((var(--standard-tap-computer) - var(--standard-text-20)) / 2);
   }
 }
+
+/* The search's shortcut key, shown in the empty box on a computer («/»); hidden on a phone, which has no keyboard key. */
+.standard-list-controls__key {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 24px; height: 24px; padding: 0 var(--standard-space-4); margin-inline-end: var(--standard-space-4);
+  border: 1px solid var(--standard-border-20); border-bottom-width: 2px; border-radius: 6px;
+  background: var(--standard-white); color: var(--standard-earth);
+  font-family: inherit; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); line-height: 1;
+}
+@media (max-width: 767px) { .standard-list-controls__key { display: none; } }
+
+/* The soft search (owner, Chats round 4, after Origin UI's search input and a command search's key hint): the glass at
+   its start, a cream box that turns white with a copper edge while in use, the clear button or the shortcut key at its end. */
+.standard-list-controls__search--soft > svg,
+.standard-list-controls__search--soft.standard-list-controls__search--filled > svg {
+  display: block; inset-inline-end: auto; inset-inline-start: var(--standard-space-12); width: 18px; height: 18px;
+  inset-block-start: 50%; transform: translateY(-50%);
+}
+.standard-list-controls__search--soft .standard-field__box {
+  border-color: transparent; border-radius: var(--standard-radius-12); background: var(--standard-cream);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.standard-list-controls__search--soft .standard-field__box:hover { border-color: var(--standard-border-20); }
+.standard-list-controls__search--soft .standard-field__box:focus-within { background: var(--standard-white); }
+.standard-list-controls__search--soft .standard-field__input,
+.standard-list-controls__search--soft.standard-list-controls__search--filled .standard-field__input {
+  padding-inline-start: 38px; padding-inline-end: var(--standard-space-4); background: transparent;
+}
+@media (prefers-reduced-motion: reduce) { .standard-list-controls__search--soft .standard-field__box { transition: none; } }

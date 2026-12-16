@@ -103,7 +103,7 @@ const TEXT = {
     found: (n: number) => (n === 0 ? 'لا توجد محادثات تطابق البحث' : n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
     queues: 'محادثات من',
     mine: 'لي',
-    unassigned: 'غير مُسندة',
+    unassigned: 'غير مسندة',
     unreadIn: (n: number) => `${n} غير مقروءة`,
     kind: 'النوع',
     allKinds: 'كل الأنواع',
@@ -676,7 +676,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
           <div className="chats-list__search-room" onFocus={() => setSearchFocused(true)} onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSearchFocused(false);
           }}>
-            <SearchBox label={t.search} placeholder={t.searchShort} value={search} onChange={setSearch} />
+            <SearchBox label={t.search} placeholder={t.searchShort} value={search} onChange={setSearch} shortcut={phone ? undefined : '/'} className="standard-list-controls__search--soft" />
           </div>
           <IconButton label={t.newChat} icon={<Plus />} onClick={() => setShowStartModal(true)} />
           <IconButton

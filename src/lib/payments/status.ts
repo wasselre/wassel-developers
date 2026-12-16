@@ -5,12 +5,14 @@
  *
  * The provider gives no accepted or refused flag per paper, only the account's status and reason codes, so a paper is:
  *   missing     the provider asks for it and it has no file yet
- *   needs_new   a reason names it and it was not replaced since that reason came
+ *   needs_new   it was sent, and the latest review read back after it was sent (a refresh, never the send's own
+ *               answer) still carries a reason that names it: the same reason coming back again counts again
  *   uploaded    it has its file (sent or waiting to be sent)
  *   accepted    only once the whole account is active
  */
 import { DOC_TYPES, isDocType, type DocType } from './documentTypes';
 import { REASONS } from './reasons';
+import { isSigningLink } from '../isolation/paymentDocuments';
 
 export type ProviderStatus = 'not_opened' | 'pending' | 'missing_docs' | 'under_review' | 'semi_active' | 'active' | 'hold' | 'rejected' | 'disabled';
 export type PaperStatus = 'missing' | 'needs_new' | 'uploaded' | 'accepted';
@@ -94,8 +96,8 @@ export function pageModel(read: PaymentAccountRead): PageModel {
   const statusOf = (paper: SavedPaper | null, requiresUpload: boolean, reasons: string[]): PaperStatus => {
     const has = paper && (paper.file || (!requiresUpload && Object.keys(paper.details).length > 0));
     if (!paper || !has) return 'missing';
-    const replacedSince = reasonsAt !== null && Date.parse(paper.updated_at) > reasonsAt;
-    if (reasons.length > 0 && !replacedSince) return 'needs_new';
+    // A replacement waiting to be sent ('ready') is uploaded; a sent paper is judged by the review read after it was sent.
+    if (reasons.length > 0 && paper.state === 'sent' && reasonsAt !== null && (!paper.sent_at || Date.parse(paper.sent_at) < reasonsAt)) return 'needs_new';
     if (account.status === 'active' && paper.state === 'sent') return 'accepted';
     return 'uploaded';
   };
@@ -104,11 +106,13 @@ export function pageModel(read: PaymentAccountRead): PageModel {
   for (const type of DOC_TYPES) {
     const want = required.get(type);
     const saved = docs.filter((d) => d.type === type);
-    const count = Math.max(want?.required_count ?? 0, ...saved.map((d) => d.index), 0);
+    // A paper a reason names gets a row even when the provider's list does not name it, so the owner can act on it.
+    const named = reasonsFor(type).length > 0;
+    const count = Math.max(want?.required_count ?? (named ? 1 : 0), ...saved.map((d) => d.index), 0);
     if (count === 0) continue;
     for (let index = 1; index <= count; index += 1) {
       const paper = saved.find((d) => d.index === index) ?? null;
-      const isRequired = Boolean(want) && index <= (want?.required_count ?? 0);
+      const isRequired = want ? index <= want.required_count : named && index === 1;
       const requiresUpload = want?.requires_upload ?? true;
       const reasons = reasonsFor(type);
       rows.push({ key: `${type}:${index}`, type, index, count, required: isRequired, requiresUpload, paper,
@@ -131,6 +135,7 @@ export function pageModel(read: PaymentAccountRead): PageModel {
   let send: PageModel['send'];
   if (!account.opened) send = { can: false, block: 'not_opened' };
   else if (account.status === 'active' || blocked) send = { can: false, block: 'closed' };
+  // 'missing' names every blocker: the missing papers and the new files asked for.
   else if (counts.missing > 0) send = { can: false, block: 'missing' };
   else if (counts.needsNew > 0) send = { can: false, block: 'needs_new' };
   else if (account.status === 'under_review' && readyToSend === 0) send = { can: false, block: 'waiting_review' };
@@ -140,11 +145,13 @@ export function pageModel(read: PaymentAccountRead): PageModel {
 
   let sign: PageModel['sign'];
   if (account.signature_status === 'signed') sign = { can: false, block: 'signed' };
-  else if (account.signature_status === 'initiated' && account.signature_url) sign = { can: true, url: account.signature_url };
+  // The link opens only on the provider's or Nafath's own hosts.
+  else if (account.signature_status === 'initiated' && account.signature_url && isSigningLink(account.signature_url)) sign = { can: true, url: account.signature_url };
   else sign = { can: false, block: 'after_review' };
 
   const current = account.status === 'active' ? 3
-    : account.signature_status === 'initiated' && account.signature_url ? 2
+    // Signing stays the current step from the moment its link arrives (even before the review ends) until the account is active.
+    : account.signature_status === 'signed' || (account.signature_status === 'initiated' && account.signature_url) ? 2
       : counts.missing > 0 || counts.needsNew > 0 ? 0 : 1;
 
   return {

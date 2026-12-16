@@ -122,3 +122,8 @@
 }
 .pay-docs__progress > span:first-child { position: relative; z-index: 1; }
 .pay-docs__progress-words { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+
+/* A status chip never shrinks or cuts its words; the paper's name wraps instead (U3). */
+.pay-docs__card-head .standard-status-chip,
+.pay-docs__table .standard-status-chip { flex: none; max-inline-size: none; white-space: nowrap; }
+.pay-docs__card-name { flex: 1 1 auto; }

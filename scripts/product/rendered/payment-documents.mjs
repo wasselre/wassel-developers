@@ -69,11 +69,11 @@ const W = {
   ar: { h1: 'مستندات حساب الدفع', needsNew: 'يحتاج ملفاً جديداً', missing: 'ناقص', uploaded: 'تم الرفع', accepted: 'مقبول', send: 'أرسل للمراجعة',
     sign: 'وقّع عبر نفاذ', upload: 'ارفع', reason: 'اسم صاحب الحساب في الشهادة', afterMissing: 'بعد رفع', refused: 'يُقبل ملف PDF', saved: 'تم الحفظ',
     uploading: 'يُرفع 60%', waiting: 'ننتظر رد مزود الدفع', publicPage: 'الصفحة العامة', empty: 'لم يُفتح حساب الدفع بعد', failed: 'تعذّر تحميل',
-    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
+    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
   en: { h1: 'Payment account documents', needsNew: 'Needs a new file', missing: 'Missing', uploaded: 'Uploaded', accepted: 'Accepted', send: 'Send for review',
     sign: 'Sign with Nafath', upload: 'Upload', reason: "account holder's name", afterMissing: 'After uploading', refused: 'Only a PDF', saved: 'Saved',
     uploading: 'Uploading 60%', waiting: 'waiting for the payment provider', publicPage: 'Public page', empty: 'The payment account is not opened yet', failed: 'could not be loaded',
-    noAccess: 'This page is for people', owner2: 'Owner ID 2', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
+    noAccess: 'This page is for people', owner2: 'Owner ID 2', cancelUpload: 'Cancel the upload', cancelled: 'Upload cancelled', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
 };
 
 async function checkBasics(page, label, width) {
@@ -158,6 +158,10 @@ async function flows(page, origin, width, lang) {
     const main = page.locator('button[data-tone="main"]:not([disabled])');
     if (await main.count() !== 1 || !(await main.innerText()).trim()) throw new Error(`${label}: the screen's one main button is not the paper to act on`);
   }
+  // Every step keeps its button on a phone too, greyed with its reason until it can be pressed (owner UI rule 3).
+  const signStep = page.locator('.standard-stage-strip').getByRole('button', { name: w.sign });
+  if (!await signStep.isVisible() || !await signStep.isDisabled()) throw new Error(`${label}: sign with Nafath is not shown greyed in the steps`);
+  if (!await page.locator('.standard-stage-strip').getByRole('button', { name: w.send }).isVisible()) throw new Error(`${label}: the send step lost its button`);
   done.push(`mixed: ${await checkBasics(page, label, width)}`);
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });
@@ -189,6 +193,9 @@ async function flows(page, origin, width, lang) {
   await uploading.getByRole('button', { name: w.saveUpload }).click();
   await uploading.getByText(w.uploading).waitFor();
   if (await uploading.getByRole('progressbar').getAttribute('aria-valuenow') !== '60') throw new Error(`${label}: no upload progress`);
+  // The upload can be cancelled while it runs, and says so.
+  await uploading.getByRole('button', { name: w.cancelUpload }).click();
+  await uploading.getByText(w.cancelled).waitFor();
   done.push(`uploading pop-up: ${await checkBasics(page, `${label}-uploading-open`, width)}`);
 
   // Sent for review: send greyed with what it waits for.

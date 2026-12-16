@@ -12,7 +12,7 @@ import type { PaymentAccountRead } from './status';
 export const PAYMENT_DOCUMENTS_PATH = '/api/payments/documents';
 
 export class PaymentDocumentsError extends UserFacingError {
-  constructor(message: string, readonly kind: 'no_access' | 'failed' | 'refused', readonly retryable = false, readonly problems: Record<string, string> = {}) {
+  constructor(message: string, readonly kind: 'no_access' | 'failed' | 'refused' | 'cancelled', readonly retryable = false, readonly problems: Record<string, string> = {}) {
     super(message);
     this.name = 'PaymentDocumentsError';
   }
@@ -27,8 +27,8 @@ export interface PaperSave {
 
 export interface PaymentDocumentsApi {
   read(): Promise<PaymentAccountRead>;
-  /** `onProgress` gets 0–100 while the file travels. */
-  save(paper: PaperSave, language: 'ar' | 'en', onProgress?: (percent: number) => void): Promise<void>;
+  /** `onProgress` gets 0–100 while the file travels; `signal` cancels the upload (P9.3). */
+  save(paper: PaperSave, language: 'ar' | 'en', onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<void>;
   fileUrl(id: string, language: 'ar' | 'en'): Promise<string>;
   refresh(language: 'ar' | 'en'): Promise<void>;
   send(language: 'ar' | 'en'): Promise<void>;
@@ -52,10 +52,17 @@ function dataUrl(file: File): Promise<string> {
 }
 
 /** One POST, through XMLHttpRequest so a file's upload shows its progress (P9.3). */
-async function post(body: Record<string, unknown>, language: 'ar' | 'en', onProgress?: (percent: number) => void): Promise<Record<string, unknown>> {
+export function cancelledWords(language: 'ar' | 'en'): string {
+  return say(language, 'أُلغي الرفع. لم يُرسل شيء إلى مزود الدفع.', 'Upload cancelled. Nothing was sent to the payment provider.');
+}
+
+async function post(body: Record<string, unknown>, language: 'ar' | 'en', onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const bearer = await token();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    if (signal?.aborted) { reject(new PaymentDocumentsError(cancelledWords(language), 'cancelled')); return; }
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.onabort = () => reject(new PaymentDocumentsError(cancelledWords(language), 'cancelled'));
     xhr.open('POST', PAYMENT_DOCUMENTS_PATH);
     xhr.setRequestHeader('Content-Type', 'application/json');
     if (bearer) xhr.setRequestHeader('Authorization', `Bearer ${bearer}`);
@@ -69,6 +76,11 @@ async function post(body: Record<string, unknown>, language: 'ar' | 'en', onProg
       let json: Record<string, unknown> = {};
       try { json = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { /* a gateway's page: handled below */ }
       if (xhr.status >= 200 && xhr.status < 300 && json.ok === true) { resolve(json); return; }
+      // The app server refuses a body over its limit before the route runs, in its own English: say it ourselves.
+      if (xhr.status === 413) {
+        reject(new PaymentDocumentsError(say(language, 'لم يُحفظ: الملف أكبر من 3 ميجابايت. صغّره ثم ارفعه.', 'Not saved: the file is larger than 3 MB. Make it smaller, then upload it.'), 'refused'));
+        return;
+      }
       const message = typeof json.error === 'string' && json.error ? json.error
         : say(language, 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.', 'The request did not complete. Nothing changed; try again.');
       const problems = json.problems && typeof json.problems === 'object' ? json.problems as Record<string, string> : {};
@@ -88,9 +100,9 @@ export const paymentDocumentsApi: PaymentDocumentsApi = {
     }
     return data as PaymentAccountRead;
   },
-  async save(paper, language, onProgress) {
+  async save(paper, language, onProgress, signal) {
     const file = paper.file ? { name: paper.file.name, data: await dataUrl(paper.file) } : undefined;
-    await post({ action: 'save', type: paper.type, index: paper.index, details: paper.details, ...(file ? { file } : {}) }, language, onProgress);
+    await post({ action: 'save', type: paper.type, index: paper.index, details: paper.details, ...(file ? { file } : {}) }, language, onProgress, signal);
   },
   async fileUrl(id, language) {
     const json = await post({ action: 'file', id }, language);

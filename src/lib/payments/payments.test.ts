@@ -67,7 +67,9 @@ describe('masking', () => {
     expect(maskDetails('owner_id', { id: '1000000017', date_of_birth: '1990-01-01', mobile: '0500000071' }))
       .toEqual({ id: '1•••••••17', date_of_birth: '••••-••-••', mobile: '05••••••71' });
     expect(maskDetails('bank_iban_certificate', { holder: 'شركة تجريبية', iban: FAKE_IBAN }))
-      .toEqual({ holder: 'شركة تجريبية', iban: 'SA•• •••• 2345' });
+      .toEqual({ holder: 'شركة •••', iban: 'SA•• •••• 2345' });
+    // A one-word holder (a freelancer's own name) keeps its first letter only.
+    expect(maskDetails('bank_iban_certificate', { holder: 'Ahmad' })).toEqual({ holder: 'A•••' });
     expect(maskDetails('owner_address', { street: 'شارع', city: 'الرياض', country: 'SA' })).toEqual({ street: '•••', city: 'الرياض', country: 'SA' });
     expect(maskDetails('company_address', { street: 'شارع', city: 'الرياض' })).toEqual({ street: 'شارع', city: 'الرياض' });
     expect(maskDetails('commercial_registration', { number: '7000000001' })).toEqual({ number: '7000000001' });
@@ -75,7 +77,7 @@ describe('masking', () => {
 });
 
 describe('file checks', () => {
-  it('accepts PDF, PNG, JPEG and WEBP up to 4 MB only', () => {
+  it('accepts PDF, PNG, JPEG and WEBP up to 3 MB only', () => {
     expect(checkPaperFile({ name: 'a.pdf', type: 'application/pdf', size: 10 })).toEqual({ ok: true, mime: 'application/pdf' });
     expect(checkPaperFile({ name: 'a.JPEG', type: 'image/jpeg', size: 10 })).toEqual({ ok: true, mime: 'image/jpeg' });
     expect(checkPaperFile({ name: 'a.webp', type: '', size: 10 })).toEqual({ ok: true, mime: 'image/webp' });
@@ -154,6 +156,32 @@ describe('the page model', () => {
     expect(m.current).toBe(1);
   });
 
+  it('a reason naming a paper the provider did not list makes a row the owner can upload into', () => {
+    const m = pageModel(read({ reasons: ['commercial_contract_missing', 'vat_certificate_missing'] },
+      [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2)]));
+    const extra = m.rows.filter((r) => r.type === 'memorandum_of_association' || r.type === 'vat_certificate');
+    expect(extra.map((r) => [r.key, r.status, r.required, r.reasons])).toEqual([
+      ['vat_certificate:1', 'missing', true, ['vat_certificate_missing']], ['memorandum_of_association:1', 'missing', true, ['commercial_contract_missing']]]);
+    expect(m.counts.missing).toBe(2);
+    expect(m.send).toEqual({ can: false, block: 'missing' });
+  });
+
+  it('the same reason coming back after a replacement was sent shows "needs a new file" again', () => {
+    const others = [paper('commercial_registration', 1), paper('owner_id', 1), paper('owner_id', 2)];
+    const reasons = ['bank_account_not_matching'];
+    // Replaced and sent on the 16th; no refresh since: uploaded.
+    const sent = paper('bank_iban_certificate', 1, { sent_at: '2026-12-16T08:00:00Z', updated_at: '2026-12-16T07:00:00Z' });
+    expect(pageModel(read({ reasons }, [...others, sent])).rows.find((r) => r.type === 'bank_iban_certificate')!.status).toBe('uploaded');
+    // A refresh after it was sent still carries the same reason: needs a new file again.
+    expect(pageModel(read({ reasons, reasons_read_at: '2026-12-16T09:00:00Z' }, [...others, sent])).rows.find((r) => r.type === 'bank_iban_certificate')!.status).toBe('needs_new');
+  });
+
+  it('the send reason names every blocker', () => {
+    const m = pageModel(read({ reasons: ['bank_account_not_matching'] }, [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1)]));
+    expect(m.counts).toMatchObject({ missing: 1, needsNew: 1 });
+    expect(m.send).toEqual({ can: false, block: 'missing' });
+  });
+
   it('the send button is greyed without the edit key, while waiting for review, and when the account is closed', () => {
     const all = [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2, { state: 'ready' })];
     expect(pageModel({ ...read({}, all), can_edit: false }).send).toEqual({ can: false, block: 'no_edit' });
@@ -164,9 +192,16 @@ describe('the page model', () => {
 
   it('signing opens with the Nafath link; accepted only once the account is active', () => {
     const all = [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2)];
-    const signing = pageModel(read({ status: 'under_review', signature_status: 'initiated', signature_url: 'https://example.invalid/nafath' }, all));
-    expect(signing.sign).toEqual({ can: true, url: 'https://example.invalid/nafath' });
+    const signing = pageModel(read({ status: 'under_review', signature_status: 'initiated', signature_url: 'https://sign.nafath.sa/contract/x' }, all));
+    expect(signing.sign).toEqual({ can: true, url: 'https://sign.nafath.sa/contract/x' });
     expect(signing.current).toBe(2);
+    // Only the provider's or Nafath's own hosts open.
+    for (const url of ['https://example.invalid/nafath', 'https://nafath.sa.evil.example/x', 'http://nafath.sa/x', 'javascript:alert(1)']) {
+      expect(pageModel(read({ signature_status: 'initiated', signature_url: url }, all)).sign, url).toEqual({ can: false, block: 'after_review' });
+    }
+    // The link may come before the review ends; after signing the step stays at signing until the account is active.
+    expect(pageModel(read({ status: 'pending', signature_status: 'initiated', signature_url: 'https://checkout.moyasar.com/s/1' }, all)).current).toBe(2);
+    expect(pageModel(read({ status: 'under_review', signature_status: 'signed' }, all)).current).toBe(2);
     expect(signing.rows.every((r) => r.status === 'uploaded')).toBe(true);
     const active = pageModel(read({ status: 'active', signature_status: 'signed' }, all));
     expect(active.rows.every((r) => r.status === 'accepted')).toBe(true);

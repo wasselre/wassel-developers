@@ -143,8 +143,9 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
       <div className={`pay-docs${narrow ? ' pay-docs--phone' : ''}`} dir={dir} lang={lang}>
         {top({ tags: [{ key: 'status', label: t.status[account.status], tone: STATUS_TONE[account.status] }] })}
         {banner}
+        {/* Before the account is opened there is nothing to read back, so no refresh is offered. */}
         <EmptyState message={account.opened ? t.emptyOpened : t.empty}
-          action={{ label: t.refresh, onClick: () => act('refresh'), disabledReason: busy ? t.working : undefined }} />
+          {...(account.opened ? { action: { label: t.refresh, onClick: () => act('refresh'), disabledReason: busy ? t.working : undefined } } : {})} />
       </div>
     );
   }
@@ -152,21 +153,23 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
   const main = mainTarget(model, read.can_edit);
   const blockWords = (block: StepBlock) => t.block[block](model);
   const sendButton = (
-    <Button tone={main === 'step:send' ? 'main' : 'secondary'} busy={busy === 'send'} result={done === 'send' ? 'saved' : undefined}
+    <Button tone={main === 'step:send' && !narrow ? 'main' : 'secondary'} busy={busy === 'send'} result={done === 'send' ? 'saved' : undefined}
       onResultEnd={() => setDone(null)} disabledReason={model.send.can ? (busy && busy !== 'send' ? t.working : undefined) : blockWords(model.send.block)}
       onClick={() => act('send')}>{t.send}</Button>
   );
   const sign = model.sign;
   const signButton = (
-    <Button tone={main === 'step:sign' ? 'main' : 'secondary'} disabledReason={sign.can ? undefined : blockWords(sign.block)}
+    <Button tone={main === 'step:sign' && !narrow ? 'main' : 'secondary'} disabledReason={sign.can ? undefined : blockWords(sign.block)}
       onClick={() => { if (sign.can) window.open(sign.url, '_blank', 'noopener,noreferrer'); }}>{t.sign}</Button>
   );
   const docsStatus = t.docsLine(model);
   const steps: StageStripStep[] = [
     { key: 'documents', name: t.steps.documents, status: docsStatus },
     { key: 'review', name: t.steps.review, status: account.sent_for_review_at ? t.sentOn(formatFull(new Date(account.sent_for_review_at), now(), lang)) : t.reviewHint,
-      ...(narrow ? {} : { action: sendButton }) },
-    { key: 'sign', name: t.steps.sign, status: account.signature_status === 'signed' ? t.signed : t.signHint, ...(narrow ? {} : { action: signButton }) },
+      action: sendButton },
+    // On a phone the step buttons stay (greyed with their reasons); the current step's action is also the bottom bar's
+    // main button, so here they are secondary (one main button, P1.2).
+    { key: 'sign', name: t.steps.sign, status: account.signature_status === 'signed' ? t.signed : t.signHint, action: signButton },
     { key: 'active', name: t.steps.active, status: account.status === 'active' ? t.activeNow : t.activeHint },
   ];
   // P13.S9.2: on a phone the current step's action is in the bottom bar.

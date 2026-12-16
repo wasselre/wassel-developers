@@ -238,6 +238,13 @@ export function withoutFile(rows: readonly ReaderRow[], fileName: string): Reade
       return !had.length || had.some((x) => alternatives[x]);
     });
     const keep = (list: RowField[] | undefined): RowField[] | undefined => { const l = (list ?? []).filter((f) => !cleared.has(f)); return l.length ? l : undefined; };
+    // A pick of a value only the removed file gave goes with it; a value the person typed stays (gap review r2, S1).
+    const edits = { ...row.edits } as Record<string, unknown>;
+    for (const f of cleared) {
+      const fromRemoved = (row.alternatives?.[f] ?? []).filter((a) => a.source?.fileName === fileName).map((a) => String(a.value));
+      if ((row.decided ?? []).includes(f) && f in edits && fromRemoved.includes(String(edits[f]))) delete edits[f];
+    }
+    row = { ...row, edits: edits as ReaderRow['edits'] };
     return { ...row, flags, alternatives: Object.keys(alternatives).length ? alternatives : undefined, decided: keep(row.decided), reopened: keep(row.reopened) };
   });
 }

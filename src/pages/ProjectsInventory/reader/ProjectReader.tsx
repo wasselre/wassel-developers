@@ -148,7 +148,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     for (const f of added) void keepFile(projectId, f, mode);
     if (queued.current === 0) { setFailure(null); setStopped(null); setNotice(null); }
     if (queued.current > 0) {
-      setFiles((list) => [...list.filter((f) => !names.has(f.name)), ...added.map((f): ReaderFileState => ({ name: f.name, kind: /\.(xlsx|xls|csv)$/i.test(f.name) ? 'sheet' : 'pdf', pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }))]);
+      setFiles((list) => [...list.filter((f) => !names.has(f.name)), ...added.map((f): ReaderFileState => ({ name: f.name, kind: /\.(xlsx|xls|csv)$/i.test(f.name) ? 'sheet' : /\.(jpe?g|png|webp)$/i.test(f.name) ? 'image' : /\.(dwg|dxf|ifc)$/i.test(f.name) ? 'unread' : 'pdf', pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }))]);
     }
     queued.current += 1;
     setRunning(true);
@@ -167,7 +167,6 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   };
 
   const runReading = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
-
     setRunning(true);
     const controller = new AbortController();
     abort.current = controller;

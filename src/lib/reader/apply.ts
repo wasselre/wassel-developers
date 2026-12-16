@@ -271,7 +271,8 @@ export function unitDataOf(row: ReaderRow, projectId: string, base: Record<strin
   // and a new unit is created available (inventory_guard). What the file said is kept beside it.
   // The file's own word, not a person's later choice (release review RV-11).
   // The file's own word for the status, or the other file's word the person picked (business review of the gaps, S2).
-  const statusWord = 'status' in row.edits ? row.edits.status : row.values.status;
+  const picked = 'status' in row.edits && (row.alternatives?.status ?? []).some((a) => String(a.value) === String(row.edits.status));
+  const statusWord = picked ? row.edits.status : row.values.status;
   if (statusWord) data.developer_status = statusWord;
   // What the reader worked out stays marked on the unit, never passing as printed (business review r1, BW-5, BW-6).
   if (row.calculated.includes('code') && !('code' in row.edits)) data.code_generated = true;

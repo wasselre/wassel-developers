@@ -173,11 +173,22 @@ describe('business review of the gaps', () => {
     expect(withoutFile([row], 'plans.pdf')[0]!.values.area).toBeNull();
   });
   it('a picked status word is what is saved as the developer status (S2)', () => {
-    const row = base({ flags: [], values: { ...base().values, status: 'available' }, edits: { status: 'sold' } });
+    const row = base({ flags: [], values: { ...base().values, status: 'available' }, edits: { status: 'sold' }, alternatives: { status: [{ value: 'available', source: src('old.pdf') }, { value: 'sold', source: src('new.pdf') }] } });
     expect(unitDataOf(row, 'p').developer_status).toBe('sold');
   });
   it('a leading word does not make two names differ (M1)', () => {
     expect(textKey('Type A')).toBe(textKey('A'));
     expect(textKey('مبنى A')).toBe(textKey('A'));
+  });
+});
+
+describe('gap review round 2', () => {
+  it('a pick of the removed file\'s value goes with it', () => {
+    const row = base({ flags: ['listed_on_two_floors'], decided: ['floor'], edits: { floor: '3' }, values: { ...base().values, floor: '1' }, alternatives: { floor: [{ value: '1', source: src('a.pdf') }, { value: '3', source: src('b.pdf') }] }, sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    expect(withoutFile([row], 'b.pdf')[0]!.edits.floor).toBeUndefined();
+  });
+  it('a status the person set (not a file word) is not saved as the developer status', () => {
+    const row = base({ flags: [], alternatives: undefined, values: { ...base().values, status: 'available' }, edits: { status: 'sold' } });
+    expect(unitDataOf(row, 'p').developer_status).toBe('available');
   });
 });

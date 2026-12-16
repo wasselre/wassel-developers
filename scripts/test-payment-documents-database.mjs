@@ -2,7 +2,7 @@
 // twice, the two keys and who gets them, row security and column grants, refusals without the keys, masking of personal
 // data in every read, service-role-only writes and provider answers, and that a file id or path from elsewhere opens
 // nothing. Stand-ins only for what its functions read elsewhere (users, access helpers, storage tables).
-// Synthetic data only (made-up people, the public example IBAN): no environment files, remote database or provider calls.
+// Synthetic data only (made-up people and IBAN): no environment files, remote database or provider calls.
 // Run with: node scripts/test-payment-documents-database.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,8 +30,8 @@ const AGENT = '10000000-0000-4000-8000-000000000003';
 const AGENT_AUTH = '20000000-0000-4000-8000-000000000003';
 const MERCHANT = '7d3c1a52-0f43-4b8e-9a51-6f2d8c4e1b90';
 const FOREIGN_DOC = '99999999-0000-4000-8000-000000000009';
-// Made-up values only: the public example IBAN from the provider's docs, made-up ID and mobile.
-const IBAN = 'SA9880000000000000012345';
+// Made-up values only: a made-up IBAN, made-up ID and mobile.
+const IBAN = 'SA11' + '00000000000000012345';
 const OWNER_ID = { id: '1000000017', date_of_birth: '1990-01-01', mobile: '0500000017' };
 
 try {

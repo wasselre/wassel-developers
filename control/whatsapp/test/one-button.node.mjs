@@ -9,6 +9,7 @@ import { runStep } from '../lineService/runner.mjs';
 import { automateNoCode } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
+import { classify } from '../lineService/screens.mjs';
 import { NUMBER_STEP_RESERVE_MS, phoneAdb, waitForCloudIp } from '../lineService/index.mjs';
 import { createDuoPlusClient, DUOPLUS_BASE_URL } from '../lib/duoplus.mjs';
 
@@ -168,4 +169,71 @@ test('16 Dec: a phone still on another number\'s code screen is not taken as thi
   // The same number the screen shows (a re-order of that number) still counts as the code requested.
   const same = await runStep(left(), 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
   assert.deepEqual([same.status, same.outcome], ['done', 'code_requested']);
+});
+
+// Recorded 16 Dec 2026 (run 3, read-only get_ui_state, number masked): the screen BEFORE the SMS is sent.
+const SEND_OFFER = nodesOf('sms-send-offer');
+
+test('run 3 (16 Dec): "We\'ll send you a 6-digit code" is not the code screen; Continue is tapped once and the SMS goes out', async () => {
+  assert.equal(classify(SEND_OFFER), 'sms_send_offer');
+  const device = phone({ offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'offer');
+  const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
+  assert.deepEqual([result.status, result.outcome], ['done', 'code_requested']);
+  assert.deepEqual(device.actions.filter((a) => a.startsWith('tap:')), [`tap:${W}primary_button`]);
+});
+
+test('run 3 (16 Dec): the no-code resend on that screen takes "Verify another way" → Voice call with the call fallback, else Continue', async () => {
+  const script = () => phone({
+    offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code', [`tap:${W}secondary_button`]: 'sheet' } },
+    sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+  }, 'offer');
+  const call = script();
+  const viaCall = await runStep(call, 'resend_code', {}, { ...fast, callFallback: true, preferCall: true });
+  assert.deepEqual([viaCall.status, viaCall.outcome], ['done', 'code_requested']);
+  assert.ok(call.actions.includes(`tap:${W}secondary_button`) && call.actions.includes('tap:Voice call'), call.actions.join(','));
+  const sms = script();
+  const viaSms = await runStep(sms, 'resend_code', {}, fast);
+  assert.deepEqual([viaSms.status, viaSms.outcome], ['done', 'code_requested']);
+  assert.deepEqual(sms.actions.filter((a) => a.startsWith('tap:')), [`tap:${W}primary_button`]);
+});
+
+test('run 3 (16 Dec): the same screen in Arabic (only the ids are the same) is the send offer too, not the code screen', () => {
+  const arabic = SEND_OFFER.map((node) => ({ ...node, text: node.resourceId.endsWith('primary_button') ? 'متابعة' : node.resourceId.endsWith('secondary_button') ? 'التحقق بطريقة أخرى' : node.resourceId.endsWith('headline') ? 'جارٍ التحقق من رقمك' : node.resourceId.endsWith('description') ? 'سنرسل إليك رمزًا عبر رسالة نصية' : node.text }));
+  assert.equal(classify(arabic), 'sms_send_offer');
+  // The real code screen of run 2 (code boxes, no Continue) stays the code screen.
+  assert.equal(classify(nodesOf('code-entry.other-phone')), 'code_entry');
+});
+
+test('run 3 (16 Dec): the screen helper may not call "code requested" on a screen that still has Continue', async () => {
+  const unknownWithContinue = [
+    { text: 'Almost there', resourceId: `${W}some_title`, contentDesc: '', className: 'TextView', clickable: false, bounds: '' },
+    { text: 'Continue', resourceId: `${W}primary_button`, contentDesc: '', className: 'Button', clickable: true, bounds: '' },
+  ];
+  const helper = { async decide() { return { action: 'goal_reached', source: 'model' }; }, async judge() {}, async stepFailed() {} };
+  const device = phone({ odd: { nodes: unknownWithContinue, on: {} } }, 'odd');
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: helper });
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'unexpected_screen:goal_with_next_button']);
+  // Without a Continue/Next the helper's "code requested" is still believed.
+  const quiet = phone({ odd: { nodes: [unknownWithContinue[0]], on: {} } }, 'odd');
+  const ok = await runStep(quiet, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: helper });
+  assert.deepEqual([ok.status, ok.outcome], ['done', 'code_requested']);
+});
+
+test('run 3 (16 Dec): SMS failed + call fallback: "Try another way" once, then Voice call; without the fallback: sms_limited', async () => {
+  const script = () => phone({
+    failed: { nodes: nodesOf('sms-failed'), on: { 'tap:android:id/button1': 'sheet' } },
+    sheet: { nodes: nodesOf('verify-method.sms-used'), on: { [`tap:${W}continue_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+  }, 'failed');
+  const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
+  const on = script();
+  const called = await runStep(on, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, { ...fast, callFallback: true });
+  assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
+  assert.deepEqual(on.actions.filter((a) => a.startsWith('tap:')), ['tap:android:id/button1', 'tap:Voice call', `tap:${W}continue_button`]);
+  const off = script();
+  const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited']);
+  assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
 });

@@ -84,6 +84,12 @@ export const SCREENS = [
   { name: 'pin_entry', when: [[{ text: 'Two-step verification' }, { text: 'PIN' }], [{ resourceId: id('verify_pin_input') }]] },
   // Recorded 6 Dec 2026 (run 6): the code box `verify_sms_code_input`. A number that had WhatsApp on another phone
   // is asked for the code WhatsApp sent there ("Use your other phone to confirm moving WhatsApp…").
+  // Recorded 16 Dec 2026 (robot test B run 3): BEFORE the SMS is sent, WhatsApp now asks "Verifying your number — We'll
+  // send you a 6-digit code by SMS to … [Continue] [Verify another way]". Its headline is the code screen's, so it must
+  // come first: the SMS goes out only after Continue (run 3 waited for a code that was never sent).
+  { name: 'sms_send_offer', recorded: true, when: [[{ text: "We'll send you a 6-digit code" }, { resourceId: id('primary_button') }], [{ text: 'We’ll send you a 6-digit code' }, { resourceId: id('primary_button') }],
+    // Any language (Arabic included): the same four ids, and no code box yet.
+    [{ resourceId: id('headline') }, { resourceId: id('description') }, { resourceId: id('primary_button') }, { resourceId: id('secondary_button') }]] },
   { name: 'code_entry', recorded: true, when: [[{ resourceId: id('verify_sms_code_input') }], [{ text: 'Verifying your number' }], [{ text: 'Enter 6-digit code' }]] },
   // Recorded 6 Dec 2026 (run 6): "Restore a backup" (Cancel / Continue), WhatsApp's own pop-up. Cancel.
   { name: 'restore_backup', recorded: true, when: [[{ text: 'Restore backup' }, { text: 'Skip' }], [{ resourceId: id('perform_restore') }], [{ resourceId: id('permission_title') }, { text: 'Restore a backup' }]] },
@@ -137,6 +143,9 @@ export const CONTROLS = {
   verifyAnotherWay: { resourceId: id('secondary_button'), text: 'Verify another way' }, // RECORDED (missed-call offer)
   smsMethod: { text: 'Receive SMS' }, // RECORDED: a row label; DuoPlus taps the row it sits in (run 5)
   methodContinue: { resourceId: id('continue_button') }, // RECORDED
+  sendSms: { resourceId: id('primary_button'), text: 'Continue' }, // RECORDED 16 Dec 2026: "We'll send you a 6-digit code by SMS"
+  smsTryAnotherWay: { resourceId: 'android:id/button1', text: 'Try another way' }, // RECORDED (sms-failed); only with the call fallback
+  sendOtherWay: { resourceId: id('secondary_button'), text: 'Verify another way' }, // RECORDED 16 Dec 2026, same screen
   codeInput: { resourceId: id('verify_sms_code_input') }, // RECORDED
   codeHelp: { resourceId: id('fallback_methods_entry_button') }, // RECORDED: "Didn't receive code?"
   otherPhoneCode: { resourceId: id('verify_wa_old_content_title') }, // RECORDED: the code was sent to WhatsApp on another phone

@@ -45,6 +45,15 @@ export function smsOffered(nodes) {
   return methodOffered(nodes, SMS_ROW);
 }
 
+const NEXT_LABEL = /^(continue|next|send|send sms|ok|متابعة|التالي|استمرار|إرسال)$/i;
+const NEXT_IDS = /:id\/(primary_button|continue_button|registration_submit|next_button)$/;
+
+/** Does the screen still offer a clickable Continue / Next (English or Arabic, or WhatsApp's own button ids)? */
+export function hasNextButton(nodes) {
+  return (Array.isArray(nodes) ? nodes : []).some((node) => node.clickable !== false
+    && (NEXT_LABEL.test(String(node.text ?? '').trim()) || NEXT_IDS.test(String(node.resourceId ?? ''))));
+}
+
 /** Does the code screen name this phone number (digits of any text ending in the national number)? */
 export function codeScreenShows(nodes, phone) {
   const national = String(phone?.national ?? '');
@@ -146,7 +155,7 @@ export async function runStep(device, step, input = {}, {
     }
     let row = smsRow(screen.nodes);
     // No SMS came (the `nocode` timer, company's call fallback on): the one new request is a voice call when offered.
-    if (preferCall && callFallback && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
+    if ((preferCall || state.preferVoice) && callFallback && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
     else if (!row || !smsOffered(screen.nodes)) {
       // WhatsApp will not send an SMS now ("Try again in …"). Only when the company switched it on
       // (line_service_settings.verification.call_fallback, off by default) the code comes by one voice call instead;
@@ -186,7 +195,13 @@ export async function runStep(device, step, input = {}, {
           await device.wait(settleMs);
           return true;
         }
-        if (decision.action === 'goal_reached' && step === 'enter_number') { state.goal = true; return true; }
+        if (decision.action === 'goal_reached' && step === 'enter_number') {
+          // Run 3 (16 Dec 2026): a screen that still offers Continue/Next has not sent the SMS yet. "Code requested" is
+          // only believed on a screen without such a button; otherwise a person decides (never a silent wait).
+          if (hasNextButton(screen.nodes)) throw new Help('unexpected_screen:goal_with_next_button', screen.name === 'unknown' ? 'unknown' : screen.name);
+          state.goal = true;
+          return true;
+        }
         if (decision.action === 'type') {
           // The model named a value the robot holds for this step; it never sees it. Each value is typed once.
           if (state.helperTyped.has(decision.value)) throw new Help('unexpected_screen:value_already_typed', 'unknown');
@@ -252,7 +267,16 @@ export async function runStep(device, step, input = {}, {
       // WhatsApp's SMS limit ("Try again in …", "Couldn't send an SMS"): the order stops at once with one clear
       // reason instead of waiting for a code that will not come. No other method is tried here.
       if (screen.name === 'too_many_attempts') throw new Help('sms_limited', screen.name);
-      if (screen.name === 'sms_failed') throw new Help('sms_limited', screen.name);
+      if (screen.name === 'sms_failed') {
+        // With the company's call fallback on, "Try another way" once opens the method sheet, where Voice call is
+        // chosen (chooseSms: SMS refused → voice). Otherwise, and on a second time, the order stops as sms_limited.
+        if (!callFallback || state.smsFailedOnce || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help('sms_limited', screen.name);
+        state.smsFailedOnce = true;
+        state.methodChosen = false;
+        state.preferVoice = true;
+        await tap(screen.nodes, CONTROLS.smsTryAnotherWay);
+        continue;
+      }
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {
@@ -280,6 +304,14 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'verify_method') { await chooseSms(screen); continue; }
+        if (screen.name === 'sms_send_offer') {
+          // Continue sends the SMS (once); the code screen follows. Seen again after Continue: wait, then "stuck".
+          if (state.smsSent) { await device.wait(settleMs); continue; }
+          await tap(screen.nodes, CONTROLS.sendSms);
+          state.smsSent = true;
+          state.methodChosen = true;
+          continue;
+        }
         throw new Help('unexpected_screen', screen.name);
       }
 
@@ -299,6 +331,14 @@ export async function runStep(device, step, input = {}, {
         if (screen.name === 'verify_method') {
           await chooseSms(screen);
           state.submitted = true;
+          continue;
+        }
+        if (screen.name === 'sms_send_offer') {
+          // The SMS was never sent (run 3, 16 Dec 2026). With the call fallback the no-code resend goes to the method
+          // sheet ("Verify another way" → Voice call); otherwise Continue sends the SMS now.
+          if (state.submitted) { await device.wait(settleMs); continue; }
+          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) await tap(screen.nodes, CONTROLS.sendOtherWay);
+          else { await tap(screen.nodes, CONTROLS.sendSms); state.submitted = true; }
           continue;
         }
         throw new Help('unexpected_screen', screen.name);

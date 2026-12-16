@@ -115,7 +115,7 @@ const DUMP_FILE = '/sdcard/wassel-ui.xml';
 /** The one fixed shell command for a position read; never built from input. */
 export function dumpCommand(os) {
   const tool = /15\s*-?\s*pro/i.test(String(os ?? '')) ? 'DuoPlusDumpUI2' : 'DuoPlusDumpUI';
-  return `${tool} ${DUMP_FILE} >/dev/null 2>&1; wm size; cat ${DUMP_FILE}; rm -f ${DUMP_FILE}`;
+  return `rm -f ${DUMP_FILE}; ${tool} ${DUMP_FILE} >/dev/null 2>&1; wm size; cat ${DUMP_FILE}; rm -f ${DUMP_FILE}`;
 }
 
 function positionError(reason) {
@@ -221,12 +221,14 @@ export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null,
     async screenshot(held = []) {
       if (typeof duoplus?.command !== 'function' || typeof phoneId !== 'string' || !phoneId) return null;
       try {
-        const dump = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
+        // A dump right before and right after the picture: they must agree, or no picture is sent (screenshot.mjs).
+        const before = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
         const shot = await duoplus.command({ image_id: phoneId, command: SCREENCAP_COMMAND }, { apply: true });
+        const after = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
         const base64 = String(shot?.content ?? '').replace(/\s+/g, '');
         if (base64.length < 100 || !/^[A-Za-z0-9+/=]+$/.test(base64)) return null;
         const png = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-        return await safeScreenshot(png, dump?.content, held);
+        return await safeScreenshot(png, before?.content, held, after?.content);
       } catch {
         return null;
       }

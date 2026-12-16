@@ -404,7 +404,11 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       if (budget && !(await budget.take())) return { action: 'hand_over', reason: 'screen_helper_order_limit' };
       decisions += 1;
       let image = null;
-      try { image = typeof getImage === 'function' ? await getImage() : null; } catch { image = null; }
+      try { image = typeof getImage === 'function' ? await getImage() : null; } catch (error) {
+        // The run's time is up: no model call with too little time left (the runner hands over as time_budget).
+        if (error?.reason === 'time_budget') throw error;
+        image = null;
+      }
       const text = describeScreen({ step, nodes, choices, previous, tried: tried.get(print) ?? [], held });
       // What the model received, masked as it was sent (no number, code, name or e-mail), and whether a picture went.
       log('screen helper input', { step, fingerprint: print, model, image: image ? { boxes: image.boxes ?? null } : null, text: text.slice(0, 3000) });

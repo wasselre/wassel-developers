@@ -26,9 +26,9 @@ function fakeOpenApi(answer) {
 }
 
 test('the position read is one fixed command: DuoPlus\'s own dump (DuoPlusDumpUI2 on 15pro), the screen size, the dump, then removed', () => {
-  assert.equal(dumpCommand('Android 15'), 'DuoPlusDumpUI /sdcard/wassel-ui.xml >/dev/null 2>&1; wm size; cat /sdcard/wassel-ui.xml; rm -f /sdcard/wassel-ui.xml');
+  assert.equal(dumpCommand('Android 15'), 'rm -f /sdcard/wassel-ui.xml; DuoPlusDumpUI /sdcard/wassel-ui.xml >/dev/null 2>&1; wm size; cat /sdcard/wassel-ui.xml; rm -f /sdcard/wassel-ui.xml');
   assert.equal(dumpCommand(null), dumpCommand('12A'));
-  for (const os of ['15pro', 'Android 15 Pro', '15-pro']) assert.match(dumpCommand(os), /^DuoPlusDumpUI2 /, os);
+  for (const os of ['15pro', 'Android 15 Pro', '15-pro']) assert.match(dumpCommand(os), /^rm -f \/sdcard\/wassel-ui\.xml; DuoPlusDumpUI2 /, os);
 });
 
 test('the menu dump: exactly one "Linked devices" row of WhatsApp Business, tapped at its centre on the 0-1000 scale', () => {

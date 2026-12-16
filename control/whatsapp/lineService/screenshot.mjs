@@ -1,13 +1,16 @@
 // The phone's screenshot for the screen helper's model (16 Dec 2026, Saad: "send the real screenshot"), made safe first.
 //
-// The model must never see a phone number, a code, a PIN or the company's name, in text or in pixels. So a screenshot is
-// sent only when it can be masked: the same uiautomator dump the ⋮-menu tap uses (device.mjs) gives every element's
-// box, and every box whose text or description holds a digit, a held value or an e-mail is painted black, plus the
-// status bar. Then the picture is scaled so its long edge is at most 1568 px. No dump, a rotated screen, a PNG this
-// reader does not know, or any error: no picture at all (the model still gets the masked text), never an unmasked one.
+// The model must never see a phone number, a code, a PIN, the company's name or a customer's name or message, in text
+// or in pixels. So the picture is an allow-list: everything is black except WhatsApp's own labelled elements whose text
+// is clean (revealBoxes), found in the uiautomator dump the ⋮-menu tap uses (device.mjs), taken right before and right
+// after the screenshot (they must agree). The top band (status bar, notifications) stays black. Then the picture is
+// scaled so its long edge is at most 1568 px. Any doubt (no or changed dump, a keyboard window, a rotated screen, an
+// unknown PNG, any error): no picture at all (the model still gets the masked text), never an unmasked one.
 //
 // Plain JavaScript with the web's CompressionStream (Deno, Node 18+), no image library.
 import { parseDump } from './device.mjs';
+import { WA_BUSINESS } from './screens.mjs';
+import { isPrivateRow, masked, normalise } from './screenHelper.mjs';
 
 export const MAX_EDGE = 1568;
 /** Height painted over the top of the screen (Android's status bar: clock, notifications), as a share of the height. */
@@ -140,39 +143,87 @@ export function maskAndScale({ width, height, rgba }, boxes, { maxEdge = MAX_EDG
   return { width: w, height: h, rgba: scaled };
 }
 
-/** Text the model must not see in pixels: a digit (any script), an e-mail, or any value the robot holds. */
+/**
+ * Text the model must not see in pixels: anything the text path would mask (screenHelper.mjs masked(): a digit in any
+ * script, an e-mail, a code shape, any value the robot holds, normalised the same way, cut-off names included).
+ */
 export function sensitive(text, held = []) {
   const value = String(text ?? '');
   if (!value) return false;
-  if (/\p{Nd}/u.test(value) || /[^\s@]+@[^\s@]+\.[^\s@]+/u.test(value)) return true;
-  const plain = value.toLowerCase();
-  return held.some((item) => { const h = String(item ?? '').trim().toLowerCase(); return h.length >= 3 && plain.includes(h.slice(0, Math.min(h.length, 12))); });
+  return masked(value, held) !== normalise(value).slice(0, 80) || normalise(value).length > 80;
+}
+
+/** Top of the screen always kept black: the status bar and where Android drops its notifications (SMS codes, chats). */
+export const TOP_BLACK_SHARE = 0.15;
+/** A labelled element bigger than this share of the screen is a container, never revealed. */
+const MAX_REVEAL_SHARE = 0.25;
+const OTHER_WINDOW = /inputmethod|keyboard|latin|\.ime|systemui/i;
+
+/**
+ * The elements that may be seen (an allow-list, review 16 Dec 2026): WhatsApp's own labelled elements whose text and
+ * description are clean, that are not chat, contact or message rows, not typed fields, not containers, and not in
+ * the top band. Everything else in the picture is black.
+ */
+export function revealBoxes(dump, held = []) {
+  const area = dump.width * dump.height;
+  const top = dump.height * TOP_BLACK_SHARE;
+  const out = [];
+  for (const node of dump.nodes) {
+    if (!node.box || node.packageName !== WA_BUSINESS) continue;
+    const label = node.text || node.contentDesc;
+    if (!label || /EditText/i.test(String(node.className ?? '')) || isPrivateRow(node)) continue;
+    if (sensitive(node.text, held) || sensitive(node.contentDesc, held)) continue;
+    const [l, t, r, b] = node.box;
+    if ((r - l) * (b - t) > area * MAX_REVEAL_SHARE || b <= top) continue;
+    out.push([l, Math.max(t, top), r, b]);
+  }
+  return out;
+}
+
+/** Copy only the revealed boxes of the picture onto black, then scale so the long edge ≤ maxEdge. */
+export function revealAndScale(image, reveals, options = {}) {
+  const black = { width: image.width, height: image.height, rgba: new Uint8Array(image.width * image.height * 4) };
+  for (let i = 3; i < black.rgba.length; i += 4) black.rgba[i] = 255;
+  for (const [l, t, r, b] of reveals) {
+    const x0 = Math.max(0, Math.floor(l)); const y0 = Math.max(0, Math.floor(t));
+    const x1 = Math.min(image.width, Math.ceil(r)); const y1 = Math.min(image.height, Math.ceil(b));
+    for (let y = y0; y < y1; y += 1) {
+      const from = (y * image.width + x0) * 4;
+      black.rgba.set(image.rgba.subarray(from, (y * image.width + x1) * 4), from);
+    }
+  }
+  return maskAndScale(black, [], options);
+}
+
+/** The layout's own signature: same elements in the same places (two dumps around the screenshot must agree). */
+function layoutSignature(dump) {
+  return dump.nodes.map((n) => `${n.packageName}|${n.resourceId}|${n.text}|${n.contentDesc}|${n.box?.join(',') ?? ''}`).join('\n');
 }
 
 /**
- * The masked, scaled screenshot as { media_type: 'image/png', data: base64, boxes } or null. `png` is the screencap's
- * bytes, `dumpText` the output of device.mjs dumpCommand (wm size + uiautomator XML), both from the same moment.
+ * The safe, scaled screenshot as { media_type: 'image/png', data: base64, boxes } or null. `png` is the screencap's
+ * bytes; `dumpBefore` and `dumpAfter` are dumpCommand outputs taken right before and right after it. The picture is
+ * black except WhatsApp's own clean labelled elements (revealBoxes). No picture when the two dumps differ (the screen
+ * changed), when a keyboard or another window shows in a dump, when the screen is rotated, or on any error.
  */
-export async function safeScreenshot(png, dumpText, held = []) {
+export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dumpBefore) {
   try {
-    const dump = parseDump(dumpText);
-    if (!dump || dump.rotation !== 0 || !(dump.width > 0) || !(dump.height > 0)) return null;
+    const dump = parseDump(dumpBefore);
+    const after = parseDump(dumpAfter);
+    if (!dump || !after || dump.rotation !== 0 || !(dump.width > 0) || !(dump.height > 0)) return null;
+    if (layoutSignature(dump) !== layoutSignature(after)) return null;
+    if (dump.nodes.some((n) => n.packageName && n.packageName !== WA_BUSINESS && OTHER_WINDOW.test(n.packageName)
+      && n.box && n.box[1] > dump.height * TOP_BLACK_SHARE)) return null;
     const image = await decodePng(png);
     const sx = image.width / dump.width; const sy = image.height / dump.height;
-    const boxes = [[0, 0, image.width, Math.ceil(image.height * STATUS_BAR_SHARE)]];
-    for (const node of dump.nodes) {
-      if (!node.box) continue;
-      const editable = /EditText/i.test(String(node.className ?? ''));
-      if (node.packageName === 'com.android.systemui' || editable || sensitive(node.text, held) || sensitive(node.contentDesc, held)) {
-        const [l, t, r, b] = node.box;
-        boxes.push([l * sx - 2, t * sy - 2, r * sx + 2, b * sy + 2]);
-      }
-    }
-    const safe = maskAndScale(image, boxes);
+    const reveals = revealBoxes(dump, held).map(([l, t, r, b]) => [l * sx, t * sy, r * sx, b * sy]);
+    if (reveals.length === 0) return null;
+    const safe = revealAndScale(image, reveals);
     const bytes = await encodePng(safe);
+    if (bytes.length > 3_500_000) return null;
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return { media_type: 'image/png', data: btoa(binary), boxes: boxes.length };
+    return { media_type: 'image/png', data: btoa(binary), boxes: reveals.length };
   } catch {
     return null;
   }

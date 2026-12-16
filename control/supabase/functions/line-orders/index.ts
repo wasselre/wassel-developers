@@ -38,7 +38,8 @@ const anthropicClient = () => {
   if (Deno.env.get('LINE_SERVICE_SCREEN_HELPER') !== 'model') return null;
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!apiKey) return null;
-  anthropic ??= new Anthropic({ apiKey, timeout: 20_000, maxRetries: 1 });
+  // 60 s: Opus with adaptive thinking and a picture can take longer than 20 s (review, 16 Dec 2026); one try only.
+  anthropic ??= new Anthropic({ apiKey, timeout: 60_000, maxRetries: 0 });
   return anthropic;
 };
 

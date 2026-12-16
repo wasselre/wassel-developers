@@ -32,6 +32,7 @@ test('the screenshot is masked: the number, a typed field and the status bar are
     { text: "We'll send you a 6-digit code by SMS to +966 55 123 4567.", id: `${W}description`, bounds: '[100,820][980,940]' },
     { text: 'Continue', id: `${W}primary_button`, cls: 'android.widget.Button', bounds: '[90,1620][990,1740]' },
     { text: 'Test Business', id: `${W}biz_name`, cls: 'android.widget.EditText', bounds: '[100,1000][980,1080]' },
+    { text: 'A customer name', id: `${W}conversations_row_contact_name`, bounds: '[100,1200][980,1280]' },
   ]);
   const shot = await safeScreenshot(png, dump, ['+966551234567', 'Test Business']);
   assert.ok(shot && shot.media_type === 'image/png');
@@ -43,6 +44,14 @@ test('the screenshot is masked: the number, a typed field and the status bar are
   assert.deepEqual(pixel(img, Math.round(500 * s), 5), [0, 0, 0], 'the status bar is black');
   assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1680 * s)), [255, 255, 255], 'Continue is not masked');
   assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(740 * s)), [255, 255, 255], 'the headline is not masked');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1240 * s)), [0, 0, 0], 'a chat row is black (allow-list)');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1500 * s)), [0, 0, 0], 'anything not on the allow-list is black');
+  // The screen changed between the two dumps: no picture.
+  const changed = dump.replace('Continue', 'Continue now');
+  assert.equal(await safeScreenshot(png, dump, [], changed), null);
+  // A keyboard window in the dump: no picture.
+  const keyboard = dump.replace('</hierarchy>', '<node text="" resource-id="" class="android.view.View" package="com.google.android.inputmethod.latin" content-desc="" bounds="[0,1300][1080,1920]" /></hierarchy>');
+  assert.equal(await safeScreenshot(png, keyboard, [], keyboard), null);
 });
 
 test('no dump, a rotated screen or a picture it cannot read: no screenshot at all (never an unmasked one)', async () => {

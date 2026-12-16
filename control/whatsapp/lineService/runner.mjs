@@ -60,6 +60,17 @@ export function looksLikeCodeScreen(nodes) {
     || /waiting to automatically detect|enter (the )?6-digit code|6-digit code sent|code (was )?sent/i.test(String(node.text ?? '')));
 }
 
+/** The send-offer sentence (id description) shows digits that begin this phone number (country code first). */
+export function offerShowsNumber(nodes, phone) {
+  const full = `${phone?.countryCode ?? ''}${phone?.national ?? ''}`;
+  if (full.length < 8) return false;
+  return (Array.isArray(nodes) ? nodes : []).some((node) => {
+    if (!/:id\/description$/.test(String(node.resourceId ?? ''))) return false;
+    const digits = String(node.text ?? '').replace(/\D/g, '').replace(/^6(?=966)/, '');
+    return digits.length >= 4 && (full.startsWith(digits) || digits.startsWith(full));
+  });
+}
+
 /** Does the code screen name this phone number (digits of any text ending in the national number)? */
 export function codeScreenShows(nodes, phone) {
   const national = String(phone?.national ?? '');
@@ -174,6 +185,7 @@ export async function runStep(device, step, input = {}, {
     await device.tap({ text: row.text });
     await tap(screen.nodes, CONTROLS.methodContinue);
     state.methodChosen = true;
+    state.lastMethod = VOICE_ROW.test(row.text) ? 'voice' : 'sms';
   };
 
   /**
@@ -312,6 +324,9 @@ export async function runStep(device, step, input = {}, {
           // Still shown after Continue: polled (WhatsApp may take a few seconds), then no_answer_from_whatsapp.
           if (state.smsSent) { await poll(); continue; }
           if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+          // The screen is known by its ids in any language: its sentence must also show this order's number (it may be
+          // cut off, so the digits shown must start this number) before Continue is pressed.
+          if (!offerShowsNumber(screen.nodes, phone)) throw new Help('unexpected_screen:offer_without_this_number', screen.name);
           await tap(screen.nodes, CONTROLS.sendSms);
           state.smsSent = true;
           state.methodChosen = true;
@@ -353,13 +368,16 @@ export async function runStep(device, step, input = {}, {
         if (screen.name === 'verify_method') {
           await chooseSms(screen);
           state.submitted = true;
+          // A voice call may come with its own confirm screen (same ids): it may be pressed once.
+          if (state.lastMethod === 'voice') state.voiceConfirm = true;
           continue;
         }
         if (screen.name === 'sms_send_offer') {
           // The SMS was never sent (run 3, 16 Dec 2026). With the call fallback the no-code resend goes to the method
-          // sheet ("Verify another way" → Voice call); otherwise Continue sends the SMS now.
-          if (state.submitted) { await device.wait(settleMs); continue; }
-          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) await tap(screen.nodes, CONTROLS.sendOtherWay);
+          // sheet ("Verify another way" → Voice call), once; otherwise Continue sends the SMS now.
+          if (state.voiceConfirm) { state.voiceConfirm = false; await tap(screen.nodes, CONTROLS.sendSms); continue; }
+          if (state.submitted || state.otherWay) { await poll(); continue; }
+          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) { state.otherWay = true; await tap(screen.nodes, CONTROLS.sendOtherWay); }
           else { await tap(screen.nodes, CONTROLS.sendSms); state.submitted = true; }
           continue;
         }

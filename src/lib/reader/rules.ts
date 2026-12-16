@@ -119,7 +119,9 @@ export function floorToken(floor: string | null): string {
   // A number is a floor only when nothing else is left: "3", "Level 3", "L3", "3rd", "G+3", «الدور 3». "B1", "P1", "M1",
   // "Podium 2", "Level -1" and "23+" stay as read and are flagged (business review of da2863634, 1).
   const bare = (s: string): string | null => { const m = /^(?:g\s*\+\s*|l)?(\d{1,3})(?:st|nd|rd|th)?\.?$/i.exec(s.trim()); return m ? String(Number(m[1])) : null; };
-  return bare(english) ?? bare(spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')) ?? f;
+  // short forms that worked before (release verifier of 6c7e4582f): «دور3», «ط3», «ط 3», «الدور رقم 3», "3F", "3/F", "Floor-3"
+  const short = /^(?:(?:ال)?(?:دور|طابق)|ط)\s*(?:رقم\s*)?(\d{1,3})$/.exec(spaced) ?? /^(\d{1,3})\s*\/?\s*f$/i.exec(spaced) ?? /^(?:floor|level)-(\d{1,3})$/i.exec(spaced);
+  return bare(english) ?? bare(spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')) ?? (short ? String(Number(short[1])) : null) ?? f;
 }
 
 export interface NumberingInput { building: string | null; floor: string | null; model: string | null }

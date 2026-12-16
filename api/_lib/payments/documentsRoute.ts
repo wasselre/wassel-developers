@@ -1,0 +1,241 @@
+/**
+ * POST /api/payments/documents (docs/payments-documents.md), apart from the HTTP wrapper so it can be tested with
+ * stand-ins and a fake payment provider:
+ *
+ *   { action: 'save', type, index, details, file?: { name, data } }   a paper's typed details and, with it, its file
+ *   { action: 'file', id }                                            a one-minute address to open a paper's file
+ *   { action: 'refresh' }                                             read the account back from the provider
+ *   { action: 'send' }                                                send every paper waiting, then send for review
+ *
+ * Every step checks the permission under the caller's own token first (payments.documents.edit to save and send,
+ * .view to open a file and refresh), and the database checks it again for the person behind the call. Files go to this
+ * company's own private bucket at the paper's own path; only the path the database gives back is ever opened or sent.
+ * A paper's details reach the provider whole and nothing else: the answers here carry plain words and counts, never a
+ * detail, a path, the provider's own words or a key. No AI sees anything.
+ */
+import { cleanDetails, detailsProblems, docTitle, DOC_SPECS, isDocType, type DocType } from '../../../src/lib/payments/documentTypes.js';
+import { PAPER_MAX_BYTES, paperExtension, sniffPaperMime, type PaperMime } from '../../../src/lib/payments/fileRules.js';
+import { ProviderRefusal, type MerchantReading, type PlatformClient } from './platformClient.js';
+
+export const PAYMENT_DOCUMENTS_BUCKET = 'payment-documents';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type Lang = 'ar' | 'en';
+
+/** A refusal in plain words for the screen; `retryable` says whether trying again now can help. */
+export class PaymentDocumentsRefusal extends Error {
+  constructor(readonly status: number, message: string, readonly retryable = false, readonly problems: Record<string, string> = {}) {
+    super(message);
+    this.name = 'PaymentDocumentsRefusal';
+  }
+}
+
+export interface ToSend {
+  merchant_id: string;
+  missing: number;
+  documents: Array<{ id: string; type: string; index: number; details: Record<string, string>; path: string | null; mime: string | null; provider_document_id: string | null }>;
+}
+
+export interface DocumentsDb {
+  /** Under the caller's own token: throws a 403 refusal without the key. */
+  may(need: 'view' | 'edit'): Promise<void>;
+  save(type: DocType, index: number, details: Record<string, string>): Promise<string>;
+  fileSet(id: string, path: string, name: string, mime: PaperMime, size: number): Promise<string | null>;
+  file(id: string): Promise<{ bucket: string; path: string; name: string; mime: string }>;
+  merchant(): Promise<string | null>;
+  toSend(): Promise<ToSend>;
+  sent(id: string, providerDocumentId: string): Promise<void>;
+  reading(reading: MerchantReading, sentForReview: boolean): Promise<void>;
+}
+
+export interface DocumentsStorage {
+  put(path: string, bytes: Uint8Array, mime: PaperMime): Promise<void>;
+  get(path: string): Promise<Uint8Array>;
+  remove(path: string): Promise<void>;
+  sign(path: string, seconds: number): Promise<string>;
+}
+
+export interface RouteContext {
+  db: DocumentsDb;
+  storage: DocumentsStorage;
+  /** The provider, or null while this deployment cannot reach it (switch, host or key missing). */
+  provider: PlatformClient | null;
+  newId: () => string;
+}
+
+const say = (lang: Lang, ar: string, en: string) => (lang === 'ar' ? ar : en);
+
+export const WORDS = {
+  stopped: (l: Lang) => say(l, 'لم يُرسل شيء: الاتصال بمزود الدفع متوقف الآن. ما حفظته باقٍ هنا.', 'Nothing was sent: the connection to the payment provider is stopped for now. What you saved stays here.'),
+  notOpened: (l: Lang) => say(l, 'حساب الدفع لم يُفتح بعد لدى مزود الدفع. تفتحه وصل، ثم تظهر المستندات المطلوبة هنا.', 'The payment account is not opened at the payment provider yet. Wassel opens it; then the papers it needs show here.'),
+  badRequest: (l: Lang) => say(l, 'لم يُحفظ: الطلب ناقص. أعد فتح الصفحة وحاول مرة أخرى.', 'Not saved: the request was incomplete. Open the page again and retry.'),
+  details: (l: Lang) => say(l, 'لم يُحفظ: بعض البيانات تحتاج تصحيحاً. صحّحها تحت كل حقل ثم احفظ.', 'Not saved: some details need correcting. Fix them under each box, then save.'),
+  fileType: (l: Lang) => say(l, 'لم يُحفظ: يُقبل ملف PDF أو صورة PNG أو JPEG أو WEBP فقط. بياناتك ما زالت هنا.', 'Not saved: only a PDF, PNG, JPEG or WEBP file is accepted. Your details are still here.'),
+  fileSize: (l: Lang) => say(l, 'لم يُحفظ: الملف أكبر من 4 ميجابايت. صغّره ثم ارفعه.', 'Not saved: the file is larger than 4 MB. Make it smaller, then upload it.'),
+  missing: (l: Lang, n: number) => say(l, `لم يُرسل شيء: ${n} من المستندات المطلوبة بلا ملف بعد. ارفعها أولاً.`, `Nothing was sent: ${n} of the papers asked for have no file yet. Upload them first.`),
+  incomplete: (l: Lang, name: string) => say(l, `لم يُرسل: بيانات «${name}» ناقصة. أكملها ثم أرسل.`, `Not sent: the details of "${name}" are incomplete. Complete them, then send.`),
+  providerFile: (l: Lang, name: string) => say(l, `رفض مزود الدفع ملف «${name}». ارفعه بصيغة PDF أو صورة واضحة ثم أرسل. ما أُرسل قبله محفوظ.`, `The payment provider refused the file of "${name}". Upload it as a PDF or a clear picture, then send. What was sent before it is kept.`),
+  providerDetails: (l: Lang, name: string) => say(l, `رفض مزود الدفع بيانات «${name}». راجعها ثم أرسل. ما أُرسل قبله محفوظ.`, `The payment provider refused the details of "${name}". Check them, then send. What was sent before it is kept.`),
+  providerBusy: (l: Lang) => say(l, 'مزود الدفع مشغول الآن. لم يضع شيء؛ أعد المحاولة بعد دقيقة.', 'The payment provider is busy. Nothing was lost; try again in a minute.'),
+  providerDown: (l: Lang) => say(l, 'لم نصل إلى مزود الدفع. لم يضع شيء؛ أعد المحاولة.', 'We could not reach the payment provider. Nothing was lost; try again.'),
+  providerKey: (l: Lang) => say(l, 'رفض مزود الدفع اتصال وصل. أبلغنا وصل؛ لا شيء مطلوب منك الآن.', "The payment provider refused Wassel's connection. Wassel has been told; nothing is needed from you now."),
+  providerRefused: (l: Lang) => say(l, 'رفض مزود الدفع الطلب. ما حفظته باقٍ هنا؛ تواصل مع وصل إن تكرر.', 'The payment provider refused the request. What you saved stays here; contact Wassel if it happens again.'),
+  noFile: (l: Lang) => say(l, 'هذا المستند بلا ملف.', 'This paper has no file.'),
+  failed: (l: Lang) => say(l, 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.', 'The request did not complete. Nothing changed; try again.'),
+} as const;
+
+/** The database's refusal codes in plain words. Its own message (which could name a value) is never passed on. */
+export function databaseRefusal(error: { code?: string } | null | undefined, lang: Lang): PaymentDocumentsRefusal {
+  const code = error?.code ?? '';
+  if (code === 'WS403' || code === '42501') {
+    return new PaymentDocumentsRefusal(403, say(lang, 'لا تملك صلاحية مستندات حساب الدفع. يمنحها مدير الإعدادات التقنية من الأدوار.',
+      'You do not have the payment account documents permission. The technical settings admin grants it in Roles.'));
+  }
+  if (code === 'WS404') return new PaymentDocumentsRefusal(404, WORDS.noFile(lang));
+  if (code === 'WS409') return new PaymentDocumentsRefusal(409, WORDS.notOpened(lang));
+  if (code === 'WS422' || code === '23514') return new PaymentDocumentsRefusal(422, WORDS.details(lang));
+  return new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
+}
+
+function providerWords(e: ProviderRefusal, lang: Lang, name = ''): PaymentDocumentsRefusal {
+  if (e.problem === 'file_type') return new PaymentDocumentsRefusal(422, WORDS.providerFile(lang, name));
+  if (e.problem === 'details') return new PaymentDocumentsRefusal(422, WORDS.providerDetails(lang, name));
+  if (e.problem === 'busy') return new PaymentDocumentsRefusal(503, WORDS.providerBusy(lang), true);
+  if (e.problem === 'unavailable' || e.problem === 'unreadable') return new PaymentDocumentsRefusal(502, WORDS.providerDown(lang), true);
+  if (e.problem === 'key_refused') return new PaymentDocumentsRefusal(502, WORDS.providerKey(lang));
+  return new PaymentDocumentsRefusal(502, WORDS.providerRefused(lang));
+}
+
+/** Base64 (optionally a data: URL) to bytes, refusing anything over the size limit before decoding it. */
+export function decodeFile(data: unknown): Uint8Array | 'size' | null {
+  if (typeof data !== 'string' || !data) return null;
+  const b64 = data.replace(/^data:[^;,]{0,80};base64,/, '');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return null;
+  if (Math.floor((b64.length * 3) / 4) > PAPER_MAX_BYTES + 3) return 'size';
+  const bytes = typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(b64, 'base64')) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  if (bytes.length > PAPER_MAX_BYTES) return 'size';
+  return bytes.length ? bytes : null;
+}
+
+const nameOf = (type: string, index: number, lang: Lang) => (isDocType(type) ? docTitle(type, index, index > 1 ? 2 : 1, lang) : type);
+
+async function save(body: Record<string, unknown>, ctx: RouteContext, lang: Lang) {
+  await ctx.db.may('edit');
+  const type = body.type;
+  const index = body.index === undefined ? 1 : body.index;
+  if (!isDocType(type) || typeof index !== 'number' || !Number.isInteger(index) || index < 1 || index > 20) {
+    throw new PaymentDocumentsRefusal(400, WORDS.badRequest(lang));
+  }
+  const raw = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : {};
+  const details: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') details[k] = v;
+  // Formats only: an empty box keeps the saved value; completeness is checked before sending.
+  const problems = detailsProblems(type, details, new Set(DOC_SPECS[type].fields.map((x) => x.key)));
+  if (Object.keys(problems).length) {
+    throw new PaymentDocumentsRefusal(422, WORDS.details(lang), false, Object.fromEntries(Object.entries(problems).map(([k, p]) => [k, p ?? 'format'])));
+  }
+  let file: { bytes: Uint8Array; mime: PaperMime; name: string } | null = null;
+  if (body.file !== undefined && body.file !== null) {
+    const f = body.file as { name?: unknown; data?: unknown };
+    const bytes = decodeFile(f.data);
+    if (bytes === 'size') throw new PaymentDocumentsRefusal(413, WORDS.fileSize(lang));
+    const mime = bytes ? sniffPaperMime(bytes) : null;
+    if (!bytes || !mime) throw new PaymentDocumentsRefusal(415, WORDS.fileType(lang));
+    const name = typeof f.name === 'string' && f.name.trim() ? f.name.trim().slice(0, 200) : `paper.${paperExtension(mime)}`;
+    file = { bytes, mime, name };
+  }
+  const id = await ctx.db.save(type, index, cleanDetails(type, details));
+  if (!UUID.test(id)) throw new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
+  if (file) {
+    const path = `${id.toLowerCase()}/${ctx.newId().toLowerCase()}.${paperExtension(file.mime)}`;
+    await ctx.storage.put(path, file.bytes, file.mime);
+    let old: string | null;
+    try {
+      old = await ctx.db.fileSet(id, path, file.name, file.mime, file.bytes.length);
+    } catch (e) {
+      await ctx.storage.remove(path).catch(() => undefined);
+      throw e;
+    }
+    if (old && old !== path && old.startsWith(`${id.toLowerCase()}/`)) await ctx.storage.remove(old).catch(() => undefined);
+  }
+  return { ok: true, id };
+}
+
+async function openFile(body: Record<string, unknown>, ctx: RouteContext, lang: Lang) {
+  await ctx.db.may('view');
+  const id = body.id;
+  if (typeof id !== 'string' || !UUID.test(id)) throw new PaymentDocumentsRefusal(400, WORDS.badRequest(lang));
+  const file = await ctx.db.file(id);
+  // Only this company's bucket, only this paper's own folder: an id or path from anywhere else opens nothing.
+  if (file.bucket !== PAYMENT_DOCUMENTS_BUCKET || !file.path.startsWith(`${id.toLowerCase()}/`) || file.path.includes('..')) {
+    throw new PaymentDocumentsRefusal(404, WORDS.noFile(lang));
+  }
+  return { ok: true, url: await ctx.storage.sign(file.path, 60), name: file.name, mime: file.mime };
+}
+
+async function refresh(ctx: RouteContext, lang: Lang) {
+  await ctx.db.may('view');
+  const merchant = await ctx.db.merchant();
+  if (!merchant) throw new PaymentDocumentsRefusal(409, WORDS.notOpened(lang));
+  if (!ctx.provider) throw new PaymentDocumentsRefusal(503, WORDS.stopped(lang));
+  let reading: MerchantReading;
+  try { reading = await ctx.provider.readMerchant(merchant); } catch (e) {
+    if (e instanceof ProviderRefusal) throw providerWords(e, lang);
+    throw e;
+  }
+  await ctx.db.reading(reading, false);
+  return { ok: true, status: reading.status };
+}
+
+async function send(ctx: RouteContext, lang: Lang) {
+  await ctx.db.may('edit');
+  if (!ctx.provider) throw new PaymentDocumentsRefusal(503, WORDS.stopped(lang));
+  const out = await ctx.db.toSend();
+  if (out.missing > 0) throw new PaymentDocumentsRefusal(409, WORDS.missing(lang, out.missing));
+  for (const paper of out.documents) {
+    if (!isDocType(paper.type)) continue;
+    if (Object.keys(detailsProblems(paper.type, paper.details)).length) {
+      throw new PaymentDocumentsRefusal(422, WORDS.incomplete(lang, nameOf(paper.type, paper.index, lang)));
+    }
+  }
+  let sent = 0;
+  for (const paper of out.documents) {
+    if (!isDocType(paper.type)) continue;
+    const name = nameOf(paper.type, paper.index, lang);
+    try {
+      if (paper.provider_document_id) await ctx.provider.deleteDocument(out.merchant_id, paper.provider_document_id);
+      if (!paper.path || !paper.mime || !paper.path.startsWith(`${paper.id.toLowerCase()}/`)) {
+        throw new PaymentDocumentsRefusal(409, WORDS.missing(lang, 1));
+      }
+      const bytes = await ctx.storage.get(paper.path);
+      const answer = await ctx.provider.uploadDocument(out.merchant_id, { type: paper.type, info: paper.details, mime: paper.mime, bytes });
+      await ctx.db.sent(paper.id, answer.id);
+      sent += 1;
+    } catch (e) {
+      if (e instanceof ProviderRefusal) throw providerWords(e, lang, name);
+      throw e;
+    }
+  }
+  let reading: MerchantReading;
+  try { reading = await ctx.provider.submitForReview(out.merchant_id); } catch (e) {
+    if (e instanceof ProviderRefusal) throw providerWords(e, lang);
+    throw e;
+  }
+  await ctx.db.reading(reading, true);
+  return { ok: true, sent, status: reading.status };
+}
+
+/** Runs one action. Any failure that is not already in plain words becomes the general one: no raw message leaves. */
+export async function runPaymentDocuments(body: Record<string, unknown>, ctx: RouteContext): Promise<{ status: number; body: Record<string, unknown> }> {
+  const lang: Lang = body.language === 'en' ? 'en' : 'ar';
+  try {
+    if (body.action === 'save') return { status: 200, body: await save(body, ctx, lang) };
+    if (body.action === 'file') return { status: 200, body: await openFile(body, ctx, lang) };
+    if (body.action === 'refresh') return { status: 200, body: await refresh(ctx, lang) };
+    if (body.action === 'send') return { status: 200, body: await send(ctx, lang) };
+    return { status: 400, body: { error: WORDS.badRequest(lang), retryable: false } };
+  } catch (e) {
+    const refusal = e instanceof PaymentDocumentsRefusal ? e : new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
+    return { status: refusal.status, body: { error: refusal.message, retryable: refusal.retryable, ...(Object.keys(refusal.problems).length ? { problems: refusal.problems } : {}) } };
+  }
+}

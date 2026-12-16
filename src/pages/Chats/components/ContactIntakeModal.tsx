@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
-import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FormRow, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { saveConflictText } from '@/lib/parties/errors';
 import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
@@ -101,10 +101,15 @@ export default function ContactIntakeModal({
               : `This number is already saved as "${existingName ?? 'unnamed'}" — saving will create a second card.`}
           </p>
         )}
-        <TextField label={isAr ? 'الاسم' : 'Name'} value={name} onChange={setName} dir="auto" required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب الاسم' : 'Enter the name')} />
-        <TextField label={isAr ? 'رقم الجوال' : 'Phone'} type="tel" dir="ltr" value={phoneVal} onChange={setPhoneVal} required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب رقم الجوال' : 'Enter the phone number')} />
-        <TextField label={isAr ? 'الجهة / الشركة' : 'Company'} value={company} onChange={setCompany} dir="auto" optional />
-        <TextField label={isAr ? 'المنصب' : 'Position'} value={position} onChange={setPosition} dir="auto" optional />
+        {/* Two boxes a row on a computer (P7.5, owner rule 10); one column on a phone. */}
+        <FormRow>
+          <TextField label={isAr ? 'الاسم' : 'Name'} value={name} onChange={setName} dir="auto" required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب الاسم' : 'Enter the name')} />
+          <TextField label={isAr ? 'رقم الجوال' : 'Phone'} type="tel" dir="ltr" value={phoneVal} onChange={setPhoneVal} required validate={(value) => (value.trim() ? undefined : isAr ? 'اكتب رقم الجوال' : 'Enter the phone number')} />
+        </FormRow>
+        <FormRow>
+          <TextField label={isAr ? 'الجهة / الشركة' : 'Company'} value={company} onChange={setCompany} dir="auto" optional />
+          <TextField label={isAr ? 'المنصب' : 'Position'} value={position} onChange={setPosition} dir="auto" optional />
+        </FormRow>
         <TextField label={isAr ? 'ملاحظات' : 'Notes'} value={notes} onChange={setNotes} dir="auto" textarea rows={2} placeholder={isAr ? 'اختياري — من هو ولماذا نحفظ رقمه' : 'Optional — who they are and why we keep the number'} />
       </StandardForm>
     </Overlay>

@@ -12,7 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useAppStore } from '@/stores/appStore';
 import PaymentDocumentsPage from '@/pages/Settings/PaymentDocuments/PaymentDocumentsPage';
-import { PaymentDocumentsError, type PaymentDocumentsApi } from '@/lib/payments/api';
+import { cancelledWords, PaymentDocumentsError, type PaymentDocumentsApi } from '@/lib/payments/api';
 import { maskDetails } from '@/lib/payments/mask';
 import type { PaymentAccountRead } from '@/lib/payments/status';
 import { readFor, STATES, type PreviewState } from './fixture';
@@ -43,10 +43,11 @@ const api: PaymentDocumentsApi = {
     if (state === 'no-access') throw new PaymentDocumentsError('preview', 'no_access');
     return structuredClone(read);
   },
-  async save(paper, language, onProgress) {
+  async save(paper, language, onProgress, signal) {
     if (state === 'uploading') {
       onProgress?.(60);
-      return new Promise<void>(() => undefined);
+      // Stays at 60% until the person cancels it.
+      return new Promise<void>((_, reject) => signal?.addEventListener('abort', () => reject(new PaymentDocumentsError(cancelledWords(language), 'cancelled')), { once: true }));
     }
     for (const p of [30, 70, 100]) { await wait(60); onProgress?.(p); }
     if (params.get('save') === 'fail') {

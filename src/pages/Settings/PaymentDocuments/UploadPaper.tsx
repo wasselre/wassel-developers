@@ -3,7 +3,7 @@
  * side panel): its typed details side by side, then the file (PDF, PNG, JPEG or WEBP up to 4 MB), with the upload's
  * progress (P9.3). A personal detail already saved shows masked and may be left empty to keep it.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
@@ -42,7 +42,8 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
   const [progress, setProgress] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number; retry: boolean } | null>(null);
+  const abort = useRef<AbortController | null>(null);
   const [serverProblems, setServerProblems] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
 
@@ -69,15 +70,22 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
     setBusy(true);
     setFailure(null);
     if (file) setProgress(0);
+    const controller = new AbortController();
+    abort.current = controller;
     try {
-      await api.save({ type: row.type, index: row.index, details: cleanDetails(row.type, values), file }, lang, (p) => setProgress(p));
+      await api.save({ type: row.type, index: row.index, details: cleanDetails(row.type, values), file }, lang, (p) => setProgress(p), controller.signal);
       setDone(true);
       await onSaved();
     } catch (e) {
       if (e instanceof PaymentDocumentsError && Object.keys(e.problems).length) setServerProblems(e.problems);
-      setFailure((f) => ({ message: e instanceof UserFacingError ? e.message : u.notSaved, attempt: (f?.attempt ?? 0) + 1 }));
+      const cancelled = e instanceof PaymentDocumentsError && e.kind === 'cancelled';
+      // A cancelled or broken upload may have saved the details already: the list shows what was kept.
+      if (cancelled || (e instanceof PaymentDocumentsError && e.retryable)) void onSaved().catch(() => undefined);
+      setFailure((f) => ({ message: e instanceof UserFacingError ? e.message : u.notSaved, attempt: (f?.attempt ?? 0) + 1,
+        retry: cancelled || (e instanceof PaymentDocumentsError && e.retryable) }));
       throw e;
     } finally {
+      abort.current = null;
       setBusy(false);
       setProgress(null);
     }
@@ -110,7 +118,7 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
   return (
     <Overlay open onClose={() => { if (!busy) onClose(); }} title={u.title(title)} closeBlocked={busy} closeDisabledReason={busy ? u.wait : undefined}
       primary={{ label: hasFile && !file ? u.saveOnly : u.save, busy, result: done ? 'saved' : undefined, onResultEnd: onClose, onClick: save }}
-      secondary={{ label: u.cancel, onClick: onClose, disabledReason: busy ? u.wait : undefined }}>
+      secondary={{ label: busy ? u.cancelUpload : u.cancel, onClick: () => { if (busy) abort.current?.abort(); else onClose(); } }}>
       <div className="pay-docs__upload">
         {row.status === 'needs_new' && row.reasons.length > 0 && (
           <p className="pay-docs__reason"><strong>{u.reason}</strong> {row.reasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
@@ -145,7 +153,7 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
           )}
           {fileError && <p className="pay-docs__field-error" role="alert">{fileError}</p>}
         </div>
-        {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+        {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} {...(failure.retry ? { onRetry: save } : {})} />}
       </div>
     </Overlay>
   );

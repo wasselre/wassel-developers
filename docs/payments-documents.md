@@ -19,7 +19,7 @@ The screen never names the provider and never shows a fee or a price: it says «
     signatory's address are stored whole only to be sent to the provider. Every read the app gets masks them
     (`app_private.payment_doc_masked`); no key unmasks them, because nobody needs them back from Wassel. The only
     whole read is `app_payment_documents_to_send`, service role only, used by the server right before sending.
-  - Private bucket `payment-documents` (PDF, PNG, JPEG, WEBP, 4 MB) with no policy for signed-in people; a file lives at
+  - Private bucket `payment-documents` (PDF, PNG, JPEG, WEBP, 3 MB) with no policy for signed-in people; a file lives at
     `<paper id>/<random id>.<ext>` and opens through a one-minute signed address after `app_payment_document_file`.
 - **Server** `api/payments/documents.ts` (logic in `api/_lib/payments/documentsRoute.ts`, client in
   `api/_lib/payments/platformClient.ts`): save a paper's details and file, open a file, read the account back, send the
@@ -29,6 +29,25 @@ The screen never names the provider and never shows a fee or a price: it says «
   main column, the steps and the provider's review in the side column; papers that need action first on a phone, the
   current step's action in the bottom bar; the upload is a centred pop-up. All 48 reason codes are worded in Arabic and
   English (`src/lib/payments/reasons.ts`); website reasons sit on one «الصفحة العامة» line.
+- **Rules the review settled (round 1):**
+  - **3 MB per file.** The app server refuses any body over 4,500,000 bytes before a route runs (`server/app.ts`
+    `MAX_BODY_BYTES`). A file travels as base64 in JSON: 3 MiB is 4,194,304 characters, which leaves about 300 KB for
+    the details and the JSON. A unit test builds the largest body (3 MiB file, every address field at 255 letters) and
+    holds it under the cap, and checks the constant against `server/app.ts`. The browser, the route, the bucket and the
+    table all use 3 MB; the route reads up to the server's cap (`nodeRoute`'s own default, 2 MB, would refuse a 3 MB
+    file), and a 413 from the server is shown in the page's own words.
+  - **A paper a reason names gets a row** even when the provider's list does not name it, so the owner can upload it.
+  - **Details-only papers** (`requires_upload: false`) are ready once their details are saved and are sent without a file.
+  - **"Needs a new file"** is decided per paper: it was sent, and the latest review read back by a refresh after it was
+    sent (never the send's own answer) still carries a reason that names it. The same reason coming back counts again.
+  - **Provider refusals of Wassel itself** (its key, an unreadable or refused answer) record one system alert
+    (`app_private.lz_alert`, kind `payment_documents_provider`, the problem's kind only) and tell the person to contact
+    Wassel's support if it continues.
+  - A paper whose file changed during a send is not marked sent (the database checks the path); the copy just sent is
+    taken back from the provider, best effort, so a retry does not leave two of it there.
+  - The signing link opens only on the provider's or Nafath's hosts (`SIGNING_HOSTS`). Signing is the current step from
+    the moment its link arrives until the account is active.
+  - An upload can be cancelled while it runs; a failed one can be retried from the pop-up.
 - **No AI.** The papers are not rows of `public.files`, so no file reader or AI worker sees them. Nothing leaves the
   server except the four calls to the provider's host.
 
@@ -57,12 +76,15 @@ The screen never names the provider and never shows a fee or a price: it says «
   fleet; no script or screen calls it yet.
 - The provider's webhooks (status changes arrive only when someone presses refresh), the merchant's own secret keys,
   removing a paper without a replacement, adding optional papers the provider did not ask for.
+- If taking a just-sent copy back from the provider fails too, that copy stays there until the next replacement removes
+  it (the provider id is not kept for a paper that was never recorded as sent).
+- A cancelled upload may already have saved the typed details; the list reloads to show what was kept.
 - Applying the migration, wiring the secret to Cloud Run, switching anything on.
 
 ## Questions for the owner
 
 1. Who opens the payment account at the provider, and when: a Wassel step per company, or a screen later?
-2. Is 4 MB per file right? (The provider published no limit.)
+2. Is 3 MB per file enough? (The provider published no limit; more needs a different upload path than the JSON body.)
 3. Should the papers keys go to anyone besides the roles that pay Wassel by card?
 4. Should status changes come by themselves (the provider's webhooks) instead of the refresh button?
 5. The «الصفحة العامة» reasons: should that line open the company's website settings?

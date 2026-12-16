@@ -62,7 +62,7 @@ export function readFor(state: PreviewState, canEdit = true): PaymentAccountRead
     return { can_edit: canEdit, account: account({ status: 'under_review', sent_for_review_at: at(16, 7), last_read_at: at(16, 7) }), documents: ALL };
   }
   if (state === 'sign') {
-    return { can_edit: canEdit, account: account({ status: 'under_review', signature_status: 'initiated', signature_url: 'https://example.invalid/nafath-signing', last_read_at: at(16, 8) }), documents: ALL };
+    return { can_edit: canEdit, account: account({ status: 'under_review', signature_status: 'initiated', signature_url: 'https://sign.nafath.sa/contract/sample', last_read_at: at(16, 8) }), documents: ALL };
   }
   return { can_edit: canEdit, account: account({ status: 'active', signature_status: 'signed', documents_complete: true, last_read_at: at(16, 9) }), documents: ALL };
 }

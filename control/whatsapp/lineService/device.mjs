@@ -7,7 +7,7 @@ import { safeScreenshot } from './screenshot.mjs';
 /** The one fixed shell command for a screenshot (the PNG as base64 on one line); never built from input. */
 export const SCREENCAP_COMMAND = 'screencap -p | base64 | tr -d "\\n"';
 /** The one fixed command for the window state: which window has the focus, and whether the keyboard shows. */
-export const WINDOW_COMMAND = 'dumpsys window | grep mCurrentFocus; dumpsys input_method | grep mInputShown';
+export const WINDOW_COMMAND = "dumpsys window | grep mCurrentFocus; dumpsys input_method | grep mInputShown; dumpsys window | grep 'mType=ime' | grep -o 'mInsetsHint=Insets{[^}]*}' | head -1";
 
 function decode(value) {
   return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');

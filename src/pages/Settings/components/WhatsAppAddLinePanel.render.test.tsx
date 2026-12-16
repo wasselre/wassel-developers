@@ -392,6 +392,16 @@ describe('automatic setup (Sales V1 S3)', () => {
     expect(html(order('code_checking'))).toContain('The cloud phone is entering the code in WhatsApp now.');
   });
 
+  it("shows WhatsApp's waiting time when it limits the code (robot test B run 4)", () => {
+    const limited = { ...order('needs_help'), code_entry: 'person' as const, failure_reason: 'automation:enter_number:sms_limited_wait_22h_42m' };
+    const out = html(limited, data(limited));
+    expect(out).toContain('WhatsApp says wait 22 h 42 min before it sends a new code to this number.');
+    expect(out).not.toContain('sms_limited');
+    f.language = 'ar';
+    expect(html(limited, data(limited))).toContain('يطلب واتساب الانتظار 22 ساعة و42 دقيقة');
+    f.language = 'en';
+  });
+
   it('names the step where the automation stopped when a Wassel person takes over', () => {
     const helped = { ...order('needs_help'), code_entry: 'person' as const, failure_reason: 'automation:enter_number:unexpected_screen' };
     const out = html(helped, data(helped));

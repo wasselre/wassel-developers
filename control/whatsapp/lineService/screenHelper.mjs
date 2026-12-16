@@ -91,18 +91,37 @@ function heldPattern(value) {
  *   4. cut to 80 characters.
  * A label with no letters left after this says nothing and is dropped by the callers.
  */
+// A waiting time WhatsApp names ("22 hours, 42 minutes", "ساعة 22"): one or two digits right next to a time unit. It is
+// not a number, code or PIN, so it is kept for the model and the picture (16 Dec 2026, run 4: "Please wait 22 hours,
+// 42 minutes before trying again"). Anything longer, or not next to a unit, is still masked.
+const WAIT_TIME = /(?<![\p{Nd}\p{L}])(\p{Nd}{1,2})\s?(hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|ساعات|ساعه|ساعة|دقائق|دقيقه|دقيقة|ثوان|ثانيه|ثانية|ايام|يوم)(?![\p{L}])/giu;
+
 export function masked(text, held = []) {
   let out = normalise(text);
   for (const value of held) {
     const pattern = heldPattern(value);
     if (pattern) out = out.replace(pattern, '#');
   }
+  // Waiting times are set aside (as letters-only tokens) so the digit rule below leaves them, then put back.
+  const waits = [];
+  out = out.replace(WAIT_TIME, (match) => { waits.push(match); return `⁣wait${String.fromCharCode(97 + waits.length - 1)}⁣`; });
   return out
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/gu, '[email]')
     .replace(/(?<![\p{L}\p{Nd}])[\p{L}\p{Nd}]{4}-?[\p{L}\p{Nd}]{4}(?![\p{L}\p{Nd}])/gu, (word) => (/\p{Nd}/u.test(word) ? '#' : word))
     .replace(/[^\s]*\p{Nd}[^\s]*/gu, '#')
     .replace(/#(\s*#)+/gu, '#')
+    .replace(/⁣wait([a-z])⁣/g, (_, letter) => waits[letter.charCodeAt(0) - 97] ?? '#')
     .slice(0, 80);
+}
+
+/** WhatsApp's waiting time in a text, as { hours, minutes } (null when none): "22 hours, 42 minutes", Arabic too. */
+export function waitTime(text) {
+  const value = normalise(text);
+  const hours = /(\p{Nd}{1,2})\s?(hours?|hrs?|ساعات|ساعه)/iu.exec(value)?.[1];
+  const minutes = /(\p{Nd}{1,2})\s?(minutes?|mins?|دقائق|دقيقه)/iu.exec(value)?.[1];
+  const toInt = (d) => (d === undefined ? null : Number(String(d).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))));
+  const h = toInt(hours); const m = toInt(minutes);
+  return h === null && m === null ? null : { hours: h ?? 0, minutes: m ?? 0 };
 }
 
 /** A label is clean when masking changes nothing: no digit, code, e-mail or held value, and short enough. */
@@ -113,7 +132,10 @@ const clean = (text, held) => typeof text === 'string' && text !== '' && masked(
  * so they are never sent, not even masked. Matched on WhatsApp's own resource ids for those rows.
  */
 const PRIVATE_ROW = /conversation|contact|message|msg|chat_?row|status_row|call_?row|participant|name_in|push_name|snippet|preview|mention/i;
-export const isPrivateRow = (node) => PRIVATE_ROW.test(String(node?.resourceId ?? ''));
+// Android's own dialog parts (android:id/message, alertTitle) are WhatsApp's dialog text, not a chat message (16 Dec
+// 2026, run 4: "Please wait 22 hours, 42 minutes before trying again" was hidden from the model by the id "message").
+const DIALOG_PART = /^android:id\/(message|alertTitle|title)$/;
+export const isPrivateRow = (node) => !DIALOG_PART.test(String(node?.resourceId ?? '')) && PRIVATE_ROW.test(String(node?.resourceId ?? ''));
 /** At most this many lines of screen text go to the model. */
 export const MAX_TEXT_LINES = 40;
 

@@ -197,14 +197,26 @@ export function revealAndScale(image, reveals, options = {}) {
 }
 
 /**
- * The window state the phone reports (device.mjs WINDOW_COMMAND): the focused window must be WhatsApp's and the
- * keyboard hidden. Anything unreadable counts as not alone (no picture).
+ * The window state the phone reports (device.mjs WINDOW_COMMAND). WhatsApp must have the focus (its own dialogs and
+ * pop-ups are WhatsApp's windows; another app or an unreadable answer: no picture). A keyboard does not stop the
+ * picture (16 Dec 2026, run 4: the number pad stays up under WhatsApp's dialogs): its area is painted black instead,
+ * from its own height (the IME insets) or, when unreadable, the lower half of the screen.
+ * Answers { ok, keyboard: false | { bottom } } with bottom in screen pixels (null = unknown).
  */
-export function whatsappAlone(text) {
+export function windowGate(text) {
   const value = String(text ?? '');
   const focus = /mCurrentFocus=Window\{[^}]*\s([\w.]+)\//.exec(value)?.[1] ?? null;
-  const keyboard = /mInputShown=(true|false)/.exec(value)?.[1] ?? null;
-  return focus === WA_BUSINESS && keyboard === 'false';
+  const shown = /mInputShown=(true|false)/.exec(value)?.[1] ?? null;
+  if (focus !== WA_BUSINESS || shown === null) return { ok: false, keyboard: false };
+  if (shown === 'false') return { ok: true, keyboard: false };
+  const bottom = Number(/mInsetsHint=Insets\{[^}]*bottom=(\d+)/.exec(value)?.[1]);
+  return { ok: true, keyboard: { bottom: Number.isFinite(bottom) && bottom > 0 ? bottom : null } };
+}
+
+/** WhatsApp alone, with no keyboard (kept for callers that want the strict answer). */
+export function whatsappAlone(text) {
+  const gate = windowGate(text);
+  return gate.ok && !gate.keyboard;
 }
 
 /** The layout's own signature: same elements in the same places (two dumps around the screenshot must agree). */
@@ -226,19 +238,22 @@ export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dum
     if (layoutSignature(dump) !== layoutSignature(after)) return null;
     // Any other app's element reaching below the black top band (a notification, the keyboard): no picture.
     if (dump.nodes.some((n) => n.packageName && n.packageName !== WA_BUSINESS && n.box && n.box[3] > dump.height * TOP_BLACK_SHARE)) return null;
-    // The phone's own window list (device.mjs WINDOW_COMMAND): WhatsApp must have the focus and no keyboard may show.
-    if (windowState !== undefined && !whatsappAlone(windowState)) return null;
+    // The phone's own window list (device.mjs WINDOW_COMMAND): WhatsApp must have the focus; a keyboard is painted over.
+    const gate = windowState === undefined ? { ok: true, keyboard: false } : windowGate(windowState);
+    if (!gate.ok) return null;
     const image = await decodePng(png);
     const sx = image.width / dump.width; const sy = image.height / dump.height;
     const reveals = revealBoxes(dump, held).map(([l, t, r, b]) => [l * sx, t * sy, r * sx, b * sy]);
     if (reveals.length === 0) return null;
-    // Then everything not on the allow-list is painted black again (a revealed box may hold an avatar, a name or a
-    // dialog drawn over it).
     // Every element that is not safe is painted black again, whatever its position (a text inside a container with the
     // same bounds, an avatar, a dialog, a label without WhatsApp's id). Allowed elements are clean by definition.
     const hide = dump.nodes.filter((n) => n.box && (n.packageName !== WA_BUSINESS || isPrivateRow(n) || /EditText/i.test(String(n.className ?? ''))
       || sensitive(n.text, held) || sensitive(n.contentDesc, held) || (!n.resourceId && (n.text || n.contentDesc))))
       .map((n) => [n.box[0] * sx - 2, n.box[1] * sy - 2, n.box[2] * sx + 2, n.box[3] * sy + 2]);
+    if (gate.keyboard) {
+      const height = gate.keyboard.bottom ?? Math.ceil(dump.height / 2);
+      hide.push([0, (dump.height - height) * sy - 4, image.width, image.height]);
+    }
     const revealed = revealAndScale(image, reveals, { maxEdge: Infinity });
     const safe = maskAndScale(revealed, hide);
     const bytes = await encodePng(safe);

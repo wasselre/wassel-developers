@@ -10,6 +10,7 @@ import { automateNoCode } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { classify } from '../lineService/screens.mjs';
+import { masked, waitTime } from '../lineService/screenHelper.mjs';
 import { NUMBER_STEP_RESERVE_MS, phoneAdb, waitForCloudIp } from '../lineService/index.mjs';
 import { createDuoPlusClient, DUOPLUS_BASE_URL } from '../lib/duoplus.mjs';
 
@@ -242,4 +243,41 @@ test('run 3 (16 Dec): SMS failed + call fallback: "Try another way" once, then V
   const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567' }, fast);
   assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited']);
   assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
+});
+
+// ---------------------------------------------------------------- run 4 (16 Dec 2026): WhatsApp's wait dialog
+
+test('run 4: "You recently connected — Please wait 22 hours, 42 minutes" stops as sms_limited with the waiting time', async () => {
+  assert.equal(classify(nodesOf('wait-limit')), 'wait_limit');
+  const device = phone({ wait: { nodes: nodesOf('wait-limit'), on: {} } }, 'wait');
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
+  assert.equal(device.actions.filter((a) => a.startsWith('tap:')).length, 0, 'nothing tapped without the call fallback');
+});
+
+test('run 4: with the call fallback, the wait dialog\'s "Try another way" → Voice call → code screen; no voice: sms_limited + wait', async () => {
+  const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
+  const script = (sheet) => phone({
+    wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'sheet' } },
+    sheet: { nodes: sheet, on: { [`tap:${W}continue_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+  }, 'wait');
+  const ok = script(nodesOf('verify-method.sms-used'));
+  const called = await runStep(ok, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, { ...fast, callFallback: true });
+  assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
+  assert.deepEqual(ok.actions.filter((a) => a.startsWith('tap:')), ['tap:android:id/button1', 'tap:Voice call', `tap:${W}continue_button`]);
+  // A sheet without a usable Voice call: stop with the waiting time, nothing else chosen.
+  const noVoice = nodesOf('verify-method.sms-used').filter((n) => !/Voice call|Get code at/.test(n.text));
+  const none = script(noVoice);
+  const stopped = await runStep(none, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
+});
+
+test('run 4: the waiting time stays readable for the model; numbers and codes are still masked', () => {
+  assert.equal(masked('Please wait 22 hours, 42 minutes before trying again'), 'Please wait 22 hours, 42 minutes before trying again');
+  assert.equal(masked('Sent to +966 55 123 4567'), 'Sent to #');
+  assert.equal(masked('Your code 123456'), 'Your code #');
+  assert.equal(masked('Code 12 hours ago 482913'), 'Code 12 hours ago #');
+  assert.deepEqual(waitTime('Please wait 22 hours, 42 minutes before trying again'), { hours: 22, minutes: 42 });
+  assert.equal(waitTime('Continue'), null);
 });

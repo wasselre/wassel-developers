@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "wait_limit",
+  "recordedOn": "2026-12-16",
+  "device": "DuoPlus cloud phone, Android 15, English (en-GB), DataImpulse Saudi proxy",
+  "whatsappBusiness": "fresh install (pm clear), robot test B run 4",
+  "reachedBy": "the robot's number step: SMS chosen, Continue on the send screen, then this dialog",
+  "removed": "nothing personal on this dialog",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.whatsapp.w4b",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"OK\" (Button) id:android:id/button2 [clickable]\n  - \"Try another way\" (Button) id:android:id/button1 [clickable]\n\n[Text Information]\n  - \"You recently connected\" (TextView)\n  - \"Please wait 22 hours, 42 minutes before trying aga...\" (TextView) id:android:id/message\n"
+  }
+}

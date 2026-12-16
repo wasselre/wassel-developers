@@ -1,0 +1,32 @@
+Physical size: 1080x1920
+<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0">
+  <node index="0" text="" class="android.app.AlertDialog" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[27,713][1053,1279]" resource-id="">
+    <node index="0" text="" class="android.widget.LinearLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,1279]" resource-id="">
+      <node index="0" text="" class="android.widget.FrameLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,1279]" resource-id="">
+        <node index="0" text="" class="android.widget.FrameLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,1279]" resource-id="com.whatsapp.w4b:id/action_bar_root">
+          <node index="0" text="" class="android.widget.FrameLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,1279]" resource-id="android:id/content">
+            <node index="0" text="" class="androidx.appcompat.widget.LinearLayoutCompat" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,1279]" resource-id="com.whatsapp.w4b:id/parentPanel">
+              <node index="0" text="" class="android.widget.LinearLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,896]" resource-id="com.whatsapp.w4b:id/topPanel">
+                <node index="0" text="You recently connected" class="android.widget.TextView" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,713][981,848]" resource-id=""/>
+                <node index="1" text="" class="android.view.View" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,848][981,896]" resource-id="com.whatsapp.w4b:id/titleDividerNoCustom"/>
+              </node>
+              <node index="1" text="" class="android.widget.FrameLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,896][981,1051]" resource-id="com.whatsapp.w4b:id/contentPanel">
+                <node index="0" text="" class="android.widget.ScrollView" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,896][981,1051]" resource-id="com.whatsapp.w4b:id/scrollView">
+                  <node index="0" text="" class="android.widget.LinearLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,896][981,1051]" resource-id="">
+                    <node index="0" text="Please wait 22 hours, 42 minutes before trying again, or verify another way." class="android.widget.TextView" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,896][981,1051]" resource-id="android:id/message"/>
+                  </node>
+                </node>
+              </node>
+              <node index="2" text="" class="android.widget.ScrollView" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,1051][981,1279]" resource-id="com.whatsapp.w4b:id/buttonPanel">
+                <node index="0" text="" class="android.widget.LinearLayout" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[99,1051][981,1279]" resource-id="">
+                  <node index="0" text="OK" class="android.widget.Button" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[301,1093][493,1237]" resource-id="android:id/button2"/>
+                  <node index="1" text="Try another way" class="android.widget.Button" package="com.whatsapp.w4b" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[493,1093][909,1237]" resource-id="android:id/button1"/>
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
+</hierarchy>

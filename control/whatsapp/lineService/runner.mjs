@@ -9,7 +9,7 @@
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
-import { fingerprint } from './screenHelper.mjs';
+import { fingerprint, waitTime } from './screenHelper.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
@@ -164,6 +164,8 @@ export async function runStep(device, step, input = {}, {
    * minutes and WhatsApp blocked the login. The sheet is answered once; if it comes back, or SMS is not offered
    * right now, a person takes over instead of trying another method.
    */
+  /** sms_limited, with WhatsApp's waiting time when it named one (e.g. sms_limited_wait_22h_42m). */
+  const limitedReason = () => (state.wait ? `sms_limited_wait_${state.wait.hours}h_${state.wait.minutes}m` : 'sms_limited');
   const chooseSms = async (screen) => {
     if (state.methodChosen) {
       if (seen.get(screen.name) > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
@@ -178,7 +180,7 @@ export async function runStep(device, step, input = {}, {
       // (line_service_settings.verification.call_fallback, off by default) the code comes by one voice call instead;
       // still one method, chosen once. Otherwise the order stops with a clear reason.
       const voice = callFallback ? voiceRow(screen.nodes) : null;
-      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row ? 'sms_limited' : 'verification_method_unavailable', screen.name);
+      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row || state.preferVoice ? limitedReason() : 'verification_method_unavailable', screen.name);
       row = voice;
     }
     actions += 1;
@@ -296,11 +298,13 @@ export async function runStep(device, step, input = {}, {
       if (screen.name === 'update_required') throw new Help('whatsapp_update_required', screen.name);
       // WhatsApp's SMS limit ("Try again in …", "Couldn't send an SMS"): the order stops at once with one clear
       // reason instead of waiting for a code that will not come. No other method is tried here.
-      if (screen.name === 'too_many_attempts') throw new Help('sms_limited', screen.name);
-      if (screen.name === 'sms_failed') {
+      if (['too_many_attempts', 'wait_limit', 'sms_failed'].includes(screen.name)) {
+        // WhatsApp's own waiting time ("Please wait 22 hours, 42 minutes") is kept on the reason: sms_limited_wait_22h_42m.
+        const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
+        if (wait) state.wait = wait;
         // With the company's call fallback on, "Try another way" once opens the method sheet, where Voice call is
         // chosen (chooseSms: SMS refused → voice). Otherwise, and on a second time, the order stops as sms_limited.
-        if (!callFallback || state.smsFailedOnce || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help('sms_limited', screen.name);
+        if (!callFallback || state.smsFailedOnce || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help(limitedReason(), screen.name);
         state.smsFailedOnce = true;
         state.methodChosen = false;
         state.smsSent = false; // the voice method's own confirm screen may be pressed once

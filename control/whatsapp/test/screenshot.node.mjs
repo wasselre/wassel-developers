@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, safeScreenshot, whatsappAlone, MAX_EDGE } from '../lineService/screenshot.mjs';
+import { decodePng, encodePng, safeScreenshot, whatsappAlone, windowGate, MAX_EDGE } from '../lineService/screenshot.mjs';
 import { askModel, candidates, createScreenHelper } from '../lineService/screenHelper.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 
@@ -102,7 +102,10 @@ test('window state (re-review): WhatsApp must have the focus and the keyboard be
   const png = await whitePng(1080, 1920);
   const base = dumpOf(1080, 1920, [{ text: 'Continue', id: `${W}primary_button`, cls: 'android.widget.Button', bounds: '[90,1620][990,1740]' }]);
   assert.ok(await safeScreenshot(png, base, [], base, live('com.whatsapp.w4b', 'false')));
-  assert.equal(await safeScreenshot(png, base, [], base, live('com.whatsapp.w4b', 'true')), null);
+  // Keyboard shown (16 Dec 2026, run 4): still a picture, with the keyboard's area (here: unknown height, lower half) black.
+  const kb = await safeScreenshot(png, base, [], base, live('com.whatsapp.w4b', 'true'));
+  const kbImg = await decodePng(Uint8Array.from(atob(kb.data), (c) => c.charCodeAt(0)));
+  assert.deepEqual(pixel(kbImg, Math.round(kbImg.width / 2), Math.round(kbImg.height * 0.88)), [0, 0, 0]);
   // A heads-up notification that starts in the black band but reaches below it: no picture.
   const heads = base.replace('</hierarchy>', '<node text="Your code" resource-id="" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[0,0][1080,420]" /></hierarchy>');
   assert.equal(await safeScreenshot(png, heads, [], heads), null);
@@ -122,4 +125,24 @@ test('re-check: a number inside a clean container with the same bounds is still 
   assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(850 * s)), [0, 0, 0], 'same-bounds number is black');
   assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1040 * s)), [0, 0, 0], 'label without an id is black');
   assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1680 * s)), [255, 255, 255], 'Continue still shows');
+});
+
+test('run 4: WhatsApp\'s own dialog with the number pad up still gives a picture: the dialog text shows, the keyboard is black', async () => {
+  // The real dump read on the phone at the "You recently connected" dialog (WhatsApp's window, nothing personal on it).
+  const dump = readFileSync(join(DIR, '..', 'dumps', 'run4-wait-limit.txt'), 'utf8');
+  const windows = '  mCurrentFocus=Window{d2e9e6d u0 com.whatsapp.w4b/com.whatsapp.registration.app.verifyphone.VerifyPhoneNumber}\n  mInputShown=true\nmInsetsHint=Insets{left=0, top=0, right=0, bottom=615}';
+  assert.deepEqual(windowGate(windows), { ok: true, keyboard: { bottom: 615 } });
+  const png = await whitePng(1080, 1920);
+  const shot = await safeScreenshot(png, dump, ['+966551234567'], dump, windows);
+  assert.ok(shot, 'a picture goes to the model');
+  const img = await decodePng(Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0)));
+  const s = img.width / 1080;
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(970 * s)), [255, 255, 255], 'the "Please wait 22 hours…" message shows');
+  assert.deepEqual(pixel(img, Math.round(700 * s), Math.round(1165 * s)), [255, 255, 255], '"Try another way" shows');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1700 * s)), [0, 0, 0], 'the keyboard area is black');
+  // Another app has the focus: still no picture. Keyboard shown but its height unreadable: the lower half is black.
+  assert.equal(await safeScreenshot(png, dump, [], dump, windows.replace('com.whatsapp.w4b/', 'com.android.chrome/')), null);
+  const half = await safeScreenshot(png, dump, [], dump, '  mCurrentFocus=Window{d2e9e6d u0 com.whatsapp.w4b/x}\n  mInputShown=true\n');
+  const halfImg = await decodePng(Uint8Array.from(atob(half.data), (c) => c.charCodeAt(0)));
+  assert.deepEqual(pixel(halfImg, Math.round(700 * s), Math.round(1165 * s)), [0, 0, 0], 'unknown keyboard height: lower half black');
 });

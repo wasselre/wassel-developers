@@ -52,6 +52,11 @@ export const SCREENS = [
   { name: 'verify_method', recorded: true, when: [[{ resourceId: id('request_otp_code_bottom_sheet_title') }], [{ text: 'Choose how to verify' }]] },
   // Recorded 6 Dec 2026: "Couldn't send an SMS to your number" (OK / Try another way). The robot never switches method.
   { name: 'sms_failed', recorded: true, when: [[{ text: "Couldn't send an SMS" }], [{ text: 'Couldn’t send an SMS' }]] },
+  // Recorded 16 Dec 2026 (robot test B run 4, after Continue): "You recently connected — Please wait 22 hours, 42 minutes
+  // before trying again, or verify another way." [OK] [Try another way] (android:id/button2 and button1). The number is
+  // rate-limited for SMS; the Arabic words are WhatsApp's usual ones (not recorded).
+  { name: 'wait_limit', recorded: true, when: [[{ text: 'You recently connected' }], [{ text: 'Please wait' }, { text: 'before trying again' }],
+    [{ text: 'اتصلت مؤخر' }], [{ text: 'يرجى الانتظار' }, { resourceId: 'android:id/button1' }], [{ text: 'يُرجى الانتظار' }, { resourceId: 'android:id/button1' }]] },
   { name: 'too_many_attempts', when: [[{ text: 'too many times' }], [{ text: 'Try again in' }], [{ text: 'wait before requesting' }]] },
   { name: 'code_wrong', when: [[{ text: 'code you entered is incorrect' }], [{ text: 'Wrong code' }], [{ text: 'invalid code' }]] },
   { name: 'code_expired', when: [[{ text: 'code has expired' }], [{ text: 'code expired' }]] },
@@ -149,7 +154,7 @@ export const CONTROLS = {
   smsMethod: { text: 'Receive SMS' }, // RECORDED: a row label; DuoPlus taps the row it sits in (run 5)
   methodContinue: { resourceId: id('continue_button') }, // RECORDED
   sendSms: { resourceId: id('primary_button') }, // RECORDED 16 Dec 2026: "We'll send you a 6-digit code by SMS"
-  smsTryAnotherWay: { resourceId: 'android:id/button1', text: 'Try another way' }, // RECORDED (sms-failed); only with the call fallback
+  smsTryAnotherWay: { resourceId: 'android:id/button1' }, // RECORDED (sms-failed, wait_limit: "Try another way", any language); only with the call fallback
   sendOtherWay: { resourceId: id('secondary_button') }, // RECORDED 16 Dec 2026, same screen
   codeInput: { resourceId: id('verify_sms_code_input') }, // RECORDED
   codeHelp: { resourceId: id('fallback_methods_entry_button') }, // RECORDED: "Didn't receive code?"

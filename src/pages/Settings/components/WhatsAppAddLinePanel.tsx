@@ -62,6 +62,14 @@ function nextText(order: WhatsAppLineOrder, ar: boolean, assisted: boolean): str
   switch (order.state) {
     case 'ordered': return ar ? 'يجهّز وصل الهاتف السحابي بعد ذلك. لا تحتاج إلى فعل شيء الآن.' : 'Wassel prepares the cloud phone next. You do not need to do anything now.';
     case 'needs_help': {
+      // WhatsApp asked to wait before it sends a new code (the line service's reason ends in sms_limited_wait_<h>h_<m>m).
+      const wait = /sms_limited_wait_(\d{1,3})h_(\d{1,2})m/.exec(order.failure_reason ?? '');
+      if (wait) {
+        const [h, m] = [Number(wait[1]), Number(wait[2])];
+        return ar
+          ? `يطلب واتساب الانتظار ${h} ساعة و${m} دقيقة قبل إرسال رمز جديد لهذا الرقم. سيتواصل معك أحد أعضاء وصل بعدها، أو استخدم رقماً آخر الآن.`
+          : `WhatsApp says wait ${h} h ${m} min before it sends a new code to this number. A Wassel person will contact you after that, or use another number now.`;
+      }
       const step = helpStep(order, ar);
       const when = WORKING_HOURS[ar ? 'ar' : 'en'];
       if (step) return ar ? `توقّف الإعداد التلقائي أثناء ${step}. يكمله أحد أعضاء وصل، وسيتصل بك هاتفياً ${when}. إن احتاج رمزاً من رسالة نصية فسيطلبه منك في المكالمة. لا تحتاج إلى فعل شيء الآن؛ أبقِ الجوال الذي يحمل هذا الرقم قريباً منك.` : `The automatic setup stopped while ${step}. A Wassel person is finishing it and will phone you ${when}. If a code from an SMS is needed, they ask for it on that call. You do not need to do anything now; keep the phone with this number nearby.`;

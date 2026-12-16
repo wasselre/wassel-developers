@@ -1,6 +1,6 @@
 /**
  * The upload pop-up for one paper (P3.5: a centred card over a blurred page on a computer, a sheet on a phone; never a
- * side panel): its typed details side by side, then the file (PDF, PNG, JPEG or WEBP up to 4 MB), with the upload's
+ * side panel): its typed details side by side, then the file (PDF, PNG, JPEG or WEBP up to 3 MB), with the upload's
  * progress (P9.3). A personal detail already saved shows masked and may be left empty to keep it.
  */
 import { useMemo, useRef, useState } from 'react';
@@ -25,12 +25,13 @@ const EXAMPLES: Partial<Record<FieldSpec['key'], string>> = {
   building_number: '1234', secondary_number: '5678', country: 'SA',
 };
 
-export function UploadPaper({ row, api, lang, onClose, onSaved }: {
+export function UploadPaper({ row, api, lang, onClose, onSaved, canOpenProfile = false }: {
   row: PaperRow;
   api: PaymentDocumentsApi;
   lang: Lang;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  canOpenProfile?: boolean;
 }) {
   const u = U[lang];
   const spec = DOC_SPECS[row.type];
@@ -127,7 +128,7 @@ export function UploadPaper({ row, api, lang, onClose, onSaved }: {
         {row.status === 'needs_new' && row.reasons.length > 0 && (
           <p className="pay-docs__reason"><strong>{u.reason}</strong> {row.reasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
         )}
-        {fromProfile && <ProfileNumber row={row} t={T[lang]} lang={lang} />}
+        {fromProfile && <ProfileNumber row={row} t={T[lang]} lang={lang} canOpenProfile={canOpenProfile} />}
         {typed.length > 0 && (
           <FormRow className="pay-docs__fields">{typed.map(field)}</FormRow>
         )}

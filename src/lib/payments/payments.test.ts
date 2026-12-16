@@ -177,18 +177,29 @@ describe('the page model', () => {
     expect(pageModel(read({ reasons, reasons_read_at: '2026-12-16T09:00:00Z' }, [...others, sent])).rows.find((r) => r.type === 'bank_iban_certificate')!.status).toBe('needs_new');
   });
 
-  it('who signs adds its papers; a changed answer keeps a saved paper as not needed', () => {
+  it('after opening, the rows follow the provider; who signs adds nothing; a paper no longer asked for is kept', () => {
     const base = [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2)];
     const poa = pageModel(read({ signatory_type: 'power_of_attorney', signatory_count: 2 }, base));
-    expect(poa.rows.filter((r) => r.status === 'missing').map((r) => r.key)).toEqual(
-      ['signatory_id:1', 'signatory_id:2', 'signatory_address:1', 'signatory_address:2', 'power_of_attorney:1']);
-    // The provider's own count wins for a type it lists.
-    const listed = pageModel(read({ signatory_type: 'commercial_contract', signatory_count: 2,
-      required_documents: [{ type: 'signatory_id', required_count: 1, requires_upload: true }] }, base));
-    expect(listed.rows.filter((r) => r.type === 'signatory_id').map((r) => r.key)).toEqual(['signatory_id:1']);
-    const back = pageModel(read({ signatory_type: 'owner' }, [...base, paper('signatory_id', 1), paper('power_of_attorney', 1, { file: null, state: 'draft', details: { number: '1' } })]));
+    expect(poa.rows.map((r) => r.type)).not.toContain('power_of_attorney');
+    expect(poa.counts.missing).toBe(0);
+    const listed = pageModel(read({ required_documents: [...read().account.required_documents, { type: 'signatory_id', required_count: 1, requires_upload: true }] }, base));
+    expect(listed.rows.filter((r) => r.type === 'signatory_id').map((r) => [r.key, r.status])).toEqual([['signatory_id:1', 'missing']]);
+    const back = pageModel(read({}, [...base, paper('signatory_id', 1), paper('power_of_attorney', 1, { file: null, state: 'draft', details: { number: '1' } })]));
     expect(back.rows.filter((r) => r.status === 'not_needed').map((r) => r.key)).toEqual(['signatory_id:1', 'power_of_attorney:1']);
     expect(back.counts.missing).toBe(0);
+  });
+
+  it('while the provider reviews, a refresh with the old reasons raises no "needs a new file"', () => {
+    const all = [paper('commercial_registration', 1), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2)];
+    const m = pageModel(read({ status: 'under_review', reasons: ['bank_account_not_matching'], reasons_read_at: '2026-12-16T09:00:00Z' }, all));
+    expect(m.counts.needsNew).toBe(0);
+  });
+
+  it('a sent CR whose Company profile number changed asks to be sent again', () => {
+    const all = [paper('commercial_registration', 1, { details: { number: '1000000009' } }), paper('bank_iban_certificate', 1), paper('owner_id', 1), paper('owner_id', 2)];
+    expect(pageModel(read({}, all)).rows.find((r) => r.type === 'commercial_registration')!.profileChanged).toBe(true);
+    const same = [paper('commercial_registration', 1, { details: { number: '7000000001' } }), ...all.slice(1)];
+    expect(pageModel(read({}, same)).rows.find((r) => r.type === 'commercial_registration')!.profileChanged).toBeUndefined();
   });
 
   it('the CR and VAT numbers come from the Company profile; a missing one blocks sending', () => {

@@ -3,7 +3,7 @@
  * header row with the account's status, four key figures, the papers the payment provider asks for in the main column,
  * and the steps (documents › send for review › sign with Nafath › account active) with the provider's review in the
  * side column. On a phone the papers that need the person come first and the current step's action sits in the bottom
- * bar. Uploading is a centred pop-up (a sheet on a phone) offering PDF, PNG, JPEG or WEBP up to 4 MB.
+ * bar. Uploading is a centred pop-up (a sheet on a phone) offering PDF, PNG, JPEG or WEBP up to 3 MB.
  *
  * Personal data arrives masked from the database and is never shown whole. No provider name and no fee or price is on
  * this page: it says «حساب الدفع» and «مزود الدفع». Needs Technical payments.documents.view; changing needs .edit, which
@@ -35,6 +35,7 @@ import { actionFirst, pageModel, SIGNATORY_TYPES, type SignatoryType, type PageM
 import { UploadPaper } from './UploadPaper';
 import { ProfileNumber } from './ProfileNumber';
 import { icons } from '@/components/ui/standard/icons';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { T, type Lang, type Texts } from './texts';
 import '@/components/ui/standard/tokens.css';
 import './paymentDocuments.css';
@@ -71,11 +72,18 @@ function detailsLine(row: PaperRow, t: Texts, lang: Lang): ReactNode {
   ));
 }
 
-export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = () => new Date(), initialUpload }: {
+/** The routed page: whether the person may open the Company profile decides if its link is shown. */
+export default function PaymentDocumentsScreen() {
+  return <PaymentDocumentsPage canOpenProfile={useCanAccessPage('company_profile')} />;
+}
+
+export function PaymentDocumentsPage({ api = paymentDocumentsApi, now = () => new Date(), initialUpload, canOpenProfile = false }: {
   api?: PaymentDocumentsApi;
   now?: () => Date;
   /** Preview only: open the upload pop-up for this row at once ("uploading" state). */
   initialUpload?: string;
+  /** Shows «غيّرها من ملف الشركة» only to people who may open the Company profile. */
+  canOpenProfile?: boolean;
 }) {
   const lang = useStandardLanguage() as Lang;
   const t = T[lang];
@@ -151,6 +159,16 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
         {/* Before the account is opened there is nothing to read back, so no refresh is offered. */}
         <EmptyState message={account.opened ? t.emptyOpened : t.empty}
           {...(account.opened ? { action: { label: t.refresh, onClick: () => act('refresh'), disabledReason: busy ? t.working : undefined } } : {})} />
+        {/* Who signs is answered while waiting: Wassel's opening step sends it to the provider with the new account. */}
+        {!account.opened && (
+          <section className="pay-docs__box" aria-label={t.signatory.question}>
+            <p className="pay-docs__lock"><icons.lock aria-hidden="true" size={20} /> {t.lockLine}</p>
+            <SignatoryQuestion t={t} compact={narrow} type={account.signatory_type ?? 'owner'} count={account.signatory_count ?? 1}
+              disabledReason={read.can_edit ? undefined : t.needEdit}
+              onSave={async (type, count) => { await api.signatory(type, count, lang); await load().catch(() => undefined); }} />
+            <p className="pay-docs__quiet">{t.signatory.beforeOpening}</p>
+          </section>
+        )}
       </div>
     );
   }
@@ -232,6 +250,16 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
       </div>
     );
   };
+  // A sent CR or VAT paper whose Company profile number changed: it asks to be sent again with the new number.
+  const profileChangedLine = (row: PaperRow) => row.profileChanged && (
+    <div className="pay-docs__changed">
+      <span>{t.profileChanged}</span>
+      <Button tone="secondary" disabledReason={read.can_edit ? undefined : t.needEdit}
+        onClick={async () => { await api.save({ type: row.type, index: row.index, details: {}, file: null }, lang); await load().catch(() => undefined); }}>
+        {t.useNewNumber}
+      </Button>
+    </div>
+  );
   const reasonLine = (row: PaperRow) => row.status !== 'uploaded' && row.status !== 'accepted' && row.reasons.length > 0 && (
     <p className="pay-docs__reason"><strong>{t.reasonFrom}</strong> {row.reasons.map((code) => reasonWords(code, lang)).join(' ')}</p>
   );
@@ -249,7 +277,8 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
             </div>
             {chip(row)}
           </div>
-          {row.profile && <ProfileNumber row={row} t={t} lang={lang} />}
+          {row.profile && <ProfileNumber row={row} t={t} lang={lang} canOpenProfile={canOpenProfile} />}
+          {profileChangedLine(row)}
           {reasonLine(row)}
           {rowAction(row)}
         </li>
@@ -271,7 +300,7 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
               <td>
                 {row.profile ? (
                   <>
-                    <ProfileNumber row={row} t={t} lang={lang} />
+                    <ProfileNumber row={row} t={t} lang={lang} canOpenProfile={canOpenProfile} />
                     {row.paper?.file && <span className="pay-docs__file"><bdi>{row.paper.file.name}</bdi></span>}
                   </>
                 ) : row.paper ? (
@@ -285,6 +314,7 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
               <td className="pay-docs__action">{rowAction(row)}</td>
             </tr>
             {reasonLine(row) && <tr className="pay-docs__reason-row"><td colSpan={4}>{reasonLine(row)}</td></tr>}
+            {row.profileChanged && <tr className="pay-docs__reason-row"><td colSpan={4}>{profileChangedLine(row)}</td></tr>}
           </tbody>
         ))}
       </table>
@@ -304,9 +334,9 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
         <span className="pay-docs__quiet pay-docs__formats">{t.formats}</span>
       </div>
       <p className="pay-docs__lock"><icons.lock aria-hidden="true" size={20} /> {t.lockLine}</p>
-      <SignatoryQuestion t={t} type={account.signatory_type ?? 'owner'} count={account.signatory_count ?? 1}
-        disabledReason={read.can_edit ? undefined : t.needEdit}
-        onSave={async (type, count) => { await api.signatory(type, count, lang); await load().catch(() => undefined); }} />
+      {/* Set when the account was opened: one read-only line, no cards above the list. */}
+      <p className="pay-docs__signed-by"><strong>{t.signatory.signedBy(t.signatory[account.signatory_type ?? 'owner'],
+        (account.signatory_type ?? 'owner') === 'owner' ? 1 : account.signatory_count ?? 1)}</strong> {t.signatory.fixed}</p>
       {list}
       {publicPage}
       {unknown}
@@ -345,7 +375,7 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
         side={<>{stagesBox}{reviewBox}</>}
       />
       {uploadRow && (
-        <UploadPaper row={uploadRow} api={api} lang={lang} onClose={() => setUpload(null)}
+        <UploadPaper row={uploadRow} api={api} lang={lang} canOpenProfile={canOpenProfile} onClose={() => setUpload(null)}
           onSaved={async () => { await load().catch(() => undefined); }} />
       )}
       <FilePreview file={preview?.file ?? null} onClose={() => setPreview(null)}
@@ -356,20 +386,30 @@ export default function PaymentDocumentsPage({ api = paymentDocumentsApi, now = 
 
 /** Who signs for the company: one question as choice cards (the owner, a signatory under the articles of association,
  * or a power of attorney), and how many signatories when it is not the owner. Saves on its own (L7.3). */
-function SignatoryQuestion({ t, type, count, disabledReason, onSave }: {
+function SignatoryQuestion({ t, type, count, disabledReason, onSave, compact = false }: {
   t: Texts; type: SignatoryType; count: number; disabledReason?: string;
   onSave: (type: SignatoryType, count: number) => Promise<void>;
+  /** A phone: one card per row, one line each, without descriptions. */
+  compact?: boolean;
 }) {
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
-  const save = async (next: SignatoryType, n: number) => {
+  const [failures, setFailures] = useState(0);
+  const [last, setLast] = useState<[SignatoryType, number] | null>(null);
+  const attempt = async (next: SignatoryType, n: number) => {
+    setLast([next, n]);
     setState('saving');
-    try { await onSave(next, n); setState('saved'); window.setTimeout(() => setState('idle'), 2000); } catch { setState('failed'); }
+    await onSave(next, n);
+    setState('saved');
+    window.setTimeout(() => setState('idle'), 2000);
+  };
+  const save = async (next: SignatoryType, n: number) => {
+    try { await attempt(next, n); } catch { setState('failed'); setFailures((f) => f + 1); }
   };
   const disabled = Boolean(disabledReason) || state === 'saving';
   return (
-    <div className="pay-docs__signatory">
+    <div className={`pay-docs__signatory${compact ? ' pay-docs__signatory--compact' : ''}`}>
       <ChoiceCards label={t.signatory.question} value={type}
-        options={SIGNATORY_TYPES.map((v) => ({ value: v, label: t.signatory[v], description: t.signatory[`${v}Hint` as const], disabled }))}
+        options={SIGNATORY_TYPES.map((v) => ({ value: v, label: t.signatory[v], ...(compact ? {} : { description: t.signatory[`${v}Hint` as const] }), disabled }))}
         onChange={(v) => { const next = SIGNATORY_TYPES.find((x) => x === v); if (next && next !== type) void save(next, next === 'owner' ? 1 : count); }} />
       {type !== 'owner' && (
         <ChoiceButtons label={t.signatory.count} value={String(count)}
@@ -377,7 +417,11 @@ function SignatoryQuestion({ t, type, count, disabledReason, onSave }: {
           onChange={(v) => { const n = Number(v); if (n !== count) void save(type, n); }} />
       )}
       {disabledReason && <p className="pay-docs__quiet">{disabledReason}</p>}
-      <span className="pay-docs__saved" role="status" aria-live="polite">{state === 'saved' ? t.saved : state === 'failed' ? t.signatory.failed : ''}</span>
+      <span className="pay-docs__saved" role="status" aria-live="polite">{state === 'saved' ? t.saved : ''}</span>
+      {state === 'failed' && last && (
+        <FailureBanner message={t.signatory.failed} attempt={failures} onClose={() => setState('idle')}
+          onRetry={async () => { try { await attempt(last[0], last[1]); } catch (e) { setState('failed'); throw e; } }} />
+      )}
     </div>
   );
 }

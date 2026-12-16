@@ -19,12 +19,6 @@ export type ProviderStatus = 'not_opened' | 'pending' | 'missing_docs' | 'under_
 export type PaperStatus = 'missing' | 'needs_new' | 'uploaded' | 'accepted' | 'not_needed';
 export type SignatoryType = 'owner' | 'commercial_contract' | 'power_of_attorney';
 export const SIGNATORY_TYPES: readonly SignatoryType[] = ['owner', 'commercial_contract', 'power_of_attorney'];
-/** The papers the provider's document list names for each way of signing (guides/docs, read 16 Dec 2026). */
-const SIGNATORY_PAPERS: Record<SignatoryType, DocType[]> = {
-  owner: [],
-  commercial_contract: ['signatory_id', 'signatory_address'],
-  power_of_attorney: ['power_of_attorney', 'signatory_id', 'signatory_address'],
-};
 /** The papers whose number comes from the Company profile, never typed here. */
 export const PROFILE_NUMBER_TYPES: readonly DocType[] = ['commercial_registration', 'vat_certificate'];
 const PROFILE_PATTERN: Partial<Record<DocType, RegExp>> = { commercial_registration: /^[17]\d{9}$/, vat_certificate: /^3\d{13}3$/ };
@@ -78,6 +72,8 @@ export interface PaperRow {
   reasons: string[];
   /** CR and VAT rows: the number from the Company profile, and whether the provider would accept it. */
   profile?: { value: string; valid: boolean };
+  /** A sent CR or VAT paper whose Company profile number changed since: it should be sent again. */
+  profileChanged?: boolean;
 }
 
 export type StepKey = 'documents' | 'review' | 'sign' | 'active';
@@ -109,12 +105,8 @@ export function pageModel(read: PaymentAccountRead): PageModel {
   const reasonsAt = account.reasons_read_at ? Date.parse(account.reasons_read_at) : null;
   const required = new Map<DocType, RequiredPaper>();
   for (const r of account.required_documents) if (isDocType(r.type)) required.set(r.type, r);
-  // Who signs adds the papers its case needs; a type the provider's own list names keeps the provider's count.
-  const signatory = account.signatory_type ?? 'owner';
-  const signers = Math.min(Math.max(account.signatory_count ?? 1, 1), 5);
-  for (const type of SIGNATORY_PAPERS[signatory]) {
-    if (!required.has(type)) required.set(type, { type, required_count: type === 'power_of_attorney' ? 1 : signers, requires_upload: true });
-  }
+  // After opening, the rows follow the provider's own list (it already reflects who signs, set at opening) and the
+  // papers its reasons name; who signs adds nothing on top, and nothing the provider did not ask for blocks sending.
   const profileOf = (type: DocType) => {
     if (!PROFILE_NUMBER_TYPES.includes(type)) return undefined;
     const value = (type === 'commercial_registration' ? read.company?.commercial_registration : read.company?.vat_number)?.trim() ?? '';
@@ -126,7 +118,8 @@ export function pageModel(read: PaymentAccountRead): PageModel {
     const has = paper && (paper.file || (!requiresUpload && Object.keys(paper.details).length > 0));
     if (!paper || !has) return 'missing';
     // A replacement waiting to be sent ('ready') is uploaded; a sent paper is judged by the review read after it was sent.
-    if (reasons.length > 0 && paper.state === 'sent' && reasonsAt !== null && (!paper.sent_at || Date.parse(paper.sent_at) < reasonsAt)) return 'needs_new';
+    // While the provider is reviewing, its reasons are the old review's: a refresh then raises no false alarm.
+    if (account.status !== 'under_review' && reasons.length > 0 && paper.state === 'sent' && reasonsAt !== null && (!paper.sent_at || Date.parse(paper.sent_at) < reasonsAt)) return 'needs_new';
     if (account.status === 'active' && paper.state === 'sent') return 'accepted';
     return 'uploaded';
   };
@@ -146,7 +139,9 @@ export function pageModel(read: PaymentAccountRead): PageModel {
       const reasons = reasonsFor(type);
       rows.push({ key: `${type}:${index}`, type, index, count, required: isRequired, requiresUpload, paper,
         status: !isRequired && paper ? 'not_needed' : statusOf(paper, requiresUpload, reasons), reasons,
-        ...(profileOf(type) ? { profile: profileOf(type) } : {}) });
+        ...(profileOf(type) ? { profile: profileOf(type) } : {}),
+        ...(paper && paper.state === 'sent' && profileOf(type)?.valid && paper.details.number && paper.details.number !== profileOf(type)?.value
+          ? { profileChanged: true } : {}) });
     }
   }
   // A paper the provider no longer asks for and that has no file is not a row to act on.

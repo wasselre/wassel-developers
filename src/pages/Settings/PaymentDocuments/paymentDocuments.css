@@ -136,3 +136,21 @@
 .pay-docs__profile { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-8); font-size: var(--standard-text-14); color: var(--standard-earth); min-width: 0; }
 .pay-docs__profile-missing { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
 .pay-docs__profile-link { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+
+.pay-docs__profile > * { white-space: nowrap; }
+.pay-docs__profile-label { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.pay-docs__signed-by { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.pay-docs__signed-by strong { color: var(--standard-shade); }
+.pay-docs__changed { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); flex-wrap: wrap;
+  padding: var(--standard-space-8) var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+/* Phone, before opening: one card per row, one line each. */
+.pay-docs__signatory--compact .standard-choice-cards__grid { grid-template-columns: minmax(0, 1fr); }
+/* The details column is wide enough for a profile number and its link on one line. */
+.pay-docs__table thead th:nth-child(1) { inline-size: 20%; }
+.pay-docs__table thead th:nth-child(2) { inline-size: 40%; }
+.pay-docs__table thead th:nth-child(3) { inline-size: 17%; }
+.pay-docs__signatory--compact .standard-choice-cards__card { min-height: 52px; padding-block: var(--standard-space-12); }
+.pay-docs__signatory--compact .standard-choice-cards__card[aria-checked='true'] { padding-block: 11px; }
+/* The label above, then the number and its link side by side; they wrap only when the cell is too narrow, never overlap. */
+.pay-docs__profile-label { flex-basis: 100%; }

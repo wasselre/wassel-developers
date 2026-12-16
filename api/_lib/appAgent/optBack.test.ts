@@ -58,9 +58,17 @@ const message = async (chat: string, body: string, when: string, flow: 'in' | 'o
   return id;
 };
 const enqueue = (id: string, line = LINE) => service(() => call('app_wa_agent_enqueue', line, id)) as Promise<{ queued: boolean; blocked_by?: string }>;
+/**
+ * Claims this chat's job, and only it. The claim takes any job that is due, and an earlier test can leave a job
+ * queued; on a busy machine that job falls due first and was claimed instead, so a test checked another chat's turn
+ * (Cloud's local checks, GO 45 and GO 51, 16 Dec). Every other queued job now waits an hour.
+ */
 const claim = async (chat: string) => {
-  await q(`update app_wa_agent_jobs set run_after=now()-interval '1 second' where chat_wid=$1 and status='queued'`, [chat]);
-  return service(() => call('app_wa_agent_claim')) as Promise<{ id: string; token: string }>;
+  await q(`update app_wa_agent_jobs set run_after=case when chat_wid=$1 then now()-interval '1 second' else greatest(run_after, now()+interval '1 hour') end
+    where status='queued'`, [chat]);
+  const job = await service(() => call('app_wa_agent_claim')) as { id: string; token: string };
+  expect(await scalar('select chat_wid from app_wa_agent_jobs where id=$1', [job.id])).toBe(chat);
+  return job;
 };
 const STOP = { reply: null, actions: [{ kind: 'stop', reason: 'customer_opt_out' }], language: 'ar' };
 type Committed = { committed: boolean; stopped?: boolean; reason?: string };

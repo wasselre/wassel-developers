@@ -187,13 +187,14 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
         </div>
         {manyOutside ? (
           <>
-            <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
+            {/* Both controls settle the same decision, and nothing looks chosen until a pick is made (UI review r4). */}
+            <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={groupValue('kind')} onChange={(v) => choose('kind', v)} />
             {choice('kind')}
           </>
         ) : (
           <Choices label={groupLabel('kind')} options={withSources('kind', [...APP_UNIT_TYPES, ...outsideKinds].map((k) => ({ value: k, label: k })))} value={groupValue('kind')} onChange={(v) => choose('kind', v)} />
         )}
-        {disputed.includes('kind') && anyCut('kind') && <p className="reader__field-note">{fullSources(row, 'kind', t)}</p>}
+        {disputed.includes('kind') && !manyOutside && anyCut('kind') && <p className="reader__field-note">{fullSources(row, 'kind', t)}</p>}
         {fieldProblem('kind') && <p className="reader__field-problem">{fieldProblem('kind')}</p>}
         {keepOnly.includes('kind') && choice('kind')}
         <Choices

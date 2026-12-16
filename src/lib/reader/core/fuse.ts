@@ -531,12 +531,21 @@ const disagreementFlag = (key: string, counted: boolean): string | null => (key 
 
 /** Two model names for one type: one is the other with more words ("1 BEDROOM" and "1 BEDROOM - TYPE 3"), word for
  *  word, so "A" and "A1" stay two models (gap review r3, 2). */
+const GENERIC_MODEL_WORDS = new Set(['TYPE', 'MODEL', 'UNIT', 'نموذج', 'النموذج']);
 function sameModel(a: unknown, b: unknown): boolean {
-  const words = (v: unknown): string[] => String(v ?? '').toUpperCase().split(/[^A-Z0-9\u0600-\u06FF]+/).filter(Boolean);
+  // Joined parts of one name ("A-1", "A.1") are one word, as the app's name comparison has them (gap review r4).
+  const words = (v: unknown): string[] => String(v ?? '').toUpperCase().replace(/([A-Z0-9\u0600-\u06FF])[-_./]([A-Z0-9\u0600-\u06FF])/g, '$1$2')
+    .split(/[^A-Z0-9\u0600-\u06FF]+/).filter(Boolean);
   const [x, y] = [words(a), words(b)];
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   if (!short.length) return false;
-  for (let i = 0; i + short.length <= long.length; i++) if (short.every((w, k) => long[i + k] === w)) return true;
+  for (let i = 0; i + short.length <= long.length; i++) {
+    if (!short.every((w, k) => long[i + k] === w)) continue;
+    // A one-word name joins a longer one only when the other words are labels ("Type A" and "A"); "2" and
+    // "TYPE 3 - 2 BR" stay two models.
+    const extra = [...long.slice(0, i), ...long.slice(i + short.length)];
+    return short.length >= 2 || extra.every((w) => GENERIC_MODEL_WORDS.has(w));
+  }
   return false;
 }
 
@@ -844,6 +853,8 @@ function fromNamedUnits(sources: readonly SourcePage[], units: Map<string, Propo
           // A printed bathroom count replaces one counted on a plan, in either page order, with no flag (gap review r3, 1).
           known.data.bathrooms = value as number;
           known.evidence.bathrooms = [evidence];
+          // The note that rooms were counted on the plan goes when no counted value is left (gap review r4, minor).
+          if (!(known.evidence.bedrooms ?? []).some((e) => e.measured)) known.conflicts = known.conflicts.filter((c) => c !== 'rooms_counted_from_plate');
         } else if (!fromWalls && field !== 'unit_area' && field !== 'bedrooms' && !(field === 'unit_model' && sameModel(value, current))) {
           // Two text-read files in one reading that give this unit another printed price, status, model, kind, floor or
           // bathroom count: both are shown and the person picks (gap review r2, blocker; areas and bedrooms have their

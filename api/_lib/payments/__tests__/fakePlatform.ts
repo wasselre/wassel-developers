@@ -81,13 +81,13 @@ export function fakePlatform() {
     if (method === 'GET' && parts.length === 3) return json(200, view(m));
     if (method === 'POST' && kind === 'documents' && parts.length === 4) {
       const file = FILE.exec(String(body?.file ?? ''));
-      if (!file || !ACCEPTED.includes(file[1])) return json(400, { type: 'invalid_request', message: null, errors: { file: ['is not an accepted type'] } });
+      if (!file || !ACCEPTED.includes(file[1] ?? '')) return json(400, { type: 'invalid_request', message: null, errors: { file: ['is not an accepted type'] } });
       const info = (body?.info ?? {}) as Record<string, string>;
       if (body?.type === 'bank_iban_certificate' && !/^SA\d{22}$/.test(info.iban ?? '')) {
         return json(400, { type: 'invalid_request', message: null, errors: { 'info.iban': [`${info.iban} is invalid`] } });
       }
       if (body?.type === 'owner_id' && !/^[12]\d{9}$/.test(info.id ?? '')) return json(400, { type: 'invalid_request', message: null, errors: { 'info.id': ['is invalid'] } });
-      const doc = { id: nextId(), type: String(body.type), info, mime: file[1], size: Buffer.from(file[2], 'base64').length };
+      const doc = { id: nextId(), type: String(body.type), info, mime: file[1] ?? '', size: Buffer.from(file[2] ?? '', 'base64').length };
       m.documents.push(doc);
       // Once an owner's ID is in, the provider prepares the Nafath contract.
       if (doc.type === 'owner_id' && m.signature.status === 'unsigned') m.signature = { status: 'initiated', url: `https://example.invalid/nafath/${m.id}` };

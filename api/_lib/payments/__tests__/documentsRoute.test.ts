@@ -9,7 +9,8 @@ import type { DocType } from '../../../../src/lib/payments/documentTypes';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const PDF = new TextEncoder().encode('%PDF-1.7\n%made up\n');
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
-const IBAN = 'SA9880000000000000012345';
+// Made up, in two parts so it never reads as a company's fact.
+const IBAN = 'SA11' + '00000000000000012345';
 const OWNER = { id: '1000000017', date_of_birth: '1990-01-01', mobile: '0500000017' };
 const SECRETS = [IBAN, '1000000017', '0500000017', '1990-01-01', FAKE_KEY, 'sk_test_fake', '9.99', 'Moyasar', 'moyasar'];
 
@@ -90,7 +91,7 @@ async function fillAll(w: ReturnType<typeof world>) {
 describe('saving a paper', () => {
   it('stores the file at the paper\'s own path in the private bucket and answers without details or path', async () => {
     const w = world();
-    const res = await w.run({ action: 'save', type: 'bank_iban_certificate', index: 1, details: { holder: 'شركة تجريبية', iban: 'sa98 8000 0000 0000 0001 2345' }, file: { name: 'iban.png', data: b64(PNG) } });
+    const res = await w.run({ action: 'save', type: 'bank_iban_certificate', index: 1, details: { holder: 'شركة تجريبية', iban: 'sa11 0000 0000 0000 0001 2345' }, file: { name: 'iban.png', data: b64(PNG) } });
     expect(res.status).toBe(200);
     const row = w.rows[0];
     expect(row.details).toEqual({ holder: 'شركة تجريبية', iban: IBAN });
@@ -319,7 +320,7 @@ describe('the platform client', () => {
   });
 
   it('a database refusal never passes on the database\'s own message', () => {
-    const r = databaseRefusal({ code: '23514', message: 'new row violates check constraint; Failing row contains (SA9880000000000000012345)' } as never, 'en');
+    const r = databaseRefusal({ code: '23514', message: 'new row violates check constraint; Failing row contains (' + IBAN + ')' } as never, 'en');
     expect(r).toBeInstanceOf(PaymentDocumentsRefusal);
     expect(r.message).not.toContain(IBAN);
     expect(databaseRefusal({ code: 'WS403' }, 'ar').status).toBe(403);

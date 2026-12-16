@@ -38,7 +38,7 @@
     },
     "chats/conversation": {
       "alone-rows": 1,
-      "header-secondary": 5
+      "header-secondary": 2
     },
     "chats/list": {
       "content-share": 35.2
@@ -131,7 +131,7 @@
     }
   },
   "added": {
-    "chats/conversation": "E1 live chat, measured with a conversation open (Sales design move 3b). Chats predates P13. alone-rows 1 is the client's number under their name, the chat header's second identity line; header-secondary 5 counts the list's «محادثة جديدة» beside the conversation's own name, «الإجراءات», status and «إنهاء المحادثة», which the next chats piece can fold",
+    "chats/conversation": "E1 live chat, measured with a conversation open (Sales design move 3b). Chats predates P13. alone-rows 1 is the client's number under their name, the chat header's second identity line; header-secondary 2 counts the list's «محادثة جديدة» beside the conversation's own name (Chats round 4, 16 Dec 2026: was 5)",
     "sales/client": "Sales design move 2: the client page on the shared record layout, measured first here",
     "sales/clients": "Sales clients list on the design standard (owner order 14 Dec 2026), measured beside the side menu"
   }

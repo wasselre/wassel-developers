@@ -13,8 +13,10 @@ import ChatDetail from './ChatDetail';
  * conversation opens (lib/pageLine): a message that comes in on another line is said beside the message box and never
  * moves the conversation under somebody's hands.
  */
-export default function ChatAtLine({ recordId, line = null, onePane, onLine }: {
+export default function ChatAtLine({ recordId, line = null, onePane, onLine, sidePanel = false }: {
   recordId: string;
+  /** Room for the client status panel beside the conversation. */
+  sidePanel?: boolean;
   /** The line the address or the caller names. */
   line?: string | null;
   onePane?: boolean;
@@ -78,6 +80,7 @@ export default function ChatAtLine({ recordId, line = null, onePane, onLine }: {
       recordId={recordId}
       line={group}
       onePane={onePane}
+      sidePanel={sidePanel}
       onOpenLine={(next) => { if (onLine) onLine(next, false); else setOpen({ recordId, asked: line, group: next }); }}
     />
   );

@@ -9,10 +9,17 @@ export type StageStep = 'new' | 'interested' | 'appointment' | 'visit' | 'bookin
 export type StageKey = StageStep | 'financing' | 'transfer' | 'closed';
 
 const STEPS: StageStep[] = ['new', 'interested', 'appointment', 'visit', 'booking'];
+/** The five steps in order, for another drawing of the same stages (StageTicks). */
+export const STAGE_STEPS: readonly StageStep[] = STEPS;
 const LABELS = {
   ar: { new: 'جديد', interested: 'مهتم', appointment: 'موعد', visit: 'زيارة', booking: 'حجز', financing: 'تمويل', transfer: 'الإفراغ', closed: 'مغلق', progress: 'مرحلة العميل' },
   en: { new: 'New', interested: 'Interested', appointment: 'Appointment', visit: 'Visit', booking: 'Booking', financing: 'Financing', transfer: 'Transfer', closed: 'Closed', progress: 'Client stage' },
 } as const;
+
+/** A step's words in the page's language («زيارة» / "Visit"). */
+export function stageStepLabel(step: StageStep, language: StandardLanguage): string {
+  return LABELS[language][step];
+}
 
 export type StageView =
   /** `caption` is the stored stage when it says more than the step ("طلب حجز" on حجز), shown under the current step. */

@@ -204,7 +204,9 @@ async function checkInbox(page, origin, width, lang) {
   const ar = lang === 'ar';
   const phone = isPhone(width);
   const label = `chats-inbox-${width}-${lang}`;
-  await open(page, origin, width, ar ? '' : '?lang=en');
+  // Owner, Chats round 4: the plain list (no assistant groups) on «الكل», so every chat shows; the groups have their own check.
+  const openFlat = async (w, q) => { await open(page, origin, w, q ? `${q}&assistant=off` : '?assistant=off'); await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' }); await page.getByRole('tab', { name: ar ? /الكل/ : /^All/ }).click(); };
+  await openFlat(width, ar ? '' : '?lang=en');
   await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
   if (await page.locator('h1:visible').count() !== 1) throw new Error(`${label}: expected one visible h1`);
   if (await page.locator('.chats-split').getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
@@ -222,8 +224,9 @@ async function checkInbox(page, origin, width, lang) {
     return { sameRow: s.top < title.bottom && s.bottom > title.top, first: Math.round(row.top - list.top) };
   }, ar ? 'بحث في المحادثات' : 'Search chats');
   if (!head.sameRow) throw new Error(`${label}: the search is not on the title's row`);
-  // A phone's kinds keep their 44 px touch height, so it allows 110 (it was 175 with the search on its own row).
-  const most = phone ? 110 : 100;
+  // A phone's queues keep their 44 px touch height; the one filter row (line, kind, status) sits under them (owner,
+  // Chats round 4), so 170 on a phone and 190 on a computer (110 and 100 before that row; a computer's tabs are taller).
+  const most = phone ? 170 : 190;
   if (head.first > most) throw new Error(`${label}: the first chat starts ${head.first} px under the list's top (at most ${most})`);
   {
     // UI-CH-1: a full name typed into the search reads whole, here, at a 944 px page (a 360 px list) and with two lines.
@@ -241,41 +244,54 @@ async function checkInbox(page, origin, width, lang) {
     await fits('the inbox');
     if (!phone) {
       await page.setViewportSize({ width: 1290, height: 900 });
-      await open(page, origin, 1290, `?frame=sales${ar ? '' : '&lang=en'}`);
+      await openFlat(1290, `?frame=sales${ar ? '' : '&lang=en'}`);
       await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
       await fits('a 1290 px window beside the side menu');
       await page.setViewportSize({ width, height: 900 });
     }
-    await open(page, origin, width, `?lines=both${ar ? '' : '&lang=en'}`);
+    await openFlat(width, `?lines=both${ar ? '' : '&lang=en'}`);
     await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
     await fits('two lines');
-    await open(page, origin, width, ar ? '' : '?lang=en');
+    await openFlat(width, ar ? '' : '?lang=en');
     await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
   }
   {
-    // UI-CH-4: with two lines their chips are one row (swiping sideways when they do not fit), never a second row.
-    await open(page, origin, width, `?lines=both${ar ? '' : '&lang=en'}`);
+    // UI-CH-4 (Chats round 4): with two lines the line is one choice in the one filter row, never a second row.
+    await openFlat(width, `?lines=both${ar ? '' : '&lang=en'}`);
     await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
     const lines = await page.evaluate(() => {
-      const chips = [...document.querySelectorAll('.chats-list__lines > *')].map((chip) => Math.round(chip.getBoundingClientRect().top));
+      const chips = [...document.querySelectorAll('.chats-list__choices > *')].map((chip) => Math.round(chip.getBoundingClientRect().top));
       const list = document.querySelector('.chats-list').getBoundingClientRect();
       return { rows: new Set(chips).size, first: Math.round(document.querySelector('[data-chat-row]').getBoundingClientRect().top - list.top) };
     });
-    if (lines.rows !== 1) throw new Error(`${label}: two lines' chips take ${lines.rows} rows`);
+    if (lines.rows !== 1) throw new Error(`${label}: the filter row with two lines takes ${lines.rows} rows`);
     if (lines.first > most + 60) throw new Error(`${label}: with two lines the first chat starts ${lines.first} px under the list's top (at most ${most + 60})`);
-    await open(page, origin, width, ar ? '' : '?lang=en');
+    await openFlat(width, ar ? '' : '?lang=en');
     await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
   }
   if (!ar) {
-    for (const text of ['Chats', 'Search chats', 'All', 'Clients', 'Other']) {
+    for (const text of ['Chats', 'Search chats', 'Mine', 'Unassigned', 'All kinds', 'Any status']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }
+  // The assistant's groups (owner, Chats round 4): «بانتظار الفريق» open with Sara, «المساعد يجيب» folded until opened.
+  await open(page, origin, width, '');
+  await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  await page.getByRole('tab', { name: /الكل/ }).click();
+  const team = page.getByRole('button', { name: /بانتظار الفريق/ });
+  const helper = page.getByRole('button', { name: /المساعد يجيب/ });
+  if (await team.getAttribute('aria-expanded') !== 'true' || await helper.getAttribute('aria-expanded') !== 'false') throw new Error(`${label}: the assistant groups do not start open / folded`);
+  if (await page.locator('[data-chat-row]:visible', { hasText: 'نورة' }).count() !== 0) throw new Error(`${label}: a folded group shows its chat`);
+  await helper.click();
+  await until(page, () => [...document.querySelectorAll('[data-chat-row]')].some((r) => r.textContent.includes('نورة')), undefined, `${label}: opening «المساعد يجيب» does not show Noura`);
+  await openFlat(width, '');
   // Latin digits and the overflowing unread count reads «99+», never reversed.
   if (!(await page.locator('.chats-row__unread').last().textContent()).includes('99+')) throw new Error(`${label}: the unread count does not read 99+`);
 
+  // Owner, Chats round 4: the list opens on «لي» (the person's own chats); «الكل» lists every chat.
+  await page.getByRole('tab', { name: /الكل/ }).click();
   // Search covers names, phones and previews.
   await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('نورة');
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1, undefined, `${label}: search did not narrow the list`);
@@ -284,18 +300,15 @@ async function checkInbox(page, origin, width, lang) {
   await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('');
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 5, undefined, `${label}: clearing the search did not bring the list back`);
 
-  // Tabs: Clients, then «بانتظار الرد» holds the client whose task waits on the customer.
-  await page.getByRole('tab', { name: /العملاء/ }).click();
-  await page.getByRole('button', { name: /بانتظار الرد/ }).click();
+  // The kind of chat, then «بانتظار الرد» holds the client whose task waits on the customer (one filter row of choices).
+  const choose = async (menu, item) => { await page.getByRole('button', { name: menu }).click(); await page.getByRole('menuitemradio', { name: item }).click(); };
+  await choose(/^النوع/, /^العملاء/);
+  await choose(/^الحالة/, /^بانتظار الرد/);
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1 && document.querySelector('[data-chat-row]').textContent.includes('نورة'), undefined, `${label}: «بانتظار الرد» does not show Noura only`);
-  await page.getByRole('button', { name: /مغلقة/ }).click();
+  await choose(/^الحالة/, /^مغلقة/);
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1 && document.querySelector('[data-chat-row]').textContent.includes('عبدالله'), undefined, `${label}: «مغلقة» does not show the resolved chat`);
-  await page.getByRole('button', { name: /مفتوحة/ }).click();
-  await page.getByRole('tab', { name: /الكل/ }).click().catch(async () => {
-    // On a phone «الكل» may sit in «المزيد».
-    await page.getByRole('button', { name: /المزيد/ }).click();
-    await page.getByRole('dialog').getByRole('tab', { name: /الكل/ }).click();
-  });
+  await choose(/^الحالة/, /^كل الحالات/);
+  await choose(/^النوع/, /^كل الأنواع/);
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 5, undefined, `${label}: «الكل» does not list every chat`);
 
   // Open Sara's conversation: the title takes focus (C2).
@@ -319,6 +332,9 @@ async function checkInbox(page, origin, width, lang) {
     await page.locator('.chats-task__toggle').click();
   }
   const more = page.locator('.chats-task__more button');
+  // With the client panel beside it (owner, Chats round 4) a computer's conversation is narrower and its task bar may fold
+  // to one row, as on a laptop: the open tasks are then under the tap on the task.
+  if (!phone && !(await more.isVisible()) && await page.locator('.chats-task__toggle').count()) await page.locator('.chats-task__toggle').click();
   if (!(await more.textContent()).includes('+1 مفتوحة · متأخرة 3 أيام')) throw new Error(`${label}: the task bar does not say «+1 مفتوحة · متأخرة 3 أيام»`);
   // FCL-UI-4: the count is its own left-to-right run, so it reads «+1», not «1+».
   if ((await more.locator('bdi[dir="ltr"]').first().textContent()) !== '+1') throw new Error(`${label}: «+1» is not kept left to right`);
@@ -474,7 +490,9 @@ async function checkLayers(page, origin, width) {
   const steps = [];
   await open(page, origin, width, '?open=client');
   if (isPhone(width)) {
+    // Owner, Chats round 4: the name opens the client panel as a sheet; «فتح ملف العميل» there opens the client's page.
     await page.locator('.chats-head__name-button').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'فتح ملف العميل' }).click();
     const layer = page.locator('.chats-layer');
     await layer.locator('.client-page').waitFor({ state: 'visible' });
     if (await layer.getByRole('button', { name: 'إغلاق', exact: true }).count()) throw new Error(`${label}: the layer draws a second way back`);
@@ -744,8 +762,10 @@ async function checkTaskRow(page, origin, [width, height], lang, frame = false, 
  */
 async function checkPageFits(page, origin, [width, height], lang) {
   const label = `chats-page-fits-${width}x${height}-${lang}`;
-  await open(page, origin, width, `?frame=sales&open=client&rows=many${lang === 'en' ? '&lang=en' : ''}`, height);
+  await open(page, origin, width, `?frame=sales&open=client&rows=many&assistant=off${lang === 'en' ? '&lang=en' : ''}`, height);
   await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  // Owner, Chats round 4: the list opens on «لي»; every chat is under «الكل».
+  await page.getByRole('tab', { name: /^(All|الكل)/ }).click();
   await settle(page, label);
   const m = await page.evaluate(() => {
     const rows = document.querySelectorAll('[data-chat-row]');
@@ -874,9 +894,11 @@ async function checkLineKinds(page, origin, width, lang) {
     : { official: 'رسمي', wassel: 'خط وصل', reason: 'على الخط الرسمي فقط' };
   const q = (extra = '') => `?lines=both${extra}${en ? '&lang=en' : ''}`;
 
-  // The list: with both kinds of line, every row says its kind beside the name, inside the row.
-  await open(page, origin, width, q());
+  // The list: with both kinds of line, every row says its kind beside the name, inside the row. «الكل» without the
+  // assistant's groups (owner, Chats round 4), so every row shows.
+  await open(page, origin, width, q('&assistant=off'));
   await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  await page.getByRole('tab', { name: en ? /^All/ : /الكل/ }).click();
   const rows = await page.evaluate(() => [...document.querySelectorAll('[data-chat-row]')].map((row) => {
     const chip = row.querySelector('.chats-row__line');
     const r = row.getBoundingClientRect();
@@ -934,7 +956,9 @@ async function checkLineKinds(page, origin, width, lang) {
   await checkBasics(page, `${label}-wassel`, width, 1);
 
   // The official chat: its chip, and no disabled row (its own bar has the real actions).
-  await open(page, origin, width, q());
+  await open(page, origin, width, q('&assistant=off'));
+  await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  await page.getByRole('tab', { name: en ? /^All/ : /الكل/ }).click();
   await page.locator('.chats-row__line--official').first().click();
   await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
   await header('official');
@@ -1257,6 +1281,8 @@ async function checkTablet(page, origin, menu, lang) {
 
   // An official line's chat keeps its answer window note, whole.
   await open(page, origin, 820, `?frame=sales&late=1&lines=both${en ? '&lang=en' : ''}`, 1180);
+  // Owner, Chats round 4: the list opens on «لي»; the official chat is under «الكل».
+  await page.getByRole('tab', { name: /^(All|الكل)/ }).click();
   await page.locator('.chats-row__line--official').first().click();
   const note = page.locator('.chats-detail__composer').getByText(en ? /Free replies for|24 hours passed/ : /الرد الحر متاح|مضت 24 ساعة/).first();
   await note.waitFor({ state: 'visible' });
@@ -1308,7 +1334,9 @@ async function checkBothPanes(page, origin, lang) {
   // so a screen reader hears «إنهاء المحادثة», not the short form with the full words only in its description.
   if (await page.locator('.chats-head__tools').getByRole('button', { name: done, exact: true }).count() !== 1) throw new Error(`${label}: 920 px: no header button is named «${done}» (header: ${shown(narrowed)})`);
   await page.setViewportSize({ width: 1366, height: 900 });
-  await until(page, (words) => [...document.querySelectorAll('.chats-head__tools button')].some((button) => button.textContent.trim() === words && !button.classList.contains('standard-button--compact')), done, `${label}: a wide page again: «${done}» did not get its words back`);
+  // Where the page is wide enough for the client panel beside the conversation (owner, Chats round 4; the side menu may be
+  // folded by an earlier check) the conversation keeps its 920 px room, so the short words may stay; nothing may be cut.
+  await until(page, (words) => !!document.querySelector('.chats-detail-row__panel') || [...document.querySelectorAll('.chats-head__tools button')].some((button) => button.textContent.trim() === words && !button.classList.contains('standard-button--compact')), done, `${label}: a wide page again: «${done}» did not get its words back`);
   await settle(page, `${label}-wide`);
   const wide = await seen();
   if (wide.cut.length) throw new Error(`${label}: a wide page again: cut: ${wide.cut.join(' | ')}`);
@@ -1317,11 +1345,12 @@ async function checkBothPanes(page, origin, lang) {
 
 /**
  * A name too long for its header ends in «…» and gives the whole name in its tooltip (14 Dec 2026). The long sample's
- * name is cut at 920 px of page and whole at 1366, where the tooltip only says what the name does.
+ * name is cut at 920 px of page and whole at 1700 (with the client panel beside the conversation from 1240 px,
+ * owner, Chats round 4), where the tooltip only says what the name does.
  */
 async function checkLongName(page, origin, lang) {
   const label = `chats-long-name-${lang}`;
-  for (const [room, cutHere] of [[920, true], [1366, false]]) {
+  for (const [room, cutHere] of [[920, true], [1700, false]]) {
     await open(page, origin, 1280, `?frame=sales&open=long&lines=both${lang === 'en' ? '&lang=en' : ''}`, 900);
     await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
     const now = await page.evaluate(() => Math.round(document.querySelector('.chats-split').getBoundingClientRect().width));
@@ -1335,7 +1364,7 @@ async function checkLongName(page, origin, lang) {
     if (seen.cut && !seen.tip.includes(seen.full)) throw new Error(`${label}: ${room} px: the name ends in «…» but its tooltip does not give it whole («${seen.tip}»)`);
     if (!seen.cut && seen.tip.includes(seen.full)) throw new Error(`${label}: ${room} px: the whole name is shown, yet its tooltip repeats it («${seen.tip}»)`);
   }
-  console.log(`ok ${label}: the long name ends in «…» at 920 px of page with the whole name in its tooltip; at 1366 it is whole and the tooltip does not repeat it`);
+  console.log(`ok ${label}: the long name ends in «…» at 920 px of page with the whole name in its tooltip; at 1700 it is whole and the tooltip does not repeat it`);
 }
 
 async function main() {

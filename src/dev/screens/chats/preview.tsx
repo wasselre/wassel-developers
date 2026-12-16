@@ -12,6 +12,7 @@ import type { LinkedTo } from '@/lib/appSales/linkedPeople';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
 import { setPreviewBackend } from '@/lib/whatsappCloud/client';
+import { setAssistantStatesSource } from '@/pages/Chats/lib/assistantStates';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientPageFixture } from '../clientpage/fixture';
 import i18n from '@/lib/i18n';
@@ -92,6 +93,19 @@ window.WebSocket = class {
 const two = params.get('two');
 const officialLine = params.get('lines') === 'both' || !!two;
 const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine });
+// Sara is at «موعد زيارة» with a late task (the client panel's stage shows its ticks and the red step). The assistant
+// handed her to the team and is answering Noura (the list's groups); ?assistant=off: no feed.
+{
+  const all = Object.values(fixture.records).flat();
+  const sara = all.find((r) => r.id === id(201));
+  if (sara) sara.data = { ...sara.data, client_stage: 'موعد زيارة' };
+  const widOf = (chatId: string) => String((all.find((r) => r.id === chatId)?.data as Record<string, unknown> | undefined)?.wid ?? '');
+  const states = [
+    { session: 'app_sales', chat_wid: widOf(CHAT_IDS.client), status: 'human' },
+    { session: 'app_sales', chat_wid: widOf(CHAT_IDS.waiting), status: 'active' },
+  ];
+  setAssistantStatesSource(params.get('assistant') === 'off' ? async () => { throw new Error('no feed'); } : async () => states);
+}
 // A person linked to a client: their chat has no client of its own (20261216125000_client_people.sql).
 if (params.has('linked') && openKey) {
   const chat = Object.values(fixture.records).flat().find((r) => r.id === CHAT_IDS[openKey]);

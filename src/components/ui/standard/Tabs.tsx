@@ -14,6 +14,10 @@ export interface TabItem {
   count?: number;
   /** The count is still being worked out: a quiet empty pill keeps the tab's width, so nothing jumps when it lands. */
   countPending?: boolean;
+  /** How many of them need the person (unread chats): a small late-coloured figure after the count, on a phone too. */
+  alert?: number;
+  /** Its words for screen readers («3 غير مقروءة»). */
+  alertLabel?: (count: number) => string;
   content: ReactNode;
   disabled?: boolean;
 }
@@ -166,6 +170,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
         <span>{item.label}</span>
         {item.count !== undefined && (!narrow || inSheet) && <Num className="standard-tabs__count">{item.count}</Num>}
         {item.count === undefined && item.countPending && (!narrow || inSheet) && <span className="standard-tabs__count standard-tabs__count--pending" aria-hidden="true" />}
+        {!!item.alert && item.count !== undefined && (!narrow || inSheet) && <span className="standard-tabs__alert"><span aria-hidden="true"><Num>{item.alert}</Num></span>{item.alertLabel && <span className="standard-visually-hidden">{item.alertLabel(item.alert)}</span>}</span>}
       </button>
     );
   };

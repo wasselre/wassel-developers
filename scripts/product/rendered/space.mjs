@@ -481,7 +481,8 @@ async function emptyMenus(page, count) {
     const trigger = page.locator('.standard-actions-menu__trigger').filter({ visible: true }).nth(index);
     await trigger.click();
     await page.waitForTimeout(150);
-    const items = await page.locator('[role="menu"] [role="menuitem"], [role="dialog"] [role="menuitem"]').filter({ visible: true }).count();
+    // A choice menu (ActionsMenu with checked items, menuitemradio: the chats list's line, kind and status) holds choices too.
+    const items = await page.locator('[role="menu"] :is([role="menuitem"], [role="menuitemradio"]), [role="dialog"] :is([role="menuitem"], [role="menuitemradio"])').filter({ visible: true }).count();
     if (items === 0) empty += 1;
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);

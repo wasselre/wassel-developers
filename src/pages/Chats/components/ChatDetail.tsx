@@ -31,6 +31,7 @@ import WasselLineActions from './WasselLineActions';
 import StopLine from './StopLine';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import ClientAgentReview from '@/lib/whatsappAgent/ClientAgentReview';
+import { ClientStatusPanel, type ClientPanelView } from './ClientStatusPanel';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { useCanEditRecord } from '@/hooks/usePermission';
@@ -96,6 +97,7 @@ const TEXT = {
     backToChats: 'المحادثات',
     back: 'رجوع',
     viewClient: 'عرض ملف العميل',
+    client: 'العميل',
     actions: 'إجراءات العميل والمشاريع',
     status: 'حالة المحادثة',
     more: 'حالة المحادثة',
@@ -125,6 +127,7 @@ const TEXT = {
     backToChats: 'Chats',
     back: 'Back',
     viewClient: 'View client profile',
+    client: 'Client',
     actions: 'Client & project actions',
     status: 'Conversation status',
     more: 'Conversation status',
@@ -162,8 +165,10 @@ const TEXT = {
  * the composer's send is the one main button (P1.2). A record opened over the chat is a history entry (C1) and the
  * title takes focus when a conversation opens (C2).
  */
-export default function ChatDetail({ recordId, line = null, onePane, onOpenLine }: {
+export default function ChatDetail({ recordId, line = null, onePane, onOpenLine, sidePanel = false }: {
   recordId: string;
+  /** The page has room for the client status panel beside the chat (owner, Chats round 4). */
+  sidePanel?: boolean;
   /** The line this conversation is open on, settled by ChatAtLine, which every screen mounts instead of this. Null
    *  only while the conversation or our lines are not known. */
   line?: string | null;
@@ -639,6 +644,31 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     if (!active || active === document.body || active.getClientRects().length === 0) titleRef.current?.focus({ preventScroll: true });
   }, [narrow]);
 
+  // The client status panel (owner, Chats round 4): beside the chat where the page has room, else a sheet opened from
+  // the client's name. «الشكل السابق» shows the client actions as the conversation had them; the choice is remembered.
+  const [panelView, setPanelViewState] = useState<ClientPanelView>(() => {
+    try { return appLocalStorage.getItem('wassell_chat_client_panel') === 'previous' ? 'previous' : 'status'; } catch { return 'status'; }
+  });
+  const setPanelView = (next: ClientPanelView) => {
+    setPanelViewState(next);
+    try { appLocalStorage.setItem('wassell_chat_client_panel', next); } catch { /* non-fatal */ }
+  };
+  const [showClientSheet, setShowClientSheet] = useState(false);
+  const users = useAppStore((s) => s.users);
+  // When the customer last wrote (an official line's 24-hour window), from the messages this browser holds.
+  const newestInboundAt = useAppStore((s) => {
+    if (!chatWid) return null;
+    const msgs = s.chatMessages[chatWid];
+    if (!msgs) return null;
+    // Only this line's messages: the window is per line (a message on another line does not open this one).
+    const lineId = answerLine?.device_id ?? null;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const m = msgs[i];
+      if (m?.flow === 'in' && (!lineId || !m.device_id || m.device_id === lineId)) return m.date;
+    }
+    return null;
+  });
+
   if (!record) {
     if (!initialized) {
       return <div className="chats-detail chats-detail--state"><LoadingShapes variant="record" label={t.opening} /></div>;
@@ -665,6 +695,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
       ? () => clientLayer.show()
       : () => window.open(`/model/clients/${clientLinkId}`, '_blank', 'noopener')
     : null;
+  const openClientView = openClientProfile && !sidePanel ? () => setShowClientSheet(true) : openClientProfile;
   const openContactRecord =
     matchedContact && contactsModel
       ? isMobile
@@ -715,6 +746,55 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
     onMarketingConsent: canConsent && !operationsChat && chatWid ? () => setShowConsent(true) : null,
   };
 
+  // The client status panel's facts (owner, Chats round 4): all read from what the conversation already holds.
+  const clientOwnerId = linkedClientData ? firstId(linkedClientData.client_owner) : null;
+  const ownerUser = clientOwnerId ? users.find((u) => u.id === clientOwnerId) : undefined;
+  const ownerName = ownerUser ? ((isAr ? ownerUser.name_ar : ownerUser.name_en) || ownerUser.name_ar || ownerUser.name_en || null) : null;
+  const mainProjectId = linkedClientData ? firstId(linkedClientData.main_project_id) : null;
+  const panelOpenTasks = activeTask ? [activeTask, ...otherOpenTasks] : [];
+  const panelDoneTasks = followupsModel && clientLinkId
+    ? (records[followupsModel.id] ?? [])
+      .filter((r) => {
+        const d = r.data as Record<string, unknown>;
+        return firstId(d.client_id) === clientLinkId && d.followup_status === 'completed';
+      })
+      .sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))
+    : [];
+  const officialChat = chatLineKind === 'official';
+  const windowLeftMs = officialChat && newestInboundAt ? Date.parse(newestInboundAt) + 24 * 3_600_000 - Date.now() : 0;
+  // Unknown (no message from the customer loaded here) shows nothing rather than a guess (P13.S3.5).
+  const windowHoursLeft = !officialChat || !newestInboundAt ? undefined : windowLeftMs > 0 ? Math.ceil(windowLeftMs / 3_600_000) : null;
+  const answerLineName = answerLine ? ((isAr ? answerLine.friendly_name_ar : answerLine.friendly_name_en) || answerLine.phone || null) : null;
+  const showsPanel = !operationsChat && !isLinkedPerson;
+  const clientPanel = (phoneSheet: boolean) => (
+    <ClientStatusPanel
+      view={panelView}
+      onViewChange={setPanelView}
+      client={linkedClient}
+      name={name}
+      phone={phone}
+      lineName={answerLineName}
+      windowHoursLeft={windowHoursLeft}
+      officialLine={officialChat}
+      ownerName={ownerName}
+      projectName={mainProjectId ? resolveProjectName(mainProjectId) : null}
+      projectCount={preferredProjectIds.length}
+      openTasks={panelOpenTasks}
+      doneTasks={panelDoneTasks}
+      lastMessage={lastMessageAt ? { at: lastMessageAt, fromClient: data?.last_message_flow === 'in' } : null}
+      onOpenFile={openClientProfile ? () => { if (!phoneSheet) { openClientProfile(); return; } setShowClientSheet(false); afterOverlayClose(openClientProfile); } : null}
+      onAddClient={crmActionProps.onLeadIntake}
+      phoneSheet={phoneSheet}
+      previous={(
+        <>
+          {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
+          {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+          <CrmActions {...crmActionProps} onOpenClient={openClientProfile} layout="sheet" close={() => setShowClientSheet(false)} />
+        </>
+      )}
+    />
+  );
+
   // The header-collapse only takes effect on desktop (the mobile header is
   // already a slim bar with the CRM actions in a sheet), so a choice made on a
   // laptop can't blank the mobile header via the shared appLocalStorage flag.
@@ -735,7 +815,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
   const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
-  return (
+  const detailView = (
     <div ref={setDetailEl} className={`chats-detail${shortWindow ? ' chats-detail--short' : ''}`} dir={standardDirection(language)} lang={language}>
       {/* FCL-UI-5: the header, the top section, the task bar and the thread scroll together when they do not all fit;
           the thread keeps at least 280 px and the message box below is always the pane's last row, never scrolled. */}
@@ -745,10 +825,10 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
       <header ref={headRef} className="chats-head safe-top">
         {/* Back, where the list is not beside the conversation (a phone, a narrow page) */}
         {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
-        {openClientProfile ? (
+        {openClientView ? (
           // P13.S2.1, say it once: the name beside it is the button that opens the client's file; the avatar opens it too for a pointer
           // or a finger, without being a second stop for the keyboard and screen readers.
-          <span onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-hidden="true">
+          <span onClick={openClientView} className="chats-avatar chats-avatar--head chats-avatar--button" aria-hidden="true">
             {avatarLetter}
           </span>
         ) : (
@@ -756,9 +836,9 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
         )}
         <div className="chats-head__main">
           <div className="chats-head__title-row">
-            <Title ref={titleRef} tabIndex={-1} className="chats-head__name" dir="auto" title={!openClientProfile && nameCut ? name : undefined}>
-              {openClientProfile ? (
-                <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={nameCut ? `${name} — ${t.viewClient}` : t.viewClient}>{name}</button>
+            <Title ref={titleRef} tabIndex={-1} className="chats-head__name" dir="auto" title={!openClientView && nameCut ? name : undefined}>
+              {openClientView ? (
+                <button type="button" onClick={openClientView} className="chats-head__name-button" title={nameCut ? `${name} — ${sidePanel ? t.viewClient : t.client}` : sidePanel ? t.viewClient : t.client}>{name}</button>
               ) : name}
             </Title>
             {/* The line's kind beside the name; a phone puts it on the next line with the status, so the name keeps its room. */}
@@ -1137,9 +1217,22 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine 
           onClose={() => setTaskOutcome(null)}
         />
       )}
+
+      {/* The client status panel as a sheet, where the page has no room for it beside the chat (a phone, a narrow page). */}
+      <Overlay open={showClientSheet && showsPanel} onClose={() => setShowClientSheet(false)} title={t.client}>
+        {clientPanel(true)}
+      </Overlay>
     </div>
   );
 
+  // One wrapper always, so the conversation is never mounted again when the panel comes or goes (the header's fit
+  // measures keep watching the same element).
+  return (
+    <div className="chats-detail-row">
+      {detailView}
+      {sidePanel && showsPanel && <aside className="chats-detail-row__panel" aria-label={t.client}>{clientPanel(false)}</aside>}
+    </div>
+  );
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────

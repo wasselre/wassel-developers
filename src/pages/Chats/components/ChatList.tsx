@@ -4,20 +4,20 @@ import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { chatPath, useChatsBasePath } from '../chatsBasePath';
-import { RefreshCw, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore, useCan } from '@/lib/access/useAccess';
 import StartChatModal from './StartChatModal';
-import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
+import { isClosedChat } from '../lib/prefChips';
 import { deviceIdString, matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { chatClientLink, clientLinkState, useChatClientStates } from '../lib/chatClients';
 import { isRetiredModel } from '@/lib/featureFlags';
-import { chatLineKindOf, chatLineRows, hasBothLineKinds, isOperationsChat, LINE_KIND_TONE, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
+import { chatLineKindOf, chatLineRows, hasBothLineKinds, isOperationsChat, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
 import { IconButton } from '@/components/ui/standard/Button';
-import { FilterChip, StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { StatusChip } from '@/components/ui/standard/Chips';
 import { SearchBox } from '@/components/ui/standard/SearchBox';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
@@ -27,6 +27,9 @@ import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { listTime } from './chatFormat';
 import { arabicCount, MESSAGES } from '@/lib/arabicCount';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
+import { assistantKey, chatOwners, groupOf, inQueue, rowTag, type ChatGroup, type ChatQueue, type RowTagKind } from '../lib/chatQueue';
+import { useAssistantStates } from '../lib/assistantStates';
 import './chats.css';
 import './chatList.css';
 
@@ -50,13 +53,16 @@ import './chatList.css';
  */
 
 type ChatTab = 'all' | 'clients' | 'advertisers' | 'operations' | 'other';
-type ClientFilter = 'open' | 'waiting' | 'closed';
+type ClientFilter = 'any' | 'open' | 'waiting' | 'closed';
 
 // `/model/chats` and `/model/chats/:recordId` are separate route entries, so
-// opening a chat REMOUNTS this component. Keep the last chosen tab/filter at
-// module scope so the list doesn't snap back to "All / Open" on every click.
+// opening a chat REMOUNTS this component. Keep the last chosen queue/filters at
+// module scope so the list doesn't snap back on every click.
 let lastTab: ChatTab = 'all';
-let lastClientFilter: ClientFilter = 'open';
+let lastClientFilter: ClientFilter = 'any';
+let lastQueue: ChatQueue | null = null;
+// Which assistant groups are folded (owner, Chats round 4: «المساعد يجيب» starts folded).
+const foldedGroups = new Set<ChatGroup>(['assistant']);
 // And the search, so back from a conversation keeps what was typed (F5), and the row it was opened from (C2).
 let lastSearch = '';
 let lastOpenedRow: string | null = null;
@@ -95,6 +101,19 @@ const TEXT = {
     // The adjective agrees too: «رسالتان غير مقروءتين» (UI-S7-7).
     unread: (n: number) => (n === 2 ? 'رسالتان غير مقروءتين' : `${arabicCount(n, MESSAGES)} غير مقروءة`),
     found: (n: number) => (n === 0 ? 'لا توجد محادثات تطابق البحث' : n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
+    queues: 'محادثات من',
+    mine: 'لي',
+    unassigned: 'غير مُسندة',
+    unreadIn: (n: number) => `${n} غير مقروءة`,
+    kind: 'النوع',
+    allKinds: 'كل الأنواع',
+    status: 'الحالة',
+    anyStatus: 'كل الحالات',
+    team: 'بانتظار الفريق',
+    assistant: 'المساعد يجيب',
+    others: 'المحادثات الأخرى',
+    fold: (group: string) => `إظهار أو طي «${group}»`,
+    clearAll: 'مسح الكل',
   },
   en: {
     title: 'Chats',
@@ -128,6 +147,19 @@ const TEXT = {
     archived: 'Archived',
     unread: (n: number) => `${n} unread messages`,
     found: (n: number) => (n === 0 ? 'No chats match' : n === 1 ? '1 chat matches' : `${n} chats match`),
+    queues: 'Chats for',
+    mine: 'Mine',
+    unassigned: 'Unassigned',
+    unreadIn: (n: number) => `${n} unread`,
+    kind: 'Kind',
+    allKinds: 'All kinds',
+    status: 'Status',
+    anyStatus: 'Any status',
+    team: 'Waiting for the team',
+    assistant: 'Assistant is answering',
+    others: 'Other chats',
+    fold: (group: string) => `Show or fold “${group}”`,
+    clearAll: 'Clear all',
   },
 } as const;
 
@@ -293,8 +325,6 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const contactOf = useCallback((chat: AppRecord) => contactByChatId.get(chat.id) ?? null, [contactByChatId]);
   const officerOf = useCallback((chat: AppRecord) => officerByChatId.get(chat.id) ?? null, [officerByChatId]);
 
-  // id → display name for districts + cities (location-chip resolution).
-  const geoNames = useMemo(() => buildGeoNameMap(models, records), [models, records]);
 
   // Search first (spans the linked client's name too), then sort — tab counts
   // are computed on this set so the numbers always match what's listed.
@@ -400,16 +430,36 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     [searched, isClientChat, advertiserOf, waDevices],
   );
 
-  const visible = useMemo(() => {
-    if (tab === 'advertisers' && advertisersModel) return advertiserChats;
-    if (tab === 'other') return otherChats;
-    if (tab === 'operations') return operationsChats;
-    if (tab !== 'clients') return searched;
-    if (clientFilter === 'closed') return clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>));
-    if (clientFilter === 'waiting') return clientChats.filter((r) => isWaitingChat(r));
+  // The kind of chat (who is on the other end) and its status, chosen in the one filter row.
+  const kindAndStatus = useMemo(() => {
+    const kindChats = tab === 'advertisers' && advertisersModel ? advertiserChats
+      : tab === 'other' ? otherChats
+        : tab === 'operations' ? operationsChats
+          : tab === 'clients' ? clientChats
+            : searched;
+    if (clientFilter === 'closed') return kindChats.filter((r) => isClosedChat(r.data as Record<string, unknown>));
+    if (clientFilter === 'waiting') return kindChats.filter((r) => isWaitingChat(r));
     // Open = needs us: not closed and not parked with the customer.
-    return clientChats.filter((r) => !isClosedChat(r.data as Record<string, unknown>) && !isWaitingChat(r));
+    if (clientFilter === 'open') return kindChats.filter((r) => !isClosedChat(r.data as Record<string, unknown>) && !isWaitingChat(r));
+    return kindChats;
   }, [searched, clientChats, advertiserChats, otherChats, operationsChats, tab, clientFilter, isWaitingChat, advertisersModel]);
+
+  // The queues (owner, Chats round 4): Mine · Unassigned · All, by who owns the chat or its client.
+  const currentUserId = useAppStore((s) => s.currentUserId);
+  const ownersOf = useCallback((chat: AppRecord) => {
+    const client = clientOf(chat);
+    return chatOwners(chat.data as Record<string, unknown>, client ? (client.data as Record<string, unknown>) : null);
+  }, [clientOf]);
+  const queueChats = useCallback(
+    (q: ChatQueue) => kindAndStatus.filter((r) => inQueue(q, ownersOf(r), currentUserId ?? null)),
+    [kindAndStatus, ownersOf, currentUserId],
+  );
+  // The list opens on «الكل», as before, so no chat moves out of sight while access and owners load; the person's choice
+  // is kept while the page is open.
+  const [queueChoice, setQueueChoice] = useState<ChatQueue | null>(lastQueue);
+  const queue: ChatQueue = queueChoice ?? 'all';
+  const setQueue = (next: ChatQueue) => { lastQueue = next; setQueueChoice(next); };
+  const visible = useMemo(() => queueChats(queue), [queueChats, queue]);
 
   // The rows actually shown: each conversation once per number, newest first.
   const visibleRows = useMemo(() => {
@@ -421,7 +471,34 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return out.sort((a, b) => at(b).localeCompare(at(a)) || a.record.id.localeCompare(b.record.id));
   }, [visible, rowsOf, splitByLine]);
 
-  const resultPage = useCollectionPagination(visibleRows, JSON.stringify([search, tab, clientFilter, activeLine, splitByLine, isAr]));
+  // The assistant's groups: «بانتظار الفريق» (it handed the chat to a person), «المساعد يجيب», then the rest. Only when
+  // the assistant's feed answers this person; otherwise one plain list.
+  const assistantStates = useAssistantStates(refreshTick);
+  const groupOfRow = useCallback((x: { record: AppRecord; line: ChatLineRow | null }): ChatGroup => {
+    if (!assistantStates) return 'other';
+    const data = x.record.data as Record<string, unknown>;
+    const session = x.line?.group ?? deviceIdString(data.device_id);
+    const wid = typeof data.wid === 'string' ? data.wid : '';
+    return groupOf(assistantStates.get(assistantKey(session ?? '', wid)));
+  }, [assistantStates]);
+  const grouped = useMemo(() => {
+    if (!assistantStates) return null;
+    const groups: Record<ChatGroup, typeof visibleRows> = { team: [], assistant: [], other: [] };
+    for (const row of visibleRows) groups[groupOfRow(row)].push(row);
+    return groups.team.length + groups.assistant.length > 0 ? groups : null;
+  }, [assistantStates, visibleRows, groupOfRow]);
+  // Grouped, the rows run team → assistant → other, so the pages follow the order the eye reads.
+  const orderedRows = useMemo(() => (grouped ? [...grouped.team, ...grouped.assistant, ...grouped.other] : visibleRows), [grouped, visibleRows]);
+  const [folded, setFolded] = useState<Set<ChatGroup>>(() => new Set(foldedGroups));
+  const toggleGroup = (group: ChatGroup) => setFolded((now) => {
+    const next = new Set(now);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    foldedGroups.clear();
+    for (const g of next) foldedGroups.add(g);
+    return next;
+  });
+
+  const resultPage = useCollectionPagination(orderedRows, JSON.stringify([search, tab, clientFilter, queue, activeLine, splitByLine, isAr]));
 
   const deviceLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -434,16 +511,13 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   // Rows say which kind of line they are on when the company has both kinds (owner, 2026-11-15); the open chat always does.
   const showLineKinds = hasBothLineKinds(waDevices);
 
-  const closedCount = useMemo(
-    () => countRows(clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>))),
-    [clientChats, countRows],
-  );
-  const waitingCount = useMemo(
-    () => countRows(clientChats.filter((r) => isWaitingChat(r))),
-    [clientChats, isWaitingChat, countRows],
-  );
+  // The status choice counts the chats of the chosen kind, as the list will show them (P13.S2.2: one number each).
+  const kindChats = tab === 'advertisers' && advertisersModel ? advertiserChats : tab === 'other' ? otherChats : tab === 'operations' ? operationsChats : tab === 'clients' ? clientChats : searched;
+  const closedCount = useMemo(() => countRows(kindChats.filter((r) => isClosedChat(r.data as Record<string, unknown>))), [kindChats, countRows]);
+  const waitingCount = useMemo(() => countRows(kindChats.filter((r) => isWaitingChat(r))), [kindChats, isWaitingChat, countRows]);
   const clientFilters: { id: ClientFilter; label: string; count: number }[] = [
-    { id: 'open', label: t.open, count: countRows(clientChats) - closedCount - waitingCount },
+    { id: 'any', label: t.anyStatus, count: countRows(kindChats) },
+    { id: 'open', label: t.open, count: countRows(kindChats) - closedCount - waitingCount },
     { id: 'waiting', label: t.waiting, count: waitingCount },
     { id: 'closed', label: t.closed, count: closedCount },
   ];
@@ -465,10 +539,86 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return () => cancelAnimationFrame(frame);
   }, [selectedRecordId, visibleRows.length]);
 
-  // «الكل» lists every chat whatever its client: it shows its rows at once, and only the tabs that sort chats by client
-  // wait for the answer (review UI-2). Its counts and its row chips (a deleted client) still appear only once known.
-  const sortedTab = tab !== 'all';
+  // «الكل» lists every chat whatever its client: it shows its rows at once, and only the choices that sort chats by
+  // client wait for the answer (review UI-2). Its counts and its row tags (a deleted client) still appear only once known.
+  const sortedTab = tab !== 'all' || queue !== 'all';
   const loading = !initialized || (chatRecords.length === 0 && refreshing) || (classifying && sortedTab);
+
+  const renderRow = ({ record, line }: { record: AppRecord; line: ChatLineRow | null }) => {
+    const client = clientOf(record);
+    const advertiser = advertiserOf(record);
+    const officer = officerOf(record);
+    const contact = contactOf(record);
+    const data = record.data as Record<string, unknown>;
+    const rowKey = line ? `${record.id}:${line.group}` : record.id;
+    // An address without ?line= names it a moment later (ChatAtLine); until then no row of several is marked.
+    const selected = record.id === selectedRecordId
+      && (!line || (urlLine ? line.group === urlLine : rowsOf(record).length === 1));
+    const kindOfLine = showLineKinds ? chatLineKindOf(line ? line.group : deviceIdString(data.device_id), waDevices, true) : null;
+    // The line in small grey: its kind where the company has both kinds (owner, 2026-11-15), else its name where there
+    // are several lines.
+    const lineName = kindOfLine ? lineKindLabel(kindOfLine, isAr)
+      : showDeviceBadges ? (line ? lineLabels.get(line.group) ?? null : deviceLabels.get(data.device_id as string) ?? null) : null;
+    const tag = rowTag({
+      deleted: !classifying && linkStateOf(record) === 'deleted',
+      status: (data.status as string | null) ?? 'active',
+      waiting: client !== null && isWaitingChat(record),
+      advertiser: advertiser !== null,
+      officer: officer !== null,
+      contact: contact !== null,
+    });
+    return (
+      <li key={rowKey}>
+        <ChatRow
+          rowKey={rowKey}
+          record={record}
+          line={line}
+          selected={selected}
+          displayName={resolveChatDisplayName(data, contact, client, officer)}
+          lineName={lineName}
+          lineKind={kindOfLine}
+          tag={tag}
+          advertiserName={advertiser ? ((advertiser.data as Record<string, unknown>).name as string | null) ?? null : null}
+          onClick={() => {
+            lastOpenedRow = rowKey;
+            navigate(chatPath(chatsBase, record.id, line?.group));
+          }}
+        />
+      </li>
+    );
+  };
+
+  // Grouped, each group is a heading with its count that opens and closes (Notification Center, Help Scout); the
+  // rows of the page under it. The heading is a real button that says whether its group is open (aria-expanded).
+  const groupLabel: Record<ChatGroup, string> = { team: t.team, assistant: t.assistant, other: t.others };
+  const pageKeys = new Set(resultPage.items.map((x) => (x.line ? `${x.record.id}:${x.line.group}` : x.record.id)));
+  const listBody = grouped ? (
+    <div className="chats-groups">
+      {(['team', 'assistant', 'other'] as ChatGroup[]).map((group) => {
+        const all = grouped[group];
+        if (all.length === 0) return null;
+        // A search opens every group, and so does the group holding the open chat, so neither is hidden behind a fold.
+        const open = !folded.has(group) || search.trim().length > 0 || all.some((x) => x.record.id === selectedRecordId);
+        const onPage = all.filter((x) => pageKeys.has(x.line ? `${x.record.id}:${x.line.group}` : x.record.id));
+        const id = `chats-group-${group}`;
+        return (
+          <section key={group} className={`chats-group chats-group--${group}`} aria-labelledby={`${id}-head`}>
+            <h2 className="chats-group__title">
+              <button type="button" id={`${id}-head`} className="chats-group__head" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => toggleGroup(group)}>
+                <span className="chats-group__chevron" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight className="chats-group__chevron--closed" />}</span>
+                <span className="chats-group__dot" aria-hidden="true" />
+                <span className="chats-group__label">{groupLabel[group]}</span>
+                <Num className="chats-group__count">{all.length}</Num>
+              </button>
+            </h2>
+            {open && <ul id={id} className="chats-list__items">{onPage.map(renderRow)}</ul>}
+          </section>
+        );
+      })}
+    </div>
+  ) : (
+    <ul className="chats-list__items">{resultPage.items.map(renderRow)}</ul>
+  );
 
   const rows = (
     <div ref={listRef} className="chats-list__rows">
@@ -476,69 +626,40 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
       {loading ? (
         <LoadingShapes variant="list" label={t.loading} rows={6} />
       ) : visibleRows.length === 0 ? (
-        search || tab !== 'all' ? (
+        search || tab !== 'all' || clientFilter !== 'any' || queue !== 'all' ? (
           <EmptyState
             icon={icons.search}
             message={`${t.noMatches}. ${t.noMatchesHint}`}
-            action={search ? { label: t.clearSearch, onClick: () => setSearch('') } : undefined}
+            // P8.5: one press clears the search and every choice, back to every chat.
+            action={{ label: search ? t.clearSearch : t.clearAll, onClick: () => { setSearch(''); setTab('all'); setClientFilter('any'); setQueue('all'); } }}
           />
         ) : (
           <EmptyState icon={icons.whatsapp} message={t.none} action={{ label: t.newChat, icon: <Plus />, onClick: () => setShowStartModal(true) }} />
         )
-      ) : (
-        <ul className="chats-list__items">
-          {resultPage.items.map(({ record, line }) => {
-            const client = clientOf(record);
-            const advertiser = advertiserOf(record);
-            const officer = officerOf(record);
-            const contact = contactOf(record);
-            const rowKey = line ? `${record.id}:${line.group}` : record.id;
-            // An address without ?line= names it a moment later (ChatAtLine); until then no row of several is marked.
-            const selected = record.id === selectedRecordId
-              && (!line || (urlLine ? line.group === urlLine : rowsOf(record).length === 1));
-            return (
-              <li key={rowKey}>
-                <ChatRow
-                  rowKey={rowKey}
-                  record={record}
-                  line={line}
-                  selected={selected}
-                  advertiserName={advertiser ? ((advertiser.data as Record<string, unknown>).name as string | null) ?? null : null}
-                  officerName={officer ? ((officer.data as Record<string, unknown>).name as string | null) ?? null : null}
-                  displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contact, client, officer)}
-                  isContact={contact !== null}
-                  clientDeleted={linkStateOf(record) === 'deleted'}
-                  prefChips={client ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr) : []}
-                  lineKind={showLineKinds
-                    ? chatLineKindOf(line ? line.group : deviceIdString((record.data as Record<string, unknown>).device_id), waDevices, true)
-                    : null}
-                  deviceLabel={
-                    !showDeviceBadges
-                      ? null
-                      : line
-                        ? lineLabels.get(line.group) ?? null
-                        : deviceLabels.get((record.data as Record<string, unknown>).device_id as string) ?? null
-                  }
-                  onClick={() => {
-                    lastOpenedRow = rowKey;
-                    navigate(chatPath(chatsBase, record.id, line?.group));
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      ) : listBody}
     </div>
   );
 
-  const tabs: { key: ChatTab; label: string; count: number }[] = [
-    { key: 'all', label: t.all, count: countRows(searched) },
+  // The kinds of chat (who is on the other end): one choice in the filter row, each with its count.
+  const kinds: { key: ChatTab; label: string; count: number }[] = [
+    { key: 'all', label: t.allKinds, count: countRows(searched) },
     { key: 'clients', label: t.clients, count: countRows(clientChats) },
     ...(advertisersModel ? [{ key: 'advertisers' as const, label: t.advertisers, count: countRows(advertiserChats) }] : []),
     ...(hasOperationsLine ? [{ key: 'operations' as const, label: t.operations, count: countRows(operationsChats) }] : []),
     { key: 'other', label: t.other, count: countRows(otherChats) },
   ];
+  const unreadOf = (recs: AppRecord[]) => recs.reduce((n, r) => n + rowsOf(r).reduce((m, line) => {
+    const unread = line ? line.unread_count : (r.data as Record<string, unknown>).unread_count;
+    return m + (typeof unread === 'number' && unread > 0 ? 1 : 0);
+  }, 0), 0);
+  const queues: { key: ChatQueue; label: string }[] = [
+    { key: 'mine', label: t.mine },
+    { key: 'unassigned', label: t.unassigned },
+    { key: 'all', label: t.all },
+  ];
+  const lineChoice = activeLine ? lines.find((d) => d.device_id === activeLine) : undefined;
+  const kindChoice = kinds.find((k) => k.key === tab) ?? kinds[0]!;
+  const statusChoice = clientFilters.find((f) => f.id === clientFilter) ?? clientFilters[0]!;
 
   return (
     <>
@@ -549,11 +670,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
           {/* While searching, the title stays for screen readers and gives its room to the search. */}
           <h1 id="chats-list-title" className={`chats-list__title chats-head-title${searching ? ' standard-visually-hidden' : ''}`}>
             {t.title}
-            {/* UI-CH-1: on a computer «الكل» already says how many (P13.S2.2), so the search keeps that room. */}
-            {phone && lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
           </h1>
-          {/* P13.S1/S2: the search sits in the list's one header row, so the kinds of chat are the only row above the
-              chats; its label stays for screen readers and as the placeholder. */}
+          {/* P13.S1/S2: the search sits in the list's one header row; its label stays for screen readers and as the
+              placeholder. */}
           <div className="chats-list__search-room" onFocus={() => setSearchFocused(true)} onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSearchFocused(false);
           }}>
@@ -569,56 +688,60 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
           />
         </div>
 
-        {/* Number switcher — all numbers, or one (Sales / Operations / Client requests…). Only with more than one
-            active number. */}
-        {lines.length > 1 && (
-          <div className="chats-list__lines chats-line-chips" role="group" aria-label={t.lines}>
-            {[
-              { id: null as string | null, label: t.allLines, count: totalRows },
-              ...lines.map((d) => ({ id: d.device_id as string | null, label: lineLabel(d, isAr), count: lineCounts.get(d.device_id) ?? 0 })),
-            ].map((opt) => (
-              <FilterChip key={opt.id ?? 'all'} pressed={activeLine === opt.id} onChange={() => setSelectedLine(opt.id)}>
-                {opt.label} <Num>{opt.count}</Num>
-              </FilterChip>
-            ))}
-          </div>
-        )}
-
-        {/* UI-C2: while searching, how many chats match in this tab (the whole inbox is loaded, so it is exact). The
-            line is always there for screen readers and shows only while a search is typed. */}
-        {/* UI-CH-3: on a computer the kinds' counts say it, so the line is only for screen readers there. */}
+        {/* UI-C2: while searching, how many chats match (the whole inbox is loaded, so it is exact). The line is always
+            there for screen readers and shows only while a search is typed on a phone. */}
         <p className={`chats-list__found${search.trim() && phone ? '' : ' standard-visually-hidden'}`} role="status">
           {search.trim() && (!classifying || !sortedTab) ? <Num>{t.found(visibleRows.length)}</Num> : null}
         </p>
 
-        {/* The kinds of chat and their chats are one box: the list's content (P13, E1), as a record's tabs are. */}
+        {/* The queues and their chats are one box: the list's content (P13, E1). Each queue counts its chats and says
+            how many have unread messages (owner, Chats round 4). */}
         <div className="chats-list__tabs" data-space-content>
           <Tabs
-            label={t.tabs}
-            selectedKey={tab}
-            onChange={(key) => setTab(key as ChatTab)}
-            items={tabs.map((item) => ({
-              key: item.key,
-              label: item.label,
-              // No figure until the chats are sorted: a count that moves once access loads reads as a change.
-              count: classifying ? undefined : item.count,
-              countPending: classifying,
-              content: item.key === tab ? (
-                <>
-                  {/* Open / Waiting / Closed (Clients tab only) */}
-                  {tab === 'clients' && (
-                    <div className="chats-list__filters" role="group" aria-label={t.filter}>
-                      {clientFilters.map((f) => (
-                        <FilterChip key={f.id} pressed={clientFilter === f.id} onChange={() => setClientFilter(f.id)}>
-                          {f.label} {classifying ? <span className="chats-list__count-pending" aria-hidden="true" /> : <Num>{f.count}</Num>}
-                        </FilterChip>
-                      ))}
+            label={t.queues}
+            selectedKey={queue}
+            onChange={(key) => setQueue(key as ChatQueue)}
+            items={queues.map((item) => {
+              const recs = queueChats(item.key);
+              return {
+                key: item.key,
+                label: item.label,
+                // No figure until the chats are sorted: a count that moves once access loads reads as a change.
+                count: classifying ? undefined : countRows(recs),
+                countPending: classifying,
+                alert: classifying ? undefined : unreadOf(recs),
+                alertLabel: t.unreadIn,
+                content: item.key === queue ? (
+                  <>
+                    {/* The one filter row (P8.1, owner rule 12): the line, the kind of chat and its status, each a compact
+                        choice showing what is chosen. */}
+                    <div className="chats-list__filters chats-list__choices" role="group" aria-label={t.filter}>
+                      {lines.length > 1 && (
+                        <ActionsMenu
+                          label={lineChoice ? lineLabel(lineChoice, isAr) : t.allLines}
+                          ariaLabel={`${t.lines}: ${lineChoice ? lineLabel(lineChoice, isAr) : t.allLines}`}
+                          items={[
+                            { key: 'all', label: `${t.allLines} · ${totalRows}`, checked: activeLine === null, onClick: () => setSelectedLine(null) },
+                            ...lines.map((d) => ({ key: d.device_id, label: `${lineLabel(d, isAr)} · ${lineCounts.get(d.device_id) ?? 0}`, checked: activeLine === d.device_id, onClick: () => setSelectedLine(d.device_id) })),
+                          ]}
+                        />
+                      )}
+                      <ActionsMenu
+                        label={kindChoice.label}
+                        ariaLabel={`${t.kind}: ${kindChoice.label}`}
+                        items={kinds.map((k) => ({ key: k.key, label: classifying ? k.label : `${k.label} · ${k.count}`, checked: tab === k.key, onClick: () => setTab(k.key) }))}
+                      />
+                      <ActionsMenu
+                        label={statusChoice.label}
+                        ariaLabel={`${t.status}: ${statusChoice.label}`}
+                        items={clientFilters.map((f) => ({ key: f.id, label: classifying ? f.label : `${f.label} · ${f.count}`, checked: clientFilter === f.id, onClick: () => setClientFilter(f.id) }))}
+                      />
                     </div>
-                  )}
-                  {rows}
-                </>
-              ) : null,
-            }))}
+                    {rows}
+                  </>
+                ) : null,
+              };
+            })}
           />
         </div>
       </section>
@@ -628,25 +751,20 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
 
 // ─── Row ───────────────────────────────────────────────────────────
 
-const CHIP_TONES: Record<ClientPrefChip['kind'], StatusTone> = {
-  unit_type: 'sand',
-  area: 'sand',
-  location: 'quiet',
-};
-
+/**
+ * One calm row (owner, Chats round 4; Intercom): the photo, the name with the line in small grey, the time, one line of
+ * the last message, the unread count and at most one small tag. Warnings are group headings, not row chips.
+ */
 function ChatRow({
   rowKey,
   record,
   line,
   selected,
-  lineKind: rowLineKind,
-  deviceLabel,
-  advertiserName,
-  officerName,
   displayName,
-  isContact,
-  clientDeleted,
-  prefChips,
+  lineName,
+  lineKind,
+  tag,
+  advertiserName,
   onClick,
 }: {
   rowKey: string;
@@ -654,16 +772,13 @@ function ChatRow({
   /** This row's number when the list shows one chat per number. */
   line: ChatLineRow | null;
   selected: boolean;
-  /** Official (Meta) or Wassel line; null while the lines are not loaded. */
-  lineKind: LineKind | null;
-  deviceLabel: string | null;
-  advertiserName: string | null;
-  officerName: string | null;
   displayName: string;
-  isContact: boolean;
-  /** The chat's client was deleted: it sits under «أخرى» and says so. */
-  clientDeleted: boolean;
-  prefChips: ClientPrefChip[];
+  /** The line it came on, in small grey: only where the company has several lines or both kinds. */
+  lineName: string | null;
+  /** Official (Meta) or Wassel line, where the company has both kinds. */
+  lineKind: LineKind | null;
+  tag: RowTagKind | null;
+  advertiserName: string | null;
   onClick: () => void;
 }) {
   const language = useStandardLanguage();
@@ -676,9 +791,11 @@ function ChatRow({
   const preview = line ? line.last_message_preview : ((data.last_message_preview as string | null) ?? null);
   const lastAt = line ? line.last_message_at : ((data.last_message_at as string | null) ?? null);
   const unread = line ? line.unread_count : (typeof data.unread_count === 'number' ? data.unread_count : 0);
-  const status = (data.status as string | null) ?? 'active';
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
-  const chips = rowLineKind !== null || status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || clientDeleted || prefChips.length > 0;
+  const tagText: Record<RowTagKind, string> = {
+    deleted: t.clientDeleted, closed: t.resolved, archived: t.archived, waiting: t.waiting,
+    advertiser: advertiserName ? `${t.advertiser}${advertiserName}` : t.advertisers, officer: t.officer, contact: t.contact,
+  };
 
   return (
     <button
@@ -686,16 +803,18 @@ function ChatRow({
       onClick={onClick}
       data-chat-row={rowKey}
       aria-current={selected ? 'true' : undefined}
-      className={`chats-row${unread > 0 ? ' chats-row--unread' : ''}`}
+      className={`chats-row chats-row--calm${unread > 0 ? ' chats-row--unread' : ''}`}
     >
       <span className={`chats-avatar${unread > 0 ? ' chats-avatar--unread' : ''}`} aria-hidden="true">{avatarLetter}</span>
       <span className="chats-row__main">
         <span className="chats-row__top">
           <span className="chats-row__name" dir="auto">{name}</span>
+          {lineName && <span className={`chats-row__line-name${lineKind ? ` chats-row__line chats-row__line--${lineKind}` : ''}`}>{lineName}</span>}
           <span className="chats-row__time"><Num>{lastAt ? listTime(lastAt, language) : ''}</Num></span>
         </span>
         <span className="chats-row__bottom">
           <span className="chats-row__preview" dir="auto">{preview ?? (phone && phone !== name ? phone : '')}</span>
+          {tag && <StatusChip tone={tag === 'waiting' || tag === 'advertiser' || tag === 'officer' ? 'sand' : 'quiet'} className={`chats-row__tag chats-row__tag--${tag} chats-chip--clip`}>{tagText[tag]}</StatusChip>}
           {unread > 0 && (
             <span className="chats-row__unread">
               <span className="standard-visually-hidden">{t.unread(unread)}</span>
@@ -703,22 +822,6 @@ function ChatRow({
             </span>
           )}
         </span>
-        {chips && (
-          <span className="chats-row__chips">
-            {/* The contact's or officer's name is the row title now — these only say what kind of number it is. */}
-            {clientDeleted && <StatusChip tone="quiet">{t.clientDeleted}</StatusChip>}
-            {rowLineKind && <StatusChip tone={LINE_KIND_TONE[rowLineKind]} className={`chats-row__line chats-row__line--${rowLineKind}`}>{lineKindLabel(rowLineKind, language === 'ar')}</StatusChip>}
-            {isContact && <StatusChip tone="quiet">{t.contact}</StatusChip>}
-            {officerName && <StatusChip tone="sand">{t.officer}</StatusChip>}
-            {advertiserName && <StatusChip tone="sand" className="chats-chip--clip">{t.advertiser}{advertiserName}</StatusChip>}
-            {status === 'resolved' && <StatusChip tone="quiet">{t.resolved}</StatusChip>}
-            {status === 'archived' && <StatusChip tone="quiet">{t.archived}</StatusChip>}
-            {prefChips.map((chip) => (
-              <StatusChip key={chip.key} tone={CHIP_TONES[chip.kind]} className="chats-chip--clip">{chip.text}</StatusChip>
-            ))}
-            {deviceLabel && <StatusChip tone="quiet" className="chats-chip--clip">{deviceLabel}</StatusChip>}
-          </span>
-        )}
       </span>
     </button>
   );

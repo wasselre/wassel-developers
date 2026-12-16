@@ -21,3 +21,29 @@
   border-radius: var(--standard-radius-chip);
   background: var(--standard-cream);
 }
+
+/* The one filter row: line · kind · status, each a compact choice. */
+.chats-list__choices { flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--standard-divider-10); }
+
+/* The assistant's groups: a heading with its count that opens and closes. */
+.chats-group__title { margin: 0; font-size: inherit; }
+.chats-group__head {
+  display: flex; align-items: center; gap: var(--standard-space-8); width: 100%; min-height: 44px;
+  padding: var(--standard-space-8) var(--standard-space-16); border: 0; border-bottom: 1px solid var(--standard-divider-10);
+  background: var(--standard-white); color: var(--standard-shade); font-family: inherit; font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold); text-align: start; cursor: pointer;
+}
+.chats-group__head:hover { background: var(--standard-cream); }
+.chats-group__head:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: -2px; }
+.chats-group__head[aria-expanded='false'] { color: var(--standard-earth); }
+.chats-group__chevron { display: inline-flex; color: var(--standard-earth); }
+.chats-group__chevron svg { width: 18px; height: 18px; }
+[dir='rtl'] .chats-group__chevron--closed { transform: scaleX(-1); }
+.chats-group__dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--standard-sand); }
+.chats-group--team .chats-group__dot { background: var(--standard-copper); }
+.chats-group--assistant .chats-group__dot { background: var(--standard-earth); }
+.chats-group__count { min-width: 24px; padding: 0 var(--standard-space-4); border-radius: var(--standard-radius-chip); background: var(--standard-cream); color: var(--standard-earth); text-align: center; }
+/* UI-CH-4 kept: the choices are one row that swipes sideways when they do not fit (P8.3), never a second row. */
+.chats-list__choices { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.chats-list__choices::-webkit-scrollbar { display: none; }
+.chats-list__choices > * { flex: none; }

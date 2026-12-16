@@ -1,0 +1,41 @@
+/* StageTicks: the five steps with green ticks (owner, Chats round 4). Green and red only for done and late (B1.6). */
+.standard-stage-ticks { display: flex; flex-direction: column; gap: var(--standard-space-8); }
+.standard-stage-ticks__row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); }
+.standard-stage-ticks__row .standard-stage-ticks__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; }
+/* The line to the next step, green after a finished step. */
+.standard-stage-ticks__row .standard-stage-ticks__step:not(:last-child)::after {
+  content: ''; position: absolute; top: 13px; inset-inline-start: calc(50% + 15px); inset-inline-end: calc(-50% + 15px);
+  height: 3px; border-radius: 3px; background: var(--standard-divider-10);
+}
+.standard-stage-ticks__row .standard-stage-ticks__step--done:not(:last-child)::after { background: var(--standard-success); }
+.standard-stage-ticks__dot {
+  width: 28px; height: 28px; flex: none; box-sizing: border-box; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid var(--standard-border-20); background: var(--standard-white);
+  color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold);
+}
+.standard-stage-ticks__dot svg { width: 16px; height: 16px; stroke-width: 3; }
+.standard-stage-ticks__dot--done { background: var(--standard-success); border-color: var(--standard-success); color: var(--standard-white); }
+.standard-stage-ticks__dot--current { border-color: var(--standard-earth); color: var(--standard-earth); background: var(--standard-white); }
+.standard-stage-ticks__dot--problem { background: var(--standard-danger); border-color: var(--standard-danger); color: var(--standard-white); box-shadow: 0 0 0 4px var(--standard-danger-surface); }
+.standard-stage-ticks__name { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); text-align: center; }
+/* The row of five: stage labels may be 13 px (B2.2), so «Appointment» stays whole in a 300 px panel. */
+.standard-stage-ticks__row .standard-stage-ticks__name { font-size: 13px; white-space: nowrap; }
+.standard-stage-ticks__step--done .standard-stage-ticks__name { color: var(--standard-success); }
+.standard-stage-ticks__step--current .standard-stage-ticks__name { color: var(--standard-shade); }
+.standard-stage-ticks__step--problem .standard-stage-ticks__name { color: var(--standard-danger); }
+.standard-stage-ticks__problem {
+  margin: 0; padding: var(--standard-space-4) var(--standard-space-8); border-radius: var(--standard-radius-12);
+  background: var(--standard-danger-surface); color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold);
+}
+/* Vertical: a line of detail under each step, the line between dots green after a finished step. */
+.standard-stage-ticks--vertical { list-style: none; margin: 0; padding: 0; }
+.standard-stage-ticks--vertical .standard-stage-ticks__step { position: relative; display: flex; gap: var(--standard-space-12); padding-bottom: var(--standard-space-16); }
+.standard-stage-ticks--vertical .standard-stage-ticks__step:not(:last-child)::after {
+  content: ''; position: absolute; inset-inline-start: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--standard-divider-10);
+}
+.standard-stage-ticks--vertical .standard-stage-ticks__step--done:not(:last-child)::after { background: var(--standard-success); }
+.standard-stage-ticks__copy { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; min-width: 0; }
+.standard-stage-ticks--vertical .standard-stage-ticks__name { text-align: start; font-size: var(--standard-text-16); }
+.standard-stage-ticks__detail { font-size: var(--standard-text-14); color: var(--standard-earth); }
+.standard-stage-ticks__detail--problem { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }

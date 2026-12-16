@@ -186,3 +186,16 @@
 .standard-tabs--phone .standard-tabs__tab:disabled {
   background: transparent;
 }
+
+/* How many need the person (unread chats): earth on cream like an unread badge (B1.6 keeps red for late), after the count. */
+.standard-tabs__alert {
+  min-width: 20px;
+  padding: 0 var(--standard-space-4);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-earth);
+  color: var(--standard-cream);
+  font-size: var(--standard-text-14);
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}

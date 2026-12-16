@@ -251,7 +251,10 @@ export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dum
       || sensitive(n.text, held) || sensitive(n.contentDesc, held) || (!n.resourceId && (n.text || n.contentDesc))))
       .map((n) => [n.box[0] * sx - 2, n.box[1] * sy - 2, n.box[2] * sx + 2, n.box[3] * sy + 2]);
     if (gate.keyboard) {
-      const height = gate.keyboard.bottom ?? Math.ceil(dump.height / 2);
+      // The reported height plus a margin (an old height, a suggestion strip); unknown or implausibly small (under a
+      // quarter of the screen): the lower half (review, 16 Dec 2026).
+      const reported = gate.keyboard.bottom ?? 0;
+      const height = reported >= dump.height / 4 ? reported + 60 : Math.ceil(dump.height / 2);
       hide.push([0, (dump.height - height) * sy - 4, image.width, image.height]);
     }
     const revealed = revealAndScale(image, reveals, { maxEdge: Infinity });

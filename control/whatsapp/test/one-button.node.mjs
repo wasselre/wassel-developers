@@ -281,3 +281,32 @@ test('run 4: the waiting time stays readable for the model; numbers and codes ar
   assert.deepEqual(waitTime('Please wait 22 hours, 42 minutes before trying again'), { hours: 22, minutes: 42 });
   assert.equal(waitTime('Continue'), null);
 });
+
+test('review (run 4): after "Try another way" SMS is never asked for again; too_many_attempts is never tapped', async () => {
+  // The sheet still offers SMS but no voice call: stop with the wait, no SMS tap.
+  const smsOnly = nodesOf('verify-method').filter((n) => !/Voice call/.test(n.text));
+  const device = phone({
+    wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'sheet' } },
+    sheet: { nodes: smsOnly, on: {} },
+  }, 'wait');
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
+  assert.equal(device.actions.includes('tap:Receive SMS'), false);
+  // WhatsApp goes back to the send screen instead of the sheet: no new SMS either.
+  const back = phone({ wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'offer' } }, offer: { nodes: nodesOf('sms-send-offer'), on: {} } }, 'wait');
+  const again = await runStep(back, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  assert.deepEqual([again.status, again.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
+  assert.equal(back.actions.includes(`tap:${W}primary_button`), false);
+  // An unrecorded "too many attempts" screen: an immediate stop, even with the fallback.
+  const many = phone({ s: { nodes: [{ text: 'You have guessed too many times. Try again in 1 hour.', resourceId: 'android:id/message', clickable: false }, { text: 'OK', resourceId: 'android:id/button1' }], on: {} } }, 's');
+  const stop = await runStep(many, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  assert.equal(stop.status, 'needs_help');
+  assert.match(stop.reason, /^sms_limited/);
+  assert.equal(many.actions.filter((a) => a.startsWith('tap:')).length, 0);
+});
+
+test('review (run 4): a split number before a time unit stays masked; days count in the waiting time', () => {
+  for (const text of ['48 29 13 min', '+966 50 123 45 67 days', 'code 12 34 56 hours', '٤٨ ٢٩ ١٣ دقيقة']) assert.equal(/\p{Nd}/u.test(masked(text)), false, text);
+  assert.deepEqual(waitTime('Please wait 1 day, 3 hours before trying again'), { hours: 27, minutes: 0 });
+  assert.deepEqual(waitTime('wait 678 hours'), null);
+});

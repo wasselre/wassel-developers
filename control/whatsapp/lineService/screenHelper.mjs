@@ -94,7 +94,7 @@ function heldPattern(value) {
 // A waiting time WhatsApp names ("22 hours, 42 minutes", "ساعة 22"): one or two digits right next to a time unit. It is
 // not a number, code or PIN, so it is kept for the model and the picture (16 Dec 2026, run 4: "Please wait 22 hours,
 // 42 minutes before trying again"). Anything longer, or not next to a unit, is still masked.
-const WAIT_TIME = /(?<![\p{Nd}\p{L}])(\p{Nd}{1,2})\s?(hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|ساعات|ساعه|ساعة|دقائق|دقيقه|دقيقة|ثوان|ثانيه|ثانية|ايام|يوم)(?![\p{L}])/giu;
+const WAIT_TIME = /(?<![\p{Nd}\p{L}])(?<!\p{Nd}[\s.,:+-]{0,3})(\p{Nd}{1,2})\s?(hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|ساعات|ساعه|ساعة|دقائق|دقيقه|دقيقة|ثوان|ثانيه|ثانية|ايام|يوم)(?![\p{L}])/giu;
 
 export function masked(text, held = []) {
   let out = normalise(text);
@@ -117,11 +117,18 @@ export function masked(text, held = []) {
 /** WhatsApp's waiting time in a text, as { hours, minutes } (null when none): "22 hours, 42 minutes", Arabic too. */
 export function waitTime(text) {
   const value = normalise(text);
-  const hours = /(\p{Nd}{1,2})\s?(hours?|hrs?|ساعات|ساعه)/iu.exec(value)?.[1];
-  const minutes = /(\p{Nd}{1,2})\s?(minutes?|mins?|دقائق|دقيقه)/iu.exec(value)?.[1];
-  const toInt = (d) => (d === undefined ? null : Number(String(d).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))));
-  const h = toInt(hours); const m = toInt(minutes);
-  return h === null && m === null ? null : { hours: h ?? 0, minutes: m ?? 0 };
+  const unit = (words) => new RegExp(`(?<![\\p{Nd}])(\\p{Nd}{1,2})\\s?(${words})`, 'iu').exec(value)?.[1];
+  const days = unit('days?|ايام|يوم');
+  const hours = unit('hours?|hrs?|ساعات|ساعه');
+  const minutes = unit('minutes?|mins?|دقائق|دقيقه');
+  const toInt = (d) => {
+    if (d === undefined) return null;
+    const n = Number(String(d).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)));
+    return Number.isFinite(n) ? n : null;
+  };
+  const d = toInt(days); const h = toInt(hours); const m = toInt(minutes);
+  if (d === null && h === null && m === null) return null;
+  return { hours: (d ?? 0) * 24 + (h ?? 0), minutes: m ?? 0 };
 }
 
 /** A label is clean when masking changes nothing: no digit, code, e-mail or held value, and short enough. */

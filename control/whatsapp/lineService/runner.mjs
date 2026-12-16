@@ -172,6 +172,18 @@ export async function runStep(device, step, input = {}, {
       await device.wait(settleMs);
       return;
     }
+    // After "Try another way" (WhatsApp refused SMS): Voice call or nothing. SMS is never asked for again here, whatever
+    // the sheet says about it (one method switch, review 16 Dec 2026).
+    if (state.preferVoice) {
+      const voice = callFallback ? voiceRow(screen.nodes) : null;
+      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(limitedReason(), screen.name);
+      actions += 1;
+      await device.tap({ text: voice.text });
+      await tap(screen.nodes, CONTROLS.methodContinue);
+      state.methodChosen = true;
+      state.lastMethod = 'voice';
+      return;
+    }
     let row = smsRow(screen.nodes);
     // No SMS came (the `nocode` timer, company's call fallback on): the one new request is a voice call when offered.
     if ((preferCall || state.preferVoice) && callFallback && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
@@ -188,6 +200,8 @@ export async function runStep(device, step, input = {}, {
     await tap(screen.nodes, CONTROLS.methodContinue);
     state.methodChosen = true;
     state.lastMethod = VOICE_ROW.test(row.text) ? 'voice' : 'sms';
+    // Choosing voice is the one method switch of this run: no "Try another way" after it.
+    if (state.lastMethod === 'voice') state.smsFailedOnce = true;
   };
 
   /**
@@ -298,7 +312,13 @@ export async function runStep(device, step, input = {}, {
       if (screen.name === 'update_required') throw new Help('whatsapp_update_required', screen.name);
       // WhatsApp's SMS limit ("Try again in …", "Couldn't send an SMS"): the order stops at once with one clear
       // reason instead of waiting for a code that will not come. No other method is tried here.
-      if (['too_many_attempts', 'wait_limit', 'sms_failed'].includes(screen.name)) {
+      // Not recorded, its buttons unknown: always an immediate stop, never a tap.
+      if (screen.name === 'too_many_attempts') {
+        const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
+        if (wait) state.wait = wait;
+        throw new Help(limitedReason(), screen.name);
+      }
+      if (['wait_limit', 'sms_failed'].includes(screen.name)) {
         // WhatsApp's own waiting time ("Please wait 22 hours, 42 minutes") is kept on the reason: sms_limited_wait_22h_42m.
         const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
         if (wait) state.wait = wait;
@@ -327,6 +347,8 @@ export async function runStep(device, step, input = {}, {
           // must show this order's number (a phone left from an earlier order is never sent another client's SMS).
           // Still shown after Continue: polled (WhatsApp may take a few seconds), then no_answer_from_whatsapp.
           if (state.smsSent) { await poll(); continue; }
+          // After "Try another way" only the voice call's own confirm may be pressed, never a new SMS.
+          if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
           if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
           // The screen is known by its ids in any language: its sentence must also show this order's number (it may be
           // cut off, so the digits shown must start this number) before Continue is pressed.

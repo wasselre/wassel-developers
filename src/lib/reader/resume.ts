@@ -69,6 +69,7 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
     sources: sources as ReaderRow['sources'],
     calculated: [...calculated] as ReaderRow['calculated'],
     washrooms: fresh.washrooms ?? held.washrooms,
+    alternatives: fresh.alternatives ?? held.alternatives,
     notes: [...new Set([...held.notes, ...fresh.notes])],
     flags: [...new Set([...held.flags, ...fresh.flags])],
   };
@@ -83,7 +84,7 @@ export function keepDecisions(rows: ReaderRow[], latest: readonly ReaderRow[]): 
   const decided = new Map(latest.map((r) => [r.key, r]));
   return rows.map((row) => {
     const now = decided.get(row.key);
-    return now && (now.edits !== row.edits || now.include !== row.include) ? { ...row, edits: now.edits, include: now.include } : row;
+    return now && (now.edits !== row.edits || now.include !== row.include || now.decided !== row.decided) ? { ...row, edits: now.edits, include: now.include, decided: now.decided } : row;
   });
 }
 

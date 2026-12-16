@@ -71,7 +71,7 @@ interface Row { values: Record<string, unknown>; sources: Record<string, { fileN
 function score(truth: TruthFile, files: string[], rows: Row[]) {
   const units = truth.units.filter((u) => u.files.some((f) => files.includes(f)));
   // A row without a building names a unit only when no other unit of its file has the same number.
-  // Real sets repeat a unit number on every floor (Hong Kong: unit 1 on floors 3 to 38). Such a unit is named only
+  // Real sets repeat a unit number on every floor (e.g. unit 1 on floors 3 to 38). Such a unit is named only
   // by a row that also gives its floor.
   const floorsOf = new Map<string, Set<string>>();
   for (const o of units) { const k = `${numberOf(o.code)}|${o.building ?? ''}`; (floorsOf.get(k) ?? floorsOf.set(k, new Set()).get(k)!).add(String(o.floor)); }
@@ -150,6 +150,8 @@ describe('Engineering Agent baseline', () => {
     for (const name of names) {
       const { result, seconds } = await read([name]);
       const state = result.files[0]!;
+      // READER_EVAL_DUMP: a folder to keep each file's rows in, to see why a unit was missed.
+      if (process.env.READER_EVAL_DUMP) { mkdirSync(process.env.READER_EVAL_DUMP, { recursive: true }); writeFileSync(join(process.env.READER_EVAL_DUMP, `${name}.rows.json`), JSON.stringify(result.rows.map((r) => ({ values: r.values, flags: r.flags, notes: r.notes, from: Object.values(r.sources).find(Boolean) })), null, 1)); }
       perFile[name] = { status: state.status, pages: state.pages, needsAi: state.failed.length, said: state.failed.slice(0, 2).map((x) => x.message), seconds, ...score(truth, [name], result.rows as Row[]) };
     }
     // A real set holds several projects: files are read together only with the other files of their own project.

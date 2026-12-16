@@ -52,6 +52,10 @@ export interface ReaderRow {
   include: boolean;
   /** Values the person typed over; they survive re-applying the project's rules. */
   edits: Partial<RowValues>;
+  /** Where two sources gave this unit different values: each value with where it was read, the kept one first. */
+  alternatives?: Partial<Record<RowField, { value: string | number; source?: RowSource }[]>>;
+  /** Fields whose disagreement the person settled by picking one of the alternatives. */
+  decided?: RowField[];
 }
 
 export interface ReaderFileState {

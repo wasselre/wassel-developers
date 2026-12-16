@@ -516,16 +516,23 @@ function unitIdentity(code: string): Pick<UnitData, 'unit_number' | 'developer_u
 
 /** A second file that gives a known unit another value for one of these raises this flag (person decides). */
 const DISAGREES: Readonly<Record<string, string>> = { floor: 'listed_on_two_floors', unit_area: 'listed_with_two_areas', bedrooms: 'two_room_counts', bathrooms: 'two_room_counts' };
+/** The flag a value disagreement raises, or null: bathrooms the AI counted on a plan are replaced by the project's
+ *  washroom rule anyway, so they never block a unit (business review S1). */
+const disagreementFlag = (key: string, counted: boolean): string | null => (key === 'bathrooms' && counted ? null : DISAGREES[key] ?? null);
 const FLOOR_WORDS = ['ارضي', 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر'];
-/** A floor as a number: "2", «الثاني», «ثاني», "G" and «أرضي» (0) compare equal to their number. */
+/** A floor as a number: "2", «الثاني», «ثاني», "G" and «أرضي» (0) compare equal to their number; basements ("B1",
+ *  «القبو») are below zero. Floors it cannot place (roof, annex, mezzanine, parking, a range) give null: never flagged. */
 function floorAsNumber(value: unknown): number | null {
   const s = String(value ?? '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).trim().toUpperCase().replace(/[أإآ]/g, 'ا').replace(/^ال/, '');
   if (!s) return null;
   if (/^(G|GF|GROUND)$/.test(s)) return 0;
   const word = FLOOR_WORDS.indexOf(s);
   if (word >= 0) return word;
-  const n = /-?\d+/.exec(s);
-  return n ? Number(n[0]) : null;
+  if (s === 'قبو' || /^(?:B|BASEMENT)\s*1?$/.test(s)) return -1;
+  const basement = /^(?:B|BASEMENT\s*)(\d)$/.exec(s);
+  if (basement) return -Number(basement[1]);
+  if (!/^-?\d{1,3}$/.test(s) && !/^(?:L|LEVEL\s*|FLOOR\s*)\d{1,3}$/.test(s)) return null;
+  return Number(/-?\d+/.exec(s)![0]);
 }
 function differs(key: string, a: unknown, b: unknown): boolean {
   if (key === 'floor') { const x = floorAsNumber(a), y = floorAsNumber(b); return x !== null && y !== null && x !== y; }
@@ -1144,12 +1151,13 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
           known.evidence[key] = roomEvidence[key] ?? [evidence];
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');
-          known.evidence[key] = [...(known.evidence[key] ?? []), evidence];
-        } else if (DISAGREES[key] && differs(key, current, value)) {
-          // Two files give the same unit different values: the first is kept, the other is shown beside it, and the
-          // flag stops the unit being saved in bulk, so a person decides (Rayyan, 15 Dec: never silently pick one).
-          if (!known.conflicts.includes(DISAGREES[key]!)) known.conflicts.push(DISAGREES[key]!);
-          known.evidence[key] = [...(known.evidence[key] ?? []), roomEvidence[key]?.[0] ?? evidence];
+          known.evidence[key] = [...(known.evidence[key] ?? []), { ...evidence, value }];
+        } else if (disagreementFlag(key, !!counted) && differs(key, current, value)) {
+          // Two sources give the same unit different values: the first is kept, the other is shown beside it with its
+          // value, and the flag holds the unit until a person picks one (owner's rule, 15 Dec: never silently pick).
+          const flag = disagreementFlag(key, !!counted)!;
+          if (!known.conflicts.includes(flag)) known.conflicts.push(flag);
+          known.evidence[key] = [...(known.evidence[key] ?? []), { ...(roomEvidence[key]?.[0] ?? evidence), value }];
         }
       }
       }

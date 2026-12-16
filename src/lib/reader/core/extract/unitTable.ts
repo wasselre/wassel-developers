@@ -52,7 +52,7 @@ const COUNT_HEADER = /^(?:NO\.?|NUMBER|#|TOTAL)?\s*(?:OF\s*)?(?:UNITS|APARTMENTS
 const LIST_MARKER = /^\d{1,2}[.)]$/;
 const STATUS_WORDS: ReadonlyArray<[RegExp, 'available' | 'reserved' | 'sold']> = [
   [/SOLD|مباع|تم\s*البيع/, 'sold'],
-  [/RESERVED|BOOKED|HOLD|محجوز/, 'reserved'],
+  [/RESERVED|BOOKED|\bON\s*HOLD\b|^HOLD$|محجوز/, 'reserved'],
   [/AVAILABLE|متاح|متوفر/, 'available'],
 ];
 /** "2B4P" (two bedrooms, four persons), the type code of Irish and British schedules. */
@@ -224,6 +224,8 @@ function bedroomsOfCell(text: string | null, typeText: string | null): number | 
 function statusOfCell(text: string | null): NamedUnit['status'] {
   if (!text) return null;
   const folded = fold(text);
+  // "Not available" / «غير متاح» says only that it is not for sale: no status is guessed (business review M1).
+  if (/غير\s*(?:متاح|متوفر)|NOT\s*AVAILABLE|UNAVAILABLE/.test(folded)) return null;
   return STATUS_WORDS.find(([re]) => re.test(folded))?.[1] ?? null;
 }
 

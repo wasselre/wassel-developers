@@ -87,7 +87,18 @@ export function proposalsToRows(proposals: readonly Proposal[], ctx: ReadContext
     const calculated: RowField[] = measured.includes('unit_area') ? ['area'] : [];
     const notes = p.conflicts.filter((c) => REVIEW_NOTES.has(c) && !QUIET_NOTES.has(c));
     const flags = openFlags(p.conflicts, d);
-    return { key: p.naturalKey, values, calculated, sources, washrooms, notes, flags, unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {} };
+    // Each value two sources gave, the kept one first, so the person sees both and picks (business review B2).
+    const alternatives: NonNullable<ReaderRow['alternatives']> = {};
+    for (const field of ROW_FIELDS) {
+      const k = (FIELD_OF[field] ?? [])[0];
+      const list = k ? p.evidence[k as string] ?? [] : [];
+      const others = list.slice(1).filter((e) => e.value !== undefined && e.value !== null);
+      const kept = values[field];
+      if (!others.length || kept === null || kept === undefined) continue;
+      const shown = (v: unknown): string | number => (field === 'floor' ? appFloor(str(v)).value ?? String(v) : typeof v === 'number' ? v : String(v));
+      alternatives[field] = [{ value: kept, source: sourceOf(list[0], names) }, ...others.map((e) => ({ value: shown(e.value), source: sourceOf(e, names) }))];
+    }
+    return { key: p.naturalKey, values, calculated, sources, washrooms, notes, flags, unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...(Object.keys(alternatives).length ? { alternatives } : {}) };
   });
 }
 
@@ -112,9 +123,23 @@ export function storedValues(data: Record<string, unknown>): RowValues {
   };
 }
 
+/** The fields a disagreement flag is about; the flag is settled once the person picked or typed each of them. */
+export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
+  listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
+};
+/** A disagreement is settled when every field it is about that two sources gave (or, without alternatives, any of its
+ *  fields) was picked or typed by the person (business review B1: a flagged unit can be saved after a decision). */
+export function disagreementSettled(row: ReaderRow, flag: string): boolean {
+  const fields = DISAGREEMENT_FIELDS[flag];
+  if (!fields) return false;
+  const done = (f: RowField): boolean => f in row.edits || (row.decided ?? []).includes(f);
+  const disputed = fields.filter((f) => row.alternatives?.[f]);
+  return disputed.length ? disputed.every(done) : fields.some(done);
+}
+
 /** Flags a person must settle before a row can be saved. */
 export function blockingFlags(row: ReaderRow): string[] {
-  const out = [...row.flags];
+  const out = row.flags.filter((f) => !disagreementSettled(row, f));
   const v = { ...row.values, ...row.edits };
   if (row.ambiguousMatch) out.push('code_matches_two_units');
   if (!row.unitId) {

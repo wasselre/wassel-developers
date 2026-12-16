@@ -113,4 +113,6 @@ export interface Evidence {
   explain?: Explanation[];
   /** The value was measured from the drawing, not printed in it. */
   measured?: boolean;
+  /** The value this source gives when it differs from the unit's kept value (two files disagree). */
+  value?: unknown;
 }

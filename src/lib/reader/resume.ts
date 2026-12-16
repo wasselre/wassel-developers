@@ -56,7 +56,7 @@ const LATER_FILE: Readonly<Record<string, { key: string; flag: string }>> = {
   // A newer price list with another price is the disagreement that matters most (business review r4, 2).
   priceBeforeTax: { key: 'total_price', flag: 'two_prices' }, priceWithTax: { key: 'total_price', flag: 'two_prices' },
   // A later file that names the unit's model, kind, status, code or building differently (CEO, 16 Dec: known gap 1).
-  model: { key: 'unit_model', flag: 'two_models' }, kind: { key: 'unit_type', flag: 'two_kinds' }, status: { key: 'unit_status', flag: 'two_statuses' },
+  model: { key: 'unit_model', flag: 'two_models' }, kind: { key: 'unit_type', flag: 'two_kinds' }, status: { key: 'unit_status', flag: 'two_statuses' }, // unit-status-ok: compares two files' status words, not a sale-status read
   code: { key: 'code', flag: 'two_codes' }, building: { key: 'building', flag: 'two_buildings' },
 };
 const sameValues = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>

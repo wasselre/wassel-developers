@@ -137,6 +137,7 @@ const FinancingPage = lazy(() => import('@/pages/Financing/FinancingPage'));
 const FilesPage = lazy(() => import('@/pages/Files/FilesPage'));
 const FilesRoot = lazy(() => import('@/pages/Files/FilesRoot'));
 const FileAiSettingsPage = lazy(() => import('@/pages/Settings/FileAi/FileAiSettingsPage'));
+const PaymentDocumentsPage = lazy(() => import('@/pages/Settings/PaymentDocuments/PaymentDocumentsPage'));
 const FilesLibraryPage = lazy(() => import('@/pages/Files/FilesLibraryPage'));
 const CompanyFilesPage = lazy(() => import('@/pages/Settings/CompanyFilesPage'));
 const DocumentEditorPage = lazy(() => import('@/pages/Documents/DocumentEditorPage'));
@@ -583,6 +584,7 @@ export default function App() {
           <Route path="/settings/audit-log" element={<RequireConfigAccess pageId="settings_audit_log"><AuditLogPage /></RequireConfigAccess>} />
           <Route path="/settings/ai-usage" element={<RequireConfigAccess pageId="settings_ai_usage"><AiUsagePage /></RequireConfigAccess>} />
           <Route path="/settings/file-ai" element={<RequireConfigAccess pageId="settings_file_ai"><FileAiSettingsPage /></RequireConfigAccess>} />
+          <Route path="/settings/online-payments/documents" element={<RequireConfigAccess pageId="settings_payment_documents"><RequireService path="/api/payments/documents"><PaymentDocumentsPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/ai-usage/invoice/:id" element={<RequireConfigAccess pageId="settings_ai_invoice"><AiInvoicePage /></RequireConfigAccess>} />
           <Route path="/settings/plan" element={<RequireConfigAccess pageId="settings_plan"><PlanUsagePage /></RequireConfigAccess>} />
           <Route path="/settings/plan/statement/:month" element={<RequireConfigAccess pageId="settings_plan_statements"><StatementPage /></RequireConfigAccess>} />

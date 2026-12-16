@@ -22,7 +22,7 @@ const shortName = (name: string): string => (name.length > 24 ? `${name.slice(0,
 
 /** Every source of a disputed field, with its full file name, for the quiet line under the choice. */
 const fullSources = (row: ReaderRow, field: RowField, t: ReaderText): string =>
-  (row.alternatives?.[field] ?? []).map((a) => (a.source ? `${iso(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}` : '')).filter(Boolean).join(' · ');
+  [...new Set((row.alternatives?.[field] ?? []).map((a) => (a.source ? `${iso(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}` : '')).filter(Boolean))].join(' · ');
 
 /** The values two or more sources gave a field, one option per value (sources giving the same value share it),
  *  each shown in the field's own form: money with the riyal symbol, area in m² (UI review 202b67a07). */
@@ -36,8 +36,12 @@ function optionsFor(row: ReaderRow, field: RowField, t: ReaderText, language: St
     return kept === null || kept === undefined ? [] : [{ value: String(kept), label: `${iso(shown(kept as string | number))} · ${t.keepThis}` }];
   }
   const byValue = new Map<string, string[]>();
+  // Two values from the same page (the printed area and the AI's reading of it) say which is which (UI recheck, 1).
+  const place = (a: (typeof list)[number]): string => `${a.source?.fileName}|${a.source?.page}`;
+  const shared = (a: (typeof list)[number]): boolean => list.filter((b) => place(b) === place(a)).length > 1;
   for (const a of list) {
-    const where = a.source ? `${shortName(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}` : t.noSpot;
+    const how = a.source && shared(a) ? (a.source.route === 'text' ? ` · ${t.printedOnPage}` : a.source.route === 'ai' ? ` · ${t.readByAi}` : '') : '';
+    const where = a.source ? `${shortName(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}${how}` : t.noSpot;
     const key = String(a.value);
     byValue.set(key, [...(byValue.get(key) ?? []), where]);
   }
@@ -149,7 +153,6 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     return key && flags.includes(key) ? t.flags[key] : undefined;
   };
   const note = (field: RowField): string | undefined =>
-    // An area the page's own print replaced (core/areaCheck.ts): a quiet note, not a flag (UI recheck of 70a5d1d13, 1).
     // While the person still confirms a worked-out floor, the tick says it: not said twice (UI recheck, 3).
     row.calculated.includes(field) && !(field in row.edits) && !(workedFloor(field) && keepOnly.includes(field)) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
   const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'floor_needs_number', 'code_matches_two_units'].includes(f)

@@ -123,3 +123,18 @@ describe('«الأخير» / "top floor" (CEO, 16 Dec)', () => {
     expect(blockingFlags(r!)).toContain('floor_not_in_list');
   });
 });
+
+import { editsFrom } from '@/pages/ProjectsInventory/reader/RowEditor';
+
+describe('a confirmed worked-out top floor (business recheck of ea5dbdd0e)', () => {
+  it('is kept as the person\'s own floor, so a later change of the top floor does not move it', () => {
+    const [, worked] = applyRules([row('1', '73', '5'), row('2', '73', 'الاخير')], DEFAULT_RULES, []);
+    const draft = { floor: '5', code: '2', building: '73', kind: 'شقة', bedrooms: '2', bathrooms: '2', area: '90', priceBeforeTax: '765000' } as Record<string, string>;
+    expect(editsFrom(draft, worked!, ['floor']).floor).toBe('5');
+    expect(editsFrom(draft, worked!, []).floor).toBeUndefined();   // not confirmed: nothing is saved as the person's value
+    const confirmed = { ...row('2', '73', 'الاخير'), edits: { floor: '5' }, decided: ['floor'] as ReaderRow['decided'] };
+    const [, later] = applyRules([row('1', '73', '6'), confirmed], DEFAULT_RULES, []);
+    expect(blockingFlags(later!)).not.toContain('top_floor_worked_out');
+    expect(later!.edits.floor).toBe('5');
+  });
+});

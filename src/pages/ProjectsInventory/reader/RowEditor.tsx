@@ -139,7 +139,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   const ordered = (fields: RowField[]): RowField[] => [...fields.filter((f) => !isWide(f)), ...fields.filter(isWide)];
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;
-  const flags = blockingFlags({ ...row, edits: editsFrom(draft, row), decided });
+  const flags = blockingFlags({ ...row, edits: editsFrom(draft, row, decided), decided });
   const fieldProblem = (field: RowField): string | undefined => {
     const map: Partial<Record<RowField, string>> = { area: 'missing_area', bedrooms: 'missing_bedrooms', kind: 'missing_kind', floor: 'floor_not_in_list', code: 'code_matches_two_units' };
     const key = map[field];
@@ -158,7 +158,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
       onClose={onClose}
       title={t.editRow}
       size="wide"
-      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row), include, decided, pickedFrom); onClose(); } }}
+      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row, decided), include, decided, pickedFrom); onClose(); } }}
       secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}
     >
       <div className="reader">
@@ -223,10 +223,13 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
 }
 
 /** The person's changes: only fields that differ from what was read count as edits. */
-function editsFrom(draft: Record<string, string>, row: ReaderRow): Partial<RowValues> {
+export function editsFrom(draft: Record<string, string>, row: ReaderRow, decided: readonly RowField[] = []): Partial<RowValues> {
   const edits: Partial<RowValues> = { ...row.edits };
+  // A worked-out top floor the person confirmed is kept as their own value, so a later file that moves the top floor
+  // cannot change what they confirmed (business recheck of ea5dbdd0e).
+  const confirmedFloor = decided.includes('floor') && row.calculated.includes('floor') && row.flags.includes('top_floor_worked_out');
   const set = <K extends RowField>(field: K, value: RowValues[K]): void => {
-    if (value === row.values[field]) delete edits[field];
+    if (value === row.values[field] && !(field === 'floor' && confirmedFloor && value !== null)) delete edits[field];
     else edits[field] = value;
   };
   for (const field of [...TEXT_FIELDS, 'kind'] as const) set(field, (draft[field] ?? '').trim() || null);

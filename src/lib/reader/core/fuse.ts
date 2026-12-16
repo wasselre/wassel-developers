@@ -9,6 +9,7 @@
  * papers alone never carry a price, and nothing is guessed.
  */
 import type { Evidence, Explanation, PageRoute } from './types.ts';
+import { differs } from './shared/disagree.ts';
 import type { AreaEvidence, AreaReading, RoomMeasurement } from './shared/areas.ts';
 import { isVoidLabel, twinKinds, type Room } from './geometry/rooms.ts';
 import type { PageResult, VisionCounts } from './pipeline.ts';
@@ -287,7 +288,11 @@ function fromLayouts(sources: readonly SourcePage[]): Map<string, Proposal> {
       if (existing) {
         // The same apartment listed twice must agree, or a person decides.
         if (existing.data.unit_model !== data.unit_model) existing.conflicts.push('listed_under_two_types');
-        if (existing.data.total_price !== data.total_price) existing.conflicts.push('two_prices');
+        if (existing.data.total_price !== data.total_price) {
+          existing.conflicts.push('two_prices');
+          // The second price is kept with its source, so the person sees both and picks one (business re-review 2).
+          if (data.total_price != null && evidence.total_price?.[0]) existing.evidence.total_price = [...(existing.evidence.total_price ?? []), { ...evidence.total_price[0], value: data.total_price }];
+        }
         continue;
       }
       out.set(naturalKey, { naturalKey, data, evidence, conflicts });
@@ -519,26 +524,6 @@ const DISAGREES: Readonly<Record<string, string>> = { floor: 'listed_on_two_floo
 /** The flag a value disagreement raises, or null: bathrooms the AI counted on a plan are replaced by the project's
  *  washroom rule anyway, so they never block a unit (business review S1). */
 const disagreementFlag = (key: string, counted: boolean): string | null => (key === 'bathrooms' && counted ? null : DISAGREES[key] ?? null);
-const FLOOR_WORDS = ['ارضي', 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر'];
-/** A floor as a number: "2", «الثاني», «ثاني», "G" and «أرضي» (0) compare equal to their number; basements ("B1",
- *  «القبو») are below zero. Floors it cannot place (roof, annex, mezzanine, parking, a range) give null: never flagged. */
-function floorAsNumber(value: unknown): number | null {
-  const s = String(value ?? '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).trim().toUpperCase().replace(/[أإآ]/g, 'ا').replace(/^ال/, '');
-  if (!s) return null;
-  if (/^(G|GF|GROUND)$/.test(s)) return 0;
-  const word = FLOOR_WORDS.indexOf(s);
-  if (word >= 0) return word;
-  if (s === 'قبو' || /^(?:B|BASEMENT)\s*1?$/.test(s)) return -1;
-  const basement = /^(?:B|BASEMENT\s*)(\d)$/.exec(s);
-  if (basement) return -Number(basement[1]);
-  if (!/^-?\d{1,3}$/.test(s) && !/^(?:L|LEVEL\s*|FLOOR\s*)\d{1,3}$/.test(s)) return null;
-  return Number(/-?\d+/.exec(s)![0]);
-}
-function differs(key: string, a: unknown, b: unknown): boolean {
-  if (key === 'floor') { const x = floorAsNumber(a), y = floorAsNumber(b); return x !== null && y !== null && x !== y; }
-  if (key === 'unit_area') return Number(a) > 0 && Number(b) > 0 && Math.abs(Number(a) - Number(b)) > Math.max(0.05, Number(a) * 0.005);
-  return Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) !== Number(b);
-}
 
 const unitKey = (building: string | null, code: string, floor: string | null = null): string =>
   `${building ? `b${building}-` : ''}${floor ? `f${floor}-` : ''}u${code}`;
@@ -804,7 +789,7 @@ function fromNamedUnits(sources: readonly SourcePage[], units: Map<string, Propo
       // Two areas on one sheet, or on sheets that print the same floor, are one unit with a conflict.
       if (twoAreas && known && !known.conflicts.includes('listed_with_two_areas')) {
         known.conflicts.push('listed_with_two_areas');
-        known.evidence.unit_area = [...(known.evidence.unit_area ?? []), areaEvidence];
+        known.evidence.unit_area = [...(known.evidence.unit_area ?? []), { ...areaEvidence, value: incoming.unit_area }];
       }
       // The more specific model name ("1 BEDROOM - TYPE 3" over "1 BEDROOM") is kept.
       if (known && named.model && known.data.unit_model && named.model.length > String(known.data.unit_model).length && named.model.toUpperCase().includes(String(known.data.unit_model).toUpperCase())) {
@@ -1152,10 +1137,10 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');
           known.evidence[key] = [...(known.evidence[key] ?? []), { ...evidence, value }];
-        } else if (disagreementFlag(key, !!counted) && differs(key, current, value)) {
+        } else if (disagreementFlag(key, !!counted || (key === 'bathrooms' && !!known.data.unit_plan_ref)) && differs(key, current, value)) {
           // Two sources give the same unit different values: the first is kept, the other is shown beside it with its
           // value, and the flag holds the unit until a person picks one (owner's rule, 15 Dec: never silently pick).
-          const flag = disagreementFlag(key, !!counted)!;
+          const flag = DISAGREES[key]!;
           if (!known.conflicts.includes(flag)) known.conflicts.push(flag);
           known.evidence[key] = [...(known.evidence[key] ?? []), { ...(roomEvidence[key]?.[0] ?? evidence), value }];
         }

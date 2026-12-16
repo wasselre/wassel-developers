@@ -95,8 +95,11 @@ export function proposalsToRows(proposals: readonly Proposal[], ctx: ReadContext
       const others = list.slice(1).filter((e) => e.value !== undefined && e.value !== null);
       const kept = values[field];
       if (!others.length || kept === null || kept === undefined) continue;
+      // Every value in the form the row will save (floors as the app writes them), so picking the kept one is no edit.
       const shown = (v: unknown): string | number => (field === 'floor' ? appFloor(str(v)).value ?? String(v) : typeof v === 'number' ? v : String(v));
-      alternatives[field] = [{ value: kept, source: sourceOf(list[0], names) }, ...others.map((e) => ({ value: shown(e.value), source: sourceOf(e, names) }))];
+      const seen = new Set<string>();
+      alternatives[field] = [{ value: shown(kept), source: sourceOf(list[0], names) }, ...others.map((e) => ({ value: shown(e.value), source: sourceOf(e, names) }))]
+        .filter((a) => { const k = `${a.value}|${a.source?.fileName}|${a.source?.page}`; if (seen.has(k)) return false; seen.add(k); return true; });
     }
     return { key: p.naturalKey, values, calculated, sources, washrooms, notes, flags, unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...(Object.keys(alternatives).length ? { alternatives } : {}) };
   });
@@ -212,6 +215,16 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
     values.priceWithTax = prices.withTax;
     if (prices.calculated === 'before') calculated.add('priceBeforeTax');
     if (prices.calculated === 'with') calculated.add('priceWithTax');
+    // When the person picks or types one price, a price the reader worked out from the old one follows the new one
+    // (business re-review 4); a price the file printed stays as printed. The read values are kept as read.
+    if ('priceBeforeTax' in row.edits && !('priceWithTax' in row.edits) && (prices.calculated === 'with' || row.calculated.includes('priceWithTax'))) {
+      values.priceWithTax = bothPrices(row.edits.priceBeforeTax ?? null, null, rules.taxRate).withTax;
+      calculated.add('priceWithTax');
+    }
+    if ('priceWithTax' in row.edits && !('priceBeforeTax' in row.edits) && (prices.calculated === 'before' || row.calculated.includes('priceBeforeTax'))) {
+      values.priceBeforeTax = bothPrices(null, row.edits.priceWithTax ?? null, rules.taxRate).beforeTax;
+      calculated.add('priceBeforeTax');
+    }
     const merged = { ...values, ...row.edits };
     const match = merged.code && !calculated.has('code') ? matchUnit(merged.code, merged.building, existing, rules) : { unit: null, ambiguous: false };
     const unit = match.unit ? existing.find((u) => u.id === match.unit!.id) ?? null : null;

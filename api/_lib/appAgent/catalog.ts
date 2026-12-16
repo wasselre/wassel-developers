@@ -73,12 +73,52 @@ function queryParts(query: string): Array<{ arabic: boolean; words: string[] }> 
     }
     return parts;
 }
+// Words that name no project on their own (lab 16 Dec): "Tower" or "The" alone must not pick one project.
+const GENERIC_WORDS = new Set(['the', 'and', 'by', 'of', 'al', 'el', 'project', 'projects', 'compound', 'tower', 'towers', 'burj', 'residence',
+    'residences', 'residency', 'residential', 'villa', 'villas', 'village', 'garden', 'gardens', 'park', 'heights', 'view', 'views', 'city',
+    'plaza', 'place', 'places', 'home', 'homes', 'living', 'luxury', 'phase', 'office', 'offices', 'apartments', 'resort', 'plus', 'one']);
+const FILLER_WORDS = new Set(['project', 'projects', 'compound']);
+/** Latin words and digits of a text, folded: «مايباخ 6 (Maybach 6)» gives 6, maybach, 6. */
+export const latinWords = (s: string) => digits(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/**
+ * The catalogue keeps one name field, «مايباخ ألتيميت لاكشري (Maybach Ultimate Luxury)» (lab 16 Dec, L1): a Latin
+ * query is also compared as written with the name's own Latin words, in order, whole words. Words of 1-2 letters
+ * are left out; a query of generic words only must be the whole Latin name ("The Park"), never part of one.
+ */
+function latinWordsMatch(queryWords: string[], name: string, strict = false): boolean {
+    const nameWords = latinWords(name);
+    if (!nameWords.length) return false;
+    const q = queryWords.flatMap(latinWords).filter(w => /^[0-9]+$/.test(w) || w.length >= 3)
+        .filter(w => strict || !FILLER_WORDS.has(w) || nameWords.includes(w));
+    if (!q.length) return false;
+    if (!q.some(w => !/^[0-9]+$/.test(w) && !GENERIC_WORDS.has(w)))
+        return q.join(' ') === nameWords.filter(w => w.length >= 3 || /^[0-9]+$/.test(w)).join(' ');
+    let i = 0;
+    for (const w of nameWords) if (w === q[i]) i++;
+    return i === q.length;
+}
+/**
+ * The projects a customer's name names. A name matched as written (Arabic letters, or the English words in the
+ * brackets) wins over one matched only by its sound outline: "Binghatti Elite" is one project, not every
+ * «بن غاطي» whose outline it contains (real catalogue, 16 Dec).
+ */
+export function matchProjects<T extends { name: string }>(query: string, projects: T[]): T[] {
+    const written = (strict: boolean) => projects.filter(p => queryParts(query).some(part => part.arabic
+        ? fold(part.words.join(' ')).length >= 2 && fold(p.name).includes(fold(part.words.join(' ')))
+        : latinWordsMatch(part.words, p.name, strict)));
+    // Every word as written first ("Project Maybach" is a name), then without "project" ("Maybach project").
+    for (const found of [written(true), written(false)]) if (found.length) return found;
+    return projects.filter(p => projectNameMatches(query, p.name));
+}
 /** True when the customer's name for a project names this project. */
 export function projectNameMatches(query: string, name: string): boolean {
     const nameWords = name.split(/\s+/).filter(Boolean);
     const nameFolded = fold(name), nameOutline = arabicOutline(nameWords);
     return queryParts(query).some(part => {
         if (part.arabic && nameFolded.includes(fold(part.words.join(' '))) && fold(part.words.join(' ')).length >= 2) return true;
+        if (!part.arabic && latinWordsMatch(part.words, name)) return true;
+        // Generic words alone ("Park", "the tower") are not compared by sound either: «ذا بارك» is not every park.
+        if (!part.arabic && !latinWords(part.words.join(' ')).some(w => w.length >= 3 && !/^[0-9]+$/.test(w) && !GENERIC_WORDS.has(w))) return false;
         const outline = part.arabic ? arabicOutline(part.words) : latinOutline(part.words);
         // A short outline would match too much: it must then be the whole name.
         return outline.length >= 3 ? nameOutline.includes(outline) : outline.length > 0 && outline === nameOutline;

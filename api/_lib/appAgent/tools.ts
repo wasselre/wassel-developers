@@ -1,5 +1,5 @@
 import type { AgentAction, AgentContext, SearchCriteria } from '../../../src/lib/whatsappAgent/types.js';
-import { fittingUnits, fold, projectNameMatches, sameUnitCode, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
+import { fittingUnits, fold, latinWords, matchProjects, sameUnitCode, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
 import { customerSaidIt, decideHandover } from './handover.js';
 import { DEFAULT_ASSISTANT_SETTINGS, type HandoverTrigger } from '../../../src/lib/whatsappAgent/settings.js';
 import { offsetText, visitTimezone } from '../../../src/lib/whatsappAgent/rules.js';
@@ -37,6 +37,9 @@ export function partialName(query: string, name: string): boolean {
     const words = fold(name).split(/\s*\(|\s+[-–|]\s+/)[0]!.split(/\s+/).filter(Boolean);
     if (/\s/.test(q) || words.length < 2) return false;
     const key = (w: string) => w.replace(/^ال(?=.{2,})/, '');
+    // The English name in the brackets counts the same way: "Hills" alone is only part of "Binghatti Hills".
+    const latin = latinWords(fold(name).match(/\(([^)]*)\)/)?.[1] ?? '');
+    if (latin.length >= 2 && /^[a-z0-9]+$/.test(q) && q !== latin[0] && latin.slice(1).includes(q)) return true;
     return key(q) !== key(words[0]!) && words.slice(1).some(w => key(w) === key(q));
 }
 const HANDOFF_REASONS = ['person_ask', 'complaint', 'negotiation', 'reservation', 'financing', 'on_site', 'multi_unit', 'broker', 'not_buying', 'other'] as const;
@@ -309,7 +312,7 @@ export class TurnTools {
             if (typeof input2.project_name === 'string') {
                 const q = text(input2, 'project_name', 160);
                 delete input2.project_name;
-                const found = this.ctx.projects.filter(p => projectNameMatches(q, p.name));
+                const found = matchProjects(q, this.ctx.projects);
                 if (!found.length)
                     throw new ToolHint(`No approved project is named "${q}". Search without project_name, or say this is not one of the company's projects.`);
                 if (found.length > 1 && !input2.project_id) {
@@ -366,7 +369,7 @@ export class TurnTools {
         }
         if (name === 'find_project') {
             const q = text(input, 'name', 160);
-            const found = this.ctx.projects.filter(p => projectNameMatches(q, p.name));
+            const found = matchProjects(q, this.ctx.projects);
             const result = { matches: found.map(p => ({ id: p.id, name: p.name })), ambiguous: found.length > 1 };
             this.facts.push(result);
             return result;

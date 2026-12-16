@@ -16,6 +16,9 @@ describe('English floor words (CEO, 16 Dec)', () => {
   it('a penthouse is the top floor, worked out (review 2)', () => {
     expect(appFloor('Penthouse').top).toBe(true);
   });
+  it.each([['دور3', '3'], ['ط3', '3'], ['ط 3', '3'], ['الدور رقم 3', '3'], ['3F', '3'], ['3/F', '3'], ['Floor-3', '3'], ['الطابق ٣', '3']])('the short form %s is still floor %s (release verifier)', (word, floor) => {
+    expect(appFloor(word).value).toBe(floor);
+  });
   it('still reads G+2 and Arabic numbered floors', () => {
     expect(appFloor('G+2').value).toBe('2');
     expect(appFloor('الدور 3').value).toBe('3');

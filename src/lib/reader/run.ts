@@ -6,6 +6,7 @@
  * the AI steps for the rest of the run; the pages code read are still proposed.
  */
 import { fuse, type SourcePage } from './core/fuse';
+import { withPriceColumn } from './core/priceColumn';
 import { readPdf, type PageResult, type VisionCounts, type VisionUnit } from './core/pipeline';
 import { pageJpeg, readerStep, ReaderStepError } from './api';
 import { proposalsToRows, type ReadContext } from './apply';
@@ -75,7 +76,10 @@ export async function readFiles(input: {
   let rows: ReaderRow[] = [];
 
   const rebuild = (): void => {
-    rows = [...proposalsToRows(fuse(sources), ctx), ...sheetRowsAll];
+    // Prices the AI left empty on some pages of a long table come from that table's price column (CEO, 16 Dec).
+    const filled = withPriceColumn(sources);
+    for (const { fileId, page } of filled) for (const u of page.visionUnits ?? []) if (u.price_from_column && u.price_includes_tax) ctx.taxIncluded.add(`${fileId}:${page.pageNumber}:${u.printed_row}`);
+    rows = [...proposalsToRows(fuse(filled), ctx), ...sheetRowsAll];
     input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped, retryAt });
   };
 

@@ -192,6 +192,9 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   ...SETUP_PAGE_GRANTS,
   // Settings → File AI (Sales V1 S5): its own keys, seeded to the roles that review file AI (migration 20261116500000).
   settings_file_ai: { kind: 'technical', key: 'files.ai_settings_view', or: [['technical', 'files.ai_settings_manage']] },
+  // Settings → Online payments → Payment account documents: its own keys, seeded only to the Technical roles that pay
+  // Wassel by card (migration 20261228600000); editing needs payments.documents.edit (checked by the page and the server).
+  settings_payment_documents: { kind: 'technical', key: 'payments.documents.view', or: [['technical', 'payments.documents.edit']] },
 };
 
 /** Every app page decided by workspace permissions. */

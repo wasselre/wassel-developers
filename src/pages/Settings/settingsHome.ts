@@ -9,12 +9,12 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, Building2, Compass, DatabaseBackup, FileText, Film, FolderOpen, Globe, Hammer, HeartPulse, Languages,
+  Activity, Building2, Compass, DatabaseBackup, FileCheck, FileText, Film, FolderOpen, Globe, Hammer, HeartPulse, Languages,
   ListChecks, ListOrdered, MapPin, Megaphone, MessageCircle, PhoneCall, ScanText, ScrollText, Sparkles, Users, Wallet, Zap,
 } from 'lucide-react';
 import { backupsAddonCapability } from '@/lib/isolation/backupsAddon';
 
-export type SettingsGroupId = 'company' | 'team' | 'channels' | 'ai' | 'site' | 'billing' | 'advanced';
+export type SettingsGroupId = 'company' | 'team' | 'channels' | 'ai' | 'site' | 'billing' | 'payments' | 'advanced';
 
 export interface SettingsGroup {
   id: SettingsGroupId;
@@ -29,6 +29,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'ai', ar: 'الذكاء الاصطناعي والملفات', en: 'AI and files' },
   { id: 'site', ar: 'الموقع والتسويق', en: 'Website and marketing' },
   { id: 'billing', ar: 'الباقة والفوترة', en: 'Plan and billing' },
+  { id: 'payments', ar: 'الدفع الإلكتروني', en: 'Online payments' },
   { id: 'advanced', ar: 'متقدم', en: 'Advanced' },
 ];
 
@@ -80,6 +81,9 @@ export const CARDS: SettingsItem[] = [
 
   { ar: 'الباقة والاستخدام', en: 'Plan and usage', icon: Wallet, route: '/settings/plan', page: 'settings_plan', group: 'billing',
     descAr: 'الرصيد والاشتراكات والتخزين وكشوف الحساب', descEn: 'Balance, subscriptions, storage and statements' },
+
+  { ar: 'مستندات حساب الدفع', en: 'Payment account documents', icon: FileCheck, route: '/settings/online-payments/documents', page: 'settings_payment_documents', group: 'payments', service: '/api/payments/documents',
+    descAr: 'أوراق الشركة لتفعيل الدفع الإلكتروني ومراجعتها', descEn: 'The company papers that activate online payments, and their review' },
 
   { ar: 'سير العمل', en: 'Workflows', icon: Zap, route: '/workflow', page: 'workflows', group: 'advanced',
     descAr: 'إجراءات تعمل وحدها عند إضافة سجل أو تعديله', descEn: 'Actions that run by themselves when a record is added or changed' },

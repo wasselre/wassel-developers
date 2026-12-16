@@ -1,0 +1,142 @@
+/**
+ * The words of the payment account documents page, Arabic first. No provider name, no fee and no price: the account is
+ * «حساب الدفع» and the company that reviews it «مزود الدفع» (docs/payments-documents.md).
+ */
+import type { PageModel, PaperStatus, ProviderStatus, StepBlock } from '@/lib/payments/status';
+
+export type Lang = 'ar' | 'en';
+
+const ar = {
+  title: 'مستندات حساب الدفع', crumbSettings: 'الإعدادات', crumbPayments: 'الدفع الإلكتروني',
+  help: 'ليستقبل الدفع الإلكتروني من عملائكم، يراجع مزود الدفع أوراق الشركة. المطلوب يحدده مزود الدفع لكل شركة، ويظهر هنا مع حالته. بعد رفعها أرسلها للمراجعة، ثم يوقّع المالك العقد عبر نفاذ فيُفعَّل الحساب.',
+  helpPrivacy: 'أرقام الهوية والآيبان وتواريخ الميلاد والجوالات تُحفظ لترسل إلى مزود الدفع فقط، ولا تظهر كاملة لأحد هنا.',
+  status: {
+    not_opened: 'لم يُفتح بعد', pending: 'قيد الإعداد', missing_docs: 'تنقصه مستندات', under_review: 'قيد المراجعة',
+    semi_active: 'مفعّل جزئياً', active: 'مفعّل', hold: 'موقوف مؤقتاً', rejected: 'مرفوض', disabled: 'معطّل',
+  } as Record<ProviderStatus, string>,
+  paper: { missing: 'ناقص', needs_new: 'يحتاج ملفاً جديداً', uploaded: 'تم الرفع', accepted: 'مقبول' } as Record<PaperStatus, string>,
+  missingOf: (n: number, total: number) => `ناقص ${n} من ${total}`,
+  figuresLabel: 'أرقام المستندات',
+  figures: {
+    uploaded: 'تم الرفع', needsNew: 'يحتاج ملفاً جديداً', missing: 'ناقص', accepted: 'مقبول',
+    ofTotal: (n: number) => `من ${n} يطلبها مزود الدفع`, acceptedHint: 'تُقبل كلها عند تفعيل الحساب',
+  },
+  papers: 'المستندات', papersHelp: 'يطلب مزود الدفع هذه المستندات لشركتكم. لكل مستند بيانات تُكتب وملف يُرفع. إن طلب ملفاً جديداً يظهر السبب تحت المستند.',
+  formats: 'PDF أو PNG أو JPEG أو WEBP',
+  cols: { paper: 'المستند', details: 'البيانات والملف', status: 'الحالة', action: 'الإجراء' },
+  required: 'مطلوب', requiredEach: 'مطلوب لكل واحد', optional: 'إضافي', nothingYet: 'لم يُرفع بعد', noDetails: 'بلا بيانات مكتوبة',
+  upload: 'ارفع', replace: 'ارفع بديلاً', view: 'عرض', change: 'تغيير', needEdit: 'الرفع يحتاج صلاحية «رفع مستندات حساب الدفع».',
+  reasonFrom: 'السبب من مزود الدفع:', publicPage: 'الصفحة العامة',
+  stepsTitle: 'الخطوات',
+  steps: { documents: 'المستندات', review: 'أرسل للمراجعة', sign: 'وقّع عبر نفاذ', active: 'الحساب مفعّل' },
+  docsLine: (m: PageModel) => `${m.counts.uploaded + (m.counts.accepted ?? 0)} من ${m.counts.total} جاهزة`
+    + (m.counts.needsNew ? ` · ${m.counts.needsNew} يحتاج ملفاً جديداً` : '') + (m.counts.missing ? ` · ${m.counts.missing} ناقص` : ''),
+  reviewHint: 'ترسل المستندات كلها معاً لمزود الدفع', sentOn: (d: string) => `أُرسلت ${d}`,
+  signHint: 'يجهّز مزود الدفع العقد بعد المراجعة، ويصل الطلب إلى جوال المالك المرتبط بهويته', signed: 'وُقّع العقد',
+  activeHint: 'تُقبل المستندات كلها عند التفعيل', activeNow: 'يستقبل الحساب الدفع الإلكتروني',
+  send: 'أرسل للمراجعة', sign: 'وقّع عبر نفاذ', refresh: 'تحديث الحالة', working: 'انتظر حتى ينتهي الإجراء الجاري.',
+  block: {
+    not_opened: () => 'حساب الدفع لم يُفتح بعد.',
+    no_edit: () => 'الإرسال يحتاج صلاحية «رفع مستندات حساب الدفع».',
+    missing: (m: PageModel) => `بعد رفع ${m.counts.missing} ${m.counts.missing === 1 ? 'مستند ناقص' : 'مستندات ناقصة'}.`,
+    needs_new: (m: PageModel) => `بعد رفع ${m.counts.needsNew === 1 ? 'الملف الجديد المطلوب' : `${m.counts.needsNew} ملفات جديدة مطلوبة`}.`,
+    waiting_review: () => 'أُرسلت للمراجعة؛ ننتظر رد مزود الدفع.',
+    nothing_new: () => 'لا جديد لإرساله الآن.',
+    closed: () => 'لا إرسال الآن: انظر حالة الحساب أعلاه.',
+    after_review: () => 'بعد المراجعة يصل رابط التوقيع هنا.',
+    signed: () => 'وُقّع العقد.',
+    after_signing: () => 'بعد التوقيع.',
+  } as Record<StepBlock, (m: PageModel) => string>,
+  blocked: {
+    hold: 'أوقف مزود الدفع التحويلات مؤقتاً. لا شيء مطلوب منك الآن؛ تتواصل وصل معه وتبلغك.',
+    rejected: 'رفض مزود الدفع الحساب. تواصل مع وصل لنراجع الأسباب معك.',
+    disabled: 'عُطّل حساب الدفع. تواصل مع وصل لنعرف السبب.',
+  },
+  viewOnly: 'للعرض فقط: الرفع والإرسال يحتاجان صلاحية «رفع مستندات حساب الدفع».',
+  review: 'مراجعة مزود الدفع', reviewHelp: 'يراجع مزود الدفع المستندات والصفحة العامة للشركة معاً، ويرد بحالة الحساب وملاحظاته. اضغط «تحديث» لقراءة آخر رد.',
+  reviewNotes: 'ملاحظات المستندات', none: 'لا شيء', notes: (n: number) => (n === 1 ? 'ملاحظة واحدة' : `${n} ملاحظات`), noNotes: 'لا ملاحظات',
+  lastRead: 'آخر قراءة', never: 'لم تُقرأ بعد',
+  empty: 'لم يُفتح حساب الدفع بعد. تفتحه وصل لدى مزود الدفع، ثم تظهر هنا المستندات التي يطلبها.',
+  emptyOpened: 'فُتح حساب الدفع. اضغط «تحديث الحالة» لتظهر المستندات التي يطلبها مزود الدفع.',
+  noAccess: 'هذه الصفحة لمن يملك صلاحية مستندات حساب الدفع.', grantedBy: 'مدير الإعدادات التقنية',
+  loadFailed: 'تعذّر تحميل مستندات حساب الدفع. لم يتغير شيء.', failed: 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.',
+};
+
+type Texts0 = typeof ar;
+
+const en: Texts0 = {
+  title: 'Payment account documents', crumbSettings: 'Settings', crumbPayments: 'Online payments',
+  help: "To take online payments from your customers, the payment provider reviews the company's papers. The provider decides what each company needs; it shows here with its state. Once uploaded, send them for review; then the owner signs the contract through Nafath and the account is activated.",
+  helpPrivacy: 'ID numbers, IBANs, dates of birth and mobiles are kept only to be sent to the payment provider, and no one sees them whole here.',
+  status: {
+    not_opened: 'Not opened yet', pending: 'Being set up', missing_docs: 'Papers needed', under_review: 'Under review',
+    semi_active: 'Partly active', active: 'Active', hold: 'On hold', rejected: 'Refused', disabled: 'Disabled',
+  },
+  paper: { missing: 'Missing', needs_new: 'Needs a new file', uploaded: 'Uploaded', accepted: 'Accepted' },
+  missingOf: (n, total) => `${n} of ${total} missing`,
+  figuresLabel: 'Document figures',
+  figures: {
+    uploaded: 'Uploaded', needsNew: 'Needs a new file', missing: 'Missing', accepted: 'Accepted',
+    ofTotal: (n) => `of ${n} the provider asks for`, acceptedHint: 'All accepted once the account is active',
+  },
+  papers: 'Documents', papersHelp: 'The payment provider asks for these papers for your company. Each has details to type and a file to upload. If it asks for a new file, the reason shows under the paper.',
+  formats: 'PDF, PNG, JPEG or WEBP',
+  cols: { paper: 'Document', details: 'Details and file', status: 'State', action: 'Action' },
+  required: 'Required', requiredEach: 'Required for each', optional: 'Extra', nothingYet: 'Not uploaded yet', noDetails: 'No typed details',
+  upload: 'Upload', replace: 'Upload new', view: 'View', change: 'Change', needEdit: 'Uploading needs the permission "Upload the payment account\'s documents".',
+  reasonFrom: 'The payment provider says:', publicPage: 'Public page',
+  stepsTitle: 'Steps',
+  steps: { documents: 'Documents', review: 'Send for review', sign: 'Sign with Nafath', active: 'Account active' },
+  docsLine: (m) => `${m.counts.uploaded + (m.counts.accepted ?? 0)} of ${m.counts.total} ready`
+    + (m.counts.needsNew ? ` · ${m.counts.needsNew} need a new file` : '') + (m.counts.missing ? ` · ${m.counts.missing} missing` : ''),
+  reviewHint: 'All papers go to the payment provider together', sentOn: (d) => `Sent ${d}`,
+  signHint: "The provider prepares the contract after review; the request reaches the owner's mobile linked to their ID", signed: 'Contract signed',
+  activeHint: 'All papers are accepted on activation', activeNow: 'The account takes online payments',
+  send: 'Send for review', sign: 'Sign with Nafath', refresh: 'Check the status', working: 'Wait for the current action to finish.',
+  block: {
+    not_opened: () => 'The payment account is not opened yet.',
+    no_edit: () => 'Sending needs the permission "Upload the payment account\'s documents".',
+    missing: (m) => `After uploading ${m.counts.missing} missing ${m.counts.missing === 1 ? 'paper' : 'papers'}.`,
+    needs_new: (m) => `After uploading ${m.counts.needsNew === 1 ? 'the new file asked for' : `${m.counts.needsNew} new files asked for`}.`,
+    waiting_review: () => 'Sent for review; waiting for the payment provider.',
+    nothing_new: () => 'Nothing new to send now.',
+    closed: () => 'Nothing can be sent now: see the account state above.',
+    after_review: () => 'After the review, the signing link arrives here.',
+    signed: () => 'The contract is signed.',
+    after_signing: () => 'After signing.',
+  },
+  blocked: {
+    hold: 'The payment provider has paused transfers. Nothing is needed from you now; Wassel is in touch with it and will tell you.',
+    rejected: 'The payment provider refused the account. Contact Wassel and we will go through the reasons with you.',
+    disabled: 'The payment account is disabled. Contact Wassel to find out why.',
+  },
+  viewOnly: 'View only: uploading and sending need the permission "Upload the payment account\'s documents".',
+  review: 'Payment provider review', reviewHelp: "The payment provider reviews the papers and the company's public page together, and answers with the account's state and its notes. Press Refresh to read its latest answer.",
+  reviewNotes: 'Notes on papers', none: 'None', notes: (n) => (n === 1 ? 'One note' : `${n} notes`), noNotes: 'No notes',
+  lastRead: 'Last read', never: 'Not read yet',
+  empty: 'The payment account is not opened yet. Wassel opens it with the payment provider; then the papers it asks for show here.',
+  emptyOpened: 'The payment account is opened. Press "Check the status" to see the papers the payment provider asks for.',
+  noAccess: 'This page is for people with the payment account documents permission.', grantedBy: 'the technical settings admin',
+  loadFailed: 'The payment account documents could not be loaded. Nothing changed.', failed: 'The request did not complete. Nothing changed; try again.',
+};
+
+export const T = { ar, en };
+export type Texts = Texts0;
+
+/** The upload pop-up's words. */
+export const U = {
+  ar: {
+    title: (name: string) => `ارفع: ${name}`, save: 'حفظ ورفع', saveOnly: 'حفظ', cancel: 'إلغاء', file: 'الملف',
+    hint: 'PDF أو PNG أو JPEG أو WEBP · حتى 4 ميجابايت', current: (name: string) => `الملف الحالي: ${name}. يبقى إن لم تختر ملفاً جديداً.`,
+    chosen: 'الملف المختار', another: 'اختر ملفاً آخر', needFile: 'اختر الملف أولاً.', uploading: (p: number) => `يُرفع ${p}%`,
+    keep: (masked: string) => `محفوظ: ${masked}. اتركه فارغاً للإبقاء عليه.`, saved: 'تم الحفظ', wait: 'انتظر حتى ينتهي الرفع.',
+    notSaved: 'لم يُحفظ. بياناتك ما زالت هنا.', reason: 'المطلوب:', example: 'مثال:',
+  },
+  en: {
+    title: (name: string) => `Upload: ${name}`, save: 'Save and upload', saveOnly: 'Save', cancel: 'Cancel', file: 'File',
+    hint: 'PDF, PNG, JPEG or WEBP · up to 4 MB', current: (name: string) => `Current file: ${name}. It stays unless you choose a new one.`,
+    chosen: 'Chosen file', another: 'Choose another file', needFile: 'Choose the file first.', uploading: (p: number) => `Uploading ${p}%`,
+    keep: (masked: string) => `Saved: ${masked}. Leave empty to keep it.`, saved: 'Saved', wait: 'Wait for the upload to finish.',
+    notSaved: 'Not saved. Your details are still here.', reason: 'Asked for:', example: 'For example:',
+  },
+};

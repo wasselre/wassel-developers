@@ -1,0 +1,124 @@
+/* Settings → Online payments → Payment account documents: a record page (P13.K1) built from the standard pieces; only
+   the papers table, the phone cards and the upload pop-up's file part are drawn here, with the standard tokens. */
+.pay-docs {
+  font-family: var(--standard-font-family);
+  color: var(--standard-shade);
+  background: var(--standard-cream);
+  padding: var(--standard-space-24) var(--standard-space-32);
+  line-height: var(--standard-line-interface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  min-width: 0;
+}
+.pay-docs--phone { padding: var(--standard-space-16); }
+
+.pay-docs__box {
+  background: var(--standard-white);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  padding: var(--standard-space-16) var(--standard-space-16) var(--standard-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+}
+.pay-docs__box-head { display: flex; align-items: center; gap: var(--standard-space-8); flex-wrap: wrap; min-width: 0; }
+.pay-docs__box-head h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); }
+.pay-docs__count { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }
+.pay-docs__formats { margin-inline-start: auto; }
+.pay-docs__quiet { display: block; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+
+/* One compact line: a warning that applies now, a view-only notice, the public page (P13.S7.3, S7.4). */
+.pay-docs__line {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-sand);
+  --standard-button-off-words: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  overflow-wrap: anywhere;
+}
+.pay-docs__line--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.pay-docs__reason {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The papers table on a computer: rows 56-64 px, the status in its own column (P13.S5.1, S5.2). */
+.pay-docs__table-wrap { overflow-x: auto; min-width: 0; }
+.pay-docs__table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+.pay-docs__table thead th {
+  block-size: 40px;
+  padding: 0 var(--standard-space-8);
+  text-align: start;
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  color: var(--standard-earth);
+  border-block-end: 1px solid var(--standard-divider-10);
+}
+.pay-docs__table thead th:nth-child(1) { inline-size: 25%; }
+.pay-docs__table thead th:nth-child(2) { inline-size: 31%; }
+.pay-docs__table thead th:nth-child(3) { inline-size: 17%; }
+.pay-docs__table tbody th,
+.pay-docs__table tbody td { padding: var(--standard-space-8); text-align: start; vertical-align: middle; font-weight: var(--standard-weight-medium); min-width: 0; }
+.pay-docs__group { border-block-end: 1px solid var(--standard-divider-10); }
+.pay-docs__group > tr:first-child { block-size: 60px; }
+.pay-docs__reason-row td { padding-block-start: 0; }
+.pay-docs__name { display: block; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.pay-docs__details { display: block; font-size: var(--standard-text-14); color: var(--standard-earth); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-docs__file { display: block; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-docs__action { text-align: end; }
+.pay-docs__row-actions { display: flex; gap: var(--standard-space-8); justify-content: flex-end; flex-wrap: nowrap; }
+
+/* Phone: one card per paper, those that need the person first (P13.S9.4). */
+.pay-docs__cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--standard-space-8); }
+.pay-docs__card {
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  padding: var(--standard-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+.pay-docs__card--act { border-color: var(--standard-border-30); }
+.pay-docs__card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-8); min-width: 0; }
+.pay-docs__card-name { min-width: 0; }
+.pay-docs__card-name h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.pay-docs__card .pay-docs__row-actions { justify-content: flex-start; }
+
+/* The provider's review: label and value pairs (P13.S4.3). */
+.pay-docs__pairs { margin: 0; display: flex; flex-direction: column; }
+.pay-docs__pairs > div {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12);
+  min-block-size: 44px; border-block-end: 1px solid var(--standard-divider-10);
+}
+.pay-docs__pairs > div:last-child { border-block-end: 0; }
+.pay-docs__pairs dt { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.pay-docs__pairs dd { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); text-align: end; }
+
+/* The upload pop-up. */
+.pay-docs__upload { display: flex; flex-direction: column; gap: var(--standard-space-16); min-width: 0; }
+.pay-docs__fields { min-width: 0; }
+.pay-docs__field { display: flex; flex-direction: column; gap: var(--standard-space-4); min-width: 0; }
+.pay-docs__keep { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); }
+.pay-docs__field-error { margin: 0; color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.pay-docs__file-pick { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.pay-docs__file-pick h3 { margin: 0; font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.pay-docs__chosen { display: flex; flex-direction: column; gap: var(--standard-space-8); padding: var(--standard-space-12); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-12); }
+.pay-docs__chosen-name { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.pay-docs__progress { position: relative; display: flex; flex-direction: column; gap: var(--standard-space-4); }
+.pay-docs__progress > span:first-child { display: block; block-size: 8px; border-radius: var(--standard-radius-chip); background: var(--standard-earth); }
+.pay-docs__progress::before {
+  content: ''; position: absolute; inset-inline: 0; inset-block-start: 0; block-size: 8px;
+  border-radius: var(--standard-radius-chip); background: var(--standard-sand); z-index: 0;
+}
+.pay-docs__progress > span:first-child { position: relative; z-index: 1; }
+.pay-docs__progress-words { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); }

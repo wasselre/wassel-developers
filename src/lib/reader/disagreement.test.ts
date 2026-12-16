@@ -99,3 +99,20 @@ describe('business review round 4', () => {
     expect(row!.alternatives?.priceBeforeTax?.map((a) => a.value)).toEqual([1000000, 1200000]);
   });
 });
+
+describe('business review round 5', () => {
+  it('a later price in the other tax form that differs raises two_prices and is not copied in (B1)', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1000000, priceWithTax: null }, sources: { priceBeforeTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: null, priceWithTax: 1380000 }, sources: { priceWithTax: src('new.pdf'), row: src('new.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['new.pdf']), false, 15);
+    expect(row!.flags).toContain('two_prices');
+    expect(row!.values.priceWithTax).toBeNull();
+    expect(row!.alternatives?.priceBeforeTax?.map((a) => a.value)).toEqual([1000000, 1200000]);
+  });
+  it('the same price in the other tax form raises nothing', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1000000, priceWithTax: null }, sources: { priceBeforeTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: null, priceWithTax: 1150000 }, sources: { priceWithTax: src('new.pdf'), row: src('new.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['new.pdf']), false, 15);
+    expect(row!.flags).not.toContain('two_prices');
+  });
+});

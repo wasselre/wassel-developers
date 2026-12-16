@@ -71,9 +71,12 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   // Fields where two sources disagreed and the person picked one of their values.
   const [decided, setDecided] = useState<RowField[]>(() => row?.decided ?? []);
   // The values the person chose between, so a pick is not applied to a list a running reading changed since (r4, 4).
-  const [pickedFrom] = useState<ReaderRow['alternatives']>(() => row?.alternatives);
+  const [pickedFrom, setPickedFrom] = useState<ReaderRow['alternatives']>(() => row?.alternatives);
+  // The list a pick or a typed value was made on: recorded at that moment, not when the editor opened (r5, S1).
+  const markList = (field: RowField): void => setPickedFrom({ ...(pickedFrom ?? {}), [field]: row?.alternatives?.[field] });
   if (!row) return null;
   const pick = (field: RowField, value: string): void => {
+    markList(field);
     setDraft({ ...draft, [field]: value });
     if (!decided.includes(field)) setDecided([...decided, field]);
   };
@@ -100,9 +103,10 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
         label={`${t.keepThis}: ${optionsFor(row, field, t, language)[0]?.label.split(' · ')[0] ?? ''}`}
         description={reasonFor(field)}
         // Ticked only while the box still holds the value read: typing another value is a decision of its own (r4, 3).
-        checked={decided.includes(field) && (draft[field] ?? '') === asText(row.values[field])}
+        checked={decided.includes(field) && (NUMBER_FIELDS.includes(field) ? asNumber(draft[field] ?? '') === row.values[field] : (draft[field] ?? '') === asText(row.values[field]))}
         onChange={(on: boolean) => {
           // Keeping the value read puts it back in the box, so what is ticked is what is saved (UI review r3).
+          markList(field);
           if (on) setDraft({ ...draft, [field]: asText(row.values[field]) });
           setDecided(on ? [...decided.filter((f) => f !== field), field] : decided.filter((f) => f !== field));
         }}
@@ -158,8 +162,8 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
           {ordered([...TEXT_FIELDS, ...NUMBER_FIELDS]).map((field) => (
             <div key={field} className={wide(field)}>
               {NUMBER_FIELDS.includes(field)
-                ? <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
-                : <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} dir="auto" error={fieldProblem(field)} />}
+                ? <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => { markList(field); setDraft({ ...draft, [field]: v }); }} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
+                : <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => { markList(field); setDraft({ ...draft, [field]: v }); }} dir="auto" error={fieldProblem(field)} />}
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
               {choice(field)}
             </div>

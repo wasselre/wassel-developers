@@ -54,6 +54,8 @@ export interface BuiltPack {
   missing: EvidenceItem[];
   /** Proof files that could not be read from storage (named in the summary). */
   unreadable: number;
+  /** Proof files left out to keep the pack under PACK_MAX_BYTES (named in the summary). */
+  leftOut: number;
   entries: string[];
 }
 
@@ -69,6 +71,8 @@ const DELIVERY_WORDS: Record<string, string> = {
   service_delivered: 'Service delivered · سُلّمت الخدمة',
 };
 const MISSING = 'MISSING · ناقص';
+/** The most the proof files of one pack may add up to (ten 3 MB files fit). */
+export const PACK_MAX_BYTES = 30 * 1024 * 1024;
 
 /** "2026-12-10 08:59 UTC": a date the provider's team reads the same anywhere. */
 export function packTime(iso: string | null | undefined): string | null {
@@ -114,7 +118,8 @@ function itemValue(item: EvidenceItem, pack: PackData): string | null {
   }
 }
 
-export function packSummary(pack: PackData, missing: readonly EvidenceItem[], proofFiles: readonly string[], unreadable: readonly string[], now: Date): string {
+export function packSummary(pack: PackData, missing: readonly EvidenceItem[], proofFiles: readonly string[], unreadable: readonly string[], now: Date,
+  leftOut: readonly string[] = []): string {
   const lines: string[] = [
     'Dispute evidence pack · ملف إثبات الاعتراض',
     `Prepared · أُعد: ${packTime(now.toISOString())}`,
@@ -141,6 +146,9 @@ export function packSummary(pack: PackData, missing: readonly EvidenceItem[], pr
   }
   if (unreadable.length) {
     lines.push('', `Files that could not be read · ملفات تعذّرت قراءتها: ${unreadable.join(', ')}`);
+  }
+  if (leftOut.length) {
+    lines.push('', `Left out to keep the pack under ${PACK_MAX_BYTES / 1024 / 1024} MB; they stay in the app · لم تُضمَّن حتى يبقى الملف دون ${PACK_MAX_BYTES / 1024 / 1024} ميجابايت، وهي باقية في التطبيق: ${leftOut.join(', ')}`);
   }
   lines.push('');
   return lines.join('\r\n');
@@ -170,6 +178,8 @@ export async function buildDisputePack(pack: PackData, readFile: (path: string) 
   const files: ZipEntry[] = [];
   const proofNames: string[] = [];
   const unreadable: string[] = [];
+  const leftOut: string[] = [];
+  let total = 0;
   let n = 0;
   for (const proof of pack.proofs) {
     if (!proof.path) continue;
@@ -177,15 +187,20 @@ export async function buildDisputePack(pack: PackData, readFile: (path: string) 
     const ext = proof.path.split('.').pop() ?? 'bin';
     const base = safeName(proof.file_name?.replace(/\.[^.]+$/, ''), 'file');
     const name = `04-proof-${String(n).padStart(2, '0')}-${base}.${ext}`;
+    // A proof that would take the pack past its limit is left out and named, never cut.
+    if (total + (proof.file_size ?? 0) > PACK_MAX_BYTES) { leftOut.push(proof.file_name ?? name); continue; }
     try {
-      files.push({ name, bytes: await readFile(proof.path) });
+      const bytes = await readFile(proof.path);
+      if (total + bytes.length > PACK_MAX_BYTES) { leftOut.push(proof.file_name ?? name); continue; }
+      total += bytes.length;
+      files.push({ name, bytes });
       proofNames.push(name);
     } catch {
       unreadable.push(proof.file_name ?? name);
     }
   }
   const entries: ZipEntry[] = [
-    { name: '00-summary.txt', bytes: encoder.encode(`﻿${packSummary(pack, missing, proofNames, unreadable, now)}`) },
+    { name: '00-summary.txt', bytes: encoder.encode(`﻿${packSummary(pack, missing, proofNames, unreadable, now, leftOut)}`) },
     { name: '01-payment.json', bytes: encoder.encode(paymentJson(pack, missing)) },
     ...(pack.invoice ? [{ name: '02-invoice.json', bytes: encoder.encode(`${JSON.stringify(pack.invoice, null, 2)}\n`) }] : []),
     ...(pack.email ? [{ name: '03-confirmation-email.txt', bytes: encoder.encode(`﻿Sent · أُرسل: ${packTime(pack.email.sent_at)}\r\nTo · إلى: ${
@@ -198,6 +213,7 @@ export async function buildDisputePack(pack: PackData, readFile: (path: string) 
     fileName: `dispute-pack-${day}-${pack.payment_id.slice(0, 8)}.zip`,
     missing,
     unreadable: unreadable.length,
+    leftOut: leftOut.length,
     entries: entries.map((e) => e.name),
   };
 }

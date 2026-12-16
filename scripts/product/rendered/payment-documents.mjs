@@ -69,12 +69,12 @@ const W = {
   ar: { h1: 'مستندات حساب الدفع', needsNew: 'يحتاج ملفاً جديداً', missing: 'ناقص', uploaded: 'تم الرفع', accepted: 'مقبول', send: 'أرسل للمراجعة',
     sign: 'وقّع عبر نفاذ', upload: 'ارفع', reason: 'اسم صاحب الحساب في الشهادة', afterMissing: 'بعد رفع', refused: 'يُقبل ملف PDF', saved: 'تم الحفظ',
     uploading: 'يُرفع 60%', waiting: 'ننتظر رد مزود الدفع', publicPage: 'الصفحة العامة', empty: 'لم يُفتح حساب الدفع بعد', failed: 'تعذّر تحميل',
-    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', lock: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.', signQ: 'من يوقّع عن الشركة؟', poa: 'وكيل بصك وكالة', owner: 'المالك نفسه',
+    noAccess: 'هذه الصفحة لمن يملك', owner2: 'هوية المالك 2', lock: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.', signQ: 'من يوقّع عن الشركة؟', signedFixed: 'حُدّد عند فتح الحساب', refreshName: 'تحديث', poa: 'وكيل بصك وكالة', owner: 'المالك نفسه',
     poaPaper: 'صك الوكالة', profileLink: 'غيّرها من ملف الشركة', fromProfile: 'من ملف الشركة', noVat: 'لا يوجد الرقم الضريبي في ملف الشركة', cancelUpload: 'إلغاء الرفع', cancelled: 'أُلغي الرفع', replace: 'ارفع بديلاً', iban: 'شهادة الآيبان البنكي', saveUpload: 'حفظ ورفع', id: 'رقم الهوية أو الإقامة', mobile: 'الجوال المرتبط بالهوية' },
   en: { h1: 'Payment account documents', needsNew: 'Needs a new file', missing: 'Missing', uploaded: 'Uploaded', accepted: 'Accepted', send: 'Send for review',
     sign: 'Sign with Nafath', upload: 'Upload', reason: "account holder's name", afterMissing: 'After uploading', refused: 'Only a PDF', saved: 'Saved',
     uploading: 'Uploading 60%', waiting: 'waiting for the payment provider', publicPage: 'Public page', empty: 'The payment account is not opened yet', failed: 'could not be loaded',
-    noAccess: 'This page is for people', owner2: 'Owner ID 2', lock: 'Files go only to the payment provider for review.', signQ: 'Who signs for the company?', poa: 'A power of attorney', owner: 'The owner',
+    noAccess: 'This page is for people', owner2: 'Owner ID 2', lock: 'Files go only to the payment provider for review.', signQ: 'Who signs for the company?', signedFixed: 'Set when the account was opened', refreshName: 'Refresh', poa: 'A power of attorney', owner: 'The owner',
     poaPaper: 'Power of attorney', profileLink: 'Change in Company profile', fromProfile: 'from the Company profile', noVat: 'No VAT number in the Company profile', cancelUpload: 'Cancel the upload', cancelled: 'Upload cancelled', replace: 'Upload new', iban: 'Bank IBAN certificate', saveUpload: 'Save and upload', id: 'National ID or iqama number', mobile: 'Mobile linked to the ID' },
 };
 
@@ -124,6 +124,9 @@ async function checkBasics(page, label, width) {
   const cut = await page.locator('.standard-button, .standard-status-chip, .pay-docs__name, h1, h2, h3')
     .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim().slice(0, 40)));
   if (cut.length) throw new Error(`${label}: cut-off text ${cut.slice(0, 5).join(' | ')}`);
+  // Nothing in a table cell spills into the next one (a profile number and its link, a status chip).
+  const spill = await page.locator('.pay-docs__table td, .pay-docs__table th').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim().slice(0, 40)));
+  if (spill.length) throw new Error(`${label}: text spills out of a table cell: ${spill.slice(0, 3).join(' | ')}`);
   if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) throw new Error(`${label}: a browser dropdown or date box`);
   const body = await page.locator('body').innerText();
   if (/[٠-٩۰-۹]/.test(body)) throw new Error(`${label}: Arabic-Indic digits on screen`);
@@ -162,8 +165,15 @@ async function flows(page, origin, width, lang) {
   }
   // The lock line, the question of who signs, and the CR and VAT numbers read from the Company profile with the way to change them.
   await page.getByText(w.lock).waitFor();
-  await page.getByText(w.signQ).waitFor();
+  // Once opened, who signs is one read-only line: no cards above the list.
+  await page.getByText(w.signedFixed).waitFor();
+  if (await page.getByRole('radio').count()) throw new Error(`${label}: who-signs cards above the list after opening`);
   if (!await page.locator('.pay-docs__profile', { hasText: '7000000001' }).first().isVisible() || !await page.locator('.pay-docs__profile', { hasText: '300000000000003' }).first().isVisible()) throw new Error(`${label}: the CR and VAT numbers are not read from the Company profile`);
+  if (!phone) {
+    // On a computer a profile number and its link share one line (the VAT number is the longer one).
+    const lines = await page.locator('.pay-docs__table .pay-docs__profile').evaluateAll((els) => els.map((e) => { const [, num, link] = e.children; return num && link ? Math.abs(num.getBoundingClientRect().top - link.getBoundingClientRect().top) < 12 : true; }));
+    if (lines.includes(false)) throw new Error(`${label}: a profile number and its link are not on one line`);
+  }
   if (await page.getByRole('link', { name: w.profileLink }).count() < 2) throw new Error(`${label}: no way to change a number in the Company profile`);
   // Every step keeps its button on a phone too, greyed with its reason until it can be pressed (owner UI rule 3).
   const signStep = page.locator('.standard-stage-strip').getByRole('button', { name: w.sign });
@@ -174,13 +184,6 @@ async function flows(page, origin, width, lang) {
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `payment-documents-${lang}-${width}.png`), fullPage: true });
   }
-
-  // Who signs: a power of attorney adds its papers; back to the owner they go (nothing saved, so nothing kept).
-  await page.getByRole('radio', { name: new RegExp(w.poa) }).or(page.getByRole('button', { name: new RegExp(w.poa) })).first().click();
-  await page.waitForFunction((word) => [...document.querySelectorAll('.pay-docs__name, .pay-docs__card-name h3')].some((e) => e.textContent.trim() === word), w.poaPaper);
-  done.push(`power of attorney: ${await checkBasics(page, `${label}-poa`, width)}`);
-  await page.getByRole('radio', { name: new RegExp(w.owner) }).or(page.getByRole('button', { name: new RegExp(w.owner) })).first().click();
-  await page.waitForFunction((word) => ![...document.querySelectorAll('.pay-docs__name, .pay-docs__card-name h3')].some((e) => e.textContent.includes(word)), w.poaPaper);
 
   // Upload the missing owner's ID: the pop-up stands in the middle (a sheet on a phone), refuses a text file, saves a PNG.
   await page.getByRole('button', { name: `${w.upload}: ${w.owner2}` }).click();
@@ -236,6 +239,10 @@ async function flows(page, origin, width, lang) {
   await open(page, origin, width, lang, 'profile=no-vat');
   await page.getByText(w.noVat).first().waitFor();
   done.push(`no VAT in profile: ${await checkBasics(page, `${label}-no-vat`, width)}`);
+  // Without access to the Company profile its link is not offered.
+  await open(page, origin, width, lang, 'profileAccess=no');
+  await page.locator('h1').waitFor();
+  if (await page.getByRole('link', { name: w.profileLink }).count()) throw new Error(`${label}: the Company profile link shows without access`);
 
   // Needs a new file, with the public page's reasons on their own line.
   await open(page, origin, width, lang, 'state=needs-new');
@@ -251,6 +258,15 @@ async function flows(page, origin, width, lang) {
   // Empty, failed, no access, loading.
   await open(page, origin, width, lang, 'state=empty');
   await page.getByText(w.empty).waitFor();
+  // Before opening: who signs is asked (one card per row on a phone), saves on its own, and no refresh is offered.
+  await page.getByText(w.signQ).waitFor();
+  if (await page.getByRole('button', { name: w.refreshName }).count()) throw new Error(`${label}: a refresh before the account is opened`);
+  await page.getByRole('radio', { name: new RegExp(w.poa) }).click();
+  await page.getByRole('radio', { name: new RegExp(w.poa), checked: true }).waitFor();
+  if (phone) {
+    const boxes = await page.locator('.standard-choice-cards__card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+    if (new Set(boxes.map((b) => Math.round(b.left))).size !== 1 || boxes.some((b) => b.height > 72)) throw new Error(`${label}: who-signs cards are not one compact line each`);
+  }
   done.push(`empty: ${await checkBasics(page, `${label}-empty`, width)}`);
   await open(page, origin, width, lang, 'state=failed');
   await page.getByText(w.failed).waitFor();

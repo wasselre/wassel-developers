@@ -7,13 +7,14 @@
  *   ?send=fail        sending is refused by the payment provider, to show the failure banner
  *   ?signatory=commercial_contract|power_of_attorney   who signs (adds the signatory's papers)
  *   ?profile=no-vat   the Company profile has no VAT number
+ *   ?profileAccess=no the person may not open the Company profile (its link is hidden)
  * Nothing reaches Supabase, the payment provider or any network.
  */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useAppStore } from '@/stores/appStore';
-import PaymentDocumentsPage from '@/pages/Settings/PaymentDocuments/PaymentDocumentsPage';
+import { PaymentDocumentsPage } from '@/pages/Settings/PaymentDocuments/PaymentDocumentsPage';
 import { cancelledWords, PaymentDocumentsError, type PaymentDocumentsApi } from '@/lib/payments/api';
 import { maskDetails } from '@/lib/payments/mask';
 import type { PaymentAccountRead } from '@/lib/payments/status';
@@ -86,5 +87,5 @@ const api: PaymentDocumentsApi = {
 
 const initialUpload = state === 'uploading' ? 'bank_iban_certificate:1' : undefined;
 createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><UndoProvider><PaymentDocumentsPage api={api} now={now} initialUpload={initialUpload} /></UndoProvider></React.StrictMode>,
+  <React.StrictMode><UndoProvider><PaymentDocumentsPage api={api} now={now} initialUpload={initialUpload} canOpenProfile={params.get('profileAccess') !== 'no'} /></UndoProvider></React.StrictMode>,
 );

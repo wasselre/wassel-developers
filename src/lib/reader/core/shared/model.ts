@@ -55,7 +55,7 @@ export const REVIEW_NOTES: ReadonlySet<string> = new Set([
   'area_measured_not_printed', 'read_by_ai', 'rooms_counted_by_ai', 'plot_number_nearby', 'no_site_plan_count_unknown', 'sold_by_floor',
   'floor_joined_below', 'unit_code_from_file_name', 'unit_listed_on_sheet', 'stack_range_expanded', 'unit_repeated_on_levels', 'unit_type_from_tint',
   'area_converted_from_sqft', 'area_range_printed', 'type_count_printed', 'rooms_counted_from_plate', 'plan_repeated_on_sheets', 'number_repeats_by_floor',
-  'added_by_person', 'price_from_column',
+  'added_by_person', 'price_from_column', 'area_from_page_text',
 ]);
 
 /** Notes that tell a person nothing they could act on: kept with the proposal, never shown. */

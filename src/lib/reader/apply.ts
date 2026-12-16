@@ -138,6 +138,8 @@ export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> 
   price_column_unchecked: ['priceBeforeTax', 'priceWithTax'],
   // «الأخير» worked out as the building's highest floor: settled when the person confirms or types the floor.
   top_floor_worked_out: ['floor'],
+  // An area the AI read that the page's text does not print: settled when the person confirms or types the area.
+  area_not_in_page_text: ['area'],
 };
 /** A disagreement is settled when every field it is about that two sources gave (or, without alternatives, any of its
  *  fields) was picked or typed by the person (business review B1: a flagged unit can be saved after a decision). */
@@ -165,6 +167,13 @@ export function blockingFlags(row: ReaderRow): string[] {
     if (!v.kind) out.push('missing_kind');
   }
   if (v.kind && !(APP_UNIT_TYPES as readonly string[]).includes(v.kind)) out.push('kind_not_in_list');
+  // A floor being typed is checked as the person types, not only after Apply (UI review of da2863634, 1).
+  const typed = row.edits.floor;
+  if (typed !== undefined && typed !== null && typed !== '') {
+    const f = appFloor(typed);
+    for (const k of ['floor_not_in_list', 'floor_needs_number']) { const i = out.indexOf(k); if (i >= 0) out.splice(i, 1); }
+    if (f.top) out.push('floor_needs_number'); else if (!f.known) out.push('floor_not_in_list');
+  }
   // A new row the file calls sold or reserved is added with that status by someone who may import inventory
   // (owner, 17 Nov). Without that permission it waits for a decision, so sold stock is never offered for sale
   // by mistake (business review J2-1); applyRules adds the flag then.
@@ -225,14 +234,14 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
   return rows.map((row) => {
     const values: RowValues = { ...row.values };
     const calculated = new Set<RowField>(row.calculated.filter((f) => f !== 'priceBeforeTax' && f !== 'priceWithTax' && f !== 'code' && f !== 'floor'));
-    const flags = row.flags.filter((f) => f !== 'floor_not_in_list' && f !== 'top_floor_worked_out' && f !== 'sold_or_reserved_in_file');
+    const flags = row.flags.filter((f) => f !== 'floor_not_in_list' && f !== 'floor_needs_number' && f !== 'top_floor_worked_out' && f !== 'sold_or_reserved_in_file');
     const floor = floorOf(row.edits.building ?? values.building, values.floor);
     values.floor = floor.value;
     // A floor the person typed is checked like a read one ("04", "Second Floor", a typo): one the app cannot place is
     // flagged, never saved as typed (business recheck of ea5dbdd0e, finding 3). A typed floor is the person's decision,
     // so the worked-out top floor is not asked again.
     const typed = row.edits.floor !== null && row.edits.floor !== undefined && row.edits.floor !== '' ? floorOf(row.edits.building ?? values.building, row.edits.floor) : null;
-    if (typed) { if (!typed.known || typed.worked) flags.push('floor_not_in_list'); }   // a typed «الأخير» needs the number
+    if (typed) { if (typed.worked) flags.push('floor_needs_number'); else if (!typed.known) flags.push('floor_not_in_list'); }   // a typed «الأخير» needs the number
     // A worked-out top floor may sit on a real floor (ارضي، 1، 2، 3، الأخير): a person confirms it (business review B1).
     else if (floor.worked) { calculated.add('floor'); flags.push('top_floor_worked_out'); }
     else if (!floor.known) flags.push('floor_not_in_list');   // also «الأخير» when no other floor of that building is known
@@ -263,7 +272,8 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
       values.priceBeforeTax = bothPrices(null, row.edits.priceWithTax ?? null, rules.taxRate).beforeTax;
       calculated.add('priceBeforeTax');
     }
-    const merged = { ...values, ...row.edits };
+    // the change preview shows the floor as it will be saved (review 3)
+    const merged = { ...values, ...row.edits, ...(row.edits.floor ? { floor: appFloor(row.edits.floor).value } : {}) };
     const match = merged.code && !calculated.has('code') ? matchUnit(merged.code, merged.building, existing, rules) : { unit: null, ambiguous: false };
     const unit = match.unit ? existing.find((u) => u.id === match.unit!.id) ?? null : null;
     const changes: ReaderRow['changes'] = {};

@@ -145,12 +145,13 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     const key = map[field];
     if (field === 'priceBeforeTax' && flags.includes('missing_price')) return t.flags.missing_price;
     if (field === 'kind' && flags.includes('kind_not_in_list')) return t.flags.kind_not_in_list;
+    if (field === 'floor' && flags.includes('floor_needs_number')) return t.flags.floor_needs_number;
     return key && flags.includes(key) ? t.flags[key] : undefined;
   };
   const note = (field: RowField): string | undefined =>
     // While the person still confirms a worked-out floor, the tick says it: not said twice (UI recheck, 3).
     row.calculated.includes(field) && !(field in row.edits) && !(workedFloor(field) && keepOnly.includes(field)) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
-  const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'code_matches_two_units'].includes(f)
+  const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'floor_needs_number', 'code_matches_two_units'].includes(f)
     && !(DISAGREEMENT_FIELDS[f] ?? []).some((field) => disputed.includes(field) || keepOnly.includes(field)));
   return (
     <Overlay

@@ -107,7 +107,7 @@ for (const form of ['عشرون', 'العشرون', 'العشرين']) FLOOR_TOK
 const EN_ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth',
   'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
 EN_ORDINALS.forEach((w, i) => { FLOOR_TOKENS[w] = String(i + 1); });
-Object.assign(FLOOR_TOKENS, { g: 'G', gf: 'G', 'g/f': 'G', 'upper ground': 'G', 'lower ground': 'B', lg: 'B', mezzanine: 'M', mezz: 'M', 'roof top': 'R', rooftop: 'R', penthouse: 'R' });
+Object.assign(FLOOR_TOKENS, { g: 'G', gf: 'G', 'g/f': 'G', 'upper ground': 'G', 'lower ground': 'B', lg: 'B', mezzanine: 'M', mezz: 'M', 'roof top': 'R', rooftop: 'R', penthouse: 'T' });   // a penthouse is on the top numbered floor, worked out and confirmed (review 2)
 export function floorToken(floor: string | null): string {
   if (!floor) return '';
   const f = latinDigits(floor).trim();
@@ -116,8 +116,10 @@ export function floorToken(floor: string | null): string {
   const english = spaced.toLowerCase().replace(/^the\s+/, '').replace(/\s+(?:floor|level|storey|story|flr|fl)\.?$/, '').replace(/^(?:floor|level|storey|story|flr|fl)\.?\s+/, '');
   const known = FLOOR_TOKENS[spaced.toLowerCase()] ?? FLOOR_TOKENS[english] ?? FLOOR_TOKENS[spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')];
   if (known) return known;
-  const digits = f.match(/\d+/);
-  return digits ? String(Number(digits[0])) : f;
+  // A number is a floor only when nothing else is left: "3", "Level 3", "L3", "3rd", "G+3", «الدور 3». "B1", "P1", "M1",
+  // "Podium 2", "Level -1" and "23+" stay as read and are flagged (business review of da2863634, 1).
+  const bare = (s: string): string | null => { const m = /^(?:g\s*\+\s*|l)?(\d{1,3})(?:st|nd|rd|th)?\.?$/i.exec(s.trim()); return m ? String(Number(m[1])) : null; };
+  return bare(english) ?? bare(spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')) ?? f;
 }
 
 export interface NumberingInput { building: string | null; floor: string | null; model: string | null }

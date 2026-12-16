@@ -9,7 +9,7 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, Building2, Compass, DatabaseBackup, FileCheck, FileText, Film, FolderOpen, Globe, Hammer, HeartPulse, Languages,
+  Activity, Building2, Compass, CreditCard, DatabaseBackup, FileCheck, FileText, Film, FolderOpen, Globe, Hammer, HeartPulse, Languages,
   ListChecks, ListOrdered, MapPin, Megaphone, MessageCircle, PhoneCall, ScanText, ScrollText, Sparkles, Users, Wallet, Zap,
 } from 'lucide-react';
 import { backupsAddonCapability } from '@/lib/isolation/backupsAddon';
@@ -84,6 +84,8 @@ export const CARDS: SettingsItem[] = [
 
   { ar: 'مستندات حساب الدفع', en: 'Payment account documents', icon: FileCheck, route: '/settings/online-payments/documents', page: 'settings_payment_documents', group: 'payments', service: '/api/payments/documents',
     descAr: 'أوراق الشركة لتفعيل الدفع الإلكتروني ومراجعتها', descEn: 'The company papers that activate online payments, and their review' },
+  { ar: 'المدفوعات بالبطاقة', en: 'Card payments', icon: CreditCard, route: '/settings/online-payments/payments', page: 'settings_payment_disputes', group: 'payments', service: '/api/payments/disputes',
+    descAr: 'كل دفعة بالبطاقة وإثباتاتها الجاهزة لأي اعتراض', descEn: 'Every card payment and its evidence, ready for any dispute' },
 
   { ar: 'سير العمل', en: 'Workflows', icon: Zap, route: '/workflow', page: 'workflows', group: 'advanced',
     descAr: 'إجراءات تعمل وحدها عند إضافة سجل أو تعديله', descEn: 'Actions that run by themselves when a record is added or changed' },

@@ -17,6 +17,7 @@ export const modulesConfig = {
         "settings_ai_invoice",
         "settings_ai_usage",
         "settings_document_templates",
+        "settings_payment_disputes",
         "settings_payment_documents",
         "settings_plan",
         "settings_plan_contents",

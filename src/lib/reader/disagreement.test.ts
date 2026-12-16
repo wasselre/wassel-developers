@@ -116,3 +116,19 @@ describe('business review round 5', () => {
     expect(row!.flags).not.toContain('two_prices');
   });
 });
+
+describe('business review round 6', () => {
+  it('a price with halalas in the other tax form is the same price, not a disagreement', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 869565.22, priceWithTax: null }, sources: { priceBeforeTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: null, priceWithTax: 1000000 }, sources: { priceWithTax: src('new.pdf'), row: src('new.pdf') } });
+    expect(combineReading([held], [fresh], new Set(['new.pdf']), false, 15)[0]!.flags).not.toContain('two_prices');
+    const held2 = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: null, priceWithTax: 1419752.05 }, sources: { priceWithTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh2 = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1234567, priceWithTax: null }, sources: { priceBeforeTax: src('new.pdf'), row: src('new.pdf') } });
+    expect(combineReading([held2], [fresh2], new Set(['new.pdf']), false, 15)[0]!.flags).not.toContain('two_prices');
+  });
+  it('a real one-riyal gap still raises it', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 999999, priceWithTax: null }, sources: { priceBeforeTax: src('old.pdf'), row: src('old.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: null, priceWithTax: 1150000 }, sources: { priceWithTax: src('new.pdf'), row: src('new.pdf') } });
+    expect(combineReading([held], [fresh], new Set(['new.pdf']), false, 15)[0]!.flags).toContain('two_prices');
+  });
+});

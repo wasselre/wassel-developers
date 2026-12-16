@@ -122,6 +122,10 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     return options.map((o) => (from.has(o.value) ? { ...o, label: `${o.label} · ${from.get(o.value)}` } : o));
   };
   // Until the person decides, no option looks chosen and the label asks for a pick; after, it shows the pick (UI r2, 1, 4).
+  // Kinds the sources gave that are not in the app's list. One fits in the group (7 options at most); with two or more,
+  // every source's value is offered as its own pick under the group, so none is hidden (UI review r3).
+  const outsideKinds = [...new Set((row.alternatives?.kind ?? []).map((a) => String(a.value)).filter((v) => !(APP_UNIT_TYPES as readonly string[]).includes(v)))];
+  const manyOutside = disputed.includes('kind') && outsideKinds.length > 1;
   const undecided = (field: RowField): boolean => disputed.includes(field) && !decided.includes(field);
   const groupLabel = (field: RowField): string => (disputed.includes(field) ? (undecided(field) ? `${reasonFor(field)} · ${t.pickOne}` : reasonFor(field)) : t.fields[field]!);
   const groupValue = (field: RowField): string => (undecided(field) ? '\u0000' : draft[field] ?? '');
@@ -181,7 +185,14 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
             </div>
           ))}
         </div>
-        <Choices label={groupLabel('kind')} options={withSources('kind', [...APP_UNIT_TYPES, ...(row.alternatives?.kind ?? []).map((a) => String(a.value)).filter((v) => !(APP_UNIT_TYPES as readonly string[]).includes(v)).slice(0, 1)].map((k) => ({ value: k, label: k })))} value={groupValue('kind')} onChange={(v) => choose('kind', v)} />
+        {manyOutside ? (
+          <>
+            <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
+            {choice('kind')}
+          </>
+        ) : (
+          <Choices label={groupLabel('kind')} options={withSources('kind', [...APP_UNIT_TYPES, ...outsideKinds].map((k) => ({ value: k, label: k })))} value={groupValue('kind')} onChange={(v) => choose('kind', v)} />
+        )}
         {disputed.includes('kind') && anyCut('kind') && <p className="reader__field-note">{fullSources(row, 'kind', t)}</p>}
         {fieldProblem('kind') && <p className="reader__field-problem">{fieldProblem('kind')}</p>}
         {keepOnly.includes('kind') && choice('kind')}

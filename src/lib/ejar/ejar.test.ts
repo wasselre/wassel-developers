@@ -261,6 +261,18 @@ describe('review fixes', () => {
     expect(fake.requests.some(r => r.url.includes('PatchContractSubmit'))).toBe(false);
   });
 
+  it('reads the answer\'s body inside the guard: a body cut off half way is an EjarError of kind unavailable', async () => {
+    const fake = new FakeEjar('2027-01-10');
+    const { activation } = await activatedOffice(fake);
+    const boUuid = activation.uuid;
+    const cut: typeof fetch = async (input, init) => {
+      if (String(input).includes('/GetContracts')) return { ok: true, status: 200, text: () => Promise.reject(new Error('terminated')) } as unknown as Response;
+      return fake.fetch(input, init);
+    };
+    const client = new EjarClient(new EjarTransport({ ...fake.connection, maxRetries: 0 }, cut, async () => {})).forOffice(boUuid);
+    await expect(client.listContracts()).rejects.toMatchObject({ kind: 'unavailable' });
+  });
+
   it('fills an override path from camelCase placeholders', () => {
     const bases = { gatewayBaseUrl: 'https://gw.example/ecrs', directBaseUrl: 'https://direct.example', pathOverrides: { UpdateContractStatus: 'https://x.example/contracts/{contractId}/update_contract_status' } };
     expect(operationUrl('UpdateContractStatus', { contractId: 'c 1' }, bases)).toBe('https://x.example/contracts/c%201/update_contract_status');

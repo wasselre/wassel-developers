@@ -123,40 +123,60 @@ describe('/api/ejar actions against the fake Ejar', () => {
   });
 });
 
-describe('/api/ejar send_lease against the fake Ejar', () => {
+describe('/api/ejar send_lease and cancel_send against the fake Ejar', () => {
   const LEASE = '00000000-0000-4000-8000-000000000401';
   const OWNER_ID = '1000000001';
   let fake: FakeEjar;
   let bo: string;
 
-  /** The database's side of a send: the claim, each saved step, the PDF once, and who asked. */
+  /**
+   * The database's side of a send: the claim, each saved step (what the journey record holds), the lock, the PDF once,
+   * and the caller's read of the send (owners named only when visible: here the owner is hidden, as a null name).
+   */
   class SendDb implements EjarRouteDb {
     journey: Record<string, unknown> = { id: '00000000-0000-4000-8000-000000000501', step: 'brokerage', status: 'running', attempting: null, contract_id: null,
       contract_number: null, last_write_at: null, entities: {}, refusal: null, pdf_saved: false };
     saves: Array<Record<string, unknown>> = [];
+    releases = 0;
+    locked = false;
     pdfs = 0;
     refuseTarget: EjarDbRefusal | null = null;
+    /** Throws once on the save that reaches this step (a database failure part way). */
+    failSaveAt: string | null = null;
     async caller(fn: string, args?: Record<string, unknown>) {
-      if (fn !== 'app_pm_ejar_send_target') throw new Error(`unexpected caller ${fn}`);
       if (this.refuseTarget) throw this.refuseTarget;
-      return { lease_id: args!.p_lease, actor: ACTOR };
+      if (fn === 'app_pm_ejar_send_target') return { lease_id: args!.p_lease, actor: ACTOR };
+      if (fn === 'app_pm_ejar_journey') {
+        const r = this.journey.refusal as { code: string; next?: string; owner_party_ids?: string[] } | null;
+        return { status: this.journey.status, step: this.journey.step, contract_number: this.journey.contract_number, pdf_saved: this.journey.pdf_saved,
+          refusal: r ? { code: r.code, next: r.next ?? null, owners: (r.owner_party_ids ?? []).map(() => null) } : null, can: { send: true } };
+      }
+      throw new Error(`unexpected caller ${fn}`);
     }
     async service(fn: string, args?: Record<string, unknown>) {
       const p = args!.p_payload as Record<string, unknown>;
       if (fn === 'app_pm_ejar_journey_claim') {
+        if (this.locked) throw new EjarDbRefusal('ejar_send_running', 409);
+        this.locked = true;
         return { token: 'tok-1', bo_uuid: bo, pdf_path: 'pm-ejar/00000000-0000-4000-8000-000000000601.pdf', journey: { ...this.journey }, known_contract_ids: [],
           package: { contract: { contract_start_date: '2027-02-01', contract_end_date: '2028-01-31', contract_type: 'residential', custom_terms_accepted: false },
             property_id: 'p-1', unit_ids: ['u-1'], unit_rent: '40000.00', billing_type: 'quarterly', deposit: '0.00',
-            iban: { iban_number: 'SA' + '0'.repeat(22), alias_name: 'Test Owner' }, fees_paid_by: p.fees_paid_by,
+            iban: { iban_number: 'SA' + '0'.repeat(22), alias_name: 'Test Owner' }, fees_paid_by: p.fees_paid_by ?? 'brokerage_office',
             owners: [{ party_id: 'owner-1', name: 'Test Owner', kind: 'person', id_type: 'national_id', id_number: OWNER_ID }],
             tenants: [{ party_id: 'tenant-1', name: 'Test Tenant', kind: 'person', id_type: 'national_id', id_number: '1000000002', birth_date: '1990-01-01', birth_date_type: 'gregorian' }] } };
       }
+      if (fn === 'app_pm_ejar_journey_cancel_claim') {
+        this.locked = true;
+        return { token: 'tok-1', bo_uuid: bo, journey: { ...this.journey }, draft: !!this.journey.contract_id };
+      }
       if (fn === 'app_pm_ejar_journey_save') {
         expect(p.token).toBe('tok-1');
+        if (this.failSaveAt && p.step === this.failSaveAt) { this.failSaveAt = null; throw new Error('database_error'); }
         this.saves.push(p);
         this.journey = { ...p, pdf_saved: this.journey.pdf_saved };
         return { ok: true };
       }
+      if (fn === 'app_pm_ejar_journey_release') { this.releases += 1; this.locked = false; return { ok: true }; }
       if (fn === 'app_pm_ejar_journey_pdf') { this.pdfs += 1; this.journey.pdf_saved = true; return { ok: true }; }
       throw new Error(`unexpected service ${fn}`);
     }
@@ -165,6 +185,7 @@ describe('/api/ejar send_lease against the fake Ejar', () => {
   let db: SendDb;
   const stored: string[] = [];
   const deps = () => ({ db, connection: () => fake.connection, fetchImpl: fake.fetch, storeFile: async (path: string) => { stored.push(path); } });
+  const drafts = () => fake.requests.filter((r) => r.url.endsWith('/PostContract')).length;
 
   beforeEach(async () => {
     fake = new FakeEjar('2027-01-10');
@@ -178,21 +199,53 @@ describe('/api/ejar send_lease against the fake Ejar', () => {
     stored.length = 0;
   });
 
-  it('sends the lease up to the parties\' approval, saving each step and releasing the lease at the end', async () => {
+  it('sends the lease up to the parties\' approval, saving each step, then releases only the lock', async () => {
     const res = await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, deps());
     expect(res).toMatchObject({ status: 200, body: { ok: true, journey: { status: 'awaiting_parties', step: 'awaiting_parties' } } });
     expect(JSON.stringify(res.body)).not.toContain('1000000002');
-    expect(db.saves.at(-1)).toMatchObject({ release: true, status: 'awaiting_parties' });
+    expect(db.saves.every((s) => !s.release)).toBe(true);
+    expect(db.releases).toBe(1);
     expect(db.saves.some((s) => s.step === 'units' && s.contract_id)).toBe(true);
   });
 
-  it('A11: refuses without the owner\'s brokerage agreement, names the owner and sends nothing', async () => {
+  it('B1: a database failure part way keeps the last saved step and ids, releases the lock, and the next send makes no second draft', async () => {
+    db.failSaveAt = 'parties';
+    await expect(runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, deps())).rejects.toThrow('database_error');
+    expect(db.releases).toBe(1);
+    expect(db.journey).toMatchObject({ step: 'units', attempting: 'units' });
+    expect(db.journey.contract_id).toBeTruthy();
+    const contractId = db.journey.contract_id;
+    const again = await runEjarAction('send_lease', { leaseId: LEASE }, deps());
+    expect(again.body).toMatchObject({ ok: true, journey: { status: 'awaiting_parties' } });
+    expect(db.journey.contract_id).toBe(contractId);
+    expect(drafts()).toBe(1);
+    expect(fake.requests.filter((r) => r.url.includes('/PostContractUnit'))).toHaveLength(1);
+  });
+
+  it('B1: a storage failure while keeping the PDF leaves the send registered and fetches only the file next time', async () => {
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, deps());
+    const contractId = String(db.journey.contract_id);
+    const office = EjarClient.create(fake.connection, fake.fetch).forOffice(bo);
+    for (const p of (await office.getParties(contractId)) as Array<{ id_number: string }>) {
+      await office.verifyOtp(contractId, await office.startApproval({ contractId, idNumber: p.id_number, idType: 'national_id' }), fake.otpCode);
+    }
+    const broken = { ...deps(), storeFile: async () => { throw new Error('storage_upload_failed'); } };
+    await expect(runEjarAction('send_lease', { leaseId: LEASE }, broken)).rejects.toThrow('storage_upload_failed');
+    expect(db.journey).toMatchObject({ status: 'registered', step: 'document' });
+    const done = await runEjarAction('send_lease', { leaseId: LEASE }, deps());
+    expect(done.body).toMatchObject({ ok: true, journey: { status: 'registered', pdf_saved: true } });
+    expect(db.pdfs).toBe(1);
+    expect(drafts()).toBe(1);
+  });
+
+  it('A11: refuses without the owner\'s brokerage agreement and sends nothing; owners are named only as the caller\'s read allows', async () => {
     fake.agreements.set(bo, []);
     const before = fake.requests.length;
     const res = await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'lessor' }, deps());
-    expect(res).toMatchObject({ status: 409, body: { error: 'ejar_brokerage_missing', owners: ['Test Owner'] } });
+    expect(res).toMatchObject({ status: 409, body: { error: 'ejar_brokerage_missing', owners: [] } });
+    expect(JSON.stringify(res.body)).not.toContain('Test Owner');
     expect(fake.requests.slice(before).filter((r) => r.method !== 'GET' && !r.url.endsWith('/login'))).toEqual([]);
-    expect(db.saves.at(-1)).toMatchObject({ status: 'refused', refusal: { code: 'ejar_brokerage_missing', owner_party_ids: ['owner-1'] } });
+    expect(db.saves.at(-1)).toMatchObject({ status: 'refused', refusal: { code: 'ejar_brokerage_missing', next: 'create_agreement', owner_party_ids: ['owner-1'] } });
   });
 
   it('A12: once Ejar registers it, keeps the PDF once, whatever the number of sends', async () => {
@@ -209,11 +262,25 @@ describe('/api/ejar send_lease against the fake Ejar', () => {
     expect(stored).toEqual(['pm-ejar/00000000-0000-4000-8000-000000000601.pdf']);
   });
 
+  it('M2: cancel archives the send\'s Ejar draft and closes the send', async () => {
+    const lost: typeof fetch = async (input, init) => (String(input).includes('/PostContractFinancialInformation') ? new Response('', { status: 504 }) : fake.fetch(input, init));
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: lost });
+    const contractId = String(db.journey.contract_id);
+    expect(db.journey.status).toBe('unknown');
+    const res = await runEjarAction('cancel_send', { leaseId: LEASE }, deps());
+    expect(res.status).toBe(200);
+    expect(fake.contract(contractId)!.state).toBe('archived');
+    expect(db.saves.at(-1)).toMatchObject({ status: 'cancelled', attempting: null, release: true });
+    expect(db.releases).toBe(2);
+  });
+
   it('refuses a missing lease, a person without the key, and a deployment without storage or Ejar', async () => {
     expect((await runEjarAction('send_lease', { leaseId: 'x' }, deps())).body.error).toBe('lease_required');
+    expect((await runEjarAction('cancel_send', { leaseId: 'x' }, deps())).body.error).toBe('lease_required');
     expect((await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'tenant' }, deps())).body.error).toBe('ejar_fees_payer');
     db.refuseTarget = new EjarDbRefusal('permission_required', 403);
     expect(await runEjarAction('send_lease', { leaseId: LEASE }, deps())).toEqual({ status: 403, body: { error: 'permission_required' } });
+    expect(await runEjarAction('cancel_send', { leaseId: LEASE }, deps())).toEqual({ status: 403, body: { error: 'permission_required' } });
     db.refuseTarget = null;
     expect((await runEjarAction('send_lease', { leaseId: LEASE }, { ...deps(), storeFile: undefined })).body.error).toBe('ejar_not_configured');
     expect(fake.requests.filter((r) => !r.url.includes('activation_requests') && !r.url.includes('login'))).toEqual([]);

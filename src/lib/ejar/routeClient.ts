@@ -20,12 +20,12 @@ export interface EjarRouteAnswer {
 }
 
 export interface EjarSendView {
-  status: 'running' | 'unknown' | 'refused' | 'failed' | 'awaiting_parties' | 'registered' | 'archived';
+  status: 'running' | 'unknown' | 'refused' | 'failed' | 'awaiting_parties' | 'registered' | 'archived' | 'cancelled';
   step: string;
   contract_number: string | null;
   pdf_saved: boolean;
   archive_by: string | null;
-  refusal: { code: string; step: string | null; owners: string[] } | null;
+  refusal: { code: string; step: string | null; next?: string | null; owners: Array<string | null> } | null;
 }
 
 /** Words for every code /api/ejar can answer with, [Arabic, English]. */
@@ -45,7 +45,7 @@ export const EJAR_ROUTE_WORDS: Record<string, [string, string]> = {
   ejar_credentials: ['رفض إيجار بيانات دخول وصل. يتواصل الدعم الفني مع وصل.', 'Ejar refused Wassel\'s sign-in. Technical support contacts Wassel.'],
   ejar_refused: ['رفض إيجار الطلب.', 'Ejar refused the request.'],
   ejar_service_unreachable: ['تعذّر الوصول إلى خدمة إيجار في وصل. لم يتغير شيء. حاول مرة أخرى.', 'Wassel\'s Ejar service could not be reached. Nothing changed. Try again.'],
-  ejar_refused_locally: ['لم يُرسل الطلب لأن بياناته غير مكتملة.', 'The request was not sent because its details are incomplete.'],
+  ejar_refused_locally: ['لم يُرسل الطلب لأن بياناته غير مكتملة؛ أوقفه وصل قبل الوصول إلى إيجار.', 'The request was not sent: Wassel stopped it before it reached Ejar because its details are incomplete.'],
   permission_required: ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.'],
   sign_in_required: ['سجّل الدخول أولاً.', 'Sign in first.'],
   database_error: ['تعذّر الحفظ. لم يتغير شيء. حاول مرة أخرى.', 'Could not save. Nothing changed. Try again.'],
@@ -60,12 +60,22 @@ export const EJAR_ROUTE_WORDS: Record<string, [string, string]> = {
   ejar_already_on_ejar: ['لهذا العقد رقم إيجار بالفعل.', 'This lease already has its Ejar number.'],
   ejar_send_running: ['يُرسل هذا العقد إلى إيجار الآن. انتظر قليلاً ثم أعد المحاولة.', 'This lease is being sent to Ejar now. Wait a moment, then try again.'],
   ejar_draft_archived: ['أرشف إيجار المسودة لأنها لم تُحدَّث 7 أيام. أرسل مرة أخرى لبدء مسودة جديدة.', 'Ejar archived the draft after 7 days without an update. Send again to start a new draft.'],
-  ejar_unknown_draft: ['لا نعرف إن أنشأ إيجار المسودة: توجد أكثر من مسودة مطابقة. راجعها في موقع إيجار قبل الإرسال.', 'We cannot tell whether Ejar made the draft: more than one draft matches. Check them on Ejar\'s website before sending.'],
+  ejar_unknown_draft: ['لا نعرف إن أنشأ إيجار المسودة، ولا نصنع مسودة ثانية بأنفسنا. راجع المسودات في موقع إيجار، ثم ألغِ هذا الإرسال وأرسل مرة أخرى.', 'We cannot tell whether Ejar made the draft, and we never make a second one by ourselves. Check the drafts on Ejar\'s website, then cancel this send and send again.'],
   ejar_property_acknowledgement: ['ينتظر إيجار موافقة المالك على العقار. أرسل مرة أخرى بعد موافقته.', 'Ejar is waiting for the owner to acknowledge the property. Send again once they have.'],
-  ejar_contract_rejected: ['رفض أحد الأطراف العقد في إيجار.', 'A party rejected the contract on Ejar.'],
-  ejar_contract_archived: ['أرشف إيجار العقد قبل موافقة الأطراف.', 'Ejar archived the contract before the parties approved it.'],
+  ejar_contract_rejected: ['رفض أحد الأطراف العقد في إيجار. أرسل مرة أخرى لبدء مسودة جديدة.', 'A party rejected the contract on Ejar. Send again to start a new draft.'],
+  ejar_contract_archived: ['أرشف إيجار العقد قبل موافقة الأطراف. أرسل مرة أخرى لبدء مسودة جديدة.', 'Ejar archived the contract before the parties approved it. Send again to start a new draft.'],
   ejar_journey_not_found: ['هذا الإرسال إلى إيجار غير متاح.', 'This send to Ejar is not available.'],
+  ejar_mode_manual: ['إيجار في الوضع اليدوي: سجّل الخطوات التي تتم على موقع إيجار في سجل إيجار.', 'Ejar is in manual mode: record the steps taken on Ejar\'s site in the Ejar log.'],
+  ejar_lease_changed: ['تغيّر العقد بعد إنشاء المسودة في إيجار: ألغِ هذا الإرسال ثم أرسل مرة أخرى.', 'The lease changed after the draft was made on Ejar: cancel this send and send again.'],
+  ejar_send_none: ['لا يوجد إرسال لهذا العقد إلى إيجار لإلغائه.', 'This lease has no send to Ejar to cancel.'],
+  ejar_send_submitted: ['قُدّم العقد في إيجار: يوافق عليه أطرافه أو يرفضونه هناك، وأي تغيير يتم بتعديل العقد في إيجار.', 'The contract is submitted on Ejar: its parties approve or reject it there, and any change goes through Ejar\'s amendment.'],
+  ejar_send_cancelled: ['أُلغي الإرسال. أرسل مرة أخرى لبدء مسودة جديدة.', 'The send was cancelled. Send again to start a new draft.'],
+  ejar_unknown_draft_many: ['لدى المكتب مسودات كثيرة في إيجار فلم نتحقق منها كلها. راجعها في موقع إيجار، ثم ألغِ هذا الإرسال وأرسل مرة أخرى.', 'The office has too many drafts on Ejar to check them all. Check them on Ejar\'s website, then cancel this send and send again.'],
+  ejar_answer_unclear: ['لم نفهم رد إيجار، فلا نعرف إن تمت الخطوة. الإرسال التالي يتحقق من إيجار أولاً ولا يكررها.', 'Ejar\'s answer could not be read, so we do not know whether the step went through. The next send checks Ejar first and never repeats it.'],
+  ejar_contract_number_missing: ['وثّق إيجار العقد دون رقم واضح. راجعه في موقع إيجار ثم أرسل مرة أخرى.', 'Ejar registered the contract without a clear number. Check it on Ejar\'s website, then send again.'],
+  ejar_contract_expired: ['انتهت مدة العقد في إيجار قبل موافقة الأطراف. أرسل مرة أخرى لبدء مسودة جديدة.', 'The contract expired on Ejar before the parties approved it. Send again to start a new draft.'],
   // Warnings with a send.
+  lease_changed_after_submit: ['تغيّر العقد بعد تقديمه في إيجار: يتم التغيير بتعديل العقد في إيجار.', 'The lease changed after it was submitted on Ejar: the change goes through Ejar\'s amendment.'],
   draft_archive_soon: ['يؤرشف إيجار المسودة بعد 7 أيام بلا تحديث؛ أكمل الإرسال قبل ذلك.', 'Ejar archives a draft after 7 days without an update; finish the send before then.'],
   pdf_not_offered: ['وثّق إيجار العقد لكنه لم يتح ملفه بعد. أعد المحاولة لاحقاً.', 'Ejar registered the contract but has not offered its file yet. Try again later.'],
 };
@@ -78,7 +88,18 @@ export const EJAR_SEND_STATUS: Record<EjarSendView['status'], [string, string]> 
   failed: ['تعذّر الوصول إلى إيجار؛ لم يتغير شيء', 'Ejar could not be reached; nothing changed'],
   awaiting_parties: ['أُرسل؛ ينتظر موافقة الأطراف برسالة من إيجار', 'Sent; waiting for the parties to approve by Ejar\'s SMS'],
   registered: ['وثّقه إيجار', 'Registered on Ejar'],
-  archived: ['أرشف إيجار المسودة', 'Ejar archived the draft'],
+  archived: ['أرشف إيجار المسودة أو أُنهي العقد قبل توثيقه', 'Ejar archived the draft, or the contract ended before it was registered'],
+  cancelled: ['أُلغي الإرسال', 'Send cancelled'],
+};
+
+/** The next step a stopped send offers, [Arabic, English] (journey.ts `LeaseJourneyNext`). */
+export const EJAR_SEND_NEXT: Record<string, [string, string]> = {
+  send_again: ['أرسل مرة أخرى: يتحقق وصل من إيجار أولاً ولا يكرر ما تم.', 'Send again: Wassel checks Ejar first and repeats nothing already done.'],
+  cancel_and_send: ['ألغِ هذا الإرسال ثم أرسل مرة أخرى.', 'Cancel this send, then send again.'],
+  create_agreement: ['أنشئ اتفاقية الوساطة في موقع إيجار، ثم أرسل مرة أخرى.', 'Create the brokerage agreement on Ejar\'s website, then send again.'],
+  check_on_ejar: ['راجع العقد في موقع إيجار، ثم أرسل مرة أخرى أو ألغِ الإرسال.', 'Check the contract on Ejar\'s website, then send again or cancel the send.'],
+  fetch_pdf: ['اجلب ملف العقد بعد قليل.', 'Fetch the contract file in a while.'],
+  try_later: ['حاول بعد قليل؛ لم يتغير شيء.', 'Try again shortly; nothing changed.'],
 };
 
 /** Ejar's contract states (UAT-22) in words. An unknown state is shown as Ejar sent it. */
@@ -124,7 +145,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function ejarRoute(action: 'activate' | 'check_link' | 'contract_status' | 'send_lease', body: Record<string, unknown>, ar: boolean): Promise<EjarRouteAnswer> {
+export async function ejarRoute(action: 'activate' | 'check_link' | 'contract_status' | 'send_lease' | 'cancel_send', body: Record<string, unknown>, ar: boolean): Promise<EjarRouteAnswer> {
   let res: Response;
   try {
     res = await fetch(EJAR_SERVICE, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ ...body, action }) });

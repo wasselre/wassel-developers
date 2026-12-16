@@ -131,18 +131,21 @@ export class EjarTransport {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.connection.timeoutMs ?? DEFAULT_TIMEOUT);
     let response: Response;
+    // The answer's body is read inside the same guard: a body cut off half way (a timeout, a dropped connection) means
+    // Ejar's answer was lost, so it is `unavailable` like an answer that never came, never a crash.
+    let text = '';
+    let bytes: Uint8Array | null = null;
     try {
       response = await this.fetchImpl(url.toString(), { method: opts.method, headers, body, signal: controller.signal });
+      if (opts.binary && response.ok) bytes = new Uint8Array(await response.arrayBuffer());
+      else text = await response.text();
     } catch (cause) {
       throw new EjarError({ message: `Could not reach Ejar for ${opts.operation}: ${(cause as Error).message}`, kind: 'unavailable', operation: opts.operation });
     } finally {
       clearTimeout(timer);
     }
 
-    if (opts.binary && response.ok) {
-      return { status: response.status, body: new Uint8Array(await response.arrayBuffer()) as unknown as T };
-    }
-    const text = await response.text();
+    if (bytes) return { status: response.status, body: bytes as unknown as T };
     let parsed: unknown = null;
     if (text) {
       try { parsed = JSON.parse(text); } catch { parsed = null; }

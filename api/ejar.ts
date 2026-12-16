@@ -5,6 +5,7 @@
  *   { action: 'check_link' }                       ask Ejar whether the manager approved it (pm.ejar.office)
  *   { action: 'contract_status', operationId }     read a registered contract's status on Ejar (pm.ejar.send)
  *   { action: 'send_lease', leaseId, feesPaidBy }   send one lease to Ejar as one job, or continue it (pm.ejar.send)
+ *   { action: 'cancel_send', leaseId }              close a send not yet submitted, archiving its Ejar draft (pm.ejar.send)
  *
  * Served only while config/ejar.json `enabled` is true (ejarPathEnabled); it reaches Ejar only while the
  * deployment sets APP_EJAR_ENABLED=true and Ejar's hosts and credentials (src/lib/isolation/ejar.ts), and only
@@ -19,9 +20,10 @@ import { nodeRoute } from './_lib/whatsappCloud/nodeRoute.js';
 import { ejarConnectionFromEnv } from '../src/lib/ejar/serverConnection.js';
 import { EjarDbRefusal, runEjarAction, type EjarRouteDb } from '../src/lib/ejar/routeActions.js';
 
+// `regions` is a Vercel leftover; Cloud Run in Dammam ignores it (docs/ejar-connector.md).
 export const config = { runtime: 'nodejs', maxDuration: 60, regions: ['bom1'] };
 
-const KEYS: Record<string, string> = { activate: 'pm.ejar.office', check_link: 'pm.ejar.office', contract_status: 'pm.ejar.send', send_lease: 'pm.ejar.send' };
+const KEYS: Record<string, string> = { activate: 'pm.ejar.office', check_link: 'pm.ejar.office', contract_status: 'pm.ejar.send', send_lease: 'pm.ejar.send', cancel_send: 'pm.ejar.send' };
 
 /** `code: text` with SQLSTATE WS4xx, as every property management function refuses. */
 function refusal(error: { message?: string; code?: string }): EjarDbRefusal {

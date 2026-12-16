@@ -204,9 +204,132 @@ describe('sending a whole lease to the fake Ejar', () => {
     expect(store.pdfCalls).toBe(2);
   });
 
-  it('keeps Ejar\'s own words when Ejar refuses a step', async () => {
+  it('M1: a refusal of a write in flight leaves the send unknown with the write kept, and Ejar\'s own words', async () => {
     fake.addUnit('u-1', 'p-1', 30_000);
     const out = await run(newLeaseJourney('j-11'));
-    expect(out.state).toMatchObject({ status: 'refused', step: 'rent', attempting: null, refusal: { code: 'ejar_refused', ejar: { en: 'Rental unit rental limit exceeded' } } });
+    expect(out.state).toMatchObject({ status: 'unknown', step: 'rent', attempting: 'rent', refusal: { code: 'ejar_refused', next: 'send_again', ejar: { en: 'Rental unit rental limit exceeded' } } });
+  });
+
+  it('M1: an unreadable 2xx answer or a 409 to a write in flight is unknown, never refused', async () => {
+    for (const [answer, code] of [[new Response('<html>', { status: 200 }), 'ejar_answer_unclear'], [new Response('{}', { status: 409 }), 'ejar_refused']] as const) {
+      let once = true;
+      const odd: typeof fetch = async (input, init) => {
+        const res = await fake.fetch(input, init);
+        if (once && String(input).includes('/PostContractParty')) { once = false; return answer.clone(); }
+        return res;
+      };
+      const client = new EjarClient(new EjarTransport(fake.connection, odd, async () => {})).forOffice(bo);
+      const out = await run(newLeaseJourney(`j-odd-${code}`), client);
+      expect(out.state).toMatchObject({ status: 'unknown', attempting: 'parties', refusal: { code } });
+      const again = await run(out.state);
+      expect(again.state.status).toBe('awaiting_parties');
+      expect(fake.contract(again.state.contractId!)!.parties.filter((x) => x.role === 'tenant')).toHaveLength(1);
+    }
+  });
+
+  it('B1: a body cut off half way is a lost answer (unavailable), so the draft is read back, not made twice', async () => {
+    let cut = true;
+    const cutOff: typeof fetch = async (input, init) => {
+      const res = await fake.fetch(input, init);
+      if (cut && String(input).endsWith('/PostContract')) {
+        cut = false;
+        return { ok: true, status: 201, text: () => Promise.reject(new Error('terminated')), arrayBuffer: () => Promise.reject(new Error('terminated')) } as unknown as Response;
+      }
+      return res;
+    };
+    const client = new EjarClient(new EjarTransport(fake.connection, cutOff, async () => {})).forOffice(bo);
+    const first = await run(newLeaseJourney('j-cut'), client);
+    expect(first.state).toMatchObject({ status: 'unknown', attempting: 'contract', refusal: { code: 'ejar_unavailable' } });
+    const second = await run(first.state);
+    expect(second.state.status).toBe('awaiting_parties');
+    expect(fake.requests.filter((r) => r.url.endsWith('/PostContract'))).toHaveLength(1);
+  });
+
+  it('M5: after a lost "make the draft" with no draft surely this lease\'s on Ejar, the send stays unknown and never makes a second draft', async () => {
+    const lostBefore: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/PostContract')) throw new Error('socket hang up');
+      return fake.fetch(input, init);
+    };
+    const client = new EjarClient(new EjarTransport(fake.connection, lostBefore, async () => {})).forOffice(bo);
+    const first = await run(newLeaseJourney('j-none'), client);
+    expect(first.state.attempting).toBe('contract');
+    const second = await run(first.state);
+    expect(second.state).toMatchObject({ status: 'unknown', refusal: { code: 'ejar_unknown_draft', next: 'check_on_ejar' } });
+    expect(fake.requests.filter((r) => r.url.endsWith('/PostContract'))).toHaveLength(0);
+  });
+
+  it('M5: a draft with the same dates but other units, or another lease\'s, is never adopted; two of ours is a person\'s choice', async () => {
+    fake.addUnit('u-9', 'p-9', 0);
+    const other = await office.createContract(pkg().contract);
+    await office.attachUnits(other.id, 'p-9', ['u-9']);
+    let lost = true;
+    const timeout: typeof fetch = async (input, init) => {
+      const res = await fake.fetch(input, init);
+      if (lost && String(input).endsWith('/PostContract')) { lost = false; throw new Error('timeout'); }
+      return res;
+    };
+    const flaky = new EjarClient(new EjarTransport(fake.connection, timeout, async () => {})).forOffice(bo);
+    const first = await run(newLeaseJourney('j-match'), flaky);
+    const second = await run(first.state);
+    expect(second.state.contractId).not.toBe(other.id);
+    expect(second.state.status).toBe('awaiting_parties');
+
+    // Two empty drafts with this lease's dates: a person decides.
+    await office.createContract(pkg().contract);
+    await office.createContract(pkg().contract);
+    const third = await run({ ...newLeaseJourney('j-two'), step: 'contract', attempting: 'contract' }, office);
+    expect(third.state).toMatchObject({ status: 'unknown', refusal: { code: 'ejar_unknown_draft' } });
+    expect(third.state.contractId).toBeNull();
+  });
+
+  it('M2: a contract rejected after submit is like an archived draft: the next send starts a new draft', async () => {
+    const first = await run(newLeaseJourney('j-rej'));
+    fake.contract(first.state.contractId!)!.state = 'rejected';
+    const rejected = await run(first.state);
+    expect(rejected.state).toMatchObject({ status: 'archived', refusal: { code: 'ejar_contract_rejected', next: 'send_again' } });
+    const again = await run(rejected.state);
+    expect(again.state.status).toBe('awaiting_parties');
+    expect(again.state.contractId).not.toBe(first.state.contractId);
+  });
+
+  it('M3: a registered contract whose PDF is not offered yet keeps the send open for the file only', async () => {
+    const first = await run(newLeaseJourney('j-pdf'));
+    for (const p of (await office.getParties(first.state.contractId!)) as Array<{ id_number: string }>) {
+      await office.verifyOtp(first.state.contractId!, await office.startApproval({ contractId: first.state.contractId!, idNumber: p.id_number, idType: 'national_id' }), fake.otpCode);
+    }
+    const hide: typeof fetch = async (input, init) => {
+      const res = await fake.fetch(input, init);
+      if (!String(input).includes('GetContractDetails')) return res;
+      const doc = await res.json() as { data: { attributes: Record<string, unknown> } };
+      delete doc.data.attributes.contract_document_id;
+      return new Response(JSON.stringify(doc), { status: 200 });
+    };
+    const noPdf = new EjarClient(new EjarTransport(fake.connection, hide, async () => {})).forOffice(bo);
+    const pending = await run(first.state, noPdf);
+    expect(pending.state).toMatchObject({ status: 'registered', step: 'document', pdfSaved: false, refusal: { code: 'pdf_not_offered', next: 'fetch_pdf' } });
+    expect(pending.warnings).toContainEqual({ code: 'pdf_not_offered' });
+    const writes = fake.requests.filter((r) => r.method !== 'GET').length;
+    const fetched = await run(pending.state);
+    expect(fetched.state).toMatchObject({ status: 'registered', step: 'done', pdfSaved: true, refusal: null });
+    expect(fake.requests.filter((r) => r.method !== 'GET').length).toBe(writes);
+  });
+
+  it('a registered contract without a clear number gets its own refusal, not a loop', async () => {
+    const first = await run(newLeaseJourney('j-num'));
+    for (const p of (await office.getParties(first.state.contractId!)) as Array<{ id_number: string }>) {
+      await office.verifyOtp(first.state.contractId!, await office.startApproval({ contractId: first.state.contractId!, idNumber: p.id_number, idType: 'national_id' }), fake.otpCode);
+    }
+    const blank = { ...first.state, contractNumber: 'x' };
+    const noNumber: typeof fetch = async (input, init) => {
+      const url = String(input).replace(/ContractNumber=x\b/, `ContractNumber=${first.state.contractNumber}`);
+      const res = await fake.fetch(url, init);
+      if (!url.includes('GetContractDetails')) return res;
+      const doc = await res.json() as { data: { attributes: Record<string, unknown> } };
+      doc.data.attributes.contract_number = '';
+      return new Response(JSON.stringify(doc), { status: 200 });
+    };
+    const client = new EjarClient(new EjarTransport(fake.connection, noNumber, async () => {})).forOffice(bo);
+    const out = await run(blank, client);
+    expect(out.state).toMatchObject({ status: 'refused', step: 'awaiting_parties', refusal: { code: 'ejar_contract_number_missing' } });
   });
 });

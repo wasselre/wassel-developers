@@ -6,6 +6,7 @@
  *   IBAN        country and last four      SA•• •••• 2345
  *   mobile      first two and last two     05••••••71
  *   birth date  hidden                     ••••-••-••
+ *   holder      first word, or first letter for one word (a freelancer's own name)   شركة •••
  *   a person's address (owner, signatory): only the city and country stay
  */
 import type { DocType } from './documentTypes';
@@ -17,6 +18,7 @@ export function maskValue(type: DocType | string, key: string, value: string): s
   if (key === 'iban') return `${value.slice(0, 2)}•• •••• ${value.slice(-4)}`;
   if (key === 'mobile') return `${value.slice(0, 2)}${dots(value.length - 4)}${value.slice(-2)}`;
   if (key === 'date_of_birth') return '••••-••-••';
+  if (key === 'holder') { const v = value.trim(); return /\s/.test(v) ? `${v.split(/\s+/)[0]} •••` : `${v.slice(0, 1)}•••`; }
   if ((type === 'owner_address' || type === 'signatory_address') && key !== 'city' && key !== 'country') return '•••';
   return value;
 }

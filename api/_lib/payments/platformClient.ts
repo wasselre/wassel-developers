@@ -39,7 +39,8 @@ export interface MerchantReading {
 
 export interface PlatformClient {
   readMerchant(merchantId: string): Promise<MerchantReading>;
-  uploadDocument(merchantId: string, paper: { type: string; info: Record<string, string>; mime: string; bytes: Uint8Array }): Promise<{ id: string }>;
+  /** `bytes` null: a paper the provider takes with its details alone (requires_upload false). */
+  uploadDocument(merchantId: string, paper: { type: string; info: Record<string, string>; mime: string | null; bytes: Uint8Array | null }): Promise<{ id: string }>;
   deleteDocument(merchantId: string, documentId: string): Promise<void>;
   submitForReview(merchantId: string): Promise<MerchantReading>;
 }
@@ -130,7 +131,7 @@ export function platformClient(options: { origin: string; key: string; fetchImpl
     },
     async uploadDocument(id, paper) {
       const answer = await call('POST', `${merchant(id)}/documents`, {
-        type: paper.type, info: paper.info, file: `data:${paper.mime};base64,${base64(paper.bytes)}`,
+        type: paper.type, info: paper.info, ...(paper.bytes && paper.mime ? { file: `data:${paper.mime};base64,${base64(paper.bytes)}` } : {}),
       }) as { id?: unknown } | null;
       if (!answer || typeof answer.id !== 'string' || !UUID.test(answer.id)) throw new ProviderRefusal('unreadable');
       return { id: answer.id.toLowerCase() };

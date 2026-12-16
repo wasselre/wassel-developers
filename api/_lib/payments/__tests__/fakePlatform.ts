@@ -15,6 +15,8 @@ interface FakeMerchant {
   owners_count: number;
   documents: FakeDoc[];
   signature: { status: 'unsigned' | 'initiated' | 'signed'; url?: string };
+  /** Papers it takes with their details alone (requires_upload false). */
+  detailsOnly: string[];
 }
 
 export interface FakeCall { method: string; path: string; body: unknown; authorization: string | null }
@@ -33,6 +35,7 @@ function required(m: FakeMerchant) {
     { type: 'commercial_registration', requires_upload: true, required_count: 1 },
     { type: 'owner_id', requires_upload: true, required_count: m.owners_count },
     { type: 'bank_iban_certificate', requires_upload: true, required_count: 1 },
+    ...m.detailsOnly.map((type) => ({ type, requires_upload: false, required_count: 1 })),
   ];
 }
 
@@ -72,7 +75,7 @@ export function fakePlatform() {
     if (force) { forced.delete(`${method} ${kind}`); return json(force, { type: 'api_error', message: `forced ${force}; secret details 1000000017`, errors: null }); }
 
     if (method === 'POST' && parts.length === 2) {
-      const m: FakeMerchant = { id: nextId(), type: body?.type ?? 'company', status: 'pending', reasons: [], owners_count: body?.owners_count ?? 1, documents: [], signature: { status: 'unsigned' } };
+      const m: FakeMerchant = { id: nextId(), type: body?.type ?? 'company', status: 'pending', reasons: [], owners_count: body?.owners_count ?? 1, documents: [], signature: { status: 'unsigned' }, detailsOnly: [] };
       merchants.set(m.id, m);
       return json(201, view(m));
     }
@@ -80,8 +83,9 @@ export function fakePlatform() {
     if (!m) return json(404, { type: 'record_not_found', message: 'The merchant record you were looking for was not found.', errors: null });
     if (method === 'GET' && parts.length === 3) return json(200, view(m));
     if (method === 'POST' && kind === 'documents' && parts.length === 4) {
-      const file = FILE.exec(String(body?.file ?? ''));
-      if (!file || !ACCEPTED.includes(file[1] ?? '')) return json(400, { type: 'invalid_request', message: null, errors: { file: ['is not an accepted type'] } });
+      const detailsOnly = m.detailsOnly.includes(String(body?.type)) && body?.file === undefined;
+      const file = detailsOnly ? ['', 'none', ''] : FILE.exec(String(body?.file ?? ''));
+      if (!file || (!detailsOnly && !ACCEPTED.includes(file[1] ?? ''))) return json(400, { type: 'invalid_request', message: null, errors: { file: ['is not an accepted type'] } });
       const info = (body?.info ?? {}) as Record<string, string>;
       if (body?.type === 'bank_iban_certificate' && !/^SA\d{22}$/.test(info.iban ?? '')) {
         return json(400, { type: 'invalid_request', message: null, errors: { 'info.iban': [`${info.iban} is invalid`] } });
@@ -90,7 +94,7 @@ export function fakePlatform() {
       const doc = { id: nextId(), type: String(body.type), info, mime: file[1] ?? '', size: Buffer.from(file[2] ?? '', 'base64').length };
       m.documents.push(doc);
       // Once an owner's ID is in, the provider prepares the Nafath contract.
-      if (doc.type === 'owner_id' && m.signature.status === 'unsigned') m.signature = { status: 'initiated', url: `https://example.invalid/nafath/${m.id}` };
+      if (doc.type === 'owner_id' && m.signature.status === 'unsigned') m.signature = { status: 'initiated', url: `https://sign.nafath.sa/contract/${m.id}` };
       return json(200, { id: doc.id, type: doc.type, file_uploaded: true });
     }
     if (method === 'DELETE' && kind === 'documents' && parts.length === 5) {
@@ -110,8 +114,8 @@ export function fakePlatform() {
     fetchImpl,
     calls,
     merchants,
-    create(owners = 1) {
-      const m: FakeMerchant = { id: nextId(), type: 'company', status: 'pending', reasons: [], owners_count: owners, documents: [], signature: { status: 'unsigned' } };
+    create(owners = 1, detailsOnly: string[] = []) {
+      const m: FakeMerchant = { id: nextId(), type: 'company', status: 'pending', reasons: [], owners_count: owners, documents: [], signature: { status: 'unsigned' }, detailsOnly };
       merchants.set(m.id, m);
       return m;
     },

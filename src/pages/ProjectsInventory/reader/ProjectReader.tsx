@@ -154,7 +154,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           : undefined,
         onProgress: (p) => {
           setFiles([...beforeFiles, ...p.files]);
-          const nextRows = keepDecisions(combineReading(held, p.rows, again, resume), readRef.current);
+          const nextRows = keepDecisions(combineReading(held, p.rows, again, resume, rules.taxRate), readRef.current);
           commitRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
@@ -162,7 +162,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
       setFiles([...beforeFiles, ...result.files]);
-      const finalRows = keepDecisions(combineReading(held, result.rows, again, resume), readRef.current);
+      const finalRows = keepDecisions(combineReading(held, result.rows, again, resume, rules.taxRate), readRef.current);
       commitRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
@@ -234,8 +234,17 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
     const next = readRef.current.map((r) => {
       if (r.key !== key) return r;
-      const kept = decided.filter((f) => same(pickedFrom?.[f], r.alternatives?.[f]));
-      return { ...r, edits, include, decided: kept, reopened: (r.reopened ?? []).filter((f) => !kept.includes(f)) };
+      // pickedFrom holds, per field, the list as it was when the person picked or typed there.
+      const moved = (f: RowField): boolean => !same(pickedFrom?.[f], r.alternatives?.[f]);
+      const kept = decided.filter((f) => !moved(f));
+      const reopened = new Set((r.reopened ?? []).filter((f) => !kept.includes(f)));
+      for (const f of Object.keys(r.alternatives ?? {}) as RowField[]) {
+        // Picked or typed on a list a running reading has changed since: asked again (business review r5, S1).
+        if (moved(f) && (f in edits || decided.includes(f))) reopened.add(f);
+        // A value typed over a reopened field, on the list as it stands, is the person's decision (r5, M1).
+        else if (reopened.has(f) && f in edits && edits[f] !== r.edits[f]) reopened.delete(f);
+      }
+      return { ...r, edits, include, decided: kept, reopened: [...reopened] };
     });
     commitRead(next);
     keepDraft(files, next, true);

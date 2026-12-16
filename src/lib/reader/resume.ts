@@ -59,7 +59,7 @@ const LATER_FILE: Readonly<Record<string, { key: string; flag: string }>> = {
 const sameValues = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>
   JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
 
-function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string>): ReaderRow {
+function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string>, taxRate: number | null): ReaderRow {
   const values = { ...held.values } as unknown as Record<string, unknown>;
   const sources: Record<string, RowSource | undefined> = { ...held.sources };
   const calculated = new Set<string>(held.calculated);
@@ -73,8 +73,28 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
   const newlyReopened = new Set<RowField>();
   // A floor in the form the app saves, so picking the kept one is no edit and «ثاني» and "2" are one option (r3, B2).
   const form = (field: string, v: unknown): string | number => (field === 'floor' ? appFloor(String(v)).value ?? String(v) : (v as string | number));
+  // A later price in the other tax form is compared through the tax rate, never copied into the empty box beside the
+  // held price (business review r5, B1): two prices that differ raise two_prices with both, in the held price's form.
+  const crossPrice = (field: string): boolean => {
+    const other = field === 'priceBeforeTax' ? 'priceWithTax' : field === 'priceWithTax' ? 'priceBeforeTax' : null;
+    if (!other || taxRate === null || !empty(values[field]) || empty(values[other])) return false;
+    const heldSource = sources[other];
+    if (heldSource && reread.has(heldSource.fileName)) return false;
+    const rate = 1 + taxRate / 100;
+    const asHeld = other === 'priceWithTax' ? Math.round(Number(freshValues[field]) * rate) : Math.round(Number(freshValues[field]) / rate);
+    if (differs('total_price', values[other], asHeld)) {
+      flags.add('two_prices');
+      const list = [...(alternatives[other as RowField] ?? [{ value: values[other] as number, source: heldSource }])];
+      if (!list.some((a) => Number(a.value) === asHeld)) list.push({ value: asHeld, source: freshSources[field] });
+      alternatives[other as RowField] = list;
+      const edited = held.edits[other as RowField];
+      if (edited !== undefined && edited !== null && differs('total_price', edited, asHeld)) { reopened.add(other as RowField); newlyReopened.add(other as RowField); }
+    }
+    return true;
+  };
   for (const field of Object.keys(freshValues)) {
     if (empty(freshValues[field])) continue;
+    if (crossPrice(field)) continue;
     const heldSource = sources[field];
     const heldIsStale = empty(values[field]) || (!!heldSource && reread.has(heldSource.fileName));
     if (!heldIsStale) {
@@ -147,7 +167,7 @@ export function keepDecisions(rows: ReaderRow[], latest: readonly ReaderRow[]): 
  * row, in place; any other fresh unit is added once. Held rows the fresh reading does not give are kept, except
  * that a file the person adds again (not a resume) replaces the rows that came from that file alone.
  */
-export function combineReading(held: ReaderRow[], fresh: ReaderRow[], reread: ReadonlySet<string>, resume: boolean): ReaderRow[] {
+export function combineReading(held: ReaderRow[], fresh: ReaderRow[], reread: ReadonlySet<string>, resume: boolean, taxRate: number | null = null): ReaderRow[] {
   const out = [...held];
   const matched = new Set<number>();
   const where = new Map<string, number>();
@@ -159,7 +179,7 @@ export function combineReading(held: ReaderRow[], fresh: ReaderRow[], reread: Re
       for (const id of identities(row)) if (!where.has(id)) where.set(id, out.length - 1);
       continue;
     }
-    out[at] = mergeUnit(out[at]!, row, reread);
+    out[at] = mergeUnit(out[at]!, row, reread, taxRate);
     matched.add(at);
   }
   return out.filter((row, i) => {

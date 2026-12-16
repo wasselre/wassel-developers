@@ -309,15 +309,22 @@ export async function runLeaseJourney(run: LeaseJourneyRun): Promise<LeaseJourne
         }
         case 'document': {
           if (!s.pdfSaved) {
-            const c = (await office.getContract(s.contractId!)) as { contract_document_id?: string | number | null };
-            // ASSUMED: the registered contract's document id comes with its details (UAT-02 lists download_pdf without an address).
-            const documentId = c.contract_document_id != null ? String(c.contract_document_id) : '';
-            if (!documentId) {
-              // The send stays open for the PDF: the next send fetches only the file.
-              warnings.push({ code: 'pdf_not_offered' });
-              return await stop('registered', { code: 'pdf_not_offered', step: 'document', next: 'fetch_pdf' });
+            let pdf: Uint8Array;
+            try {
+              const c = (await office.getContract(s.contractId!)) as { contract_document_id?: string | number | null };
+              // ASSUMED: the registered contract's document id comes with its details (UAT-02 lists download_pdf without an address).
+              const documentId = c.contract_document_id != null ? String(c.contract_document_id) : '';
+              if (!documentId) {
+                // The send stays open for the PDF: the next send fetches only the file.
+                warnings.push({ code: 'pdf_not_offered' });
+                return await stop('registered', { code: 'pdf_not_offered', step: 'document', next: 'fetch_pdf' });
+              }
+              pdf = await office.downloadContractDocument(s.contractId!, documentId);
+            } catch (e) {
+              // Reading the file is a read: whatever Ejar answers, the contract stays registered and only the file is tried again.
+              if (!(e instanceof EjarError)) throw e;
+              return await stop('registered', { code: 'ejar_pdf_not_given', step: 'document', next: 'fetch_pdf', ejar: { ar: e.messageAr, en: e.messageEn, code: e.code } });
             }
-            const pdf = await office.downloadContractDocument(s.contractId!, documentId);
             await store.savePdf({ ...s }, pdf);
             s.pdfSaved = true;
           }
@@ -339,6 +346,11 @@ export async function runLeaseJourney(run: LeaseJourneyRun): Promise<LeaseJourne
       s.attempting = null;
       s.status = 'failed';
       s.refusal = { code: 'ejar_refused_locally', step: s.step, next: 'check_on_ejar', ejar: { ar: null, en: e.message, code: null } };
+    } else if (s.attempting === 'contract' && e.kind === 'validation') {
+      // Ejar refused to make the draft outright (400/422 with its own words): no draft exists, so this is a refusal.
+      s.attempting = null;
+      s.status = 'refused';
+      s.refusal = { code: 'ejar_refused', step: s.step, next: 'check_on_ejar', ejar };
     } else if (s.attempting) {
       // A write was in flight: whatever Ejar answered (lost, unreadable, a conflict or a refusal), the next send reads
       // Ejar first and never sends it blind.

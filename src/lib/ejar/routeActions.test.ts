@@ -274,6 +274,48 @@ describe('/api/ejar send_lease and cancel_send against the fake Ejar', () => {
     expect(db.releases).toBe(2);
   });
 
+  it('N1: a submit whose answer was lost, then cancel: refused after reading Ejar, and the next send makes no second contract', async () => {
+    let lost = true;
+    const timeout: typeof fetch = async (input, init) => {
+      const res = await fake.fetch(input, init);
+      if (lost && String(input).includes('/PatchContractSubmit')) { lost = false; throw new Error('timeout'); }
+      return res;
+    };
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: timeout });
+    expect(db.journey).toMatchObject({ status: 'unknown', attempting: 'submit' });
+    const contractId = String(db.journey.contract_id);
+    expect(fake.contract(contractId)!.state).toBe('submitted');
+    const res = await runEjarAction('cancel_send', { leaseId: LEASE }, deps());
+    expect(res).toMatchObject({ status: 409, body: { error: 'ejar_send_submitted' } });
+    expect(db.saves.some((x) => x.status === 'cancelled')).toBe(false);
+    expect(fake.requests.some((r) => r.url.includes('/DeleteContract'))).toBe(false);
+    const again = await runEjarAction('send_lease', { leaseId: LEASE }, deps());
+    expect(again.body).toMatchObject({ ok: true, journey: { status: 'awaiting_parties' } });
+    expect(drafts()).toBe(1);
+    expect(fake.requests.filter((r) => r.url.includes('/PatchContractSubmit'))).toHaveLength(1);
+  });
+
+  it('N1: a draft submitted by hand on Ejar\'s site, then cancel: refused, nothing cancelled', async () => {
+    const lost: typeof fetch = async (input, init) => (String(input).includes('/PostContractFinancialInformation') ? new Response('', { status: 504 }) : fake.fetch(input, init));
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: lost });
+    fake.contract(String(db.journey.contract_id))!.state = 'submitted';
+    const res = await runEjarAction('cancel_send', { leaseId: LEASE }, deps());
+    expect(res).toMatchObject({ status: 409, body: { error: 'ejar_send_submitted' } });
+    expect(db.journey.status).toBe('unknown');
+    expect(db.releases).toBe(2);
+  });
+
+  it('N1: Ejar refusing to archive the draft is never swallowed: nothing is cancelled', async () => {
+    const lost: typeof fetch = async (input, init) => (String(input).includes('/PostContractFinancialInformation') ? new Response('', { status: 504 }) : fake.fetch(input, init));
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: lost });
+    const refuseDelete: typeof fetch = async (input, init) => (String(input).includes('/DeleteContract')
+      ? new Response(JSON.stringify({ errors: [{ status: '422', code: 'EXXXX', title: 'No', detail: { en: 'Cannot archive', ar: 'لا يمكن الأرشفة' } }] }), { status: 422 })
+      : fake.fetch(input, init));
+    const res = await runEjarAction('cancel_send', { leaseId: LEASE }, { ...deps(), fetchImpl: refuseDelete });
+    expect(res).toMatchObject({ status: 502, body: { error: 'ejar_refused' } });
+    expect(db.saves.some((x) => x.status === 'cancelled')).toBe(false);
+  });
+
   it('refuses a missing lease, a person without the key, and a deployment without storage or Ejar', async () => {
     expect((await runEjarAction('send_lease', { leaseId: 'x' }, deps())).body.error).toBe('lease_required');
     expect((await runEjarAction('cancel_send', { leaseId: 'x' }, deps())).body.error).toBe('lease_required');

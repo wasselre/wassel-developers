@@ -210,6 +210,12 @@ describe('sending a whole lease to the fake Ejar', () => {
     expect(out.state).toMatchObject({ status: 'unknown', step: 'rent', attempting: 'rent', refusal: { code: 'ejar_refused', next: 'send_again', ejar: { en: 'Rental unit rental limit exceeded' } } });
   });
 
+  it('Ejar refusing outright to make the draft (its own words) is a refusal, not unknown: no draft exists', async () => {
+    const out = await runLeaseJourney({ office, pkg: { ...pkg(), contract: { ...pkg().contract, contract_start_date: '2027-01-05' } }, state: newLeaseJourney('j-bad'), store,
+      now: () => new Date('2027-01-10T08:00:00Z') });
+    expect(out.state).toMatchObject({ status: 'refused', attempting: null, contractId: null, refusal: { code: 'ejar_refused', ejar: { en: 'Backdate is not supported' } } });
+  });
+
   it('M1: an unreadable 2xx answer or a 409 to a write in flight is unknown, never refused', async () => {
     for (const [answer, code] of [[new Response('<html>', { status: 200 }), 'ejar_answer_unclear'], [new Response('{}', { status: 409 }), 'ejar_refused']] as const) {
       let once = true;
@@ -312,6 +318,19 @@ describe('sending a whole lease to the fake Ejar', () => {
     const fetched = await run(pending.state);
     expect(fetched.state).toMatchObject({ status: 'registered', step: 'done', pdfSaved: true, refusal: null });
     expect(fake.requests.filter((r) => r.method !== 'GET').length).toBe(writes);
+  });
+
+  it('Ejar refusing the PDF download keeps the contract registered with a PDF-specific reason, and the file is tried again', async () => {
+    const first = await run(newLeaseJourney('j-pdf-refused'));
+    for (const p of (await office.getParties(first.state.contractId!)) as Array<{ id_number: string }>) {
+      await office.verifyOtp(first.state.contractId!, await office.startApproval({ contractId: first.state.contractId!, idNumber: p.id_number, idType: 'national_id' }), fake.otpCode);
+    }
+    const refuse: typeof fetch = async (input, init) => (String(input).includes('GetContractDocumentDownload') ? new Response('{}', { status: 404 }) : fake.fetch(input, init));
+    const client = new EjarClient(new EjarTransport(fake.connection, refuse, async () => {})).forOffice(bo);
+    const refused = await run(first.state, client);
+    expect(refused.state).toMatchObject({ status: 'registered', step: 'document', pdfSaved: false, refusal: { code: 'ejar_pdf_not_given', next: 'fetch_pdf' } });
+    const fetched = await run(refused.state);
+    expect(fetched.state).toMatchObject({ status: 'registered', pdfSaved: true });
   });
 
   it('a registered contract without a clear number gets its own refusal, not a loop', async () => {

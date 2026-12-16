@@ -54,6 +54,12 @@ export function hasNextButton(nodes) {
     && (NEXT_LABEL.test(String(node.text ?? '').trim()) || NEXT_IDS.test(String(node.resourceId ?? ''))));
 }
 
+/** A real code screen: the code box, or WhatsApp's words for a code already sent (English; Arabic via the box id). */
+export function looksLikeCodeScreen(nodes) {
+  return (Array.isArray(nodes) ? nodes : []).some((node) => /:id\/verify_sms_code_input$/.test(String(node.resourceId ?? ''))
+    || /waiting to automatically detect|enter (the )?6-digit code|6-digit code sent|code (was )?sent/i.test(String(node.text ?? '')));
+}
+
 /** Does the code screen name this phone number (digits of any text ending in the national number)? */
 export function codeScreenShows(nodes, phone) {
   const national = String(phone?.national ?? '');
@@ -185,7 +191,11 @@ export async function runStep(device, step, input = {}, {
     code, pin, input.businessName, state.pairing, ...orderHeld,
   ].filter(Boolean);
   const helperAct = async (screen) => {
-        const decision = await screenHelper.decide({ step, nodes: screen.nodes, previous: trace.slice(0, -1), held: heldValues() });
+        const decision = await screenHelper.decide({
+          step, nodes: screen.nodes, previous: trace.slice(0, -1), held: heldValues(),
+          // The masked screenshot, taken only if the model is asked (screenshot.mjs); none when it cannot be masked.
+          image: typeof device.screenshot === 'function' ? () => device.screenshot(heldValues()) : null,
+        });
         if (decision.action === 'tap') {
           actions += 1;
           if (decision.selector?.byPosition) {
@@ -198,7 +208,15 @@ export async function runStep(device, step, input = {}, {
         if (decision.action === 'goal_reached' && step === 'enter_number') {
           // Run 3 (16 Dec 2026): a screen that still offers Continue/Next has not sent the SMS yet. "Code requested" is
           // only believed on a screen without such a button; otherwise a person decides (never a silent wait).
-          if (hasNextButton(screen.nodes)) throw new Help('unexpected_screen:goal_with_next_button', screen.name === 'unknown' ? 'unknown' : screen.name);
+          // "Done" is checked, not trusted: only a real code screen (the code box, or WhatsApp's words for a code already
+          // sent) without a Continue/Next counts. Otherwise the robot looks again (each look counts toward the helper's
+          // limit) and, after two refusals, a person decides.
+          if (hasNextButton(screen.nodes) || !looksLikeCodeScreen(screen.nodes)) {
+            state.goalRefused = (state.goalRefused ?? 0) + 1;
+            if (state.goalRefused > 2) throw new Help(hasNextButton(screen.nodes) ? 'unexpected_screen:goal_with_next_button' : 'unexpected_screen:goal_not_code_screen', screen.name === 'unknown' ? 'unknown' : screen.name);
+            await device.wait(settleMs);
+            return true;
+          }
           state.goal = true;
           return true;
         }
@@ -273,6 +291,7 @@ export async function runStep(device, step, input = {}, {
         if (!callFallback || state.smsFailedOnce || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help('sms_limited', screen.name);
         state.smsFailedOnce = true;
         state.methodChosen = false;
+        state.smsSent = false; // the voice method's own confirm screen may be pressed once
         state.preferVoice = true;
         await tap(screen.nodes, CONTROLS.smsTryAnotherWay);
         continue;
@@ -286,6 +305,17 @@ export async function runStep(device, step, input = {}, {
           // another number means WhatsApp on the phone is not fresh, and nothing is typed.
           if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
           return { status: 'done', outcome: 'code_requested', trace };
+        }
+        if (screen.name === 'sms_send_offer') {
+          // Continue sends the SMS (once) and the code screen follows. Before this order's number was typed, the screen
+          // must show this order's number (a phone left from an earlier order is never sent another client's SMS).
+          // Still shown after Continue: polled (WhatsApp may take a few seconds), then no_answer_from_whatsapp.
+          if (state.smsSent) { await poll(); continue; }
+          if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+          await tap(screen.nodes, CONTROLS.sendSms);
+          state.smsSent = true;
+          state.methodChosen = true;
+          continue;
         }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
@@ -304,14 +334,6 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'verify_method') { await chooseSms(screen); continue; }
-        if (screen.name === 'sms_send_offer') {
-          // Continue sends the SMS (once); the code screen follows. Seen again after Continue: wait, then "stuck".
-          if (state.smsSent) { await device.wait(settleMs); continue; }
-          await tap(screen.nodes, CONTROLS.sendSms);
-          state.smsSent = true;
-          state.methodChosen = true;
-          continue;
-        }
         throw new Help('unexpected_screen', screen.name);
       }
 

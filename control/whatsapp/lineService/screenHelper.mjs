@@ -26,7 +26,7 @@ export const ORDER_MODEL_CALLS = 15;
 export const PROMOTE_AFTER = 2;
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 /** Room for the model's thinking plus the small JSON answer; a cut-off answer is a hand-over. */
-export const MAX_TOKENS = 4096;
+export const MAX_TOKENS = 8192;
 
 /** What each step is trying to reach, in words the model reads. */
 export const STEP_GOALS = Object.freeze({
@@ -222,7 +222,7 @@ const SYSTEM = [
   'Controls marked "(row)" are visible text the robot taps by position; they are as valid as the others.',
   'If the screen asks for a value the robot holds for this step (listed under "Values the robot can type"), answer type with the field\'s number and that value. You never see the value; the robot types it. Never type a value into a field that asks for something else.',
   'Pressing Save, Next, OK or Done on a field WhatsApp already filled in (such as a device name) is fine.',
-  'Answer goal_reached only when the goal of this step says to reach a screen and this screen is it (for registering the number: the screen asking for the 6-digit SMS code). A screen whose field asks for a value the robot holds is never goal_reached: answer type.',
+  'Answer goal_reached only when the goal of this step says to reach a screen and this screen is it (for registering the number: the screen with the box for the 6-digit code that WhatsApp has already sent). A screen that still offers Continue, Next or Send is never goal_reached: the code has not been sent yet, so tap that button. A screen whose field asks for a value the robot holds is never goal_reached: answer type.',
   'Prefer the least committal choice: Skip, Not now, Later, Next, Continue, OK, Done, Cancel on optional offers.',
   'Never pick anything that spends money, deletes or moves data, changes the number, verifies by call, grants contacts, call, camera or location access, or contacts WhatsApp support.',
   'If the screen looks like a ban, a block, a security warning, an error you cannot clear, or you are unsure, answer hand_over.',
@@ -265,18 +265,25 @@ export function cleanReason(text, held = []) {
  * Ask the model once. `client` is an Anthropic SDK client (built in index.ts, never in tests). Answers
  * { action, target, value, reason } or { action: 'hand_over', reason } on any failure.
  */
-export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous, tried = [], held = [] }) {
+export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous, tried = [], held = [], image = null, text = null }) {
   try {
+    const prompt = text ?? describeScreen({ step, nodes, choices, previous, tried, held });
+    // The masked screenshot (screenshot.mjs) goes first when there is one; the masked text always.
+    const content = image?.data
+      ? [{ type: 'image', source: { type: 'base64', media_type: image.media_type ?? 'image/png', data: image.data } },
+        { type: 'text', text: 'The picture is the phone screen right now; black boxes hide numbers, codes and names on purpose.\n\n' + prompt }]
+      : prompt;
     const response = await client.messages.create({
       model,
       max_tokens: MAX_TOKENS,
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: DECISION_SCHEMA } },
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: DECISION_SCHEMA } },
       system: SYSTEM,
-      messages: [{ role: 'user', content: describeScreen({ step, nodes, choices, previous, tried, held }) }],
+      messages: [{ role: 'user', content }],
     });
     if (response?.stop_reason !== 'end_turn') return { action: 'hand_over', reason: `model_${response?.stop_reason ?? 'no_answer'}` };
-    const text = (response.content ?? []).find((block) => block.type === 'text')?.text;
-    const decision = JSON.parse(text);
+    const answerText = (response.content ?? []).find((block) => block.type === 'text')?.text;
+    const decision = JSON.parse(answerText);
     return { action: decision.action, target: Number(decision.target), value: String(decision.value ?? 'none'), reason: cleanReason(decision.reason, held) };
   } catch {
     return { action: 'hand_over', reason: 'model_unavailable' };
@@ -372,7 +379,7 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
   return {
     get decisions() { return decisions; },
 
-    async decide({ step, nodes, previous = [], held: values = [] }) {
+    async decide({ step, nodes, previous = [], held: values = [], image: getImage = null }) {
       held = values.filter(Boolean).map(String);
       const print = fingerprint(nodes, held);
       const choices = candidates(nodes, held);
@@ -396,7 +403,12 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       if (!client) return { action: 'hand_over', reason: 'screen_helper_off' };
       if (budget && !(await budget.take())) return { action: 'hand_over', reason: 'screen_helper_order_limit' };
       decisions += 1;
-      const answer = await askModel({ client, model, step, nodes, choices, previous, tried: tried.get(print) ?? [], held });
+      let image = null;
+      try { image = typeof getImage === 'function' ? await getImage() : null; } catch { image = null; }
+      const text = describeScreen({ step, nodes, choices, previous, tried: tried.get(print) ?? [], held });
+      // What the model received, masked as it was sent (no number, code, name or e-mail), and whether a picture went.
+      log('screen helper input', { step, fingerprint: print, model, image: image ? { boxes: image.boxes ?? null } : null, text: text.slice(0, 3000) });
+      const answer = await askModel({ client, model, step, nodes, choices, previous, tried: tried.get(print) ?? [], held, image, text });
       const said = describe(answer, choices);
       log('screen helper', { step, fingerprint: print, source: 'model', action: answer.action, reason: answer.reason });
       if (answer.action === 'tap') {

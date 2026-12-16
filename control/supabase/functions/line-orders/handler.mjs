@@ -211,6 +211,8 @@ export function withTimeBudget(device, { deadline, now, minActionMs = MIN_ACTION
     ...(typeof device.tapAt === 'function' ? { async tapAt(selector) { guard(minActionMs); return device.tapAt(selector); } } : {}),
     // Whether a phone that was just switched on can take actions yet.
     ...(typeof device.ready === 'function' ? { async ready() { guard(minActionMs); return device.ready(); } } : {}),
+    // The masked screenshot for the screen helper's model (screenshot.mjs).
+    ...(typeof device.screenshot === 'function' ? { async screenshot(held) { guard(minActionMs); return device.screenshot(held); } } : {}),
   };
 }
 
@@ -312,7 +314,13 @@ export function screenHelperOptions({ deps, switches }) {
   const client = switches.screenHelper === 'model' ? (deps.anthropic ?? null) : null;
   const store = learnedScreensIn(deps.db);
   // Fingerprints, steps, actions and the model's one-line reason only: never screen text, a number or a code.
-  const log = (message, detail) => deps.log(message, { step: detail.step, fingerprint: detail.fingerprint, source: detail.source, action: detail.action });
+  // Steps, fingerprints, actions, the model's one-line reason and (16 Dec 2026, Saad) the masked text it received;
+  // never an unmasked screen text, a number or a code.
+  const log = (message, detail) => deps.log(message, {
+    step: detail.step, fingerprint: detail.fingerprint, source: detail.source, action: detail.action,
+    ...(detail.reason ? { reason: detail.reason } : {}), ...(detail.model ? { model: detail.model } : {}),
+    ...(detail.text ? { input: detail.text, image: detail.image ?? null } : {}),
+  });
   // One helper per step; the order's model calls are counted on its row (ORDER_MODEL_CALLS across steps and retries).
   return {
     makeScreenHelper: (order) => createScreenHelper({

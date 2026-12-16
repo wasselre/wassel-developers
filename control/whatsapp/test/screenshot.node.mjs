@@ -1,0 +1,84 @@
+// The screen helper with a picture (16 Dec 2026, Saad): the screenshot is masked before the model sees it, the
+// progress buttons are always offered, the model is asked with adaptive thinking, and what it received is logged.
+// Synthetic pictures and screens only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decodePng, encodePng, safeScreenshot, MAX_EDGE } from '../lineService/screenshot.mjs';
+import { askModel, candidates, createScreenHelper } from '../lineService/screenHelper.mjs';
+import { uiNodes } from '../lineService/device.mjs';
+
+const W = 'com.whatsapp.w4b:id/';
+const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'lineService', 'fixtures', 'recorded');
+const nodesOf = (name) => uiNodes(JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8')).answer);
+
+/** A plain white picture of the given size, as PNG bytes. */
+async function whitePng(width, height) {
+  return encodePng({ width, height, rgba: new Uint8Array(width * height * 4).fill(255) });
+}
+/** A dump as dumpCommand prints it: wm size, then the uiautomator XML. */
+function dumpOf(width, height, nodes) {
+  const xml = nodes.map((n) => `<node text="${n.text ?? ''}" resource-id="${n.id ?? ''}" class="${n.cls ?? 'android.widget.TextView'}" package="${n.pkg ?? 'com.whatsapp.w4b'}" content-desc="" bounds="${n.bounds}" />`).join('');
+  return `Physical size: ${width}x${height}\n<?xml version='1.0'?><hierarchy rotation="0">${xml}</hierarchy>`;
+}
+const pixel = (img, x, y) => [...img.rgba.subarray((y * img.width + x) * 4, (y * img.width + x) * 4 + 3)];
+
+test('the screenshot is masked: the number, a typed field and the status bar are black; Continue stays readable', async () => {
+  const png = await whitePng(1080, 1920);
+  const dump = dumpOf(1080, 1920, [
+    { text: 'Verifying your number', id: `${W}headline`, bounds: '[100,700][980,780]' },
+    { text: "We'll send you a 6-digit code by SMS to +966 55 123 4567.", id: `${W}description`, bounds: '[100,820][980,940]' },
+    { text: 'Continue', id: `${W}primary_button`, cls: 'android.widget.Button', bounds: '[90,1620][990,1740]' },
+    { text: 'Test Business', id: `${W}biz_name`, cls: 'android.widget.EditText', bounds: '[100,1000][980,1080]' },
+  ]);
+  const shot = await safeScreenshot(png, dump, ['+966551234567', 'Test Business']);
+  assert.ok(shot && shot.media_type === 'image/png');
+  const img = await decodePng(Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0)));
+  assert.ok(Math.max(img.width, img.height) <= MAX_EDGE, 'scaled to a 1568 px long edge');
+  const s = img.width / 1080;
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(880 * s)), [0, 0, 0], 'the sentence with the number is black');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1040 * s)), [0, 0, 0], 'the typed field is black');
+  assert.deepEqual(pixel(img, Math.round(500 * s), 5), [0, 0, 0], 'the status bar is black');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1680 * s)), [255, 255, 255], 'Continue is not masked');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(740 * s)), [255, 255, 255], 'the headline is not masked');
+});
+
+test('no dump, a rotated screen or a picture it cannot read: no screenshot at all (never an unmasked one)', async () => {
+  const png = await whitePng(100, 200);
+  assert.equal(await safeScreenshot(png, null), null);
+  assert.equal(await safeScreenshot(png, 'Physical size: 100x200\n<?xml version="1.0"?><hierarchy rotation="1"></hierarchy>'), null);
+  assert.equal(await safeScreenshot(new Uint8Array([1, 2, 3]), dumpOf(100, 200, [])), null);
+});
+
+test('Continue / Verify another way (and the Arabic متابعة) are always among the choices on the pre-SMS screen', () => {
+  const english = candidates(nodesOf('sms-send-offer'));
+  assert.ok(english.some((node) => node.text === 'Continue'));
+  assert.ok(english.some((node) => node.text === 'Verify another way'));
+  const arabic = nodesOf('sms-send-offer').map((node) => (node.resourceId.endsWith('primary_button') ? { ...node, text: 'متابعة' } : node));
+  assert.ok(candidates(arabic).some((node) => node.text === 'متابعة'));
+});
+
+test('the model gets the picture first, then the masked text, with adaptive thinking; the input is logged masked', async () => {
+  const requests = [];
+  const client = { messages: { async create(request) { requests.push(request); return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ action: 'tap', target: 0, value: 'none', reason: 'Continue sends the SMS' }) }] }; } } };
+  const logs = [];
+  const helper = createScreenHelper({ client, model: 'claude-opus-5-5', log: (message, detail) => logs.push({ message, detail }) });
+  const nodes = nodesOf('sms-send-offer');
+  const decision = await helper.decide({ step: 'enter_number', nodes, held: ['+966551234567'], image: async () => ({ media_type: 'image/png', data: 'AAAA', boxes: 3 }) });
+  assert.equal(decision.action, 'tap');
+  const [request] = requests;
+  assert.equal(request.model, 'claude-opus-5-5');
+  assert.deepEqual(request.thinking, { type: 'adaptive' });
+  assert.equal(request.messages[0].content[0].type, 'image');
+  assert.equal(request.messages[0].content[1].type, 'text');
+  assert.match(request.messages[0].content[1].text, /Continue/);
+  const input = logs.find((entry) => entry.message === 'screen helper input');
+  assert.ok(input && /Continue/.test(input.detail.text) && input.detail.image.boxes === 3);
+  assert.equal(/\d{4}/.test(input.detail.text.replace(/6-digit/g, '')), false, 'no number in the logged input');
+  // No picture: plain text, as before.
+  const plain = await askModel({ client, step: 'enter_number', nodes, choices: candidates(nodes), previous: [] });
+  assert.equal(plain.action, 'tap');
+  assert.equal(typeof requests[1].messages[0].content, 'string');
+});

@@ -176,11 +176,17 @@ const SEND_OFFER = nodesOf('sms-send-offer');
 
 test('run 3 (16 Dec): "We\'ll send you a 6-digit code" is not the code screen; Continue is tapped once and the SMS goes out', async () => {
   assert.equal(classify(SEND_OFFER), 'sms_send_offer');
-  const device = phone({ offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'offer');
+  const device = phone({ entry: { nodes: nodesOf('phone-entry'), on: { [`tap:${W}registration_submit`]: 'offer' } }, offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'entry');
   const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
   const result = await runStep(device, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
   assert.deepEqual([result.status, result.outcome], ['done', 'code_requested']);
-  assert.deepEqual(device.actions.filter((a) => a.startsWith('tap:')), [`tap:${W}primary_button`]);
+  assert.deepEqual(device.actions.filter((a) => a.startsWith('tap:')).slice(-1), [`tap:${W}primary_button`]);
+  assert.equal(device.actions.filter((a) => a === `tap:${W}primary_button`).length, 1, 'Continue once');
+  // A phone left on another number's send screen (nothing typed in this step): Continue is never pressed.
+  const left = phone({ offer: { nodes: SEND_OFFER, on: {} } }, 'offer');
+  const other = await runStep(left, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([other.status, other.reason], ['needs_help', 'whatsapp_holds_other_number']);
+  assert.equal(left.actions.filter((a) => a.startsWith('tap:')).length, 0);
 });
 
 test('run 3 (16 Dec): the no-code resend on that screen takes "Verify another way" → Voice call with the call fallback, else Continue', async () => {
@@ -216,7 +222,7 @@ test('run 3 (16 Dec): the screen helper may not call "code requested" on a scree
   const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: helper });
   assert.deepEqual([result.status, result.reason], ['needs_help', 'unexpected_screen:goal_with_next_button']);
   // Without a Continue/Next the helper's "code requested" is still believed.
-  const quiet = phone({ odd: { nodes: [unknownWithContinue[0]], on: {} } }, 'odd');
+  const quiet = phone({ odd: { nodes: [unknownWithContinue[0], { text: 'Your code was sent', resourceId: '', contentDesc: '', className: 'TextView', clickable: false, bounds: '' }], on: {} } }, 'odd');
   const ok = await runStep(quiet, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: helper });
   assert.deepEqual([ok.status, ok.outcome], ['done', 'code_requested']);
 });

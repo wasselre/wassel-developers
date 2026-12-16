@@ -9,6 +9,7 @@ import './line-proxy.node.mjs';
 import './line-service.node.mjs';
 import './menu-position.node.mjs';
 import './one-button.node.mjs';
+import './screenshot.node.mjs';
 import './power-ready.node.mjs';
 import './placement-tenant.node.mjs';
 import './probe.node.mjs';

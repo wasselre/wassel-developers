@@ -2,6 +2,10 @@
 // `createDuoPlusDevice` drives a real DuoPlus phone through the agent gateway (lib/duoplusAgent.mjs);
 // `lineService/fakeDevice.mjs` replays a scripted phone for tests. Both return the same shapes.
 import { WA_BUSINESS } from './screens.mjs';
+import { safeScreenshot } from './screenshot.mjs';
+
+/** The one fixed shell command for a screenshot (the PNG as base64 on one line); never built from input. */
+export const SCREENCAP_COMMAND = 'screencap -p | base64 | tr -d "\\n"';
 
 function decode(value) {
   return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -208,6 +212,24 @@ export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null,
       const place = positionOf(parseDump(answer?.content), selector);
       if (!Number.isInteger(place.x) || !Number.isInteger(place.y)) throw positionError(place.reason);
       await agent.act('CLICK_COORDINATE', { x: place.x, y: place.y, wait_after: 800 });
+    },
+    /**
+     * The screen as a picture for the screen helper's model, masked (screenshot.mjs safeScreenshot): numbers, codes,
+     * held values, e-mails, typed fields and the status bar painted black, scaled to a 1568 px long edge. null when it
+     * cannot be masked (no dump: ADB off, a refused command) or on any error: then no picture is sent.
+     */
+    async screenshot(held = []) {
+      if (typeof duoplus?.command !== 'function' || typeof phoneId !== 'string' || !phoneId) return null;
+      try {
+        const dump = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
+        const shot = await duoplus.command({ image_id: phoneId, command: SCREENCAP_COMMAND }, { apply: true });
+        const base64 = String(shot?.content ?? '').replace(/\s+/g, '');
+        if (base64.length < 100 || !/^[A-Za-z0-9+/=]+$/.test(base64)) return null;
+        const png = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+        return await safeScreenshot(png, dump?.content, held);
+      } catch {
+        return null;
+      }
     },
     /** Types into the focused field. The text (a code, PIN or pairing code) is never logged. */
     async type(text, { clearFirst = true } = {}) {

@@ -102,11 +102,19 @@ ORDINAL_UNITS.forEach((u, i) => {
   if (i < 3) for (const form of [`${u} وعشرون`, `ال${u} والعشرون`, `ال${u} والعشرين`]) FLOOR_TOKENS[form] = String(21 + i);
 });
 for (const form of ['عشرون', 'العشرون', 'العشرين']) FLOOR_TOKENS[form] = '20';
+// English floor words (CEO, 16 Dec; a real plan set printed "Second Floor"): "G", "GF", "Ground", "Lower ground" is a basement,
+// "Mezzanine", "Roof", and ordinals to the twentieth; "Level 3", "L3", "3rd floor" are read by their number below.
+const EN_ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth',
+  'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
+EN_ORDINALS.forEach((w, i) => { FLOOR_TOKENS[w] = String(i + 1); });
+Object.assign(FLOOR_TOKENS, { g: 'G', gf: 'G', 'g/f': 'G', 'upper ground': 'G', 'lower ground': 'B', lg: 'B', mezzanine: 'M', mezz: 'M', 'roof top': 'R', rooftop: 'R', penthouse: 'R' });
 export function floorToken(floor: string | null): string {
   if (!floor) return '';
   const f = latinDigits(floor).trim();
   const spaced = f.replace(/\s+/g, ' ');
-  const known = FLOOR_TOKENS[spaced.toLowerCase()] ?? FLOOR_TOKENS[spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')];
+  // "Second Floor", "Floor 2", "the ground floor", "Level G": the English words around the floor name are dropped.
+  const english = spaced.toLowerCase().replace(/^the\s+/, '').replace(/\s+(?:floor|level|storey|story|flr|fl)\.?$/, '').replace(/^(?:floor|level|storey|story|flr|fl)\.?\s+/, '');
+  const known = FLOOR_TOKENS[spaced.toLowerCase()] ?? FLOOR_TOKENS[english] ?? FLOOR_TOKENS[spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')];
   if (known) return known;
   const digits = f.match(/\d+/);
   return digits ? String(Number(digits[0])) : f;

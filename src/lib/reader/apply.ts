@@ -228,8 +228,13 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
     const flags = row.flags.filter((f) => f !== 'floor_not_in_list' && f !== 'top_floor_worked_out' && f !== 'sold_or_reserved_in_file');
     const floor = floorOf(row.edits.building ?? values.building, values.floor);
     values.floor = floor.value;
+    // A floor the person typed is checked like a read one ("04", "Second Floor", a typo): one the app cannot place is
+    // flagged, never saved as typed (business recheck of ea5dbdd0e, finding 3). A typed floor is the person's decision,
+    // so the worked-out top floor is not asked again.
+    const typed = row.edits.floor !== null && row.edits.floor !== undefined && row.edits.floor !== '' ? floorOf(row.edits.building ?? values.building, row.edits.floor) : null;
+    if (typed) { if (!typed.known || typed.worked) flags.push('floor_not_in_list'); }   // a typed «الأخير» needs the number
     // A worked-out top floor may sit on a real floor (ارضي، 1، 2، 3، الأخير): a person confirms it (business review B1).
-    if (floor.worked) { calculated.add('floor'); flags.push('top_floor_worked_out'); }
+    else if (floor.worked) { calculated.add('floor'); flags.push('top_floor_worked_out'); }
     else if (!floor.known) flags.push('floor_not_in_list');   // also «الأخير» when no other floor of that building is known
     const keptFlags = flags.filter((f) => f !== 'possible_duplicate');
     flags.length = 0;
@@ -286,7 +291,7 @@ export function unitDataOf(row: ReaderRow, projectId: string, base: Record<strin
     else data.developer_unit_code = v.code;
   }
   set('building_number', v.building);
-  set('floor', v.floor);
+  set('floor', appFloor(v.floor).value);   // a typed "04" or "Second Floor" is saved in the app's spelling
   set('unit_model', v.model);
   set('unit_type', v.kind);
   set('bedrooms', v.bedrooms);

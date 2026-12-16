@@ -336,6 +336,14 @@ await check('M4: a lease changed after its draft was made is refused until the s
   assert.equal(Number(again.package.unit_rent), 61000);
   await svc('app_pm_ejar_journey_release', { id: again.journey.id, token: again.token });
   assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.two.lease, actor: U.boss }), 'ejar_send_none');
+  // N1: an unanswered submit may have reached Ejar: never cancelled here.
+  const c2 = await svc('app_pm_ejar_journey_claim', p);
+  await svc('app_pm_ejar_journey_save', { id: c2.journey.id, token: c2.token, step: 'submit', status: 'unknown', attempting: 'submit',
+    contract_id: uuid(9701), contract_number: '10027366003', entities: {} });
+  await svc('app_pm_ejar_journey_release', { id: c2.journey.id, token: c2.token });
+  assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.three.lease, actor: U.boss }), 'ejar_send_submitted');
+  const read = await call(U.boss, 'app_pm_ejar_journey', S.three.lease);
+  assert.equal(read.cancellable, false); assert.equal(read.mode, 'connector');
 });
 
 await check('a lease registered by hand is never sent; manual mode registers by hand as before', async () => {
@@ -351,6 +359,7 @@ await check('a lease registered by hand is never sent; manual mode registers by 
 await check('A9: connected mode keeps renew, amend and terminate open; an unlinked office may still register by hand', async () => {
   const shown = await call(U.boss, 'app_pm_ejar');
   assert.equal(shown.mode, 'connector'); assert.equal(shown.office_linked, true);
+  assert.deepEqual(shown.sends_waiting, [], 'no send waits for the parties here');
   for (const operation of ['renew', 'amend', 'terminate']) {
     const r = await call(U.boss, 'app_pm_ejar_action', 'start', { lease_id: S.two.lease, operation, request_key: key() });
     assert.equal(r.ok, true, operation);

@@ -16,6 +16,7 @@
     "api/ejar.ts",
     "api/national-address.ts",
     "api/payments/documents.ts",
+    "api/payments/disputes.ts",
     "api/client-summary-worker.ts",
     "api/files/delete.ts",
     "api/files/delete-folder.ts",

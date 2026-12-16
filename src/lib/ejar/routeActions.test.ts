@@ -141,6 +141,8 @@ describe('/api/ejar send_lease and cancel_send against the fake Ejar', () => {
     locked = false;
     pdfs = 0;
     refuseTarget: EjarDbRefusal | null = null;
+    /** The lease has a new version since the contract was (maybe) submitted: the claim warns. */
+    versionChanged = false;
     /** Throws once on the save that reaches this step (a database failure part way). */
     failSaveAt: string | null = null;
     async caller(fn: string, args?: Record<string, unknown>) {
@@ -159,6 +161,7 @@ describe('/api/ejar send_lease and cancel_send against the fake Ejar', () => {
         if (this.locked) throw new EjarDbRefusal('ejar_send_running', 409);
         this.locked = true;
         return { token: 'tok-1', bo_uuid: bo, pdf_path: 'pm-ejar/00000000-0000-4000-8000-000000000601.pdf', journey: { ...this.journey }, known_contract_ids: [],
+          version_changed_after_submit: this.versionChanged,
           package: { contract: { contract_start_date: '2027-02-01', contract_end_date: '2028-01-31', contract_type: 'residential', custom_terms_accepted: false },
             property_id: 'p-1', unit_ids: ['u-1'], unit_rent: '40000.00', billing_type: 'quarterly', deposit: '0.00',
             iban: { iban_number: 'SA' + '0'.repeat(22), alias_name: 'Test Owner' }, fees_paid_by: p.fees_paid_by ?? 'brokerage_office',
@@ -295,13 +298,31 @@ describe('/api/ejar send_lease and cancel_send against the fake Ejar', () => {
     expect(fake.requests.filter((r) => r.url.includes('/PatchContractSubmit'))).toHaveLength(1);
   });
 
+  it('N2: a lost submit, then a lease change, then Send: it reads Ejar and reaches the parties with the warning', async () => {
+    let lost = true;
+    const timeout: typeof fetch = async (input, init) => {
+      const res = await fake.fetch(input, init);
+      if (lost && String(input).includes('/PatchContractSubmit')) { lost = false; throw new Error('timeout'); }
+      return res;
+    };
+    await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: timeout });
+    expect(db.journey).toMatchObject({ status: 'unknown', attempting: 'submit' });
+    db.versionChanged = true;
+    const res = await runEjarAction('send_lease', { leaseId: LEASE }, deps());
+    expect(res.body).toMatchObject({ ok: true, journey: { status: 'awaiting_parties' }, warnings: [{ code: 'lease_changed_after_submit' }] });
+    expect(fake.requests.filter((r) => r.url.includes('/PatchContractSubmit'))).toHaveLength(1);
+    expect(drafts()).toBe(1);
+  });
+
   it('N1: a draft submitted by hand on Ejar\'s site, then cancel: refused, nothing cancelled', async () => {
     const lost: typeof fetch = async (input, init) => (String(input).includes('/PostContractFinancialInformation') ? new Response('', { status: 504 }) : fake.fetch(input, init));
     await runEjarAction('send_lease', { leaseId: LEASE, feesPaidBy: 'brokerage_office' }, { ...deps(), fetchImpl: lost });
     fake.contract(String(db.journey.contract_id))!.state = 'submitted';
     const res = await runEjarAction('cancel_send', { leaseId: LEASE }, deps());
     expect(res).toMatchObject({ status: 409, body: { error: 'ejar_send_submitted' } });
-    expect(db.journey.status).toBe('unknown');
+    // N2: the send follows the contract to the parties' approval instead of a dead end.
+    expect(db.journey).toMatchObject({ status: 'awaiting_parties', step: 'awaiting_parties', attempting: null });
+    expect(db.saves.some((x) => x.status === 'cancelled')).toBe(false);
     expect(db.releases).toBe(2);
   });
 

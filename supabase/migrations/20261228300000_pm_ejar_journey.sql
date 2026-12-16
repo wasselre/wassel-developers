@@ -113,7 +113,9 @@ BEGIN
 
   -- Until the contract is submitted the lease must still be ready (apart from the brokerage agreement, which the send
   -- checks on Ejar itself; and the start date when the draft already exists, since a draft keeps its dates).
-  sending := j.id IS NULL OR j.status = 'archived' OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit');
+  -- A submit whose answer was lost may have reached Ejar: it counts as submitted here (the run reads Ejar and moves on).
+  sending := j.id IS NULL OR j.status = 'archived' OR (j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit')
+    AND j.attempting IS DISTINCT FROM 'submit');
   -- A draft carries the version it was made from. A changed lease is never sent half old, half new: before submit the
   -- send is cancelled and sent again; after submit a change is made through Ejar's own amendment.
   IF j.id IS NOT NULL AND j.contract_id IS NOT NULL AND j.status <> 'archived' AND j.version_id IS DISTINCT FROM v.id THEN
@@ -322,7 +324,6 @@ BEGIN
   IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
   SELECT * INTO j FROM public.app_pm_ejar_journeys WHERE lease_id = l.id AND status <> 'cancelled';
   IF j.id IS NULL THEN RETURN jsonb_build_object('status', 'none', 'mode', coalesce(app_private.pm_settings()->>'ejar_mode', 'manual'),
-    'mode', coalesce(app_private.pm_settings()->>'ejar_mode', 'manual'),
     'can', jsonb_build_object('send', app_private.pm_holds('pm.ejar.send'))); END IF;
   RETURN jsonb_build_object('status', j.status, 'step', j.step, 'contract_number', j.contract_number,
     'archive_by', CASE WHEN j.contract_id IS NOT NULL AND j.step IN ('contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit')

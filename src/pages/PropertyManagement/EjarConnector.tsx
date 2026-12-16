@@ -306,100 +306,131 @@ export function sendBlocked(r: LeaseReadiness): boolean {
   return r.items.some((i) => i.level === 'error' && i.code !== 'brokerage_agreement_missing');
 }
 
+/** A line of the send panel; `warn` lines use the compact warning style (P13.S7.3, P13.S7.4). */
+export interface SendLine { text: string; warn?: boolean }
+
+/** The archive warning in words: «اليوم», «غداً / يوم واحد», «يومين» and their English, with the day itself. */
+export function archiveWarning(archiveBy: string, isAr: boolean, now = new Date()): string | null {
+  const left = Math.max(0, Math.ceil((Date.parse(archiveBy) - now.getTime()) / 86_400_000));
+  if (!Number.isFinite(left) || left > 2) return null;
+  const day = dayText(archiveBy, isAr);
+  if (isAr) return `يؤرشف إيجار المسودة ${left === 0 ? 'اليوم' : left === 1 ? 'خلال يوم واحد' : 'خلال يومين'} (${day}) إن لم تُحدَّث.`;
+  return `Ejar archives the draft ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : 'in 2 days'} (${day}) unless it is updated.`;
+}
+
 /** What the panel says of a send after any reload: its state, the last reason it stopped and what to do next. */
-export function sendLines(data: EjarSendRead, isAr: boolean, now = new Date()): string[] {
+export function sendLines(data: EjarSendRead, isAr: boolean, now = new Date()): SendLine[] {
   const i = isAr ? 0 : 1;
-  const out: string[] = [];
+  const out: SendLine[] = [];
   if (data.status === 'none') return out;
   // A send that stopped half way (the server stopped) still says «running»: say plainly where it stands.
-  out.push(data.status === 'running' && !data.sending
+  out.push({ text: data.status === 'running' && !data.sending
     ? (isAr ? 'توقف الإرسال قبل أن يكتمل؛ أرسل مرة أخرى ليكمل من حيث توقف.' : 'The send stopped before it finished; send again to continue from where it stopped.')
     // Stopped by Wassel before anything reached Ejar: never "Ejar could not be reached".
     : data.status === 'failed' && data.refusal?.code === 'ejar_refused_locally' ? (isAr ? 'أوقف وصل الإرسال قبل الوصول إلى إيجار' : 'Wassel stopped the send before it reached Ejar')
-      : EJAR_SEND_STATUS[data.status][i]);
+      : EJAR_SEND_STATUS[data.status][i] });
   const r = data.refusal;
   if (r) {
     const owners = r.owners.filter(Boolean).join(isAr ? '، ' : ', ');
-    out.push([EJAR_ROUTE_WORDS[r.code]?.[i], owners && `${isAr ? 'المالك' : 'Owner'}: ${owners}.`, (isAr ? r.ejar?.ar : r.ejar?.en) ?? null].filter(Boolean).join(' '));
-    if (r.next && EJAR_SEND_NEXT[r.next]) out.push(EJAR_SEND_NEXT[r.next]![i]);
+    out.push({ text: [EJAR_ROUTE_WORDS[r.code]?.[i], owners && `${isAr ? 'المالك' : 'Owner'}: ${owners}.`, (isAr ? r.ejar?.ar : r.ejar?.en) ?? null].filter(Boolean).join(' ') });
+    if (r.next && EJAR_SEND_NEXT[r.next]) out.push({ text: EJAR_SEND_NEXT[r.next]![i] });
   }
   if (data.archive_by && data.status !== 'registered' && data.status !== 'awaiting_parties') {
-    const left = Math.ceil((Date.parse(data.archive_by) - now.getTime()) / 86_400_000);
     // From day 5 the warning is plain: Ejar archives a draft 7 days after its last update.
-    if (left <= 2) out.push(isAr ? `تنبيه: يؤرشف إيجار المسودة خلال ${Math.max(left, 0)} يوم إن لم تُحدَّث.` : `Warning: Ejar archives the draft within ${Math.max(left, 0)} day(s) unless it is updated.`);
+    const warning = archiveWarning(data.archive_by, isAr, now);
+    if (warning) out.push({ text: warning, warn: true });
   }
-  return out.filter(Boolean);
+  return out.filter((l) => l.text);
+}
+
+/** Refusals that another try cannot fix: their words say what to do instead, and no «Try again» is offered. */
+export const SEND_NO_RETRY = new Set(['ejar_property_not_on_ejar', 'lease_not_found', 'ejar_journey_not_found', 'ejar_not_ready', 'ejar_brokerage_missing',
+  'ejar_mode_manual', 'ejar_lease_changed', 'ejar_send_submitted', 'ejar_registered_by_hand', 'ejar_already_on_ejar', 'permission_required', 'ejar_refused']);
+
+/** The send step's buttons: greyed with their reasons, never hidden by stage (owner UI rule 3). */
+export function sendButtons(data: EjarSendRead, readiness: LeaseReadiness, isAr: boolean) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const registered = data.status === 'registered';
+  const pdfPending = registered && !!data.pdf_pending;
+  const waiting = data.status === 'awaiting_parties';
+  const manual = (data.mode ?? 'manual') === 'manual';
+  const sendReason = registered && !pdfPending ? t('وثّق إيجار هذا العقد.', 'Ejar has registered this lease.')
+    : manual ? t('إيجار في الوضع اليدوي: سجّل الخطوات في سجل إيجار.', 'Ejar is in manual mode: record the steps in the Ejar log.')
+      : data.sending ? t('يُرسل الآن؛ انتظر قليلاً.', 'Being sent now; wait a moment.')
+        : !waiting && !registered && sendBlocked(readiness) ? t('أكمل ما ينقص العقد أولاً.', 'Complete what the lease lacks first.') : undefined;
+  const label = pdfPending ? t('جلب ملف العقد', 'Fetch the contract file') : waiting ? t('التحقق من موافقة الأطراف', 'Check the parties\' approval') : t('إرسال العقد إلى إيجار', 'Send the lease to Ejar');
+  const cancelReason = data.status === 'none' ? null
+    : data.sending ? t('يُرسل الآن؛ انتظر قليلاً.', 'Being sent now; wait a moment.')
+      : registered ? t('وثّق إيجار العقد؛ لا يوجد ما يُلغى.', 'Ejar has registered the contract; there is nothing to cancel.')
+        : !data.cancellable ? t('قُدّم إلى إيجار من قبل؛ يُسوّى في موقع إيجار.', 'Already submitted to Ejar; settle it on Ejar\'s website.') : undefined;
+  return { label, sendReason, cancelReason, direct: waiting || pdfPending, asksFees: data.status === 'none' || !!data.fees_needed };
 }
 
 /**
  * «إرسال العقد إلى إيجار»: shown only while /api/ejar is on (rule 10) and to holders of pm.ejar.send; greyed with its reason
- * while the lease lacks something. Its confirmation asks who pays Ejar's fee (until the terms are on Ejar) and shows the
- * required notices. A send not yet submitted can be cancelled, which archives its Ejar draft.
+ * while it cannot be used. Any send that may reach submit confirms first with the required notices (and who pays Ejar's
+ * fee while that is open); cancelling confirms first too, since it archives the Ejar draft for good.
  */
 export function EjarSendStep({ leaseId, readiness, onSent }: { leaseId: string; readiness: LeaseReadiness; onSent: () => void }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(EjarApiContext);
-  const { data, reload } = useEjarLoad(() => api.send(leaseId), [leaseId]);
-  const [open, setOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
+  const { data, error, attempt, status, reload } = useEjarLoad(() => api.send(leaseId), [leaseId]);
+  const [open, setOpen] = useState<'send' | 'cancel' | null>(null);
   const [fees, setFees] = useState('');
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<{ text: string; code: string } | null>(null);
   const [failures, setFailures] = useState(0);
   const [notes, setNotes] = useState<string[]>([]);
-  if (!data?.can.send) return null;
-  const registered = data.status === 'registered';
-  const pdfPending = registered && !!data.pdf_pending;
-  const waiting = data.status === 'awaiting_parties';
-  const asksFees = data.status === 'none' || !!data.fees_needed;
-  const manual = (data.mode ?? 'manual') === 'manual';
-  const reason = registered && !pdfPending ? t('وثّق إيجار هذا العقد.', 'Ejar has registered this lease.')
-    : manual ? t('إيجار في الوضع اليدوي: سجّل الخطوات في سجل إيجار.', 'Ejar is in manual mode: record the steps in the Ejar log.')
-    : data.sending ? t('يُرسل الآن؛ انتظر قليلاً.', 'Being sent now; wait a moment.')
-      : !waiting && !registered && sendBlocked(readiness) ? t('أكمل ما ينقص العقد أولاً.', 'Complete what the lease lacks first.') : undefined;
-  const label = pdfPending ? t('جلب ملف العقد', 'Fetch the contract file') : waiting ? t('التحقق من موافقة الأطراف', 'Check the parties\' approval') : t('إرسال العقد إلى إيجار', 'Send the lease to Ejar');
+  // Hidden only when the read says this person may not send; loading and a failed read show their states.
+  if (data && !data.can.send) return null;
   const run = async (action: 'send_lease' | 'cancel_send') => {
-    setBusy(true); setFailure(''); setNotes([]);
+    if (!data) return;
+    setBusy(true); setFailure(null); setNotes([]);
     try {
-      const answer = await ejarRoute(action, { leaseId, ...(action === 'send_lease' && asksFees && fees ? { feesPaidBy: fees } : {}) }, isAr);
+      const b = sendButtons(data, readiness, isAr);
+      const answer = await ejarRoute(action, { leaseId, ...(action === 'send_lease' && b.asksFees && fees ? { feesPaidBy: fees } : {}) }, isAr);
       setNotes((answer.warnings ?? []).map((w) => EJAR_ROUTE_WORDS[w.code]?.[isAr ? 0 : 1] ?? '').filter(Boolean));
-      setOpen(false);
-      setCancelOpen(false);
+      setOpen(null);
       onSent();
-    } catch (e) { setFailure(e instanceof Error ? e.message : t('تعذّر الإرسال. لم يتغير شيء.', 'Could not send. Nothing changed.')); setFailures((n) => n + 1); }
-    finally { setBusy(false); void reload().catch(() => undefined); }
+    } catch (e) {
+      setFailure({ text: e instanceof Error ? e.message : t('تعذّر الإرسال. لم يتغير شيء.', 'Could not send. Nothing changed.'), code: (e as { code?: string })?.code ?? '' });
+      setFailures((n) => n + 1);
+    } finally { setBusy(false); void reload().catch(() => undefined); }
   };
-  // Only a check on the parties or fetching the file goes without the confirmation: any send that may reach submit shows
-  // the required notices first, with the fee question only while the fee payer is still open.
-  const direct = waiting || pdfPending;
+  const retry = failure && !SEND_NO_RETRY.has(failure.code) ? () => run(open === 'cancel' ? 'cancel_send' : 'send_lease') : undefined;
+  const b = data ? sendButtons(data, readiness, isAr) : null;
   return <div className="mt-4 space-y-2 border-t border-[rgba(107,66,38,0.10)] pt-4" aria-live="polite">
-    {sendLines(data, isAr).map((line) => <p key={line} className="text-base text-charcoal">{line}</p>)}
-    {notes.map((line) => <p key={line} role="status" className="text-base text-charcoal">{line}</p>)}
-    {failure && !open && <FailureBanner message={failure} attempt={failures} onClose={() => setFailure('')} />}
-    <div className="flex flex-wrap gap-2">
-      <Button tone="secondary" disabledReason={reason} onClick={() => (direct ? void run('send_lease') : setOpen(true))} busy={busy && !open}>{label}</Button>
-      {data.cancellable && <Button tone="quiet" disabledReason={data.sending ? t('يُرسل الآن؛ انتظر قليلاً.', 'Being sent now; wait a moment.') : undefined}
-        onClick={() => setCancelOpen(true)}>{t('إلغاء الإرسال', 'Cancel the send')}</Button>}
-    </div>
-    <Overlay open={cancelOpen} title={t('إلغاء الإرسال إلى إيجار', 'Cancel the send to Ejar')} onClose={() => { if (!busy) setCancelOpen(false); }} closeBlocked={busy}
-      primary={{ label: t('إلغاء الإرسال وأرشفة المسودة', 'Cancel the send and archive the draft'), busy, onClick: () => run('cancel_send') }}>
-      <div className="space-y-3">
-        {failure && <FailureBanner message={failure} attempt={failures} onClose={() => setFailure('')} />}
-        <p className="text-base text-charcoal">{t('تُؤرشف مسودة العقد في إيجار نهائياً ولا يمكن استعادتها، ثم يبدأ الإرسال التالي مسودة جديدة. العقد في وصل لا يتغير.',
-          'The contract\'s draft on Ejar is archived for good and cannot be restored; the next send then starts a new draft. The lease in Wassel does not change.')}</p>
-      </div>
-    </Overlay>
-    <Overlay open={open} title={t('إرسال العقد إلى إيجار', 'Send the lease to Ejar')} onClose={() => { if (!busy) setOpen(false); }} closeBlocked={busy}
-      primary={{ label: t('إرسال العقد إلى إيجار', 'Send the lease to Ejar'), busy, onClick: () => run('send_lease'),
-        disabledReason: !asksFees || fees ? undefined : t('اختر من يدفع رسوم إيجار.', 'Choose who pays Ejar\'s fee.') }}>
-      <div className="space-y-3">
-        {failure && <FailureBanner message={failure} attempt={failures} onClose={() => setFailure('')} onRetry={() => run('send_lease')} />}
-        <p className="text-base text-charcoal">{t('يرسل وصل العقد إلى إيجار باسم مكتبك، ثم يوافق الأطراف عليه برسالة نصية من إيجار.', 'Wassel sends the lease to Ejar in your office\'s name; the parties then approve it by Ejar\'s SMS.')}</p>
-        {asksFees && <ChoiceButtons label={t('من يدفع رسوم إيجار', 'Who pays Ejar\'s fee')} value={fees} onChange={setFees}
-          options={[{ value: 'brokerage_office', label: t('المكتب', 'The office') }, { value: 'lessor', label: t('المؤجر', 'The lessor') }]} />}
-        <EjarLegalNotices isAr={isAr} />
-      </div>
-    </Overlay>
+    <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ قراءة الإرسال إلى إيجار', 'Reading the send to Ejar') }}
+      failed={{ message: error || t('تعذّرت قراءة الإرسال إلى إيجار. لم يتغير شيء. حاول مرة أخرى.', 'Could not read the send to Ejar. Nothing changed. Try again.'), onRetry: reload, attempt }}>
+      {data && b && <>
+        {sendLines(data, isAr).map((line) => <p key={line.text} className={line.warn ? 'pm-standard__warn' : 'text-base text-charcoal'}>{line.text}</p>)}
+        {notes.map((line) => <p key={line} role="status" className="pm-standard__warn">{line}</p>)}
+        {failure && !open && <FailureBanner message={failure.text} attempt={failures} onClose={() => setFailure(null)} onRetry={retry} />}
+        <div className="flex flex-wrap gap-2">
+          <Button tone="secondary" disabledReason={b.sendReason} onClick={() => (b.direct ? void run('send_lease') : setOpen('send'))} busy={busy && !open}>{b.label}</Button>
+          {b.cancelReason !== null && <Button tone="quiet" disabledReason={b.cancelReason} onClick={() => setOpen('cancel')}>{t('إلغاء الإرسال', 'Cancel the send')}</Button>}
+        </div>
+        <Overlay open={open === 'cancel'} title={t('إلغاء الإرسال إلى إيجار', 'Cancel the send to Ejar')} onClose={() => { if (!busy) setOpen(null); }} closeBlocked={busy}
+          primary={{ label: t('إلغاء الإرسال وأرشفة المسودة', 'Cancel the send and archive the draft'), tone: 'danger', busy, onClick: () => run('cancel_send') }}>
+          <div className="space-y-3">
+            {failure && <FailureBanner message={failure.text} attempt={failures} onClose={() => setFailure(null)} onRetry={retry} />}
+            <p className="text-base text-charcoal">{t('تُؤرشف مسودة العقد في إيجار نهائياً ولا يمكن استعادتها، ثم يبدأ الإرسال التالي مسودة جديدة. العقد في وصل لا يتغير.',
+              'The contract\'s draft on Ejar is archived for good and cannot be restored; the next send then starts a new draft. The lease in Wassel does not change.')}</p>
+          </div>
+        </Overlay>
+        <Overlay open={open === 'send'} title={t('إرسال العقد إلى إيجار', 'Send the lease to Ejar')} onClose={() => { if (!busy) setOpen(null); }} closeBlocked={busy}
+          primary={{ label: t('إرسال العقد إلى إيجار', 'Send the lease to Ejar'), busy, onClick: () => run('send_lease'),
+            disabledReason: !b.asksFees || fees ? undefined : t('اختر من يدفع رسوم إيجار.', 'Choose who pays Ejar\'s fee.') }}>
+          <div className="space-y-3">
+            {failure && <FailureBanner message={failure.text} attempt={failures} onClose={() => setFailure(null)} onRetry={retry} />}
+            <p className="text-base text-charcoal">{t('يرسل وصل العقد إلى إيجار باسم مكتبك، ثم يوافق الأطراف عليه برسالة نصية من إيجار.', 'Wassel sends the lease to Ejar in your office\'s name; the parties then approve it by Ejar\'s SMS.')}</p>
+            {b.asksFees && <ChoiceButtons label={t('من يدفع رسوم إيجار', 'Who pays Ejar\'s fee')} value={fees} onChange={setFees}
+              options={[{ value: 'brokerage_office', label: t('المكتب', 'The office') }, { value: 'lessor', label: t('المؤجر', 'The lessor') }]} />}
+            <EjarLegalNotices isAr={isAr} />
+          </div>
+        </Overlay>
+      </>}
+    </ScreenState>
   </div>;
 }

@@ -317,7 +317,11 @@ async function cancelSend(body: Record<string, unknown>, deps: EjarRouteDeps): P
         if (!(e instanceof EjarError) || e.kind !== 'not_found') throw e;
       }
       if (onEjar === 'draft') await office.archiveDraft(state.contractId); // a refusal here is not swallowed: nothing is cancelled
-      else if (onEjar !== null && onEjar !== 'archived') return fail(409, 'ejar_send_submitted', { ejar_state: onEjar });
+      else if (onEjar !== null && onEjar !== 'archived') {
+        // Submitted already (an unanswered submit, or by hand on Ejar's site): the send follows it to the parties' approval.
+        await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb({ ...state, step: 'awaiting_parties', status: 'awaiting_parties', attempting: null, refusal: null }, claim.token) });
+        return fail(409, 'ejar_send_submitted', { ejar_state: onEjar, journey: (await journeyRead(deps, target.lease_id)) ?? undefined });
+      }
     }
     await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb({ ...state, status: 'cancelled', attempting: null,
       refusal: { code: 'ejar_send_cancelled', step: state.step, next: 'send_again' } }, claim.token, true) });

@@ -93,12 +93,14 @@ export function proposalsToRows(proposals: readonly Proposal[], ctx: ReadContext
       const k = (FIELD_OF[field] ?? [])[0];
       const list = k ? p.evidence[k as string] ?? [] : [];
       const others = list.slice(1).filter((e) => e.value !== undefined && e.value !== null);
-      const kept = values[field];
+      // A price the AI read as including tax sits in the with-tax field: its alternatives go there (r3, S3).
+      const target: RowField = field === 'priceBeforeTax' && values.priceBeforeTax === null && values.priceWithTax !== null ? 'priceWithTax' : field;
+      const kept = values[target];
       if (!others.length || kept === null || kept === undefined) continue;
       // Every value in the form the row will save (floors as the app writes them), so picking the kept one is no edit.
       const shown = (v: unknown): string | number => (field === 'floor' ? appFloor(str(v)).value ?? String(v) : typeof v === 'number' ? v : String(v));
       const seen = new Set<string>();
-      alternatives[field] = [{ value: shown(kept), source: sourceOf(list[0], names) }, ...others.map((e) => ({ value: shown(e.value), source: sourceOf(e, names) }))]
+      alternatives[target] = [{ value: shown(kept), source: sourceOf(list[0], names) }, ...others.map((e) => ({ value: shown(e.value), source: sourceOf(e, names) }))]
         .filter((a) => { const k = `${a.value}|${a.source?.fileName}|${a.source?.page}`; if (seen.has(k)) return false; seen.add(k); return true; });
     }
     return { key: p.naturalKey, values, calculated, sources, washrooms, notes, flags, unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...(Object.keys(alternatives).length ? { alternatives } : {}) };
@@ -135,9 +137,11 @@ export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> 
 export function disagreementSettled(row: ReaderRow, flag: string): boolean {
   const fields = DISAGREEMENT_FIELDS[flag];
   if (!fields) return false;
-  const done = (f: RowField): boolean => f in row.edits || (row.decided ?? []).includes(f);
+  const done = (f: RowField): boolean => (row.decided ?? []).includes(f) || (f in row.edits && !(row.reopened ?? []).includes(f));
   const disputed = fields.filter((f) => row.alternatives?.[f]);
-  return disputed.length ? disputed.every(done) : fields.some(done);
+  // Without a list, every field of the flag that holds a value is confirmed, not just one of them (r3, S4).
+  const held = fields.filter((f) => { const v = (row.edits as Record<string, unknown>)[f] ?? row.values[f]; return v !== null && v !== undefined; });
+  return disputed.length ? disputed.every(done) : held.length ? held.every(done) : fields.some(done);
 }
 
 /** Flags a person must settle before a row can be saved. */

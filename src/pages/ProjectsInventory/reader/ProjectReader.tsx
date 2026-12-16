@@ -229,7 +229,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   }, [running]);
 
   const updateRow = (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[] = []): void => {
-    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include, decided } : r));
+    // A pick settles a field a later file had reopened.
+    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include, decided, reopened: (r.reopened ?? []).filter((f) => !decided.includes(f)) } : r));
     commitRead(next);
     keepDraft(files, next, true);
   };

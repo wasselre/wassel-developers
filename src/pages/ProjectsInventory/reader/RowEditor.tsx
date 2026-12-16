@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { TextField } from '@/components/ui/standard/Field';
+import { TextField, Tick } from '@/components/ui/standard/Field';
 import { Choices } from './Choices';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
@@ -17,13 +17,18 @@ const NUMBER_FIELDS: RowField[] = ['area', 'bedrooms', 'bathrooms', 'priceBefore
 const asText = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
 /** Text kept in its own direction inside a mixed Arabic / Latin label (FSI … PDI). */
 const iso = (s: string): string => `\u2068${s}\u2069`;
-const shortName = (name: string): string => (name.length > 24 ? `${name.slice(0, 22)}…` : name);
+/** A long file name cut in the middle, so its end ("…نسخة 2.xlsx") still tells two files apart (UI review r2). */
+const shortName = (name: string): string => (name.length > 24 ? `${name.slice(0, 12)}…${name.slice(-10)}` : name);
+
+/** Every source of a disputed field, with its full file name, for the quiet line under the choice. */
+const fullSources = (row: ReaderRow, field: RowField, t: ReaderText): string =>
+  (row.alternatives?.[field] ?? []).map((a) => (a.source ? `${iso(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}` : '')).filter(Boolean).join(' · ');
 
 /** The values two or more sources gave a field, one option per value (sources giving the same value share it),
  *  each shown in the field's own form: money with the riyal symbol, area in m² (UI review 202b67a07). */
 function optionsFor(row: ReaderRow, field: RowField, t: ReaderText, language: StandardLanguage): { value: string; label: string }[] {
   const shown = (v: string | number): string => (field === 'priceBeforeTax' || field === 'priceWithTax') && Number.isFinite(Number(v))
-    ? money(Number(v), language) : field === 'area' && Number.isFinite(Number(v)) ? `${number(Number(v))} m²` : String(v);
+    ? money(Number(v), language) : field === 'area' && Number.isFinite(Number(v)) ? `${number(Number(v))} ${language === 'ar' ? 'م²' : 'm²'}` : String(v);
   const list = row.alternatives?.[field] ?? [];
   // A flag raised without the other value (older readings, some layouts): the person can still confirm the value read.
   if (!list.length) {
@@ -36,7 +41,7 @@ function optionsFor(row: ReaderRow, field: RowField, t: ReaderText, language: St
     const key = String(a.value);
     byValue.set(key, [...(byValue.get(key) ?? []), where]);
   }
-  return [...byValue].map(([value, where]) => ({ value, label: `${iso(shown(value))} · ${iso(where.join('، '))}` }));
+  return [...byValue].map(([value, where]) => ({ value, label: `${iso(shown(value))} · ${iso(where.join(language === 'ar' ? '، ' : ', '))}` }));
 }
 function asNumber(text: string): number | null {
   const s = latinDigits(text).replace(/[,\s]/g, '');
@@ -75,14 +80,28 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   const keepOnly = row.flags.flatMap((f) => (DISAGREEMENT_FIELDS[f] ?? []).some((x) => disputed.includes(x)) ? [] : (DISAGREEMENT_FIELDS[f] ?? []))
     .filter((field) => row.values[field] !== null && row.values[field] !== undefined);
   // The choice under a field says what the flag would say: its chip is not shown twice (UI review, "say it once").
-  const choice = (field: RowField) => (disputed.includes(field) || keepOnly.includes(field)) && (
-    <Choices
-      label={`${t.fields[field]} · ${t.pickOne}`}
-      options={optionsFor(row, field, t, language)}
-      value={decided.includes(field) ? draft[field] ?? '' : ''}
-      onChange={(v) => pick(field, v)}
-    />
-  );
+  // The flag's own words name the decision, so the field's name is not said twice and the reason stays visible.
+  const reasonFor = (field: RowField): string => t.flags[row.flags.find((f) => (DISAGREEMENT_FIELDS[f] ?? []).includes(field)) ?? ''] ?? t.pickOne;
+  const choice = (field: RowField) => {
+    if (disputed.includes(field)) return (
+      <>
+        <Choices label={`${reasonFor(field)} · ${t.pickOne}`} options={optionsFor(row, field, t, language)} value={decided.includes(field) ? draft[field] ?? '' : ''} onChange={(v) => pick(field, v)} />
+        <p className="reader__field-note">{fullSources(row, field, t)}</p>
+      </>
+    );
+    // One value read and a flag without the other value: a tick confirms it, and unticking undoes it (UI review r2).
+    if (keepOnly.includes(field)) return (
+      <Tick
+        id={`reader-keep-${field}`}
+        label={`${t.keepThis}: ${optionsFor(row, field, t, language)[0]?.label.split(' · ')[0] ?? ''}`}
+        description={reasonFor(field)}
+        checked={decided.includes(field)}
+        onChange={(on: boolean) => setDecided(on ? [...decided.filter((f) => f !== field), field] : decided.filter((f) => f !== field))}
+      />
+    );
+    return null;
+  };
+  const wide = (field: RowField): string | undefined => (disputed.includes(field) ? 'reader__field--wide' : undefined);
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;
   const flags = blockingFlags({ ...row, edits: editsFrom(draft, row), decided });
@@ -125,14 +144,14 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
         )}
         <div className="reader__fields">
           {TEXT_FIELDS.map((field) => (
-            <div key={field}>
+            <div key={field} className={wide(field)}>
               <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} dir="auto" error={fieldProblem(field)} />
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
               {choice(field)}
             </div>
           ))}
           {NUMBER_FIELDS.map((field) => (
-            <div key={field}>
+            <div key={field} className={wide(field)}>
               <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
               {choice(field)}

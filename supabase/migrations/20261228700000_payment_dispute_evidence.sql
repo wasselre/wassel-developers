@@ -20,6 +20,10 @@
 --   Written by the server right after it confirmed the payment with the provider (app_payment_evidence_capture, service
 --   role only), from the provider's own payment object, never from the browser. Missing fields stay empty and are named
 --   as missing; a capture never fails or undoes the payment (the server records a system alert instead).
+--   Every capture fills only empty fields. A row a failed capture left empty is filled from this database whenever it is
+--   used (payment_evidence_row), and "Capture again" (app_payment_evidence_reread) gives the server the provider invoice
+--   to read back. A wallet top-up now keeps its provider invoice id (app_wallet_payments.provider_invoice_ref, a new
+--   nullable column filled by a trigger when paying replaces provider_ref with the payment id).
 -- * app_payment_evidence_proofs: proof of delivery and notes added by hand (a file in the private bucket
 --   payment-evidence, or a short note), with who added it and when.
 -- * Personal data (the cardholder's and payer's name, the payer's address, email and phone, and the confirmation email's
@@ -117,10 +121,11 @@ ALTER TABLE public.app_payment_evidence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_payment_evidence_proofs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_payment_evidence, public.app_payment_evidence_proofs FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_payment_evidence, public.app_payment_evidence_proofs TO service_role;
--- Signed-in holders of the view key may read the columns that hold no personal data, no provider id and no storage path.
+-- Signed-in holders of the view key may read the columns that hold no personal data, no provider id and no storage path
+-- (the description names the payer, so it is not among them).
 -- Writes are not granted at all.
-GRANT SELECT (id, payment_kind, payment_id, source_type, card_brand, card_masked, authorization_code, reference_number, paid_at,
-  amount_halalas, currency, description, invoice_kind, invoice_ref, email_sent_at, delivery_kind, delivered_at, captured_at, updated_at)
+GRANT SELECT (id, payment_kind, payment_id, source_type, card_brand, authorization_code, reference_number, paid_at,
+  amount_halalas, currency, invoice_kind, invoice_ref, email_sent_at, delivery_kind, delivered_at, captured_at, updated_at)
   ON public.app_payment_evidence TO authenticated;
 GRANT SELECT (id, evidence_id, file_name, file_mime, file_size, added_at) ON public.app_payment_evidence_proofs TO authenticated;
 DROP POLICY IF EXISTS app_payment_evidence_view ON public.app_payment_evidence;
@@ -207,73 +212,77 @@ BEGIN
   RETURN v;
 END $$;
 
--- The evidence row of a paid card payment, made empty when the payment has none yet (a capture that failed). A payment
--- link's row exists only once its payment flow recorded it. Null when there is no such paid payment.
-CREATE OR REPLACE FUNCTION app_private.payment_evidence_row(p_kind text, p_payment_id uuid) RETURNS uuid
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE v uuid; v_paid timestamptz; v_amount bigint;
-BEGIN
-  SELECT e.id INTO v FROM public.app_payment_evidence e WHERE e.payment_kind = p_kind AND e.payment_id = p_payment_id;
-  IF v IS NOT NULL OR p_kind = 'payment_link' THEN RETURN v; END IF;
-  SELECT p.paid_at, p.amount_halalas INTO v_paid, v_amount FROM app_private.payment_evidence_payments() p
-   WHERE p.kind = p_kind AND p.payment_id = p_payment_id;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  INSERT INTO public.app_payment_evidence(payment_kind, payment_id) VALUES (p_kind, p_payment_id)
-  ON CONFLICT (payment_kind, payment_id) DO NOTHING;
-  SELECT e.id INTO v FROM public.app_payment_evidence e WHERE e.payment_kind = p_kind AND e.payment_id = p_payment_id;
-  RETURN v;
-END $$;
 
 REVOKE ALL ON FUNCTION app_private.payment_evidence_mask_name(text), app_private.payment_evidence_mask_email(text),
   app_private.payment_evidence_missing(public.app_payment_evidence, integer), app_private.payment_evidence_payments(),
-  app_private.payment_evidence_actor(uuid, text), app_private.payment_evidence_row(text, uuid) FROM PUBLIC, anon, authenticated;
+  app_private.payment_evidence_actor(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.payment_evidence_mask_name(text), app_private.payment_evidence_mask_email(text),
   app_private.payment_evidence_missing(public.app_payment_evidence, integer), app_private.payment_evidence_payments(),
-  app_private.payment_evidence_actor(uuid, text), app_private.payment_evidence_row(text, uuid) TO service_role;
+  app_private.payment_evidence_actor(uuid, text) TO service_role;
+
+-- ---------------------------------------------------------------- the wallet's provider invoice id
+-- A wallet top-up keeps the provider's invoice id in provider_ref until it is paid; then provider_ref becomes the
+-- provider's payment id. "Capture again" reads the invoice back, so the invoice id is kept beside it, in the same
+-- transaction that replaces it. Additive: a new nullable column and a trigger that only fills it.
+ALTER TABLE public.app_wallet_payments ADD COLUMN IF NOT EXISTS provider_invoice_ref text;
+
+CREATE OR REPLACE FUNCTION app_private.wallet_payment_keep_invoice_ref() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.provider_invoice_ref IS NULL AND OLD.provider_ref IS NOT NULL AND NEW.provider_ref IS DISTINCT FROM OLD.provider_ref THEN
+    NEW.provider_invoice_ref := OLD.provider_ref;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS app_wallet_payments_keep_invoice_ref ON public.app_wallet_payments;
+CREATE TRIGGER app_wallet_payments_keep_invoice_ref BEFORE UPDATE OF provider_ref ON public.app_wallet_payments
+  FOR EACH ROW EXECUTE FUNCTION app_private.wallet_payment_keep_invoice_ref();
 
 -- ---------------------------------------------------------------- capture (the payment flow, service role only)
--- Records what the server read back from the provider for a payment it has just confirmed (p_provider, already checked
--- field by field by the server: id, invoice_id, source type, brand, masked card, approval code, reference number,
--- cardholder name, created_at, amount, currency, description), and adds what this database knows: the payer (the
--- buyer the payment was billed to), its invoice and its delivery. A value the provider did not send never clears one
--- already kept; a value that fails its check is left out (and so named missing). Returns the evidence id.
-CREATE OR REPLACE FUNCTION public.app_payment_evidence_capture(p_kind text, p_payment_id uuid, p_provider jsonb) RETURNS uuid
+-- Fills a payment's evidence: what the server read back from the provider (p_provider, already checked field by field
+-- by the server: id, invoice_id, source type, brand, masked card, approval code, reference number, cardholder name,
+-- created_at, amount, currency, description) and what this database knows: the payer (the buyer the payment was billed
+-- to, with the Latin name beside the Arabic one), its invoice, its delivery and the provider's ids it keeps. Only empty
+-- fields are filled: a value already kept is never changed or cleared, so a capture can run again safely. A value that
+-- fails its check is left out (and so named missing). Returns the evidence id.
+CREATE OR REPLACE FUNCTION app_private.payment_evidence_fill(p_kind text, p_payment_id uuid, p_provider jsonb) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE
   pr jsonb := CASE WHEN jsonb_typeof(p_provider) = 'object' THEN p_provider ELSE '{}'::jsonb END;
   v_buyer jsonb := '{}'::jsonb;
   v_paid timestamptz; v_amount bigint; v_desc text; v_invoice_kind text; v_invoice_ref text; v_delivery text; v_delivered timestamptz;
-  v_purpose text; v_invoice uuid; v_shadow boolean; v_id uuid;
-  v_at timestamptz;
-  t text;
+  v_purpose text; v_invoice uuid; v_id uuid; v_at timestamptz; v_pay_id text; v_inv_id text;
+  v_name_ar text; v_name_en text; v_company text;
+  uuid_re constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 BEGIN
-  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only the server records payment evidence' USING ERRCODE = 'WS403'; END IF;
   IF p_kind IS NULL OR p_kind NOT IN ('wallet_topup', 'ai_payment', 'payment_link') OR p_payment_id IS NULL THEN
     RAISE EXCEPTION 'unknown_payment' USING ERRCODE = 'WS422';
   END IF;
   IF p_kind = 'wallet_topup' THEN
-    SELECT w.paid_at, coalesce(w.paid_halalas, round(w.gross_sar * 100)::bigint), w.buyer
-      INTO v_paid, v_amount, v_buyer FROM public.app_wallet_payments w
+    SELECT w.paid_at, coalesce(w.paid_halalas, round(w.gross_sar * 100)::bigint), w.buyer, w.provider_ref, w.provider_invoice_ref
+      INTO v_paid, v_amount, v_buyer, v_pay_id, v_inv_id FROM public.app_wallet_payments w
      WHERE w.id = p_payment_id AND w.method = 'card' AND w.status = 'paid';
     IF NOT FOUND THEN RAISE EXCEPTION 'payment_not_paid' USING ERRCODE = 'WS409'; END IF;
-    v_desc := 'شحن المحفظة · Wallet top-up';
+    -- Once paid, provider_ref is the provider's payment id; the invoice id is kept in provider_invoice_ref.
+    IF v_inv_id IS NULL THEN v_pay_id := NULL; END IF;
+    v_desc := 'Prepaid credit for Wassel platform services (wallet top-up) · رصيد مسبق الدفع لخدمات منصة وصل (شحن المحفظة)';
     -- The wallet's tax invoice is written with the payment (app_wallet_tax_exports, wassel.invoice.v2).
     IF EXISTS (SELECT 1 FROM public.app_wallet_tax_exports x WHERE x.payment_id = p_payment_id) THEN
       v_invoice_kind := 'wallet_tax_invoice'; v_invoice_ref := p_payment_id::text;
     END IF;
     v_delivery := 'wallet_credited'; v_delivered := v_paid;
   ELSIF p_kind = 'ai_payment' THEN
-    SELECT a.paid_at, round(a.total_sar * 100)::bigint, a.purpose, a.invoice_id
-      INTO v_paid, v_amount, v_purpose, v_invoice FROM public.app_ai_payments a WHERE a.id = p_payment_id AND a.status = 'paid';
+    SELECT a.paid_at, round(a.total_sar * 100)::bigint, a.purpose, a.invoice_id, a.provider_payment_id, a.provider_invoice_id
+      INTO v_paid, v_amount, v_purpose, v_invoice, v_pay_id, v_inv_id FROM public.app_ai_payments a WHERE a.id = p_payment_id AND a.status = 'paid';
     IF NOT FOUND THEN RAISE EXCEPTION 'payment_not_paid' USING ERRCODE = 'WS409'; END IF;
     IF v_purpose = 'invoice' THEN
       SELECT i.buyer, i.number INTO v_buyer, v_invoice_ref FROM public.app_ai_invoices i WHERE i.id = v_invoice;
       IF v_invoice_ref IS NOT NULL THEN v_invoice_kind := 'ai_invoice'; END IF;
-      v_desc := 'فاتورة ذكاء اصطناعي · AI invoice' || coalesce(' ' || v_invoice_ref, '');
+      v_desc := 'Wassel platform AI services, monthly invoice' || coalesce(' ' || v_invoice_ref, '') || ' · خدمات الذكاء الاصطناعي في منصة وصل، فاتورة شهرية';
       v_delivery := 'ai_invoice_paid';
     ELSE
       SELECT s.buyer INTO v_buyer FROM public.app_ai_billing_settings s WHERE s.id;
-      v_desc := 'رصيد ذكاء اصطناعي · AI credit';
+      v_desc := 'Prepaid credit for Wassel platform AI services · رصيد مسبق الدفع لخدمات الذكاء الاصطناعي في منصة وصل';
       v_delivery := 'ai_credit_added';
     END IF;
     v_delivered := v_paid;
@@ -288,6 +297,12 @@ BEGIN
     IF v_delivered IS NOT NULL THEN v_delivery := 'service_delivered'; END IF;
   END IF;
   v_buyer := CASE WHEN jsonb_typeof(v_buyer) = 'object' THEN v_buyer ELSE '{}'::jsonb END;
+  -- The payer's name: the Arabic one and, when it differs, the Latin one beside it.
+  v_name_ar := nullif(btrim(coalesce(v_buyer->>'name_ar', v_buyer->>'name')), '');
+  v_name_en := nullif(btrim(v_buyer->>'name_en'), '');
+  v_company := CASE WHEN v_name_ar IS NOT NULL AND v_name_en IS NOT NULL AND v_name_ar <> v_name_en THEN v_name_ar || ' · ' || v_name_en
+    ELSE coalesce(v_name_ar, v_name_en) END;
+  IF v_desc IS NOT NULL AND v_company IS NOT NULL THEN v_desc := v_desc || ' — ' || v_company; END IF;
 
   -- Only an ISO 8601 time: PostgreSQL would also take words such as 'yesterday' or 'now'.
   IF pr->>'created_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}' THEN
@@ -298,8 +313,8 @@ BEGIN
       card_masked, authorization_code, reference_number, paid_at, amount_halalas, currency, description, cardholder_name,
       payer_name, payer_address, payer_email, payer_phone, invoice_kind, invoice_ref, delivery_kind, delivered_at)
   VALUES (p_kind, p_payment_id,
-    CASE WHEN pr->>'id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN pr->>'id' END,
-    CASE WHEN pr->>'invoice_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN pr->>'invoice_id' END,
+    CASE WHEN pr->>'id' ~ uuid_re THEN pr->>'id' WHEN lower(v_pay_id) ~ uuid_re THEN lower(v_pay_id) END,
+    CASE WHEN pr->>'invoice_id' ~ uuid_re THEN pr->>'invoice_id' WHEN lower(v_inv_id) ~ uuid_re THEN lower(v_inv_id) END,
     CASE WHEN pr->>'source_type' IN ('creditcard', 'applepay', 'samsungpay', 'stcpay') THEN pr->>'source_type' END,
     CASE WHEN pr->>'card_brand' IN ('mada', 'visa', 'master', 'amex', 'unionpay') THEN pr->>'card_brand' END,
     CASE WHEN pr->>'card_masked' ~ '^([0-9]{6})?[*]{4,9}[0-9]{4}$' THEN pr->>'card_masked' END,
@@ -310,9 +325,10 @@ BEGIN
     CASE WHEN p_kind = 'payment_link' AND pr->>'amount' ~ '^[1-9][0-9]{0,14}$' THEN (pr->>'amount')::bigint
          WHEN p_kind <> 'payment_link' THEN v_amount END,
     CASE WHEN pr->>'currency' ~ '^[A-Z]{3}$' THEN pr->>'currency' ELSE 'SAR' END,
-    coalesce(nullif(left(btrim(pr->>'description'), 500), ''), v_desc),
+    -- What was paid for, in the words this database gives it (the provider only has the short text Wassel sent).
+    left(coalesce(v_desc, nullif(btrim(pr->>'description'), '')), 500),
     nullif(left(btrim(pr->>'cardholder_name'), 200), ''),
-    nullif(left(btrim(coalesce(v_buyer->>'name_ar', v_buyer->>'name', v_buyer->>'name_en')), 200), ''),
+    left(v_company, 200),
     nullif(left(btrim(coalesce(v_buyer->>'address_ar', v_buyer->>'address', v_buyer->>'address_en')), 500), ''),
     CASE WHEN btrim(coalesce(v_buyer->>'email', v_buyer->>'email_en', '')) ~ '^[^@[:space:]]+@[^@[:space:]]+$'
       THEN left(btrim(coalesce(v_buyer->>'email', v_buyer->>'email_en')), 320) END,
@@ -320,30 +336,75 @@ BEGIN
     v_invoice_kind, v_invoice_ref,
     CASE WHEN v_delivered IS NOT NULL THEN v_delivery END, v_delivered)
   ON CONFLICT (payment_kind, payment_id) DO UPDATE SET
-    provider_payment_id = coalesce(excluded.provider_payment_id, e.provider_payment_id),
-    provider_invoice_id = coalesce(excluded.provider_invoice_id, e.provider_invoice_id),
-    source_type = coalesce(excluded.source_type, e.source_type),
-    card_brand = coalesce(excluded.card_brand, e.card_brand),
-    card_masked = coalesce(excluded.card_masked, e.card_masked),
-    authorization_code = coalesce(excluded.authorization_code, e.authorization_code),
-    reference_number = coalesce(excluded.reference_number, e.reference_number),
-    paid_at = coalesce(excluded.paid_at, e.paid_at),
-    amount_halalas = coalesce(excluded.amount_halalas, e.amount_halalas),
-    currency = coalesce(excluded.currency, e.currency),
-    description = coalesce(excluded.description, e.description),
-    cardholder_name = coalesce(excluded.cardholder_name, e.cardholder_name),
-    payer_name = coalesce(excluded.payer_name, e.payer_name),
-    payer_address = coalesce(excluded.payer_address, e.payer_address),
-    payer_email = coalesce(excluded.payer_email, e.payer_email),
-    payer_phone = coalesce(excluded.payer_phone, e.payer_phone),
-    invoice_kind = coalesce(excluded.invoice_kind, e.invoice_kind),
-    invoice_ref = coalesce(excluded.invoice_ref, e.invoice_ref),
+    provider_payment_id = coalesce(e.provider_payment_id, excluded.provider_payment_id),
+    provider_invoice_id = coalesce(e.provider_invoice_id, excluded.provider_invoice_id),
+    source_type = coalesce(e.source_type, excluded.source_type),
+    card_brand = coalesce(e.card_brand, excluded.card_brand),
+    card_masked = coalesce(e.card_masked, excluded.card_masked),
+    authorization_code = coalesce(e.authorization_code, excluded.authorization_code),
+    reference_number = coalesce(e.reference_number, excluded.reference_number),
+    paid_at = coalesce(e.paid_at, excluded.paid_at),
+    amount_halalas = coalesce(e.amount_halalas, excluded.amount_halalas),
+    currency = coalesce(e.currency, excluded.currency),
+    description = coalesce(e.description, excluded.description),
+    cardholder_name = coalesce(e.cardholder_name, excluded.cardholder_name),
+    payer_name = coalesce(e.payer_name, excluded.payer_name),
+    payer_address = coalesce(e.payer_address, excluded.payer_address),
+    payer_email = coalesce(e.payer_email, excluded.payer_email),
+    payer_phone = coalesce(e.payer_phone, excluded.payer_phone),
+    invoice_kind = coalesce(e.invoice_kind, excluded.invoice_kind),
+    invoice_ref = coalesce(e.invoice_ref, excluded.invoice_ref),
     delivery_kind = coalesce(e.delivery_kind, excluded.delivery_kind),
     delivered_at = coalesce(e.delivered_at, excluded.delivered_at),
     updated_at = now()
   RETURNING e.id INTO v_id;
   RETURN v_id;
 END $$;
+
+-- The evidence row of a paid card payment. A row that does not exist yet (a capture that failed) is made, and every
+-- field still empty is filled from this database (payer, invoice, delivery, amount, date, the provider's ids it keeps),
+-- exactly as app_payment_evidence_capture(kind, id, '{}') does; a value already kept is never changed. A payment link's
+-- row exists only once its payment flow recorded it. Null when there is no such paid payment.
+CREATE OR REPLACE FUNCTION app_private.payment_evidence_row(p_kind text, p_payment_id uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v uuid;
+BEGIN
+  IF p_kind = 'payment_link' THEN
+    SELECT e.id INTO v FROM public.app_payment_evidence e WHERE e.payment_kind = p_kind AND e.payment_id = p_payment_id;
+    RETURN v;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM app_private.payment_evidence_payments() p WHERE p.kind = p_kind AND p.payment_id = p_payment_id) THEN
+    RETURN NULL;
+  END IF;
+  RETURN app_private.payment_evidence_fill(p_kind, p_payment_id, '{}'::jsonb);
+END $$;
+
+-- The payment flow's capture, for the server only (never a signed-in caller).
+CREATE OR REPLACE FUNCTION public.app_payment_evidence_capture(p_kind text, p_payment_id uuid, p_provider jsonb) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only the server records payment evidence' USING ERRCODE = 'WS403'; END IF;
+  RETURN app_private.payment_evidence_fill(p_kind, p_payment_id, p_provider);
+END $$;
+
+-- "Capture again" (a holder of payments.disputes.edit): the provider invoice to read back for a wallet top-up or an AI
+-- payment, so the server can fill what a failed capture left empty. Fills the empty fields from this database first.
+-- `invoice_id` is null when this database does not know it (a wallet top-up paid before this migration).
+CREATE OR REPLACE FUNCTION public.app_payment_evidence_reread(p_auth_uid uuid, p_kind text, p_payment_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v uuid; e public.app_payment_evidence;
+BEGIN
+  PERFORM app_private.payment_evidence_actor(p_auth_uid, 'payments.disputes.edit');
+  IF p_kind NOT IN ('wallet_topup', 'ai_payment') THEN RAISE EXCEPTION 'not_rereadable' USING ERRCODE = 'WS409'; END IF;
+  v := app_private.payment_evidence_row(p_kind, p_payment_id);
+  IF v IS NULL THEN RAISE EXCEPTION 'payment_not_found: This payment is not available' USING ERRCODE = 'WS404'; END IF;
+  SELECT * INTO e FROM public.app_payment_evidence WHERE id = v;
+  RETURN jsonb_build_object('invoice_id', e.provider_invoice_id, 'payment_id', e.provider_payment_id);
+END $$;
+
+REVOKE ALL ON FUNCTION app_private.payment_evidence_fill(text, uuid, jsonb), app_private.payment_evidence_row(text, uuid),
+  app_private.wallet_payment_keep_invoice_ref() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.payment_evidence_fill(text, uuid, jsonb), app_private.payment_evidence_row(text, uuid) TO service_role;
 
 -- Records the payment-confirmation email the payer was sent: when, to whom, and a copy of its subject and text. For the
 -- flow that sends it (no flow sends one today; docs/payments-disputes.md). Service role only.
@@ -405,15 +466,18 @@ BEGIN
         'paid_at', coalesce(e.paid_at, p.paid_at),
         'amount_halalas', coalesce(e.amount_halalas, p.amount_halalas),
         'currency', coalesce(e.currency, 'SAR'),
-        'description', e.description,
-        'card_brand', e.card_brand, 'card_masked', e.card_masked, 'source_type', e.source_type,
+        -- The screen shows the brand and the last four digits only; the first six stay in the pack.
+        'card_brand', e.card_brand, 'card_last4', right(e.card_masked, 4), 'source_type', e.source_type,
         'approval_code', e.authorization_code,
         'payer_name', app_private.payment_evidence_mask_name(coalesce(e.payer_name, e.cardholder_name)),
         'payer_email', app_private.payment_evidence_mask_email(e.payer_email),
         'invoice_ref', e.invoice_ref, 'email_sent_at', e.email_sent_at,
         'delivery_kind', e.delivery_kind, 'delivered_at', e.delivered_at,
         'captured', e.id IS NOT NULL AND e.captured_at IS NOT NULL AND (e.card_masked IS NOT NULL OR e.authorization_code IS NOT NULL),
-        'proofs', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'note', f.note, 'file_name', f.file_name, 'file_mime', f.file_mime,
+        -- A note written by hand may name a person: whole only for holders of the edit key, its first word otherwise.
+        'proofs', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id,
+            'note', CASE WHEN app_private.has('technical', 'payments.disputes.edit') THEN f.note ELSE app_private.payment_evidence_mask_name(f.note) END,
+            'file_name', f.file_name, 'file_mime', f.file_mime,
             'file_size', f.file_size, 'added_at', f.added_at,
             'added_by', (SELECT coalesce(nullif(btrim(u.name_ar), ''), nullif(btrim(u.name_en), '')) FROM public.users u WHERE u.id = f.added_by))
             ORDER BY f.added_at), '[]'::jsonb) FROM public.app_payment_evidence_proofs f WHERE f.evidence_id = e.id),
@@ -455,6 +519,10 @@ BEGIN
   IF char_length(btrim(coalesce(p_note, ''))) > 1000 THEN RAISE EXCEPTION 'note_too_long' USING ERRCODE = 'WS422'; END IF;
   v_evidence := app_private.payment_evidence_row(p_kind, p_payment_id);
   IF v_evidence IS NULL THEN RAISE EXCEPTION 'payment_not_found: This payment is not available' USING ERRCODE = 'WS404'; END IF;
+  -- At most 10 proofs a payment, so a pack stays small enough to send.
+  IF (SELECT count(*) FROM public.app_payment_evidence_proofs f WHERE f.evidence_id = v_evidence) >= 10 THEN
+    RAISE EXCEPTION 'proof_limit: at most 10 proofs a payment' USING ERRCODE = 'WS409';
+  END IF;
   IF p_path IS NOT NULL AND p_path !~ ('^' || v_evidence::text || '/' || v_id::text || '\.(pdf|png|jpg|webp)$') THEN
     RAISE EXCEPTION 'path_refused: A file belongs to its own proof' USING ERRCODE = 'WS422';
   END IF;
@@ -518,11 +586,13 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.app_payment_evidence_capture(text, uuid, jsonb),
+  public.app_payment_evidence_reread(uuid, text, uuid),
   public.app_payment_evidence_email(text, uuid, text, text, text, timestamptz),
   public.app_payment_evidence_alert(text),
   public.app_payment_evidence_slot(uuid, text, uuid),
   public.app_payment_evidence_pack(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_payment_evidence_capture(text, uuid, jsonb),
+  public.app_payment_evidence_reread(uuid, text, uuid),
   public.app_payment_evidence_email(text, uuid, text, text, text, timestamptz),
   public.app_payment_evidence_alert(text),
   public.app_payment_evidence_slot(uuid, text, uuid),

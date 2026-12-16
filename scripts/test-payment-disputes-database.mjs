@@ -62,11 +62,12 @@ await db.exec(`
  CREATE FUNCTION app_private.lz_alert(p_kind text, p_severity text, p_detail jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
  BEGIN INSERT INTO public.system_alerts(kind, severity, detail) VALUES (p_kind, p_severity, coalesce(p_detail, '{}'::jsonb)); END $$;
  -- The wallet and AI payment tables, with only the columns the evidence reads.
- CREATE TABLE public.app_wallet_payments(id uuid PRIMARY KEY, method text, status text, gross_sar numeric(14,2), paid_halalas bigint, buyer jsonb DEFAULT '{}', paid_at timestamptz);
+ CREATE TABLE public.app_wallet_payments(id uuid PRIMARY KEY, method text, status text, gross_sar numeric(14,2), paid_halalas bigint, buyer jsonb DEFAULT '{}', paid_at timestamptz, provider_ref text);
  CREATE TABLE public.app_wallet_tax_exports(payment_id uuid PRIMARY KEY, payload jsonb);
  CREATE TABLE public.app_ai_invoices(id uuid PRIMARY KEY, number text, issued_at timestamptz DEFAULT now(), currency text DEFAULT 'SAR', net_sar numeric, vat_sar numeric,
    total_sar numeric, lines jsonb DEFAULT '[]', issuer jsonb DEFAULT '{}', buyer jsonb DEFAULT '{}', paid_at timestamptz);
- CREATE TABLE public.app_ai_payments(id uuid PRIMARY KEY, purpose text, invoice_id uuid, total_sar numeric(12,2), status text, paid_at timestamptz);
+ CREATE TABLE public.app_ai_payments(id uuid PRIMARY KEY, purpose text, invoice_id uuid, total_sar numeric(12,2), status text, paid_at timestamptz,
+   provider_payment_id text, provider_invoice_id text);
  CREATE TABLE public.app_ai_billing_settings(id boolean PRIMARY KEY DEFAULT true, buyer jsonb DEFAULT '{}');
 `);
 await db.exec(`
@@ -85,7 +86,7 @@ await db.exec(`
    ('${UNPAID}', 'card', 'started', 500.00, NULL, '{}', NULL);
  INSERT INTO app_wallet_tax_exports VALUES ('${WALLET_PAY}', '{"seller":{"name":"Wassel"},"gross_sar":1150}');
  INSERT INTO app_ai_invoices(id, number, net_sar, vat_sar, total_sar, buyer, paid_at) VALUES ('${AI_INVOICE}', 'AI-2026-0007', 100, 15, 115, '${JSON.stringify(BUYER)}', '2026-12-11T09:00:00Z');
- INSERT INTO app_ai_payments VALUES ('${AI_PAY}', 'invoice', '${AI_INVOICE}', 115.00, 'paid', '2026-12-11T09:00:00Z');
+ INSERT INTO app_ai_payments VALUES ('${AI_PAY}', 'invoice', '${AI_INVOICE}', 115.00, 'paid', '2026-12-11T09:00:00Z', NULL, 'a1b2c3d4-0000-4000-8000-000000000003');
  INSERT INTO app_ai_billing_settings(buyer) VALUES ('{}');
 `);
 await db.exec(MIGRATION);
@@ -123,7 +124,7 @@ await check('only the service role captures; signed-in people cannot write, read
   for (const sql of [
     `INSERT INTO app_payment_evidence(payment_kind, payment_id) VALUES ('wallet_topup', '${WALLET_PAY}')`,
     `UPDATE app_payment_evidence SET card_masked = NULL`,
-    `SELECT payer_name FROM app_payment_evidence`, `SELECT payer_email FROM app_payment_evidence`, `SELECT cardholder_name FROM app_payment_evidence`,
+    `SELECT payer_name FROM app_payment_evidence`, `SELECT payer_email FROM app_payment_evidence`, `SELECT card_masked FROM app_payment_evidence`, `SELECT description FROM app_payment_evidence`, `SELECT cardholder_name FROM app_payment_evidence`,
     `SELECT email_body FROM app_payment_evidence`, `SELECT provider_payment_id FROM app_payment_evidence`, `SELECT * FROM app_payment_evidence`,
     `SELECT file_path FROM app_payment_evidence_proofs`, `SELECT note FROM app_payment_evidence_proofs`,
     `SELECT app_payment_evidence_capture('wallet_topup', '${WALLET_PAY}', '{}')`,
@@ -180,7 +181,7 @@ await check('a field that fails its check is left out, a whole card number is ne
 await check('a person without the view key sees nothing: no rows, no read', async () => {
   await as(AGENT_AUTH);
   await asRole('authenticated', async () => {
-    assert.equal((await q(`SELECT id, card_masked FROM app_payment_evidence`)).length, 0);
+    assert.equal((await q(`SELECT id, card_brand FROM app_payment_evidence`)).length, 0);
     await refusal(`SELECT app_payment_disputes_read()`, [], 'WS403');
     await refusal(`SELECT app_payment_disputes_may('view')`, [], 'WS403');
   });
@@ -188,14 +189,15 @@ await check('a person without the view key sees nothing: no rows, no read', asyn
 
 await check('the view key reads every paid card payment with personal data masked and the missing items named', async () => {
   await as(VIEWER_AUTH);
-  assert.equal((await asRole('authenticated', () => q(`SELECT id, card_masked, authorization_code FROM app_payment_evidence`))).length, 2);
+  assert.equal((await asRole('authenticated', () => q(`SELECT id, card_brand, authorization_code FROM app_payment_evidence`))).length, 2);
   const page = await read();
   assert.equal(page.can_edit, false);
   assert.deepEqual(page.payments.map((p) => p.kind), ['ai_payment', 'wallet_topup']);
   const wallet = page.payments.find((p) => p.kind === 'wallet_topup');
   assert.equal(wallet.payer_name, 'شركة •••');
   assert.equal(wallet.payer_email, 'b•••@example.com');
-  assert.equal(wallet.card_masked, '440647******0010');
+  assert.equal(wallet.card_last4, '0010');
+  assert.equal(wallet.card_masked, undefined);
   assert.deepEqual(wallet.missing, ['confirmation_email']);
   const text = JSON.stringify(page);
   for (const secret of [BUYER.name_ar, BUYER.address_ar, BUYER.email, BUYER.phone, 'Test Cardholder', PROVIDER_PAY]) assert.ok(!text.includes(secret), secret);
@@ -275,6 +277,45 @@ await check('a payment link payment fits the same table, with the payer and deli
     { payment_kind: 'payment_link', amount_halalas: 50000, payer_name: 'Test Payer', invoice_kind: 'payment_link_invoice', delivery_kind: 'service_delivered' });
   await as(VIEWER_AUTH);
   assert.ok((await read()).payments.some((p) => p.kind === 'payment_link'));
+  await as(null);
+});
+
+await check('a failed capture leaves nothing missing that the database has: the pack fills it, and capture again fills only empty fields', async () => {
+  await as(null);
+  const paid = '30000000-0000-4000-8000-000000000020';
+  const invoice = 'a1b2c3d4-0000-4000-8000-000000000020';
+  const providerPayment = 'a1b2c3d4-0000-4000-8000-000000000021';
+  // Started with the provider's invoice id; paying replaces it with the provider's payment id (as app_wallet_payment_paid does).
+  await db.exec(`INSERT INTO app_wallet_payments(id, method, status, gross_sar, buyer, provider_ref) VALUES ('${paid}', 'card', 'started', 500, '${JSON.stringify({ ...BUYER, name_en: 'Example Real Estate Co' })}', '${invoice}');
+    UPDATE app_wallet_payments SET status = 'paid', paid_halalas = 50000, paid_at = '2026-12-12T09:00:00Z', provider_ref = '${providerPayment}' WHERE id = '${paid}';
+    INSERT INTO app_wallet_tax_exports VALUES ('${paid}', '{}');`);
+  assert.equal(await scalar(`SELECT provider_invoice_ref FROM app_wallet_payments WHERE id = $1`, [paid]), invoice);
+  // No capture ran (it failed): the pack still has every item this database knows.
+  const pack = await scalar(`SELECT app_payment_evidence_pack($1, 'wallet_topup', $2)`, [OWNER_AUTH, paid]);
+  assert.deepEqual(pack.missing, ['card_number', 'approval_code', 'confirmation_email']);
+  assert.equal(pack.payer_name, `${BUYER.name_ar} · Example Real Estate Co`);
+  assert.match(pack.description, /^Prepaid credit for Wassel platform services .* — شركة المثال العقارية · Example Real Estate Co$/);
+  assert.equal(pack.provider_payment_id, providerPayment);
+  assert.equal(pack.provider_invoice_id, invoice);
+  // Capture again: the invoice to read back, then the provider's fields fill only what is empty.
+  assert.deepEqual(await scalar(`SELECT app_payment_evidence_reread($1, 'wallet_topup', $2)`, [OWNER_AUTH, paid]), { invoice_id: invoice, payment_id: providerPayment });
+  await refusal(`SELECT app_payment_evidence_reread($1, 'wallet_topup', $2)`, [VIEWER_AUTH, paid], 'WS403');
+  await capture('wallet_topup', paid, { ...PROVIDER, id: providerPayment, description: 'other words', amount: 1 });
+  const after = await scalar(`SELECT app_payment_evidence_pack($1, 'wallet_topup', $2)`, [OWNER_AUTH, paid]);
+  assert.deepEqual(after.missing, ['confirmation_email']);
+  assert.equal(after.description, pack.description);
+  assert.equal(Number(after.amount_halalas), 50000);
+  assert.equal(after.card_masked, PROVIDER.card_masked);
+});
+
+await check('notes are masked for view-only holders, and a payment takes at most 10 proofs', async () => {
+  await as(VIEWER_AUTH);
+  const page = await read();
+  const note = page.payments.find((p) => p.kind === 'wallet_topup' && p.payment_id === WALLET_PAY).proofs[0].note;
+  assert.equal(note, 'رصيد •••');
+  await as(OWNER_AUTH);
+  for (let i = 0; i < 9; i += 1) await asRole('authenticated', () => q(`SELECT app_payment_evidence_proof_add('wallet_topup', '${WALLET_PAY}', 'note ${i}')`));
+  await asRole('authenticated', () => refusal(`SELECT app_payment_evidence_proof_add('wallet_topup', '${WALLET_PAY}', 'one more')`, [], 'WS409'));
   await as(null);
 });
 

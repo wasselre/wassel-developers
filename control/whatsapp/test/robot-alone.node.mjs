@@ -100,12 +100,12 @@ test('one verification method only: the robot never switches to another method (
   // The SMS could not be sent: a person takes over; "Try another way" is never tapped.
   const failed = phone({ sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'failed' } }, failed: { nodes: nodesOf('sms-failed'), on: {} } }, 'sheet');
   const first = await runStep(failed, 'enter_number', { phoneE164: '+966551234567' }, fast);
-  assert.deepEqual([first.status, first.reason, first.screen], ['needs_help', 'sms_not_sent', 'sms_failed']);
+  assert.deepEqual([first.status, first.reason, first.screen], ['needs_help', 'sms_limited', 'sms_failed']);
   assert.equal(failed.actions.includes('tap:android:id/button1'), false);
   // SMS is not offered right now ("Try again in 24 hours"): wait for a person, no other method.
   const used = phone({ sheet: { nodes: nodesOf('verify-method.sms-used'), on: {} } }, 'sheet');
   const second = await runStep(used, 'enter_number', { phoneE164: '+966551234567' }, fast);
-  assert.deepEqual([second.status, second.reason], ['needs_help', 'whatsapp_asks_to_wait']);
+  assert.deepEqual([second.status, second.reason], ['needs_help', 'sms_limited']);
   assert.equal(used.actions.filter((action) => action.startsWith('tap:')).length, 0);
   // The sheet coming back after SMS was chosen: the robot waits, then hands over; it picks nothing else.
   const back = phone({ sheet: { nodes: nodesOf('verify-method'), on: {} } }, 'sheet');

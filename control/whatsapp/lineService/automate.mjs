@@ -69,17 +69,20 @@ async function resetResends(context) {
   try { await context.saveResends(context.order, 0); } catch { /* the count only */ }
 }
 
-async function stepOrHelp(context, step, input) {
+async function stepOrHelp(context, step, input, extra = null) {
   await logExit(context, step);
   // The screen helper of each step counts this order's model calls (handler.mjs screenHelperOptions).
   // The company's name is masked on every step (screenHelper.mjs), not only on the profile step where it is typed.
-  const options = context.runOptions?.makeScreenHelper
+  const base = context.runOptions?.makeScreenHelper
     ? {
       ...context.runOptions,
       makeScreenHelper: () => context.runOptions.makeScreenHelper(context.order),
       held: [context.profile?.businessName].filter(Boolean),
     }
     : context.runOptions;
+  // The company's call fallback (off by default) only changes how the verification sheet is answered.
+  const withCall = context.callFallback === true ? { ...(base ?? {}), callFallback: true } : base;
+  const options = extra ? { ...(withCall ?? {}), ...extra } : withCall;
   const result = await runStep(context.device, step, input, options);
   if (result.status === 'needs_help') return { help: await handOver({ ...context, step, result }) };
   return { result };
@@ -123,6 +126,19 @@ export async function automateNumber(context) {
   await advanceOrder(order, 'number_sent', {});
   await advanceOrder(order, 'waiting_for_code', {});
   return { status: 'waiting_for_code' };
+}
+
+/**
+ * No SMS code came (the `nocode` timer; only with the company's call fallback on). Open "Didn't receive code?" and ask
+ * for the code by one voice call; the client types it in the Wassel app as before. A refusal goes to a person.
+ */
+export async function automateNoCode(context) {
+  const { order, advanceOrder } = context;
+  if (context.callFallback !== true) return { status: 'waiting_for_code', skipped: 'call_fallback_off' };
+  const resend = await stepOrHelp(context, 'resend_code', {}, { preferCall: true });
+  if (resend.help) return resend.help;
+  await advanceOrder(order, 'waiting_for_code', { reason: 'voice_call' });
+  return { status: 'waiting_for_code', voiceCall: true };
 }
 
 /** After WhatsApp accepted the code (or PIN): profile, Linked devices, the gateway's pairing code. */

@@ -273,6 +273,21 @@ export async function setPhoneProxy({ db, order, phone, duoplus, proxy }) {
   const identity = await phoneIdentity(duoplus, phone.duoplus_id);
   if (!identity) return fail('phone_identity_unknown');
 
+  // A phone that already has a proxy keeps it untouched (Saad, 16 Dec 2026: a DataImpulse sticky session holds one
+  // Saudi exit IP; re-setting it changes the IP and can restart the phone). Only its exit is checked: Saudi goes on,
+  // anything else stops here without changing the proxy. A phone without a proxy gets one below, as before.
+  let current = null;
+  try { current = await duoplus.info(phone.duoplus_id); } catch { current = null; }
+  const currentId = typeof current?.proxy?.id === 'string' || typeof current?.proxy?.id === 'number' ? String(current.proxy.id) : '';
+  if (currentId) {
+    const exit = await proxyExit(duoplus, phone.duoplus_id, { ipScanChannel: settings.ipScanChannel });
+    if (!exit) return fail('proxy_check_failed');
+    if (String(exit.country ?? '').trim().toLowerCase() !== SAUDI) return fail('proxy_not_saudi');
+    const kept = { mode: 'kept', country: SAUDI, set_by: 'kept', proxy_id: currentId.slice(0, 64), exit_ip: exit.ip ?? null, checked_at: new Date().toISOString() };
+    try { await saveProxyNote(db, order.id, kept); } catch { /* the note is for people only */ }
+    return { ok: true, port: null, mode: 'kept', country: SAUDI };
+  }
+
   const login = await proxyLogin({ db, phone, proxy, sessionMinutes: settings.sessionMinutes });
   if (!login.ok) {
     if (login.subuserId) {

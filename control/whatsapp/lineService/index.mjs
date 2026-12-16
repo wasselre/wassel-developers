@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist.mjs';
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
-import { automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
+import { automateNoCode, automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
 import { PROXY_STEP, proxyExit, setPhoneProxy } from './proxy.mjs';
 
@@ -355,7 +355,83 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     liveChecks: automation.liveChecks,
     liveCheckMs: automation.liveCheckMs,
     runOptions: automation.runOptions,
+    callFallback: automation.callFallback === true,
   };
+}
+
+/** One line on the order's own steps (wa_line_service_events, internal kind 'adb'): what was asked and what DuoPlus did. */
+export function adbLoggerIn(db) {
+  return async (order, detail) => {
+    if (!db?.query || !order?.id) return;
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'adb', $3, $4::text::jsonb)`,
+      [order.id, `adb:${detail.action}:${randomUUID()}`, order.state ?? null, JSON.stringify(detail)],
+    );
+  };
+}
+
+const ADB_POLLS = 3;
+const ADB_POLL_MS = 2_000;
+
+/**
+ * ADB for one robot run on the order's own phone (the ⋮ menu's "Linked devices" row is tapped by its position, read from
+ * a uiautomator dump that needs ADB). `open()` before any screen work: read `adb_status`, open it when off, read again a
+ * few times. `close()` at the end of the run, always (success, hand-over, failure, time budget): the robot never leaves
+ * remote ADB open on a phone that holds a line. Neither throws; each logs one step on the order. No key is ever logged.
+ */
+export function phoneAdb({ duoplus, phoneId, order, log = async () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), polls = ADB_POLLS, pollMs = ADB_POLL_MS, step = null } = {}) {
+  const usable = typeof phoneId === 'string' && phoneId && typeof duoplus?.openAdb === 'function' && typeof duoplus?.closeAdb === 'function';
+  const note = async (detail) => { try { await log(order, { step, ...detail }); } catch { /* a log line only */ } };
+  const isOn = async () => {
+    if (typeof duoplus?.info !== 'function') return null;
+    try { return Number((await duoplus.info(phoneId))?.adb_status) === 1; } catch { return null; }
+  };
+  let on = false;
+  return {
+    get on() { return on; },
+    async open() {
+      if (!usable) { await note({ action: 'open', result: 'unavailable' }); return 'unavailable'; }
+      if (await isOn() === true) { on = true; await note({ action: 'open', result: 'already_on' }); return 'already_on'; }
+      try {
+        await duoplus.openAdb([phoneId], { apply: true });
+      } catch (error) {
+        await note({ action: 'open', result: 'refused', why: String(error?.failReasons ?? '').slice(0, 120) || null });
+        return 'refused';
+      }
+      for (let poll = 0; poll < polls; poll += 1) {
+        const state = await isOn();
+        if (state === true || state === null) { on = true; break; }
+        await sleep(pollMs);
+      }
+      await note({ action: 'open', result: on ? 'opened' : 'not_on' });
+      return on ? 'opened' : 'not_on';
+    },
+    /** Before a position tap: open again if the first open did not take (e.g. the phone was still starting). */
+    async ensure() {
+      if (on) return true;
+      const result = await this.open();
+      return result === 'opened' || result === 'already_on';
+    },
+    async close() {
+      if (!usable) return 'unavailable';
+      try {
+        await duoplus.closeAdb([phoneId], { apply: true });
+        on = false;
+        await note({ action: 'close', result: 'closed' });
+        return 'closed';
+      } catch (error) {
+        await note({ action: 'close', result: 'close_failed', why: String(error?.failReasons ?? '').slice(0, 120) || null });
+        return 'close_failed';
+      }
+    },
+  };
+}
+
+/** The device with ADB made sure of right before each position tap. */
+function withAdbTaps(device, adb) {
+  if (typeof device?.tapAt !== 'function') return device;
+  return { ...device, async tapAt(selector) { await adb.ensure(); return device.tapAt(selector); } };
 }
 
 async function withDevice({ db, order, automation, advanceOrder }, step, run) {
@@ -367,11 +443,19 @@ async function withDevice({ db, order, automation, advanceOrder }, step, run) {
   } catch {
     return handOver({ ...base, step, result: { reason: 'phone_unreachable' } });
   }
+  // ADB on for this run only, on this order's own phone; closed in `finally`, whatever the run ends with.
+  const adb = phoneAdb({
+    duoplus: automation.duoplus, phoneId: device.id ?? order.duoplus_id ?? null, order, step,
+    log: automation.logAdb ?? adbLoggerIn(db), sleep: automation.adbSleep,
+  });
   try {
-    return await run({ ...base, device });
+    await adb.open();
+    return await run({ ...base, device: withAdbTaps(device, adb) });
   } catch {
     // A company callback or the database failed mid-step: the order is still handed to a person.
     try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
+  } finally {
+    await adb.close();
   }
 }
 
@@ -427,6 +511,14 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
     const powered = await powerPhoneOn({ duoplus, phone, power });
     if (!powered.ok) return handOver({ ...base, step: 'power_on', result: { reason: powered.reason } });
     starting = powered.starting === true;
+    if (db?.query) {
+      try { await db.query(`UPDATE public.wa_phones SET power_status = 'on', updated_at = now() WHERE id = $1`, [phone.id]); } catch { /* the row's note only */ }
+    }
+  }
+  // Run 1 of test B (16 Dec 2026): a phone just switched on has no cloud IP for a while (DuoPlus status 10), and the
+  // device could not be reached, so the order went to a person 15 s after the order. Wait for status 1 and an IP first.
+  if (!await waitForCloudIp(duoplus, phone.duoplus_id, power, automation.deadline)) {
+    return handOver({ ...base, step: 'power_on', result: { reason: 'phone_not_ready' } });
   }
   const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
   return withDevice({ db, order: withPhone, automation, advanceOrder }, 'enter_number', async (context) => {
@@ -437,6 +529,36 @@ export async function startLineAutomation({ db, order, automation, advanceOrder,
     await advanceOrder(withPhone, 'phone_ready', {});
     return automateNumber(context);
   });
+}
+
+const CLOUD_IP_POLL_MS = 5_000;
+const CLOUD_IP_TIMEOUT_MS = 300_000;
+/** What the number step needs after the wait (open the app, type the number, the SMS request). */
+export const NUMBER_STEP_RESERVE_MS = 120_000;
+
+/**
+ * Wait until DuoPlus lists the phone as on (status 1) with its cloud IP, which the device control needs. Polls every
+ * 5 s for at most 5 minutes, and never past the run's deadline less the number step's time. An unreadable list is
+ * read again. Answers true when the phone is up; true at once when the client cannot list (tests, dry runs).
+ */
+export async function waitForCloudIp(duoplus, imageId, power = {}, deadline = null, now = () => Date.now()) {
+  if (typeof duoplus?.list !== 'function' || !imageId) return true;
+  const wait = typeof power.sleep === 'function' ? power.sleep : pause;
+  const poll = Number.isFinite(power.cloudIpPollMs) ? Math.max(0, power.cloudIpPollMs) : CLOUD_IP_POLL_MS;
+  const limit = Number.isFinite(power.cloudIpTimeoutMs) ? Math.max(0, power.cloudIpTimeoutMs) : CLOUD_IP_TIMEOUT_MS;
+  const started = now();
+  const stopAt = Math.min(started + limit, Number.isFinite(deadline) ? deadline - NUMBER_STEP_RESERVE_MS : Infinity);
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    let item = null;
+    try {
+      const listed = await duoplus.list({ image_id: [imageId], pagesize: 1 });
+      item = (Array.isArray(listed?.list) ? listed.list : []).find((entry) => entry?.id === imageId) ?? null;
+    } catch { item = null; }
+    if (Number(item?.status) === 1 && typeof item?.ip === 'string' && item.ip) return true;
+    if (now() + poll > stopAt) return false;
+    await wait(poll);
+  }
+  return false;
 }
 
 const POWER_TRIES = 3;
@@ -706,6 +828,35 @@ export async function requestGatewayPairingCode(order, options = {}) {
   const result = await response.json();
   if (typeof result?.code !== 'string' || !result.code || result.code.length > 100) throw new Error('The company returned an invalid gateway pairing code');
   return { ok: true, eventId, code: result.code };
+}
+
+export const NO_CODE_MINUTES = 10;
+
+/**
+ * The `nocode` timer: automatic orders still waiting for their SMS code `minutes` after they last moved (default 10).
+ * Each order is taken once (`automation.no_code_at` is set in the same statement that picks it), and only while the
+ * company's call fallback is on; the robot then asks WhatsApp for the code by one voice call (automateNoCode).
+ */
+export async function runNoCode({ db, automation, advanceOrder, minutes = NO_CODE_MINUTES, limit = 1 }) {
+  if (!db?.query || !automation || typeof automation.deviceFor !== 'function' || automation.callFallback !== true) return [];
+  const wait = Number.isSafeInteger(minutes) && minutes >= 3 && minutes <= 120 ? minutes : NO_CODE_MINUTES;
+  const rows = (await db.query(
+    `UPDATE public.wa_line_service_orders o
+        SET automation = coalesce(o.automation, '{}'::jsonb) || jsonb_build_object('no_code_at', now()::text), updated_at = now()
+      WHERE o.id IN (
+        SELECT id FROM public.wa_line_service_orders
+         WHERE queue = 'automation' AND state = 'waiting_for_code' AND phone IS NOT NULL
+           AND updated_at < now() - make_interval(mins => $1)
+           AND NOT (coalesce(automation, '{}'::jsonb) ? 'no_code_at')
+         ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+      RETURNING o.*`,
+    [wait, Math.max(1, Math.min(5, limit))],
+  )).rows;
+  const results = [];
+  for (const order of rows) {
+    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, 'resend_code', (context) => automateNoCode(context))) });
+  }
+  return results;
 }
 
 /**

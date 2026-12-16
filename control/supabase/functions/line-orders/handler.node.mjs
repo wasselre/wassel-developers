@@ -262,7 +262,7 @@ test('requests the company should not retry get 4xx; temporary trouble gets 503'
 
 function duoplusRoutes({ agentAnswer = { state: 'FAILED', success: false, result_json: '{"success":false}' }, proxyCountry = 'sa' } = {}) {
   routes['https://openapi.duoplus.net/api/v1/cloudPhone/list'] = () => Response.json({
-    code: 200, data: { list: [{ id: 'D-1', region: 'synthetic-region', ip: '203.0.113.7' }, { id: 'D-2', region: 'synthetic-region', ip: '203.0.113.8' }] },
+    code: 200, data: { list: [{ id: 'D-1', status: 1, region: 'synthetic-region', ip: '203.0.113.7' }, { id: 'D-2', status: 1, region: 'synthetic-region', ip: '203.0.113.8' }] },
   });
   routes['https://agent-gateway.duoplus.net/agent-command'] = () => Response.json(agentAnswer);
   // The Saudi-internet step: DuoPlus's proxy check (it echoes the login back) and initProxy.
@@ -325,8 +325,14 @@ test('automatic company: the create starts the robot once, in the background, an
   assert.equal(init.images[0].image_id, reserved[0].duoplus_id);
   // The phone keeps its brand and model: read from cloudPhone/info before and after initProxy.
   assert.deepEqual([init.images[0].brand, init.images[0].model], ['samsung', 'SM-S9180']);
-  // Two reads around initProxy, and a third for the proxy-exit log before the number step (7 Dec 2026).
-  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 3);
+  // Two reads around initProxy, one for the phone's current proxy (none here, 16 Dec 2026), one for ADB's state, and
+  // one for the proxy-exit log before the number step (7 Dec 2026).
+  assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/info')).length, 5);
+  // ADB: opened for this phone only before the screen work and closed after it (16 Dec 2026), whatever DuoPlus answers.
+  const adb = calls.filter((call) => /\/cloudPhone\/(open|close)Adb$/.test(call.url));
+  assert.deepEqual(adb.map((call) => [call.url.split('/').pop(), JSON.parse(call.init.body)]), [
+    ['openAdb', { image_ids: [reserved[0].duoplus_id] }], ['closeAdb', { image_ids: [reserved[0].duoplus_id] }],
+  ]);
   const exits = await q("SELECT detail FROM public.wa_line_service_events WHERE kind = 'proxy_exit'");
   assert.deepEqual(exits.map((row) => row.detail.step), ['enter_number']);
   assert.equal(order.automation.proxy.port, 11000);
@@ -437,6 +443,21 @@ test('timers: Bearer from Vault first, then the function\'s own switch per job',
   assert.equal((await handleLineOrders(timerRequest('stock'), deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 401);
   const get = new Request('https://control.example.test/line-orders/timers/stock', { method: 'GET', headers: { Authorization: `Bearer ${CRON}` } });
   assert.equal((await handleLineOrders(get, deps({ LINE_SERVICE_TIMERS: 'stock' }))).status, 405);
+});
+
+test('nocode timer (16 Dec 2026): does nothing while the call fallback is off; with it on, it accepts and runs in the background', async () => {
+  const env = { ...AUTOMATIC, LINE_SERVICE_TIMERS: 'nocode' };
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('nocode'), deps(env))), {
+    status: 200, body: { ok: true, job: 'nocode', skipped: 'call_fallback_off' },
+  });
+  assert.equal(tasks.length, 0);
+  await q(`INSERT INTO public.control_settings(key, value) VALUES ('line_service_settings', $1)
+           ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [JSON.stringify({ verification: { call_fallback: true } })]);
+  assert.deepEqual(await json(await handleLineOrders(timerRequest('nocode'), deps(env))), {
+    status: 202, body: { ok: true, job: 'nocode', accepted: true },
+  });
+  assert.deepEqual(await Promise.all(tasks), [[]], 'no order is waiting for a code, so nothing is touched');
+  assert.equal(calls.filter((call) => call.url.includes('duoplus')).length, 0);
 });
 
 test('stock and power timers plan without spending: no DuoPlus call, only phone-seen times recorded', async () => {

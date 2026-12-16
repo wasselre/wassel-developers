@@ -1,9 +1,7 @@
 import { makeServiceClient } from './serviceClient.js';
 import { approvedWebhookUrl, assertPairingEnabled, requireRegisteredSession, WhatsAppSetupError } from './whatsappConnection.js';
-import { createSession, getSessionStatus, requestPairingCode, startSession, WahaError } from './whatsappGateway.js';
+import { createSession, getSessionStatus, requestPairingCode, restartSession, startSession, WahaError } from './whatsappGateway.js';
 
-/** WAHA states from which a session must be started again before it can link. */
-const RESTART = new Set(['STOPPED', 'FAILED']);
 const READY_POLLS = 4;
 const READY_POLL_MS = 1_500;
 
@@ -11,10 +9,11 @@ type GatewayCalls = {
   getSessionStatus: typeof getSessionStatus;
   createSession: typeof createSession;
   startSession: typeof startSession;
+  restartSession: typeof restartSession;
   sleep: (ms: number) => Promise<void>;
 };
 const gateway: GatewayCalls = {
-  getSessionStatus, createSession, startSession,
+  getSessionStatus, createSession, startSession, restartSession,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -39,8 +38,18 @@ export async function ensureLineSession(session: string, calls: GatewayCalls = g
     await calls.createSession(session, approvedWebhookUrl(process.env.APP_ORIGIN), hmac);
     return (await calls.getSessionStatus(session)).status;
   }
-  if (RESTART.has(status)) {
+  if (status === 'STOPPED') {
     await calls.startSession(session);
+    status = (await calls.getSessionStatus(session)).status;
+  } else if (status === 'FAILED') {
+    // A FAILED session (its QR timed out after a logout, say) is still running in the gateway, so start is not
+    // enough: restart it. A gateway that refuses the restart (4xx) gets the plain start instead.
+    try {
+      await calls.restartSession(session);
+    } catch (error) {
+      if (!(error instanceof WahaError) || error.status < 400 || error.status >= 500) throw error;
+      await calls.startSession(session);
+    }
     status = (await calls.getSessionStatus(session)).status;
   }
   return status;

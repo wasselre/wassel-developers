@@ -1,0 +1,161 @@
+// Robot test B fixes (16 Dec 2026): what stopped the one-button Wassel line on a real phone, each with its test.
+// Synthetic phones and answers only; no provider, company or network is contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runStep } from '../lineService/runner.mjs';
+import { automateNoCode } from '../lineService/automate.mjs';
+import { createFakeDevice } from '../lineService/fakeDevice.mjs';
+import { uiNodes } from '../lineService/device.mjs';
+import { NUMBER_STEP_RESERVE_MS, phoneAdb, waitForCloudIp } from '../lineService/index.mjs';
+import { createDuoPlusClient, DUOPLUS_BASE_URL } from '../lib/duoplus.mjs';
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'lineService', 'fixtures', 'recorded');
+const fixtures = Object.fromEntries(readdirSync(DIR).filter((name) => name.endsWith('.json'))
+  .map((name) => [name.replace(/\.json$/, ''), JSON.parse(readFileSync(join(DIR, name), 'utf8'))]));
+const nodesOf = (name) => uiNodes(fixtures[name].answer);
+const fast = { settleMs: 0, pollMs: 0, pollLimit: 4 };
+const W = 'com.whatsapp.w4b:id/';
+const phone = (screens, start) => createFakeDevice({ screens }, { start });
+
+// ---------------------------------------------------------------- 1. power-on: wait for the cloud IP
+
+function listing(answers) {
+  const calls = [];
+  return {
+    calls,
+    async list(body) {
+      calls.push(body);
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      if (next instanceof Error) throw next;
+      return { list: next ? [{ id: body.image_id[0], ...next }] : [] };
+    },
+  };
+}
+
+test('fix 1: a phone that is still starting is waited for until it is on with a cloud IP', async () => {
+  const slept = [];
+  const duoplus = listing([{ status: 10 }, new Error('DuoPlus temporarily unavailable'), { status: 10, ip: '' }, { status: 1, ip: '198.51.100.9' }]);
+  let clock = 0;
+  const ok = await waitForCloudIp(duoplus, 'P1', { sleep: async (ms) => { slept.push(ms); clock += ms; }, cloudIpPollMs: 5_000 }, null, () => clock);
+  assert.equal(ok, true);
+  assert.equal(duoplus.calls.length, 4);
+  assert.deepEqual(slept, [5_000, 5_000, 5_000]);
+  assert.deepEqual(duoplus.calls[0], { image_id: ['P1'], pagesize: 1 });
+});
+
+test('fix 1: no IP within the limit, or the run\'s deadline less the number step, answers false (phone_not_ready)', async () => {
+  let clock = 0;
+  const sleep = async (ms) => { clock += ms; };
+  const never = listing([{ status: 10 }]);
+  assert.equal(await waitForCloudIp(never, 'P1', { sleep, cloudIpPollMs: 5_000, cloudIpTimeoutMs: 30_000 }, null, () => clock), false);
+  assert.ok(clock <= 30_000 && never.calls.length >= 6);
+  clock = 0;
+  const short = listing([{ status: 10 }]);
+  assert.equal(await waitForCloudIp(short, 'P1', { sleep, cloudIpPollMs: 5_000 }, NUMBER_STEP_RESERVE_MS + 12_000, () => clock), false);
+  assert.ok(clock <= 12_000, 'stops early enough for the number step');
+  // A phone already up costs one read; a client that cannot list does not wait.
+  assert.equal(await waitForCloudIp(listing([{ status: 1, ip: '198.51.100.9' }]), 'P1', { sleep }, null, () => 0), true);
+  assert.equal(await waitForCloudIp({}, 'P1'), true);
+});
+
+// ---------------------------------------------------------------- 3. ADB: opened for the run, always closed
+
+function adbFake({ adb = 0, openError = null, closeError = null, afterOpen = 1 } = {}) {
+  const calls = [];
+  let state = adb;
+  return {
+    calls,
+    async info(id) { calls.push(['info', id]); return { id, adb_status: state }; },
+    async openAdb(ids, control) { calls.push(['openAdb', ids, control]); if (openError) throw openError; state = afterOpen; return { success: ids, fail: [] }; },
+    async closeAdb(ids, control) { calls.push(['closeAdb', ids, control]); if (closeError) throw closeError; state = 0; return { success: ids, fail: [] }; },
+  };
+}
+
+test('fix 3: ADB is opened for the order\'s own phone only, logged, and closed; nothing is printed or thrown', async () => {
+  const logs = [];
+  const duoplus = adbFake();
+  const adb = phoneAdb({ duoplus, phoneId: 'P1', order: { id: 'o1' }, step: 'type_code', log: async (_o, detail) => { logs.push(detail); }, sleep: async () => {} });
+  assert.equal(await adb.open(), 'opened');
+  assert.equal(await adb.close(), 'closed');
+  assert.deepEqual(duoplus.calls.map((call) => call[0]), ['info', 'openAdb', 'info', 'closeAdb']);
+  assert.deepEqual(duoplus.calls[1], ['openAdb', ['P1'], { apply: true }]);
+  assert.deepEqual(duoplus.calls[3], ['closeAdb', ['P1'], { apply: true }]);
+  assert.deepEqual(logs, [{ step: 'type_code', action: 'open', result: 'opened' }, { step: 'type_code', action: 'close', result: 'closed' }]);
+});
+
+test('fix 3: a refused open is tried again before a position tap; a refused close is logged, never thrown', async () => {
+  const logs = [];
+  const refusal = Object.assign(new Error('DuoPlus reported 1 failed item(s)'), { failReasons: 'P1: The cloud phone is being configured' });
+  const duoplus = adbFake({ openError: refusal, closeError: refusal });
+  const adb = phoneAdb({ duoplus, phoneId: 'P1', order: { id: 'o1' }, log: async (_o, d) => { logs.push(d); }, sleep: async () => {} });
+  assert.equal(await adb.open(), 'refused');
+  assert.equal(await adb.ensure(), false);
+  assert.equal(await adb.close(), 'close_failed');
+  assert.deepEqual(logs.map((l) => `${l.action}:${l.result}`), ['open:refused', 'open:refused', 'close:close_failed']);
+  // Already on: no second open, still closed at the end.
+  const on = adbFake({ adb: 1 });
+  const adbOn = phoneAdb({ duoplus: on, phoneId: 'P1', order: { id: 'o1' }, sleep: async () => {} });
+  assert.equal(await adbOn.open(), 'already_on');
+  assert.equal(await adbOn.close(), 'closed');
+  assert.deepEqual(on.calls.map((c) => c[0]), ['info', 'closeAdb']);
+  // No client: nothing to do, nothing thrown.
+  assert.equal(await phoneAdb({ phoneId: 'P1' }).open(), 'unavailable');
+});
+
+test('fix 3: the client sends the documented open/close requests and never shows the key', async () => {
+  const seen = [];
+  const client = createDuoPlusClient({ apiKey: 'synthetic-duoplus-key', fetchImpl: async (url, init) => { seen.push({ url, body: JSON.parse(init.body) }); return Response.json({ code: 200, data: { success: ['P1'], fail: [] }, message: 'Success' }); } });
+  const dry = await client.closeAdb(['P1']);
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.request.headers['DuoPlus-API-Key'], '[redacted]');
+  await client.openAdb(['P1'], { apply: true });
+  await client.closeAdb(['P1'], { apply: true });
+  assert.deepEqual(seen, [
+    { url: `${DUOPLUS_BASE_URL}/api/v1/cloudPhone/openAdb`, body: { image_ids: ['P1'] } },
+    { url: `${DUOPLUS_BASE_URL}/api/v1/cloudPhone/closeAdb`, body: { image_ids: ['P1'] } },
+  ]);
+  assert.throws(() => client.closeAdb([]), /between 1 and 20/);
+});
+
+// ---------------------------------------------------------------- 4. no SMS: clear reason, company's call fallback
+
+test('fix 4: SMS refused for now is sms_limited; with the company\'s call fallback the code comes by one voice call', async () => {
+  const used = () => phone({ sheet: { nodes: nodesOf('verify-method.sms-used'), on: { 'tap:Voice call': 'sheet', [`tap:${W}continue_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'sheet');
+  const off = used();
+  const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited']);
+  assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
+  const on = used();
+  const called = await runStep(on, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
+  assert.deepEqual(on.actions.filter((a) => a.startsWith('tap:')), ['tap:Voice call', `tap:${W}continue_button`]);
+});
+
+test('fix 4: "Couldn\'t send an SMS" stops at once as sms_limited, never "Try another way"', async () => {
+  const failed = phone({ failed: { nodes: nodesOf('sms-failed'), on: {} } }, 'failed');
+  const result = await runStep(failed, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited']);
+});
+
+test('fix 4: no SMS came (nocode timer): "Didn\'t receive code?" → Voice call, only when the company allows it', async () => {
+  const script = () => phone({
+    code: { nodes: nodesOf('code-entry.other-phone'), on: { [`tap:${W}fallback_methods_entry_button`]: 'sheet' } },
+    sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'code' } },
+  }, 'code');
+  const calls = [];
+  const advanceOrder = async (_o, state, detail) => { calls.push({ state, detail }); return { ok: true }; };
+  const order = { id: 'c0000000-0000-4000-8000-000000000009', queue: 'automation', state: 'waiting_for_code', phone_e164: '+966551234567' };
+  const offDevice = script();
+  assert.deepEqual(await automateNoCode({ order, device: offDevice, advanceOrder, runOptions: fast, callFallback: false }), { status: 'waiting_for_code', skipped: 'call_fallback_off' });
+  assert.equal(offDevice.actions.length, 0);
+  const device = script();
+  const result = await automateNoCode({ order, device, advanceOrder, runOptions: fast, callFallback: true, saveHelp: async () => {} });
+  assert.deepEqual(result, { status: 'waiting_for_code', voiceCall: true });
+  assert.ok(device.actions.includes('tap:Voice call'), device.actions.join(','));
+  assert.equal(device.actions.includes('tap:Receive SMS'), false);
+  assert.deepEqual(calls, [{ state: 'waiting_for_code', detail: { reason: 'voice_call' } }]);
+});
+

@@ -24,7 +24,7 @@ vi.mock('../whatsappConnection', async () => {
 });
 vi.mock('../whatsappGateway', async () => {
   const { WahaError } = await vi.importActual<typeof import('../waha')>('../waha');
-  return { WahaError, getSessionStatus: vi.fn(), createSession: vi.fn(), startSession: vi.fn(), requestPairingCode: f.requestPairingCode };
+  return { WahaError, getSessionStatus: vi.fn(), createSession: vi.fn(), startSession: vi.fn(), restartSession: vi.fn(), requestPairingCode: f.requestPairingCode };
 });
 
 import { ensureLineSession, lineOrderPairingCode, lineOrderState } from '../whatsappLineOrderPairing';
@@ -40,6 +40,7 @@ function gateway(statuses: Array<string | Error>) {
     }),
     createSession: vi.fn(async () => undefined),
     startSession: vi.fn(async () => undefined),
+    restartSession: vi.fn(async () => undefined),
     sleep: vi.fn(async () => undefined),
   };
 }
@@ -60,14 +61,43 @@ describe('the gateway session of a Wassel line, with no "Link phone" click', () 
     expect(f.requireRegistered).toHaveBeenCalledWith('app_line_123e4567e89b', true);
   });
 
-  it('starts a stopped or failed session and leaves a running one alone', async () => {
+  it('starts a stopped session and leaves a running one alone', async () => {
     const stopped = gateway(['STOPPED', 'STARTING']);
     expect(await ensureLineSession('app_line_123e4567e89b', stopped)).toBe('STARTING');
     expect(stopped.startSession).toHaveBeenCalledTimes(1);
+    expect(stopped.restartSession).not.toHaveBeenCalled();
     const running = gateway(['SCAN_QR_CODE']);
     expect(await ensureLineSession('app_line_123e4567e89b', running)).toBe('SCAN_QR_CODE');
     expect(running.createSession).not.toHaveBeenCalled();
     expect(running.startSession).not.toHaveBeenCalled();
+    expect(running.restartSession).not.toHaveBeenCalled();
+  });
+
+  it('restarts a failed session (its QR timed out after a logout) instead of starting it (16 Dec 2026)', async () => {
+    const failed = gateway(['FAILED', 'STARTING']);
+    expect(await ensureLineSession('app_line_123e4567e89b', failed)).toBe('STARTING');
+    expect(failed.restartSession).toHaveBeenCalledWith('app_line_123e4567e89b');
+    expect(failed.startSession).not.toHaveBeenCalled();
+  });
+
+  it('falls back to start when the gateway refuses the restart of a failed session (4xx), and passes 5xx on', async () => {
+    const refused = gateway(['FAILED', 'STARTING']);
+    refused.restartSession.mockRejectedValueOnce(new WahaError(422, 'Session cannot be restarted'));
+    expect(await ensureLineSession('app_line_123e4567e89b', refused)).toBe('STARTING');
+    expect(refused.restartSession).toHaveBeenCalledTimes(1);
+    expect(refused.startSession).toHaveBeenCalledTimes(1);
+    const down = gateway(['FAILED']);
+    down.restartSession.mockRejectedValueOnce(new WahaError(502, 'down'));
+    await expect(ensureLineSession('app_line_123e4567e89b', down)).rejects.toMatchObject({ status: 502 });
+    expect(down.startSession).not.toHaveBeenCalled();
+  });
+
+  it('gives the robot a pairing code after restarting a failed session and reaching the linking screen', async () => {
+    const calls = gateway(['FAILED', 'STARTING', 'SCAN_QR_CODE']);
+    expect(await lineOrderPairingCode('123e4567-e89b-42d3-a456-426614174000', calls)).toEqual({ code: 'ABCD-EFGH' });
+    expect(calls.restartSession).toHaveBeenCalledTimes(1);
+    expect(calls.startSession).not.toHaveBeenCalled();
+    expect(f.requestPairingCode).toHaveBeenCalledWith('app_line_123e4567e89b', '+966551234567');
   });
 
   it('refuses to create a session without the webhook secret, and passes other gateway errors on', async () => {

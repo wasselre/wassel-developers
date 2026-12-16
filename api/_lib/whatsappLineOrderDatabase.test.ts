@@ -105,6 +105,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20261112700100_whatsapp_usage.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112700300_whatsapp_line_failure_kind.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261208600000_whatsapp_line_order_live_success.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261228800000_whatsapp_line_live_inbound.sql', 'utf8'));
   const workspace = await scalar<string>(`select id from app_workspaces where kind='technical'`);
   const role = await scalar<string>(`select r.id from app_workspace_roles r where r.workspace_id=$1 and r.key='admin'`, [workspace]);
   await as(PEOPLE.owner, async () => {
@@ -346,6 +347,58 @@ describe('WhatsApp line orders on the real migrations', () => {
     expect((await outbox(order)).map(row => row.action)).toEqual(['create']);
     await q('update app_whatsapp_connections set pairing_enabled=true where session_name=$1', [order.connection_session]);
     expect((await list()).orders[0].state).toBe('live');
+  });
+
+  describe('a stopped line ordered again takes incoming messages once live (16 Dec 2026)', () => {
+    const connection = (session: string | null) => q<{ pairing_enabled: boolean; inbound_enabled: boolean; paired_phone: string | null }>(
+      'select pairing_enabled,inbound_enabled,paired_phone from app_whatsapp_connections where session_name=$1', [session]);
+    const numberActive = (session: string | null) => scalar<boolean>('select is_active from public.whatsapp_numbers where device_id=$1', [session]);
+
+    async function stoppedLine(): Promise<Order> {
+      const first = await toLiveChecklist(await create());
+      // The gateway linked the phone: app_whatsapp_line_activate records it and opens incoming messages.
+      await q('update app_whatsapp_connections set paired_phone=expected_phone,inbound_enabled=true where session_name=$1', [first.connection_session]);
+      await q('insert into public.whatsapp_numbers(device_id,is_active) values($1,true) on conflict (device_id) do update set is_active=true', [first.connection_session]);
+      await observeWorking(first);
+      await expect(cancel(first)).resolves.toMatchObject({ state: 'cancelled' });
+      expect(await connection(first.connection_session)).toEqual([{ pairing_enabled: false, inbound_enabled: false, paired_phone: first.phone_e164 }]);
+      expect(await numberActive(first.connection_session)).toBe(false);
+      return first;
+    }
+
+    it('switches incoming messages back on when the line service reaches live', async () => {
+      const first = await stoppedLine();
+      let again = await toCodeChecking(await create(), '-again');
+      for (const state of ['registered', 'linking', 'checking_number']) again = await advance(again, state, `again-${state}`);
+      expect(again.connection_session).toBe(first.connection_session);
+      expect(await connection(again.connection_session)).toEqual([{ pairing_enabled: true, inbound_enabled: false, paired_phone: first.phone_e164 }]);
+      again = await advance(again, 'live', 'again-live');
+      expect(again.state).toBe('live');
+      expect(await connection(again.connection_session)).toEqual([{ pairing_enabled: true, inbound_enabled: true, paired_phone: first.phone_e164 }]);
+      expect(await numberActive(again.connection_session)).toBe(true);
+    });
+
+    it('switches incoming messages back on when the gateway reports WORKING first', async () => {
+      const first = await stoppedLine();
+      let again = await toCodeChecking(await create(), '-working');
+      again = await advance(again, 'registered', 'working-registered');
+      expect(again.connection_session).toBe(first.connection_session);
+      expect(await observeWorking(again)).toBe(true);
+      expect((await list()).orders.find(row => row.id === again.id)).toMatchObject({ state: 'live' });
+      expect(await connection(again.connection_session)).toEqual([{ pairing_enabled: true, inbound_enabled: true, paired_phone: first.phone_e164 }]);
+    });
+
+    it('leaves a line that was never linked, or one paused in Settings, as it is', async () => {
+      const fresh = await toLiveChecklist(await create());
+      expect(await connection(fresh.connection_session)).toEqual([{ pairing_enabled: true, inbound_enabled: false, paired_phone: null }]);
+      await cancel(fresh);
+      await q('delete from app_whatsapp_connections where session_name=$1', [fresh.connection_session]);
+      let paused = await toCodeChecking(await create(), '-paused');
+      for (const state of ['registered', 'linking', 'checking_number']) paused = await advance(paused, state, `paused-${state}`);
+      await q('update app_whatsapp_connections set paired_phone=expected_phone, pairing_enabled=false where session_name=$1', [paused.connection_session]);
+      await advance(paused, 'live', 'paused-live');
+      expect(await connection(paused.connection_session)).toEqual([{ pairing_enabled: false, inbound_enabled: false, paired_phone: paused.phone_e164 }]);
+    });
   });
 
   it('lets the app take the code only when the line service says its automation does', async () => {

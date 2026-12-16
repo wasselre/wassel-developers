@@ -42,7 +42,19 @@ export function smsRow(nodes) {
 
 /** On the "Choose how to verify" sheet: is SMS offered now (and not "Try again in …")? */
 export function smsOffered(nodes) {
-  const index = nodes.findIndex((node) => SMS_ROW.test(node.text));
+  return methodOffered(nodes, SMS_ROW);
+}
+
+const VOICE_ROW = /^Voice call$/i;
+
+/** The "Voice call" row label on the "Choose how to verify" sheet (recorded 6 Dec 2026), or null. */
+export function voiceRow(nodes) {
+  return (Array.isArray(nodes) ? nodes : []).find((node) => VOICE_ROW.test(node.text)) ?? null;
+}
+
+/** Is the method whose row label matches `row` offered now: present, and its detail line not "Try again in …"? */
+export function methodOffered(nodes, row) {
+  const index = (Array.isArray(nodes) ? nodes : []).findIndex((node) => row.test(node.text));
   if (index < 0) return false;
   const detail = nodes[index + 1]?.text ?? '';
   return !/try again in/i.test(detail);
@@ -66,6 +78,10 @@ export async function runStep(device, step, input = {}, {
   makeScreenHelper = null,
   // Values the robot holds for the whole order (the company's name), masked on every step, not only where typed.
   held: orderHeld = [],
+  // The company's choice (off by default): when WhatsApp refuses SMS for now, ask for the code by one voice call.
+  callFallback = false,
+  // Set only by the `nocode` timer's resend: prefer the voice call over a second SMS (needs callFallback too).
+  preferCall = false,
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
   const screenHelper = givenHelper ?? (typeof makeScreenHelper === 'function' ? makeScreenHelper() : null);
@@ -118,9 +134,17 @@ export async function runStep(device, step, input = {}, {
       await device.wait(settleMs);
       return;
     }
-    const row = smsRow(screen.nodes);
-    if (!row) throw new Help('verification_method_unavailable', screen.name);
-    if (!smsOffered(screen.nodes)) throw new Help('whatsapp_asks_to_wait', screen.name);
+    let row = smsRow(screen.nodes);
+    // No SMS came (the `nocode` timer, company's call fallback on): the one new request is a voice call when offered.
+    if (preferCall && callFallback && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
+    else if (!row || !smsOffered(screen.nodes)) {
+      // WhatsApp will not send an SMS now ("Try again in …"). Only when the company switched it on
+      // (line_service_settings.verification.call_fallback, off by default) the code comes by one voice call instead;
+      // still one method, chosen once. Otherwise the order stops with a clear reason.
+      const voice = callFallback ? voiceRow(screen.nodes) : null;
+      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row ? 'sms_limited' : 'verification_method_unavailable', screen.name);
+      row = voice;
+    }
     actions += 1;
     await device.tap({ text: row.text });
     await tap(screen.nodes, CONTROLS.methodContinue);
@@ -215,9 +239,10 @@ export async function runStep(device, step, input = {}, {
       // Never retried and never "Contact Us": a person decides what happens to this number.
       if (screen.name === 'login_blocked') throw new Help('whatsapp_login_blocked', screen.name);
       if (screen.name === 'update_required') throw new Help('whatsapp_update_required', screen.name);
-      if (screen.name === 'too_many_attempts') throw new Help('whatsapp_asks_to_wait', screen.name);
-      // WhatsApp could not send the SMS: no other method is tried (OK / "Try another way" are left for a person).
-      if (screen.name === 'sms_failed') throw new Help('sms_not_sent', screen.name);
+      // WhatsApp's SMS limit ("Try again in …", "Couldn't send an SMS"): the order stops at once with one clear
+      // reason instead of waiting for a code that will not come. No other method is tried here.
+      if (screen.name === 'too_many_attempts') throw new Help('sms_limited', screen.name);
+      if (screen.name === 'sms_failed') throw new Help('sms_limited', screen.name);
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {

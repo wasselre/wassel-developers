@@ -148,7 +148,7 @@ export function disagreementSettled(row: ReaderRow, flag: string): boolean {
 
 /** Flags a person must settle before a row can be saved. */
 export function blockingFlags(row: ReaderRow): string[] {
-  const out = row.flags.filter((f) => !disagreementSettled(row, f));
+  const out = row.flags.filter((f) => !disagreementSettled(row, f) && !(f === 'two_statuses' && row.unitId));
   const v = { ...row.values, ...row.edits };
   if (row.ambiguousMatch) out.push('code_matches_two_units');
   if (!row.unitId) {
@@ -270,7 +270,9 @@ export function unitDataOf(row: ReaderRow, projectId: string, base: Record<strin
   // The status is never written by a save: an existing unit's changes only through reservations and sales,
   // and a new unit is created available (inventory_guard). What the file said is kept beside it.
   // The file's own word, not a person's later choice (release review RV-11).
-  if (row.values.status) data.developer_status = row.values.status;
+  // The file's own word for the status, or the other file's word the person picked (business review of the gaps, S2).
+  const statusWord = 'status' in row.edits ? row.edits.status : row.values.status;
+  if (statusWord) data.developer_status = statusWord;
   // What the reader worked out stays marked on the unit, never passing as printed (business review r1, BW-5, BW-6).
   if (row.calculated.includes('code') && !('code' in row.edits)) data.code_generated = true;
   if (row.calculated.includes('priceWithTax') && !('priceWithTax' in row.edits)) data.price_with_tax_calculated = true;

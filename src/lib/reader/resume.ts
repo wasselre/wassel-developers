@@ -206,7 +206,22 @@ const FLAG_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
  * the picks made on it; a flag that never had options (an older reading) is kept.
  */
 export function withoutFile(rows: readonly ReaderRow[], fileName: string): ReaderRow[] {
-  return rows.filter((r) => r.sources.row?.fileName !== fileName).map((row) => {
+  return rows.filter((r) => r.sources.row?.fileName !== fileName).map((original) => {
+    // A value the removed file gave leaves with it: the next file's value takes its place, or the field is empty, so a
+    // removed file never wins silently (business review of the gaps, B1).
+    let row = original;
+    const gone = (Object.keys(row.sources) as (RowField | 'row')[]).filter((f) => f !== 'row' && row.sources[f]?.fileName === fileName) as RowField[];
+    if (gone.length) {
+      const values = { ...row.values } as Record<string, unknown>;
+      const sources = { ...row.sources } as Record<string, RowSource | undefined>;
+      const calculated = row.calculated.filter((f) => !gone.includes(f));
+      for (const f of gone) {
+        const next = (row.alternatives?.[f] ?? []).find((a) => a.source?.fileName !== fileName);
+        values[f] = next ? next.value : null;
+        if (next?.source) sources[f] = next.source; else delete sources[f];
+      }
+      row = { ...row, values: values as unknown as ReaderRow['values'], sources: sources as ReaderRow['sources'], calculated };
+    }
     if (!row.alternatives) return row;
     const alternatives: NonNullable<ReaderRow['alternatives']> = {};
     const cleared = new Set<RowField>();

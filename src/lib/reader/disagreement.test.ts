@@ -157,3 +157,27 @@ describe('known gaps (CEO, 16 Dec)', () => {
     expect(withoutFile([row], 'b.pdf')[0]!.flags).toContain('two_prices');
   });
 });
+
+import { unitDataOf } from './apply';
+import { textKey } from './core/shared/disagree';
+
+describe('business review of the gaps', () => {
+  it('a value the removed file gave leaves with it; the other file\'s value takes its place (B1)', () => {
+    const row = base({ flags: ['listed_on_two_floors'], values: { ...base().values, floor: '2' }, alternatives: { floor: [{ value: '2', source: src('c.pdf') }, { value: '3', source: src('b.pdf') }] }, sources: { floor: src('c.pdf'), row: src('a.pdf') } });
+    const [left] = withoutFile([row], 'c.pdf');
+    expect(left!.values.floor).toBe('3');
+    expect(left!.sources.floor?.fileName).toBe('b.pdf');
+  });
+  it('a value only the removed file gave is emptied', () => {
+    const row = base({ flags: [], alternatives: undefined, values: { ...base().values, area: 107 }, sources: { area: src('plans.pdf'), row: src('price.pdf') } });
+    expect(withoutFile([row], 'plans.pdf')[0]!.values.area).toBeNull();
+  });
+  it('a picked status word is what is saved as the developer status (S2)', () => {
+    const row = base({ flags: [], values: { ...base().values, status: 'available' }, edits: { status: 'sold' } });
+    expect(unitDataOf(row, 'p').developer_status).toBe('sold');
+  });
+  it('a leading word does not make two names differ (M1)', () => {
+    expect(textKey('Type A')).toBe(textKey('A'));
+    expect(textKey('مبنى A')).toBe(textKey('A'));
+  });
+});

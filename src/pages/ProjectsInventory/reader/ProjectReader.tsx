@@ -118,7 +118,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         if (live) fail(err);
       }
     })();
-    return () => { live = false; abort.current?.abort(); };
+    // Leaving the tab stops the reading and the files waiting their turn (business review of the gaps, S1).
+    return () => { live = false; stopGen.current += 1; abort.current?.abort(); };
   }, [projectId, fail, t.draftRestored]);
 
   // A reading in progress is kept on the server, so a long file's work survives leaving the page.
@@ -142,8 +143,12 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const start = (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
     const gen = stopGen.current;
     const names = new Set(added.map((f) => f.name));
+    // Kept in this browser as soon as it is added, so a refresh while it waits keeps it (M3); messages clear only when
+    // nothing is running, so the first file's error or pause notice stays while others wait (M2).
+    for (const f of added) void keepFile(projectId, f, mode);
+    if (queued.current === 0) { setFailure(null); setStopped(null); setNotice(null); }
     if (queued.current > 0) {
-      setFiles((list) => [...list.filter((f) => !names.has(f.name)), ...added.map((f): ReaderFileState => ({ name: f.name, kind: 'pdf', pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }))]);
+      setFiles((list) => [...list.filter((f) => !names.has(f.name)), ...added.map((f): ReaderFileState => ({ name: f.name, kind: /\.(xlsx|xls|csv)$/i.test(f.name) ? 'sheet' : 'pdf', pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }))]);
     }
     queued.current += 1;
     setRunning(true);
@@ -162,10 +167,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   };
 
   const runReading = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
-    for (const f of added) void keepFile(projectId, f, mode);
-    setFailure(null);
-    setStopped(null);
-    setNotice(null);
+
     setRunning(true);
     const controller = new AbortController();
     abort.current = controller;
@@ -277,7 +279,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       return { ...r, edits, include, decided: kept, reopened: [...reopened] };
     });
     commitRead(next);
-    keepDraft(files, next, true);
+    keepDraft(filesRef.current, next, true);
   };
 
   // One value for many rows at once, so a 468-row list is not set row by row (business review r1, BW-3).
@@ -285,7 +287,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     const keys = new Set(selected);
     const next = readRef.current.map((r) => (keys.has(r.key) ? { ...r, edits: value === (r.values[field] ?? null) ? omit(r.edits, field) : { ...r.edits, [field]: value } } : r));
     commitRead(next);
-    keepDraft(files, next, true);
+    keepDraft(filesRef.current, next, true);
   };
 
   const ready = savableRows(rows);

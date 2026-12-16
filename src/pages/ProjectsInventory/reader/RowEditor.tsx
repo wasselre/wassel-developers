@@ -114,6 +114,14 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     );
     return null;
   };
+  // Kind and status are choice groups already: when sources disagree, the same group names each option's source and a
+  // choice in it is the decision, so there is one control per value (UI review of the known gaps, F1).
+  const withSources = (field: RowField, options: { value: string; label: string }[]): { value: string; label: string }[] => {
+    if (!disputed.includes(field)) return options;
+    const from = new Map(optionsFor(row, field, t, language).map((o) => [o.value, o.label.split(' · ').slice(1).join(' · ')]));
+    return options.map((o) => (from.has(o.value) ? { ...o, label: `${o.label} · ${from.get(o.value)}` } : o));
+  };
+  const choose = (field: RowField, v: string): void => (disputed.includes(field) ? pick(field, v) : setDraft({ ...draft, [field]: v }));
   const isWide = (field: RowField): boolean => disputed.includes(field) || keepOnly.includes(field);
   const wide = (field: RowField): string | undefined => (isWide(field) ? 'reader__field--wide' : undefined);
   // Fields with a decision come after the others, so a full-width row never leaves empty cells before it (UI review r3).
@@ -169,16 +177,16 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
             </div>
           ))}
         </div>
-        <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
+        <Choices label={disputed.includes('kind') ? `${t.fields.kind} · ${reasonFor('kind')}` : t.fields.kind!} options={withSources('kind', [...APP_UNIT_TYPES, ...(row.alternatives?.kind ?? []).map((a) => String(a.value)).filter((v) => !(APP_UNIT_TYPES as readonly string[]).includes(v))].map((k) => ({ value: k, label: k })))} value={draft.kind ?? ''} onChange={(v) => choose('kind', v)} />
         {fieldProblem('kind') && <p className="reader__field-problem">{fieldProblem('kind')}</p>}
-        {choice('kind')}
+        {keepOnly.includes('kind') && choice('kind')}
         <Choices
-          label={t.fields.status!}
-          options={[{ value: '', label: t.noStatus }, ...(['available', 'reserved', 'sold'] as const).map((s) => ({ value: s, label: t.status[s]! }))]}
+          label={disputed.includes('status') ? `${t.fields.status} · ${reasonFor('status')}` : t.fields.status!}
+          options={withSources('status', [{ value: '', label: t.noStatus }, ...(['available', 'reserved', 'sold'] as const).map((s) => ({ value: s, label: t.status[s]! }))])}
           value={draft.status ?? ''}
-          onChange={(v) => setDraft({ ...draft, status: v })}
+          onChange={(v) => choose('status', v)}
         />
-        {choice('status')}
+        {keepOnly.includes('status') && choice('status')}
         <Choices
           label={t.include}
           options={[{ value: 'yes', label: t.include }, { value: 'no', label: t.exclude }]}

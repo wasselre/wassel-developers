@@ -828,6 +828,15 @@ function fromNamedUnits(sources: readonly SourcePage[], units: Map<string, Propo
           if (measured && !fromWalls) known.conflicts = known.conflicts.filter((c) => c !== 'area_measured_not_printed');
           const wallNote = fromWalls ? wallNotes[field] : undefined;
           if (wallNote && !known.conflicts.includes(wallNote)) known.conflicts.push(wallNote);
+        } else if (!fromWalls && field !== 'unit_area' && field !== 'bedrooms') {
+          // Two text-read files in one reading that give this unit another printed price, status, model, kind, floor or
+          // bathroom count: both are shown and the person picks (gap review r2, blocker; areas and bedrooms have their
+          // own checks above).
+          const flag = field === 'total_price' ? (Number(current) !== Number(value) ? 'two_prices' : null) : DISAGREES[field] && differs(field, current, value) ? DISAGREES[field]! : null;
+          if (flag) {
+            if (!known.conflicts.includes(flag)) known.conflicts.push(flag);
+            known.evidence[field] = [...(known.evidence[field] ?? []), { ...evidence, value }];
+          }
         }
       }
       if (disagreement && (!twoAreas || sameFloor)) known.evidence.unit_area = [...(known.evidence.unit_area ?? []), disagreement];

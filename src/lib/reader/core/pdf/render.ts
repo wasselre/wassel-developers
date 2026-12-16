@@ -31,7 +31,11 @@ export async function renderPage(doc: PDFDocumentProxy, pageNumber: number, scal
   context.fillRect(0, 0, canvas.width, canvas.height);
   // 'print' renders without waiting for screen frames (requestAnimationFrame), which a browser stops in a hidden tab:
   // with the default intent a reading stood still whenever the person switched tabs (real test, 16 Dec).
-  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport, intent: 'print' }).promise;
+  // A markup shown on screen but set not to print (a red line through a sold row) would vanish with 'print': such a page
+  // keeps the screen intent (gap review r2, S3).
+  const annotations = await page.getAnnotations().catch(() => [] as { annotationFlags?: number; subtype?: string }[]);
+  const screenOnly = annotations.some((a: { annotationFlags?: number; subtype?: string }) => a.subtype !== 'Link' && a.subtype !== 'Widget' && !((a.annotationFlags ?? 0) & 4) && !((a.annotationFlags ?? 0) & 2));
+  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport, intent: screenOnly ? 'display' : 'print' }).promise;
   page.cleanup();
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   const png = (): Promise<Blob> => ('convertToBlob' in canvas

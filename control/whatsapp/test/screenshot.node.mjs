@@ -107,3 +107,19 @@ test('window state (re-review): WhatsApp must have the focus and the keyboard be
   const heads = base.replace('</hierarchy>', '<node text="Your code" resource-id="" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[0,0][1080,420]" /></hierarchy>');
   assert.equal(await safeScreenshot(png, heads, [], heads), null);
 });
+
+test('re-check: a number inside a clean container with the same bounds is still black; a label without an id too', async () => {
+  const png = await whitePng(1080, 1920);
+  const dump = dumpOf(1080, 1920, [
+    { text: 'Phone number', id: `${W}phone_row`, bounds: '[100,800][980,900]' },
+    { text: '+966 55 123 4567', id: '', bounds: '[100,800][980,900]' },
+    { text: 'A person', id: '', bounds: '[100,1000][980,1080]' },
+    { text: 'Continue', id: `${W}primary_button`, cls: 'android.widget.Button', bounds: '[90,1620][990,1740]' },
+  ]);
+  const shot = await safeScreenshot(png, dump, ['+966551234567']);
+  const img = await decodePng(Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0)));
+  const s = img.width / 1080;
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(850 * s)), [0, 0, 0], 'same-bounds number is black');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1040 * s)), [0, 0, 0], 'label without an id is black');
+  assert.deepEqual(pixel(img, Math.round(500 * s), Math.round(1680 * s)), [255, 255, 255], 'Continue still shows');
+});

@@ -234,9 +234,10 @@ export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dum
     if (reveals.length === 0) return null;
     // Then everything not on the allow-list is painted black again (a revealed box may hold an avatar, a name or a
     // dialog drawn over it).
-    const allowed = new Set(revealBoxes(dump, held).map((b) => b.join(',')));
-    const hide = dump.nodes.filter((n) => n.box && !allowed.has([n.box[0], Math.max(n.box[1], dump.height * TOP_BLACK_SHARE), n.box[2], n.box[3]].join(','))
-      && (n.packageName !== WA_BUSINESS || isPrivateRow(n) || /EditText/i.test(String(n.className ?? '')) || sensitive(n.text, held) || sensitive(n.contentDesc, held)))
+    // Every element that is not safe is painted black again, whatever its position (a text inside a container with the
+    // same bounds, an avatar, a dialog, a label without WhatsApp's id). Allowed elements are clean by definition.
+    const hide = dump.nodes.filter((n) => n.box && (n.packageName !== WA_BUSINESS || isPrivateRow(n) || /EditText/i.test(String(n.className ?? ''))
+      || sensitive(n.text, held) || sensitive(n.contentDesc, held) || (!n.resourceId && (n.text || n.contentDesc))))
       .map((n) => [n.box[0] * sx - 2, n.box[1] * sy - 2, n.box[2] * sx + 2, n.box[3] * sy + 2]);
     const revealed = revealAndScale(image, reveals, { maxEdge: Infinity });
     const safe = maskAndScale(revealed, hide);

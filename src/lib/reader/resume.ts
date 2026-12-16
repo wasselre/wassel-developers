@@ -84,7 +84,7 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
     // Compared unrounded, within a riyal, so a price with halalas is never a false alarm; shown to the halala (r6).
     const exact = other === 'priceWithTax' ? Number(freshValues[field]) * rate : Number(freshValues[field]) / rate;
     const asHeld = Math.round(exact * 100) / 100;
-    if (Math.abs(Number(values[other]) - exact) >= 1) {
+    if (Math.abs(Number(values[other]) - asHeld) >= 1) {
       flags.add('two_prices');
       const list = [...(alternatives[other as RowField] ?? [{ value: values[other] as number, source: heldSource }])];
       if (!list.some((a) => Number(a.value) === asHeld)) list.push({ value: asHeld, source: freshSources[field] });

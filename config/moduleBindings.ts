@@ -17,6 +17,7 @@ export const modulesConfig = {
         "settings_ai_invoice",
         "settings_ai_usage",
         "settings_document_templates",
+        "settings_payment_documents",
         "settings_plan",
         "settings_plan_contents",
         "settings_plan_settings",
@@ -36,7 +37,8 @@ export const modulesConfig = {
         "/api/tiktok-ads-relay",
         "/api/fleet/monitor",
         "/api/platform-data/",
-        "/api/national-address"
+        "/api/national-address",
+        "/api/payments/"
       ],
       "permissionPrefixes": [
         {
@@ -82,6 +84,10 @@ export const modulesConfig = {
         {
           "kind": "technical",
           "prefix": "files."
+        },
+        {
+          "kind": "technical",
+          "prefix": "payments."
         },
         {
           "kind": "technical",

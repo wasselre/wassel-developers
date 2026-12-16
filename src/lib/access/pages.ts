@@ -195,6 +195,9 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // Settings → Online payments → Payment account documents: its own keys, seeded only to the Technical roles that pay
   // Wassel by card (migration 20261228600000); editing needs payments.documents.edit (checked by the page and the server).
   settings_payment_documents: { kind: 'technical', key: 'payments.documents.view', or: [['technical', 'payments.documents.edit']] },
+  // Settings → Online payments → Card payments: the dispute evidence kept with every card payment (migration
+  // 20261228700000); adding proof and the dispute pack need payments.disputes.edit (checked by the page and the server).
+  settings_payment_disputes: { kind: 'technical', key: 'payments.disputes.view', or: [['technical', 'payments.disputes.edit']] },
 };
 
 /** Every app page decided by workspace permissions. */

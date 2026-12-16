@@ -10,6 +10,16 @@ describe('English floor words (CEO, 16 Dec)', () => {
   ])('%s is floor %s', (word, floor) => {
     expect(appFloor(word)).toEqual({ value: floor, known: true });
   });
+  it.each(['B1', 'Basement 2', 'LG1', 'P1', 'M1', 'Podium 2', 'Level -1', 'Floor 23+'])('%s is not taken as a floor number (business review 1)', (word) => {
+    expect(appFloor(word).known).toBe(false);
+  });
+  it('a penthouse is the top floor, worked out (review 2)', () => {
+    expect(appFloor('Penthouse').top).toBe(true);
+  });
+  it('still reads G+2 and Arabic numbered floors', () => {
+    expect(appFloor('G+2').value).toBe('2');
+    expect(appFloor('الدور 3').value).toBe('3');
+  });
   it('keeps floors the app has no number for as read, to be flagged', () => {
     expect(appFloor('Lower Ground').known).toBe(false);
     expect(appFloor('Mezzanine').known).toBe(false);
@@ -44,6 +54,13 @@ describe('a floor the person types (business recheck, finding 3)', () => {
   });
   it('a typed «الأخير» asks for the number', () => {
     const [, r] = applyRules([{ ...row('3'), key: 'a', values: { ...row('3').values, code: 'x', building: 'A' } }, { ...row('2', { floor: 'الأخير' }), values: { ...row('2').values, building: 'A' } }], DEFAULT_RULES, []);
-    expect(r!.flags).toContain('floor_not_in_list');
+    expect(r!.flags).toContain('floor_needs_number');
+  });
+  it('is checked while typing, before Apply (UI review 1)', () => {
+    const [r] = applyRules([row('2')], DEFAULT_RULES, []);
+    expect(blockingFlags({ ...r!, edits: { floor: 'Podium' } })).toContain('floor_not_in_list');
+    expect(blockingFlags({ ...r!, edits: { floor: 'الأخير' } })).toContain('floor_needs_number');
+    const [bad] = applyRules([row('Podium')], DEFAULT_RULES, []);
+    expect(blockingFlags({ ...bad!, edits: { floor: '2' } })).not.toContain('floor_not_in_list');
   });
 });

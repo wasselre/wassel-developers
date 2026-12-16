@@ -16,8 +16,11 @@ import type { PageResult, VisionCounts, VisionUnit } from './pipeline.ts';
 
 /** A price taken from the table's price column (core/priceColumn.ts): a note when area × price per m² confirms it,
  *  a flag for a person when it does not. */
-const priceColumnNotes = (row: VisionUnit): string[] =>
-  row.price_from_column === 'checked' ? ['price_from_column'] : row.price_from_column === 'unchecked' ? ['price_column_unchecked'] : [];
+const priceColumnNotes = (row: VisionUnit): string[] => [
+  ...(row.price_from_column === 'checked' ? ['price_from_column'] : row.price_from_column === 'unchecked' ? ['price_column_unchecked'] : []),
+  // the area checked against the page text (core/areaCheck.ts): replaced = a note, not printed = a flag
+  ...(row.area_check === 'from_text' ? ['area_from_page_text'] : row.area_check === 'not_in_text' ? ['area_not_in_page_text'] : []),
+];
 import type { FloorFacts } from './extract/floorPlan.ts';
 import { floorOfNumber, type PrintedValue, type UnitSheetFacts } from './extract/unitSheet.ts';
 import { floorOfCode } from './extract/unitList.ts';
@@ -1179,7 +1182,7 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         if (current === null || current === undefined || current === '' || (Array.isArray(current) && !current.length)) {
           known.data[key] = value;
           known.evidence[key] = roomEvidence[key] ?? [evidence];
-          if (key === 'total_price') for (const n of priceColumnNotes(row)) if (!known.conflicts.includes(n)) known.conflicts.push(n);
+          if (key === 'total_price' || key === 'unit_area') for (const n of priceColumnNotes(row)) if (!known.conflicts.includes(n) && (key === 'unit_area') === n.startsWith('area_')) known.conflicts.push(n);
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');
           known.evidence[key] = [...(known.evidence[key] ?? []), { ...evidence, value }];

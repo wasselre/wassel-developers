@@ -7,6 +7,7 @@
  */
 import { fuse, type SourcePage } from './core/fuse';
 import { withPriceColumn } from './core/priceColumn';
+import { withAreaCheck } from './core/areaCheck';
 import { readPdf, type PageResult, type VisionCounts, type VisionUnit } from './core/pipeline';
 import { pageJpeg, readerStep, ReaderStepError } from './api';
 import { proposalsToRows, type ReadContext } from './apply';
@@ -77,7 +78,8 @@ export async function readFiles(input: {
 
   const rebuild = (): void => {
     // Prices the AI left empty on some pages of a long table come from that table's price column (CEO, 16 Dec).
-    const filled = withPriceColumn(sources);
+    // ...and an area the AI read is checked against the areas the page prints (CEO, 16 Dec).
+    const filled = withAreaCheck(withPriceColumn(sources));
     for (const { fileId, page } of filled) for (const u of page.visionUnits ?? []) if (u.price_from_column && u.price_includes_tax) ctx.taxIncluded.add(`${fileId}:${page.pageNumber}:${u.printed_row}`);
     rows = [...proposalsToRows(fuse(filled), ctx), ...sheetRowsAll];
     input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped, retryAt });

@@ -48,7 +48,11 @@ export interface PageResult {
   visionCounts?: VisionCounts | null;
   /** Homes the page shows that could not be proposed, so a person knows they are missing. */
   unproposed?: UnproposedHomes[];
+  /** Short printed labels with a number and where they sit (page points): the check on the AI's areas (core/areaCheck.ts). */
+  textMarks?: TextMark[];
 }
+
+export interface TextMark { text: string; x: number; y: number }
 
 export interface VisionCounts {
   bedrooms: number;
@@ -79,6 +83,11 @@ export interface VisionUnit {
   /** Set when the price was taken from the table's price column, not given by the AI for this row
    *  (core/priceColumn.ts): 'checked' when area × the printed price per m² gives it, else 'unchecked'. */
   price_from_column?: 'checked' | 'unchecked';
+  /** Set by core/areaCheck.ts: 'from_text' when the area was replaced by the one printed next to the unit's code,
+   *  'not_in_text' when the page prints areas but not this one and none sits next to the code. */
+  area_check?: 'from_text' | 'not_in_text';
+  /** The area the AI read, kept when the printed one replaced it. */
+  area_read_by_ai?: number | null;
 }
 
 export interface FileResult {
@@ -146,6 +155,9 @@ function readPage(page: PageData, scale: PageScale | null, ink: RenderedPage, ty
     site: null,
     needsVision: kind === 'unknown',
   };
+  // The page's own printed numbers, kept so an area the AI reads off the picture can be checked against them.
+  const marks = page.text.filter((t) => t.source === 'page' && /\d/.test(t.str) && t.str.trim().length <= 30).slice(0, 4000);
+  if (marks.length) result.textMarks = marks.map((t) => ({ text: t.str.trim(), x: (t.box.x0 + t.box.x1) / 2, y: (t.box.y0 + t.box.y1) / 2 }));
   if (kind === 'unit_layout') {
     result.layout = readUnitLayout(page);
     markStruckRows(result.layout?.rows ?? [], ink);

@@ -140,7 +140,8 @@ export function disagreementSettled(row: ReaderRow, flag: string): boolean {
   const done = (f: RowField): boolean => (row.decided ?? []).includes(f) || (f in row.edits && !(row.reopened ?? []).includes(f));
   const disputed = fields.filter((f) => row.alternatives?.[f]);
   // Without a list, every field of the flag that holds a value is confirmed, not just one of them (r3, S4).
-  const held = fields.filter((f) => { const v = (row.edits as Record<string, unknown>)[f] ?? row.values[f]; return v !== null && v !== undefined; });
+  // A price the reader worked out from the other one is not something a person confirms on its own (r4, 6).
+  const held = fields.filter((f) => { const v = (row.edits as Record<string, unknown>)[f] ?? row.values[f]; return v !== null && v !== undefined && !row.calculated.includes(f); });
   return disputed.length ? disputed.every(done) : held.length ? held.every(done) : fields.some(done);
 }
 

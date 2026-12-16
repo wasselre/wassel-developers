@@ -61,7 +61,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   t: ReaderText;
   language: StandardLanguage;
   onClose: () => void;
-  onSave: (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[]) => void;
+  onSave: (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[], pickedFrom: ReaderRow['alternatives']) => void;
 }) {
   // Filled once when a row opens (the screen keys this editor by row): a reading's progress gives the open row a
   // new object every page, and must not wipe what the person is typing (release review, recheck 1).
@@ -70,6 +70,8 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   const [include, setInclude] = useState(row?.include ?? true);
   // Fields where two sources disagreed and the person picked one of their values.
   const [decided, setDecided] = useState<RowField[]>(() => row?.decided ?? []);
+  // The values the person chose between, so a pick is not applied to a list a running reading changed since (r4, 4).
+  const [pickedFrom] = useState<ReaderRow['alternatives']>(() => row?.alternatives);
   if (!row) return null;
   const pick = (field: RowField, value: string): void => {
     setDraft({ ...draft, [field]: value });
@@ -78,15 +80,17 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   const disputed = (Object.keys(row.alternatives ?? {}) as RowField[]).filter((f) => new Set((row.alternatives?.[f] ?? []).map((a) => String(a.value))).size > 1);
   // Fields of a disagreement flag that came without the other value: offered as "keep this value".
   const keepOnly = row.flags.flatMap((f) => (DISAGREEMENT_FIELDS[f] ?? []).some((x) => disputed.includes(x)) ? [] : (DISAGREEMENT_FIELDS[f] ?? []))
-    .filter((field) => row.values[field] !== null && row.values[field] !== undefined);
+    .filter((field) => row.values[field] !== null && row.values[field] !== undefined && !row.calculated.includes(field));
   // The choice under a field says what the flag would say: its chip is not shown twice (UI review, "say it once").
   // The flag's own words name the decision, so the field's name is not said twice and the reason stays visible.
-  const reasonFor = (field: RowField): string => t.flags[row.flags.find((f) => (DISAGREEMENT_FIELDS[f] ?? []).includes(field)) ?? ''] ?? t.pickOne;
+  const reasonFor = (field: RowField): string => t.flags[row.flags.find((f) => (DISAGREEMENT_FIELDS[f] ?? []).includes(field)) ?? ''] ?? t.fields[field] ?? '';
+  // The full names under a choice only when the options had to cut one (UI review r3: say it once).
+  const anyCut = (field: RowField): boolean => (row.alternatives?.[field] ?? []).some((a) => (a.source?.fileName.length ?? 0) > 24);
   const choice = (field: RowField) => {
     if (disputed.includes(field)) return (
       <>
         <Choices label={`${reasonFor(field)} · ${t.pickOne}`} options={optionsFor(row, field, t, language)} value={decided.includes(field) ? draft[field] ?? '' : ''} onChange={(v) => pick(field, v)} />
-        <p className="reader__field-note">{fullSources(row, field, t)}</p>
+        {anyCut(field) && <p className="reader__field-note">{fullSources(row, field, t)}</p>}
       </>
     );
     // One value read and a flag without the other value: a tick confirms it, and unticking undoes it (UI review r2).
@@ -95,13 +99,21 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
         id={`reader-keep-${field}`}
         label={`${t.keepThis}: ${optionsFor(row, field, t, language)[0]?.label.split(' · ')[0] ?? ''}`}
         description={reasonFor(field)}
-        checked={decided.includes(field)}
-        onChange={(on: boolean) => setDecided(on ? [...decided.filter((f) => f !== field), field] : decided.filter((f) => f !== field))}
+        // Ticked only while the box still holds the value read: typing another value is a decision of its own (r4, 3).
+        checked={decided.includes(field) && (draft[field] ?? '') === asText(row.values[field])}
+        onChange={(on: boolean) => {
+          // Keeping the value read puts it back in the box, so what is ticked is what is saved (UI review r3).
+          if (on) setDraft({ ...draft, [field]: asText(row.values[field]) });
+          setDecided(on ? [...decided.filter((f) => f !== field), field] : decided.filter((f) => f !== field));
+        }}
       />
     );
     return null;
   };
-  const wide = (field: RowField): string | undefined => (disputed.includes(field) ? 'reader__field--wide' : undefined);
+  const isWide = (field: RowField): boolean => disputed.includes(field) || keepOnly.includes(field);
+  const wide = (field: RowField): string | undefined => (isWide(field) ? 'reader__field--wide' : undefined);
+  // Fields with a decision come after the others, so a full-width row never leaves empty cells before it (UI review r3).
+  const ordered = (fields: RowField[]): RowField[] => [...fields.filter((f) => !isWide(f)), ...fields.filter(isWide)];
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;
   const flags = blockingFlags({ ...row, edits: editsFrom(draft, row), decided });
@@ -122,7 +134,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
       onClose={onClose}
       title={t.editRow}
       size="wide"
-      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row), include, decided); onClose(); } }}
+      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row), include, decided, pickedFrom); onClose(); } }}
       secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}
     >
       <div className="reader">
@@ -143,16 +155,11 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
           </dl>
         )}
         <div className="reader__fields">
-          {TEXT_FIELDS.map((field) => (
+          {ordered([...TEXT_FIELDS, ...NUMBER_FIELDS]).map((field) => (
             <div key={field} className={wide(field)}>
-              <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} dir="auto" error={fieldProblem(field)} />
-              {note(field) && <p className="reader__field-note">{note(field)}</p>}
-              {choice(field)}
-            </div>
-          ))}
-          {NUMBER_FIELDS.map((field) => (
-            <div key={field} className={wide(field)}>
-              <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
+              {NUMBER_FIELDS.includes(field)
+                ? <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
+                : <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} dir="auto" error={fieldProblem(field)} />}
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
               {choice(field)}
             </div>

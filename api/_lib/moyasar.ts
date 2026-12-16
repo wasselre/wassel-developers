@@ -7,10 +7,24 @@
 import { aiBillingCapability } from '../../src/lib/isolation/aiBilling.js';
 import { billingCapability, isMoyasarTestKey } from '../../src/lib/isolation/billing.js';
 import { getServiceSupabase } from './supabaseServer.js';
+import { recordDisputeEvidence } from './payments/disputeCapture.js';
 
 const TIMEOUT_MS = 15_000;
 
-export interface MoyasarPayment { id: string; status: string; amount: number }
+/**
+ * A payment inside an invoice, as the provider returns it. The fields after `amount` are kept as dispute evidence when
+ * the provider sends them (docs/payments-disputes.md); each is checked again before it is stored.
+ */
+export interface MoyasarPayment {
+  id: string;
+  status: string;
+  amount: number;
+  currency?: string;
+  description?: string;
+  created_at?: string;
+  invoice_id?: string | null;
+  source?: { type?: string; company?: string; name?: string; number?: string; dpan?: string; authorization_code?: string; reference_number?: string };
+}
 export interface MoyasarInvoice { id: string; status: string; url: string; amount: number; currency: string; payments?: MoyasarPayment[] }
 export interface AiPaymentRow { id: string; purpose: 'topup' | 'invoice'; status: 'started' | 'paid' | 'failed'; total_sar: number; provider_invoice_id: string | null; invoice_id: string | null }
 
@@ -104,6 +118,8 @@ export async function settleAiPayment(row: AiPaymentRow): Promise<'paid' | 'fail
   if (invoice.status === 'paid' && paid) {
     const done = await db.rpc('app_ai_payment_paid', { p_id: row.id, p_provider_payment_id: paid.id, p_amount_halalas: paid.amount });
     if (done.error) throw new Error(`recording the payment failed: ${done.error.message}`);
+    // Dispute evidence from the provider's own payment object (docs/payments-disputes.md). Never fails the payment.
+    await recordDisputeEvidence(db, 'ai_payment', row.id, paid, invoice.id);
     return 'paid';
   }
   if (FAILED.includes(invoice.status)) {

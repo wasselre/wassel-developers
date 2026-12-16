@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { billingCapability } from '../../src/lib/isolation/billing.js';
 import { fetchMoyasarInvoice, paidPaymentMatching } from './moyasar.js';
 import { getServiceSupabase } from './supabaseServer.js';
+import { recordDisputeEvidence } from './payments/disputeCapture.js';
 
 export interface WalletPaymentRow {
   id: string;
@@ -57,5 +58,7 @@ export async function settleWalletPayment(row: WalletPaymentRow, db: WalletDb = 
   if (settled.error) throw new Error(`recording the wallet payment failed: ${settled.error.message}`);
   const result = settled.data as { ok?: boolean; reason?: string } | null;
   if (result?.ok !== true) throw new Error(`The wallet payment was not credited: ${result?.reason ?? 'no database answer'}.`);
+  // Dispute evidence from the provider's own payment object (docs/payments-disputes.md). Never fails the payment.
+  await recordDisputeEvidence(db, 'wallet_topup', row.id, paid, invoice.id);
   return 'paid';
 }

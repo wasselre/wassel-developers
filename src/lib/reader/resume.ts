@@ -198,6 +198,7 @@ export function combineReading(held: ReaderRow[], fresh: ReaderRow[], reread: Re
 const FLAG_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
   listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
   two_models: ['model'], two_kinds: ['kind'], two_statuses: ['status'], two_codes: ['code'], two_buildings: ['building'],
+  price_column_unchecked: ['priceBeforeTax', 'priceWithTax'], top_floor_worked_out: ['floor'],
 };
 
 /**

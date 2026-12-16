@@ -54,6 +54,19 @@ describe('one price column per table (CEO, 16 Dec)', () => {
     expect(withPriceColumn([given, other])[1]!.page.visionUnits![0]!.price_sar).toBeNull();
   });
 
+  it('does not count the row number or a small count as a price per m² (business review 4)', () => {
+    // a second table with the same shape whose price cell holds the area: 90 = 1 (row number) × 90 must not "check"
+    const odd = page(3, [unit({ unit: '9', area_m2: 90, printed_row: `1 | 70 | 9 | ارضي | 90.00 | 3 | 90 | 0 | 0` })]);
+    const out = withPriceColumn([given, odd])[1]!.page.visionUnits![0]!;
+    expect(out.price_from_column).toBe('unchecked');
+  });
+
+  it('refuses a column when two columns tie', () => {
+    const tie = (n: number) => unit({ unit: String(n), price_sar: 500000, printed_row: `${n} | 70 | ${n} | ارضي | 89.00 | 8,500 | 500,000 | 500,000 | 0` });
+    const blank = unit({ unit: '7', printed_row: `7 | 70 | 7 | ارضي | 89.00 | 8,500 | 600,000 | 700,000 | 0` });
+    expect(withPriceColumn([page(1, [tie(1), tie(2)]), page(2, [blank])])[1]!.page.visionUnits![0]!.price_sar).toBeNull();
+  });
+
   it('flags only the unchecked price', () => {
     const proposals = fuse(withPriceColumn([given, missing]));
     const byCode = new Map(proposals.map((p) => [String(p.data.unit_number ?? p.data.developer_unit_code), p]));
@@ -75,6 +88,23 @@ describe('«الأخير» / "top floor" (CEO, 16 Dec)', () => {
     expect(top.values.floor).toBe('5');
     expect(top.calculated).toContain('floor');
     expect(top.flags).not.toContain('floor_not_in_list');
+  });
+  it('is held for a person to confirm, and settled by a pick or a typed floor (business review B1)', () => {
+    const [, r] = applyRules([row('1', '73', '3'), row('2', '73', 'الاخير')], DEFAULT_RULES, []);
+    expect(blockingFlags(r!)).toContain('top_floor_worked_out');
+    expect(blockingFlags({ ...r!, decided: ['floor'] })).not.toContain('top_floor_worked_out');
+    expect(blockingFlags({ ...r!, edits: { floor: '4' } })).not.toContain('top_floor_worked_out');
+  });
+  it('never pools units that have no building (B3)', () => {
+    const [, r] = applyRules([row('1', '', '9'), row('2', '', 'الاخير')], DEFAULT_RULES, []);
+    expect(r!.values.floor).toBe('الاخير');
+    expect(r!.flags).toContain('floor_not_in_list');
+  });
+  it('matches a saved unit by the worked-out floor when the list is read again (B2)', () => {
+    const existing = [{ id: 'u5', code: '73-5-1', data: { building_number: '73', floor: '5', unit_model: null, unit_area: 90, bedrooms: 2 } }] as unknown as Parameters<typeof applyRules>[2];
+    const noCode = row('k', '73', 'الاخير', { values: { ...row('k', '73', 'الاخير').values, code: null } });
+    const [r] = applyRules([noCode, row('k2', '73', '5', { values: { ...row('k2', '73', '5').values, code: 'X1', area: 70 } })], DEFAULT_RULES, existing);
+    expect(r!.values.code).toBe('73-5-1');
   });
   it('reads «الأخير», «الدور الأخير» and "Top floor" alike', () => {
     for (const word of ['الأخير', 'الدور الأخير', 'Top floor']) {

@@ -22,9 +22,9 @@ const same = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
 export function priceChecks(cells: readonly string[], priceAt: number, price: number, area: number | null): boolean {
   if (!(area && area > 0)) return false;
   return cells.some((c, j) => {
-    if (j === priceAt) return false;
+    if (j === priceAt || j === 0) return false;   // the first cell is the row number
     const perM2 = cellNumber(c);
-    return perM2 !== null && perM2 > 0 && Math.abs(area * perM2 - price) <= Math.max(1, price * 0.005);
+    return perM2 !== null && perM2 >= 100 && Math.abs(area * perM2 - price) <= Math.max(1, price * 0.005);   // a real price per m², not a count
   });
 }
 

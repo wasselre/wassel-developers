@@ -10,6 +10,14 @@ import { FLOOR_OUTLINE_NOTE, readUnitSheet, textLines, type UnitSheetFacts } fro
 import { readNamedUnits, type NamedUnit, type UnproposedHomes } from './extract/unitList.ts';
 import { assignLevels, readFloorPlan, type FloorFacts } from './extract/floorPlan.ts';
 import { roomLabels } from './geometry/rooms.ts';
+
+/** One turn of the event loop that browsers do not slow in background tabs (MessageChannel), timer elsewhere. */
+const yieldTurn = (): Promise<void> => new Promise((resolve) => {
+  if (typeof MessageChannel === 'undefined') { setTimeout(resolve, 0); return; }
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+  channel.port2.postMessage(null);
+});
 import type { FileInventory, PageData, PageInventory, PageKind } from './types.ts';
 
 export interface SiteFacts {
@@ -239,8 +247,9 @@ export async function readPdf(bytes: Uint8Array, hooks: ReadHooks = {}): Promise
       if (hooks.onImage) await hooks.onImage(n, await ink.png());
       pages.push(readPage(page, detectScale(page), ink));
       await hooks.onPage?.(n, doc.numPages);
-      // Long files must not freeze the page: give the browser a turn between pages.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Long files must not freeze the page: give the browser a turn between pages. A message, not a timer: a hidden
+      // tab slows timers to one a second or less, which stalled long readings in the background (real test, 16 Dec).
+      await yieldTurn();
     }
     assignLevels(pages.flatMap((p) => (p.floor ? [{ floor: p.floor }] : [])));
     return {

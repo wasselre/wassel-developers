@@ -29,7 +29,9 @@ export async function renderPage(doc: PDFDocumentProxy, pageNumber: number, scal
   if (!context) throw new Error('This browser cannot draw the page');
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport }).promise;
+  // 'print' renders without waiting for screen frames (requestAnimationFrame), which a browser stops in a hidden tab:
+  // with the default intent a reading stood still whenever the person switched tabs (real test, 16 Dec).
+  await page.render({ canvas: canvas as HTMLCanvasElement, canvasContext: context, viewport, intent: 'print' }).promise;
   page.cleanup();
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   const png = (): Promise<Blob> => ('convertToBlob' in canvas

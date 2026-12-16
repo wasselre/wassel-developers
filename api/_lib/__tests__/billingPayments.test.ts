@@ -238,7 +238,11 @@ describe('wallet card top-up routes', () => {
     expect(await repeatedWebhook.json()).toMatchObject({ status: 'paid' });
     expect((await getConfirm('POST')).status).toBe(200);
     expect(state.creditCount).toBe(1);
-    expect(state.serviceRpc).toHaveBeenCalledTimes(1);
+    // Credited once; the dispute evidence is kept once, from the same read-back (docs/payments-disputes.md).
+    expect(state.serviceRpc.mock.calls.filter(([name]) => name === 'app_wallet_payment_paid')).toHaveLength(1);
+    expect(state.serviceRpc.mock.calls.filter(([name]) => name === 'app_payment_evidence_capture')).toHaveLength(1);
+    expect(state.serviceRpc).toHaveBeenCalledWith('app_payment_evidence_capture', { p_kind: 'wallet_topup', p_payment_id: PAYMENT_ID,
+      p_provider: { invoice_id: INVOICE_ID, amount: 11500 } });
     expect(state.fetch).toHaveBeenCalledTimes(1);
   });
 

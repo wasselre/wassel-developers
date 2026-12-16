@@ -88,6 +88,11 @@ const KINDS: Record<string, Kind> = {
     what: ['The payment provider refused or could not read a request about the payment account documents.', 'رفض مزود الدفع طلباً عن مستندات حساب الدفع أو تعذّرت قراءة ردّه.'],
     todo: ['Contact Wassel support; the company owner sees the same notice on the documents page.', 'تواصل مع دعم وصل؛ يرى مالك الشركة التنبيه نفسه في صفحة المستندات.'],
   },
+  payment_evidence_capture: {
+    what: ['A card payment went through, but its dispute evidence was not kept.', 'تمت دفعة بالبطاقة، لكن لم تُحفظ إثباتاتها للاعتراضات.'],
+    todo: ['The payment itself is fine. Open Card payments, find the payment with missing items, and add its proof by hand; contact Wassel support if it repeats.',
+      'الدفعة نفسها سليمة. افتح المدفوعات بالبطاقة، وجد الدفعة الناقصة، وأضف إثباتها يدوياً؛ تواصل مع دعم وصل إن تكرر.'],
+  },
   reservation_expiry_failed: {
     what: ['A reservation that ran out could not be released.', 'تعذّر إلغاء حجز انتهت مدته.'],
     todo: ['The unit may still show as reserved: open it and release it by hand.', 'قد تظهر الوحدة محجوزة: افتحها وألغِ الحجز يدوياً.'], link: 'unit',

@@ -96,6 +96,24 @@ describe('fuse: rows the AI read from a price list', () => {
     expect(unit?.conflicts).toContain('two_prices');
   });
 
+  it('flags two files that give one unit two floors, two areas or two room counts, keeping both sources', () => {
+    const [unit] = fuse([
+      source('f', page(1, { visionUnits: [row({ floor: '2', bedrooms: 2 })] })),
+      source('g', page(3, { visionUnits: [row({ floor: 'الأول', area_m2: 121, bedrooms: 3, price_sar: null })] })),
+    ]);
+    expect(unit?.conflicts).toEqual(expect.arrayContaining(['listed_on_two_floors', 'listed_with_two_areas', 'two_room_counts']));
+    expect(unit?.evidence.floor?.map((e) => e.fileId)).toEqual(['f', 'g']);
+    expect(unit?.data.unit_area).toBe(118.49);
+  });
+
+  it('does not flag the same floor written two ways', () => {
+    const [unit] = fuse([
+      source('f', page(1, { visionUnits: [row({ floor: '0' })] })),
+      source('g', page(3, { visionUnits: [row({ floor: 'الأرضي', price_sar: null })] })),
+    ]);
+    expect(unit?.conflicts).not.toContain('listed_on_two_floors');
+  });
+
   it('stores floors as the app stores them', () => {
     const list = fuse([source('f', page(1, { visionUnits: [row({ floor: 'الأرضي' }), row({ unit: '9', floor: 'الملحق' })] }))]);
     expect(list.map((p) => p.data.floor)).toEqual(['ارضي', 'الروف']);

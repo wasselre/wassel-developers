@@ -36,7 +36,7 @@ const SET = process.env.READER_EVAL_SET ?? join(__dirname, 'set');
 const OUT = process.env.READER_EVAL_OUT ?? join(__dirname, 'out', 'baseline.json');
 
 type Truth = { code: string; building: string; floor: string; model: string; kind: string; bedrooms: number; bathrooms: number; area: number; priceBeforeTax: number; status: string; files: string[] };
-interface TruthFile { fields: string[]; printed: Record<string, string[]>; units: Truth[] }
+interface TruthFile { fields: string[]; printed: Record<string, string[]>; units: Truth[]; projects?: Record<string, string[]> }
 
 /** Arabic-Indic digits read as Latin ones, as the reader's own rules do (latinDigits). */
 const latin = (s: string): string => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6F0));
@@ -61,7 +61,8 @@ function same(field: string, truth: unknown, value: unknown): boolean {
   if (field === 'floor') return floorNumber(value) === Number(truth);
   // Within 0.05%: square feet rounded to whole feet convert to within that; a wrong digit (112.75 read 113.75) does not.
   if (typeof truth === 'number') return Math.abs(Number(value) - truth) <= Math.max(0.01, Math.abs(truth) * 0.0005);
-  if (field === 'code') return key(String(value)) === key(String(truth));
+  // "1" and "01" are the same flat number; "A-101" and "101" are not the same code.
+  if (field === 'code') return key(String(value)) === key(String(truth)) || (/^\d+$/.test(key(String(value))) && /^\d+$/.test(key(String(truth))) && numberOf(String(value)) === numberOf(String(truth)));
   return String(value).trim().toUpperCase() === String(truth).trim().toUpperCase();
 }
 
@@ -70,9 +71,15 @@ interface Row { values: Record<string, unknown>; sources: Record<string, { fileN
 function score(truth: TruthFile, files: string[], rows: Row[]) {
   const units = truth.units.filter((u) => u.files.some((f) => files.includes(f)));
   // A row without a building names a unit only when no other unit of its file has the same number.
+  // Real sets repeat a unit number on every floor (Hong Kong: unit 1 on floors 3 to 38). Such a unit is named only
+  // by a row that also gives its floor.
+  const floorsOf = new Map<string, Set<string>>();
+  for (const o of units) { const k = `${numberOf(o.code)}|${o.building ?? ''}`; (floorsOf.get(k) ?? floorsOf.set(k, new Set()).get(k)!).add(String(o.floor)); }
+  const repeats = (u: Truth): boolean => (floorsOf.get(`${numberOf(u.code)}|${u.building ?? ''}`)?.size ?? 0) > 1;
   const rowsOf = (u: Truth): Row[] => rows.filter((r) => {
     const code = String(r.values.code ?? '');
     if (!code) return false;
+    if (repeats(u) && floorNumber(r.values.floor) !== Number(u.floor)) return false;
     if (key(code) === key(u.code)) return true;
     if (numberOf(code) !== numberOf(u.code)) return false;
     const building = String(r.values.building ?? '').trim().toUpperCase();
@@ -145,12 +152,19 @@ describe('Engineering Agent baseline', () => {
       const state = result.files[0]!;
       perFile[name] = { status: state.status, pages: state.pages, needsAi: state.failed.length, said: state.failed.slice(0, 2).map((x) => x.message), seconds, ...score(truth, [name], result.rows as Row[]) };
     }
-    const all = await read(names);
+    // A real set holds several projects: files are read together only with the other files of their own project.
+    const byProject: Record<string, unknown> = {};
+    for (const [project, list] of Object.entries(truth.projects ?? {})) {
+      const one = await read(list);
+      byProject[project] = { seconds: one.seconds, ...score(truth, list, one.result.rows as Row[]) };
+    }
+    const all = truth.projects ? { seconds: 0, result: { files: [], rows: [] } } : await read(names);
     const report = {
       measured: new Date().toISOString(),
       how: 'scripts/reader-eval/measure.eval.ts: the reader without AI, guessed sheet mapping',
       together: { seconds: all.seconds, files: all.result.files.map((f) => ({ name: f.name, status: f.status, pages: f.pages, needsAi: f.failed.length })), ...score(truth, names, all.result.rows as Row[]) },
       perFile,
+      byProject,
     };
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, `${JSON.stringify(report, null, 1)}\n`);

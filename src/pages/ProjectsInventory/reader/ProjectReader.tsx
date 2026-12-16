@@ -422,7 +422,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         <ImportMapping key={mapRequest.fileName} request={mapRequest} t={t}
           onDone={(m) => { const req = mapRequest; setMapRequest(null); req.resolve(m); }} />
       )}
-      <RowEditor key={opened?.key ?? 'closed'} row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
+      <RowEditor key={opened?.key ?? 'closed'} row={opened} pictures={pictures} t={t} language={language} onClose={() => setOpen(null)} onSave={updateRow} />
       <ReaderSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} t={t} rules={rules} enabled={enabled} canManage={!!access?.can_manage} onSave={saveSettings} />
       <ConfirmAction open={!!undoing} onClose={() => setUndoing(null)} title={t.undoConfirm} consequence={t.undoConsequence} actionLabel={t.undoConfirm}
         onConfirm={async () => { if (undoing) await undo(undoing); setUndoing(null); }} />

@@ -24,3 +24,31 @@ describe('a unit two files disagree on (business review B1)', () => {
     expect(blockingFlags(base({ decided: ['area'] }))).toContain('listed_on_two_floors');
   });
 });
+
+import { applyRules } from './apply';
+import { combineReading } from './resume';
+import { DEFAULT_RULES } from './rules';
+
+const src = (fileName: string, page = 1) => ({ fileName, page, box: null, approximate: false, printed: '', route: 'text' as const });
+
+describe('business re-review fixes', () => {
+  it('a later file that gives another floor raises the flag with both values (re-review 3)', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: '2' }, sources: { floor: src('price.pdf'), row: src('price.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: '1' }, sources: { floor: src('plans.pdf', 3), row: src('plans.pdf', 3) } });
+    const [row] = combineReading([held], [fresh], new Set(['plans.pdf']), false);
+    expect(row!.flags).toContain('listed_on_two_floors');
+    expect(row!.alternatives?.floor?.map((a) => a.value)).toEqual(['2', '1']);
+  });
+  it('a pick is dropped when the values it chose between change (re-review 6)', () => {
+    const held = base({ decided: ['floor'], sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    const fresh = base({ alternatives: { floor: [{ value: 'ثاني' }, { value: 'ثالث' }] }, sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['a.pdf']), false);
+    expect(row!.decided).toEqual([]);
+  });
+  it('a picked price moves the price worked out from it (re-review 4)', () => {
+    const row = base({ flags: [], alternatives: undefined, values: { ...base().values, priceBeforeTax: 1000000, priceWithTax: null }, edits: { priceBeforeTax: 2000000 } });
+    const [out] = applyRules([row], { ...DEFAULT_RULES, taxRate: 5 }, []);
+    expect(out!.values.priceWithTax).toBe(2100000);
+    expect(out!.values.priceBeforeTax).toBe(1000000);
+  });
+});

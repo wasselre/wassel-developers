@@ -5,7 +5,8 @@
  * waits for the person's «Continue», so nothing retries on its own without a known time. Units saved from a file
  * do not take its Continue away: a unit read again matches the saved unit and is not added twice.
  */
-import type { ReaderFileState, ReaderRow, RowSource } from './rows';
+import type { ReaderFileState, ReaderRow, RowField, RowSource } from './rows';
+import { differs } from './core/shared/disagree';
 
 export interface ResumePlan { now: string[]; later: { name: string; at: number }[]; manual: string[] }
 
@@ -47,17 +48,38 @@ function identities(row: ReaderRow): string[] {
  * has a value and the held one came from a file being read again; so a brochure's price and its evidence stay
  * beside the drawings' room counts. The row keeps its key, the person's corrections and include choice.
  */
+/** Row fields a later file may disagree on: the unit-data key the comparison uses, and the flag it raises. */
+const LATER_FILE: Readonly<Record<string, { key: string; flag: string }>> = {
+  floor: { key: 'floor', flag: 'listed_on_two_floors' }, area: { key: 'unit_area', flag: 'listed_with_two_areas' },
+  bedrooms: { key: 'bedrooms', flag: 'two_room_counts' }, bathrooms: { key: 'bathrooms', flag: 'two_room_counts' },
+};
+const sameValues = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>
+  JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
+
 function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string>): ReaderRow {
   const values = { ...held.values } as unknown as Record<string, unknown>;
   const sources: Record<string, RowSource | undefined> = { ...held.sources };
   const calculated = new Set<string>(held.calculated);
   const freshValues = fresh.values as unknown as Record<string, unknown>;
   const freshSources = fresh.sources as Record<string, RowSource | undefined>;
+  const alternatives: NonNullable<ReaderRow['alternatives']> = { ...(held.alternatives ?? {}), ...(fresh.alternatives ?? {}) };
+  const flags = new Set([...held.flags, ...fresh.flags]);
   for (const field of Object.keys(freshValues)) {
     if (empty(freshValues[field])) continue;
     const heldSource = sources[field];
     const heldIsStale = empty(values[field]) || (!!heldSource && reread.has(heldSource.fileName));
-    if (!heldIsStale) continue;
+    if (!heldIsStale) {
+      // A file added later that gives this unit another value: both are shown and the person picks (business re-review 3).
+      const rule = LATER_FILE[field];
+      const countedBaths = field === 'bathrooms' && !!(held.washrooms ?? fresh.washrooms);
+      if (rule && !countedBaths && differs(rule.key, values[field], freshValues[field])) {
+        flags.add(rule.flag);
+        const list = [...(alternatives[field as RowField] ?? [{ value: values[field] as string | number, source: heldSource }])];
+        if (!list.some((a) => String(a.value) === String(freshValues[field]))) list.push({ value: freshValues[field] as string | number, source: freshSources[field] });
+        alternatives[field as RowField] = list;
+      }
+      continue;
+    }
     values[field] = freshValues[field];
     if (freshSources[field]) sources[field] = freshSources[field]; else delete sources[field];
     if ((fresh.calculated as string[]).includes(field)) calculated.add(field); else calculated.delete(field);
@@ -69,9 +91,12 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
     sources: sources as ReaderRow['sources'],
     calculated: [...calculated] as ReaderRow['calculated'],
     washrooms: fresh.washrooms ?? held.washrooms,
-    alternatives: fresh.alternatives ?? held.alternatives,
     notes: [...new Set([...held.notes, ...fresh.notes])],
-    flags: [...new Set([...held.flags, ...fresh.flags])],
+    flags: [...flags],
+    ...(Object.keys(alternatives).length ? { alternatives } : {}),
+    // A pick stays only while the values it chose between are the same (business re-review 6).
+    decided: undefined,
+    ...(held.decided?.length ? { decided: held.decided.filter((f) => sameValues(held.alternatives?.[f], alternatives[f])) } : {}),
   };
 }
 

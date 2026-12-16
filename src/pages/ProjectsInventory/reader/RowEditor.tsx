@@ -4,8 +4,9 @@ import { TextField } from '@/components/ui/standard/Field';
 import { Choices } from './Choices';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
-import { latinDigits } from '@/components/ui/standard/format';
-import { APP_UNIT_TYPES, blockingFlags } from '@/lib/reader/apply';
+import { latinDigits, money, number } from '@/components/ui/standard/format';
+import type { StandardLanguage } from '@/components/ui/standard/language';
+import { APP_UNIT_TYPES, blockingFlags, DISAGREEMENT_FIELDS } from '@/lib/reader/apply';
 import type { ReaderRow, RowField, RowValues } from '@/lib/reader/rows';
 import { Evidence } from './Evidence';
 import type { ReaderText } from './readerText';
@@ -14,6 +15,29 @@ const TEXT_FIELDS: RowField[] = ['code', 'building', 'floor', 'model'];
 const NUMBER_FIELDS: RowField[] = ['area', 'bedrooms', 'bathrooms', 'priceBeforeTax', 'priceWithTax'];
 
 const asText = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+/** Text kept in its own direction inside a mixed Arabic / Latin label (FSI … PDI). */
+const iso = (s: string): string => `\u2068${s}\u2069`;
+const shortName = (name: string): string => (name.length > 24 ? `${name.slice(0, 22)}…` : name);
+
+/** The values two or more sources gave a field, one option per value (sources giving the same value share it),
+ *  each shown in the field's own form: money with the riyal symbol, area in m² (UI review 202b67a07). */
+function optionsFor(row: ReaderRow, field: RowField, t: ReaderText, language: StandardLanguage): { value: string; label: string }[] {
+  const shown = (v: string | number): string => (field === 'priceBeforeTax' || field === 'priceWithTax') && Number.isFinite(Number(v))
+    ? money(Number(v), language) : field === 'area' && Number.isFinite(Number(v)) ? `${number(Number(v))} m²` : String(v);
+  const list = row.alternatives?.[field] ?? [];
+  // A flag raised without the other value (older readings, some layouts): the person can still confirm the value read.
+  if (!list.length) {
+    const kept = row.values[field];
+    return kept === null || kept === undefined ? [] : [{ value: String(kept), label: `${iso(shown(kept as string | number))} · ${t.keepThis}` }];
+  }
+  const byValue = new Map<string, string[]>();
+  for (const a of list) {
+    const where = a.source ? `${shortName(a.source.fileName)}${a.source.page ? ` ${t.pageShort} ${a.source.page}` : ''}` : t.noSpot;
+    const key = String(a.value);
+    byValue.set(key, [...(byValue.get(key) ?? []), where]);
+  }
+  return [...byValue].map(([value, where]) => ({ value, label: `${iso(shown(value))} · ${iso(where.join('، '))}` }));
+}
 function asNumber(text: string): number | null {
   const s = latinDigits(text).replace(/[,\s]/g, '');
   if (!s) return null;
@@ -26,10 +50,11 @@ function asNumber(text: string): number | null {
  * or calculated, every decision still open is listed under its value, and the spot it was read from
  * is beside it. Saving here changes only the table; nothing reaches the units until the reading is saved.
  */
-export function RowEditor({ row, pictures, t, onClose, onSave }: {
+export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
   row: ReaderRow | null;
   pictures: Map<string, Blob>;
   t: ReaderText;
+  language: StandardLanguage;
   onClose: () => void;
   onSave: (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[]) => void;
 }) {
@@ -45,7 +70,19 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
     setDraft({ ...draft, [field]: value });
     if (!decided.includes(field)) setDecided([...decided, field]);
   };
-  const disputed = (Object.keys(row.alternatives ?? {}) as RowField[]).filter((f) => (row.alternatives?.[f]?.length ?? 0) > 1);
+  const disputed = (Object.keys(row.alternatives ?? {}) as RowField[]).filter((f) => new Set((row.alternatives?.[f] ?? []).map((a) => String(a.value))).size > 1);
+  // Fields of a disagreement flag that came without the other value: offered as "keep this value".
+  const keepOnly = row.flags.flatMap((f) => (DISAGREEMENT_FIELDS[f] ?? []).some((x) => disputed.includes(x)) ? [] : (DISAGREEMENT_FIELDS[f] ?? []))
+    .filter((field) => row.values[field] !== null && row.values[field] !== undefined);
+  // The choice under a field says what the flag would say: its chip is not shown twice (UI review, "say it once").
+  const choice = (field: RowField) => (disputed.includes(field) || keepOnly.includes(field)) && (
+    <Choices
+      label={`${t.fields[field]} · ${t.pickOne}`}
+      options={optionsFor(row, field, t, language)}
+      value={decided.includes(field) ? draft[field] ?? '' : ''}
+      onChange={(v) => pick(field, v)}
+    />
+  );
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;
   const flags = blockingFlags({ ...row, edits: editsFrom(draft, row), decided });
@@ -58,7 +95,8 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
   };
   const note = (field: RowField): string | undefined =>
     row.calculated.includes(field) && !(field in row.edits) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
-  const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'code_matches_two_units'].includes(f));
+  const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'code_matches_two_units'].includes(f)
+    && !(DISAGREEMENT_FIELDS[f] ?? []).some((field) => disputed.includes(field) || keepOnly.includes(field)));
   return (
     <Overlay
       open={!!row}
@@ -74,15 +112,6 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
             {otherFlags.map((f) => <li key={f}><StatusChip tone="danger">{t.flags[f] ?? t.flagOther}</StatusChip></li>)}
           </ul>
         )}
-        {disputed.map((field) => (
-          <Choices
-            key={field}
-            label={`${t.fields[field]} · ${t.pickOne}`}
-            options={row.alternatives![field]!.map((a) => ({ value: String(a.value), label: `${a.value} · ${a.source ? `${a.source.fileName}${a.source.page ? ` · ${t.pageShort} ${a.source.page}` : ''}` : t.noSpot}` }))}
-            value={decided.includes(field) ? draft[field] ?? '' : ''}
-            onChange={(v) => pick(field, v)}
-          />
-        ))}
         {Object.keys(row.changes).length > 0 && (
           <dl className="reader__changes" aria-label={t.willUpdate}>
             <p className="reader__note" style={{ margin: 0 }}>{t.willUpdate}</p>
@@ -99,12 +128,14 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
             <div key={field}>
               <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} dir="auto" error={fieldProblem(field)} />
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
+              {choice(field)}
             </div>
           ))}
           {NUMBER_FIELDS.map((field) => (
             <div key={field}>
               <TextField id={`reader-${field}`} label={t.fields[field]!} value={draft[field] ?? ''} onChange={(v) => setDraft({ ...draft, [field]: v })} inputMode="decimal" dir="ltr" error={fieldProblem(field)} />
               {note(field) && <p className="reader__field-note">{note(field)}</p>}
+              {choice(field)}
             </div>
           ))}
         </div>

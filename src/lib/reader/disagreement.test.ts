@@ -52,3 +52,34 @@ describe('business re-review fixes', () => {
     expect(out!.values.priceBeforeTax).toBe(1000000);
   });
 });
+
+import { keepDecisions } from './resume';
+
+describe('business review round 3', () => {
+  it('a pick made before a later file added a value does not come back through keepDecisions (B1)', () => {
+    const held = base({ decided: ['floor'], alternatives: { floor: [{ value: '2' }, { value: '3' }] }, values: { ...base().values, floor: '2' }, sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: '5' }, sources: { floor: src('c.pdf', 2), row: src('c.pdf', 2) } });
+    const merged = keepDecisions(combineReading([held], [fresh], new Set(['c.pdf']), false), [held]);
+    expect(merged[0]!.decided ?? []).not.toContain('floor');
+    expect(blockingFlags(merged[0]!)).toContain('listed_on_two_floors');
+  });
+  it('floor options from a later file are in the app form, each value once (B2, S1)', () => {
+    const held = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: 'الثاني' }, sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: 'الثالث' }, sources: { floor: src('b.pdf'), row: src('b.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['b.pdf']), false);
+    const vals = row!.alternatives!.floor!.map((a) => a.value);
+    expect(new Set(vals).size).toBe(vals.length);
+    expect(vals).not.toContain('الثاني');
+  });
+  it('a later value that differs from what the person typed asks again (S2)', () => {
+    const held = base({ flags: ['listed_on_two_floors'], alternatives: undefined, values: { ...base().values, floor: '2' }, edits: { floor: '3' }, sources: { floor: src('a.pdf'), row: src('a.pdf') } });
+    const fresh = base({ flags: [], alternatives: undefined, values: { ...base().values, floor: '4' }, sources: { floor: src('b.pdf'), row: src('b.pdf') } });
+    const [row] = combineReading([held], [fresh], new Set(['b.pdf']), false);
+    expect(blockingFlags(row!)).toContain('listed_on_two_floors');
+  });
+  it('without a list, every field of the flag that holds a value must be confirmed (S4)', () => {
+    const row = base({ flags: ['two_room_counts'], alternatives: undefined, decided: ['bedrooms'] });
+    expect(blockingFlags(row)).toContain('two_room_counts');
+    expect(blockingFlags({ ...row, decided: ['bedrooms', 'bathrooms'] })).not.toContain('two_room_counts');
+  });
+});

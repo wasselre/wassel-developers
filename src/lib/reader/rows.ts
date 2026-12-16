@@ -56,6 +56,8 @@ export interface ReaderRow {
   alternatives?: Partial<Record<RowField, { value: string | number; source?: RowSource }[]>>;
   /** Fields whose disagreement the person settled by picking one of the alternatives. */
   decided?: RowField[];
+  /** Fields a later file disagreed on after the person had typed a value: they need a new pick. */
+  reopened?: RowField[];
 }
 
 export interface ReaderFileState {

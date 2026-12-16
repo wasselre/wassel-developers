@@ -273,3 +273,6 @@
 .code-builder__choices li {
   cursor: grab;
 }
+
+/* A field with a "pick the right value" choice takes the whole row, so long options leave no empty space beside them. */
+.reader__fields > .reader__field--wide { grid-column: 1 / -1; }

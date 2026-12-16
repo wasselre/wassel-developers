@@ -7,6 +7,7 @@
  */
 import type { ReaderFileState, ReaderRow, RowField, RowSource } from './rows';
 import { differs } from './core/shared/disagree';
+import { appFloor } from './apply';
 
 export interface ResumePlan { now: string[]; later: { name: string; at: number }[]; manual: string[] }
 
@@ -64,6 +65,12 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
   const freshSources = fresh.sources as Record<string, RowSource | undefined>;
   const alternatives: NonNullable<ReaderRow['alternatives']> = { ...(held.alternatives ?? {}), ...(fresh.alternatives ?? {}) };
   const flags = new Set([...held.flags, ...fresh.flags]);
+  /** Fields a new value reopened although the person had already typed or picked one (business review r3, S2). */
+  // A field the person has picked since it was reopened is settled again.
+  const reopened = new Set<RowField>((held.reopened ?? []).filter((f) => !(held.decided ?? []).includes(f)));
+  const newlyReopened = new Set<RowField>();
+  // A floor in the form the app saves, so picking the kept one is no edit and «ثاني» and "2" are one option (r3, B2).
+  const form = (field: string, v: unknown): string | number => (field === 'floor' ? appFloor(String(v)).value ?? String(v) : (v as string | number));
   for (const field of Object.keys(freshValues)) {
     if (empty(freshValues[field])) continue;
     const heldSource = sources[field];
@@ -74,9 +81,18 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
       const countedBaths = field === 'bathrooms' && !!(held.washrooms ?? fresh.washrooms);
       if (rule && !countedBaths && differs(rule.key, values[field], freshValues[field])) {
         flags.add(rule.flag);
-        const list = [...(alternatives[field as RowField] ?? [{ value: values[field] as string | number, source: heldSource }])];
-        if (!list.some((a) => String(a.value) === String(freshValues[field]))) list.push({ value: freshValues[field] as string | number, source: freshSources[field] });
+        // The kept value first, then every value either side already listed, each value once (r3, S1).
+        const list: NonNullable<ReaderRow['alternatives']>[RowField] = [];
+        const add = (value: unknown, source: RowSource | undefined): void => {
+          const v = form(field, value);
+          if (!list!.some((a) => !differs(rule.key, a.value, v) && String(a.value) === String(v))) list!.push({ value: v, source });
+        };
+        add(values[field], heldSource);
+        for (const a of [...(held.alternatives?.[field as RowField] ?? []), ...(fresh.alternatives?.[field as RowField] ?? [])]) add(a.value, a.source);
+        add(freshValues[field], freshSources[field]);
         alternatives[field as RowField] = list;
+        const edited = held.edits[field as RowField];
+        if (edited !== undefined && edited !== null && differs(rule.key, edited, freshValues[field])) { reopened.add(field as RowField); newlyReopened.add(field as RowField); }
       }
       continue;
     }
@@ -96,7 +112,9 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
     ...(Object.keys(alternatives).length ? { alternatives } : {}),
     // A pick stays only while the values it chose between are the same (business re-review 6).
     decided: undefined,
-    ...(held.decided?.length ? { decided: held.decided.filter((f) => sameValues(held.alternatives?.[f], alternatives[f])) } : {}),
+    ...(held.decided?.length ? { decided: held.decided.filter((f) => sameValues(held.alternatives?.[f], alternatives[f]) && !newlyReopened.has(f)) } : {}),
+    reopened: undefined,
+    ...(reopened.size ? { reopened: [...reopened] } : {}),
   };
 }
 
@@ -109,7 +127,10 @@ export function keepDecisions(rows: ReaderRow[], latest: readonly ReaderRow[]): 
   const decided = new Map(latest.map((r) => [r.key, r]));
   return rows.map((row) => {
     const now = decided.get(row.key);
-    return now && (now.edits !== row.edits || now.include !== row.include || now.decided !== row.decided) ? { ...row, edits: now.edits, include: now.include, decided: now.decided } : row;
+    if (!now || (now.edits === row.edits && now.include === row.include && now.decided === row.decided)) return row;
+    // A pick made earlier counts only for the values it chose between: a merge that added a value drops it (r3, B1).
+    const still = (now.decided ?? []).filter((f) => sameValues(now.alternatives?.[f], row.alternatives?.[f]));
+    return { ...row, edits: now.edits, include: now.include, ...(still.length ? { decided: still } : { decided: undefined }) };
   });
 }
 

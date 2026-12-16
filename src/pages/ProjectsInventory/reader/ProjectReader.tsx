@@ -15,7 +15,7 @@ import { applyRules, blockingFlags, type ExistingUnitFull } from '@/lib/reader/a
 import { saveReading, savableRows, undoRun } from '@/lib/reader/confirm';
 import { listRuns, projectRules, readDraft, readerAccess, saveProjectRules, setReaderEnabled, type ReaderAccess, type ReaderRun } from '@/lib/reader/data';
 import { DEFAULT_RULES, type ReaderRules } from '@/lib/reader/rules';
-import type { ReaderFileState, ReaderRow, RowValues } from '@/lib/reader/rows';
+import type { ReaderFileState, ReaderRow, RowField, RowValues } from '@/lib/reader/rows';
 import { readFiles } from '@/lib/reader/run';
 import { ReaderSettings } from './ReaderSettings';
 import { RowEditor } from './RowEditor';
@@ -228,8 +228,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     return () => window.removeEventListener('beforeunload', warn);
   }, [running]);
 
-  const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
-    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include } : r));
+  const updateRow = (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[] = []): void => {
+    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include, decided } : r));
     commitRead(next);
     keepDraft(files, next, true);
   };

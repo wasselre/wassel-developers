@@ -31,17 +31,24 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
   pictures: Map<string, Blob>;
   t: ReaderText;
   onClose: () => void;
-  onSave: (key: string, edits: Partial<RowValues>, include: boolean) => void;
+  onSave: (key: string, edits: Partial<RowValues>, include: boolean, decided: RowField[]) => void;
 }) {
   // Filled once when a row opens (the screen keys this editor by row): a reading's progress gives the open row a
   // new object every page, and must not wipe what the person is typing (release review, recheck 1).
   const [draft, setDraft] = useState<Record<string, string>>(() =>
     (row ? Object.fromEntries(Object.entries({ ...row.values, ...row.edits }).map(([k, val]) => [k, asText(val)])) : {}));
   const [include, setInclude] = useState(row?.include ?? true);
+  // Fields where two sources disagreed and the person picked one of their values.
+  const [decided, setDecided] = useState<RowField[]>(() => row?.decided ?? []);
   if (!row) return null;
+  const pick = (field: RowField, value: string): void => {
+    setDraft({ ...draft, [field]: value });
+    if (!decided.includes(field)) setDecided([...decided, field]);
+  };
+  const disputed = (Object.keys(row.alternatives ?? {}) as RowField[]).filter((f) => (row.alternatives?.[f]?.length ?? 0) > 1);
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;
-  const flags = blockingFlags({ ...row, edits: editsFrom(draft, row) });
+  const flags = blockingFlags({ ...row, edits: editsFrom(draft, row), decided });
   const fieldProblem = (field: RowField): string | undefined => {
     const map: Partial<Record<RowField, string>> = { area: 'missing_area', bedrooms: 'missing_bedrooms', kind: 'missing_kind', floor: 'floor_not_in_list', code: 'code_matches_two_units' };
     const key = map[field];
@@ -58,7 +65,7 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
       onClose={onClose}
       title={t.editRow}
       size="wide"
-      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row), include); onClose(); } }}
+      primary={{ label: t.apply, onClick: () => { onSave(row.key, editsFrom(draft, row), include, decided); onClose(); } }}
       secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}
     >
       <div className="reader">
@@ -67,6 +74,15 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
             {otherFlags.map((f) => <li key={f}><StatusChip tone="danger">{t.flags[f] ?? t.flagOther}</StatusChip></li>)}
           </ul>
         )}
+        {disputed.map((field) => (
+          <Choices
+            key={field}
+            label={`${t.fields[field]} · ${t.pickOne}`}
+            options={row.alternatives![field]!.map((a) => ({ value: String(a.value), label: `${a.value} · ${a.source ? `${a.source.fileName}${a.source.page ? ` · ${t.pageShort} ${a.source.page}` : ''}` : t.noSpot}` }))}
+            value={decided.includes(field) ? draft[field] ?? '' : ''}
+            onChange={(v) => pick(field, v)}
+          />
+        ))}
         {Object.keys(row.changes).length > 0 && (
           <dl className="reader__changes" aria-label={t.willUpdate}>
             <p className="reader__note" style={{ margin: 0 }}>{t.willUpdate}</p>

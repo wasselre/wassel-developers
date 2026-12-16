@@ -247,3 +247,23 @@ describe('countedRooms', () => {
     expect(counted.notes).toEqual(['room_count_disagrees']);
   });
 });
+
+describe('fuse: disagreements a person settles (business review B1, B2, S1, S3)', () => {
+  const row = (overrides = {}) => ({
+    building: '4', unit: '8', unit_model: '', floor: '', unit_kind: 'شقة', bedrooms: null, bathrooms: null,
+    area_m2: 118.49, price_sar: 758336, status: 'available' as const, printed_row: '4 8 118.49 758,336', ...overrides,
+  });
+  it('keeps the second value with its source, so the review can show both', () => {
+    const [unit] = fuse([
+      source('f', page(1, { visionUnits: [row({ floor: '2' })] })),
+      source('g', page(3, { visionUnits: [row({ floor: '1', price_sar: null })] })),
+    ]);
+    expect(unit?.evidence.floor?.[1]?.value).toBe('اول');
+  });
+  it('never flags a basement against the first floor as the same, nor a roof at all', () => {
+    const [a] = fuse([source('f', page(1, { visionUnits: [row({ floor: 'B1' })] })), source('g', page(3, { visionUnits: [row({ floor: '1', price_sar: null })] }))]);
+    expect(a?.conflicts).toContain('listed_on_two_floors');
+    const [b] = fuse([source('f', page(1, { visionUnits: [row({ floor: 'الروف' })] })), source('g', page(3, { visionUnits: [row({ floor: '3', price_sar: null })] }))]);
+    expect(b?.conflicts).not.toContain('listed_on_two_floors');
+  });
+});

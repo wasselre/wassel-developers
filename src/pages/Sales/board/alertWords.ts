@@ -84,6 +84,10 @@ const KINDS: Record<string, Kind> = {
     what: ['A retired client could not be brought back on their day.', 'تعذّرت إعادة عميل متقاعد في تاريخ رجوعه.'],
     todo: ['Open the client and bring them back by hand.', 'افتح العميل وأعد تنشيطه يدوياً.'], link: 'client',
   },
+  payment_documents_provider: {
+    what: ['The payment provider refused or could not read a request about the payment account documents.', 'رفض مزود الدفع طلباً عن مستندات حساب الدفع أو تعذّرت قراءة ردّه.'],
+    todo: ['Contact Wassel support; the company owner sees the same notice on the documents page.', 'تواصل مع دعم وصل؛ يرى مالك الشركة التنبيه نفسه في صفحة المستندات.'],
+  },
   reservation_expiry_failed: {
     what: ['A reservation that ran out could not be released.', 'تعذّر إلغاء حجز انتهت مدته.'],
     todo: ['The unit may still show as reserved: open it and release it by hand.', 'قد تظهر الوحدة محجوزة: افتحها وألغِ الحجز يدوياً.'], link: 'unit',

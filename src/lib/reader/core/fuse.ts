@@ -19,7 +19,7 @@ import type { PageResult, VisionCounts, VisionUnit } from './pipeline.ts';
 const priceColumnNotes = (row: VisionUnit): string[] => [
   ...(row.price_from_column === 'checked' ? ['price_from_column'] : row.price_from_column === 'unchecked' ? ['price_column_unchecked'] : []),
   // the area checked against the page text (core/areaCheck.ts): replaced = a note, not printed = a flag
-  ...(row.area_check === 'from_text' ? ['area_from_page_text'] : row.area_check === 'not_in_text' ? ['area_not_in_page_text'] : []),
+  ...(row.area_check === 'from_text' ? ['area_page_vs_ai'] : row.area_check === 'not_in_text' ? ['area_not_in_page_text'] : []),
 ];
 import type { FloorFacts } from './extract/floorPlan.ts';
 import { floorOfNumber, type PrintedValue, type UnitSheetFacts } from './extract/unitSheet.ts';
@@ -1143,6 +1143,11 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
       const size = pageSize(page);
       const shareBox = row.box && size.pageWidth > 0 ? { x0: row.box.x0 * size.pageWidth, y0: row.box.y0 * size.pageHeight, x1: row.box.x1 * size.pageWidth, y1: row.box.y1 * size.pageHeight } : null;
       const evidence: Evidence = { fileId, page: page.pageNumber, printed: row.printed_row, route: 'vision', ...size, ...(shareBox ? { box: shareBox } : {}) };
+      // An area the page prints next to the code that differs from the AI's: both are kept, the printed one first, and
+      // the person picks (core/areaCheck.ts; business recheck 4: "AI read 57, page prints 52").
+      const areaEvidence: Evidence[] | null = row.area_check === 'from_text'
+        ? [{ fileId, page: page.pageNumber, printed: row.area_printed ?? String(row.area_m2), route: 'text', ...size, value: row.area_m2 }, { ...evidence, value: row.area_read_by_ai }]
+        : null;
       const counted = onePlan ? countedRooms({ bedrooms: row.bedrooms ?? 0, toilets: row.bathrooms ?? 0 }, page.visionCounts, 'stated') : null;
       const incoming: UnitData = {
         building_number: building,
@@ -1170,7 +1175,7 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         units.set(naturalKey, {
           naturalKey,
           data: incoming,
-          evidence: { ...Object.fromEntries(fields.map((key) => [key, [evidence]])), ...roomEvidence },
+          evidence: { ...Object.fromEntries(fields.map((key) => [key, [evidence]])), ...roomEvidence, ...(areaEvidence ? { unit_area: areaEvidence } : {}) },
           conflicts: ['read_by_ai', ...(expanded ? ['stack_range_expanded'] : []), ...(counted?.notes ?? []), ...(inTwoFiles ? ['number_in_two_files'] : []), ...priceColumnNotes(row)],
         });
         continue;
@@ -1181,7 +1186,7 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         const current = known.data[key];
         if (current === null || current === undefined || current === '' || (Array.isArray(current) && !current.length)) {
           known.data[key] = value;
-          known.evidence[key] = roomEvidence[key] ?? [evidence];
+          known.evidence[key] = roomEvidence[key] ?? (key === 'unit_area' && areaEvidence ? areaEvidence : [evidence]);
           if (key === 'total_price' || key === 'unit_area') for (const n of priceColumnNotes(row)) if (!known.conflicts.includes(n) && (key === 'unit_area') === n.startsWith('area_')) known.conflicts.push(n);
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');

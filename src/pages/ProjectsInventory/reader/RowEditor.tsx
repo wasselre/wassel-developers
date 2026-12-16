@@ -149,6 +149,7 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
     return key && flags.includes(key) ? t.flags[key] : undefined;
   };
   const note = (field: RowField): string | undefined =>
+    // An area the page's own print replaced (core/areaCheck.ts): a quiet note, not a flag (UI recheck of 70a5d1d13, 1).
     // While the person still confirms a worked-out floor, the tick says it: not said twice (UI recheck, 3).
     row.calculated.includes(field) && !(field in row.edits) && !(workedFloor(field) && keepOnly.includes(field)) ? `${t.calculated} · ${t.calculatedHint[field] ?? ''}` : undefined;
   const otherFlags = flags.filter((f) => !['missing_area', 'missing_price', 'missing_bedrooms', 'missing_kind', 'kind_not_in_list', 'floor_not_in_list', 'floor_needs_number', 'code_matches_two_units'].includes(f)

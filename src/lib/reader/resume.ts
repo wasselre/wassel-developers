@@ -199,7 +199,7 @@ const FLAG_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
   listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
   two_models: ['model'], two_kinds: ['kind'], two_statuses: ['status'], two_codes: ['code'], two_buildings: ['building'],
   // price_column_unchecked is NOT listed: it is not a two-source disagreement, so removing a file never drops it (recheck 2).
-  top_floor_worked_out: ['floor'],
+  top_floor_worked_out: ['floor'], area_page_vs_ai: ['area'],
 };
 
 /**

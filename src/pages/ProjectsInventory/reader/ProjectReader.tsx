@@ -24,7 +24,7 @@ import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
-import { combineReading, keepDecisions, resumePlan, rowFiles } from '@/lib/reader/resume';
+import { combineReading, keepDecisions, resumePlan, rowFiles, withoutFile } from '@/lib/reader/resume';
 import { draftWriter } from '@/lib/reader/draftQueue';
 import { forgetPauses, keepPauseSnapshot, restoreReview } from '@/lib/reader/pauseCheckpoint';
 import { readerText } from './readerText';
@@ -46,7 +46,13 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const models = useAppStore((s) => s.models);
   const [access, setAccess] = useState<ReaderAccess | null>(null);
   const [rules, setRules] = useState<ReaderRules>(DEFAULT_RULES);
-  const [files, setFiles] = useState<ReaderFileState[]>([]);
+  const [files, setFilesState] = useState<ReaderFileState[]>([]);
+  // The file list as it stands now: two readings never write an older copy of it over a newer one (known gap 3).
+  const filesRef = useRef<ReaderFileState[]>([]);
+  const setFiles = (next: ReaderFileState[] | ((list: ReaderFileState[]) => ReaderFileState[])): void => {
+    filesRef.current = typeof next === 'function' ? next(filesRef.current) : next;
+    setFilesState(filesRef.current);
+  };
   const [read, setRead] = useState<ReaderRow[]>([]);
   const [pictures, setPictures] = useState<Map<string, Blob>>(new Map());
   const [running, setRunning] = useState(false);
@@ -129,7 +135,33 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   }, [drafts]);
 
   /** `resume` continues files already in the review: nothing they gave before is dropped. */
-  const start = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
+  // Files added while a reading runs wait their turn, so the first file is never left part-read (known gap 3).
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const queued = useRef(0);
+  const stopGen = useRef(0);
+  const start = (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
+    const gen = stopGen.current;
+    const names = new Set(added.map((f) => f.name));
+    if (queued.current > 0) {
+      setFiles((list) => [...list.filter((f) => !names.has(f.name)), ...added.map((f): ReaderFileState => ({ name: f.name, kind: 'pdf', pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }))]);
+    }
+    queued.current += 1;
+    setRunning(true);
+    const job = queue.current.then(async () => {
+      if (gen !== stopGen.current) {
+        setFiles((list) => list.map((f) => (names.has(f.name) && f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
+        return;
+      }
+      await runReading(added, mode, resume);
+    }).finally(() => {
+      queued.current -= 1;
+      if (queued.current === 0) setRunning(false);
+    });
+    queue.current = job.catch(() => undefined);
+    return job;
+  };
+
+  const runReading = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
     for (const f of added) void keepFile(projectId, f, mode);
     setFailure(null);
     setStopped(null);
@@ -145,7 +177,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     const held = readRef.current;
     setMissing((m) => new Set([...m].filter((n) => !again.has(n))));
     forgetPauses(person(), projectId, [...again]);
-    const beforeFiles = files.filter((f) => !again.has(f.name));
+    const others = (): ReaderFileState[] => filesRef.current.filter((f) => !again.has(f.name));
     try {
       const result = await readFiles({
         projectId, files: added, ar, signal: controller.signal,
@@ -153,19 +185,19 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           ? (fileName, sheets) => new Promise<SheetMapping | null>((resolve) => setMapRequest({ fileName, sheets, guess: guessMapping(sheets), resolve }))
           : undefined,
         onProgress: (p) => {
-          setFiles([...beforeFiles, ...p.files]);
+          setFiles([...others(), ...p.files]);
           const nextRows = keepDecisions(combineReading(held, p.rows, again, resume, rules.taxRate), readRef.current);
           commitRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
-          keepDraft([...beforeFiles, ...p.files], nextRows);
+          keepDraft(filesRef.current, nextRows);
         },
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
-      setFiles([...beforeFiles, ...result.files]);
+      setFiles([...others(), ...result.files]);
       const finalRows = keepDecisions(combineReading(held, result.rows, again, resume, rules.taxRate), readRef.current);
       commitRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
-      keepDraft([...beforeFiles, ...result.files], finalRows, true);
+      keepDraft(filesRef.current, finalRows, true);
     } catch (err) {
       if (!controller.signal.aborted) fail(err);
       else {
@@ -173,8 +205,6 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         // The files still reading when stopped say so (UI review r1, UI-5).
         setFiles((list) => list.map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
       }
-    } finally {
-      setRunning(false);
     }
   };
 
@@ -379,7 +409,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
             ))}
           </ul>
         )}
-        {running && <div className="reader__row"><Button tone="secondary" onClick={() => abort.current?.abort()}>{t.stop}</Button></div>}
+        {running && <div className="reader__row"><Button tone="secondary" onClick={() => { stopGen.current += 1; abort.current?.abort(); }}>{t.stop}</Button></div>}
         {stopped && <p className="reader__problem" role="alert">{stopped}</p>}
       </section>
 
@@ -449,7 +479,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         onConfirm={() => {
           if (!removing) return;
           const next = files.filter((x) => x !== removing);
-          const rowsLeft = read.filter((r) => r.sources.row?.fileName !== removing.name);
+          // Its rows go, and the values it gave leave the other rows' options (known gap 2).
+          const rowsLeft = withoutFile(read, removing.name);
           setFiles(next); commitRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); forgetPauses(person(), projectId, [removing.name]); setRemoving(null);
         }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}

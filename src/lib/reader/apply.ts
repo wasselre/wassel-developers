@@ -131,6 +131,7 @@ export function storedValues(data: Record<string, unknown>): RowValues {
 /** The fields a disagreement flag is about; the flag is settled once the person picked or typed each of them. */
 export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
   listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
+  two_models: ['model'], two_kinds: ['kind'], two_statuses: ['status'], two_codes: ['code'], two_buildings: ['building'],
 };
 /** A disagreement is settled when every field it is about that two sources gave (or, without alternatives, any of its
  *  fields) was picked or typed by the person (business review B1: a flagged unit can be saved after a decision). */

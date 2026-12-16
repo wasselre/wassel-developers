@@ -55,6 +55,9 @@ const LATER_FILE: Readonly<Record<string, { key: string; flag: string }>> = {
   bedrooms: { key: 'bedrooms', flag: 'two_room_counts' }, bathrooms: { key: 'bathrooms', flag: 'two_room_counts' },
   // A newer price list with another price is the disagreement that matters most (business review r4, 2).
   priceBeforeTax: { key: 'total_price', flag: 'two_prices' }, priceWithTax: { key: 'total_price', flag: 'two_prices' },
+  // A later file that names the unit's model, kind, status, code or building differently (CEO, 16 Dec: known gap 1).
+  model: { key: 'unit_model', flag: 'two_models' }, kind: { key: 'unit_type', flag: 'two_kinds' }, status: { key: 'unit_status', flag: 'two_statuses' },
+  code: { key: 'code', flag: 'two_codes' }, building: { key: 'building', flag: 'two_buildings' },
 };
 const sameValues = (a: readonly { value: unknown }[] | undefined, b: readonly { value: unknown }[] | undefined): boolean =>
   JSON.stringify((a ?? []).map((x) => String(x.value)).sort()) === JSON.stringify((b ?? []).map((x) => String(x.value)).sort());
@@ -187,5 +190,39 @@ export function combineReading(held: ReaderRow[], fresh: ReaderRow[], reread: Re
   return out.filter((row, i) => {
     if (i >= held.length || matched.has(i) || resume) return true;
     return rowFiles(row).some((name) => !reread.has(name));
+  });
+}
+
+/** Disagreement flags and the fields they are about (the same map as apply.ts DISAGREEMENT_FIELDS; kept here so this
+ *  module stays free of the review table's rules). */
+const FLAG_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
+  listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
+  two_models: ['model'], two_kinds: ['kind'], two_statuses: ['status'], two_codes: ['code'], two_buildings: ['building'],
+};
+
+/**
+ * The review after a file is removed (CEO, 16 Dec: known gap 2): its rows go (as before), and in every other row the
+ * values it gave leave the options. A disagreement flag whose fields are left with one value or none is dropped with
+ * the picks made on it; a flag that never had options (an older reading) is kept.
+ */
+export function withoutFile(rows: readonly ReaderRow[], fileName: string): ReaderRow[] {
+  return rows.filter((r) => r.sources.row?.fileName !== fileName).map((row) => {
+    if (!row.alternatives) return row;
+    const alternatives: NonNullable<ReaderRow['alternatives']> = {};
+    const cleared = new Set<RowField>();
+    for (const [field, list] of Object.entries(row.alternatives) as [RowField, NonNullable<ReaderRow['alternatives']>[RowField]][]) {
+      const left = (list ?? []).filter((a) => a.source?.fileName !== fileName);
+      if (new Set(left.map((a) => String(a.value))).size > 1) alternatives[field] = left;
+      else cleared.add(field);
+    }
+    if (!cleared.size) return row;
+    const flags = row.flags.filter((f) => {
+      const fields = FLAG_FIELDS[f];
+      if (!fields) return true;
+      const had = fields.filter((x) => row.alternatives?.[x]);
+      return !had.length || had.some((x) => alternatives[x]);
+    });
+    const keep = (list: RowField[] | undefined): RowField[] | undefined => { const l = (list ?? []).filter((f) => !cleared.has(f)); return l.length ? l : undefined; };
+    return { ...row, flags, alternatives: Object.keys(alternatives).length ? alternatives : undefined, decided: keep(row.decided), reopened: keep(row.reopened) };
   });
 }

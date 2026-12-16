@@ -669,4 +669,3 @@ body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(s
 .chats-row--calm .chats-row__time { margin-inline-start: auto; }
 .chats-row--unread .chats-row__time { font-weight: var(--standard-weight-bold); }
 .chats-row__tag { flex: none; max-width: 40%; }
-

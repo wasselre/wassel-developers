@@ -5,6 +5,7 @@
  *   ?open=proof       the proof pop-up open on the first payment; ?open=details its evidence checklist
  *   ?save=fail        saving a proof is refused, to show the failure inside the pop-up
  *   ?pack=fail        building the pack is refused, to show the failure banner with its retry
+ *   ?reread=fail      reading a payment again is refused, to show the failure inside the checklist
  * Nothing reaches Supabase or any network. A downloaded pack is a tiny sample file.
  */
 import React from 'react';
@@ -16,6 +17,8 @@ import { cancelledProofWords, PaymentDisputesError, type PaymentDisputesApi } fr
 import { paymentKey, type DisputesRead } from '@/lib/payments/disputeEvidence';
 import { readFor, STATES, type PreviewState } from './fixture';
 import '@/index.css';
+// The app's brand font, which draws the riyal symbol in place of the letters (design standard B6.2).
+import '@/brand.css';
 import '@/lib/i18n';
 
 if (!import.meta.env.DEV) throw new Error('The card payments preview is development-only.');
@@ -32,7 +35,6 @@ window.fetch = blocked as typeof fetch;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let read: DisputesRead = readFor(state);
-const now = () => new Date('2026-12-16T10:00:00Z');
 // The rendered check reads what was "downloaded" from here.
 (window as unknown as { __packs: string[] }).__packs = [];
 
@@ -66,7 +68,17 @@ const api: PaymentDisputesApi = {
     }
     const fileName = `dispute-pack-20261216-${paymentId.slice(0, 8)}.zip`;
     (window as unknown as { __packs: string[] }).__packs.push(`${kind}:${paymentId}`);
-    return { blob: new Blob(['sample'], { type: 'application/zip' }), fileName };
+    return { blob: new Blob(['sample'], { type: 'application/zip' }), fileName, leftOut: 0 };
+  },
+  async recapture(kind, paymentId, language) {
+    await wait(120);
+    if (params.get('reread') === 'fail') {
+      throw new PaymentDisputesError(language === 'ar' ? 'لم نصل إلى مزود الدفع. لم يتغير شيء؛ أعد المحاولة بعد دقيقة.' : 'We could not reach the payment provider. Nothing changed; try again in a minute.', 'refused', true);
+    }
+    read = { ...read, payments: read.payments.map((p) => (paymentKey(p) !== `${kind}:${paymentId}` ? p : {
+      ...p, card_brand: p.card_brand ?? 'visa', card_last4: p.card_last4 ?? '4242', approval_code: p.approval_code ?? '654321',
+      missing: p.missing.filter((m) => m !== 'card_number' && m !== 'approval_code'),
+    })) };
   },
 };
 
@@ -75,7 +87,7 @@ const open = params.get('open');
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <UndoProvider>
-      <PaymentDisputesPage api={api} now={now} onOpenPlan={() => undefined}
+      <PaymentDisputesPage api={api} onOpenPlan={() => undefined}
         initialProof={open === 'proof' ? first : undefined} initialDetails={open === 'details' ? first : undefined} />
     </UndoProvider>
   </React.StrictMode>,

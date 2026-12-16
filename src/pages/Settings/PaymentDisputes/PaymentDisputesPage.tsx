@@ -14,7 +14,10 @@ import { useNavigate } from 'react-router-dom';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { StatusChip } from '@/components/ui/standard/Chips';
-import { formatFull } from '@/components/ui/standard/dates';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { amountOnly } from '@/components/ui/standard/format';
+import { Button } from '@/components/ui/standard/Button';
+import { ListControls } from '@/components/ui/standard/ListControls';
 import { KeyFigures, type KeyFigureItem } from '@/components/ui/standard/KeyFigure';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -50,6 +53,24 @@ function paymentName(p: DisputePayment, t: Texts): string {
 
 const BRAND: Record<string, string> = { mada: 'mada', visa: 'Visa', master: 'Mastercard', amex: 'Amex', unionpay: 'UnionPay' };
 
+/** The card as the screen shows it: the brand and the last four digits ("Visa •••• 1111"). */
+function cardWords(p: DisputePayment): string | null {
+  if (!p.card_last4) return null;
+  return `${p.card_brand ? `${BRAND[p.card_brand] ?? p.card_brand} ` : ''}•••• ${p.card_last4}`;
+}
+
+/** A year never shown as the current one, so every date carries its year (a dispute can come months later). */
+const LONG_AGO = new Date('2000-01-01T00:00:00Z');
+const dayWithYear = (iso: string, lang: Lang) => formatDate(iso.slice(0, 10), LONG_AGO, lang);
+const fullWithYear = (iso: string, lang: Lang) => formatFull(new Date(iso), LONG_AGO, lang);
+
+/** What the search matches: the payment's name, the card's last four, the amount (as typed or shown) and the date. */
+function searchText(p: DisputePayment, t: Texts, lang: Lang): string {
+  const riyals = (p.amount_halalas ?? 0) / 100;
+  return [paymentName(p, t), p.card_last4 ?? '', p.card_brand ?? '', String(riyals), riyals.toFixed(2), amountOnly(riyals),
+    p.paid_at?.slice(0, 10) ?? '', p.paid_at ? dayWithYear(p.paid_at, lang) : ''].join(' ').toLowerCase();
+}
+
 /** The missing items in a few words: the first one or two, then how many more (the checklist names them all). */
 function missingShort(missing: Row['missing'], lang: Lang, t: Texts): string {
   if (!missing.length) return t.none;
@@ -62,9 +83,8 @@ export default function PaymentDisputesScreen() {
   return <PaymentDisputesPage onOpenPlan={() => navigate('/settings/plan')} />;
 }
 
-export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new Date(), onOpenPlan, initialProof, initialDetails }: {
+export function PaymentDisputesPage({ api = paymentDisputesApi, onOpenPlan, initialProof, initialDetails }: {
   api?: PaymentDisputesApi;
-  now?: () => Date;
   /** The empty state's first action: open Plan and usage, where card payments start. */
   onOpenPlan?: () => void;
   /** Preview only: open the proof pop-up (or the evidence checklist) for this payment at once. */
@@ -81,7 +101,9 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
   const [proofFor, setProofFor] = useState<string | null>(initialProof ?? null);
   const [detailsFor, setDetailsFor] = useState<string | null>(initialDetails ?? null);
   const [packing, setPacking] = useState<string | null>(null);
-  const [downloaded, setDownloaded] = useState<number | null>(null);
+  const [downloaded, setDownloaded] = useState<{ missing: number; leftOut: number } | null>(null);
+  const [search, setSearch] = useState('');
+  const [reread, setReread] = useState<{ key: string; state: 'busy' | 'done' } | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number; retry?: () => Promise<void> } | null>(null);
 
   const load = useCallback(async () => {
@@ -103,10 +125,12 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
     missing: rows.filter((r) => r.missing.length > 0).length,
     proof: rows.filter((r) => r.payment.proofs.length > 0).length,
   }), [rows]);
+  const query = search.trim().toLowerCase();
   const shown = useMemo(() => rows.filter((r) => filter === 'all' || (filter === 'complete' ? r.missing.length === 0
     : filter === 'missing' ? r.missing.length > 0 : r.payment.proofs.length > 0))
-    // Payments that miss the most evidence first (P13.S5.5): they are what the person acts on; newest first otherwise.
-    .sort((a, b) => b.missing.length - a.missing.length), [rows, filter]);
+    .filter((r) => !query || searchText(r.payment, t, lang).includes(query))
+    // Payments that miss the most evidence first (P13.S5.5): they are what the person acts on; then newest first.
+    .sort((a, b) => b.missing.length - a.missing.length || (b.payment.paid_at ?? '').localeCompare(a.payment.paid_at ?? '')), [rows, filter, query, t, lang]);
 
   const downloadPack = useCallback(async (p: DisputePayment) => {
     const key = paymentKey(p);
@@ -114,9 +138,9 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
     setFailure(null);
     setDownloaded(null);
     const run = async () => {
-      const { blob, fileName } = await api.pack(p.kind, p.payment_id, lang);
+      const { blob, fileName, leftOut } = await api.pack(p.kind, p.payment_id, lang);
       saveFile(blob, fileName);
-      setDownloaded(missingItems(p.missing).length);
+      setDownloaded({ missing: missingItems(p.missing).length, leftOut });
     };
     try {
       await run();
@@ -133,8 +157,8 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
   const shell = (content: ReactNode, withTop = true) => (
     <div className={`pay-disputes${narrow ? ' pay-disputes--phone' : ''}`} dir={dir} lang={lang}>
       {withTop && (
-        <PageTop title={t.title} phone={narrow} breadcrumb={[{ label: t.crumbSettings, href: '/settings' }, { label: t.crumbPayments, href: '/settings' }, { label: t.title }]}
-          help={{ topic: t.title, content: <><p>{t.help}</p><p>{t.helpTime}</p><p>{t.helpPrivacy}</p></> }}
+        <PageTop title={t.title} phone={narrow} breadcrumb={[{ label: t.crumbSettings, href: '/settings' }, { label: t.title }]}
+          help={{ topic: t.title, content: <><p>{t.help}</p><p>{t.helpPack}</p><p>{t.helpPrivacy}</p></> }}
           {...(status === 'ready' ? { refresh: { onClick: () => { void load().catch(() => undefined); } } } : {})} />
       )}
       {content}
@@ -159,11 +183,13 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
   const columns: DataColumn<Row>[] = [
     { key: 'payment', label: t.cols.payment, kind: 'text', primary: true, phone: 'title', value: (r) => paymentName(r.payment, t) },
     // The day only: the time is in the checklist and the pack.
-    { key: 'date', label: t.cols.date, kind: 'date', phone: 'fact', value: (r) => r.payment.paid_at?.slice(0, 10) ?? '' },
+    { key: 'date', label: t.cols.date, kind: 'date', phone: 'fact', value: (r) => r.payment.paid_at?.slice(0, 10) ?? '',
+      render: (r) => (r.payment.paid_at ? dayWithYear(r.payment.paid_at, lang) : t.none) },
     { key: 'amount', label: t.cols.amount, kind: 'money', phone: 'number', value: (r) => (r.payment.amount_halalas ?? 0) / 100 },
-    { key: 'card', label: t.cols.card, kind: 'text', phone: 'fact', value: (r) => r.payment.card_masked ?? '',
-      render: (r) => (r.payment.card_masked
-        ? <span className="pay-disputes__card">{r.payment.card_brand && <>{BRAND[r.payment.card_brand] ?? r.payment.card_brand} </>}<bdi dir="ltr">{r.payment.card_masked}</bdi></span>
+    // The brand and the last four digits only; the first six stay in the pack (and never reach the browser).
+    { key: 'card', label: t.cols.card, kind: 'text', phone: 'fact', value: (r) => cardWords(r.payment) ?? t.none,
+      render: (r) => (r.payment.card_last4
+        ? <span className="pay-disputes__card"><bdi dir="ltr">{cardWords(r.payment)}</bdi></span>
         : t.none) },
     { key: 'status', label: t.cols.status, kind: 'status', phone: 'chip',
       value: (r) => (r.missing.length === 0 ? { label: t.completeChip, tone: 'success' } : { label: t.missingChip(r.missing.length), tone: 'danger' }) },
@@ -177,15 +203,18 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
     <>
       <KeyFigures label={t.figuresLabel} items={figures} selected={filter} onSelect={(key) => setFilter((key === filter ? 'all' : key) as Filter)} />
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} {...(failure.retry ? { onRetry: failure.retry } : {})} />}
+      <ListControls search={search} onSearchChange={setSearch} searchLabel={t.searchLabel} searchPlaceholder={t.searchPlaceholder}
+        quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} outsideFiltersOn={filter === 'all' ? 0 : 1}
+        totalShownElsewhere resultCount={shown.length} onClearFilters={() => { setSearch(''); setFilter('all'); }} />
       <p className="pay-disputes__line" role="status" aria-live="polite">
-        <icons.lock aria-hidden="true" size={20} /> {downloaded !== null ? t.downloaded(downloaded) : canEdit ? t.lock : t.viewOnly}
+        <icons.lock aria-hidden="true" size={20} /> {downloaded !== null ? t.downloaded(downloaded.missing, downloaded.leftOut) : canEdit ? t.lock : `${t.needEdit}. ${t.grantedByLine}`}
       </p>
       <DataList<Row>
         rows={shown}
         columns={columns}
         totalShownElsewhere
-        filtered={filter !== 'all'}
-        resetKey={filter}
+        filtered={filter !== 'all' || Boolean(query)}
+        resetKey={`${filter}:${query}`}
         autoMore={false}
         openCue
         onOpen={(r) => setDetailsFor(r.id)}
@@ -205,19 +234,42 @@ export function PaymentDisputesPage({ api = paymentDisputesApi, now = () => new 
           onSaved={async () => { await load().catch(() => undefined); }} />
       )}
       {detailsRow && (
-        <Evidence row={detailsRow} t={t} lang={lang} now={now} canEdit={canEdit} busy={packing === detailsRow.id}
-          onClose={() => setDetailsFor(null)} onPack={() => downloadPack(detailsRow.payment)} />
+        <Evidence row={detailsRow} t={t} lang={lang} canEdit={canEdit} busy={packing === detailsRow.id}
+          onClose={() => setDetailsFor(null)} onPack={() => downloadPack(detailsRow.payment)}
+          reread={reread?.key === detailsRow.id ? reread.state : null}
+          onReread={async () => {
+            setReread({ key: detailsRow.id, state: 'busy' });
+            try {
+              await api.recapture(detailsRow.payment.kind, detailsRow.payment.payment_id, lang);
+              await load().catch(() => undefined);
+              setReread({ key: detailsRow.id, state: 'done' });
+            } catch (e) {
+              setReread(null);
+              throw e;
+            }
+          }} />
       )}
     </>,
   );
 }
 
 /** The ten items of a payment's evidence as a checklist (P9.1), with the proof added by hand. One main button: the pack. */
-function Evidence({ row, t, lang, now, canEdit, busy, onClose, onPack }: {
-  row: Row; t: Texts; lang: Lang; now: () => Date; canEdit: boolean; busy: boolean; onClose: () => void; onPack: () => Promise<void>;
+function Evidence({ row, t, lang, canEdit, busy, onClose, onPack, reread, onReread }: {
+  row: Row; t: Texts; lang: Lang; canEdit: boolean; busy: boolean; onClose: () => void; onPack: () => Promise<void>;
+  reread: 'busy' | 'done' | null; onReread: () => Promise<void>;
 }) {
   const p = row.payment;
-  const when = (iso: string) => formatFull(new Date(iso), now(), lang);
+  const when = (iso: string) => fullWithYear(iso, lang);
+  const [rereadFailure, setRereadFailure] = useState<{ message: string; attempt: number } | null>(null);
+  // Capture again: only what the payment provider holds can be read again, and only for Wassel's own payment kinds.
+  const providerGap = row.missing.some((item) => item === 'card_number' || item === 'approval_code');
+  const canReread = canEdit && p.kind !== 'payment_link' && providerGap;
+  const rereadNow = async () => {
+    setRereadFailure(null);
+    try { await onReread(); } catch (e) {
+      setRereadFailure((f) => ({ message: e instanceof UserFacingError ? e.message : t.failed, attempt: (f?.attempt ?? 0) + 1 }));
+    }
+  };
   return (
     <Overlay open onClose={onClose} title={t.detailsTitle(paymentName(p, t))}
       {...(canEdit ? { primary: { label: t.pack, busy, onClick: onPack } } : {})}
@@ -240,6 +292,14 @@ function Evidence({ row, t, lang, now, canEdit, busy, onClose, onPack }: {
             );
           })}
         </ul>
+        {canReread && (
+          <div className="pay-disputes__reread">
+            <span>{t.rereadWhy}</span>
+            <Button tone="secondary" busy={reread === 'busy'} onClick={() => { void rereadNow(); }}>{t.reread}</Button>
+          </div>
+        )}
+        {reread === 'done' && !providerGap && <p className="pay-disputes__quiet" role="status">{t.rereadDone}</p>}
+        {rereadFailure && <FailureBanner message={rereadFailure.message} attempt={rereadFailure.attempt} onClose={() => setRereadFailure(null)} onRetry={rereadNow} />}
         {p.delivery_kind && p.delivered_at && <p className="pay-disputes__quiet">{t.delivery[p.delivery_kind]} · {when(p.delivered_at)}</p>}
         <h3>{t.proofs}</h3>
         {p.proofs.length === 0 ? <p className="pay-disputes__quiet">{t.noProofs}</p> : (

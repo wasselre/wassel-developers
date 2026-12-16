@@ -71,12 +71,12 @@ const W = {
   ar: { h1: 'المدفوعات بالبطاقة', all: 'الكل', missing: 'ينقصها إثبات', complete: 'مكتملة', addProof: 'إضافة إثبات التسليم', pack: 'تنزيل ملف الاعتراض',
     eightMissing: 'ينقص 8 بنود', firstMissing: 'رقم البطاقة المخفي', refused: 'يُقبل ملف', needSomething: 'اكتب ملاحظة أو أرفق ملفاً',
     note: 'ملاحظة', save: 'حفظ الإثبات', saved: 'تم الحفظ', downloaded: 'نزّلنا ملف الاعتراض', packFailed: 'لم يكتمل الطلب', retry: 'إعادة المحاولة',
-    viewOnly: 'تعرض الإثباتات فقط', empty: 'لا توجد دفعات بالبطاقة بعد', openPlan: 'فتح الباقة والاستخدام', failed: 'تعذّر تحميل المدفوعات',
+    viewOnly: 'يمنحها مدير الإعدادات التقنية', search: 'ابحث في المدفوعات', year: '2026', card: '•••• 0010', reread: 'قراءة الدفعة مرة أخرى', rereadDone: 'قرأنا الدفعة مرة أخرى', rereadFailed: 'لم نصل إلى مزود الدفع', empty: 'لا توجد دفعات بالبطاقة بعد', openPlan: 'فتح الباقة والاستخدام', failed: 'تعذّر تحميل المدفوعات',
     noAccess: 'هذه الصفحة لمن يملك', checklist: 'إثباتات الدفعة', kept: 'موجود', absent: 'ناقص', amount: '1,150.00' },
   en: { h1: 'Card payments', all: 'All', missing: 'Evidence missing', complete: 'Complete', addProof: 'Add proof of delivery', pack: 'Download dispute pack',
     eightMissing: '8 items missing', firstMissing: 'Masked card number', refused: 'Only a PDF', needSomething: 'Write a note or attach a file',
     note: 'Note', save: 'Save proof', saved: 'Saved', downloaded: 'Dispute pack downloaded', packFailed: 'The request did not complete', retry: 'Try again',
-    viewOnly: 'You can see the evidence only', empty: 'There are no card payments yet', openPlan: 'Open Plan and usage', failed: 'could not be loaded',
+    viewOnly: 'The technical settings admin grants it', search: 'Search the payments', year: '2026', card: '•••• 0010', reread: 'Read the payment again', rereadDone: 'We read the payment again', rereadFailed: 'We could not reach the payment provider', empty: 'There are no card payments yet', openPlan: 'Open Plan and usage', failed: 'could not be loaded',
     noAccess: 'This page is for people', checklist: 'Evidence:', kept: 'Kept', absent: 'Missing', amount: '1,150.00' },
 };
 
@@ -136,6 +136,10 @@ async function checkBasics(page, label, width) {
   if (/\b[a-z]+(?:_[a-z]+){1,}\b/.test(body)) throw new Error(`${label}: a code on screen: ${body.match(/\b[a-z]+(?:_[a-z]+){1,}\b/)[0]}`);
   // The sample's whole personal details never show; the database sends them masked.
   if (/billing@example\.com|شركة المثال|Test Cardholder|4406470000000010/.test(body)) throw new Error(`${label}: a personal detail shown whole`);
+  // The card shows its brand and last four only, never the first six (U2).
+  if (/440647|411111/.test(body)) throw new Error(`${label}: a card's first six digits on screen`);
+  // Neutral words: the page never tells the company to answer a dispute or send the pack to the provider (B2).
+  if (/أرسله إلى مزود الدفع|send it to the payment provider|3 business days|3 أيام عمل/.test(body)) throw new Error(`${label}: tells the company to answer disputes`);
   return `tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
 }
 
@@ -155,6 +159,8 @@ async function flows(page, origin, width, lang) {
   // The payment missing most is first, its status a chip and its missing items named in words.
   const firstRow = phone ? page.locator('article.standard-data-list__card').first() : page.locator('.standard-data-list tbody tr').first();
   const firstText = await firstRow.innerText();
+  if (!(await page.locator('body').innerText()).includes(w.card)) throw new Error(`${label}: the card is not shown as its brand and last four`);
+  if (!firstText.includes(w.year)) throw new Error(`${label}: the date has no year`);
   if (!firstText.includes(w.eightMissing)) throw new Error(`${label}: the payment missing most evidence is not first (${firstText.slice(0, 80)})`);
   if (!firstText.includes(w.firstMissing)) throw new Error(`${label}: the missing items are not named`);
   if (!await page.locator('.standard-status-chip', { hasText: w.complete }).first().isVisible()) throw new Error(`${label}: no complete chip`);
@@ -170,6 +176,16 @@ async function flows(page, origin, width, lang) {
   await page.locator('.standard-key-figure', { hasText: w.missing }).first().click();
   await page.waitForFunction((n) => document.querySelectorAll(n.phone ? 'article.standard-data-list__card' : '.standard-data-list tbody tr').length === 4, { phone });
 
+  // Search: by the card's last four, by the amount; the count shows only while searching (P13.S5.6).
+  const rowSel = phone ? 'article.standard-data-list__card' : '.standard-data-list tbody tr';
+  const searchBox = page.getByLabel(w.search).first();
+  await searchBox.fill('4242');
+  await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, rowSel);
+  await searchBox.fill('1,150');
+  await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, rowSel);
+  await searchBox.fill('');
+  await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 4, rowSel);
+
   // The evidence checklist opens in the middle (a sheet on a phone) with the ten items.
   await open(page, origin, width, lang, 'open=details');
   const checklist = page.getByRole('dialog');
@@ -177,6 +193,14 @@ async function flows(page, origin, width, lang) {
   if (await checklist.locator('.pay-disputes__checklist li').count() !== 10) throw new Error(`${label}: the checklist does not list the ten items`);
   await checklist.locator('.standard-status-chip', { hasText: w.absent }).first().waitFor();
   done.push(`checklist: ${await checkBasics(page, `${label}-checklist`, width)}`);
+  // Capture again: offered while the card or approval code is missing; reading back fills them.
+  await checklist.getByRole('button', { name: w.reread }).click();
+  await checklist.getByText(w.rereadDone).waitFor();
+  if (await checklist.getByRole('button', { name: w.reread }).count()) throw new Error(`${label}: capture again still offered after it filled the gaps`);
+  await open(page, origin, width, lang, 'open=details&reread=fail');
+  await page.getByRole('dialog').getByRole('button', { name: w.reread }).click();
+  await page.getByRole('dialog').getByText(w.rereadFailed).first().waitFor();
+  done.push(`reread failed: ${await checkBasics(page, `${label}-reread-failed`, width)}`);
 
   // Add proof of delivery: refuses an empty save and a text file, saves a PNG and a note, and the row gets its proof.
   await open(page, origin, width, lang);

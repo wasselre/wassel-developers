@@ -54,6 +54,8 @@ const PAGES = [
   'fixture/reservation/demo?step=sign', 'fixture/reservation/demo?step=receipt', 'fixture/reservation/demo?step=confirmed',
   'fixture/brokers/demo?', 'fixture/brokers/demo?p=00000000-0000-4000-8000-000000000001', 'fixture/tracked/demo?', 'fixture/tracked/demo/units?',
   'design-standard-followups-preview.html?screen=finder', 'design-standard-chats-preview.html?screen=picker',
+  // Settings → Online payments → Card payments (docs/payments-disputes.md).
+  'design-standard-payment-disputes-preview.html',
 ];
 /** Where an amount could part from its symbol, or money is dense: also on a tablet and a phone. */
 const NARROW = ['fixture/', 'property-management-preview.html', 'design-standard-pm-lease', 'design-standard-property', 'design-standard-chats', 'pm-dashboard', 'design-standard-finance', 'design-standard-procurement', 'design-standard-salesreports', 'design-standard-brokers', 'design-standard-inventory-preview', 'design-standard-inventory-nested-preview.html?case=units »'];

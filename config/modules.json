@@ -16,6 +16,7 @@
         "settings_ai_invoice",
         "settings_ai_usage",
         "settings_document_templates",
+        "settings_payment_documents",
         "settings_plan",
         "settings_plan_contents",
         "settings_plan_settings",
@@ -35,7 +36,8 @@
         "/api/tiktok-ads-relay",
         "/api/fleet/monitor",
         "/api/platform-data/",
-        "/api/national-address"
+        "/api/national-address",
+        "/api/payments/"
       ],
       "permissionPrefixes": [
         { "kind": "any", "prefix": "records." },
@@ -49,6 +51,7 @@
         { "kind": "technical", "prefix": "company_files." },
         { "kind": "technical", "prefix": "document_templates." },
         { "kind": "technical", "prefix": "files." },
+        { "kind": "technical", "prefix": "payments." },
         { "kind": "technical", "prefix": "storage.usage_view" },
         { "kind": "technical", "prefix": "translations." },
         { "kind": "technical", "prefix": "users." }

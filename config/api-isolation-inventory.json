@@ -15,6 +15,7 @@
     "api/marketing-engagement.ts",
     "api/ejar.ts",
     "api/national-address.ts",
+    "api/payments/documents.ts",
     "api/client-summary-worker.ts",
     "api/files/delete.ts",
     "api/files/delete-folder.ts",

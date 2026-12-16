@@ -200,8 +200,10 @@ function enrichSourceFacts(proposal: Proposal, source: SourcePage): void {
     evidence: [{ key: AREA_EXPLAIN, values: { method: 'stated', kind: 'plot', scope: 'plot' } }],
   });
   const split = source.page.units?.find((unit) => (
-    unitKey(unit.building, unit.code, unit.perFloor ? proposal.data.floor ?? unit.floor : null) === key
-    || (unit.building === proposal.data.building_number && unit.code === String(proposal.data.developer_unit_code ?? proposal.data.unit_number ?? unit.code))
+    // A unit listed once per floor is its own floor's row only: floor 40's area never fills floor 39 (business review).
+    unitKey(unit.building, unit.code, unit.perFloor ? (unit.floors?.length ? proposal.data.floor : unit.floor) ?? null : null) === key
+    || (unit.building === proposal.data.building_number && unit.code === String(proposal.data.developer_unit_code ?? proposal.data.unit_number ?? unit.code)
+      && (!unit.perFloor || unit.floor === proposal.data.floor))
   ));
   if (split?.areaM2 !== null && split?.areaM2 !== undefined) addReading({
     id: `${key}-area-${sourceId}-named-stated`, unitId: key, kind: 'area', scope: 'unit', method: 'stated', value: split.areaM2,
@@ -1127,6 +1129,21 @@ function firstFileByBaseKey(sources: readonly SourcePage[]): Map<string, string>
 function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Proposal>, firstFile: ReadonlyMap<string, string>): void {
   for (const { fileId, page } of sources) {
     const onePlan = page.kind === 'floor_plan' && (page.visionUnits?.length ?? 0) === 1;
+    // A list the AI read that numbers each floor from 1 again (most rows share their number with another
+    // floor) keys its rows by floor too, the same rule as a typed table (extract/unitTable.ts).
+    const seen = new Map<string, Set<string>>();
+    let listed = 0;
+    for (const row of page.visionUnits ?? []) {
+      const rowCode = row.unit.trim().replace(CODE_WORDS, '');
+      if (!rowCode) continue;
+      for (const { code, floor } of visionRowUnits(rowCode, row.floor.trim())) {
+        listed++;
+        const id = unitKey(row.building.trim() || null, code);
+        if (floor) seen.set(id, (seen.get(id) ?? new Set()).add(floor));
+      }
+    }
+    const repeated = [...seen.values()].filter((floors) => floors.size > 1).reduce((n, floors) => n + floors.size, 0);
+    const pageByFloor = repeated * 2 > listed;
     for (const row of page.visionUnits ?? []) {
       const rowCode = row.unit.trim().replace(CODE_WORDS, '');
       if (!rowCode && !onePlan) continue;
@@ -1137,7 +1154,8 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
       const inTwoFiles = onePlan && !building && first !== undefined && first !== fileId;
       // List rows still fill plans from other files; whether a separate buildingless price list may
       // do so is the owner's decision. A one-unit plan follows the same file-ownership rule as text.
-      let naturalKey = code ? unitKey(building, code) : `sheet-${fileId}-p${page.pageNumber}`;
+      const byFloor = pageByFloor && !!code && !!floor && (seen.get(unitKey(building, code))?.size ?? 0) > 1;
+      let naturalKey = code ? unitKey(building, code, byFloor ? floor : null) : `sheet-${fileId}-p${page.pageNumber}`;
       if (inTwoFiles) naturalKey = `x${fileId.slice(0, 8)}-${naturalKey}`;
       // The AI gives each row's box as shares of the page (Wassel for Developers' reader); evidence keeps points.
       const size = pageSize(page);

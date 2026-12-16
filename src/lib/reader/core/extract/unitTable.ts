@@ -290,11 +290,21 @@ export function readUnitTables(page: PageData, used: Set<TextItem>): NamedUnit[]
       });
     }
     // A table that prints the same unit number on several floors ("Floor 40 | Unit 1", "Floor 39 | Unit 1",
-    // as Hong Kong price lists do) numbers each floor from 1 again: those are different homes, so their
+    // as some tower price lists do) numbers each floor from 1 again: those are different homes, so their
     // floor becomes part of who they are. A code printed once keeps matching other files by the code alone.
+    // Only a table numbered that way throughout counts: when most rows share their number with another floor.
+    // One number on two floors in an otherwise unique list may be one duplex, so it stays one row, flagged.
+    const idOf = (u: NamedUnit) => `${u.building ?? ''}|${u.code}`;
     const floorsOf = new Map<string, Set<string>>();
-    for (const u of units) if (u.floor) floorsOf.set(`${u.building ?? ''}|${u.code}`, (floorsOf.get(`${u.building ?? ''}|${u.code}`) ?? new Set()).add(u.floor));
-    for (const u of units) if ((floorsOf.get(`${u.building ?? ''}|${u.code}`)?.size ?? 0) > 1) u.perFloor = true;
+    for (const u of units) if (u.floor) floorsOf.set(idOf(u), (floorsOf.get(idOf(u)) ?? new Set()).add(u.floor));
+    const repeats = (u: NamedUnit) => (floorsOf.get(idOf(u))?.size ?? 0) > 1;
+    const byFloor = units.filter(repeats).length * 2 > units.length;
+    for (const u of units) {
+      if (!repeats(u)) continue;
+      // A repeated number without its floor cannot be told apart: a person decides which floor it is.
+      if (byFloor && u.floor) u.perFloor = true;
+      else u.notes.push('number_repeats_by_floor');
+    }
     if (units.length >= MIN_ROWS) {
       out.push(...units);
       for (const row of rows.slice(end + 1, j)) for (const cell of row) for (const item of page.text) if (item.box === cell.box) used.add(item);

@@ -5,6 +5,9 @@ import { checkPaperFile, sniffPaperMime, PAPER_MAX_BYTES } from './fileRules';
 import { cleanDetails, detailsProblems, DOC_SPECS, DOC_TYPES, docTitle } from './documentTypes';
 import { actionFirst, pageModel, type PaymentAccountRead, type SavedPaper } from './status';
 
+// Made up, in two parts so it never reads as a company's fact.
+const FAKE_IBAN = 'SA11' + '00000000000000012345';
+
 // The provider's list as published (guides/rejection-reasons, read 16 Dec 2026): all 48 must be worded.
 const PUBLISHED = [
   'commercial_registration_missing', 'commercial_registration_unclear', 'commercial_registration_expired',
@@ -63,7 +66,7 @@ describe('masking', () => {
   it('matches the database: ID, IBAN, mobile, birth date, a person\'s address', () => {
     expect(maskDetails('owner_id', { id: '1000000017', date_of_birth: '1990-01-01', mobile: '0500000071' }))
       .toEqual({ id: '1•••••••17', date_of_birth: '••••-••-••', mobile: '05••••••71' });
-    expect(maskDetails('bank_iban_certificate', { holder: 'شركة تجريبية', iban: 'SA9880000000000000012345' }))
+    expect(maskDetails('bank_iban_certificate', { holder: 'شركة تجريبية', iban: FAKE_IBAN }))
       .toEqual({ holder: 'شركة تجريبية', iban: 'SA•• •••• 2345' });
     expect(maskDetails('owner_address', { street: 'شارع', city: 'الرياض', country: 'SA' })).toEqual({ street: '•••', city: 'الرياض', country: 'SA' });
     expect(maskDetails('company_address', { street: 'شارع', city: 'الرياض' })).toEqual({ street: 'شارع', city: 'الرياض' });
@@ -98,14 +101,14 @@ describe('details', () => {
   it('checks each field as the provider does, Arabic digits included', () => {
     expect(detailsProblems('commercial_registration', { number: '٧٠٠٠٠٠٠٠٠١' })).toEqual({});
     expect(detailsProblems('commercial_registration', { number: '5000000001' })).toEqual({ number: 'format' });
-    expect(detailsProblems('bank_iban_certificate', { holder: 'x', iban: 'sa98 8000 0000 0000 0001 2345' })).toEqual({});
+    expect(detailsProblems('bank_iban_certificate', { holder: 'x', iban: 'sa11 0000 0000 0000 0001 2345' })).toEqual({});
     expect(detailsProblems('owner_id', { id: '3000000000', date_of_birth: '', mobile: '0612345678' }))
       .toEqual({ id: 'format', date_of_birth: 'required', mobile: 'format' });
     // A saved (masked) field may be left empty to keep it.
     expect(detailsProblems('owner_id', { mobile: '0500000017' }, new Set(['id', 'date_of_birth']))).toEqual({});
     expect(detailsProblems('owner_id', { note: 'x' }, new Set(['id', 'date_of_birth', 'mobile']))).toEqual({ note: 'format' });
-    expect(cleanDetails('bank_iban_certificate', { holder: '  شركة   تجريبية ', iban: 'sa98 8000 0000 0000 0001 2345', extra: 'x' }))
-      .toEqual({ holder: 'شركة تجريبية', iban: 'SA9880000000000000012345' });
+    expect(cleanDetails('bank_iban_certificate', { holder: '  شركة   تجريبية ', iban: ` ${FAKE_IBAN.replace(/(.{4})/g, '$1 ')}`, extra: 'x' }))
+      .toEqual({ holder: 'شركة تجريبية', iban: FAKE_IBAN });
   });
 
   it('names repeated papers by number', () => {

@@ -350,6 +350,16 @@ BEGIN
       FROM public.app_payment_account_documents d WHERE d.state = 'ready'));
 END $$;
 
+-- The account's id at the provider, for the server to read the account back for a holder of the view key; null while
+-- Wassel has not linked it. Never returned to the browser.
+CREATE OR REPLACE FUNCTION public.app_payment_account_merchant(p_auth_uid uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
+BEGIN
+  PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.view');
+  RETURN (SELECT a.provider_merchant_id FROM public.app_payment_account a WHERE a.id);
+END $$;
+
 -- The provider took a paper.
 CREATE OR REPLACE FUNCTION public.app_payment_document_sent(p_auth_uid uuid, p_document_id uuid, p_provider_document_id text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -415,6 +425,7 @@ REVOKE ALL ON FUNCTION public.app_payment_document_save(uuid, text, integer, jso
   public.app_payment_document_file_set(uuid, uuid, text, text, text, integer),
   public.app_payment_document_file(uuid, uuid),
   public.app_payment_documents_to_send(uuid),
+  public.app_payment_account_merchant(uuid),
   public.app_payment_document_sent(uuid, uuid, text),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) FROM PUBLIC, anon, authenticated;
@@ -422,6 +433,7 @@ GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, 
   public.app_payment_document_file_set(uuid, uuid, text, text, text, integer),
   public.app_payment_document_file(uuid, uuid),
   public.app_payment_documents_to_send(uuid),
+  public.app_payment_account_merchant(uuid),
   public.app_payment_document_sent(uuid, uuid, text),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) TO service_role;

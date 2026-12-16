@@ -140,6 +140,8 @@ export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> 
   top_floor_worked_out: ['floor'],
   // An area the AI read that the page's text does not print: settled when the person confirms or types the area.
   area_not_in_page_text: ['area'],
+  // The page prints another area next to the unit's code than the AI read: the person picks one of the two.
+  area_page_vs_ai: ['area'],
 };
 /** A disagreement is settled when every field it is about that two sources gave (or, without alternatives, any of its
  *  fields) was picked or typed by the person (business review B1: a flagged unit can be saved after a decision). */

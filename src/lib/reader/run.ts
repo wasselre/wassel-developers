@@ -79,7 +79,8 @@ export async function readFiles(input: {
   const rebuild = (): void => {
     // Prices the AI left empty on some pages of a long table come from that table's price column (CEO, 16 Dec).
     // ...and an area the AI read is checked against the areas the page prints (CEO, 16 Dec).
-    const filled = withAreaCheck(withPriceColumn(sources));
+    // the area check first, so the price check uses the checked area (business recheck, 5)
+    const filled = withPriceColumn(withAreaCheck(sources));
     for (const { fileId, page } of filled) for (const u of page.visionUnits ?? []) if (u.price_from_column && u.price_includes_tax) ctx.taxIncluded.add(`${fileId}:${page.pageNumber}:${u.printed_row}`);
     rows = [...proposalsToRows(fuse(filled), ctx), ...sheetRowsAll];
     input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped, retryAt });

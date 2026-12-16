@@ -86,8 +86,10 @@ export interface VisionUnit {
   /** Set by core/areaCheck.ts: 'from_text' when the area was replaced by the one printed next to the unit's code,
    *  'not_in_text' when the page prints areas but not this one and none sits next to the code. */
   area_check?: 'from_text' | 'not_in_text';
-  /** The area the AI read, kept when the printed one replaced it. */
+  /** The area the AI read, kept when the printed one replaced it; the person picks between the two. */
   area_read_by_ai?: number | null;
+  /** The printed label the replacing area came from ("52 sqm"). */
+  area_printed?: string;
 }
 
 export interface FileResult {
@@ -156,7 +158,8 @@ function readPage(page: PageData, scale: PageScale | null, ink: RenderedPage, ty
     needsVision: kind === 'unknown',
   };
   // The page's own printed numbers, kept so an area the AI reads off the picture can be checked against them.
-  const marks = page.text.filter((t) => t.source === 'page' && /\d/.test(t.str) && t.str.trim().length <= 30).slice(0, 4000);
+  // Only short labels: unit codes and areas ("3.2.1", "52 sqm"); no cap, so a unit's own code is never cut off (review 7).
+  const marks = page.text.filter((t) => t.source === 'page' && /\d/.test(t.str) && t.str.trim().length <= 16);
   if (marks.length) result.textMarks = marks.map((t) => ({ text: t.str.trim(), x: (t.box.x0 + t.box.x1) / 2, y: (t.box.y0 + t.box.y1) / 2 }));
   if (kind === 'unit_layout') {
     result.layout = readUnitLayout(page);

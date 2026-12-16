@@ -21,6 +21,22 @@ export const paymentDocumentsCapability = {
   allowedOrigins: ['https://apimig.moyasar.com', 'https://api.moyasar.com'],
 } as const;
 
+/**
+ * The hosts a Nafath signing link may open on: the provider's own and Nafath's. Any other link the provider's answer
+ * carries is not opened.
+ */
+export const SIGNING_HOSTS = ['moyasar.com', 'nafath.sa', 'iam.gov.sa'] as const;
+
+export function isSigningLink(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    return SIGNING_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
+  } catch {
+    return false;
+  }
+}
+
 /** Environment variables the server reads. Values never go in the repository, a log, an error or the browser. */
 export const PAYMENT_DOCUMENTS_ENV = {
   enabled: 'APP_PAYMENT_DOCUMENTS_ENABLED',

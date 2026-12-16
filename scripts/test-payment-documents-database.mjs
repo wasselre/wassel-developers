@@ -62,6 +62,10 @@ await db.exec(`
  GRANT ALL ON storage.objects TO service_role;
  -- Another feature's open policy elsewhere in the same storage: it must not reach the payment bucket.
  CREATE POLICY other_bucket_read ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'company-profile');
+ -- The repository's system alert (level zero), as it is.
+ CREATE TABLE public.system_alerts(id bigserial PRIMARY KEY, kind text NOT NULL, severity text NOT NULL DEFAULT 'warning', detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz DEFAULT now());
+ CREATE FUNCTION app_private.lz_alert(p_kind text, p_severity text, p_detail jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+ BEGIN INSERT INTO public.system_alerts(kind, severity, detail) VALUES (p_kind, p_severity, coalesce(p_detail, '{}'::jsonb)); END $$;
 `);
 await db.exec(`
  INSERT INTO users(id, auth_uid, name_ar, name_en) VALUES ('${OWNER}', '${OWNER_AUTH}', 'مالكة تجريبية', 'Test owner'),
@@ -106,7 +110,7 @@ await check('the migration replays, adds the two Technical keys and seeds them o
   for (const table of ['app_payment_account', 'app_payment_account_documents']) {
     assert.equal(await scalar(`SELECT relrowsecurity FROM pg_class WHERE relname = $1`, [table]), true, table);
   }
-  assert.deepEqual(await q(`SELECT id, public, file_size_limit FROM storage.buckets`), [{ id: 'payment-documents', public: false, file_size_limit: 4194304 }]);
+  assert.deepEqual(await q(`SELECT id, public, file_size_limit FROM storage.buckets`), [{ id: 'payment-documents', public: false, file_size_limit: 3145728 }]);
 });
 
 await check('signed-in people cannot write the tables, read the details or a path, nor call the server steps', async () => {
@@ -125,7 +129,7 @@ await check('signed-in people cannot write the tables, read the details or a pat
     ['app_payment_account_link', false, false, true], ['app_payment_account_merchant', false, false, true], ['app_payment_account_reading', false, false, true],
     ['app_payment_document_file', false, false, true], ['app_payment_document_file_set', false, false, true],
     ['app_payment_document_save', false, false, true], ['app_payment_document_sent', false, false, true],
-    ['app_payment_documents_may', true, false, true], ['app_payment_documents_read', true, false, true],
+    ['app_payment_documents_alert', false, false, true], ['app_payment_documents_may', true, false, true], ['app_payment_documents_read', true, false, true],
     ['app_payment_documents_to_send', false, false, true]]);
   const definers = await q(`SELECT p.proname, p.prosecdef, array_to_string(p.proconfig, ',') AS config FROM pg_proc p
       WHERE (p.proname LIKE 'app_payment_%' OR p.proname LIKE 'payment_doc%') AND p.proname NOT IN ('payment_doc_details_ok', 'payment_doc_masked')`);
@@ -162,7 +166,7 @@ await check('a file is always its own paper\'s: a path or id from elsewhere is r
     await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.pdf', 'application/pdf', 10)`, [OWNER_AUTH, id, bad], bad.startsWith(id) ? '23514' : 'WS422');
   }
   await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.txt', 'text/plain', 10)`, [OWNER_AUTH, id, path(id, 2)], '23514');
-  await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.pdf', 'application/pdf', 5000000)`, [OWNER_AUTH, id, path(id, 2)], '23514');
+  await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.pdf', 'application/pdf', 3145729)`, [OWNER_AUTH, id, path(id, 2)], '23514');
   await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.pdf', 'application/pdf', 10)`, [OWNER_AUTH, FOREIGN_DOC, path(FOREIGN_DOC)], 'WS404');
   await refusal(`SELECT app_payment_document_file_set($1, $2, $3, 'x.pdf', 'application/pdf', 10)`, [VIEWER_AUTH, id, path(id, 2)], 'WS403');
   // A replacement says which object it replaced, so the server removes it.
@@ -208,7 +212,7 @@ await check('every read masks the ID number, IBAN, date of birth, mobile and a p
   for (const whole of [IBAN, '1000000017', '1990-01-01', '0500000071', 'شارع تجريبي', '12345', '1234"']) assert.ok(!text.includes(whole), `the read holds ${whole}`);
   const by = (type) => page.documents.find((d) => d.type === type);
   assert.deepEqual(by('owner_id').details, { id: '1•••••••17', date_of_birth: '••••-••-••', mobile: '05••••••71' });
-  assert.deepEqual(by('bank_iban_certificate').details, { holder: 'شركة تجريبية', iban: 'SA•• •••• 2345' });
+  assert.deepEqual(by('bank_iban_certificate').details, { holder: 'شركة •••', iban: 'SA•• •••• 2345' });
   assert.equal(by('owner_address').details.city, 'الرياض');
   assert.equal(by('owner_address').details.street, '•••');
   assert.deepEqual(by('commercial_registration').details, { number: '7000000001' });
@@ -265,12 +269,47 @@ await check('to send: the full details for the service only, nothing while a req
   const bank = out.documents.find((d) => d.type === 'bank_iban_certificate');
   assert.equal(bank.details.iban, IBAN);
   await refusal(`SELECT app_payment_documents_to_send($1)`, [VIEWER_AUTH], 'WS403');
-  await q(`SELECT app_payment_document_sent($1, $2, $3)`, [OWNER_AUTH, bank.id, 'cccccccc-0000-4000-8000-000000000001']);
-  await refusal(`SELECT app_payment_document_sent($1, $2, $3)`, [OWNER_AUTH, bank.id, 'cccccccc-0000-4000-8000-000000000001'], 'WS404');
+  // A file replaced while it was being sent is not marked sent.
+  await refusal(`SELECT app_payment_document_sent($1, $2, $3, $4)`, [OWNER_AUTH, bank.id, 'cccccccc-0000-4000-8000-000000000001', path(bank.id, 9)], 'WS404');
+  await q(`SELECT app_payment_document_sent($1, $2, $3, $4)`, [OWNER_AUTH, bank.id, 'cccccccc-0000-4000-8000-000000000001', bank.path]);
+  await refusal(`SELECT app_payment_document_sent($1, $2, $3, $4)`, [OWNER_AUTH, bank.id, 'cccccccc-0000-4000-8000-000000000001', bank.path], 'WS404');
   assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [bank.id]), 'sent');
   // Changing a sent paper's details makes it ready to send again.
   await save(OWNER_AUTH, 'bank_iban_certificate', 1, { holder: 'شركة تجريبية للتطوير' });
   assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [bank.id]), 'ready');
+});
+
+await check('a paper the provider takes without a file is ready with its details alone, and is sent with them', async () => {
+  await reading(OWNER_AUTH, { status: 'missing_docs', required_documents: [{ type: 'vat_certificate', requires_upload: false }, { type: 'owner_id', required_count: 2 }] });
+  const vat = await save(OWNER_AUTH, 'vat_certificate', 1, { number: '300000000000003' });
+  assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [vat]), 'ready');
+  const out = await scalar(`SELECT app_payment_documents_to_send($1)`, [OWNER_AUTH]);
+  assert.deepEqual(out.documents.filter((d) => d.type === 'vat_certificate').map((d) => [d.path, d.requires_upload]), [[null, false]]);
+  await q(`SELECT app_payment_document_sent($1, $2, $3, NULL)`, [OWNER_AUTH, vat, 'cccccccc-0000-4000-8000-000000000002']);
+  assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [vat]), 'sent');
+  // A paper that needs a file stays a draft without one.
+  await reading(OWNER_AUTH, { status: 'missing_docs', required_documents: [{ type: 'power_of_attorney' }] });
+  const poa = await save(OWNER_AUTH, 'power_of_attorney', 1, { number: '440000001' });
+  assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [poa]), 'draft');
+});
+
+await check('a refresh, never the send\'s own answer, dates the review a sent paper is judged by', async () => {
+  await q(`UPDATE app_payment_account SET reasons_read_at = NULL`);
+  await reading(OWNER_AUTH, { status: 'under_review', reasons: ['owner_id_unclear'] }, true);
+  assert.equal(await scalar(`SELECT reasons_read_at FROM app_payment_account`), null);
+  await reading(VIEWER_AUTH, { status: 'missing_docs', reasons: ['owner_id_unclear'] });
+  const first = await scalar(`SELECT reasons_read_at FROM app_payment_account`);
+  assert.ok(first);
+  // The same reasons again still move it: the screen does not wait for the set to change.
+  await reading(VIEWER_AUTH, { status: 'missing_docs', reasons: ['owner_id_unclear'] });
+  assert.ok(new Date(await scalar(`SELECT reasons_read_at FROM app_payment_account`)) >= new Date(first));
+});
+
+await check('a provider problem leaves one system alert with its kind only', async () => {
+  await q(`SELECT app_payment_documents_alert($1, 'key_refused')`, [VIEWER_AUTH]);
+  assert.deepEqual(await q(`SELECT kind, severity, detail FROM system_alerts`), [{ kind: 'payment_documents_provider', severity: 'error', detail: { problem: 'key_refused' } }]);
+  await refusal(`SELECT app_payment_documents_alert($1, 'anything else')`, [VIEWER_AUTH], 'WS400');
+  await refusal(`SELECT app_payment_documents_alert($1, 'key_refused')`, [AGENT_AUTH], 'WS403');
 });
 
 console.log(`${passed} payment documents database checks passed`);

@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS public.app_payment_account (
   signature_status text NOT NULL DEFAULT 'unsigned' CHECK (signature_status IN ('unsigned', 'initiated', 'signed')),
   signature_url text CHECK (char_length(signature_url) <= 2000 AND signature_url ~ '^https://[^[:space:]<>"]+$'),
   sent_for_review_at timestamptz,
-  -- When the reasons last changed: a paper replaced after this no longer "needs a new file".
+  -- When the provider's review was last read back by a refresh (never the send's own answer). A paper sent before this
+  -- that a reason still names needs a new file, however often the same reason comes back.
   reasons_read_at timestamptz,
   last_read_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -84,7 +85,7 @@ CREATE TABLE IF NOT EXISTS public.app_payment_account_documents (
   file_path text,
   file_name text CHECK (char_length(file_name) BETWEEN 1 AND 200),
   file_mime text CHECK (file_mime IN ('application/pdf', 'image/png', 'image/jpeg', 'image/webp')),
-  file_size integer CHECK (file_size BETWEEN 1 AND 4194304),
+  file_size integer CHECK (file_size BETWEEN 1 AND 3145728),
   state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'ready', 'sent')),
   provider_document_id text CHECK (provider_document_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
   sent_at timestamptz,
@@ -124,7 +125,7 @@ DO $bucket$
 BEGIN
   IF to_regclass('storage.buckets') IS NULL THEN RETURN; END IF;
   INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-  VALUES ('payment-documents', 'payment-documents', false, 4194304, ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp'])
+  VALUES ('payment-documents', 'payment-documents', false, 3145728, ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp'])
   ON CONFLICT (id) DO NOTHING;
 END $bucket$;
 
@@ -169,7 +170,8 @@ BEGIN
 END $$;
 
 -- What a read may show of the details. An ID number keeps its first digit and last two, an IBAN its country and last
--- four, a mobile its first two and last two digits; a date of birth and a person's address (but the city) are hidden.
+-- four, a mobile its first two and last two digits, an account holder's name its first word (its first letter when it is
+-- one word: a freelancer's own name); a date of birth and a person's address (but the city) are hidden.
 CREATE OR REPLACE FUNCTION app_private.payment_doc_masked(p_type text, p_details jsonb) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -184,6 +186,7 @@ BEGIN
       WHEN k = 'iban' THEN left(v, 2) || '•• •••• ' || right(v, 4)
       WHEN k = 'mobile' THEN left(v, 2) || repeat('•', greatest(char_length(v) - 4, 1)) || right(v, 2)
       WHEN k = 'date_of_birth' THEN '••••-••-••'
+      WHEN k = 'holder' THEN CASE WHEN btrim(v) ~ '\s' THEN split_part(btrim(v), ' ', 1) || ' •••' ELSE left(btrim(v), 1) || '•••' END
       WHEN p_type IN ('owner_address', 'signatory_address') AND k NOT IN ('city', 'country') THEN '•••'
       ELSE v END);
   END LOOP;
@@ -264,7 +267,8 @@ GRANT EXECUTE ON FUNCTION public.app_payment_documents_may(text), public.app_pay
 -- ---------------------------------------------------------------- the server's steps (service role only)
 -- Saves a paper's typed details. A detail left out (or empty) keeps the saved one, so a masked value never has to be
 -- typed again; the whole must still be what the provider accepts. A sent paper whose details change goes back to
--- 'ready' (sent again with the next send). Returns the row's id.
+-- 'ready' (sent again with the next send). A paper the provider takes without a file (requires_upload false) is ready
+-- as soon as its details are saved. Returns the row's id.
 CREATE OR REPLACE FUNCTION public.app_payment_document_save(p_auth_uid uuid, p_type text, p_index integer, p_details jsonb) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE
@@ -272,10 +276,13 @@ DECLARE
   v_row public.app_payment_account_documents;
   v_new jsonb := '{}'::jsonb;
   v_merged jsonb;
+  v_no_upload boolean;
   k text;
   v jsonb;
 BEGIN
   PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.edit');
+  SELECT EXISTS (SELECT 1 FROM public.app_payment_account a, jsonb_array_elements(a.required_documents) r
+     WHERE a.id AND r->>'type' = p_type AND (r->>'requires_upload') = 'false') INTO v_no_upload;
   IF p_details IS NOT NULL AND jsonb_typeof(p_details) <> 'object' THEN RAISE EXCEPTION 'details_invalid: details must be an object' USING ERRCODE = 'WS422'; END IF;
   FOR k, v IN SELECT e.key, e.value FROM jsonb_each(coalesce(p_details, '{}'::jsonb)) e LOOP
     IF jsonb_typeof(v) = 'string' AND btrim(v #>> '{}') <> '' THEN v_new := v_new || jsonb_build_object(k, btrim(v #>> '{}')); END IF;
@@ -286,11 +293,12 @@ BEGIN
     RAISE EXCEPTION 'details_invalid: %', p_type USING ERRCODE = 'WS422';
   END IF;
   IF v_row.id IS NULL THEN
-    INSERT INTO public.app_payment_account_documents(doc_type, doc_index, details, updated_by)
-    VALUES (p_type, coalesce(p_index, 1), v_merged, v_actor) RETURNING * INTO v_row;
-  ELSIF v_merged IS DISTINCT FROM v_row.details THEN
+    INSERT INTO public.app_payment_account_documents(doc_type, doc_index, details, state, updated_by)
+    VALUES (p_type, coalesce(p_index, 1), v_merged, CASE WHEN v_no_upload AND v_merged <> '{}'::jsonb THEN 'ready' ELSE 'draft' END, v_actor)
+    RETURNING * INTO v_row;
+  ELSIF v_merged IS DISTINCT FROM v_row.details OR (v_row.state = 'draft' AND v_no_upload) THEN
     UPDATE public.app_payment_account_documents SET details = v_merged, updated_by = v_actor, updated_at = now(),
-      state = CASE WHEN file_path IS NULL THEN 'draft' ELSE 'ready' END
+      state = CASE WHEN file_path IS NULL AND NOT v_no_upload THEN 'draft' ELSE 'ready' END
      WHERE id = v_row.id RETURNING * INTO v_row;
   END IF;
   RETURN v_row.id;
@@ -346,7 +354,9 @@ BEGIN
     FROM jsonb_array_elements(a.required_documents) r WHERE jsonb_typeof(r) = 'object';
   RETURN jsonb_build_object('merchant_id', a.provider_merchant_id, 'missing', v_missing,
     'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'type', d.doc_type, 'index', d.doc_index, 'details', d.details,
-        'path', d.file_path, 'mime', d.file_mime, 'provider_document_id', d.provider_document_id) ORDER BY d.doc_type, d.doc_index), '[]'::jsonb)
+        'path', d.file_path, 'mime', d.file_mime, 'provider_document_id', d.provider_document_id,
+        'requires_upload', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(a.required_documents) r
+          WHERE r->>'type' = d.doc_type AND (r->>'requires_upload') = 'false')) ORDER BY d.doc_type, d.doc_index), '[]'::jsonb)
       FROM public.app_payment_account_documents d WHERE d.state = 'ready'));
 END $$;
 
@@ -360,14 +370,15 @@ BEGIN
   RETURN (SELECT a.provider_merchant_id FROM public.app_payment_account a WHERE a.id);
 END $$;
 
--- The provider took a paper.
-CREATE OR REPLACE FUNCTION public.app_payment_document_sent(p_auth_uid uuid, p_document_id uuid, p_provider_document_id text) RETURNS void
+-- The provider took a paper: the file (path, or none for a details-only paper) the server sent. A paper whose file was
+-- replaced while it was being sent is not marked sent; it stays ready for the next send.
+CREATE OR REPLACE FUNCTION public.app_payment_document_sent(p_auth_uid uuid, p_document_id uuid, p_provider_document_id text, p_path text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
 BEGIN
   PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.edit');
   UPDATE public.app_payment_account_documents SET state = 'sent', provider_document_id = p_provider_document_id, sent_at = now()
-   WHERE id = p_document_id AND state = 'ready';
+   WHERE id = p_document_id AND state = 'ready' AND file_path IS NOT DISTINCT FROM p_path;
   IF NOT FOUND THEN RAISE EXCEPTION 'document_not_found: This paper is not waiting to be sent' USING ERRCODE = 'WS404'; END IF;
 END $$;
 
@@ -402,7 +413,7 @@ BEGIN
   INSERT INTO public.app_payment_account(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
   UPDATE public.app_payment_account SET
       provider_status = v_status,
-      reasons_read_at = CASE WHEN reasons IS DISTINCT FROM v_reasons THEN now() ELSE reasons_read_at END,
+      reasons_read_at = CASE WHEN p_sent_for_review THEN reasons_read_at ELSE now() END,
       reasons = v_reasons,
       required_documents = v_required,
       documents_complete = coalesce((p_reading->>'documents_complete')::boolean, false),
@@ -411,6 +422,17 @@ BEGIN
       sent_for_review_at = CASE WHEN p_sent_for_review THEN now() ELSE sent_for_review_at END,
       last_read_at = now(), updated_at = now()
    WHERE id;
+END $$;
+
+-- The provider refused Wassel's own connection (its key) or answered in a way the server cannot read: one system alert
+-- for Wassel's team (app_private.lz_alert), with the kind of problem only: no person, detail, key or provider words.
+CREATE OR REPLACE FUNCTION public.app_payment_documents_alert(p_auth_uid uuid, p_problem text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
+BEGIN
+  PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.view');
+  IF p_problem NOT IN ('key_refused', 'refused', 'unreadable') THEN RAISE EXCEPTION 'unknown_problem' USING ERRCODE = 'WS400'; END IF;
+  PERFORM app_private.lz_alert('payment_documents_provider', 'error', jsonb_build_object('problem', p_problem));
 END $$;
 
 -- Wassel links the company's account at the provider (the fleet's step once the provider has opened it). No person.
@@ -426,7 +448,8 @@ REVOKE ALL ON FUNCTION public.app_payment_document_save(uuid, text, integer, jso
   public.app_payment_document_file(uuid, uuid),
   public.app_payment_documents_to_send(uuid),
   public.app_payment_account_merchant(uuid),
-  public.app_payment_document_sent(uuid, uuid, text),
+  public.app_payment_document_sent(uuid, uuid, text, text),
+  public.app_payment_documents_alert(uuid, text),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, jsonb),
@@ -434,7 +457,8 @@ GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, 
   public.app_payment_document_file(uuid, uuid),
   public.app_payment_documents_to_send(uuid),
   public.app_payment_account_merchant(uuid),
-  public.app_payment_document_sent(uuid, uuid, text),
+  public.app_payment_document_sent(uuid, uuid, text, text),
+  public.app_payment_documents_alert(uuid, text),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) TO service_role;
 

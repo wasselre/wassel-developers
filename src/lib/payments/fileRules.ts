@@ -1,11 +1,15 @@
 /**
  * The files a payment account paper may be: PDF, PNG, JPEG or WEBP (the provider refuses anything else; our sandbox run
- * of 16 Dec 2026 saw a text file refused), up to 4 MB (the bucket's own limit too). The browser checks the name and the
+ * of 16 Dec 2026 saw a text file refused), up to 3 MB (the bucket's own limit too). 3 MB, because the file travels as
+ * base64 inside a JSON body and the app's server refuses any body over 4,500,000 bytes (server/app.ts MAX_BODY_BYTES):
+ * 3 MiB becomes 4,194,304 base64 characters, which leaves room for the details and the JSON around them. The browser checks the name and the
  * type it reports; the server checks the file's first bytes, which a renamed file cannot fake.
  */
 export type PaperMime = 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp';
 export const PAPER_MIMES: readonly PaperMime[] = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
-export const PAPER_MAX_BYTES = 4 * 1024 * 1024;
+export const PAPER_MAX_BYTES = 3 * 1024 * 1024;
+/** The app server's own body limit (server/app.ts MAX_BODY_BYTES); a test holds the two equal. */
+export const SERVER_MAX_BODY_BYTES = 4_500_000;
 export const PAPER_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
 const EXTENSION: Record<PaperMime, 'pdf' | 'png' | 'jpg' | 'webp'> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
@@ -46,7 +50,7 @@ export function paperExtension(mime: PaperMime): 'pdf' | 'png' | 'jpg' | 'webp' 
 }
 
 export function fileProblemWords(problem: FileProblem, language: 'ar' | 'en'): string {
-  if (problem === 'size') return language === 'ar' ? 'الملف أكبر من 4 ميجابايت. صغّره أو صوّر الورقة من جديد.' : 'The file is larger than 4 MB. Make it smaller or photograph the paper again.';
+  if (problem === 'size') return language === 'ar' ? 'الملف أكبر من 3 ميجابايت. صغّره أو صوّر الورقة من جديد.' : 'The file is larger than 3 MB. Make it smaller or photograph the paper again.';
   if (problem === 'empty') return language === 'ar' ? 'الملف فارغ. اختر الملف من جديد.' : 'The file is empty. Choose it again.';
   return language === 'ar' ? 'يُقبل ملف PDF أو صورة PNG أو JPEG أو WEBP فقط.' : 'Only a PDF, PNG, JPEG or WEBP file is accepted.';
 }

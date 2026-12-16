@@ -33,8 +33,16 @@ export class PaymentDocumentsRefusal extends Error {
 export interface ToSend {
   merchant_id: string;
   missing: number;
-  documents: Array<{ id: string; type: string; index: number; details: Record<string, string>; path: string | null; mime: string | null; provider_document_id: string | null }>;
+  documents: Array<{ id: string; type: string; index: number; details: Record<string, string>; path: string | null; mime: string | null;
+    provider_document_id: string | null; requires_upload?: boolean }>;
 }
+
+/** A database refusal as its code only; the route words it for the step it happened in. */
+export class DatabaseError extends Error {
+  constructor(readonly code: string) { super(`database refused: ${code}`); this.name = 'DatabaseError'; }
+}
+
+type Step = 'save' | 'file' | 'refresh' | 'send';
 
 export interface DocumentsDb {
   /** Under the caller's own token: throws a 403 refusal without the key. */
@@ -44,8 +52,11 @@ export interface DocumentsDb {
   file(id: string): Promise<{ bucket: string; path: string; name: string; mime: string }>;
   merchant(): Promise<string | null>;
   toSend(): Promise<ToSend>;
-  sent(id: string, providerDocumentId: string): Promise<void>;
+  /** Marks the paper sent, only while its file is still `path` (null for a details-only paper). */
+  sent(id: string, providerDocumentId: string, path: string | null): Promise<void>;
   reading(reading: MerchantReading, sentForReview: boolean): Promise<void>;
+  /** One system alert for Wassel's team, with the kind of problem only. */
+  alert(problem: 'key_refused' | 'refused' | 'unreadable'): Promise<void>;
 }
 
 export interface DocumentsStorage {
@@ -71,37 +82,53 @@ export const WORDS = {
   badRequest: (l: Lang) => say(l, 'لم يُحفظ: الطلب ناقص. أعد فتح الصفحة وحاول مرة أخرى.', 'Not saved: the request was incomplete. Open the page again and retry.'),
   details: (l: Lang) => say(l, 'لم يُحفظ: بعض البيانات تحتاج تصحيحاً. صحّحها تحت كل حقل ثم احفظ.', 'Not saved: some details need correcting. Fix them under each box, then save.'),
   fileType: (l: Lang) => say(l, 'لم يُحفظ: يُقبل ملف PDF أو صورة PNG أو JPEG أو WEBP فقط. بياناتك ما زالت هنا.', 'Not saved: only a PDF, PNG, JPEG or WEBP file is accepted. Your details are still here.'),
-  fileSize: (l: Lang) => say(l, 'لم يُحفظ: الملف أكبر من 4 ميجابايت. صغّره ثم ارفعه.', 'Not saved: the file is larger than 4 MB. Make it smaller, then upload it.'),
+  fileSize: (l: Lang) => say(l, 'لم يُحفظ: الملف أكبر من 3 ميجابايت. صغّره ثم ارفعه.', 'Not saved: the file is larger than 3 MB. Make it smaller, then upload it.'),
+  halfSaved: (l: Lang) => say(l, 'حُفظت البيانات، لكن الملف لم يُرفع. ارفعه مرة أخرى.', 'The details were saved, but the file did not upload. Upload it again.'),
+  savedByOther: (l: Lang) => say(l, 'حفظ شخص آخر هذا المستند للتو. أعد تحميل الصفحة ثم حاول مرة أخرى.', 'Someone else just saved this paper. Reload the page, then try again.'),
+  changedWhileSending: (l: Lang) => say(l, 'تغيّر أحد المستندات أثناء الإرسال، فلم نعدّه مرسلاً. نسخته الجديدة تنتظر؛ أرسل مرة أخرى.', 'A paper changed while it was being sent, so it was not marked sent. Its new version is waiting; send again.'),
+  answerUnrecorded: (l: Lang) => say(l, 'وصل الطلب إلى مزود الدفع، لكن رده لم يُسجَّل. لم يضع شيء؛ اضغط «تحديث الحالة» بعد دقيقة.', "The request reached the payment provider, but its answer was not recorded. Nothing was lost; press Check the status in a minute."),
   missing: (l: Lang, n: number) => say(l, `لم يُرسل شيء: ${n} من المستندات المطلوبة بلا ملف بعد. ارفعها أولاً.`, `Nothing was sent: ${n} of the papers asked for have no file yet. Upload them first.`),
   incomplete: (l: Lang, name: string) => say(l, `لم يُرسل: بيانات «${name}» ناقصة. أكملها ثم أرسل.`, `Not sent: the details of "${name}" are incomplete. Complete them, then send.`),
   providerFile: (l: Lang, name: string) => say(l, `رفض مزود الدفع ملف «${name}». ارفعه بصيغة PDF أو صورة واضحة ثم أرسل. ما أُرسل قبله محفوظ.`, `The payment provider refused the file of "${name}". Upload it as a PDF or a clear picture, then send. What was sent before it is kept.`),
   providerDetails: (l: Lang, name: string) => say(l, `رفض مزود الدفع بيانات «${name}». راجعها ثم أرسل. ما أُرسل قبله محفوظ.`, `The payment provider refused the details of "${name}". Check them, then send. What was sent before it is kept.`),
   providerBusy: (l: Lang) => say(l, 'مزود الدفع مشغول الآن. لم يضع شيء؛ أعد المحاولة بعد دقيقة.', 'The payment provider is busy. Nothing was lost; try again in a minute.'),
   providerDown: (l: Lang) => say(l, 'لم نصل إلى مزود الدفع. لم يضع شيء؛ أعد المحاولة.', 'We could not reach the payment provider. Nothing was lost; try again.'),
-  providerKey: (l: Lang) => say(l, 'رفض مزود الدفع اتصال وصل. أبلغنا وصل؛ لا شيء مطلوب منك الآن.', "The payment provider refused Wassel's connection. Wassel has been told; nothing is needed from you now."),
-  providerRefused: (l: Lang) => say(l, 'رفض مزود الدفع الطلب. ما حفظته باقٍ هنا؛ تواصل مع وصل إن تكرر.', 'The payment provider refused the request. What you saved stays here; contact Wassel if it happens again.'),
+  providerKey: (l: Lang) => say(l, 'رفض مزود الدفع اتصال وصل. سجّلنا تنبيهاً لفريق وصل؛ إن استمر فتواصل مع دعم وصل. ما حفظته باقٍ هنا.', "The payment provider refused Wassel's connection. We recorded an alert for Wassel's team; if it continues, contact Wassel's support. What you saved stays here."),
+  providerRefused: (l: Lang) => say(l, 'رفض مزود الدفع الطلب. سجّلنا تنبيهاً لفريق وصل؛ إن تكرر فتواصل مع دعم وصل. ما حفظته باقٍ هنا.', "The payment provider refused the request. We recorded an alert for Wassel's team; if it happens again, contact Wassel's support. What you saved stays here."),
   noFile: (l: Lang) => say(l, 'هذا المستند بلا ملف.', 'This paper has no file.'),
   failed: (l: Lang) => say(l, 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.', 'The request did not complete. Nothing changed; try again.'),
 } as const;
 
-/** The database's refusal codes in plain words. Its own message (which could name a value) is never passed on. */
-export function databaseRefusal(error: { code?: string } | null | undefined, lang: Lang): PaymentDocumentsRefusal {
+/**
+ * The database's refusal codes in plain words, for the step they happened in. Its own message (which could name a
+ * value) is never passed on.
+ */
+export function databaseRefusal(error: { code?: string } | null | undefined, lang: Lang, step: Step = 'save'): PaymentDocumentsRefusal {
   const code = error?.code ?? '';
   if (code === 'WS403' || code === '42501') {
     return new PaymentDocumentsRefusal(403, say(lang, 'لا تملك صلاحية مستندات حساب الدفع. يمنحها مدير الإعدادات التقنية من الأدوار.',
       'You do not have the payment account documents permission. The technical settings admin grants it in Roles.'));
   }
-  if (code === 'WS404') return new PaymentDocumentsRefusal(404, WORDS.noFile(lang));
+  if (code === '23505') return new PaymentDocumentsRefusal(409, WORDS.savedByOther(lang));
+  if (code === 'WS404') return step === 'send' ? new PaymentDocumentsRefusal(409, WORDS.changedWhileSending(lang)) : new PaymentDocumentsRefusal(404, WORDS.noFile(lang));
   if (code === 'WS409') return new PaymentDocumentsRefusal(409, WORDS.notOpened(lang));
-  if (code === 'WS422' || code === '23514') return new PaymentDocumentsRefusal(422, WORDS.details(lang));
+  if (code === 'WS422' || code === '23514') {
+    return step === 'send' || step === 'refresh' ? new PaymentDocumentsRefusal(502, WORDS.answerUnrecorded(lang), true) : new PaymentDocumentsRefusal(422, WORDS.details(lang));
+  }
   return new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
+}
+
+/** The provider refused Wassel itself, or answered unreadably: one system alert, best effort, never the failure. */
+async function alertFor(e: ProviderRefusal, ctx: RouteContext): Promise<void> {
+  const problem = e.problem === 'key_refused' || e.problem === 'refused' || e.problem === 'unreadable' ? e.problem : null;
+  if (problem) await ctx.db.alert(problem).catch(() => undefined);
 }
 
 function providerWords(e: ProviderRefusal, lang: Lang, name = ''): PaymentDocumentsRefusal {
   if (e.problem === 'file_type') return new PaymentDocumentsRefusal(422, WORDS.providerFile(lang, name));
   if (e.problem === 'details') return new PaymentDocumentsRefusal(422, WORDS.providerDetails(lang, name));
   if (e.problem === 'busy') return new PaymentDocumentsRefusal(503, WORDS.providerBusy(lang), true);
-  if (e.problem === 'unavailable' || e.problem === 'unreadable') return new PaymentDocumentsRefusal(502, WORDS.providerDown(lang), true);
+  if (e.problem === 'unavailable') return new PaymentDocumentsRefusal(502, WORDS.providerDown(lang), true);
   if (e.problem === 'key_refused') return new PaymentDocumentsRefusal(502, WORDS.providerKey(lang));
   return new PaymentDocumentsRefusal(502, WORDS.providerRefused(lang));
 }
@@ -147,14 +174,20 @@ async function save(body: Record<string, unknown>, ctx: RouteContext, lang: Lang
   const id = await ctx.db.save(type, index, cleanDetails(type, details));
   if (!UUID.test(id)) throw new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
   if (file) {
+    // The details are saved by now: a failure from here says so, never "nothing changed".
     const path = `${id.toLowerCase()}/${ctx.newId().toLowerCase()}.${paperExtension(file.mime)}`;
-    await ctx.storage.put(path, file.bytes, file.mime);
     let old: string | null;
     try {
-      old = await ctx.db.fileSet(id, path, file.name, file.mime, file.bytes.length);
+      await ctx.storage.put(path, file.bytes, file.mime);
+      try {
+        old = await ctx.db.fileSet(id, path, file.name, file.mime, file.bytes.length);
+      } catch (e) {
+        await ctx.storage.remove(path).catch(() => undefined);
+        throw e;
+      }
     } catch (e) {
-      await ctx.storage.remove(path).catch(() => undefined);
-      throw e;
+      if (e instanceof DatabaseError && e.code === 'WS403') throw databaseRefusal(e, lang);
+      throw new PaymentDocumentsRefusal(500, WORDS.halfSaved(lang), true);
     }
     if (old && old !== path && old.startsWith(`${id.toLowerCase()}/`)) await ctx.storage.remove(old).catch(() => undefined);
   }
@@ -180,7 +213,7 @@ async function refresh(ctx: RouteContext, lang: Lang) {
   if (!ctx.provider) throw new PaymentDocumentsRefusal(503, WORDS.stopped(lang));
   let reading: MerchantReading;
   try { reading = await ctx.provider.readMerchant(merchant); } catch (e) {
-    if (e instanceof ProviderRefusal) throw providerWords(e, lang);
+    if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang); }
     throw e;
   }
   await ctx.db.reading(reading, false);
@@ -203,22 +236,31 @@ async function send(ctx: RouteContext, lang: Lang) {
     if (!isDocType(paper.type)) continue;
     const name = nameOf(paper.type, paper.index, lang);
     try {
-      if (paper.provider_document_id) await ctx.provider.deleteDocument(out.merchant_id, paper.provider_document_id);
-      if (!paper.path || !paper.mime || !paper.path.startsWith(`${paper.id.toLowerCase()}/`)) {
+      // A details-only paper (the provider takes it without a file) goes with its details alone.
+      const withFile = Boolean(paper.path);
+      if (withFile ? !paper.mime || !paper.path!.startsWith(`${paper.id.toLowerCase()}/`) : paper.requires_upload !== false) {
         throw new PaymentDocumentsRefusal(409, WORDS.missing(lang, 1));
       }
-      const bytes = await ctx.storage.get(paper.path);
+      if (paper.provider_document_id) await ctx.provider.deleteDocument(out.merchant_id, paper.provider_document_id);
+      const bytes = withFile ? await ctx.storage.get(paper.path!) : null;
       const answer = await ctx.provider.uploadDocument(out.merchant_id, { type: paper.type, info: paper.details, mime: paper.mime, bytes });
-      await ctx.db.sent(paper.id, answer.id);
+      try {
+        await ctx.db.sent(paper.id, answer.id, paper.path);
+      } catch (e) {
+        // Not recorded as sent (its file changed meanwhile, or the database failed): take this copy back from the
+        // provider, so the next send does not leave two of it there. Best effort; docs/payments-documents.md.
+        await ctx.provider.deleteDocument(out.merchant_id, answer.id).catch(() => undefined);
+        throw e;
+      }
       sent += 1;
     } catch (e) {
-      if (e instanceof ProviderRefusal) throw providerWords(e, lang, name);
+      if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang, name); }
       throw e;
     }
   }
   let reading: MerchantReading;
   try { reading = await ctx.provider.submitForReview(out.merchant_id); } catch (e) {
-    if (e instanceof ProviderRefusal) throw providerWords(e, lang);
+    if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang); }
     throw e;
   }
   await ctx.db.reading(reading, true);
@@ -228,6 +270,7 @@ async function send(ctx: RouteContext, lang: Lang) {
 /** Runs one action. Any failure that is not already in plain words becomes the general one: no raw message leaves. */
 export async function runPaymentDocuments(body: Record<string, unknown>, ctx: RouteContext): Promise<{ status: number; body: Record<string, unknown> }> {
   const lang: Lang = body.language === 'en' ? 'en' : 'ar';
+  const step: Step = body.action === 'file' || body.action === 'refresh' || body.action === 'send' ? body.action : 'save';
   try {
     if (body.action === 'save') return { status: 200, body: await save(body, ctx, lang) };
     if (body.action === 'file') return { status: 200, body: await openFile(body, ctx, lang) };
@@ -235,7 +278,9 @@ export async function runPaymentDocuments(body: Record<string, unknown>, ctx: Ro
     if (body.action === 'send') return { status: 200, body: await send(ctx, lang) };
     return { status: 400, body: { error: WORDS.badRequest(lang), retryable: false } };
   } catch (e) {
-    const refusal = e instanceof PaymentDocumentsRefusal ? e : new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
+    const refusal = e instanceof PaymentDocumentsRefusal ? e
+      : e instanceof DatabaseError ? databaseRefusal(e, lang, step)
+        : new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
     return { status: refusal.status, body: { error: refusal.message, retryable: refusal.retryable, ...(Object.keys(refusal.problems).length ? { problems: refusal.problems } : {}) } };
   }
 }

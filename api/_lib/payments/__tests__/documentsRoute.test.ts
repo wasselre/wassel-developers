@@ -1,10 +1,12 @@
 // /api/payments/documents against a fake payment provider (fakePlatform.ts) and in-memory stand-ins for the database
 // functions and the private bucket. Made-up data only.
 import { describe, expect, it } from 'vitest';
-import { runPaymentDocuments, databaseRefusal, PaymentDocumentsRefusal, type DocumentsDb, type DocumentsStorage, type ToSend } from '../documentsRoute';
+import { readFileSync } from 'node:fs';
+import { runPaymentDocuments, databaseRefusal, DatabaseError, PaymentDocumentsRefusal, type DocumentsDb, type DocumentsStorage, type ToSend } from '../documentsRoute';
 import { platformClient, ProviderRefusal, readingOf, refusalOf, type MerchantReading } from '../platformClient';
 import { fakePlatform, FAKE_KEY, FAKE_ORIGIN } from './fakePlatform';
 import type { DocType } from '../../../../src/lib/payments/documentTypes';
+import { PAPER_MAX_BYTES, SERVER_MAX_BODY_BYTES } from '../../../../src/lib/payments/fileRules';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const PDF = new TextEncoder().encode('%PDF-1.7\n%made up\n');
@@ -16,9 +18,11 @@ const SECRETS = [IBAN, '1000000017', '0500000017', '1990-01-01', FAKE_KEY, 'sk_t
 
 interface Row { id: string; type: DocType; index: number; details: Record<string, string>; path: string | null; mime: string | null; state: 'draft' | 'ready' | 'sent'; provider: string | null }
 
-function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merchant?: string | null; provider?: boolean } = {}) {
+function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merchant?: string | null; provider?: boolean; detailsOnly?: string[] } = {}) {
   const fake = fakePlatform();
-  const merchant = options.merchant === undefined ? fake.create(2).id : options.merchant;
+  const merchant = options.merchant === undefined ? fake.create(2, options.detailsOnly ?? []).id : options.merchant;
+  const alerts: string[] = [];
+  const noUpload = new Set(options.detailsOnly ?? []);
   const rows: Row[] = [];
   const objects = new Map<string, Uint8Array>();
   const readings: Array<{ reading: MerchantReading; sent: boolean }> = [];
@@ -33,31 +37,38 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
       let row = rows.find((r) => r.type === type && r.index === index);
       if (!row) { row = { id: id(), type, index, details: {}, path: null, mime: null, state: 'draft', provider: null }; rows.push(row); }
       const merged = { ...row.details, ...details };
-      if (JSON.stringify(merged) !== JSON.stringify(row.details)) { row.details = merged; row.state = row.path ? 'ready' : 'draft'; }
+      if (JSON.stringify(merged) !== JSON.stringify(row.details) || (row.state === 'draft' && noUpload.has(type))) {
+        row.details = merged; row.state = row.path || noUpload.has(type) ? 'ready' : 'draft';
+      }
       return row.id;
     },
     async fileSet(docId, path, _name, mime) {
       const row = rows.find((r) => r.id === docId);
-      if (!row) throw databaseRefusal({ code: 'WS404' }, 'ar');
-      if (!path.startsWith(`${docId}/`)) throw databaseRefusal({ code: 'WS422' }, 'ar');
+      if (!row) throw new DatabaseError('WS404');
+      if (!path.startsWith(`${docId}/`)) throw new DatabaseError('WS422');
       const old = row.path;
       row.path = path; row.mime = mime; row.state = 'ready';
       return old;
     },
     async file(docId) {
       const row = rows.find((r) => r.id === docId);
-      if (!row?.path) throw databaseRefusal({ code: 'WS404' }, 'ar');
+      if (!row?.path) throw new DatabaseError('WS404');
       return { bucket: 'payment-documents', path: row.path, name: 'paper', mime: row.mime ?? '' };
     },
     async merchant() { return merchant; },
     async toSend(): Promise<ToSend> {
-      if (!merchant) throw databaseRefusal({ code: 'WS409' }, 'ar');
+      if (!merchant) throw new DatabaseError('WS409');
       const missing = required.reduce((n, r) => n + Math.max(0, r.count - rows.filter((x) => x.type === r.type && x.path).length), 0);
       return { merchant_id: merchant, missing, documents: rows.filter((r) => r.state === 'ready').map((r) => ({
-        id: r.id, type: r.type, index: r.index, details: r.details, path: r.path, mime: r.mime, provider_document_id: r.provider })) };
+        id: r.id, type: r.type, index: r.index, details: r.details, path: r.path, mime: r.mime, provider_document_id: r.provider, requires_upload: !noUpload.has(r.type) })) };
     },
-    async sent(docId, providerId) { const row = rows.find((r) => r.id === docId)!; row.state = 'sent'; row.provider = providerId; },
+    async sent(docId, providerId, path) {
+      const row = rows.find((r) => r.id === docId)!;
+      if (row.state !== 'ready' || row.path !== path) throw new DatabaseError('WS404');
+      row.state = 'sent'; row.provider = providerId;
+    },
     async reading(reading, sent) { readings.push({ reading, sent }); },
+    async alert(problem) { alerts.push(problem); },
   };
   const storage: DocumentsStorage = {
     async put(path, bytes) { objects.set(path, bytes); },
@@ -72,7 +83,7 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
     newId: () => { uuid += 1; return `bbbbbbbb-0000-4000-8000-${String(uuid).padStart(12, '0')}`; },
   };
   const run = (body: Record<string, unknown>) => runPaymentDocuments(body, ctx);
-  return { fake, merchant, rows, objects, readings, run, ctx };
+  return { fake, merchant, rows, objects, readings, alerts, run, ctx };
 }
 
 const noSecrets = (value: unknown) => {
@@ -250,6 +261,42 @@ describe('sending to the provider', () => {
     noSecrets(res.body);
   });
 
+  it('a paper the provider takes without a file is sent with its details alone', async () => {
+    const w = world({ detailsOnly: ['vat_certificate'] });
+    await fillAll(w);
+    const res = await w.run({ action: 'save', type: 'vat_certificate', index: 1, details: { number: '300000000000003' } });
+    expect(res.status).toBe(200);
+    expect(w.rows.find((r) => r.type === 'vat_certificate')!.state).toBe('ready');
+    expect((await w.run({ action: 'send' })).status).toBe(200);
+    const vat = w.fake.calls.find((c) => c.method === 'POST' && (c.body as { type?: string })?.type === 'vat_certificate')!.body as Record<string, unknown>;
+    expect(vat.info).toEqual({ number: '300000000000003' });
+    expect('file' in vat).toBe(false);
+    expect(w.rows.find((r) => r.type === 'vat_certificate')!.state).toBe('sent');
+  });
+
+  it('a paper whose file changed during the send is not marked sent, and its copy is taken back from the provider', async () => {
+    const w = world();
+    await fillAll(w);
+    const bank = w.rows.find((r) => r.type === 'bank_iban_certificate')!;
+    const sent = w.ctx.db.sent;
+    w.ctx.db.sent = async (id, providerId, path) => { if (id === bank.id) bank.path = `${bank.id}/changed.png`; return sent(id, providerId, path); };
+    const res = await w.run({ action: 'send', language: 'en' });
+    expect(res.status).toBe(409);
+    expect(String(res.body.error)).toContain('changed while it was being sent');
+    expect(bank.state).toBe('ready');
+    expect(w.fake.merchants.get(w.merchant!)!.documents.some((d) => d.type === 'bank_iban_certificate')).toBe(false);
+  });
+
+  it('a refusal of Wassel\'s own key records one alert and honest words', async () => {
+    const w = world();
+    await fillAll(w);
+    w.fake.force('POST documents', 401);
+    const res = await w.run({ action: 'send', language: 'en' });
+    expect(w.alerts).toEqual(['key_refused']);
+    expect(String(res.body.error)).toContain("contact Wassel's support");
+    expect(String(res.body.error)).not.toContain('has been told');
+  });
+
   it('a provider failure never passes on its words, the key or a detail', async () => {
     const w = world();
     await fillAll(w);
@@ -271,6 +318,35 @@ describe('sending to the provider', () => {
       expect(res.status).toBe(503);
     }
     expect(w.fake.calls).toHaveLength(0);
+  });
+});
+
+describe('database refusals in their own words', () => {
+  it('a concurrent first save, a half-finished save and an unrecorded answer each say what happened', async () => {
+    expect(databaseRefusal({ code: '23505' }, 'en').message).toContain('Someone else just saved');
+    expect(databaseRefusal({ code: 'WS422' }, 'en', 'send').message).toContain('answer was not recorded');
+    expect(databaseRefusal({ code: 'WS422' }, 'en', 'save').message).toContain('Fix them');
+    expect(databaseRefusal({ code: 'WS404' }, 'en', 'send').message).toContain('changed while it was being sent');
+    const w = world();
+    w.ctx.storage.put = async () => { throw new Error('storage down'); };
+    const res = await w.run({ action: 'save', type: 'commercial_registration', details: { number: '7000000001' }, file: { name: 'cr.pdf', data: b64(PDF) }, language: 'en' });
+    expect(res.status).toBe(500);
+    expect(String(res.body.error)).toContain('The details were saved, but the file did not upload');
+    expect(String(res.body.error)).not.toContain('Nothing changed');
+    w.ctx.db.save = async () => { throw new DatabaseError('23505'); };
+    expect(String((await w.run({ action: 'save', type: 'commercial_registration', details: {}, language: 'en' })).body.error)).toContain('Someone else just saved');
+  });
+});
+
+describe('the body limit', () => {
+  it('a 3 MB file with the longest details fits under the app server\'s body cap', () => {
+    const app = readFileSync(new URL('../../../../server/app.ts', import.meta.url), 'utf8');
+    const cap = Number(/export const MAX_BODY_BYTES = ([\d_]+);/.exec(app)?.[1]?.replaceAll('_', ''));
+    expect(cap).toBe(SERVER_MAX_BODY_BYTES);
+    const file = 'A'.repeat(Math.ceil(PAPER_MAX_BYTES / 3) * 4);
+    const details = Object.fromEntries(['name', 'street', 'district', 'building_number', 'secondary_number', 'postal_code', 'city', 'country'].map((k) => [k, 'ش'.repeat(255)]));
+    const body = JSON.stringify({ action: 'save', type: 'owner_address', index: 20, details, file: { name: 'x'.repeat(200) + '.pdf', data: `data:application/pdf;base64,${file}` }, language: 'ar' });
+    expect(Buffer.byteLength(body)).toBeLessThan(cap);
   });
 });
 

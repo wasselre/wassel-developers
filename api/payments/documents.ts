@@ -22,9 +22,9 @@ import {
 } from '../../src/lib/isolation/paymentDocuments.js';
 import { platformClient, type PlatformClient } from '../_lib/payments/platformClient.js';
 import {
-  databaseRefusal, PAYMENT_DOCUMENTS_BUCKET, runPaymentDocuments, type DocumentsDb, type DocumentsStorage, type Lang, type ToSend,
+  DatabaseError, databaseRefusal, PAYMENT_DOCUMENTS_BUCKET, runPaymentDocuments, type DocumentsDb, type DocumentsStorage, type Lang, type ToSend,
 } from '../_lib/payments/documentsRoute.js';
-import { PAPER_MAX_BYTES } from '../../src/lib/payments/fileRules.js';
+import { SERVER_MAX_BODY_BYTES } from '../../src/lib/payments/fileRules.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
 
@@ -54,7 +54,7 @@ async function handler(req: Request): Promise<Response> {
     const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
       if (!service) throw databaseRefusal(null, lang);
       const { data, error } = await service.rpc(fn, { p_auth_uid: user.userId, ...args });
-      if (error) throw databaseRefusal(error, lang);
+      if (error) throw new DatabaseError(error.code ?? '');
       return data as T;
     };
     const db: DocumentsDb = {
@@ -68,7 +68,8 @@ async function handler(req: Request): Promise<Response> {
       file: (id) => rpc('app_payment_document_file', { p_document_id: id }),
       merchant: () => rpc<string | null>('app_payment_account_merchant', {}),
       toSend: () => rpc<ToSend>('app_payment_documents_to_send', {}),
-      sent: async (id, providerId) => { await rpc('app_payment_document_sent', { p_document_id: id, p_provider_document_id: providerId }); },
+      sent: async (id, providerId, path) => { await rpc('app_payment_document_sent', { p_document_id: id, p_provider_document_id: providerId, p_path: path }); },
+      alert: async (problem) => { await rpc('app_payment_documents_alert', { p_problem: problem }); },
       reading: async (reading, sentForReview) => { await rpc('app_payment_account_reading', { p_reading: reading, p_sent_for_review: sentForReview }); },
     };
     const bucket = () => {
@@ -78,11 +79,11 @@ async function handler(req: Request): Promise<Response> {
     const storage: DocumentsStorage = {
       put: async (path, bytes, mime) => {
         const { error } = await bucket().upload(path, bytes, { contentType: mime, upsert: false });
-        if (error) throw databaseRefusal(null, lang);
+        if (error) throw new Error('storage upload failed');
       },
       get: async (path) => {
         const { data, error } = await bucket().download(path);
-        if (error || !data) throw databaseRefusal(null, lang);
+        if (error || !data) throw new Error('storage read failed');
         return new Uint8Array(await data.arrayBuffer());
       },
       remove: async (path) => { await bucket().remove([path]); },
@@ -97,5 +98,6 @@ async function handler(req: Request): Promise<Response> {
   });
 }
 
-// A paper's file travels as base64 inside the JSON body: up to 4 MB of file is about 5.6 MB of body.
-export default isolatedHandler(nodeRoute(handler, { maxBodyBytes: Math.ceil(PAPER_MAX_BYTES * 1.4) + 64 * 1024 }));
+// A paper's file travels as base64 inside the JSON body. nodeRoute's own default cap (2 MB) would refuse a 3 MB file, so
+// this route reads up to the app server's limit, which refuses anything larger before the route runs (server/app.ts).
+export default isolatedHandler(nodeRoute(handler, { maxBodyBytes: SERVER_MAX_BODY_BYTES }));

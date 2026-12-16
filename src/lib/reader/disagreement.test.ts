@@ -132,3 +132,28 @@ describe('business review round 6', () => {
     expect(combineReading([held], [fresh], new Set(['new.pdf']), false, 15)[0]!.flags).toContain('two_prices');
   });
 });
+
+import { withoutFile } from './resume';
+
+describe('known gaps (CEO, 16 Dec)', () => {
+  const one = (values: Partial<ReaderRow['values']>, file: string) => base({ flags: [], alternatives: undefined, values: { ...base().values, ...values }, sources: { code: src(file), model: src(file), kind: src(file), status: src(file), building: src(file), row: src(file) } });
+  it('a later file that gives another model, kind, status, code or building is flagged (gap 1)', () => {
+    const [row] = combineReading([one({ model: 'A', kind: 'شقة', status: 'available', building: 'B1' }, 'a.pdf')], [one({ model: 'B', kind: 'فيلا', status: 'sold', building: 'B2' }, 'b.pdf')], new Set(['b.pdf']), false);
+    expect(row!.flags).toEqual(expect.arrayContaining(['two_models', 'two_kinds', 'two_statuses', 'two_buildings']));
+  });
+  it('the same code written two ways is not a disagreement', () => {
+    const [row] = combineReading([one({ code: '01' }, 'a.pdf')], [one({ code: '1' }, 'b.pdf')], new Set(['b.pdf']), false);
+    expect(row!.flags).not.toContain('two_codes');
+  });
+  it('removing a file takes its values out of the options and drops a flag left with one value (gap 2)', () => {
+    const row = base({ flags: ['listed_on_two_floors'], alternatives: { floor: [{ value: '2', source: src('a.pdf') }, { value: '1', source: src('b.pdf') }] }, decided: ['floor'], sources: { row: src('a.pdf') } });
+    const [left] = withoutFile([row], 'b.pdf');
+    expect(left!.flags).not.toContain('listed_on_two_floors');
+    expect(left!.alternatives).toBeUndefined();
+    expect(left!.decided).toBeUndefined();
+  });
+  it('a flag from an older reading without options is kept when a file is removed', () => {
+    const row = base({ flags: ['two_prices'], alternatives: { floor: [{ value: '2', source: src('a.pdf') }, { value: '1', source: src('b.pdf') }] }, sources: { row: src('a.pdf') } });
+    expect(withoutFile([row], 'b.pdf')[0]!.flags).toContain('two_prices');
+  });
+});

@@ -28,7 +28,7 @@ const fullSources = (row: ReaderRow, field: RowField, t: ReaderText): string =>
  *  each shown in the field's own form: money with the riyal symbol, area in m² (UI review 202b67a07). */
 function optionsFor(row: ReaderRow, field: RowField, t: ReaderText, language: StandardLanguage): { value: string; label: string }[] {
   const shown = (v: string | number): string => (field === 'priceBeforeTax' || field === 'priceWithTax') && Number.isFinite(Number(v))
-    ? money(Number(v), language) : field === 'area' && Number.isFinite(Number(v)) ? `${number(Number(v))} ${language === 'ar' ? 'م²' : 'm²'}` : String(v);
+    ? money(Number(v), language) : field === 'status' ? (t.status[String(v)] ?? String(v)) : field === 'area' && Number.isFinite(Number(v)) ? `${number(Number(v))} ${language === 'ar' ? 'م²' : 'm²'}` : String(v);
   const list = row.alternatives?.[field] ?? [];
   // A flag raised without the other value (older readings, some layouts): the person can still confirm the value read.
   if (!list.length) {
@@ -171,12 +171,14 @@ export function RowEditor({ row, pictures, t, language, onClose, onSave }: {
         </div>
         <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
         {fieldProblem('kind') && <p className="reader__field-problem">{fieldProblem('kind')}</p>}
+        {choice('kind')}
         <Choices
           label={t.fields.status!}
           options={[{ value: '', label: t.noStatus }, ...(['available', 'reserved', 'sold'] as const).map((s) => ({ value: s, label: t.status[s]! }))]}
           value={draft.status ?? ''}
           onChange={(v) => setDraft({ ...draft, status: v })}
         />
+        {choice('status')}
         <Choices
           label={t.include}
           options={[{ value: 'yes', label: t.include }, { value: 'no', label: t.exclude }]}

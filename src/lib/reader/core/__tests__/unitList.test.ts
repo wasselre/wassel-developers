@@ -307,6 +307,21 @@ describe('a price list whose flats are numbered again on every floor', () => {
     expect(units.map((u) => u.perFloor)).toEqual([true, true, false]);
   });
 
+  it('keeps a single number on two floors in an otherwise unique list as one flagged row (a duplex?)', () => {
+    const duplex = [
+      h('Floor', 40), h('Unit', 100), h('Area (sq.m)', 160),
+      r('1', 40, 120), r('D1', 100, 120), r('150', 160, 120),
+      r('2', 40, 135), r('D1', 100, 135), r('150', 160, 135),
+      r('1', 40, 150), r('D2', 100, 150), r('90', 160, 150),
+      r('1', 40, 165), r('D3', 100, 165), r('90', 160, 165),
+      r('1', 40, 180), r('D4', 100, 180), r('90', 160, 180),
+    ];
+    const read = readNamedUnits(pageOf({ text: duplex }), null, facts(duplex), false);
+    expect(read.filter((u) => u.code === 'D1')).toHaveLength(1);
+    expect(read.find((u) => u.code === 'D1')?.notes).toContain('number_repeats_by_floor');
+    expect(read.some((u) => u.perFloor)).toBe(false);
+  });
+
   it('leaves a code that already carries its floor keyed by the code alone', () => {
     const coded = [
       h('Floor', 40), h('Unit', 100), h('Area (sq.m)', 160),

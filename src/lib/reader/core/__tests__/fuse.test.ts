@@ -29,6 +29,25 @@ const plot = (plotNumber: string, typeCode: string): Plot => ({
 
 const source = (fileId: string, p: PageResult): SourcePage => ({ fileId, page: p });
 
+describe('fuse: a price list numbered again on every floor', () => {
+  const unit = (floor: string, areaM2: number, price: number) => ({
+    building: 'A', code: '1', floor, model: null, kind: null, bedrooms: null, areaM2, areaPrinted: `Area: ${areaM2}`, price,
+    printed: `${floor} | 1 | ${areaM2}`, box: box(0, 0, 1, 1), source: 'table' as const, notes: [], perFloor: true,
+  });
+
+  it('keeps one unit per floor, each with its own floor\'s area', () => {
+    const list = fuse([source('f', page(1, { units: [unit('12', 40.5, 1000000), unit('11', 38, 990000)] }))]);
+    expect(list.map((u) => u.data.floor).sort()).toEqual(['11', '12']);
+    const eleven = list.find((u) => u.data.floor === '11');
+    expect(eleven?.data.unit_area).toBe(38);
+    expect(eleven?.evidence.unit_area?.every((e) => !String(e.printed).includes('40.5'))).toBe(true);
+    // The area readings kept with the unit come from its own row only.
+    const readings = (eleven?.data.area_readings ?? []) as Array<{ value: number }>;
+    expect(readings.length).toBeGreaterThan(0);
+    expect(readings.every((r) => r.value === 38)).toBe(true);
+  });
+});
+
 describe('fuse: unit layout sheets', () => {
   it('proposes one unit per listed apartment, with evidence', () => {
     const [unit] = fuse([source('f', page(4, { layout: layout() }))]);

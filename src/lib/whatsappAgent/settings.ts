@@ -226,6 +226,35 @@ export function openingLineProblem(text: string): 'too_long' | 'link' | 'number'
   return null;
 }
 
+const WORD_SPLIT = /[\s\p{P}\p{S}]+/u;
+/** A word as names are compared: lower case, no Arabic marks or tatweel, one alef, ه for ة, ي for ى. */
+const foldWord = (word: string): string => word.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+/** The words of the catalogue's project names (each name holds its Arabic and English form), folded. */
+export function nameWords(names: Iterable<string | null | undefined>): Set<string> {
+  const out = new Set<string>();
+  for (const name of names) for (const word of (name ?? '').split(WORD_SPLIT)) if (/[\u0621-\u064AA-Za-z]/.test(word)) out.add(foldWord(word));
+  return out;
+}
+/**
+ * The language of the customer's own words in a message: the one most of them are in. A word with an Arabic letter
+ * is Arabic, a word of two or more Latin letters is English; numbers and single letters count for neither, and so
+ * does a word of a project's name (`names`, from nameWords): a project named in the other language never decides
+ * («ابي Sky Garden Tower» is Arabic, «Hi, prices in صفا 78?» English). Equal counts: the first such word's language.
+ * Null when no word of the customer's own is left.
+ */
+export function ownWordsLanguage(text: string, names: ReadonlySet<string> = new Set()): Language | null {
+  let ar = 0, en = 0, first: Language | null = null;
+  for (const word of text.split(WORD_SPLIT)) {
+    const lang: Language | null = /[\u0621-\u064A]/.test(word) ? 'ar' : /[A-Za-z]{2,}/.test(word) ? 'en' : null;
+    if (!lang || names.has(foldWord(word))) continue;
+    first ??= lang;
+    if (lang === 'ar') ar++; else en++;
+  }
+  return ar === en ? first : ar > en ? 'ar' : 'en';
+}
+/** ownWordsLanguage without a catalogue, Arabic when the message has no words. */
+export const textLanguage = (text: string): Language => ownWordsLanguage(text) ?? 'ar';
+
 /** The language of this reply: the manager's choice, then the customer's own. */
 export function replyLanguage(choice: LanguageChoice, customer: Language): Language {
   return choice === 'both' ? customer : choice;

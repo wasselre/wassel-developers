@@ -9,7 +9,7 @@ import { prepareSearch } from './prepare.js';
 import { ISO_DATE } from './dates.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import {
-  DEFAULT_ASSISTANT_SETTINGS, openingLine, refusedClaimsIn, replyLanguage,
+  DEFAULT_ASSISTANT_SETTINGS, openingLine, refusedClaimsIn, replyLanguage, textLanguage, nameWords, ownWordsLanguage,
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
 import { isStopConfirmation } from '../../../src/lib/whatsappAgent/builtInWords.js';
@@ -51,19 +51,32 @@ export type Generate = (request: {
     fallback?: { from: string | null; to: string | null; category: string | null };
 }>;
 
-export function languageOf(text: string): Language { return /[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar'; }
+/** The customer's language in one message: most of their words (textLanguage). */
+export const languageOf = (text: string): Language => textLanguage(text);
 const MEDIA_PLACEHOLDER = /\[MEDIA_UNTRANSCRIBED\]/g;
+/** A person wrote in this chat, then gave it back, and the assistant has not written since. */
+export function handedBackNow(ctx: Pick<AgentContext, 'resumed_at' | 'messages'>): boolean {
+    const at = ctx.resumed_at ? Date.parse(ctx.resumed_at) : NaN;
+    if (!Number.isFinite(at))
+        return false;
+    return ctx.messages.some(m => m.role === 'human' && Date.parse(m.at) <= at) && !ctx.messages.some(m => m.role === 'agent' && Date.parse(m.at) > at);
+}
+const HANDED_BACK_AGAIN = 'handed_back: the colleague gave this chat back to you and is no longer answering. The customer\'s messages since the colleague\'s last message are unanswered: answer them now in one short reply. Do not answer <no_reply>.';
+
 /**
- * The chat's language: the customer's latest message that has words in it. A voice note or file nobody
- * has read is a placeholder, not English, so it is skipped. Arabic when nothing says otherwise.
+ * The chat's language: the customer's latest message with words of their own in it (ownWordsLanguage). The words of
+ * the catalogue's project names do not count, so a message that only names a project keeps the chat's language from
+ * the messages before it. A voice note or file nobody has read is a placeholder, not English, so it is skipped.
+ * Arabic when nothing says otherwise.
  */
-export function chatLanguage(messages: ReadonlyArray<{ role: string; text: string }>): Language {
+export function chatLanguage(messages: ReadonlyArray<{ role: string; text: string }>, projectNames: Iterable<string | null | undefined> = []): Language {
+    const names = nameWords(projectNames);
     for (const message of [...messages].reverse()) {
         if (message.role !== 'customer')
             continue;
-        const words = message.text.replace(MEDIA_PLACEHOLDER, '');
-        if (/[ء-ي]/.test(words) || /[A-Za-z]{2,}/.test(words))
-            return languageOf(words);
+        const own = ownWordsLanguage(message.text.replace(MEDIA_PLACEHOLDER, ''), names);
+        if (own)
+            return own;
     }
     return 'ar';
 }
@@ -323,13 +336,16 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     // in this chat are handed over explicitly.
     const lastCompany = [...ctx.messages].reverse().find(m => m.role !== 'customer');
     const companyQuestions = ctx.messages.filter(m => m.role !== 'customer' && /[؟?]/.test(m.text)).slice(-6).map(m => m.text.slice(0, 300));
-    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify(dropEmpty({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), ...(memory && (cut || gap) ? { history_gap: 'Some messages between memory and history are not shown.' } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}) })) }];
+    // A person wrote, then gave the chat back, and the assistant has not spoken since (lab D4, 16 Dec): without being
+    // told, the model read the colleague's message as theirs to answer and stayed silent on the customer's questions.
+    const handedBack = handedBackNow(ctx);
+    const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify(dropEmpty({ now: ctx.now, language, ...(memory ? { memory: { summary: memory.summary, facts: memory.facts } } : {}), ...(memory && (cut || gap) ? { history_gap: 'Some messages between memory and history are not shown.' } : {}), history, ...(lastCompany ? { last_company_message: { from: lastCompany.role === 'agent' ? 'assistant' : 'colleague', text: lastCompany.text.slice(0, 600) } } : {}), ...(companyQuestions.length ? { company_already_asked: companyQuestions } : {}), known_projects: knownProjects, ...(preparedSearch ? { prepared_search: preparedSearch } : {}), calls: ctx.calls.map(c => (c.summary ? { ...c, transcript: undefined } : { ...c, transcript: c.transcript?.slice(0, 800) })), profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: askedQuestions(ctx.asked, companyQuestions), sent_projects: ctx.sent_projects, ...(ctx.staff_sent?.projects.length || ctx.staff_sent?.media.images || ctx.staff_sent?.media.documents || ctx.staff_sent?.media.videos || ctx.staff_sent?.media.location_links ? { staff_sent: ctx.staff_sent } : {}), ...(ctx.client_interest?.length ? { client_interest: ctx.client_interest } : {}), pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow, ...(refusalSaid ? { refusal_already_sent: true } : {}), ...(relayTurn ? { trigger: 'colleague_answer' } : {}), ...(handedBack ? { handed_back: true } : {}) })) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
     // Prompt in three parts, stable first so the prompt cache reuses the longest start: core rules (same
     // for every company), tool guidance (same while the tool list is), then this company's settings.
     const system = joinPromptParts([coreRules(), toolGuidance(cameBack ? AGENT_TOOLS.filter(t => t.name !== 'end_conversation') : AGENT_TOOLS), companyPart(settings, company, rules, ctx.renting === true)]);
     const wireTools = (cameBack ? WIRE_TOOLS.filter(t => t.name !== 'end_conversation') : WIRE_TOOLS) as typeof WIRE_TOOLS;
-    let rewritten = false;
+    let rewritten = false, askedAgain = false;
     const finish = (reply: string): AgentPlan => {
         // A relay turn's reply is the relay: its answers are used even if the model did not say so,
         // so the next turn does not pass them on again.
@@ -398,6 +414,12 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             if (notBuying)
                 return make(notBuyingSent(ctx) ? null : (notBuying.kind === 'handoff' && notBuying.intent === 'rent' ? RENTING_LINE : NOT_BUYING_LINE)[language]);
             if (reply === '<no_reply>' || !reply) {
+                // Handed back: the customer's messages since the colleague are the assistant's to answer. Asked once more.
+                if (handedBack && !relayTurn && !rewritten && !askedAgain) {
+                    askedAgain = true;
+                    messages.push({ role: 'user', content: HANDED_BACK_AGAIN });
+                    continue;
+                }
                 if (!relayTurn) {
                     reservationNet();
                     return make(null, { opening: lead });

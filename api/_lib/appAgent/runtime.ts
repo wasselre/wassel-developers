@@ -31,7 +31,7 @@ export function contextFromSnapshot(raw: AgentContext & {
     const fields = ['preferred_unit_type', 'budget', 'preferred_area', 'preferred_bedrooms', 'purchase_objective', 'preferred_readiness', 'preferred_amenities'];
     // A unit code read aloud in a voice note is written as a code (12 Dec): «يو صفر 2 1 4» → U-0214.
     const messages = readableMessages(raw.messages);
-    return { ...raw, messages, language: chatLanguage(messages), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
+    return { ...raw, messages, language: chatLanguage(messages, (raw.projects ?? []).map(p => p.name)), profiles: profiles.map(p => ({ id: p.id, name: p.name, preferences: Object.fromEntries(fields.map(key => [key, (p.id === activeId ? d : p.data)[key] ?? null])) })) };
 }
 /** The memory update of one saved turn, with the time it may take. It never throws. */
 export type MemoryWork = (budgetMs?: number) => Promise<unknown>;
@@ -392,7 +392,7 @@ export async function runAssistantTry(svc: SupabaseClient, id: string, generate?
         return;
     try {
         const context: AgentContext = {
-            session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: chatLanguage(claim.messages),
+            session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: chatLanguage(claim.messages, (claim.projects ?? []).map(p => p.name)),
             messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
             calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
             projects: claim.projects, units: claim.units, unavailable_units: claim.unavailable_units ?? [], company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,

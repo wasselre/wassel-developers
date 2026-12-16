@@ -12,12 +12,14 @@ import { WhatsAppPreview } from '@/components/ui/standard/WhatsAppPreview';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
 import type { TryApi } from '@/lib/whatsappAgent/client';
-import { HANDOVER_TRIGGERS, REFUSED_TOPICS, replyLanguage, openingLine, type AssistantSettings } from '@/lib/whatsappAgent/settings';
+import { HANDOVER_TRIGGERS, REFUSED_TOPICS, replyLanguage, openingLine, textLanguage, type AssistantSettings } from '@/lib/whatsappAgent/settings';
 import { STOP_CONFIRMATION_TEXT } from '@/lib/whatsappAgent/builtInWords';
 import { firstPreRule, fixedLine, greetingReply, type AssistantRules, type PreRule } from '@/lib/whatsappAgent/rules';
 import { SettingsCard, type T } from './parts';
 
-const languageOf = (text: string): 'ar' | 'en' => (/[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar');
+// The plain count: this screen has no catalogue, so a project's name counts like the customer's own words
+// (the assistant itself leaves the names out: chatLanguage in api/_lib/appAgent/brain.ts).
+const languageOf = textLanguage;
 
 /** What the rule means and what goes to the customer, in the manager's words. */
 export function describeRule(rule: PreRule, t: T, ar: boolean, settings: AssistantSettings, rules: AssistantRules, company: PublicCompanyProfile, text: string, wroteBefore: boolean):

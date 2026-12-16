@@ -122,7 +122,7 @@ await check('signed-in people cannot write the tables, read the details or a pat
   const grants = await q(`SELECT p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
       has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc FROM pg_proc p WHERE p.proname LIKE 'app_payment_%' ORDER BY 1`);
   assert.deepEqual(grants.map((g) => [g.proname, g.auth, g.anon, g.svc]), [
-    ['app_payment_account_link', false, false, true], ['app_payment_account_reading', false, false, true],
+    ['app_payment_account_link', false, false, true], ['app_payment_account_merchant', false, false, true], ['app_payment_account_reading', false, false, true],
     ['app_payment_document_file', false, false, true], ['app_payment_document_file_set', false, false, true],
     ['app_payment_document_save', false, false, true], ['app_payment_document_sent', false, false, true],
     ['app_payment_documents_may', true, false, true], ['app_payment_documents_read', true, false, true],
@@ -223,7 +223,10 @@ await check('every read masks the ID number, IBAN, date of birth, mobile and a p
 
 await check('provider answers are written by the service only, keep plain codes and the Nafath link only while waiting', async () => {
   await refusal(`SELECT app_payment_documents_to_send($1)`, [OWNER_AUTH], 'WS409');
+  assert.equal(await scalar(`SELECT app_payment_account_merchant($1)`, [VIEWER_AUTH]), null);
   await q(`SELECT app_payment_account_link($1)`, [MERCHANT]);
+  assert.equal(await scalar(`SELECT app_payment_account_merchant($1)`, [VIEWER_AUTH]), MERCHANT);
+  await refusal(`SELECT app_payment_account_merchant($1)`, [AGENT_AUTH], 'WS403');
   await reading(OWNER_AUTH, {
     status: 'missing_docs', reasons: ['bank_account_not_matching', 'Robert"); DROP', 'app_missing_refund_policy'], documents_complete: false,
     required_documents: [{ type: 'commercial_registration', required_count: 1 }, { type: 'bank_iban_certificate', required_count: 1 }, { type: 'owner_id', required_count: 2 }],

@@ -24,7 +24,8 @@ export const CHECK_GROUPS = {
           'src/pages/PropertyManagement/TodayPage.tsx', 'src/pages/PropertyManagement/MaintenancePage.tsx'],
       },
       money: {
-        screens: ['imports', 'ejar', 'finance', 'papers', 'rent'],
+        // ejar-send: the lease's «إرسال العقد إلى إيجار» step (src/dev/screens/property/ejarSendFixture.tsx).
+        screens: ['imports', 'ejar', 'ejar-send', 'finance', 'papers', 'rent'],
         pages: ['src/pages/PropertyManagement/ImportPage.tsx', 'src/pages/PropertyManagement/pmImportDesign.tsx',
           'src/pages/PropertyManagement/EjarPage.tsx', 'src/pages/PropertyManagement/FinancePage.tsx',
           'src/pages/PropertyManagement/PapersPage.tsx', 'src/pages/PropertyManagement/papersDesign.tsx',

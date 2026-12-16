@@ -344,6 +344,15 @@ await check('M4: a lease changed after its draft was made is refused until the s
   assert.equal(await svcRefusal('app_pm_ejar_journey_cancel_claim', { lease_id: S.three.lease, actor: U.boss }), 'ejar_send_submitted');
   const read = await call(U.boss, 'app_pm_ejar_journey', S.three.lease);
   assert.equal(read.cancellable, false); assert.equal(read.mode, 'connector');
+  // N2: a lost submit counts as submitted: a new lease version is a warning, and the run reads Ejar (no dead end).
+  const cur = await scalar(`select current_version_id from app_pm_leases where id = $1`, [S.three.lease]);
+  const newer = await scalar(`insert into app_pm_lease_versions(lease_id, version_no, starts_on, ends_on, annual_rent, payment_cycle, status)
+    select lease_id, version_no + 1, starts_on, ends_on, annual_rent + 500, payment_cycle, 'approved' from app_pm_lease_versions where id = $1 returning id`, [cur]);
+  await db.query(`update app_pm_leases set current_version_id = $2 where id = $1`, [S.three.lease, newer]);
+  const c3 = await svc('app_pm_ejar_journey_claim', { lease_id: S.three.lease, actor: U.boss });
+  assert.equal(c3.version_changed_after_submit, true);
+  assert.equal(c3.journey.attempting, 'submit');
+  await svc('app_pm_ejar_journey_release', { id: c3.journey.id, token: c3.token });
 });
 
 await check('a lease registered by hand is never sent; manual mode registers by hand as before', async () => {

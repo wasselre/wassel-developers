@@ -6,6 +6,7 @@ import {PmImportContext} from '@/pages/PropertyManagement/pmImportDesign';
 import {importFixture} from './importFixture';
 import EjarPage from '@/pages/PropertyManagement/EjarPage';
 import {ejarFixture} from './ejarFixture';
+import {EJAR_SEND_STATES, EjarSendPreview, type EjarSendState} from './ejarSendFixture';
 import TodayPage from '@/pages/PropertyManagement/TodayPage';
 import {todayFixture} from './todayFixture';
 import MaintenancePage from '@/pages/PropertyManagement/MaintenancePage';
@@ -201,7 +202,7 @@ function Preview() {
       <PreviewPage narrow={narrow} lang={lang}>
           <PmPapersContext.Provider value={paperDepth.api}><EjarApiContext.Provider value={recordPapersApi}><BuildingsApiContext.Provider value={buildingsDepth.api}><PmApiContext.Provider value={api}><UnitPartsApiContext.Provider value={unitParts}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
-              <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
+              <Route path="*" element={params.get('screen')==='ejar-send'?<EjarSendPreview state={(EJAR_SEND_STATES as readonly string[]).includes(params.get('send')??'')?params.get('send') as EjarSendState:'none'} ar={lang==='ar'}/>:params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
           </PreviewTaskBoundary></PropertyAuthority></UnitPartsApiContext.Provider></PmApiContext.Provider></BuildingsApiContext.Provider></EjarApiContext.Provider></PmPapersContext.Provider>
       </PreviewPage>

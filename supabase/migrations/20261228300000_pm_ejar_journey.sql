@@ -6,7 +6,7 @@
 --   step sent and not yet confirmed (`attempting`, so a lost answer is read back from Ejar and never sent twice), why it
 --   stopped, and the PDF once saved. Server only (service role), like the office link.
 -- * app_pm_ejar_send_target(lease): under the caller's own access (pm.ejar.send and the lease's visibility), who asks.
--- * app_pm_ejar_journey_claim / _save / _pdf: service role only. The claim checks the lease can go (office linked, ready
+-- * app_pm_ejar_journey_claim / _save / _pdf / _release / _cancel_claim: service role only. Sending is connected mode only. The claim checks the lease can go (office linked, ready
 --   apart from the brokerage agreement, not registered by hand, no other send running), takes a short lock and gives the
 --   server what to send. The save keeps each step; on registration it writes the lease's Ejar number. The PDF save
 --   keeps the registered contract's PDF exactly once as a lease paper (item_key 'ejar_contract').
@@ -85,8 +85,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); ws uuid := app_private.pm_ws(); actor uuid := app_private.lz_uuid(p->>'actor');
   fees text := p->>'fees_paid_by'; l public.app_pm_leases; o public.app_pm_ejar_office; j public.app_pm_ejar_journeys;
   v public.app_pm_lease_versions; u public.app_pm_units; b public.app_pm_buildings; r jsonb; on_day date; tok uuid := gen_random_uuid();
-  iban public.app_pm_ejar_ibans; owners jsonb; tenants jsonb; sending boolean;
+  iban public.app_pm_ejar_ibans; owners jsonb; tenants jsonb; sending boolean; fees_open boolean; changed_after_submit boolean := false;
 BEGIN
+  -- Sending is connected mode only: in manual mode the Ejar log is exactly as before.
+  IF coalesce(app_private.pm_settings()->>'ejar_mode', 'manual') = 'manual' THEN
+    RAISE EXCEPTION 'ejar_mode_manual: Ejar is in manual mode: record the steps taken on Ejar''s site in the Ejar log' USING ERRCODE = 'WS409';
+  END IF;
   SELECT * INTO l FROM public.app_pm_leases WHERE id = app_private.lz_uuid(p->>'lease_id') AND workspace_id = ws FOR UPDATE;
   IF l.id IS NULL THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
   SELECT * INTO o FROM public.app_pm_ejar_office WHERE workspace_id = ws;
@@ -102,20 +106,34 @@ BEGIN
   IF j.id IS NULL AND l.ejar_number IS NOT NULL THEN RAISE EXCEPTION 'ejar_already_on_ejar: This lease already has its Ejar number' USING ERRCODE = 'WS409'; END IF;
   IF j.lock_until > now() THEN RAISE EXCEPTION 'ejar_send_running: This lease is being sent to Ejar now' USING ERRCODE = 'WS409'; END IF;
 
-  -- Until the contract is submitted the lease must still be ready (apart from the brokerage agreement, which the send
-  -- checks on Ejar itself), and who pays Ejar's fee is chosen with the send.
-  sending := j.id IS NULL OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit');
-  IF sending THEN
-    IF coalesce(fees, '') NOT IN ('brokerage_office', 'lessor') THEN RAISE EXCEPTION 'ejar_fees_payer: Choose who pays Ejar''s fee' USING ERRCODE = 'WS422'; END IF;
-    r := app_private.pm_ejar_readiness(l);
-    IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') x WHERE x->>'level' = 'error' AND x->>'code' <> 'brokerage_agreement_missing') THEN
-      RAISE EXCEPTION 'ejar_not_ready: The lease still lacks details Ejar needs' USING ERRCODE = 'WS409';
-    END IF;
-  END IF;
-
   SELECT * INTO v FROM public.app_pm_lease_versions WHERE id = l.current_version_id;
   IF v.id IS NULL THEN
     SELECT * INTO v FROM public.app_pm_lease_versions WHERE lease_id = l.id AND status NOT IN ('rejected', 'superseded') ORDER BY version_no DESC LIMIT 1;
+  END IF;
+
+  -- Until the contract is submitted the lease must still be ready (apart from the brokerage agreement, which the send
+  -- checks on Ejar itself; and the start date when the draft already exists, since a draft keeps its dates).
+  sending := j.id IS NULL OR j.status = 'archived' OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit');
+  -- A draft carries the version it was made from. A changed lease is never sent half old, half new: before submit the
+  -- send is cancelled and sent again; after submit a change is made through Ejar's own amendment.
+  IF j.id IS NOT NULL AND j.contract_id IS NOT NULL AND j.status <> 'archived' AND j.version_id IS DISTINCT FROM v.id THEN
+    IF sending THEN
+      RAISE EXCEPTION 'ejar_lease_changed: The lease changed after the draft was made: cancel this send and send again' USING ERRCODE = 'WS409';
+    END IF;
+    changed_after_submit := true;
+  END IF;
+  -- Who pays Ejar's fee is chosen until the terms are on Ejar, then kept with the version that was sent.
+  fees_open := j.id IS NULL OR j.status = 'archived' OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee')
+    OR (j.step = 'terms' AND j.attempting IS NULL);
+  IF fees_open AND coalesce(fees, '') NOT IN ('brokerage_office', 'lessor') THEN
+    RAISE EXCEPTION 'ejar_fees_payer: Choose who pays Ejar''s fee' USING ERRCODE = 'WS422';
+  END IF;
+  IF sending THEN
+    r := app_private.pm_ejar_readiness(l);
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') x WHERE x->>'level' = 'error' AND x->>'code' <> 'brokerage_agreement_missing'
+                AND NOT (x->>'code' = 'start_not_future' AND j.contract_id IS NOT NULL AND j.status <> 'archived')) THEN
+      RAISE EXCEPTION 'ejar_not_ready: The lease still lacks details Ejar needs' USING ERRCODE = 'WS409';
+    END IF;
   END IF;
   SELECT * INTO u FROM public.app_pm_units WHERE id = l.pm_unit_id;
   SELECT * INTO b FROM public.app_pm_buildings WHERE id = u.building_id;
@@ -144,11 +162,13 @@ BEGIN
     PERFORM app_private.pm_ejar_journey_log(j, 'ejar_send_started', '{}'::jsonb);
   ELSE
     UPDATE public.app_pm_ejar_journeys SET lock_token = tok, lock_until = now() + interval '3 minutes', requested_by = coalesce(actor, requested_by),
-      fees_paid_by = CASE WHEN sending THEN fees ELSE fees_paid_by END, updated_at = now() WHERE id = j.id RETURNING * INTO j;
+      fees_paid_by = CASE WHEN fees_open THEN fees ELSE fees_paid_by END,
+      version_id = CASE WHEN contract_id IS NULL OR status = 'archived' THEN v.id ELSE version_id END,
+      updated_at = now() WHERE id = j.id RETURNING * INTO j;
   END IF;
 
   RETURN jsonb_build_object('token', tok, 'bo_uuid', o.bo_uuid, 'journey', app_private.pm_ejar_journey_state(j),
-    'pdf_path', 'pm-ejar/' || j.pdf_file_id || '.pdf',
+    'pdf_path', 'pm-ejar/' || j.pdf_file_id || '.pdf', 'version_changed_after_submit', changed_after_submit,
     'known_contract_ids', (SELECT coalesce(jsonb_agg(x.contract_id), '[]'::jsonb) FROM public.app_pm_ejar_journeys x
                             WHERE x.workspace_id = ws AND x.id <> j.id AND x.contract_id IS NOT NULL),
     'package', jsonb_build_object(
@@ -169,6 +189,41 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, app_private,
   VALUES (j.workspace_id, j.requested_by, 'system', 'lease', j.lease_id,
     (SELECT l.pm_unit_id FROM public.app_pm_leases l WHERE l.id = j.lease_id), p_action,
     coalesce(p_details, '{}'::jsonb) || jsonb_build_object('journey_id', j.id)) $$;
+
+-- ---------------------------------------------------------------- the end of a run: the lock only
+-- {id, token}. Never touches the step, Ejar's ids or the write in flight: those are what the journey last saved.
+CREATE FUNCTION public.app_pm_ejar_journey_release(p_payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb);
+BEGIN
+  UPDATE public.app_pm_ejar_journeys SET lock_token = NULL, lock_until = NULL
+   WHERE id = app_private.lz_uuid(p->>'id') AND workspace_id = app_private.pm_ws() AND lock_token = app_private.lz_uuid(p->>'token');
+  RETURN jsonb_build_object('ok', true, 'released', FOUND);
+END $$;
+
+-- ---------------------------------------------------------------- closing a send that cannot go on
+-- {lease_id, actor}. Takes the lock and says whether an Ejar draft is to be archived first; the server then saves the
+-- send as cancelled (app_pm_ejar_journey_save), which writes the history line. A contract already submitted is settled
+-- on Ejar (the parties approve or reject it; a change goes through Ejar's amendment), so it is not cancelled here.
+CREATE FUNCTION public.app_pm_ejar_journey_cancel_claim(p_payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); ws uuid := app_private.pm_ws(); l public.app_pm_leases; j public.app_pm_ejar_journeys;
+  o public.app_pm_ejar_office; tok uuid := gen_random_uuid();
+BEGIN
+  SELECT * INTO l FROM public.app_pm_leases WHERE id = app_private.lz_uuid(p->>'lease_id') AND workspace_id = ws FOR UPDATE;
+  IF l.id IS NULL THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
+  SELECT * INTO j FROM public.app_pm_ejar_journeys WHERE lease_id = l.id AND status <> 'cancelled' FOR UPDATE;
+  IF j.id IS NULL THEN RAISE EXCEPTION 'ejar_send_none: This lease has no send to Ejar to cancel' USING ERRCODE = 'WS404'; END IF;
+  IF j.lock_until > now() THEN RAISE EXCEPTION 'ejar_send_running: This lease is being sent to Ejar now' USING ERRCODE = 'WS409'; END IF;
+  IF j.status = 'registered' OR (j.status <> 'archived' AND j.step IN ('awaiting_parties', 'document', 'done')) THEN
+    RAISE EXCEPTION 'ejar_send_submitted: The contract is already submitted on Ejar; its parties approve or reject it there, and a change goes through Ejar''s amendment' USING ERRCODE = 'WS409';
+  END IF;
+  SELECT * INTO o FROM public.app_pm_ejar_office WHERE workspace_id = ws;
+  UPDATE public.app_pm_ejar_journeys SET lock_token = tok, lock_until = now() + interval '3 minutes',
+    requested_by = coalesce(app_private.lz_uuid(p->>'actor'), requested_by), updated_at = now() WHERE id = j.id RETURNING * INTO j;
+  RETURN jsonb_build_object('token', tok, 'bo_uuid', o.bo_uuid, 'journey', app_private.pm_ejar_journey_state(j),
+    'draft', j.contract_id IS NOT NULL AND j.status <> 'archived' AND o.bo_uuid IS NOT NULL);
+END $$;
 
 -- ---------------------------------------------------------------- each step, as the server reaches it
 -- {id, token, step, status, attempting, contract_id, contract_number, last_write_at, entities, refusal, release}
@@ -234,7 +289,11 @@ BEGIN
     RAISE EXCEPTION 'ejar_pdf: The PDF from Ejar is empty or too large' USING ERRCODE = 'WS422';
   END IF;
   SELECT * INTO l FROM public.app_pm_leases WHERE id = j.lease_id;
-  by_ := coalesce(j.requested_by, j.created_by, l.created_by);
+  -- The file belongs to a system owner, who already sees every paper, so the sender gains no access outside the lease's
+  -- rule (a sender who later stops seeing the lease stops seeing its contract). Only a company without a system owner
+  -- falls back to the sender (docs/ejar-connector.md, not done).
+  by_ := coalesce((SELECT so.user_id FROM public.app_system_owners so JOIN public.users u ON u.id = so.user_id WHERE u.is_active ORDER BY so.user_id LIMIT 1),
+    j.requested_by, j.created_by, l.created_by);
   IF by_ IS NULL THEN RAISE EXCEPTION 'ejar_pdf: Nobody is named for this send' USING ERRCODE = 'WS409'; END IF;
   -- A property paper (origin property_management) never goes to File AI; named, it opens only by the lease's rule.
   INSERT INTO public.files(id, uploaded_by_user_id, owner_user_id, original_name, title, mime_type, size_bytes, storage_bucket, storage_path,
@@ -264,11 +323,14 @@ BEGIN
   RETURN jsonb_build_object('status', j.status, 'step', j.step, 'contract_number', j.contract_number,
     'archive_by', CASE WHEN j.contract_id IS NOT NULL AND j.step IN ('contract', 'units', 'parties', 'financial', 'rent', 'rental_fee', 'terms', 'submit')
       THEN j.last_write_at + interval '7 days' END,
-    'refusal', CASE WHEN j.refusal IS NULL THEN NULL ELSE jsonb_build_object('code', j.refusal->>'code', 'step', j.refusal->>'step',
+    'refusal', CASE WHEN j.refusal IS NULL THEN NULL ELSE jsonb_build_object('code', j.refusal->>'code', 'step', j.refusal->>'step', 'next', j.refusal->>'next',
       'owners', (SELECT coalesce(jsonb_agg(CASE WHEN app_private.pm_party_visible(x) THEN app_private.pm_party_name(x) END), '[]'::jsonb)
         FROM public.app_pm_parties x WHERE x.id IN (SELECT app_private.lz_uuid(e) FROM jsonb_array_elements_text(coalesce(j.refusal->'owner_party_ids', '[]'::jsonb)) e)),
       'ejar', j.refusal->'ejar') END,
-    'pdf_saved', j.pdf_saved_at IS NOT NULL, 'sending', coalesce(j.lock_until > now(), false), 'updated_at', j.updated_at,
+    'pdf_saved', j.pdf_saved_at IS NOT NULL, 'pdf_pending', j.status = 'registered' AND j.pdf_saved_at IS NULL,
+    'fees_needed', j.status = 'archived' OR j.step IN ('brokerage', 'contract', 'units', 'parties', 'financial', 'rent', 'rental_fee') OR (j.step = 'terms' AND j.attempting IS NULL),
+    'cancellable', j.status <> 'registered' AND (j.status = 'archived' OR j.step NOT IN ('awaiting_parties', 'document', 'done')),
+    'sending', coalesce(j.lock_until > now(), false), 'updated_at', j.updated_at,
     'can', jsonb_build_object('send', app_private.pm_holds('pm.ejar.send')));
 END $$;
 
@@ -454,8 +516,9 @@ END $$;
 
 -- ---------------------------------------------------------------- the manual log in connected mode (A9)
 -- 20261124110000's function. Only `start` changes: renew, amend and terminate are recorded by hand whatever ejar_mode
--- says (as before); registering by hand is refused in connected mode for a linked office (send the lease from Wassel),
--- and while a send of the lease is open, so a lease is never registered twice. In manual mode registering is as before.
+-- says (as before); in connected mode registering by hand is refused for a linked office (send the lease from Wassel)
+-- and while a send of the lease is open, so a lease is never registered twice. Manual mode is exactly as before; the
+-- lease row is locked so registering by hand cannot race a send's claim.
 CREATE OR REPLACE FUNCTION public.app_pm_ejar_action(p_action text, p_payload jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE p jsonb := coalesce(p_payload, '{}'::jsonb); ws uuid := app_private.pm_ws(); actor uuid := app_private.pm_actor();
@@ -483,7 +546,8 @@ BEGIN
     IF coalesce(p->>'mode', 'manual') <> 'manual' THEN
       RAISE EXCEPTION 'ejar_connector_unavailable: There is no Ejar connection yet; record the steps you take on Ejar''s site' USING ERRCODE = 'WS409';
     END IF;
-    SELECT * INTO l FROM public.app_pm_leases WHERE id = app_private.lz_uuid(p->>'lease_id') AND workspace_id = ws;
+    -- The lease row is locked, as a send's claim locks it, so registering by hand and a send never race.
+    SELECT * INTO l FROM public.app_pm_leases WHERE id = app_private.lz_uuid(p->>'lease_id') AND workspace_id = ws FOR UPDATE;
     IF l.id IS NULL OR NOT app_private.pm_lease_visible(l) THEN RAISE EXCEPTION 'lease_not_found: This lease is not available' USING ERRCODE = 'WS404'; END IF;
     IF coalesce(p->>'operation', '') NOT IN ('register_contract', 'renew', 'amend', 'terminate') THEN RAISE EXCEPTION 'ejar_operation: Choose the Ejar step' USING ERRCODE = 'WS422'; END IF;
     IF p->>'operation' = 'register_contract' THEN
@@ -492,7 +556,8 @@ BEGIN
          AND EXISTS (SELECT 1 FROM public.app_pm_ejar_office x WHERE x.workspace_id = ws AND x.activation_status = 'approved' AND x.bo_uuid IS NOT NULL) THEN
         RAISE EXCEPTION 'ejar_register_by_send: This office is linked to Ejar: send the lease to Ejar from Wassel instead of recording it by hand' USING ERRCODE = 'WS409';
       END IF;
-      IF EXISTS (SELECT 1 FROM public.app_pm_ejar_journeys x WHERE x.lease_id = l.id AND x.status NOT IN ('cancelled', 'archived')) THEN
+      IF coalesce(app_private.pm_settings()->>'ejar_mode', 'manual') <> 'manual'
+         AND EXISTS (SELECT 1 FROM public.app_pm_ejar_journeys x WHERE x.lease_id = l.id AND x.status NOT IN ('cancelled', 'archived')) THEN
         RAISE EXCEPTION 'ejar_send_open: This lease is being sent to Ejar from Wassel; it cannot also be registered by hand' USING ERRCODE = 'WS409';
       END IF;
     END IF;
@@ -556,9 +621,10 @@ END $$;
 
 REVOKE ALL ON FUNCTION app_private.pm_ejar_journey_state(public.app_pm_ejar_journeys), app_private.pm_ejar_journey_log(public.app_pm_ejar_journeys, text, jsonb)
   FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.app_pm_ejar_journey_claim(jsonb), public.app_pm_ejar_journey_save(jsonb), public.app_pm_ejar_journey_pdf(jsonb)
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_pm_ejar_journey_claim(jsonb), public.app_pm_ejar_journey_save(jsonb), public.app_pm_ejar_journey_pdf(jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.app_pm_ejar_journey_claim(jsonb), public.app_pm_ejar_journey_save(jsonb), public.app_pm_ejar_journey_pdf(jsonb),
+  public.app_pm_ejar_journey_release(jsonb), public.app_pm_ejar_journey_cancel_claim(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_pm_ejar_journey_claim(jsonb), public.app_pm_ejar_journey_save(jsonb), public.app_pm_ejar_journey_pdf(jsonb),
+  public.app_pm_ejar_journey_release(jsonb), public.app_pm_ejar_journey_cancel_claim(jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.app_pm_ejar_send_target(uuid), public.app_pm_ejar_journey(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_send_target(uuid), public.app_pm_ejar_journey(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION app_private.pm_ejar_readiness(public.app_pm_leases), app_private.file_pm_visible(uuid) FROM PUBLIC, anon;

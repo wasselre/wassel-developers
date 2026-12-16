@@ -13,7 +13,8 @@
  *   `pm.ejar.send`;
  * - `send_lease`: sends one lease as one job (journey.ts), under `pm.ejar.send`: the brokerage agreement first,
  *   then the contract's steps, then, once Ejar registers it, its PDF on the lease. Each call goes as far as Ejar allows
- *   and resumes from the saved step; the state is kept by service-role functions (migration 20261228300000).
+ *   and resumes from the saved step; the state is kept by service-role functions (migration 20261228300000);
+ * - `cancel_send`: closes a send not yet submitted (archiving its Ejar draft), under `pm.ejar.send`.
  * Nothing here approves for a party or moves money.
  */
 import { EjarClient } from './client';
@@ -22,8 +23,8 @@ import type { EjarConnection } from './transport';
 import { draftArchive, runLeaseJourney, type LeaseJourneyRefusal, type LeaseJourneyState, type LeasePackage, type LeasePerson } from './journey';
 import type { BillingType, CreateContractInput, EjarFeesPaidBy } from './types';
 
-export type EjarRouteAction = 'activate' | 'check_link' | 'contract_status' | 'send_lease';
-export const EJAR_ROUTE_ACTIONS: readonly EjarRouteAction[] = ['activate', 'check_link', 'contract_status', 'send_lease'];
+export type EjarRouteAction = 'activate' | 'check_link' | 'contract_status' | 'send_lease' | 'cancel_send';
+export const EJAR_ROUTE_ACTIONS: readonly EjarRouteAction[] = ['activate', 'check_link', 'contract_status', 'send_lease', 'cancel_send'];
 
 /** The database calls the route makes. `caller` runs as the signed-in person; `service` as the server. */
 export interface EjarRouteDb {
@@ -103,6 +104,7 @@ export async function runEjarAction(action: string, body: Record<string, unknown
     if (action === 'activate') return await activate(deps);
     if (action === 'check_link') return await checkLink(deps);
     if (action === 'send_lease') return await sendLease(body, deps);
+    if (action === 'cancel_send') return await cancelSend(body, deps);
     return await contractStatus(body, deps);
   } catch (e) {
     if (e instanceof EjarDbRefusal) return fail(e.httpStatus, e.code);
@@ -190,7 +192,7 @@ interface DbJourney {
 interface DbPerson { party_id: string; name: string; kind: 'person' | 'organisation'; id_type: LeasePerson['idType'] | null; id_number: string | null;
   birth_date?: string | null; birth_date_type?: 'hijri' | 'gregorian' | null; org_registration_date?: string | null }
 interface DbClaim {
-  token: string; bo_uuid: string; pdf_path: string; journey: DbJourney; known_contract_ids: string[] | null;
+  token: string; bo_uuid: string; pdf_path: string; journey: DbJourney; known_contract_ids: string[] | null; version_changed_after_submit?: boolean;
   package: { contract: CreateContractInput; property_id: string; unit_ids: string[]; unit_rent: number | string; billing_type: BillingType;
     deposit: number | string; iban: { iban_number: string; alias_name: string } | null; owners: DbPerson[]; tenants: DbPerson[]; fees_paid_by: EjarFeesPaidBy };
 }
@@ -237,13 +239,9 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** What the screen is told of a send: no Ejar ids, no identity numbers. */
-function journeyView(s: LeaseJourneyState, now: Date) {
-  return {
-    status: s.status, step: s.step, contract_number: s.contractNumber, pdf_saved: s.pdfSaved,
-    archive_by: draftArchive(s, now)?.archiveBy ?? null,
-    refusal: s.refusal ? { code: s.refusal.code, step: s.refusal.step ?? null, owners: s.refusal.owners ?? [] } : null,
-  };
+/** The send as the caller may see it (app_pm_ejar_journey, under their own access: owners named only when visible). */
+async function journeyRead(deps: EjarRouteDeps, leaseId: string): Promise<Record<string, unknown> | null> {
+  try { return (await deps.db.caller('app_pm_ejar_journey', { p_lease: leaseId })) as Record<string, unknown>; } catch { return null; }
 }
 
 async function sendLease(body: Record<string, unknown>, deps: EjarRouteDeps): Promise<EjarRouteResult> {
@@ -267,21 +265,56 @@ async function sendLease(body: Record<string, unknown>, deps: EjarRouteDeps): Pr
       await deps.db.service('app_pm_ejar_journey_pdf', { p_payload: { id: s.id, token: claim.token, path: claim.pdf_path, size: pdf.byteLength, sha256: await sha256(pdf) } });
     },
   };
-  let state = journeyFromDb(claim.journey);
-  let warnings: Array<Record<string, unknown>> = [];
+  let warnings: Array<Record<string, unknown>> = claim.version_changed_after_submit ? [{ code: 'lease_changed_after_submit' }] : [];
+  let state: LeaseJourneyState;
   try {
-    const out = await runLeaseJourney({ office: client.forOffice(claim.bo_uuid), pkg: packageFromDb(claim.package), state, store, knownContractIds: claim.known_contract_ids ?? [], now });
+    const out = await runLeaseJourney({ office: client.forOffice(claim.bo_uuid), pkg: packageFromDb(claim.package), state: journeyFromDb(claim.journey), store,
+      knownContractIds: claim.known_contract_ids ?? [], now });
     state = out.state;
-    warnings = out.warnings;
+    warnings = [...warnings, ...out.warnings];
   } finally {
-    // Release the lease for the next send; a crash leaves the lock to run out (3 minutes) and the saved step to resume.
-    await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb(state, claim.token, true) }).catch(() => undefined);
+    // Only the lock is released: the step, Ejar's ids and the write in flight stay as the journey last saved them, so a
+    // send stopped half way (a database or storage failure, a crash) resumes from there and never makes a second draft.
+    await deps.db.service('app_pm_ejar_journey_release', { p_payload: { id: claim.journey.id, token: claim.token } }).catch(() => undefined);
   }
-  const view = journeyView(state, now());
+  const view = (await journeyRead(deps, target.lease_id)) ?? { status: state.status, step: state.step, contract_number: state.contractNumber, pdf_saved: state.pdfSaved,
+    archive_by: draftArchive(state, now())?.archiveBy ?? null, refusal: state.refusal ? { code: state.refusal.code, step: state.refusal.step ?? null, next: state.refusal.next ?? null, owners: [] } : null };
   const code = state.refusal?.code;
-  if (state.status === 'refused' && code === 'ejar_brokerage_missing') return fail(409, 'ejar_brokerage_missing', { owners: state.refusal?.owners ?? [], journey: view });
+  const owners = ((view.refusal as { owners?: Array<string | null> } | null)?.owners ?? []).filter((n): n is string => !!n);
+  if (state.status === 'refused' && code === 'ejar_brokerage_missing') return fail(409, 'ejar_brokerage_missing', { owners, journey: view });
   if (state.status === 'refused' && code === 'ejar_refused') return fail(502, 'ejar_refused', { ejar: state.refusal?.ejar, journey: view });
   if (state.status === 'refused' || state.status === 'archived') return fail(409, code ?? 'ejar_refused', { journey: view });
-  if (state.status === 'failed') return fail(code === 'ejar_refused_locally' ? 422 : 503, code ?? 'ejar_unavailable', { journey: view, ejar: state.refusal?.ejar });
+  if (state.status === 'failed') {
+    return code === 'ejar_refused_locally' ? fail(422, code, { journey: view, ejar: state.refusal?.ejar }) : fail(503, code ?? 'ejar_unavailable', { journey: view });
+  }
   return { status: 200, body: { ok: true, journey: view, warnings } };
+}
+
+/**
+ * Closes a send that cannot go on (the lease changed, a draft a person must look at): an Ejar draft it made is archived
+ * first, so nothing is left behind, then the send is marked cancelled and the next send starts afresh. A contract
+ * already submitted is Ejar's to settle (approve, reject or amend there), so it is not cancelled here.
+ */
+async function cancelSend(body: Record<string, unknown>, deps: EjarRouteDeps): Promise<EjarRouteResult> {
+  const leaseId = typeof body.leaseId === 'string' ? body.leaseId : '';
+  if (!UUID.test(leaseId)) return fail(400, 'lease_required');
+  const target = (await deps.db.caller('app_pm_ejar_send_target', { p_lease: leaseId })) as { lease_id: string; actor: string };
+  const claim = (await deps.db.service('app_pm_ejar_journey_cancel_claim', { p_payload: { lease_id: target.lease_id, actor: target.actor } })) as
+    { token: string; bo_uuid: string; journey: DbJourney; draft: boolean };
+  const state = journeyFromDb(claim.journey);
+  try {
+    if (claim.draft && state.contractId) {
+      const client = platform(deps);
+      if (!(client instanceof EjarClient)) return client;
+      try { await client.forOffice(claim.bo_uuid).archiveDraft(state.contractId); } catch (e) {
+        // Already archived or no longer a draft on Ejar: nothing to undo. Ejar not answering: nothing changes here.
+        if (!(e instanceof EjarError) || e.kind === 'unavailable' || e.kind === 'rate_limited' || e.kind === 'auth') throw e;
+      }
+    }
+    await deps.db.service('app_pm_ejar_journey_save', { p_payload: journeyToDb({ ...state, status: 'cancelled', attempting: null,
+      refusal: { code: 'ejar_send_cancelled', step: state.step, next: 'send_again' } }, claim.token, true) });
+  } finally {
+    await deps.db.service('app_pm_ejar_journey_release', { p_payload: { id: claim.journey.id, token: claim.token } }).catch(() => undefined);
+  }
+  return { status: 200, body: { ok: true, journey: (await journeyRead(deps, target.lease_id)) ?? { status: 'none' } } };
 }

@@ -92,6 +92,8 @@ const FLOOR_TOKENS: Record<string, string> = {
   // The bare words the reader core and the app itself use: «ارضي», «اول», «ثاني», «الروف» (release review RV-7).
   'ارضي': 'G', 'أرضي': 'G', 'اول': '1', 'أول': '1', 'ثاني': '2', 'ثالث': '3', 'رابع': '4', 'خامس': '5', 'سادس': '6', 'سابع': '7', 'ثامن': '8', 'تاسع': '9', 'عاشر': '10',
   'الروف': 'R', 'روف': 'R', 'سطح': 'R',
+  // "The top floor": its number is the building's highest floor, worked out from the other units (CEO, 16 Dec; Obour).
+  'الأخير': 'T', 'الاخير': 'T', 'أخير': 'T', 'اخير': 'T', 'الأخيرة': 'T', 'الاخيرة': 'T', top: 'T', 'top floor': 'T', last: 'T', 'last floor': 'T',
 };
 // Floors 11 to 23 in words, with and without «ال» (release review RV-8): «الحادي عشر», «ثاني عشر», «العشرون», «الثالث والعشرون».
 const ORDINAL_UNITS = ['حادي', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع'];

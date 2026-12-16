@@ -76,6 +76,9 @@ export interface VisionUnit {
   box?: { x0: number; y0: number; x1: number; y1: number } | null;
   /** True when the row's price column says it includes tax. */
   price_includes_tax?: boolean | null;
+  /** Set when the price was taken from the table's price column, not given by the AI for this row
+   *  (core/priceColumn.ts): 'checked' when area × the printed price per m² gives it, else 'unchecked'. */
+  price_from_column?: 'checked' | 'unchecked';
 }
 
 export interface FileResult {

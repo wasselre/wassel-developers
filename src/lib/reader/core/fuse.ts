@@ -12,7 +12,12 @@ import type { Evidence, Explanation, PageRoute } from './types.ts';
 import { differs } from './shared/disagree.ts';
 import type { AreaEvidence, AreaReading, RoomMeasurement } from './shared/areas.ts';
 import { isVoidLabel, twinKinds, type Room } from './geometry/rooms.ts';
-import type { PageResult, VisionCounts } from './pipeline.ts';
+import type { PageResult, VisionCounts, VisionUnit } from './pipeline.ts';
+
+/** A price taken from the table's price column (core/priceColumn.ts): a note when area × price per m² confirms it,
+ *  a flag for a person when it does not. */
+const priceColumnNotes = (row: VisionUnit): string[] =>
+  row.price_from_column === 'checked' ? ['price_from_column'] : row.price_from_column === 'unchecked' ? ['price_column_unchecked'] : [];
 import type { FloorFacts } from './extract/floorPlan.ts';
 import { floorOfNumber, type PrintedValue, type UnitSheetFacts } from './extract/unitSheet.ts';
 import { floorOfCode } from './extract/unitList.ts';
@@ -1163,7 +1168,7 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
           naturalKey,
           data: incoming,
           evidence: { ...Object.fromEntries(fields.map((key) => [key, [evidence]])), ...roomEvidence },
-          conflicts: ['read_by_ai', ...(expanded ? ['stack_range_expanded'] : []), ...(counted?.notes ?? []), ...(inTwoFiles ? ['number_in_two_files'] : [])],
+          conflicts: ['read_by_ai', ...(expanded ? ['stack_range_expanded'] : []), ...(counted?.notes ?? []), ...(inTwoFiles ? ['number_in_two_files'] : []), ...priceColumnNotes(row)],
         });
         continue;
       }
@@ -1174,6 +1179,7 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
         if (current === null || current === undefined || current === '' || (Array.isArray(current) && !current.length)) {
           known.data[key] = value;
           known.evidence[key] = roomEvidence[key] ?? [evidence];
+          if (key === 'total_price') for (const n of priceColumnNotes(row)) if (!known.conflicts.includes(n)) known.conflicts.push(n);
         } else if (key === 'total_price' && current !== value && !known.conflicts.includes('two_prices')) {
           known.conflicts.push('two_prices');
           known.evidence[key] = [...(known.evidence[key] ?? []), { ...evidence, value }];

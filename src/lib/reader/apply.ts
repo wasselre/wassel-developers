@@ -13,10 +13,12 @@ import { ROW_FIELDS, type ReaderRow, type RowField, type RowSource, type RowStat
 /** The app's unit kinds; shops and offices are read but are not among them yet. */
 export const APP_UNIT_TYPES = ['شقة', 'دور', 'فيلا', 'تاون هاوس', 'دبلكس', 'بنتهاوس'] as const;
 
-/** The floor in the app's own spellings: «ارضي», a plain number, «الروف»; anything else is kept and flagged. */
-export function appFloor(floor: string | null): { value: string | null; known: boolean } {
+/** The floor in the app's own spellings: «ارضي», a plain number, «الروف»; anything else is kept and flagged.
+ *  «الأخير» / "top floor" is kept and marked `top`: applyRules turns it into the building's highest floor. */
+export function appFloor(floor: string | null): { value: string | null; known: boolean; top?: boolean } {
   if (!floor) return { value: null, known: true };
   const token = floorToken(floor);
+  if (token === 'T') return { value: floor, known: false, top: true };
   if (token === 'G') return { value: 'ارضي', known: true };
   if (token === 'R') return { value: 'الروف', known: true };
   if (/^\d+$/.test(token)) return { value: String(Number(token)), known: Number(token) >= 1 && Number(token) <= 23 };
@@ -132,6 +134,8 @@ export function storedValues(data: Record<string, unknown>): RowValues {
 export const DISAGREEMENT_FIELDS: Readonly<Record<string, readonly RowField[]>> = {
   listed_on_two_floors: ['floor'], listed_with_two_areas: ['area'], two_room_counts: ['bedrooms', 'bathrooms'], two_prices: ['priceBeforeTax', 'priceWithTax'],
   two_models: ['model'], two_kinds: ['kind'], two_statuses: ['status'], two_codes: ['code'], two_buildings: ['building'],
+  // A price taken from the table's column that area × price per m² does not confirm: settled when the person confirms it.
+  price_column_unchecked: ['priceBeforeTax', 'priceWithTax'],
 };
 /** A disagreement is settled when every field it is about that two sources gave (or, without alternatives, any of its
  *  fields) was picked or typed by the person (business review B1: a flagged unit can be saved after a decision). */
@@ -197,13 +201,27 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
   const needCode = rows.filter((r) => !r.values.code && !r.edits.code && !matchedCode.has(r.key));
   const generated = numberUnits(needCode.map((r) => ({ building: r.edits.building ?? r.values.building, floor: r.edits.floor ?? r.values.floor, model: r.edits.model ?? r.values.model })), rules, takenCodes);
   const generatedByKey = new Map(needCode.map((r, i) => [r.key, generated[i]!]));
+  // «الأخير» / "top floor" = the highest numbered floor read or saved for the same building.
+  const topFloor = new Map<string, number>();
+  const noteFloor = (building: unknown, floor: unknown): void => {
+    const f = appFloor(typeof floor === 'string' ? floor : floor == null ? null : String(floor));
+    if (!f.known || !f.value || !/^\d+$/.test(f.value)) return;
+    const b = norm(building);
+    topFloor.set(b, Math.max(topFloor.get(b) ?? 0, Number(f.value)));
+  };
+  for (const r of rows) noteFloor(r.edits.building ?? r.values.building, r.edits.floor ?? r.values.floor);
+  for (const u of existing) noteFloor(u.data.building_number, u.data.floor);
   return rows.map((row) => {
     const values: RowValues = { ...row.values };
-    const calculated = new Set<RowField>(row.calculated.filter((f) => f !== 'priceBeforeTax' && f !== 'priceWithTax' && f !== 'code'));
+    const calculated = new Set<RowField>(row.calculated.filter((f) => f !== 'priceBeforeTax' && f !== 'priceWithTax' && f !== 'code' && f !== 'floor'));
     const flags = row.flags.filter((f) => f !== 'floor_not_in_list' && f !== 'sold_or_reserved_in_file');
     const floor = appFloor(values.floor);
-    values.floor = floor.value;
-    if (!floor.known) flags.push('floor_not_in_list');
+    const top = floor.top ? topFloor.get(norm(row.edits.building ?? values.building)) : undefined;
+    if (top !== undefined) { values.floor = String(top); calculated.add('floor'); }
+    else {
+      values.floor = floor.value;
+      if (!floor.known) flags.push('floor_not_in_list');   // also «الأخير» when no other floor of that building is known
+    }
     const keptFlags = flags.filter((f) => f !== 'possible_duplicate');
     flags.length = 0;
     flags.push(...keptFlags);

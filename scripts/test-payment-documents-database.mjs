@@ -129,7 +129,7 @@ await check('signed-in people cannot write the tables, read the details or a pat
   const grants = await q(`SELECT p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
       has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc FROM pg_proc p WHERE p.proname LIKE 'app_payment_%' ORDER BY 1`);
   assert.deepEqual(grants.map((g) => [g.proname, g.auth, g.anon, g.svc]), [
-    ['app_payment_account_link', false, false, true], ['app_payment_account_merchant', false, false, true], ['app_payment_account_reading', false, false, true],
+    ['app_payment_account_link', false, false, true], ['app_payment_account_merchant', false, false, true], ['app_payment_account_opening', false, false, true], ['app_payment_account_reading', false, false, true],
     ['app_payment_document_file', false, false, true], ['app_payment_document_file_set', false, false, true],
     ['app_payment_document_save', false, false, true], ['app_payment_document_sent', false, false, true],
     ['app_payment_documents_alert', false, false, true], ['app_payment_documents_may', true, false, true], ['app_payment_documents_read', true, false, true],
@@ -312,8 +312,16 @@ await check('a refresh, never the send\'s own answer, dates the review a sent pa
 });
 
 await check('a provider problem leaves one system alert with its kind only', async () => {
-  await q(`SELECT app_payment_documents_alert($1, 'key_refused')`, [VIEWER_AUTH]);
-  assert.deepEqual(await q(`SELECT kind, severity, detail FROM system_alerts`), [{ kind: 'payment_documents_provider', severity: 'error', detail: { problem: 'key_refused' } }]);
+  assert.equal(await scalar(`SELECT app_payment_documents_alert($1, 'key_refused')`, [VIEWER_AUTH]), true);
+  assert.equal(await scalar(`SELECT app_payment_documents_alert($1, 'not_found')`, [VIEWER_AUTH]), true);
+  assert.deepEqual(await q(`SELECT kind, severity, detail FROM system_alerts ORDER BY id`), [
+    { kind: 'payment_documents_provider', severity: 'error', detail: { problem: 'key_refused' } },
+    { kind: 'payment_documents_provider', severity: 'error', detail: { problem: 'not_found' } }]);
+  // When the alert could not be written, the answer says so (the page then says to contact support).
+  await q(`ALTER TABLE system_alerts RENAME TO system_alerts_away`);
+  await q(`CREATE OR REPLACE FUNCTION app_private.lz_alert(p_kind text, p_severity text, p_detail jsonb) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END $$`);
+  await q(`CREATE TABLE system_alerts(id bigserial, kind text, severity text, detail jsonb, created_at timestamptz DEFAULT now())`);
+  assert.equal(await scalar(`SELECT app_payment_documents_alert($1, 'refused')`, [VIEWER_AUTH]), false);
   await refusal(`SELECT app_payment_documents_alert($1, 'anything else')`, [VIEWER_AUTH], 'WS400');
   await refusal(`SELECT app_payment_documents_alert($1, 'key_refused')`, [AGENT_AUTH], 'WS403');
 });
@@ -328,6 +336,11 @@ await check('the CR and VAT numbers come from the Company profile, when saved an
   const by = (t, i = 1) => out.documents.find((d) => d.type === t && d.index === i);
   assert.deepEqual(by('commercial_registration').details, { number: '1000000009' });
   assert.deepEqual(by('vat_certificate', 2).details, { number: '300000000000003' });
+  // Sent: the paper keeps the profile number it went with, so a later profile change can be told.
+  const crRow = by('commercial_registration');
+  await q(`SELECT app_payment_document_sent($1, $2, $3, $4)`, [OWNER_AUTH, crRow.id, 'cccccccc-0000-4000-8000-000000000003', crRow.path]);
+  assert.deepEqual(await scalar(`SELECT details FROM app_payment_account_documents WHERE id = $1`, [crRow.id]), { number: '1000000009' });
+  await q(`UPDATE app_payment_account_documents SET state = 'ready' WHERE id = $1`, [crRow.id]);
   await q(`UPDATE app_company_profile SET commercial_registration = 'not a CR'`);
   const again = await scalar(`SELECT app_payment_documents_to_send($1)`, [OWNER_AUTH]);
   assert.deepEqual(again.documents.find((d) => d.type === 'commercial_registration').details, {});
@@ -336,15 +349,20 @@ await check('the CR and VAT numbers come from the Company profile, when saved an
   assert.deepEqual(page.company, { commercial_registration: 'not a CR', vat_number: '300000000000003' });
 });
 
-await check('who signs is saved by the service for an editor, and never deletes a paper', async () => {
+await check('who signs is answered before opening, read by the opening step, and fixed once the account is opened', async () => {
+  await refusal(`SELECT app_payment_signatory_save($1, 'power_of_attorney', 2)`, [OWNER_AUTH], 'WS409');
+  await q(`UPDATE app_payment_account SET provider_merchant_id = NULL`);
   const before = Number(await scalar(`SELECT count(*) FROM app_payment_account_documents`));
   await q(`SELECT app_payment_signatory_save($1, 'power_of_attorney', 2)`, [OWNER_AUTH]);
   assert.deepEqual((await q(`SELECT signatory_type, signatory_count FROM app_payment_account`))[0], { signatory_type: 'power_of_attorney', signatory_count: 2 });
+  assert.deepEqual(await scalar(`SELECT app_payment_account_opening()`), { signatory: 'power_of_attorney', signatory_count: 2 });
   await q(`SELECT app_payment_signatory_save($1, 'owner', 3)`, [OWNER_AUTH]);
   assert.deepEqual((await q(`SELECT signatory_type, signatory_count FROM app_payment_account`))[0], { signatory_type: 'owner', signatory_count: 1 });
   assert.equal(Number(await scalar(`SELECT count(*) FROM app_payment_account_documents`)), before);
   await refusal(`SELECT app_payment_signatory_save($1, 'someone', 1)`, [OWNER_AUTH], 'WS422');
   await refusal(`SELECT app_payment_signatory_save($1, 'owner', 1)`, [VIEWER_AUTH], 'WS403');
+  assert.deepEqual(await scalar(`SELECT app_payment_account_opening()`), { signatory: 'owner', signatory_count: null });
+  await q(`SELECT app_payment_account_link($1)`, [MERCHANT]);
   await as(VIEWER_AUTH);
   const page = await asRole('authenticated', () => scalar(`SELECT app_payment_documents_read()`));
   assert.equal(page.account.signatory_type, 'owner');

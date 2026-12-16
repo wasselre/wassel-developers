@@ -58,7 +58,8 @@ export interface DocumentsDb {
   reading(reading: MerchantReading, sentForReview: boolean): Promise<void>;
   signatory(type: 'owner' | 'commercial_contract' | 'power_of_attorney', count: number): Promise<void>;
   /** One system alert for Wassel's team, with the kind of problem only. */
-  alert(problem: 'key_refused' | 'refused' | 'unreadable'): Promise<void>;
+  /** True only when the alert was written. */
+  alert(problem: 'key_refused' | 'refused' | 'unreadable' | 'not_found'): Promise<boolean>;
 }
 
 export interface DocumentsStorage {
@@ -96,8 +97,16 @@ export const WORDS = {
   providerDetails: (l: Lang, name: string) => say(l, `رفض مزود الدفع بيانات «${name}». راجعها ثم أرسل. ما أُرسل قبله محفوظ.`, `The payment provider refused the details of "${name}". Check them, then send. What was sent before it is kept.`),
   providerBusy: (l: Lang) => say(l, 'مزود الدفع مشغول الآن. لم يضع شيء؛ أعد المحاولة بعد دقيقة.', 'The payment provider is busy. Nothing was lost; try again in a minute.'),
   providerDown: (l: Lang) => say(l, 'لم نصل إلى مزود الدفع. لم يضع شيء؛ أعد المحاولة.', 'We could not reach the payment provider. Nothing was lost; try again.'),
-  providerKey: (l: Lang) => say(l, 'رفض مزود الدفع اتصال وصل. سجّلنا تنبيهاً لفريق وصل؛ إن استمر فتواصل مع دعم وصل. ما حفظته باقٍ هنا.', "The payment provider refused Wassel's connection. We recorded an alert for Wassel's team; if it continues, contact Wassel's support. What you saved stays here."),
-  providerRefused: (l: Lang) => say(l, 'رفض مزود الدفع الطلب. سجّلنا تنبيهاً لفريق وصل؛ إن تكرر فتواصل مع دعم وصل. ما حفظته باقٍ هنا.', "The payment provider refused the request. We recorded an alert for Wassel's team; if it happens again, contact Wassel's support. What you saved stays here."),
+  // "We recorded an alert" only when the alert was written; otherwise only "contact Wassel's support".
+  providerKey: (l: Lang, alerted: boolean) => say(l,
+    `رفض مزود الدفع اتصال وصل. ${alerted ? 'سجّلنا تنبيهاً لفريق وصل؛ إن استمر فتواصل مع دعم وصل.' : 'تواصل مع دعم وصل.'} ما حفظته باقٍ هنا.`,
+    `The payment provider refused Wassel's connection. ${alerted ? "We recorded an alert for Wassel's team; if it continues, contact Wassel's support." : "Contact Wassel's support."} What you saved stays here.`),
+  providerRefused: (l: Lang, alerted: boolean) => say(l,
+    `رفض مزود الدفع الطلب. ${alerted ? 'سجّلنا تنبيهاً لفريق وصل؛ إن تكرر فتواصل مع دعم وصل.' : 'تواصل مع دعم وصل.'} ما حفظته باقٍ هنا.`,
+    `The payment provider refused the request. ${alerted ? "We recorded an alert for Wassel's team; if it happens again, contact Wassel's support." : "Contact Wassel's support."} What you saved stays here.`),
+  providerNotFound: (l: Lang, alerted: boolean) => say(l,
+    `لا يجد مزود الدفع حساب الدفع المربوط بشركتكم. ${alerted ? 'سجّلنا تنبيهاً لفريق وصل؛ إن استمر فتواصل مع دعم وصل.' : 'تواصل مع دعم وصل.'} ما حفظته باقٍ هنا.`,
+    `The payment provider cannot find the payment account linked to your company. ${alerted ? "We recorded an alert for Wassel's team; if it continues, contact Wassel's support." : "Contact Wassel's support."} What you saved stays here.`),
   noFile: (l: Lang) => say(l, 'هذا المستند بلا ملف.', 'This paper has no file.'),
   failed: (l: Lang) => say(l, 'لم يكتمل الطلب. لم يتغير شيء؛ أعد المحاولة.', 'The request did not complete. Nothing changed; try again.'),
 } as const;
@@ -121,19 +130,19 @@ export function databaseRefusal(error: { code?: string } | null | undefined, lan
   return new PaymentDocumentsRefusal(500, WORDS.failed(lang), true);
 }
 
-/** The provider refused Wassel itself, or answered unreadably: one system alert, best effort, never the failure. */
-async function alertFor(e: ProviderRefusal, ctx: RouteContext): Promise<void> {
-  const problem = e.problem === 'key_refused' || e.problem === 'refused' || e.problem === 'unreadable' ? e.problem : null;
-  if (problem) await ctx.db.alert(problem).catch(() => undefined);
-}
-
-function providerWords(e: ProviderRefusal, lang: Lang, name = ''): PaymentDocumentsRefusal {
+/**
+ * A provider refusal in plain words. When it is about Wassel itself (its key, the linked account not found, an
+ * unreadable or refused answer), one system alert first, best effort; the words say it was recorded only if it was.
+ */
+async function providerRefusal(e: ProviderRefusal, ctx: RouteContext, lang: Lang, name = ''): Promise<PaymentDocumentsRefusal> {
   if (e.problem === 'file_type') return new PaymentDocumentsRefusal(422, WORDS.providerFile(lang, name));
   if (e.problem === 'details') return new PaymentDocumentsRefusal(422, WORDS.providerDetails(lang, name));
   if (e.problem === 'busy') return new PaymentDocumentsRefusal(503, WORDS.providerBusy(lang), true);
   if (e.problem === 'unavailable') return new PaymentDocumentsRefusal(502, WORDS.providerDown(lang), true);
-  if (e.problem === 'key_refused') return new PaymentDocumentsRefusal(502, WORDS.providerKey(lang));
-  return new PaymentDocumentsRefusal(502, WORDS.providerRefused(lang));
+  const alerted = await ctx.db.alert(e.problem).catch(() => false);
+  if (e.problem === 'key_refused') return new PaymentDocumentsRefusal(502, WORDS.providerKey(lang, alerted));
+  if (e.problem === 'not_found') return new PaymentDocumentsRefusal(502, WORDS.providerNotFound(lang, alerted));
+  return new PaymentDocumentsRefusal(502, WORDS.providerRefused(lang, alerted));
 }
 
 /** Base64 (optionally a data: URL) to bytes, refusing anything over the size limit before decoding it. */
@@ -216,7 +225,7 @@ async function refresh(ctx: RouteContext, lang: Lang) {
   if (!ctx.provider) throw new PaymentDocumentsRefusal(503, WORDS.stopped(lang));
   let reading: MerchantReading;
   try { reading = await ctx.provider.readMerchant(merchant); } catch (e) {
-    if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang); }
+    if (e instanceof ProviderRefusal) throw await providerRefusal(e, ctx, lang);
     throw e;
   }
   await ctx.db.reading(reading, false);
@@ -260,13 +269,13 @@ async function send(ctx: RouteContext, lang: Lang) {
       }
       sent += 1;
     } catch (e) {
-      if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang, name); }
+      if (e instanceof ProviderRefusal) throw await providerRefusal(e, ctx, lang, name);
       throw e;
     }
   }
   let reading: MerchantReading;
   try { reading = await ctx.provider.submitForReview(out.merchant_id); } catch (e) {
-    if (e instanceof ProviderRefusal) { await alertFor(e, ctx); throw providerWords(e, lang); }
+    if (e instanceof ProviderRefusal) throw await providerRefusal(e, ctx, lang);
     throw e;
   }
   await ctx.db.reading(reading, true);

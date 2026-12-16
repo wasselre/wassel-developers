@@ -18,10 +18,11 @@ const SECRETS = [IBAN, '1000000017', '0500000017', '1990-01-01', FAKE_KEY, 'sk_t
 
 interface Row { id: string; type: DocType; index: number; details: Record<string, string>; path: string | null; mime: string | null; state: 'draft' | 'ready' | 'sent'; provider: string | null }
 
-function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merchant?: string | null; provider?: boolean; detailsOnly?: string[] } = {}) {
+function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merchant?: string | null; provider?: boolean; detailsOnly?: string[]; alertWorks?: boolean } = {}) {
   const fake = fakePlatform();
   const merchant = options.merchant === undefined ? fake.create(2, options.detailsOnly ?? []).id : options.merchant;
   const alerts: string[] = [];
+  const alertWorks = options.alertWorks ?? true;
   const signatories: Array<[string, number]> = [];
   const noUpload = new Set(options.detailsOnly ?? []);
   const rows: Row[] = [];
@@ -69,7 +70,7 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
       row.state = 'sent'; row.provider = providerId;
     },
     async reading(reading, sent) { readings.push({ reading, sent }); },
-    async alert(problem) { alerts.push(problem); },
+    async alert(problem) { alerts.push(problem); return alertWorks; },
     async signatory(type, count) { signatories.push([type, count]); },
   };
   const storage: DocumentsStorage = {
@@ -135,9 +136,9 @@ describe('saving a paper', () => {
     expect(w.rows).toHaveLength(0);
   });
 
-  it('refuses a file over 4 MB before storing anything', async () => {
+  it('refuses a file over 3 MB before storing anything', async () => {
     const w = world();
-    const big = new Uint8Array(4 * 1024 * 1024 + 10); big.set(PDF);
+    const big = new Uint8Array(PAPER_MAX_BYTES + 10); big.set(PDF);
     const res = await w.run({ action: 'save', type: 'commercial_registration', details: { number: '7000000001' }, file: { name: 'big.pdf', data: b64(big) } });
     expect(res.status).toBe(413);
     expect(w.objects.size).toBe(0);
@@ -297,6 +298,21 @@ describe('sending to the provider', () => {
     expect(w.alerts).toEqual(['key_refused']);
     expect(String(res.body.error)).toContain("contact Wassel's support");
     expect(String(res.body.error)).not.toContain('has been told');
+  });
+
+  it('an account the provider cannot find is alerted too; without a written alert the words only send to support', async () => {
+    const w = world();
+    w.fake.merchants.delete(w.merchant!);
+    const res = await w.run({ action: 'refresh', language: 'en' });
+    expect(w.alerts).toEqual(['not_found']);
+    expect(String(res.body.error)).toContain('cannot find the payment account');
+    expect(String(res.body.error)).toContain('We recorded an alert');
+    const quiet = world({ alertWorks: false });
+    await fillAll(quiet);
+    quiet.fake.force('POST documents', 401);
+    const r2 = await quiet.run({ action: 'send', language: 'en' });
+    expect(String(r2.body.error)).not.toContain('recorded');
+    expect(String(r2.body.error)).toContain("Contact Wassel's support");
   });
 
   it('a provider failure never passes on its words, the key or a detail', async () => {

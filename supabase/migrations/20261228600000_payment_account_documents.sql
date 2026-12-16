@@ -25,8 +25,10 @@
 --   (<document id>/<random id>.<ext>). A file opens to a holder of payments.documents.view through a one-minute
 --   signed address the server makes after app_payment_document_file says yes.
 -- * Who signs for the company (app_payment_account.signatory_type): the owner, a signatory under the articles of
---   association (commercial_contract) or a power of attorney (power_of_attorney), with how many signatories. It adds
---   the papers the provider's document list names for that case; the provider's own list wins once it arrives.
+--   association (commercial_contract) or a power of attorney (power_of_attorney), with how many signatories. The
+--   provider takes it only when the account is opened, so it is answered before: Wassel's opening step reads it
+--   (app_payment_account_opening) and it cannot change afterwards here. After opening, the papers follow the
+--   provider's own list.
 -- * The CR number and the VAT number are never typed here: they come from the Company profile
 --   (app_company_profile.commercial_registration and .vat_number), when saved and when sent.
 -- * No AI: these files are not rows of public.files, so the file AI worker, the project reader and every other reader
@@ -419,7 +421,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
 BEGIN
   PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.edit');
-  UPDATE public.app_payment_account_documents SET state = 'sent', provider_document_id = p_provider_document_id, sent_at = now()
+  -- A CR or VAT paper keeps the Company profile number it was sent with, so the page can tell when the profile changes.
+  UPDATE public.app_payment_account_documents SET state = 'sent', provider_document_id = p_provider_document_id, sent_at = now(),
+    details = CASE WHEN doc_type IN ('commercial_registration', 'vat_certificate') AND app_private.payment_docs_profile_number(doc_type) IS NOT NULL
+      THEN details || jsonb_build_object('number', app_private.payment_docs_profile_number(doc_type)) ELSE details END
    WHERE id = p_document_id AND state = 'ready' AND file_path IS NOT DISTINCT FROM p_path;
   IF NOT FOUND THEN RAISE EXCEPTION 'document_not_found: This paper is not waiting to be sent' USING ERRCODE = 'WS404'; END IF;
 END $$;
@@ -467,7 +472,9 @@ BEGIN
 END $$;
 
 -- Who signs for the company: the owner, a signatory under the articles of association, or a power of attorney, and how
--- many signatories (1 for the owner). Changing it never deletes a saved paper; the page shows one no longer needed as so.
+-- many signatories (1 for the owner). Answered before the account is opened (the provider takes it only then); once
+-- Wassel has linked the account it is refused here (WS409): changing it is a request to Wassel's support. Changing it
+-- never deletes a saved paper.
 CREATE OR REPLACE FUNCTION public.app_payment_signatory_save(p_auth_uid uuid, p_type text, p_count integer DEFAULT 1) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
@@ -476,22 +483,39 @@ BEGIN
   IF p_type IS NULL OR p_type NOT IN ('owner', 'commercial_contract', 'power_of_attorney') OR coalesce(p_count, 1) NOT BETWEEN 1 AND 5 THEN
     RAISE EXCEPTION 'signatory_invalid' USING ERRCODE = 'WS422';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.app_payment_account a WHERE a.id AND a.provider_merchant_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'account_opened: who signs was set when the account was opened' USING ERRCODE = 'WS409';
+  END IF;
   INSERT INTO public.app_payment_account(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
   UPDATE public.app_payment_account SET signatory_type = p_type,
       signatory_count = CASE WHEN p_type = 'owner' THEN 1 ELSE coalesce(p_count, 1) END, updated_at = now()
    WHERE id;
 END $$;
 
--- The provider refused Wassel's own connection (its key) or answered in a way the server cannot read: one system alert
--- for Wassel's team (app_private.lz_alert), with the kind of problem only: no person, detail, key or provider words.
-CREATE OR REPLACE FUNCTION public.app_payment_documents_alert(p_auth_uid uuid, p_problem text) RETURNS void
+-- The provider refused Wassel's own connection (its key), does not know the linked account, or answered in a way the
+-- server cannot read: one system alert for Wassel's team (app_private.lz_alert), with the kind of problem only: no
+-- person, detail, key or provider words. lz_alert never fails its caller, so the answer says whether the alert is there.
+CREATE OR REPLACE FUNCTION public.app_payment_documents_alert(p_auth_uid uuid, p_problem text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_actor uuid := app_private.payment_docs_actor(p_auth_uid);
 BEGIN
   PERFORM app_private.payment_docs_require(v_actor, 'payments.documents.view');
-  IF p_problem NOT IN ('key_refused', 'refused', 'unreadable') THEN RAISE EXCEPTION 'unknown_problem' USING ERRCODE = 'WS400'; END IF;
+  IF p_problem NOT IN ('key_refused', 'refused', 'unreadable', 'not_found') THEN RAISE EXCEPTION 'unknown_problem' USING ERRCODE = 'WS400'; END IF;
   PERFORM app_private.lz_alert('payment_documents_provider', 'error', jsonb_build_object('problem', p_problem));
+  RETURN EXISTS (SELECT 1 FROM public.system_alerts s WHERE s.kind = 'payment_documents_provider' AND s.created_at >= now()
+    AND s.detail->>'problem' = p_problem);
+EXCEPTION WHEN OTHERS THEN
+  IF SQLSTATE IN ('WS403', 'WS400') THEN RAISE; END IF;
+  RETURN false;
 END $$;
+
+-- What Wassel's step that opens the account at the provider sends with it: who signs, and how many signatories when it
+-- is not the owner (the provider's signatory and signatory_count). Service role only; no person.
+CREATE OR REPLACE FUNCTION public.app_payment_account_opening() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT jsonb_build_object('signatory', coalesce((SELECT a.signatory_type FROM public.app_payment_account a WHERE a.id), 'owner'),
+    'signatory_count', (SELECT CASE WHEN a.signatory_type = 'owner' THEN NULL ELSE a.signatory_count END FROM public.app_payment_account a WHERE a.id))
+$$;
 
 -- Wassel links the company's account at the provider (the fleet's step once the provider has opened it). No person.
 CREATE OR REPLACE FUNCTION public.app_payment_account_link(p_merchant_id text) RETURNS void
@@ -509,6 +533,7 @@ REVOKE ALL ON FUNCTION public.app_payment_document_save(uuid, text, integer, jso
   public.app_payment_document_sent(uuid, uuid, text, text),
   public.app_payment_documents_alert(uuid, text),
   public.app_payment_signatory_save(uuid, text, integer),
+  public.app_payment_account_opening(),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, jsonb),
@@ -519,6 +544,7 @@ GRANT EXECUTE ON FUNCTION public.app_payment_document_save(uuid, text, integer, 
   public.app_payment_document_sent(uuid, uuid, text, text),
   public.app_payment_documents_alert(uuid, text),
   public.app_payment_signatory_save(uuid, text, integer),
+  public.app_payment_account_opening(),
   public.app_payment_account_reading(uuid, jsonb, boolean),
   public.app_payment_account_link(text) TO service_role;
 

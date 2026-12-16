@@ -70,7 +70,7 @@ async function handler(req: Request): Promise<Response> {
       toSend: () => rpc<ToSend>('app_payment_documents_to_send', {}),
       sent: async (id, providerId, path) => { await rpc('app_payment_document_sent', { p_document_id: id, p_provider_document_id: providerId, p_path: path }); },
       signatory: async (type, count) => { await rpc('app_payment_signatory_save', { p_type: type, p_count: count }); },
-      alert: async (problem) => { await rpc('app_payment_documents_alert', { p_problem: problem }); },
+      alert: async (problem) => (await rpc<boolean>('app_payment_documents_alert', { p_problem: problem })) === true,
       reading: async (reading, sentForReview) => { await rpc('app_payment_account_reading', { p_reading: reading, p_sent_for_review: sentForReview }); },
     };
     const bucket = () => {

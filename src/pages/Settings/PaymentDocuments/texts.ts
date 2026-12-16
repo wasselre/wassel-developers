@@ -14,7 +14,17 @@ const ar = {
     not_opened: 'لم يُفتح بعد', pending: 'قيد الإعداد', missing_docs: 'تنقصه مستندات', under_review: 'قيد المراجعة',
     semi_active: 'مفعّل جزئياً', active: 'مفعّل', hold: 'موقوف مؤقتاً', rejected: 'مرفوض', disabled: 'معطّل',
   } as Record<ProviderStatus, string>,
-  paper: { missing: 'ناقص', needs_new: 'يحتاج ملفاً جديداً', uploaded: 'تم الرفع', accepted: 'مقبول' } as Record<PaperStatus, string>,
+  paper: { missing: 'ناقص', needs_new: 'يحتاج ملفاً جديداً', uploaded: 'تم الرفع', accepted: 'مقبول', not_needed: 'لم يعد مطلوباً' } as Record<PaperStatus, string>,
+  keptNotNeeded: 'محفوظ، ولم يعد مطلوباً', saved: 'تم الحفظ',
+  lockLine: 'تذهب الملفات إلى مزود الدفع فقط للمراجعة.',
+  fromProfile: 'من ملف الشركة', changeInProfile: 'غيّرها من ملف الشركة',
+  profileMissing: (label: string) => `لا يوجد ${label} في ملف الشركة.`, profileInvalid: (label: string) => `${label} في ملف الشركة غير صحيح.`,
+  signatory: {
+    question: 'من يوقّع عن الشركة؟', count: 'عدد المفوّضين', failed: 'لم يُحفظ الاختيار. أعد المحاولة.',
+    owner: 'المالك نفسه', ownerHint: 'يوقّع المالك عبر نفاذ',
+    commercial_contract: 'مفوّض بعقد التأسيس', commercial_contractHint: 'تُضاف هوية المفوّض وعنوانه',
+    power_of_attorney: 'وكيل بصك وكالة', power_of_attorneyHint: 'يُضاف صك الوكالة وهوية الوكيل وعنوانه',
+  },
   missingOf: (n: number, total: number) => `ناقص ${n} من ${total}`,
   figuresLabel: 'أرقام المستندات',
   figures: {
@@ -46,6 +56,7 @@ const ar = {
     closed: () => 'لا إرسال الآن: انظر حالة الحساب أعلاه.',
     after_review: () => 'يُفتح حين يصل رابط التوقيع من مزود الدفع.',
     signed: () => 'وُقّع العقد.',
+    profile: () => 'بعد إضافة رقم السجل أو الرقم الضريبي في ملف الشركة.',
     after_signing: () => 'بعد التوقيع.',
   } as Record<StepBlock, (m: PageModel) => string>,
   blocked: {
@@ -73,7 +84,17 @@ const en: Texts0 = {
     not_opened: 'Not opened yet', pending: 'Being set up', missing_docs: 'Papers needed', under_review: 'Under review',
     semi_active: 'Partly active', active: 'Active', hold: 'On hold', rejected: 'Refused', disabled: 'Disabled',
   },
-  paper: { missing: 'Missing', needs_new: 'Needs a new file', uploaded: 'Uploaded', accepted: 'Accepted' },
+  paper: { missing: 'Missing', needs_new: 'Needs a new file', uploaded: 'Uploaded', accepted: 'Accepted', not_needed: 'No longer needed' },
+  keptNotNeeded: 'Kept, no longer needed', saved: 'Saved',
+  lockLine: 'Files go only to the payment provider for review.',
+  fromProfile: 'from the Company profile', changeInProfile: 'Change in Company profile',
+  profileMissing: (label) => `No ${label} in the Company profile.`, profileInvalid: (label) => `The ${label} in the Company profile is not valid.`,
+  signatory: {
+    question: 'Who signs for the company?', count: 'Number of signatories', failed: 'The choice was not saved. Try again.',
+    owner: 'The owner', ownerHint: 'The owner signs through Nafath',
+    commercial_contract: 'A signatory under the articles', commercial_contractHint: "Adds the signatory's ID and address",
+    power_of_attorney: 'A power of attorney', power_of_attorneyHint: "Adds the power of attorney and the attorney's ID and address",
+  },
   missingOf: (n, total) => `${n} of ${total} missing`,
   figuresLabel: 'Document figures',
   figures: {
@@ -105,6 +126,7 @@ const en: Texts0 = {
     closed: () => 'Nothing can be sent now: see the account state above.',
     after_review: () => 'Opens when the signing link arrives from the payment provider.',
     signed: () => 'The contract is signed.',
+    profile: () => 'After adding the CR or VAT number in the Company profile.',
     after_signing: () => 'After signing.',
   },
   blocked: {

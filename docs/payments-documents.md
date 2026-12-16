@@ -48,6 +48,21 @@ The screen never names the provider and never shows a fee or a price: it says «
   - The signing link opens only on the provider's or Nafath's hosts (`SIGNING_HOSTS`). Signing is the current step from
     the moment its link arrives until the account is active.
   - An upload can be cancelled while it runs; a failed one can be retried from the pop-up.
+- **Who signs for the company** (round 1, CEO): one question above the list, as choice cards: the owner, a signatory
+  under the articles of association (`commercial_contract`) or a power of attorney (`power_of_attorney`), and how many
+  signatories when it is not the owner. Stored as `app_payment_account.signatory_type` and `signatory_count`. It adds the
+  papers the provider's document list names: signatory ID and address for a contract; power of attorney, signatory ID and
+  address for a power of attorney. A type the provider's own list names keeps the provider's count. Changing the answer
+  never deletes a paper; one no longer needed is kept and shown as «لم يعد مطلوباً».
+  - **Not sent to the provider yet:** the provider's API sets `signatory` and `signatory_count` only when the account
+    is opened (create merchant); its update call (PUT /v1/merchants/:id) has no such field and requires the fee values.
+    So the answer must be passed on when Wassel opens the account (not built; see the owner questions).
+- **CR and VAT numbers from the Company profile** (round 1, CEO): fields `app_company_profile.commercial_registration`
+  (migration 20261101110000) and `app_company_profile.vat_number` (migration 20261112150000). They are shown read-only
+  in their rows and the pop-up with «غيّرها من ملف الشركة» (`/settings/company`); a missing or invalid one is said, with
+  the same link, and sending waits for it. The database ignores a typed number and takes the profile's, when the paper
+  is saved and again when it is sent. A change in the profile after a paper was sent does not resend it by itself.
+- One lock line on the page: «تذهب الملفات إلى مزود الدفع فقط للمراجعة.»
 - **No AI.** The papers are not rows of `public.files`, so no file reader or AI worker sees them. Nothing leaves the
   server except the four calls to the provider's host.
 
@@ -88,3 +103,5 @@ The screen never names the provider and never shows a fee or a price: it says «
 3. Should the papers keys go to anyone besides the roles that pay Wassel by card?
 4. Should status changes come by themselves (the provider's webhooks) instead of the refresh button?
 5. The «الصفحة العامة» reasons: should that line open the company's website settings?
+6. Who signs is asked here but the provider takes it only when the account is opened: should Wassel ask it before
+   opening the account, or should a changed answer after opening go to the provider by hand?

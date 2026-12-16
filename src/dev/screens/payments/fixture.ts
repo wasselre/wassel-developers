@@ -47,7 +47,16 @@ const account = (over: Partial<PaymentAccountRead['account']>): PaymentAccountRe
   signature_status: 'unsigned', signature_url: null, sent_for_review_at: at(12, 10), reasons_read_at: at(15), last_read_at: at(15), ...over,
 });
 
-export function readFor(state: PreviewState, canEdit = true): PaymentAccountRead {
+/** Made-up numbers in the Company profile (app_company_profile.commercial_registration and .vat_number). */
+const COMPANY = { commercial_registration: '7000000001', vat_number: '300000000000003' };
+
+export function readFor(state: PreviewState, canEdit = true, options: { signatory?: 'owner' | 'commercial_contract' | 'power_of_attorney'; noVat?: boolean } = {}): PaymentAccountRead {
+  const read = readOf(state, canEdit);
+  return { ...read, company: { ...COMPANY, ...(options.noVat ? { vat_number: '' } : {}) },
+    account: { ...read.account, signatory_type: options.signatory ?? 'owner', signatory_count: options.signatory && options.signatory !== 'owner' ? 1 : 1 } };
+}
+
+function readOf(state: PreviewState, canEdit: boolean): PaymentAccountRead {
   if (state === 'empty') {
     return { can_edit: canEdit, account: account({ opened: false, status: 'not_opened', required_documents: [], sent_for_review_at: null, reasons_read_at: null, last_read_at: null }), documents: [] };
   }

@@ -127,3 +127,12 @@
 .pay-docs__card-head .standard-status-chip,
 .pay-docs__table .standard-status-chip { flex: none; max-inline-size: none; white-space: nowrap; }
 .pay-docs__card-name { flex: 1 1 auto; }
+
+/* The lock line, who signs, and a number that comes from the Company profile. */
+.pay-docs__lock { margin: 0; display: flex; align-items: center; gap: var(--standard-space-8); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.pay-docs__lock svg { color: var(--standard-copper); flex: none; }
+.pay-docs__signatory { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.pay-docs__saved { min-block-size: 20px; color: var(--standard-success); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.pay-docs__profile { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--standard-space-8); font-size: var(--standard-text-14); color: var(--standard-earth); min-width: 0; }
+.pay-docs__profile-missing { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+.pay-docs__profile-link { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }

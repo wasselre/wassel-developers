@@ -5,6 +5,8 @@
  *   ?access=view      may see but not upload or send (payments.documents.view only)
  *   ?save=fail        every save is refused, to show the failure inside the pop-up
  *   ?send=fail        sending is refused by the payment provider, to show the failure banner
+ *   ?signatory=commercial_contract|power_of_attorney   who signs (adds the signatory's papers)
+ *   ?profile=no-vat   the Company profile has no VAT number
  * Nothing reaches Supabase, the payment provider or any network.
  */
 import React from 'react';
@@ -32,7 +34,8 @@ const blocked = () => Promise.reject(new Error('The preview makes no network req
 window.fetch = blocked as typeof fetch;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-let read: PaymentAccountRead = readFor(state, params.get('access') !== 'view');
+const signatoryParam = (['owner', 'commercial_contract', 'power_of_attorney'] as const).find((s) => s === params.get('signatory'));
+let read: PaymentAccountRead = readFor(state, params.get('access') !== 'view', { signatory: signatoryParam, noVat: params.get('profile') === 'no-vat' });
 const now = () => new Date('2026-12-16T10:00:00Z');
 
 const api: PaymentDocumentsApi = {
@@ -67,6 +70,10 @@ const api: PaymentDocumentsApi = {
     return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   },
   async refresh() { await wait(80); },
+  async signatory(type, count) {
+    await wait(60);
+    read = { ...read, account: { ...read.account, signatory_type: type, signatory_count: count } };
+  },
   async send(language) {
     await wait(120);
     if (params.get('send') === 'fail') {

@@ -22,6 +22,7 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
   const fake = fakePlatform();
   const merchant = options.merchant === undefined ? fake.create(2, options.detailsOnly ?? []).id : options.merchant;
   const alerts: string[] = [];
+  const signatories: Array<[string, number]> = [];
   const noUpload = new Set(options.detailsOnly ?? []);
   const rows: Row[] = [];
   const objects = new Map<string, Uint8Array>();
@@ -69,6 +70,7 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
     },
     async reading(reading, sent) { readings.push({ reading, sent }); },
     async alert(problem) { alerts.push(problem); },
+    async signatory(type, count) { signatories.push([type, count]); },
   };
   const storage: DocumentsStorage = {
     async put(path, bytes) { objects.set(path, bytes); },
@@ -83,7 +85,7 @@ function world(options: { may?: Partial<Record<'view' | 'edit', boolean>>; merch
     newId: () => { uuid += 1; return `bbbbbbbb-0000-4000-8000-${String(uuid).padStart(12, '0')}`; },
   };
   const run = (body: Record<string, unknown>) => runPaymentDocuments(body, ctx);
-  return { fake, merchant, rows, objects, readings, alerts, run, ctx };
+  return { fake, merchant, rows, objects, readings, alerts, signatories, run, ctx };
 }
 
 const noSecrets = (value: unknown) => {
@@ -335,6 +337,30 @@ describe('database refusals in their own words', () => {
     expect(String(res.body.error)).not.toContain('Nothing changed');
     w.ctx.db.save = async () => { throw new DatabaseError('23505'); };
     expect(String((await w.run({ action: 'save', type: 'commercial_registration', details: {}, language: 'en' })).body.error)).toContain('Someone else just saved');
+  });
+});
+
+describe('who signs and the Company profile numbers', () => {
+  it('saves who signs for an editor only, and refuses anything else', async () => {
+    const w = world();
+    expect((await w.run({ action: 'signatory', type: 'power_of_attorney', count: 2 })).status).toBe(200);
+    expect((await w.run({ action: 'signatory', type: 'owner', count: 3 })).status).toBe(200);
+    expect(w.signatories).toEqual([['power_of_attorney', 2], ['owner', 1]]);
+    expect((await w.run({ action: 'signatory', type: 'someone' })).status).toBe(400);
+    expect((await w.run({ action: 'signatory', type: 'owner', count: 9 })).status).toBe(400);
+    const viewer = world({ may: { edit: false } });
+    expect((await viewer.run({ action: 'signatory', type: 'owner' })).status).toBe(403);
+    expect(viewer.signatories).toEqual([]);
+  });
+
+  it('a CR without a valid number in the Company profile is not sent, and says where to fix it', async () => {
+    const w = world();
+    await fillAll(w);
+    w.rows.find((r) => r.type === 'commercial_registration')!.details = {};
+    const res = await w.run({ action: 'send', language: 'en' });
+    expect(res.status).toBe(422);
+    expect(String(res.body.error)).toContain('Company profile');
+    expect(w.fake.calls).toHaveLength(0);
   });
 });
 

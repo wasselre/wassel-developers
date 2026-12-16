@@ -62,6 +62,9 @@ await db.exec(`
  GRANT ALL ON storage.objects TO service_role;
  -- Another feature's open policy elsewhere in the same storage: it must not reach the payment bucket.
  CREATE POLICY other_bucket_read ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'company-profile');
+ -- The Company profile's row, with only the two numbers this reads (made-up values; no VAT number yet).
+ CREATE TABLE public.app_company_profile(id boolean PRIMARY KEY DEFAULT true, commercial_registration text NOT NULL DEFAULT '', vat_number text NOT NULL DEFAULT '');
+ INSERT INTO public.app_company_profile(commercial_registration) VALUES (' 7000000001 ');
  -- The repository's system alert (level zero), as it is.
  CREATE TABLE public.system_alerts(id bigserial PRIMARY KEY, kind text NOT NULL, severity text NOT NULL DEFAULT 'warning', detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz DEFAULT now());
  CREATE FUNCTION app_private.lz_alert(p_kind text, p_severity text, p_detail jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
@@ -130,7 +133,7 @@ await check('signed-in people cannot write the tables, read the details or a pat
     ['app_payment_document_file', false, false, true], ['app_payment_document_file_set', false, false, true],
     ['app_payment_document_save', false, false, true], ['app_payment_document_sent', false, false, true],
     ['app_payment_documents_alert', false, false, true], ['app_payment_documents_may', true, false, true], ['app_payment_documents_read', true, false, true],
-    ['app_payment_documents_to_send', false, false, true]]);
+    ['app_payment_documents_to_send', false, false, true], ['app_payment_signatory_save', false, false, true]]);
   const definers = await q(`SELECT p.proname, p.prosecdef, array_to_string(p.proconfig, ',') AS config FROM pg_proc p
       WHERE (p.proname LIKE 'app_payment_%' OR p.proname LIKE 'payment_doc%') AND p.proname NOT IN ('payment_doc_details_ok', 'payment_doc_masked')`);
   for (const d of definers) {
@@ -142,7 +145,9 @@ await check('signed-in people cannot write the tables, read the details or a pat
 await check('the service saves details, refuses wrong ones and a person without the edit key', async () => {
   const cr = await save(OWNER_AUTH, 'commercial_registration', 1, { number: '7000000001' });
   assert.match(cr, /^[0-9a-f-]{36}$/);
-  await refusal(`SELECT app_payment_document_save($1, 'commercial_registration', 1, '{"number":"5000000001"}')`, [OWNER_AUTH], 'WS422');
+  // The CR number is the Company profile's, whatever is typed.
+  await save(OWNER_AUTH, 'commercial_registration', 1, { number: '1999999999' });
+  assert.deepEqual(await scalar(`SELECT details FROM app_payment_account_documents WHERE id = $1`, [cr]), { number: '7000000001' });
   await refusal(`SELECT app_payment_document_save($1, 'bank_iban_certificate', 1, '{"iban":"GB00","holder":"x"}')`, [OWNER_AUTH], 'WS422');
   await refusal(`SELECT app_payment_document_save($1, 'owner_id', 1, '{"id":"1000000017","note":"extra key"}')`, [OWNER_AUTH], 'WS422');
   await refusal(`SELECT app_payment_document_save($1, 'not_a_type', 1, '{}')`, [OWNER_AUTH], 'WS422');
@@ -280,6 +285,7 @@ await check('to send: the full details for the service only, nothing while a req
 });
 
 await check('a paper the provider takes without a file is ready with its details alone, and is sent with them', async () => {
+  await q(`UPDATE app_company_profile SET vat_number = '300000000000003'`);
   await reading(OWNER_AUTH, { status: 'missing_docs', required_documents: [{ type: 'vat_certificate', requires_upload: false }, { type: 'owner_id', required_count: 2 }] });
   const vat = await save(OWNER_AUTH, 'vat_certificate', 1, { number: '300000000000003' });
   assert.equal(await scalar(`SELECT state FROM app_payment_account_documents WHERE id = $1`, [vat]), 'ready');
@@ -310,6 +316,38 @@ await check('a provider problem leaves one system alert with its kind only', asy
   assert.deepEqual(await q(`SELECT kind, severity, detail FROM system_alerts`), [{ kind: 'payment_documents_provider', severity: 'error', detail: { problem: 'key_refused' } }]);
   await refusal(`SELECT app_payment_documents_alert($1, 'anything else')`, [VIEWER_AUTH], 'WS400');
   await refusal(`SELECT app_payment_documents_alert($1, 'key_refused')`, [AGENT_AUTH], 'WS403');
+});
+
+await check('the CR and VAT numbers come from the Company profile, when saved and when sent', async () => {
+  await q(`UPDATE app_company_profile SET vat_number = ''`);
+  const vat = await save(OWNER_AUTH, 'vat_certificate', 2, { number: '311111111111113' });
+  assert.deepEqual(await scalar(`SELECT details FROM app_payment_account_documents WHERE id = $1`, [vat]), {});
+  await q(`UPDATE app_company_profile SET vat_number = '300000000000003', commercial_registration = '1000000009'`);
+  await q(`UPDATE app_payment_account_documents SET state = 'ready' WHERE doc_type IN ('commercial_registration', 'vat_certificate')`);
+  const out = await scalar(`SELECT app_payment_documents_to_send($1)`, [OWNER_AUTH]);
+  const by = (t, i = 1) => out.documents.find((d) => d.type === t && d.index === i);
+  assert.deepEqual(by('commercial_registration').details, { number: '1000000009' });
+  assert.deepEqual(by('vat_certificate', 2).details, { number: '300000000000003' });
+  await q(`UPDATE app_company_profile SET commercial_registration = 'not a CR'`);
+  const again = await scalar(`SELECT app_payment_documents_to_send($1)`, [OWNER_AUTH]);
+  assert.deepEqual(again.documents.find((d) => d.type === 'commercial_registration').details, {});
+  await as(VIEWER_AUTH);
+  const page = await asRole('authenticated', () => scalar(`SELECT app_payment_documents_read()`));
+  assert.deepEqual(page.company, { commercial_registration: 'not a CR', vat_number: '300000000000003' });
+});
+
+await check('who signs is saved by the service for an editor, and never deletes a paper', async () => {
+  const before = Number(await scalar(`SELECT count(*) FROM app_payment_account_documents`));
+  await q(`SELECT app_payment_signatory_save($1, 'power_of_attorney', 2)`, [OWNER_AUTH]);
+  assert.deepEqual((await q(`SELECT signatory_type, signatory_count FROM app_payment_account`))[0], { signatory_type: 'power_of_attorney', signatory_count: 2 });
+  await q(`SELECT app_payment_signatory_save($1, 'owner', 3)`, [OWNER_AUTH]);
+  assert.deepEqual((await q(`SELECT signatory_type, signatory_count FROM app_payment_account`))[0], { signatory_type: 'owner', signatory_count: 1 });
+  assert.equal(Number(await scalar(`SELECT count(*) FROM app_payment_account_documents`)), before);
+  await refusal(`SELECT app_payment_signatory_save($1, 'someone', 1)`, [OWNER_AUTH], 'WS422');
+  await refusal(`SELECT app_payment_signatory_save($1, 'owner', 1)`, [VIEWER_AUTH], 'WS403');
+  await as(VIEWER_AUTH);
+  const page = await asRole('authenticated', () => scalar(`SELECT app_payment_documents_read()`));
+  assert.equal(page.account.signatory_type, 'owner');
 });
 
 console.log(`${passed} payment documents database checks passed`);

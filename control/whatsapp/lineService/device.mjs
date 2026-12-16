@@ -6,6 +6,8 @@ import { safeScreenshot } from './screenshot.mjs';
 
 /** The one fixed shell command for a screenshot (the PNG as base64 on one line); never built from input. */
 export const SCREENCAP_COMMAND = 'screencap -p | base64 | tr -d "\\n"';
+/** The one fixed command for the window state: which window has the focus, and whether the keyboard shows. */
+export const WINDOW_COMMAND = 'dumpsys window | grep mCurrentFocus; dumpsys input_method | grep mInputShown';
 
 function decode(value) {
   return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -225,10 +227,11 @@ export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null,
         const before = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
         const shot = await duoplus.command({ image_id: phoneId, command: SCREENCAP_COMMAND }, { apply: true });
         const after = await duoplus.command({ image_id: phoneId, command: dumpCommand(os) }, { apply: true });
+        const windows = await duoplus.command({ image_id: phoneId, command: WINDOW_COMMAND }, { apply: true });
         const base64 = String(shot?.content ?? '').replace(/\s+/g, '');
         if (base64.length < 100 || !/^[A-Za-z0-9+/=]+$/.test(base64)) return null;
         const png = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-        return await safeScreenshot(png, before?.content, held, after?.content);
+        return await safeScreenshot(png, before?.content, held, after?.content, String(windows?.content ?? ''));
       } catch {
         return null;
       }

@@ -171,7 +171,8 @@ export function revealBoxes(dump, held = []) {
   for (const node of dump.nodes) {
     if (!node.box || node.packageName !== WA_BUSINESS) continue;
     const label = node.text || node.contentDesc;
-    if (!label || /EditText/i.test(String(node.className ?? '')) || isPrivateRow(node)) continue;
+    // Only elements with WhatsApp's own resource id: a name in a node without an id is never shown.
+    if (!node.resourceId || !label || /EditText/i.test(String(node.className ?? '')) || isPrivateRow(node)) continue;
     if (sensitive(node.text, held) || sensitive(node.contentDesc, held)) continue;
     const [l, t, r, b] = node.box;
     if ((r - l) * (b - t) > area * MAX_REVEAL_SHARE || b <= top) continue;
@@ -195,6 +196,17 @@ export function revealAndScale(image, reveals, options = {}) {
   return maskAndScale(black, [], options);
 }
 
+/**
+ * The window state the phone reports (device.mjs WINDOW_COMMAND): the focused window must be WhatsApp's and the
+ * keyboard hidden. Anything unreadable counts as not alone (no picture).
+ */
+export function whatsappAlone(text) {
+  const value = String(text ?? '');
+  const focus = /mCurrentFocus=Window\{[^}]*\s([\w.]+)\//.exec(value)?.[1] ?? null;
+  const keyboard = /mInputShown=(true|false)/.exec(value)?.[1] ?? null;
+  return focus === WA_BUSINESS && keyboard === 'false';
+}
+
 /** The layout's own signature: same elements in the same places (two dumps around the screenshot must agree). */
 function layoutSignature(dump) {
   return dump.nodes.map((n) => `${n.packageName}|${n.resourceId}|${n.text}|${n.contentDesc}|${n.box?.join(',') ?? ''}`).join('\n');
@@ -206,19 +218,28 @@ function layoutSignature(dump) {
  * black except WhatsApp's own clean labelled elements (revealBoxes). No picture when the two dumps differ (the screen
  * changed), when a keyboard or another window shows in a dump, when the screen is rotated, or on any error.
  */
-export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dumpBefore) {
+export async function safeScreenshot(png, dumpBefore, held = [], dumpAfter = dumpBefore, windowState = undefined) {
   try {
     const dump = parseDump(dumpBefore);
     const after = parseDump(dumpAfter);
     if (!dump || !after || dump.rotation !== 0 || !(dump.width > 0) || !(dump.height > 0)) return null;
     if (layoutSignature(dump) !== layoutSignature(after)) return null;
-    if (dump.nodes.some((n) => n.packageName && n.packageName !== WA_BUSINESS && OTHER_WINDOW.test(n.packageName)
-      && n.box && n.box[1] > dump.height * TOP_BLACK_SHARE)) return null;
+    // Any other app's element reaching below the black top band (a notification, the keyboard): no picture.
+    if (dump.nodes.some((n) => n.packageName && n.packageName !== WA_BUSINESS && n.box && n.box[3] > dump.height * TOP_BLACK_SHARE)) return null;
+    // The phone's own window list (device.mjs WINDOW_COMMAND): WhatsApp must have the focus and no keyboard may show.
+    if (windowState !== undefined && !whatsappAlone(windowState)) return null;
     const image = await decodePng(png);
     const sx = image.width / dump.width; const sy = image.height / dump.height;
     const reveals = revealBoxes(dump, held).map(([l, t, r, b]) => [l * sx, t * sy, r * sx, b * sy]);
     if (reveals.length === 0) return null;
-    const safe = revealAndScale(image, reveals);
+    // Then everything not on the allow-list is painted black again (a revealed box may hold an avatar, a name or a
+    // dialog drawn over it).
+    const allowed = new Set(revealBoxes(dump, held).map((b) => b.join(',')));
+    const hide = dump.nodes.filter((n) => n.box && !allowed.has([n.box[0], Math.max(n.box[1], dump.height * TOP_BLACK_SHARE), n.box[2], n.box[3]].join(','))
+      && (n.packageName !== WA_BUSINESS || isPrivateRow(n) || /EditText/i.test(String(n.className ?? '')) || sensitive(n.text, held) || sensitive(n.contentDesc, held)))
+      .map((n) => [n.box[0] * sx - 2, n.box[1] * sy - 2, n.box[2] * sx + 2, n.box[3] * sy + 2]);
+    const revealed = revealAndScale(image, reveals, { maxEdge: Infinity });
+    const safe = maskAndScale(revealed, hide);
     const bytes = await encodePng(safe);
     if (bytes.length > 3_500_000) return null;
     let binary = '';

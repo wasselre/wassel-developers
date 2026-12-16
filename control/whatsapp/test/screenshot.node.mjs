@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, safeScreenshot, MAX_EDGE } from '../lineService/screenshot.mjs';
+import { decodePng, encodePng, safeScreenshot, whatsappAlone, MAX_EDGE } from '../lineService/screenshot.mjs';
 import { askModel, candidates, createScreenHelper } from '../lineService/screenHelper.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 
@@ -90,4 +90,20 @@ test('the model gets the picture first, then the masked text, with adaptive thin
   const plain = await askModel({ client, step: 'enter_number', nodes, choices: candidates(nodes), previous: [] });
   assert.equal(plain.action, 'tap');
   assert.equal(typeof requests[1].messages[0].content, 'string');
+});
+
+test('window state (re-review): WhatsApp must have the focus and the keyboard be hidden; a notification from the top blocks the picture', async () => {
+  // Read live from the phone on 16 Dec 2026 (format), focus and keyboard varied.
+  const live = (focus, shown) => `  mCurrentFocus=Window{280180a u0 ${focus}/com.example.Activity}\n  mInputShown=${shown}\n`;
+  assert.equal(whatsappAlone(live('com.whatsapp.w4b', 'false')), true);
+  assert.equal(whatsappAlone(live('com.whatsapp.w4b', 'true')), false, 'keyboard shown');
+  assert.equal(whatsappAlone(live('com.android.systemui', 'false')), false, 'another window has the focus');
+  assert.equal(whatsappAlone(''), false, 'unreadable');
+  const png = await whitePng(1080, 1920);
+  const base = dumpOf(1080, 1920, [{ text: 'Continue', id: `${W}primary_button`, cls: 'android.widget.Button', bounds: '[90,1620][990,1740]' }]);
+  assert.ok(await safeScreenshot(png, base, [], base, live('com.whatsapp.w4b', 'false')));
+  assert.equal(await safeScreenshot(png, base, [], base, live('com.whatsapp.w4b', 'true')), null);
+  // A heads-up notification that starts in the black band but reaches below it: no picture.
+  const heads = base.replace('</hierarchy>', '<node text="Your code" resource-id="" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[0,0][1080,420]" /></hierarchy>');
+  assert.equal(await safeScreenshot(png, heads, [], heads), null);
 });

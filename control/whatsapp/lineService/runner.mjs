@@ -67,7 +67,7 @@ export function offerShowsNumber(nodes, phone) {
   return (Array.isArray(nodes) ? nodes : []).some((node) => {
     if (!/:id\/description$/.test(String(node.resourceId ?? ''))) return false;
     const digits = String(node.text ?? '').replace(/\D/g, '').replace(/^6(?=966)/, '');
-    return digits.length >= 4 && (full.startsWith(digits) || digits.startsWith(full));
+    return digits.length >= 6 && (full.startsWith(digits) || digits.startsWith(full));
   });
 }
 

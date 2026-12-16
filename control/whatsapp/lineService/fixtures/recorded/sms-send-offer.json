@@ -5,12 +5,12 @@
   "device": "DuoPlus cloud phone, Android 15, English (en-GB), DataImpulse Saudi proxy",
   "whatsappBusiness": "fresh install (pm clear), robot test B run 3",
   "reachedBy": "the robot's number step: phone number, Next, before any SMS was sent",
-  "removed": "phone number masked",
+  "removed": "phone number cut to its first digits (as DuoPlus cuts long texts)",
   "answer": {
     "success": true,
     "lang": "en",
     "current_app": "com.whatsapp.w4b",
     "result_text": "",
-    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/primary_button [clickable]\n  - \"Verify another way\" (Button) id:com.whatsapp.w4b:id/secondary_button [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable]\n\n[Other Elements]\n  - [Wrong number?] (View) [clickable]\n\n[Text Information]\n  - \"Verifying your number\" (TextView) id:com.whatsapp.w4b:id/headline\n  - \"We'll send you a 6-digit code by SMS to +966 5x xxx xxxx...\" (TextView) id:com.whatsapp.w4b:id/description\n"
+    "message": "Current screen interactive elements:\n\n[Buttons]\n  - \"Continue\" (Button) id:com.whatsapp.w4b:id/primary_button [clickable]\n  - \"Verify another way\" (Button) id:com.whatsapp.w4b:id/secondary_button [clickable]\n\n[Images/Icons]\n  - [More options] (ImageView) id:com.whatsapp.w4b:id/menuitem_overflow [clickable]\n\n[Other Elements]\n  - [Wrong number?] (View) [clickable]\n\n[Text Information]\n  - \"Verifying your number\" (TextView) id:com.whatsapp.w4b:id/headline\n  - \"We'll send you a 6-digit code by SMS to +966 55 65...\" (TextView) id:com.whatsapp.w4b:id/description\n"
   }
 }

@@ -47,7 +47,10 @@ type CompanyRow = DataRow & {
 };
 
 /** «مهتمة»: past the first touch and still open — the companies worth following now. */
-const INTERESTED = new Set(['contacted', 'meeting', 'demo', 'trial']);
+// «مهتمة»: the last visit found it interested (and it is still open), or it is past a first contact (a meeting, a demo,
+// a trial). A company only called once, at «تواصل أولي», is not counted.
+const LATER = new Set(['meeting', 'demo', 'trial']);
+const interested = (row: SalesRow) => LATER.has(row.stage) || (row.lastVisitResult === 'interested' && row.stage !== 'lost' && row.stage !== 'won');
 
 /** The city a company is filtered by: the picked city's Arabic name, else the research list's city text (one list). */
 export const cityKey = (row: Pick<SalesRow, 'cityAr' | 'city'>) => (row.cityAr ?? row.city?.trim()) || '';
@@ -163,7 +166,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     if (list.filters.includes('broker') && !(row.brokers && row.brokers.length > 0)) return false;
     if (list.filters.includes('visited') && !row.lastVisitAt) return false;
     if (list.filters.includes('notvisited') && row.lastVisitAt) return false;
-    if (list.filters.includes('interested') && !INTERESTED.has(row.stage)) return false;
+    if (list.filters.includes('interested') && !interested(row)) return false;
     if (extra('stage') && row.stage !== extra('stage')) return false;
     if (extra('size') && (extra('size') === NO_SIZE ? Boolean(row.size) : row.size !== extra('size'))) return false;
     if (extra('region') && row.regionId !== extra('region')) return false;
@@ -224,6 +227,9 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     { key: 'stage', label: w.colStage, kind: 'status', phone: 'chip' },
     { key: 'next', label: '', kind: 'text', phone: 'fact',
       render: (row) => (row.next ? <bdi>{row.next}{row.nextOn ? ` · ${row.nextOn}` : ''}</bdi> : '—') },
+    // In the street the question is whether we have been there: the last visit on the card itself.
+    { key: 'lastVisit', label: w.colLastVisit, kind: 'text', phone: 'fact',
+      render: (row) => (row.lastVisit ? <>{w.lastVisit}: {row.lastVisit}</> : '') },
   ] : [
     { key: 'name', label: w.colCompany, kind: 'text', primary: true, render: (row) => <span className="whitespace-nowrap"><bdi>{row.name}</bdi>{plannedMark(row)}</span> },
     { key: 'stage', label: w.colStage, kind: 'status' },
@@ -295,7 +301,12 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
       searchPlaceholder={w.searchCompanies}
       quickFilters={quickFilters}
       activeFilters={list.filters}
-      onActiveFiltersChange={list.setFilters}
+      onActiveFiltersChange={(next) => {
+        // «زرناها» and «لم نزرها» cannot both hold: the one just chosen replaces the other.
+        const added = next.find((key) => !list.filters.includes(key));
+        const other = added === 'visited' ? 'notvisited' : added === 'notvisited' ? 'visited' : null;
+        list.setFilters(other ? next.filter((key) => key !== other) : next);
+      }}
       extraFilters={extraFilters}
       moreFilters={moreFilters}
       outsideFiltersOn={view ? 1 : 0}

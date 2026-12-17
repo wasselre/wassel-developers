@@ -27,6 +27,17 @@ export const ACTIVITY_KINDS: ActivityKind[] = ['call', 'whatsapp', 'email', 'mee
 /** How a visit went; the database moves the stage by it (interested → «تواصل أولي», not interested or not a fit → «لم تتم»). */
 export type VisitResult = 'interested' | 'revisit' | 'not_interested' | 'not_fit';
 export const VISIT_RESULTS: VisitResult[] = ['interested', 'revisit', 'not_interested', 'not_fit'];
+/**
+ * Where a visit's result takes a company in a given stage, or null when it stays: the same rule as
+ * hq_sales_activity_add (migration 20261217100000), so the window can say it before saving. Interest brings a lead or
+ * a lost company to «تواصل أولي» and never moves a later stage back; not interested / not a fit end an open company;
+ * a signed company never moves.
+ */
+export function visitStageMove(stage: SalesStage, result: VisitResult): SalesStage | null {
+  if (result === 'interested') return stage === 'lead' || stage === 'lost' ? 'contacted' : null;
+  if (result === 'not_interested' || result === 'not_fit') return stage === 'won' || stage === 'lost' ? null : 'lost';
+  return null;
+}
 /** A company's size, largest first; null is «لم يُقدَّر». */
 export type CompanySize = 'very_large' | 'large' | 'medium' | 'small' | 'very_small';
 export const SIZES: CompanySize[] = ['very_large', 'large', 'medium', 'small', 'very_small'];
@@ -161,6 +172,8 @@ export type ActivityInput = {
   visitId?: string | null;
   /** A visit's result, which moves the stage. */
   visitResult?: VisitResult | null;
+  /** Why a visit that ends the company ended it; the database picks a default without it. */
+  lostReason?: LostReason | null;
 };
 export type ContactInput = { name: string; role?: string | null; phone?: string | null; email?: string | null; main?: boolean };
 export type BrokerInput = {

@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, type SalesList } from '../app/src/data/sales';
+import { salesWords } from '../app/src/pages/hq/sales/salesText';
+const englishStage = salesWords('en').stage;
 import { DataList } from '@/components/ui/standard/DataList';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { readMapsPoint } from '@/lib/urlUtils';
@@ -163,7 +165,9 @@ describe('sales screens', () => {
     const source = createFakeHqSource();
     const data = await loadSales(source) as SalesList;
     const visited = data.items.filter((row) => row.lastVisitAt).map((row) => row.name);
-    const interested = data.items.filter((row) => ['contacted', 'meeting', 'demo', 'trial'].includes(row.stage)).map((row) => row.name);
+    // Interested: past a first contact, or the last visit found it interested (and it is still open).
+    const interested = data.items.filter((row) => ['meeting', 'demo', 'trial'].includes(row.stage)
+      || (row.lastVisitResult === 'interested' && !['lost', 'won'].includes(row.stage))).map((row) => row.name);
     expect(visited.length).toBeGreaterThan(0);
     const renderer = await render({ name: 'sales' }, source);
     await settle(renderer, () => rowNames(renderer).length === data.items.length);
@@ -198,6 +202,27 @@ describe('sales screens', () => {
     expect(detail.prospect.stage).toBe('contacted');
     expect(detail.activities[0]).toMatchObject({ kind: 'visit', visitResult: 'interested' });
     expect(shown(renderer)).toContain('Interested');
+  }, 60000);
+
+  it('asks why when a visit ends the company, and drops its next step', async () => {
+    const source = createFakeHqSource();
+    const company = (await loadSales(source)).items.find((row) => !['won', 'lost'].includes(row.stage) && row.visits === 0)!;
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'Contacts log');
+    await click(renderer, 'Log a contact');
+    await click(renderer, 'Visit');
+    await settle(renderer, 'How did the visit go?');
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'They build with another system');
+    await click(renderer, 'Not a fit for us');
+    await settle(renderer, 'The company moves to “Lost”');
+    // «لا تناسبنا» has no likely reason: the person says which.
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'Choose the reason first');
+    await click(renderer, 'They have another system');
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'They build with another system');
+    const detail = await loadProspect(source, company.id);
+    expect(detail.prospect).toMatchObject({ stage: 'lost', lostReason: 'other_system', nextStep: null });
   }, 60000);
 
   it('logs a contact on a company and moves its stage', async () => {
@@ -596,7 +621,9 @@ describe('visit plan', () => {
     await click(renderer, 'Save the visit');
     await settle(renderer, 'Choose how the visit went.');
     await click(renderer, 'Interested');
-    await settle(renderer, 'Moves to “First contact”');
+    // The window says where the company goes, from its own stage (the rule the database applies).
+    const goes = visitStageMove(first.stage, 'interested');
+    await settle(renderer, goes ? `The company moves to “${englishStage[goes]}”` : `The company stays in “${englishStage[first.stage]}”`);
     await click(renderer, 'Save the visit');
     await settle(renderer, 'Visited 1 of 5');
     expect(shown(renderer)).toContain('Met the sales manager at the office');

@@ -171,11 +171,16 @@ export function useSaveFailure() {
 }
 
 /** ChoiceButtons names its group for screen readers only; in a form the question also shows above the buttons. */
-export function Choices(props: ChoiceButtonsProps) {
+/**
+ * Choice buttons under their label. A required choice shows the asterisk (P7.1), its error sits under the buttons
+ * (P7.4), and `id` lets a refused save bring the person to it.
+ */
+export function Choices({ required, error, id, ...props }: ChoiceButtonsProps & { required?: boolean; error?: string; id?: string }) {
   return (
-    <div className="flex flex-col gap-2">
-      <span aria-hidden="true" className="standard-field__label">{props.label}</span>
-      <ChoiceButtons {...props} />
+    <div className="flex flex-col gap-2" id={id}>
+      <span aria-hidden="true" className="standard-field__label">{props.label}{required && <span className="text-[#8E2F22]"> *</span>}</span>
+      <ChoiceButtons {...props} label={required ? `${props.label} *` : props.label} />
+      {error && <p className="m-0 text-sm font-bold text-[#8E2F22]" role="alert">{error}</p>}
     </div>
   );
 }

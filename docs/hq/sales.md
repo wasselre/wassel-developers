@@ -288,12 +288,18 @@ the map out, and the voice notes stayed without text.
   says «كيف كانت الزيارة؟» — مهتمة / تحتاج زيارة أخرى / غير مهتمة / لا تناسبنا — and cannot be saved without it in
   HQ (the database accepts a visit without one, for older callers, and refuses a result on anything but a visit).
   `hq_sales_activity_add` moves the stage in the same transaction, recorded in the stage history as the person's:
-  interested → «تواصل أولي» from «عميل محتمل» or «لم تتم» (never back from a later stage); not interested → «لم تتم»
-  (reason no need); not a fit → «لم تتم» (reason not a developer); another visit → no change, and the window fills
-  the next step with «زيارة أخرى» when it is empty. A signed company never moves. The window says what the chosen
-  result will do, and the saved message names the new stage.
+  interested → «تواصل أولي» from «عميل محتمل» or «لم تتم» (never back from a later stage); not interested or not a
+  fit → «لم تتم», with the reason the person picks in the same window (not interested starts on «لا يحتاجون إلى
+  النظام»; not a fit has no likely reason, so it must be chosen; the database's default without one is no need /
+  other), and the company's next step is cleared (the window hides it); another visit → no change, and the window
+  fills the next step with «زُرها مرة أخرى» when it is empty (another result takes it back out). A signed company
+  never moves. Only the newest visit moves the stage: one dated before the company's last recorded visit keeps its
+  result and moves nothing. The window says where the company goes, or that it stays, from its own stage, by the same
+  rule (`visitStageMove`, `control/app/src/data/sales.ts`), and the saved message names the new stage.
 - **The plan completes itself**: a visit recorded anywhere (not only from «سجّل الزيارة») marks the person's own
-  latest planned visit to that company, today or earlier, as visited. Tomorrow's plan is left alone.
+  latest planned visit to that company on the visit's day or in the week before it as visited. A later day (tomorrow,
+  or today for a visit dated last month) is left alone, and so is anyone else's plan: a manager recording a
+  salesperson's visit does not complete the salesperson's plan.
 - **The window, simplest first**: the result, then the voice note (its text comes by itself), then «أو اكتب ما حدث»,
   then when and with whom, then the next step. A visit's button says «حفظ الزيارة».
 - **Voice notes become text by themselves**: after sending a note, the `hq-sales` function keeps checking it every four
@@ -301,8 +307,9 @@ the map out, and the voice notes stayed without text.
   the company page; the page's own check still finishes a slower one. `FAL_KEY` is set on Control's functions since
   17 Dec 2026 (`wassel/functions.secrets.env` on the stack, from Secret Manager `wd-control-fal-key`).
 - **Visited companies**: `hq_sales_list` gives each company `lastVisitAt`, `lastVisitResult` and `visits`. The list's
-  quick filters «زرناها», «لم نزرها» and «مهتمة» (stages تواصل أولي to تجربة) also filter the map; the table has an
-  «آخر زيارة» column (when, and how it went); a visited pin carries a dark ring (legend «زرناها من قبل», read aloud
+  quick filters «زرناها», «لم نزرها» (one replaces the other) and «مهتمة» (the last visit found it interested and it
+  is still open, or it is at اجتماع, عرض or تجربة) also filter the map; the table has an «آخر زيارة» column (when,
+  and how it went), and a phone card says the last visit; a visited pin carries a dark ring (legend «زرناها من قبل», read aloud
   as «…، زرناها من قبل») and its card says the last visit.
 - **The map keeps its view** when only a mark changes (a company planned or visited): it fits the pins again only
   when the places themselves change (a filter or a search), and it moves to a focused company once, not on every

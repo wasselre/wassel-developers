@@ -47,6 +47,8 @@
 /* A marked place (HQ sales: in the person's visit plan): a copper badge with a check on the pin's corner. */
 .place-pin--marked button::before { content: '✓'; position: absolute; top: -9px; inset-inline-end: -9px; display: grid; width: 20px; height: 20px; place-items: center; border: 2px solid var(--standard-white); border-radius: 50%; background: var(--standard-copper); color: var(--standard-white); font: var(--standard-weight-bold) 11px/1 var(--standard-font-family); }
 .place-pin--visited button { box-shadow: 0 0 0 2px var(--standard-white), 0 0 0 5px var(--standard-shade); }
+/* A visited pin whose card is open keeps both: the visited ring inside, the open halo outside. */
+.place-pin--open.place-pin--visited button { box-shadow: 0 0 0 2px var(--standard-white), 0 0 0 5px var(--standard-shade), 0 0 0 8px color-mix(in srgb, var(--standard-copper) 55%, transparent), 0 4px 12px color-mix(in srgb, var(--standard-shade) 28%, transparent); }
 .place-pin--mixed:not(.place-pin--count) button { border-color: var(--standard-earth); background: var(--standard-white); color: var(--standard-shade); }
 /* «موقعي»: the person's own place, a dot with a soft ring, under the pins. */
 .place-here { width: 18px; height: 18px; border: 3px solid var(--standard-white); border-radius: 50%; background: var(--standard-earth); box-shadow: 0 0 0 6px color-mix(in srgb, var(--standard-earth) 22%, transparent), 0 2px 6px color-mix(in srgb, var(--standard-shade) 30%, transparent); }

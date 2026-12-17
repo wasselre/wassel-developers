@@ -304,7 +304,21 @@ describe('visit results (20261217100000)', () => {
 
     const unfit = await fresh('R-0012');
     await call(SELLER, 'hq_sales_activity_add', unfit, { kind: 'visit', outcome: 'Not a developer', visitResult: 'not_fit' });
-    expect(await stageOf(unfit)).toEqual({ stage: 'lost', lost_reason: 'not_developer' });
+    // Without a reason sent, «لا تناسبنا» is «أخرى»: it is not proof the company is not a developer.
+    expect(await stageOf(unfit)).toEqual({ stage: 'lost', lost_reason: 'other' });
+    // The reason the person chose is kept, and the ended company has no next step.
+    const chosen = await fresh('R-0015');
+    await call(SELLER, 'hq_sales_prospect_save', chosen, { nextStep: 'Send the offer', nextStepOn: await plusDays(2) });
+    await call(SELLER, 'hq_sales_activity_add', chosen, { kind: 'visit', outcome: 'Has a system', visitResult: 'not_fit', lostReason: 'other_system' });
+    expect((await db.query(`SELECT stage, lost_reason, next_step, next_step_on FROM public.hq_sales_prospects WHERE id = $1`, [chosen])).rows[0])
+      .toEqual({ stage: 'lost', lost_reason: 'other_system', next_step: null, next_step_on: null });
+    await refusal(call(SELLER, 'hq_sales_activity_add', chosen, { kind: 'visit', outcome: 'x', visitResult: 'not_fit', lostReason: 'bored' }), '22023', 'invalid_request', 'lostReason');
+    // Interest never takes a meeting or a trial back to a first contact.
+    for (const stage of ['meeting', 'trial']) {
+      const later = await fresh(`R-00${stage === 'meeting' ? 16 : 17}`);
+      await call(SELLER, 'hq_sales_prospect_save', later, { stage });
+      expect(await call(SELLER, 'hq_sales_activity_add', later, { kind: 'visit', outcome: 'Keen', visitResult: 'interested' })).toMatchObject({ stage });
+    }
 
     const again = await fresh('R-0013');
     await call(SELLER, 'hq_sales_activity_add', again, { kind: 'visit', outcome: 'Nobody there', visitResult: 'revisit' });
@@ -317,6 +331,23 @@ describe('visit results (20261217100000)', () => {
 
     await refusal(call(SELLER, 'hq_sales_activity_add', again, { kind: 'call', outcome: 'x', visitResult: 'interested' }), '22023', 'invalid_request', 'visitResult');
     await refusal(call(SELLER, 'hq_sales_activity_add', again, { kind: 'visit', outcome: 'x', visitResult: 'maybe' }), '22023', 'invalid_request', 'visitResult');
+  });
+
+  it('moves nothing for a visit dated before the company\'s last one, and leaves today\'s plan for it', async () => {
+    const a = await fresh('R-0030');
+    await call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Keen', visitResult: 'interested' });
+    const day = await today();
+    await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    // A visit from last month, written down today: it keeps its result, the company stays where it is and today's
+    // planned visit has not happened yet.
+    const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    expect(await call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Last month', visitResult: 'not_interested', at: old }))
+      .toMatchObject({ stage: 'contacted' });
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).items.find((item) => item.prospectId === a)).toMatchObject({ status: 'planned' });
+    // The first visit ever, even dated in the past, still moves the stage.
+    const b = await fresh('R-0031');
+    await call(SELLER, 'hq_sales_activity_add', b, { kind: 'visit', outcome: 'Last week', visitResult: 'interested', at: new Date(Date.now() - 7 * 86_400_000).toISOString() });
+    expect((await stageOf(b)).stage).toBe('contacted');
   });
 
   it('gives the list each company\'s last visit, its result and how many visits', async () => {

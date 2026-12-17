@@ -163,6 +163,8 @@ DECLARE
   v_result text;
   v_stage text;
   v_to text;
+  v_reason text;
+  v_last timestamptz;
 BEGIN
   PERFORM control_private.hq_guard('hq.sales.manage');
   IF jsonb_typeof(p_activity) IS DISTINCT FROM 'object' THEN
@@ -191,14 +193,6 @@ BEGIN
   IF v_result IS NOT NULL AND v_kind <> 'visit' THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'visitResult';
   END IF;
-  -- A visit recorded from the company page also completes the caller's own plan: their latest planned visit to this
-  -- company, today or on an earlier day, so it never shows under «لم تتم زيارتها» after it happened.
-  IF v_visit IS NULL AND v_kind = 'visit' THEN
-    SELECT v.id INTO v_visit FROM public.hq_sales_visits v
-    WHERE v.user_id = auth.uid() AND v.prospect_id = p_prospect AND v.status = 'planned' AND v.day <= control_private.hq_today()
-    ORDER BY v.day DESC LIMIT 1
-    FOR UPDATE;
-  END IF;
   v_outcome := control_private.hq_sales_text(p_activity, 'outcome', 2000);
   -- What happened, in words or in a voice note: at least one of them.
   IF v_outcome IS NULL AND coalesce(jsonb_typeof(p_activity -> 'voice'), 'null') = 'null' THEN
@@ -212,6 +206,22 @@ BEGIN
   IF v_at > now() + interval '5 minutes' OR v_at < now() - interval '2 years' THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'at';
   END IF;
+  -- Why a visit ends the company, when the person says («غير مهتمة» / «لا تناسبنا»); otherwise a default below.
+  v_reason := control_private.hq_sales_in(control_private.hq_sales_text(p_activity, 'lostReason', 30),
+    ARRAY['price', 'other_system', 'timing', 'no_need', 'no_reply', 'not_developer', 'other'], 'lostReason');
+  -- A visit recorded from the company page also completes the caller's own plan: their latest planned visit to this
+  -- company on the visit's own day or in the week before it (never a later day, never tomorrow), so it never shows
+  -- under «لم تتم زيارتها» after it happened.
+  IF v_visit IS NULL AND v_kind = 'visit' THEN
+    SELECT v.id INTO v_visit FROM public.hq_sales_visits v
+    WHERE v.user_id = auth.uid() AND v.prospect_id = p_prospect AND v.status = 'planned'
+      AND v.day <= least(control_private.hq_today(), (v_at AT TIME ZONE 'Asia/Riyadh')::date)
+      AND v.day >= (v_at AT TIME ZONE 'Asia/Riyadh')::date - 7
+    ORDER BY v.day DESC LIMIT 1
+    FOR UPDATE;
+  END IF;
+  -- The latest visit before this one: an older visit recorded late keeps its result but moves nothing.
+  SELECT max(a.happened_at) INTO v_last FROM public.hq_sales_activities a WHERE a.prospect_id = p_prospect AND a.kind = 'visit';
   INSERT INTO public.hq_sales_activities(prospect_id, happened_at, kind, with_whom, outcome, by_user, visit_result)
   VALUES (p_prospect, v_at, v_kind, control_private.hq_sales_text(p_activity, 'withWhom', 120), v_outcome, auth.uid(), v_result)
   RETURNING id INTO v_id;
@@ -228,17 +238,22 @@ BEGIN
   WHERE x.id = p_prospect;
   -- The visit's result moves the stage, never backwards past a later stage nor out of «تعاقد»:
   --   interested: a lead (or a company marked «لم تتم») becomes «تواصل أولي»;
-  --   not interested / not a fit: an open company becomes «لم تتم», with no need / not a developer as its reason;
+  --   not interested / not a fit: an open company becomes «لم تتم», with the reason the person chose (by default no
+  --   need / other), and its next step is cleared;
   --   revisit: the stage stays.
+  -- Only the newest visit moves it: one dated before an earlier-recorded visit keeps its result and moves nothing.
+  -- (HQ's window states the same rule before saving: visitStageMove in control/app/src/data/sales.ts.)
   SELECT x.stage INTO v_stage FROM public.hq_sales_prospects x WHERE x.id = p_prospect;
-  v_to := CASE v_result
+  v_to := CASE WHEN v_last IS NOT NULL AND v_at < v_last THEN NULL ELSE CASE v_result
     WHEN 'interested' THEN CASE WHEN v_stage IN ('lead', 'lost') THEN 'contacted' END
     WHEN 'not_interested' THEN CASE WHEN v_stage NOT IN ('won', 'lost') THEN 'lost' END
     WHEN 'not_fit' THEN CASE WHEN v_stage NOT IN ('won', 'lost') THEN 'lost' END
-  END;
+  END END;
   IF v_to IS NOT NULL THEN
     UPDATE public.hq_sales_prospects x SET stage = v_to,
-      lost_reason = CASE WHEN v_to = 'lost' THEN CASE v_result WHEN 'not_fit' THEN 'not_developer' ELSE 'no_need' END END
+      lost_reason = CASE WHEN v_to = 'lost' THEN coalesce(v_reason, CASE v_result WHEN 'not_fit' THEN 'other' ELSE 'no_need' END) END,
+      next_step = CASE WHEN v_to = 'lost' THEN NULL ELSE x.next_step END,
+      next_step_on = CASE WHEN v_to = 'lost' THEN NULL ELSE x.next_step_on END
     WHERE x.id = p_prospect;
     PERFORM control_private.hq_sales_set_stage(p_prospect, v_stage, v_to);
   END IF;

@@ -309,7 +309,9 @@ the map out, and the voice notes stayed without text.
   reload.
 
 Release order: the migration through the control chain first, then the HQ build, then the `hq-sales` function on
-Control's stack (`stack-functions.mjs --control`). The earlier database function ignores `visitResult`, so a build
+Control's stack (`node scripts/fleet/stack-functions.mjs --out <new dir> --control --stack-main <the stack's current
+functions/main>`, then the stack's install step: the folder swapped in for the stack's functions folder, the old one
+kept aside, and the functions container recreated; docs/cloud-run.md, Edge Functions). The earlier database function ignores `visitResult`, so a build
 that went first would only lose the result and the stage move until the migration lands.
 
 ## Sample mode

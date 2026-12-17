@@ -17,7 +17,7 @@ import { money } from '@/components/ui/standard/format';
 import type { SalesList, SalesRow, SalesStage } from '../../../data/sales';
 import type { Navigate } from '../routes';
 import { lastOpenedFromMap, placeCompanies, rememberOpenedFromMap, stageColour, STAGE_COLOURS, type SalesCityGroup } from './salesMapPins';
-import { ownerName, sizeWords, stageTone, useSalesWords } from './salesUi';
+import { ownerName, sizeWords, stageTone, useSalesWords, whenWords } from './salesUi';
 import { PlanButtons, type VisitPlanner } from './visitPlan';
 
 /** Whether this build can draw streets at all: a key for either service, or Esri's public style on a developer's machine. */
@@ -69,8 +69,12 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
   const cityById = useMemo(() => new Map(places.cities.map((group) => [group.id, group])), [places]);
   const cityName = (group: SalesCityGroup) => named(group.cityAr, group.cityEn, language);
   const pins: PlacePin[] = useMemo(() => [
-    ...places.pins.map((pin) => ({ id: pin.row.id, lat: pin.lat, lng: pin.lng, name: pin.row.name, color: stageColour(pin.row.stage), approx: pin.approx !== null,
-      ...(planner?.can && planner.of(pin.row.id) ? { marked: true, label: w.pinPlanned(pin.row.name) } : {}) })),
+    ...places.pins.map((pin) => {
+      const planned = Boolean(planner?.can && planner.of(pin.row.id)), visited = Boolean(pin.row.lastVisitAt);
+      return { id: pin.row.id, lat: pin.lat, lng: pin.lng, name: pin.row.name, color: stageColour(pin.row.stage), approx: pin.approx !== null,
+        ...(planned ? { marked: true } : {}), ...(visited ? { visited: true } : {}),
+        ...(planned || visited ? { label: planned && visited ? w.pinPlannedVisited(pin.row.name) : planned ? w.pinPlanned(pin.row.name) : w.pinVisited(pin.row.name) } : {}) };
+    }),
     ...cities.map((group) => ({ id: group.id, lat: group.lat, lng: group.lng, name: w.cityGroup(cityName(group), String(group.rows.length)), color: CITY_COLOUR, approx: true, alone: true })),
   ], [places, cities, language, data.myVisits]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMissing, setShowMissing] = useState(false);
@@ -86,9 +90,12 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
   }, [phone]);
   // «عرض على الخريطة» from a company, or the company last opened from here: its pin with its card open (or its city's).
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
+  // Once per company: the list reloading (a company planned, a visit recorded) must not move the map back to it.
+  const focusedOn = useRef<string | null>(null);
   useEffect(() => {
     const id = focusId ?? lastOpenedFromMap();
-    if (!id) return;
+    if (!id || focusedOn.current === id) return;
+    focusedOn.current = id;
     if (byId.has(id)) { setFocus({ id, nonce: Date.now() }); return; }
     const group = cities.find((one) => one.rows.some((row) => row.id === id));
     if (group) setFocus({ id: group.id, nonce: Date.now() });
@@ -151,6 +158,8 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
       { label: w.colNext, value: row.nextStep },
       { label: w.colDeal, value: row.dealValueSar === null ? null : money(Number(row.dealValueSar), language) },
       { label: w.size, value: row.size ? sizeWords(row.size, row.sizeFrom ?? null, w) : null },
+      { label: w.lastVisit, value: row.lastVisitAt
+        ? `${whenWords(row.lastVisitAt, language, new Date(), true)}${row.lastVisitResult ? ` · ${w.visitResult[row.lastVisitResult]}` : ''}` : null },
     ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
     return (
       <div className="flex flex-col gap-3 p-5 pe-16" dir={isAr ? 'rtl' : 'ltr'}>
@@ -208,6 +217,9 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
       ))}
       <li className="flex items-center gap-1.5">
         <span aria-hidden="true" className="inline-block size-3 rounded-full border-2 border-dashed border-brand-earth bg-white" />{w.mapApprox}
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="inline-block size-3 rounded-full bg-brand-sand shadow-[0_0_0_2px_#fff,0_0_0_4px_#302820]" />{w.visitedMark}
       </li>
       {planner?.can && (
         <li className="flex items-center gap-1.5">

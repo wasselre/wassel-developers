@@ -1,5 +1,6 @@
 // The map's first view holds every pin: it fits once its box has a size (not into a box still laid out at nothing),
-// again when the box changes size, never after the person moved the map, and again for new pins (a new filter).
+// again when the box changes size, never after the person moved the map, and again for new pins (a new filter), but
+// not when only a pin's mark changes.
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LatLng, MapEngine } from './mapEngine';
@@ -91,4 +92,20 @@ it('leaves the view alone once the person moved the map, and fits new pins again
   again(pins.slice(0, 2));
   expect(fake.fits).toHaveLength(2);
   expect(fake.fits[1]!.places).toHaveLength(2);
+});
+
+it('keeps the view when only a pin\'s mark changes (a company planned or visited)', async () => {
+  box.clientWidth = 1200; box.clientHeight = 520;
+  const { again } = await draw();
+  expect(fake.fits).toHaveLength(1);
+  act(() => { fake.handlers.get('grabbed')?.forEach((run) => run()); });
+  again(pins.map((pin) => (pin.id === 'a' ? { ...pin, marked: true, label: 'A, in the plan' } : pin)));
+  expect(fake.fits).toHaveLength(1);
+  again(pins.map((pin) => (pin.id === 'b' ? { ...pin, visited: true } : pin)));
+  expect(fake.fits).toHaveLength(1);
+  // Not moved by the person either: a mark alone still leaves the view where it is.
+  const { again: other } = await draw();
+  const before = fake.fits.length;
+  other(pins.map((pin) => ({ ...pin, color: '#000' })));
+  expect(fake.fits).toHaveLength(before);
 });

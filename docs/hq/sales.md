@@ -278,6 +278,40 @@ Calls: `hq_sales_visits(p_day, p_user)`, `hq_sales_visit_add(p_day, p_prospects)
 through the control chain, then the HQ build through the push to `main` (the new screens call the new functions and
 read `size`, so the build must not go live before the migration).
 
+## نتيجة الزيارة (what came of a visit, owner, 17 Dec 2026)
+
+After the first two days of visits: a visit changed nothing about the company, the plan kept a visit recorded from the
+company page as «لم تتم زيارتها», the map could not tell visited companies apart, adding a company to the plan zoomed
+the map out, and the voice notes stayed without text.
+
+- **The result** (`hq_sales_activities.visit_result`, migration `20261217100000_hq_sales_visit_result.sql`): a visit
+  says «كيف كانت الزيارة؟» — مهتمة / تحتاج زيارة أخرى / غير مهتمة / لا تناسبنا — and cannot be saved without it in
+  HQ (the database accepts a visit without one, for older callers, and refuses a result on anything but a visit).
+  `hq_sales_activity_add` moves the stage in the same transaction, recorded in the stage history as the person's:
+  interested → «تواصل أولي» from «عميل محتمل» or «لم تتم» (never back from a later stage); not interested → «لم تتم»
+  (reason no need); not a fit → «لم تتم» (reason not a developer); another visit → no change, and the window fills
+  the next step with «زيارة أخرى» when it is empty. A signed company never moves. The window says what the chosen
+  result will do, and the saved message names the new stage.
+- **The plan completes itself**: a visit recorded anywhere (not only from «سجّل الزيارة») marks the person's own
+  latest planned visit to that company, today or earlier, as visited. Tomorrow's plan is left alone.
+- **The window, simplest first**: the result, then the voice note (its text comes by itself), then «أو اكتب ما حدث»,
+  then when and with whom, then the next step. A visit's button says «حفظ الزيارة».
+- **Voice notes become text by themselves**: after sending a note, the `hq-sales` function keeps checking it every four
+  seconds for up to about three minutes (`EdgeRuntime.waitUntil`), so the text is saved whether or not anyone opens
+  the company page; the page's own check still finishes a slower one. `FAL_KEY` is set on Control's functions since
+  17 Dec 2026 (`wassel/functions.secrets.env` on the stack, from Secret Manager `wd-control-fal-key`).
+- **Visited companies**: `hq_sales_list` gives each company `lastVisitAt`, `lastVisitResult` and `visits`. The list's
+  quick filters «زرناها», «لم نزرها» and «مهتمة» (stages تواصل أولي to تجربة) also filter the map; the table has an
+  «آخر زيارة» column (when, and how it went); a visited pin carries a dark ring (legend «زرناها من قبل», read aloud
+  as «…، زرناها من قبل») and its card says the last visit.
+- **The map keeps its view** when only a mark changes (a company planned or visited): it fits the pins again only
+  when the places themselves change (a filter or a search), and it moves to a focused company once, not on every
+  reload.
+
+Release order: the migration through the control chain first, then the HQ build, then the `hq-sales` function on
+Control's stack (`stack-functions.mjs --control`). The earlier database function ignores `visitResult`, so a build
+that went first would only lose the result and the stage move until the migration lands.
+
 ## Sample mode
 
 `npm run control:dev` without a control project (or with `VITE_CONTROL_FAKE=1`) runs the real migration chain on

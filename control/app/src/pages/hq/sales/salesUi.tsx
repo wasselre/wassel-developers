@@ -10,7 +10,7 @@ import type { StatusTone } from '@/components/ui/standard/Chips';
 import { formatDate, formatFull, formatTime, lateWords, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
 import { money } from '@/components/ui/standard/format';
 import { ChoiceButtons, type ChoiceButtonsProps } from '@/components/ui/standard/ChoiceButtons';
-import { daysFrom, type CommissionKind, type CommissionStatus, type CompanySize, type SalesOwner, type SalesStage, type SizeFrom } from '../../../data/sales';
+import { daysFrom, type CommissionKind, type CommissionStatus, type CompanySize, type SalesOwner, type SalesStage, type SizeFrom, type VisitResult } from '../../../data/sales';
 import { useHqText } from '../../../hqI18n';
 import type { Language } from '../../../i18n';
 import { Empty, card, refusalMessage, type LoadState } from '../ui';
@@ -26,6 +26,10 @@ export function sizeWords(size: CompanySize | null, from: SizeFrom | null, w: Sa
   if (!size) return w.noSize;
   return from === 'estimate' ? `${w.sizes[size]} ${w.sizeEstimated}` : w.sizes[size];
 }
+
+/** A visit result's chip tone: interest is good news, the rest quiet, another visit in between. */
+export const resultTone = (result: VisitResult): StatusTone =>
+  (result === 'interested' ? 'success' : result === 'revisit' ? 'sand' : 'quiet');
 
 export const stageTone = (stage: SalesStage): StatusTone => (stage === 'won' ? 'success' : stage === 'lost' ? 'quiet' : 'sand');
 export const statusTone = (status: CommissionStatus): StatusTone => (status === 'paid' ? 'success' : status === 'due' ? 'sand' : 'quiet');

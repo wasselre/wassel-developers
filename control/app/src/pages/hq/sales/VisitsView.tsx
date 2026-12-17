@@ -25,7 +25,7 @@ import { useCan } from '../access';
 import { card, useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { LogContactWindow } from './CompanyWindows';
-import { SalesState, ownerName, stageTone, useSaveFailure, useSalesWords } from './salesUi';
+import { SalesState, ownerName, resultTone, stageTone, useSaveFailure, useSalesWords } from './salesUi';
 import { useVisitMover } from './visitPlan';
 
 /** Today in Riyadh, as the database counts days. */
@@ -213,7 +213,8 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                         <div className="flex flex-col gap-3">
                           <div className="flex flex-wrap items-center gap-2">
                             {visit.status === 'visited'
-                              ? <StatusChip tone="success"><CalendarCheck aria-hidden="true" size={14} className="me-1 inline" />{w.visitDone}</StatusChip>
+                              ? <><StatusChip tone="success"><CalendarCheck aria-hidden="true" size={14} className="me-1 inline" />{w.visitDone}</StatusChip>
+                                {visit.result && <StatusChip tone={resultTone(visit.result)}>{w.visitResult[visit.result]}</StatusChip>}</>
                               : <StatusChip tone={stageTone(visit.stage)}>{w.stage[visit.stage]}</StatusChip>}
                             <span className="text-base text-brand-earth"><bdi>{where || w.noPlace}</bdi>{point?.approx ? ` · ${visit.approxOf === 'district' ? w.mapApproxDistrict : w.mapApproxCity}` : ''}</span>
                           </div>

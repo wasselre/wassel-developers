@@ -159,6 +159,47 @@ describe('sales screens', () => {
     expect(new Set(rowNames(renderer))).toEqual(new Set(referred));
   }, 60000);
 
+  it('filters the companies visited, not visited and interested', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const visited = data.items.filter((row) => row.lastVisitAt).map((row) => row.name);
+    const interested = data.items.filter((row) => ['contacted', 'meeting', 'demo', 'trial'].includes(row.stage)).map((row) => row.name);
+    expect(visited.length).toBeGreaterThan(0);
+    const renderer = await render({ name: 'sales' }, source);
+    await settle(renderer, () => rowNames(renderer).length === data.items.length);
+    await click(renderer, 'Visited');
+    await settle(renderer, () => rowNames(renderer).length === visited.length);
+    expect(new Set(rowNames(renderer))).toEqual(new Set(visited));
+    await click(renderer, 'Visited');
+    await click(renderer, 'Not visited');
+    await settle(renderer, () => rowNames(renderer).length === data.items.length - visited.length);
+    await click(renderer, 'Not visited');
+    await click(renderer, 'Interested');
+    await settle(renderer, () => rowNames(renderer).length === interested.length);
+    expect(new Set(rowNames(renderer))).toEqual(new Set(interested));
+  }, 60000);
+
+  it('records a visit from the company page with its result, which moves the stage', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const company = data.items.find((row) => row.stage === 'lead')!;
+    const renderer = await render({ name: 'salesCompany', id: company.id }, source);
+    await settle(renderer, 'Contacts log');
+    await click(renderer, 'Log a contact');
+    await click(renderer, 'Visit');
+    await settle(renderer, 'How did the visit go?');
+    await click(renderer, 'Needs another visit');
+    // Another visit becomes the next step when there is none.
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Office closed');
+    await click(renderer, 'Interested');
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'Office closed');
+    const detail = await loadProspect(source, company.id);
+    expect(detail.prospect.stage).toBe('contacted');
+    expect(detail.activities[0]).toMatchObject({ kind: 'visit', visitResult: 'interested' });
+    expect(shown(renderer)).toContain('Interested');
+  }, 60000);
+
   it('logs a contact on a company and moves its stage', async () => {
     const source = createFakeHqSource();
     const data = await loadSales(source) as SalesList;
@@ -495,7 +536,7 @@ describe('visit plan', () => {
     const source = createFakeHqSource();
     const data = await loadSales(source) as SalesList;
     const planned = new Set((data.myVisits ?? []).map((visit) => visit.prospectId));
-    const company = data.items.find((row) => row.officeLat !== null && !planned.has(row.id))!;
+    const company = data.items.find((row) => row.officeLat !== null && !planned.has(row.id) && !row.lastVisitAt)!;
     const renderer = await render({ name: 'sales', view: 'map' }, source, PLANNING);
     const pin = () => renderer.root.find((node) => node.type === 'button' && node.props['data-pin'] === company.id);
     await settle(renderer, () => renderer.root.findAll((node) => node.props['data-pin'] === company.id).length > 0);
@@ -551,11 +592,17 @@ describe('visit plan', () => {
     await act(async () => { renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')[0]!.props.onClick(); });
     await settle(renderer, 'Record the visit to');
     await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Met the sales manager at the office');
-    await click(renderer, 'Save the contact');
+    // A visit says how it went before it saves.
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'Choose how the visit went.');
+    await click(renderer, 'Interested');
+    await settle(renderer, 'Moves to “First contact”');
+    await click(renderer, 'Save the visit');
     await settle(renderer, 'Visited 1 of 5');
     expect(shown(renderer)).toContain('Met the sales manager at the office');
     const detail = await loadProspect(source, (await loadVisits(source, data.today)).items.find((item) => item.status === 'visited')!.prospectId);
-    expect(detail.activities[0]).toMatchObject({ kind: 'visit', outcome: 'Met the sales manager at the office' });
+    expect(detail.activities[0]).toMatchObject({ kind: 'visit', outcome: 'Met the sales manager at the office', visitResult: 'interested' });
+    expect(['contacted', 'meeting', 'demo', 'trial', 'won']).toContain(detail.prospect.stage);
     expect(first).toBeTruthy();
   }, 60000);
 
@@ -572,7 +619,8 @@ describe('visit plan', () => {
     await act(async () => { leftover.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')[0]!.props.onClick(); });
     await settle(renderer, 'Record the visit to');
     await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Went yesterday after all');
-    await click(renderer, 'Save the contact');
+    await click(renderer, 'Needs another visit');
+    await click(renderer, 'Save the visit');
     await settle(renderer, (text) => !text.includes('Not visited'));
   }, 60000);
 

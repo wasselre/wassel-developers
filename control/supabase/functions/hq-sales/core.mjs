@@ -40,6 +40,9 @@ const MAPS_HOSTS = new Set(['www.google.com', 'google.com', 'maps.google.com', '
 const MAX_REDIRECTS = 5;
 /** A request the transcriber never got an answer for (no job) counts as lost after this. */
 const LOST_MS = 5 * 60 * 1000;
+/** The function's own checks after sending a voice note: every four seconds for up to about three minutes. */
+const FOLLOW_MS = 4_000;
+const FOLLOW_TRIES = 45;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOf = (value, key = 'id') => {
@@ -54,6 +57,8 @@ const idOf = (value, key = 'id') => {
  * @param deps.remove(paths)        removes objects from the hq-sales bucket
  * @param deps.fetch, deps.falKey   the transcriber (no key: transcription answers 503 transcription_not_set_up)
  * @param deps.now()                the time (tests pass their own)
+ * @param deps.background(promise)  keeps work going after the answer (EdgeRuntime.waitUntil); optional
+ * @param deps.wait(ms)             a pause between checks (tests pass their own)
  * @param deps.log(message)         where a leftover object is reported (never its path or a name)
  */
 export function createSales(deps) {
@@ -127,12 +132,32 @@ export function createSales(deps) {
     return { status: 'done' };
   }
 
+  /**
+   * After a voice note is sent, the function itself keeps asking until its text is saved (most notes take seconds), so
+   * the text is there whether or not anyone opens the company page. Gives up quietly after FOLLOW_TRIES; the page's
+   * own check still finishes it then.
+   */
+  async function follow(fileId) {
+    const wait = deps.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+    for (let tries = 0; tries < FOLLOW_TRIES; tries += 1) {
+      await wait(FOLLOW_MS);
+      try {
+        const { status } = await check(fileId);
+        if (status !== 'pending') return status;
+      } catch {
+        return 'stopped';
+      }
+    }
+    return 'pending';
+  }
+
   async function transcribe(body) {
     const fileId = idOf(body, 'fileId');
     if (body?.check) return check(fileId);
     if (!deps.falKey) throw notSetUp();
     const begun = await deps.rpc('hq_sales_transcript_begin', { p_file: fileId });
     await send(fileId, begun.path, null);
+    deps.background?.(follow(fileId));
     return { status: 'pending' };
   }
 
@@ -185,5 +210,5 @@ export function createSales(deps) {
     }
   }
 
-  return { handle, fileUrl, deleteFile, transcribe, expandLink };
+  return { handle, fileUrl, deleteFile, transcribe, expandLink, follow };
 }

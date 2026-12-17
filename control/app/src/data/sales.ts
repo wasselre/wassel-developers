@@ -24,6 +24,9 @@ export type LostReason = 'price' | 'other_system' | 'timing' | 'no_need' | 'no_r
 export const LOST_REASONS: LostReason[] = ['price', 'other_system', 'timing', 'no_need', 'no_reply', 'not_developer', 'other'];
 export type ActivityKind = 'call' | 'whatsapp' | 'email' | 'meeting' | 'demo' | 'visit' | 'other';
 export const ACTIVITY_KINDS: ActivityKind[] = ['call', 'whatsapp', 'email', 'meeting', 'demo', 'visit', 'other'];
+/** How a visit went; the database moves the stage by it (interested → «تواصل أولي», not interested or not a fit → «لم تتم»). */
+export type VisitResult = 'interested' | 'revisit' | 'not_interested' | 'not_fit';
+export const VISIT_RESULTS: VisitResult[] = ['interested', 'revisit', 'not_interested', 'not_fit'];
 /** A company's size, largest first; null is «لم يُقدَّر». */
 export type CompanySize = 'very_large' | 'large' | 'medium' | 'small' | 'very_small';
 export const SIZES: CompanySize[] = ['very_large', 'large', 'medium', 'small', 'very_small'];
@@ -52,6 +55,8 @@ export type SalesRow = {
   approxCityId?: string | null; approxCityAr?: string | null; approxCityEn?: string | null;
   projectsValueSar: number | null; dealValueSar: number | null;
   size?: CompanySize | null; sizeFrom?: SizeFrom | null;
+  /** The last visit (anyone's), what came of it, and how many visits in all. */
+  lastVisitAt?: string | null; lastVisitResult?: VisitResult | null; visits?: number;
 };
 
 /** One company in the caller's plan for today or tomorrow, as the list and the map mark it. */
@@ -105,6 +110,8 @@ export type SalesActivity = {
   id: number; at: string; kind: ActivityKind; withWhom: string | null;
   /** Empty when the contact was logged with only a voice note. */
   outcome: string | null; byName: string | null; voice: SalesFile | null;
+  /** A visit's result. */
+  visitResult?: VisitResult | null;
   /** Its voice note was deleted: the contact says so. */
   voiceRemoved?: boolean;
 };
@@ -152,6 +159,8 @@ export type ActivityInput = {
   nextStep?: string | null; nextStepOn?: string | null;
   /** The caller's own planned visit this contact records: saved as a visit, and the plan marks it done. */
   visitId?: string | null;
+  /** A visit's result, which moves the stage. */
+  visitResult?: VisitResult | null;
 };
 export type ContactInput = { name: string; role?: string | null; phone?: string | null; email?: string | null; main?: boolean };
 export type BrokerInput = {
@@ -321,7 +330,7 @@ export function isQuiet(row: Pick<SalesRow, 'stage' | 'lastContactAt'>, today: s
 export type VisitStatus = 'planned' | 'visited' | 'dropped';
 export type SalesVisit = {
   id: string; prospectId: string; day: string; position: number; status: VisitStatus;
-  activityId: number | null; outcome: string | null; visitedAt: string | null;
+  activityId: number | null; outcome: string | null; visitedAt: string | null; result?: VisitResult | null;
   name: string; stage: SalesStage; nextStep: string | null; nextStepOn: string | null; phone: string | null;
   officeLat: number | null; officeLng: number | null; mapsUrl: string | null;
   /** With no office point: the district's or city's centre, drawn as approximate. */

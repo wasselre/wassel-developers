@@ -1,6 +1,6 @@
 // The sales section's words (docs/hq/sales.md). Arabic is written as Arabic first; English follows its meaning.
 // The menu's name, the permission labels and the database's refusals live in hqI18n.ts with the rest of HQ.
-import type { ActivityKind, Checked, CommissionStatus, CompanySize, LeadSource, LostReason, SalesStage } from '../../../data/sales';
+import type { ActivityKind, Checked, CommissionStatus, CompanySize, LeadSource, LostReason, SalesStage, VisitResult } from '../../../data/sales';
 import type { Language } from '../../../i18n';
 
 const ar = {
@@ -485,6 +485,27 @@ const ar = {
   plannedMark: 'في الخطة',
   pinPlanned: (name: string) => `${name}، في الخطة`,
   visitMore: (name: string) => `إجراءات أخرى لزيارة «${name}»`,
+  // What came of a visit (17 Dec): it moves the stage.
+  visitResultLabel: 'كيف كانت الزيارة؟',
+  visitResult: { interested: 'مهتمة', revisit: 'تحتاج زيارة أخرى', not_interested: 'غير مهتمة', not_fit: 'لا تناسبنا' } as Record<VisitResult, string>,
+  visitResultEffect: {
+    interested: 'تنتقل إلى «تواصل أولي»', revisit: 'تبقى مرحلتها كما هي',
+    not_interested: 'تنتقل إلى «لم تتم»', not_fit: 'تنتقل إلى «لم تتم»، لأنها لا تناسب وصل',
+  } as Record<VisitResult, string>,
+  chooseResult: 'اختر كيف كانت الزيارة.',
+  voiceFirstHint: 'سجّل ما حدث بصوتك، ويتحوّل إلى نص وحده.',
+  orWrite: 'أو اكتب ما حدث',
+  revisitStep: 'زيارة أخرى',
+  saveVisit: 'حفظ الزيارة',
+  visitLoggedStage: (name: string, stage: string) => `سُجّلت زيارة «${name}»، ومرحلتها الآن «${stage}»`,
+  visitedFilter: 'زرناها',
+  notVisitedFilter: 'لم نزرها',
+  interestedFilter: 'مهتمة',
+  colLastVisit: 'آخر زيارة',
+  lastVisit: 'آخر زيارة',
+  visitedMark: 'زرناها من قبل',
+  pinVisited: (name: string) => `${name}، زرناها من قبل`,
+  pinPlannedVisited: (name: string) => `${name}، زرناها من قبل، وهي في الخطة`,
 };
 
 type Words = typeof ar;
@@ -939,6 +960,26 @@ const en: Words = {
   plannedMark: 'In the plan',
   pinPlanned: (name) => `${name}, in the plan`,
   visitMore: (name) => `More actions for the visit to “${name}”`,
+  visitResultLabel: 'How did the visit go?',
+  visitResult: { interested: 'Interested', revisit: 'Needs another visit', not_interested: 'Not interested', not_fit: 'Not a fit for us' },
+  visitResultEffect: {
+    interested: 'Moves to “First contact”', revisit: 'The stage stays',
+    not_interested: 'Moves to “Lost”', not_fit: 'Moves to “Lost”: not a fit for Wassel',
+  },
+  chooseResult: 'Choose how the visit went.',
+  voiceFirstHint: 'Say what happened; it turns into text by itself.',
+  orWrite: 'Or write what happened',
+  revisitStep: 'Another visit',
+  saveVisit: 'Save the visit',
+  visitLoggedStage: (name, stage) => `The visit to “${name}” is recorded; its stage is now “${stage}”`,
+  visitedFilter: 'Visited',
+  notVisitedFilter: 'Not visited',
+  interestedFilter: 'Interested',
+  colLastVisit: 'Last visit',
+  lastVisit: 'Last visit',
+  visitedMark: 'Visited before',
+  pinVisited: (name) => `${name}, visited before`,
+  pinPlannedVisited: (name) => `${name}, visited before, in the plan`,
 };
 
 export type SalesWords = Words;

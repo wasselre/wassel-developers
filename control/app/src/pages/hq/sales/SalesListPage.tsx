@@ -43,8 +43,11 @@ const NO_SIZE = 'none';
 type CompanyRow = DataRow & {
   id: string; name: string; stage: { label: string; tone: StatusTone }; city: string; owner: string; next: string;
   nextOn: string; lateBy: string; nextOnSort: string; lastContact: string; broker: string; late: string; closed: boolean;
-  place: string; deal: number | null; planned: string;
+  place: string; deal: number | null; planned: string; lastVisit: string;
 };
+
+/** «مهتمة»: past the first touch and still open — the companies worth following now. */
+const INTERESTED = new Set(['contacted', 'meeting', 'demo', 'trial']);
 
 /** The city a company is filtered by: the picked city's Arabic name, else the research list's city text (one list). */
 export const cityKey = (row: Pick<SalesRow, 'cityAr' | 'city'>) => (row.cityAr ?? row.city?.trim()) || '';
@@ -158,6 +161,9 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     if (view && !flag[view]) return false;
     if (list.filters.includes('nonext') && (!OPEN_STAGES.includes(row.stage) || row.nextStep)) return false;
     if (list.filters.includes('broker') && !(row.brokers && row.brokers.length > 0)) return false;
+    if (list.filters.includes('visited') && !row.lastVisitAt) return false;
+    if (list.filters.includes('notvisited') && row.lastVisitAt) return false;
+    if (list.filters.includes('interested') && !INTERESTED.has(row.stage)) return false;
     if (extra('stage') && row.stage !== extra('stage')) return false;
     if (extra('size') && (extra('size') === NO_SIZE ? Boolean(row.size) : row.size !== extra('size'))) return false;
     if (extra('region') && row.regionId !== extra('region')) return false;
@@ -199,6 +205,8 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
       place: row.districtId ? named(row.districtAr, row.districtEn, language) : row.cityId ? named(row.cityAr, row.cityEn, language) : row.city ?? '',
       deal: row.dealValueSar === null ? null : Number(row.dealValueSar),
       planned: plannedWords(row.id),
+      lastVisit: row.lastVisitAt
+        ? `${whenWords(row.lastVisitAt, language, new Date(), true)}${row.lastVisitResult ? ` · ${w.visitResult[row.lastVisitResult]}` : ''}` : '',
     };
   }
 
@@ -223,6 +231,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     { key: 'nextOn', label: w.colNextOn, kind: 'text', render: (row) => (row.nextOn ? (
       <span className="whitespace-nowrap">{row.nextOn}{row.lateBy && <span className="block text-sm font-bold text-[#8E2F22]">{row.lateBy}</span>}</span>
     ) : '—') },
+    { key: 'lastVisit', label: w.colLastVisit, kind: 'text', render: (row) => (row.lastVisit ? <span className="whitespace-nowrap">{row.lastVisit}</span> : '—') },
     { key: 'place', label: w.colPlace, kind: 'text', render: (row) => text(row.place, true) },
     { key: 'owner', label: w.colOwner, kind: 'text', render: (row) => text(row.owner) },
     { key: 'lastContact', label: w.colLastContact, kind: 'text', render: (row) => <span className="whitespace-nowrap">{row.lastContact}</span> },
@@ -237,7 +246,11 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     { key: 'quiet', label: w.quiet, value: counts.quiet, hint: w.quietHint },
     { key: 'won', label: w.won, value: counts.won },
   ];
+  // The day's questions first: whom we visited, whom not yet, who is interested.
   const quickFilters: QuickFilter[] = [
+    { key: 'visited', label: w.visitedFilter },
+    { key: 'notvisited', label: w.notVisitedFilter },
+    { key: 'interested', label: w.interestedFilter },
     { key: 'nonext', label: w.noNextStep },
     ...(brokersVisible ? [{ key: 'broker', label: w.fromBroker }] : []),
   ];

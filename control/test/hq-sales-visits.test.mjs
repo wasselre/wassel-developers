@@ -257,3 +257,79 @@ describe('visits', () => {
     await refusal(as(SELLER, 'SELECT * FROM public.hq_sales_visits'), '42501', /permission denied/);
   });
 });
+
+describe('visit results (20261217100000)', () => {
+  const stageOf = async (id) => (await db.query(`SELECT stage, lost_reason FROM public.hq_sales_prospects WHERE id = $1`, [id])).rows[0];
+  const fresh = async (ref) => {
+    await db.query(`SELECT control_private.hq_sales_import($1::jsonb)`, [JSON.stringify([{ ref, name: `Company ${ref}` }])]);
+    return idOf(ref);
+  };
+
+  it('completes the person\'s own plan when the visit is recorded from the company page', async () => {
+    const a = await fresh('R-0001');
+    const day = await today();
+    await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    await call(OTHER, 'hq_sales_visit_add', day, [a]);
+    // Another person's visit leaves the seller's plan alone; a call is not a visit.
+    await call(OTHER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Other went' });
+    await call(SELLER, 'hq_sales_activity_add', a, { kind: 'call', outcome: 'Called first' });
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).items[0]).toMatchObject({ status: 'planned' });
+    const saved = await call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Went', visitResult: 'revisit' });
+    expect((await call(SELLER, 'hq_sales_visits', day, null)).items[0]).toMatchObject({ status: 'visited', activityId: saved.id, result: 'revisit' });
+    // Tomorrow's plan is not completed by a visit today.
+    const b = await fresh('R-0002');
+    await call(SELLER, 'hq_sales_visit_add', await plusDays(1), [b]);
+    await call(SELLER, 'hq_sales_activity_add', b, { kind: 'visit', outcome: 'Early' });
+    expect((await call(SELLER, 'hq_sales_visits', await plusDays(1), null)).items[0]).toMatchObject({ status: 'planned' });
+  });
+
+  it('moves the stage by the result, never out of a signed company', async () => {
+    const interested = await fresh('R-0010');
+    expect(await call(SELLER, 'hq_sales_activity_add', interested, { kind: 'visit', outcome: 'Keen', visitResult: 'interested' }))
+      .toMatchObject({ stage: 'contacted' });
+    expect(await stageOf(interested)).toEqual({ stage: 'contacted', lost_reason: null });
+    const history = (await db.query(`SELECT from_stage, to_stage, by_user FROM public.hq_sales_stage_history WHERE prospect_id = $1 ORDER BY id DESC LIMIT 1`, [interested])).rows[0];
+    expect(history).toEqual({ from_stage: 'lead', to_stage: 'contacted', by_user: SELLER });
+    // Already further on: interest keeps the stage.
+    await call(SELLER, 'hq_sales_prospect_save', interested, { stage: 'demo' });
+    await call(SELLER, 'hq_sales_activity_add', interested, { kind: 'visit', outcome: 'Still keen', visitResult: 'interested' });
+    expect((await stageOf(interested)).stage).toBe('demo');
+
+    const no = await fresh('R-0011');
+    await call(SELLER, 'hq_sales_activity_add', no, { kind: 'visit', outcome: 'No', visitResult: 'not_interested' });
+    expect(await stageOf(no)).toEqual({ stage: 'lost', lost_reason: 'no_need' });
+    // A lost company that turns out interested comes back.
+    await call(SELLER, 'hq_sales_activity_add', no, { kind: 'visit', outcome: 'Changed mind', visitResult: 'interested' });
+    expect(await stageOf(no)).toEqual({ stage: 'contacted', lost_reason: null });
+
+    const unfit = await fresh('R-0012');
+    await call(SELLER, 'hq_sales_activity_add', unfit, { kind: 'visit', outcome: 'Not a developer', visitResult: 'not_fit' });
+    expect(await stageOf(unfit)).toEqual({ stage: 'lost', lost_reason: 'not_developer' });
+
+    const again = await fresh('R-0013');
+    await call(SELLER, 'hq_sales_activity_add', again, { kind: 'visit', outcome: 'Nobody there', visitResult: 'revisit' });
+    expect((await stageOf(again)).stage).toBe('lead');
+
+    const won = await fresh('R-0014');
+    await call(SELLER, 'hq_sales_prospect_save', won, { stage: 'won' });
+    await call(SELLER, 'hq_sales_activity_add', won, { kind: 'visit', outcome: 'Courtesy', visitResult: 'not_interested' });
+    expect((await stageOf(won)).stage).toBe('won');
+
+    await refusal(call(SELLER, 'hq_sales_activity_add', again, { kind: 'call', outcome: 'x', visitResult: 'interested' }), '22023', 'invalid_request', 'visitResult');
+    await refusal(call(SELLER, 'hq_sales_activity_add', again, { kind: 'visit', outcome: 'x', visitResult: 'maybe' }), '22023', 'invalid_request', 'visitResult');
+  });
+
+  it('gives the list each company\'s last visit, its result and how many visits', async () => {
+    const a = await fresh('R-0020');
+    await call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'First', visitResult: 'revisit', at: '2026-01-02T10:00:00+03:00' });
+    await call(SELLER, 'hq_sales_activity_add', a, { kind: 'visit', outcome: 'Second', visitResult: 'interested' });
+    await call(SELLER, 'hq_sales_activity_add', a, { kind: 'call', outcome: 'Then a call' });
+    const row = (await call(SELLER, 'hq_sales_list')).items.find((item) => item.id === a);
+    expect(row).toMatchObject({ lastVisitResult: 'interested', visits: 2 });
+    expect(row.lastVisitAt).toBeTruthy();
+    const never = (await call(SELLER, 'hq_sales_list')).items.find((item) => item.id !== a && item.visits === 0);
+    expect(never).toMatchObject({ lastVisitAt: null, lastVisitResult: null });
+    const detail = await call(SELLER, 'hq_sales_prospect', a);
+    expect(detail.activities.map((item) => item.visitResult)).toEqual([null, 'interested', 'revisit']);
+  });
+});

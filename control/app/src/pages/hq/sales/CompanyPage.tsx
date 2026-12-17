@@ -29,7 +29,7 @@ import { lastOpenedFromMap } from './salesMapPins';
 import { FilesCard, LocationCard, OutcomeInLog, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
-  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, resultTone, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
 } from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
@@ -218,6 +218,7 @@ function LogCard({ source, detail, canManage, onChanged, onFailure }: {
             <li key={activity.id} className="flex flex-col gap-1 border-b border-brand-earth/10 py-3 first:pt-0 last:border-b-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusChip tone="sand">{w.kind[activity.kind]}</StatusChip>
+                {activity.visitResult && <StatusChip tone={resultTone(activity.visitResult)}>{w.visitResult[activity.visitResult]}</StatusChip>}
                 {activity.withWhom && <span className="text-base font-bold text-brand-shade">{w.withWhom('')}<bdi>{activity.withWhom}</bdi></span>}
                 <span className="text-sm text-brand-earth">{whenWords(activity.at, language)}</span>
               </div>

@@ -85,6 +85,11 @@ Deno.serve(async (request) => {
     },
     fetch,
     falKey: Deno.env.get('FAL_KEY') || '',
+    // The voice note's text is followed after the answer; without the runtime's waitUntil the page's check finishes it.
+    background: (work: Promise<unknown>) => {
+      const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+      if (runtime?.waitUntil) runtime.waitUntil(work.catch(() => undefined));
+    },
   });
   const answer = await sales.handle(path, body);
   return reply(answer.status, answer.body, cors);

@@ -20,9 +20,10 @@ import './placesMap.css';
  * color: the pin's own colour (a CSS colour); approx: drawn outlined, for a place known only roughly (HQ sales);
  * alone: never gathered with other pins (a marker that already stands for many, such as a city's companies);
  * marked: carries a small check badge (HQ sales: a company in the person's plan of visits);
+ * visited: ringed in dark (HQ sales: a company visited before);
  * label: the pin's name read aloud, when it should say more than the name (a marked pin says why).
  */
-export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean; alone?: boolean; marked?: boolean; label?: string }
+export interface PlacePin { id: string; lat: number; lng: number; name: string; color?: string; approx?: boolean; alone?: boolean; marked?: boolean; visited?: boolean; label?: string }
 /** The district names a map writes for some cities. */
 export type DistrictNames = (cityIds: string[], isAr: boolean) => Promise<LabelCandidate[]>;
 /** The company app's names, read only when a map asks for a city's names: HQ, which has none, never loads them. */
@@ -102,7 +103,10 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
   const backToPin = useCallback((id: string) => { quiet.current = true; pinNodes.current.get(id)?.button.focus({ preventScroll: true }); quiet.current = false; }, []);
   const focusCard = () => requestAnimationFrame(() => cardRef.current?.focus({ preventScroll: true }));
 
-  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}:${pin.alone ? 1 : 0}:${pin.marked ? 1 : 0}:${pin.label ?? ''}`).join('|');
+  const pinsKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name}:${pin.color ?? ''}:${pin.approx ? 1 : 0}:${pin.alone ? 1 : 0}:${pin.marked ? 1 : 0}:${pin.visited ? 1 : 0}:${pin.label ?? ''}`).join('|');
+  // Where the pins stand, without their marks: a mark changing (a company planned, a visit recorded) keeps the view.
+  const placesKey = pins.map((pin) => `${pin.id}:${pin.lat}:${pin.lng}`).join('|');
+  const fittedFor = useRef<string | null>(null);
   const selected = pins.find((pin) => pin.id === selectedId) ?? null;
   useEffect(() => { if (selectedId && !pins.some((pin) => pin.id === selectedId)) closeCard(); }, [pinsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -170,6 +174,7 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
         if (pin.color) button.style.setProperty('--pin', pin.color);
         if (pin.approx) holder.classList.add('place-pin--approx');
         if (pin.marked) holder.classList.add('place-pin--marked');
+        if (pin.visited) holder.classList.add('place-pin--visited');
         button.setAttribute('aria-label', pin.label ?? pin.name);
         button.addEventListener('mouseenter', () => {
           if (!canHover()) return;
@@ -198,8 +203,12 @@ export default function PlacesMap({ pins, isAr, focus = null, cityIds, missing =
     ];
     // Every pin in sight: now, or once the map's box has its size (a map drawn before its box is laid out would fit
     // into nothing and stay where it started), and again whenever the box changes size until the person moves the map.
-    moved.current = false;
-    let sized = '';
+    // Fitted again only when the places themselves change (a filter, a search); only a mark changing leaves the map
+    // where the person put it (17 Dec: adding a company to the plan zoomed the map out).
+    const freshPlaces = fittedFor.current !== placesKey;
+    fittedFor.current = placesKey;
+    if (freshPlaces) moved.current = false;
+    let sized = freshPlaces || !wrap.current ? '' : `${wrap.current.clientWidth}x${wrap.current.clientHeight}`;
     const fitAll = () => {
       const area = wrap.current;
       if (!pins.length || !area || area.clientWidth < 80 || area.clientHeight < 80 || moved.current) return;

@@ -11,9 +11,9 @@ import { toDateValue } from '@/components/ui/standard/dates';
 import type { HqSource } from '../../../data/hq';
 import { refusalMessage } from '../ui';
 import {
-  ACTIVITY_KINDS, LOST_REASONS, addActivityWithVoice, loadBrokers, transcribeVoice, saveContact, saveProspect, saveReferral,
+  ACTIVITY_KINDS, LOST_REASONS, VISIT_RESULTS, addActivityWithVoice, loadBrokers, transcribeVoice, saveContact, saveProspect, saveReferral,
   type ActivityKind, type CommissionKind, type LostReason, type SalesBroker, type SalesContact,
-  type SalesProspect, type SalesReferral,
+  type SalesProspect, type SalesReferral, type SalesStage, type VisitResult,
 } from '../../../data/sales';
 import { VoiceRecorder, type Recording } from '../VoiceRecorder';
 import { BrokerPicker, clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
@@ -32,7 +32,9 @@ function momentOf(when: When, day: string, time: string): string {
 }
 
 export function LogContactWindow({ source, prospect, contacts, open, onClose, onSaved, visitId = null }: {
-  source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; open: boolean; onClose: () => void; onSaved: (message: string) => void;
+  source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; open: boolean; onClose: () => void;
+  /** The message to show; with the stage the company is in after the save. */
+  onSaved: (message: string, stage?: SalesStage) => void;
   /** Recording a visit from «زيارات اليوم»: the contact is a visit, and the plan marks it done in the same save. */
   visitId?: string | null;
 }) {
@@ -44,6 +46,7 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   const [who, setWho] = useState('');
   const [otherName, setOtherName] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [result, setResult] = useState<VisitResult | ''>('');
   const [voice, setVoice] = useState<Recording | null>(null);
   const [nextStep, setNextStep] = useState('');
   const [nextOn, setNextOn] = useState('');
@@ -53,7 +56,7 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
 
   useEffect(() => {
     if (!open) return;
-    setKind(visitId ? 'visit' : 'call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setVoice(null); setTried(false); failure.clear();
+    setKind(visitId ? 'visit' : 'call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setResult(''); setVoice(null); setTried(false); failure.clear();
     setWho(contacts.find((contact) => contact.main)?.name ?? contacts[0]?.name ?? '');
     setNextStep(prospect.nextStep ?? ''); setNextOn(prospect.nextStepOn ?? '');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -62,9 +65,17 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   // What happened, in words or in a voice note (or both).
   const outcomeProblem = outcome.trim() || voice ? undefined : w.writeOrRecord;
   const dayMissing = when === 'other' && !day;
+  // A visit says how it went: the result moves the company's stage.
+  const isVisit = Boolean(visitId) || kind === 'visit';
+  const resultMissing = isVisit && !result;
+  const pickResult = (value: string) => {
+    setResult(value as VisitResult);
+    // «تحتاج زيارة أخرى» with no next step yet: the next step is that visit.
+    if (value === 'revisit' && !nextStep.trim()) setNextStep(w.revisitStep);
+  };
   const save = async () => {
     setTried(true);
-    if (outcomeProblem || dayMissing) return;
+    if (outcomeProblem || dayMissing || resultMissing) return;
     setBusy(true);
     failure.clear();
     const stepChanged = (clean(nextStep) ?? null) !== (prospect.nextStep ?? null) || (nextOn || null) !== (prospect.nextStepOn ?? null);
@@ -74,11 +85,14 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
         withWhom: who === OTHER ? clean(otherName) : (who || null),
         ...(stepChanged ? { nextStep: clean(nextStep), nextStepOn: nextOn || null } : {}),
         ...(visitId ? { visitId } : {}),
+        ...(isVisit && result ? { visitResult: result } : {}),
       }, voice ? { file: voice.file, durationS: voice.durationS } : null);
       // The voice note goes to the transcriber after the save; if that cannot start, the log offers «تحويل إلى نص».
       const voiceId = (saved as { voiceId?: string | null }).voiceId;
       if (voiceId) await transcribeVoice(source, voiceId).catch(() => undefined);
-      onSaved(visitId ? w.visitLogged(prospect.name) : w.logged(prospect.name));
+      const stage = (saved as { stage?: SalesStage }).stage;
+      const moved = stage && stage !== prospect.stage ? stage : undefined;
+      onSaved(moved ? w.visitLoggedStage(prospect.name, w.stage[moved]) : isVisit ? w.visitLogged(prospect.name) : w.logged(prospect.name), stage);
     } catch (error) {
       failure.report(error);
     } finally {
@@ -89,13 +103,30 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   const people = [...contacts.map((contact) => ({ value: contact.name, label: contact.name })), { value: OTHER, label: w.someoneElse }];
   return (
     <Overlay open={open} onClose={onClose} title={visitId ? w.visitLogTitle(prospect.name) : w.logTitle(prospect.name)} closeBlocked={busy}
-      primary={{ label: w.saveLog, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
+      primary={{ label: isVisit ? w.saveVisit : w.saveLog, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
       <div className="flex flex-col gap-4">
         {!visitId && (
           <Choices label={w.how} value={kind} onChange={(value) => setKind(value as ActivityKind)}
             options={ACTIVITY_KINDS.map((value) => ({ value, label: w.kind[value] }))} />
         )}
+        {isVisit && (
+          <div className="flex flex-col gap-1">
+            <Choices label={w.visitResultLabel} value={result} onChange={pickResult}
+              options={VISIT_RESULTS.map((value) => ({ value, label: w.visitResult[value] }))} />
+            {result && <p className="m-0 text-sm text-brand-earth">{w.visitResultEffect[result]}</p>}
+            {tried && resultMissing && <p className="m-0 text-sm font-bold text-[#8E2F22]" role="alert">{w.chooseResult}</p>}
+          </div>
+        )}
+        {/* The voice note first (simplest in the street); its text comes by itself. Words are the other way. */}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <VoiceRecorder value={voice} onChange={setVoice} busy={busy} label={w.record} />
+            {!voice && <p className="m-0 text-sm text-brand-earth">{w.voiceFirstHint}</p>}
+          </div>
+          <TextField label={voice ? w.happened : w.orWrite} value={outcome} onChange={setOutcome} textarea rows={voice ? 2 : 3} required={!voice} optional={Boolean(voice)}
+            placeholder={w.happenedExample} error={tried ? outcomeProblem : undefined} />
+        </div>
         <Choices label={w.when} value={when} onChange={(value) => setWhen(value as When)}
           options={[{ value: 'now', label: w.now }, { value: 'hour', label: w.hourAgo }, { value: 'yesterday', label: w.yesterday }, { value: 'other', label: w.otherTime }]} />
         {when === 'other' && (
@@ -109,11 +140,6 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
           ? <Choices label={w.withWho} value={who} onChange={setWho} options={people} />
           : <SelectField label={w.withWho} value={who} onChange={setWho} options={people} />}
         {who === OTHER && <TextField label={w.otherName} value={otherName} onChange={setOtherName} optional />}
-        <div className="flex flex-col gap-3">
-          <TextField label={w.happened} value={outcome} onChange={setOutcome} textarea rows={3} required={!voice} optional={Boolean(voice)}
-            placeholder={w.happenedExample} error={tried ? outcomeProblem : undefined} />
-          <VoiceRecorder value={voice} onChange={setVoice} busy={busy} label={w.record} />
-        </div>
         <TextField label={w.nextField} value={nextStep} onChange={setNextStep} optional placeholder={w.stepExample} />
         <DatePicker label={w.nextOnField} value={nextOn} onChange={setNextOn} optional clearable />
       </div>

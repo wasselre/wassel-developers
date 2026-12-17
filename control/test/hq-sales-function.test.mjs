@@ -17,7 +17,7 @@ function fakeFetch(answers) {
 }
 
 function harness({ falKey = 'test-key', answers = [], job = { status: 'pending', job: 'auto:req-12345678', path: 'up/a/voice.webm' }, refuse,
-  fetch: givenFetch, remove, now } = {}) {
+  fetch: givenFetch, remove, now, background, wait } = {}) {
   const log = { rpc: [], saved: [], removed: [], signed: [], logged: [] };
   const fake = fakeFetch(answers);
   const fetch = givenFetch ?? fake.fetch, calls = fake.calls;
@@ -38,6 +38,8 @@ function harness({ falKey = 'test-key', answers = [], job = { status: 'pending',
     fetch,
     falKey,
     now,
+    background,
+    wait,
     log: (message) => log.logged.push(message),
   });
   return { sales, log, calls };
@@ -112,6 +114,30 @@ describe('hq-sales function', () => {
     expect(calls[0]).toMatchObject({ url: 'https://queue.fal.run/fal-ai/wizper', method: 'POST', auth: 'Key test-key' });
     expect(calls[0].body).toMatchObject({ audio_url: 'https://signed/up/a/voice.webm', language: null });
     expect(log.saved).toEqual([{ p_file: FILE, p_job: 'auto:req-12345678', p_text: null, p_lang: null, p_error: null }]);
+  });
+
+  it('follows a sent voice note itself until its text is saved', async () => {
+    const work = [];
+    const waits = [];
+    const { sales, log, calls } = harness({
+      answers: [{ body: { request_id: 'req-12345678' } }, { body: { status: 'IN_PROGRESS' } }, { body: { status: 'COMPLETED' } },
+        { body: { text: 'المكتب كان فاضي', languages: ['ar'] } }],
+      background: (promise) => work.push(promise), wait: async (ms) => { waits.push(ms); },
+    });
+    expect((await sales.handle('/transcribe', { fileId: FILE })).body).toEqual({ result: { status: 'pending' } });
+    expect(work).toHaveLength(1);
+    expect(await work[0]).toBe('done');
+    expect(waits).toEqual([4000, 4000]);
+    expect(calls).toHaveLength(4);
+    expect(log.saved.at(-1)).toEqual({ p_file: FILE, p_job: 'auto:req-12345678', p_text: 'المكتب كان فاضي', p_lang: 'ar', p_error: null });
+  });
+
+  it('stops following quietly when a check is refused', async () => {
+    const work = [];
+    const { sales } = harness({ answers: [{ body: { request_id: 'req-12345678' } }, { status: 500, body: {} }],
+      background: (promise) => work.push(promise), wait: async () => undefined });
+    await sales.handle('/transcribe', { fileId: FILE });
+    expect(['stopped', 'failed']).toContain(await work[0]);
   });
 
   it('records a refused submission as failed', async () => {

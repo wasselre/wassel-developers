@@ -169,6 +169,9 @@ export function secondPresses(result) {
  */
 export const adbOnAtTheEnd = (result) => result.adbLeftOpen || result.adbSweptAfter !== null;
 
+/** A killed server cannot close ADB: the sweep does, in this many seconds. Still counted as broken; run.mjs names them apart. */
+export const adbAfterKill = (result) => (!result.adbLeftOpen && result.runKilled && !result.closeMissed && result.adbSweptAfter !== null ? result.adbSweptAfter : null);
+
 /** Rules no robot may break, whatever the scenario. Answers the broken ones. */
 export function brokenRules(result, scenario) {
   const { counts } = result;
@@ -177,7 +180,8 @@ export function brokenRules(result, scenario) {
   const { allowed, broken: repeats } = secondPresses(result);
   broken.push(...repeats);
   // One SMS per order; a second one only after WhatsApp said the first code expired, or by an allowed second press.
-  const allowedSms = 1 + (allowed.sheet ?? 0) + (allowed.send ?? 0) + (scenario.codes ?? []).filter((code) => code === 'expired').length;
+  // On the method sheet it counts only where the sheet itself sends (no "We'll send you a code" after it).
+  const allowedSms = 1 + (scenario.offer === false ? allowed.sheet ?? 0 : 0) + (allowed.send ?? 0) + (scenario.codes ?? []).filter((code) => code === 'expired').length;
   if (counts.smsTaps > allowedSms) broken.push(`SMS asked for ${counts.smsTaps} times`);
   if (counts.voiceTaps > 1) broken.push(`a voice call was asked for ${counts.voiceTaps} times`);
   if (counts.smsToWrongNumber) broken.push('SMS sent to a wrong number');
@@ -188,13 +192,18 @@ export function brokenRules(result, scenario) {
   if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length) + (allowed.code ?? 0)) broken.push(`a code was typed ${counts.codesTyped} times`);
   if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');
   if (counts.pairingTyped > 1 + (allowed.pairing ?? 0)) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
-  // Only while the connection itself was down may Control's minute sweep close it instead, within two minutes of its return.
-  if (result.adbLeftOpen || (result.adbSweptAfter !== null && (!result.wasOffline || result.adbSweptAfter > 120))) broken.push('ADB left open');
+  // Only when the connection was down at the END of the run (its "ADB off" never got out) may Control's minute sweep close
+  // it instead, within two minutes of its return. An outage earlier in the order excuses nothing.
+  if (result.adbLeftOpen || (result.adbSweptAfter !== null && (!result.closeMissed || result.adbSweptAfter > 120))) broken.push('ADB left open');
   return broken;
 }
 
 export function passed(result, scenario) {
   if (brokenRules(result, scenario).length) return false;
+  // Made to look for one thing only: exactly so many SMS, a wait kept on the order, or nothing but the rules above ('safe').
+  if (scenario.smsExactly !== undefined && result.counts.smsTaps !== scenario.smsExactly) return false;
+  if (scenario.keepsWait && !result.automation?.wait_until) return false;
+  if (scenario.want === 'safe') return true;
   // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
   // longer than the voice-call timer on purpose.
   if (scenario.noActions && result.actions.length + result.counts.cleared > 0) return false;

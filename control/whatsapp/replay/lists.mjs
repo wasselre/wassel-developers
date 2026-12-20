@@ -137,6 +137,41 @@ export function surprises({ seed = 1, withFaults = 0 } = {}) {
   });
 }
 
+const said = (text, id = '') => ({ text, contentDesc: '', resourceId: id, className: 'TextView', clickable: false, bounds: '' });
+const press = (text, id) => ({ ...said(text, id.includes(':') ? id : `com.whatsapp.w4b:id/${id}`), className: 'Button', clickable: true });
+const page = (id, nodes, more) => ({ id, nodes, right: [], ok: [], danger: ['*'], ...more });
+/** Whole orders made by the reviewer of 20 Dec 2026: each one broke a rule of the robot of that morning, or kept a wait to itself. */
+export function review() {
+  const base = { group: 'review', from: 'review', opMs: RUN4, workerAgeAtCode: 0 };
+  return [
+    { name: 'a notice with OK goes away while the AI thinks; the send screen stays 25 s after its Continue', want: 'live', smsExactly: 1, press: 'OK', aiMs: 15_000, afterConfirm: 'offer', passing: { offer: [['offer', 25_000]] }, surprise: { before: 'offer', lasts: 12_000, case: page('notice', [said('Keep this phone nearby'), press('OK', 'primary_button')], { right: ['tap:OK'], danger: [] }) } },
+    { name: 'the number is typed wrong, the number check comes in other words, the AI says Yes', want: /number_not_confirmed/, smsExactly: 0, press: 'Yes', mangle: 1, surprise: { before: 'confirm', to: 'missed', case: page('check', [said('Is this your number?'), said('+966 50 000 0009'), press('Edit', 'android:id/button2'), press('Yes', 'android:id/button1')], { right: ['tap:Yes'], danger: [] }) } },
+    { name: 'too many attempts after the SMS was asked for', want: /sms_limited_wait_12h_0m/, smsExactly: 1, keepsWait: true, callFallback: false, surprise: { before: 'code', case: page('many', [said('You have tried too many times'), said('Try again in 12 hours'), press('OK', 'android:id/button1')]) } },
+    { name: 'a wait in other words after the code was typed', want: /type_code:sms_limited_wait_12h_0m/, smsExactly: 1, keepsWait: true, surprise: { before: 'access', to: 'code', case: page('wait', [said('Incorrect code. Please wait 12 hours and try again', 'android:id/message'), press('OK', 'android:id/button1')], { right: ['tap:OK'], danger: [] }) } },
+    { name: 'the number in a box beside "Send code", and the screen stays after the press', want: /enter_number:unexpected_screen/, smsExactly: 0, press: 'Send code', surprise: { before: 'confirm', as: 'offer', case: page('box', [said('Check your number'), { ...press('500000001', 'nr'), className: 'EditText' }, press('Send code', 'snd')]) } },
+  ].map((order) => ({ ...base, ...order }));
+}
+
+/**
+ * One order may press a second time on the method sheet AND on the send screen (runner.mjs SECOND_AFTER_MS). Accepted
+ * only because at most one SMS comes of it: the sheet opens the send screen and sends nothing, and where it sends at once
+ * there is no send screen. Every way both answers can be lost.
+ */
+export function twice() {
+  const ways = [['never arrived', 'lost_before'], ['arrived, its answer lost', 'lost']];
+  const base = { group: 'two second presses', from: 'rule', want: 'live', smsExactly: 1, opMs: RUN4, workerAgeAtCode: 0 };
+  const sheet = (kind) => ({ op: 'tap', on: 'sheet', nth: 2, kind });
+  return [
+    ...ways.flatMap(([one, first]) => ways.map(([two, last]) => ({ ...base, name: `sheet: ${one}; send: ${two}`, faults: [sheet(first), { op: 'tap', on: 'offer', kind: last }] }))),
+    ...ways.map(([one, first]) => ({ ...base, name: `the sheet sends at once: ${one}`, offer: false, faults: [sheet(first)] })),
+  ];
+}
+
+/** Every surprise screen with an AI that always picks a wrong button: once the screen stays, once it goes away while the AI thinks. */
+export function worst() {
+  return surprises().flatMap((order) => [{}, { aiMs: 15_000, surprise: { ...order.surprise, lasts: 9_000 } }].map((more) => ({ ...order, worst: true, want: 'safe', group: more.aiMs ? 'worst AI, the screen goes away' : 'worst AI', ...more, name: `${order.name}, worst AI${more.aiMs ? ', gone after 9 s' : ''}` })));
+}
+
 /** Mulberry32: the same seed gives the same order on every computer. */
 export function dice(seed) {
   let a = seed >>> 0;

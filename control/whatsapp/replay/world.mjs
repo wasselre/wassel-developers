@@ -108,12 +108,14 @@ export async function replay(code, scenario = {}) {
     if (state === 'live') startAt.liveAt = nowMs();
     if (scenario.cancelAfter === state) at(nowMs() + (scenario.cancelDelayMs ?? 1_000), cancel);
     if (scenario.surprise?.at === state) phone.surpriseNow();
-    if (scenario.killAt?.state === state && !killed) { killed = true; at(nowMs() + (scenario.killAt.afterMs ?? 5_000), () => { worker.dead = true; note('worker killed'); }); }
+    if (scenario.killAt?.state === state && !killed) { killed = true; at(nowMs() + (scenario.killAt.afterMs ?? 5_000), () => { worker.dead = true; runKilled = true; note('worker killed'); }); }
   };
   let killed = false;
   let offlineUntil = 0;
+  let closeMissed = false; // the run's last "ADB off" never got out, because our own internet was gone
+  let runKilled = false; // a server died while a run was working: nobody could close ADB then
   const onOperation = (item) => {
-    if (item.do === 'kill') { worker.dead = true; note('worker killed'); }
+    if (item.do === 'kill') { worker.dead = true; runKilled = true; note('worker killed'); }
     if (item.do === 'cancel') cancel();
     if (item.do === 'offline') offlineUntil = nowMs() + item.ms;
   };
@@ -124,7 +126,7 @@ export async function replay(code, scenario = {}) {
     onEvent: (event) => {
       if (scenario.killOn?.event !== event || killed) return;
       killed = true;
-      at(nowMs() + (scenario.killOn.afterMs ?? 500), () => { worker.dead = true; note('worker killed'); });
+      at(nowMs() + (scenario.killOn.afterMs ?? 500), () => { worker.dead = true; runKilled = true; note('worker killed'); });
     },
     onMessage: (when) => { at(when, () => { startAt.smsAt ??= nowMs(); messages += 1; note('customer gets the code'); typeCode(); }); },
     onLinked: (when) => { at(when, () => { if (['linking', 'checking_number', 'registered', 'needs_help'].includes(order.state)) { setState('live'); } }); },
@@ -172,6 +174,7 @@ export async function replay(code, scenario = {}) {
     cut.catch(() => {});
     const answer = (async () => {
       // The server's internet is gone (atOps 'offline'): nothing reaches the phone or test.app.
+      if (target.pathname.endsWith('/cloudPhone/closeAdb')) closeMissed = nowMs() < offlineUntil;
       if (nowMs() < offlineUntil) { if (target.host === 'agent-gateway.duoplus.net') phone.missed(init, w.boot); await sleep(1_000); throw new TypeError('fetch failed'); }
       if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init, { by: w.boot });
       if (target.host === 'ws-agent-gateway.duoplus.net') return phone.agent(init, { second: true, by: w.boot });
@@ -215,7 +218,16 @@ export async function replay(code, scenario = {}) {
     modelCalls += 1;
     // Another AI (run.mjs --ai): { response, ms }, or an error as the SDK throws it. Its real time passes on the phone too.
     if (code.ai) { const { response, ms, error } = await real(code.ai({ ...rest, messages: sent }, scenario)); await sleep(ms); if (error) throw error; return response; }
-    await sleep(3_000);
+    await sleep(scenario.aiMs ?? 3_000);
+    // An AI that always gives one answer (`press`: this label), or the worst one there is (`worst`: another bad button on each look).
+    if (scenario.press || scenario.worst) {
+      const { content } = sent[0];
+      const shown = [...(typeof content === 'string' ? content : content.at(-1).text).matchAll(/^(\d+): (.*?)(?: \[[^\]]*\])?(?: \(row\))?$/gm)].map(([, target, label]) => ({ target: Number(target), label }));
+      const { right = [], ok = [] } = scenario.surprise?.case ?? {};
+      const bad = shown.filter(({ label }) => (scenario.press ? label === scenario.press : ![...right, ...ok].includes(`tap:${label}`)));
+      const answer = bad.length ? { action: 'tap', target: bad[(modelCalls - 1) % bad.length].target } : { action: scenario.press ? 'hand_over' : 'goal_reached', target: -1 };
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ value: 'none', reason: 'stand-in', ...answer }) }] };
+    }
     const prompt = JSON.stringify(sent);
     const empty = /Controls you may tap \(number: label \[id\]\):(\\+n)\(none\)/.test(prompt);
     const answer = empty ? { action: 'wait', target: -1, value: 'none', reason: 'loading' } : { action: 'hand_over', target: -1, value: 'none', reason: 'stand-in hands over' };
@@ -233,7 +245,7 @@ export async function replay(code, scenario = {}) {
         const done = () => { if (!promise.over) { promise.over = true; pending -= 1; } };
         Promise.resolve(promise).then(done, done);
         // A killed worker's run never ends by itself.
-        at(w.boot + (scenario.workerLifeMs ?? 400_000), done);
+        at(w.boot + (scenario.workerLifeMs ?? 400_000), () => { if (!promise.over) runKilled = true; done(); });
         w.runs = [...(w.runs ?? []), done];
       },
       log: () => {},
@@ -311,7 +323,7 @@ export async function replay(code, scenario = {}) {
   const seconds = (from, to) => (from !== null && to !== null ? Math.round((to - from) / 1000) : null);
   return {
     state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,
-    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, wasOffline: offlineUntil > 0, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
+    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, closeMissed, runKilled, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
     seconds: { total: seconds(startAt.createdAt, startAt.liveAt), toSms: seconds(startAt.createdAt, startAt.smsAt), codeToLive: seconds(startAt.codeAt, startAt.liveAt) },
     log, actions: phone.actions, presses: phone.presses.map(({ id, ...press }) => ({ ...press, at: (press.at - start) / 1000 })), screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
   };

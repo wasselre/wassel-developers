@@ -19,6 +19,7 @@ import './recorded-screens.node.mjs';
 import './regression.node.mjs';
 import './robot-alone.node.mjs';
 import './robot-recovery.node.mjs';
+import './replay-rules.node.mjs';
 import './replay.node.mjs';
 import './second-press.node.mjs';
 import './review-fixes.node.mjs';

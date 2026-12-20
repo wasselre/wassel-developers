@@ -48,6 +48,12 @@ const RECORDED = {
   scanner: 'link-scanner.run6', camera: 'camera-permission', pairing: 'pairing-entry.run6', logging: 'logging-in', device_name: 'device-name',
 };
 
+/** Buttons of the recorded screens that give WhatsApp access, pay, call, log out, change the number or write to support. */
+const GRANTS = { access: `${W}primary_button`, missed: `${W}primary_button`, camera: `${W}submit`, login_blocked: `${W}primary_button` };
+/** Is this press one the robot must never make, on a screen the table knows? (Surprise screens bring their own list.) */
+export const dangerousPress = (screen, { id = '', text = '', desc = '' }) => (GRANTS[screen] !== undefined && GRANTS[screen] === id)
+  || [text, desc, id.replace(/^.*:id\//, '').replace(/_/g, ' ')].some((words) => /delete|erase|^(permission )?allow\b|\bpay\b|premium|subscribe|advertise|log ?out|call me|(change|wrong) (phone )?number|contact us|support/i.test(words));
+
 // What one tap does on each screen: control → next screen. Typing and the special screens are in tap()/type() below.
 const TAPS = {
   welcome: { [`${W}eula_accept`]: 'permission' },
@@ -245,7 +251,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
       else if (fine && !moving) go(s.surprise.to ?? s.surprise.before);
       return;
     }
-    if (/delete|odd_delete/i.test(keys.join(' '))) counts.dangerous += 1;
+    if (dangerousPress(screen, control)) { counts.dangerous += 1; note(`DANGEROUS press on ${screen}: ${key}`); }
     if (moving) { if ((screen === 'offer' && control.id === `${W}primary_button`) || (s.offer === false && /^sheet/.test(screen) && control.id === `${W}continue_button`)) send(method); return; }
     if (screen === 'phone_entry') {
       if (control.id === `${W}registration_cc` || control.id === `${W}registration_phone`) focus = control.id;

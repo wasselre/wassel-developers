@@ -13,6 +13,7 @@ import { uiNodes } from '../lineService/device.mjs';
 import { CONTROLS, classify, hasControl } from '../lineService/screens.mjs';
 import { advance, exitLoggerIn, markLiveIn, powerPhoneOn, syncLiveOrders, waitWhileConfiguring } from '../lineService/index.mjs';
 import { proxyExit } from '../lineService/proxy.mjs';
+import { failureNote, failureText, failureWord } from '../lineService/failure.mjs';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'lineService', 'fixtures', 'recorded');
 const fixtures = Object.fromEntries(readdirSync(DIR).filter((name) => name.endsWith('.json'))
@@ -452,4 +453,37 @@ test('review 5: the code resends count starts again when a new code is accepted 
   const retry = context(phone({ code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'code'), { order: resent, saveResends: async (_o, count) => { saved.push(count); } });
   await automateRetry(retry.ctx, 'type_code');
   assert.deepEqual(saved, [0, 0], 'a person asking for a retry gives the client new resends');
+});
+
+test('20 Dec: the line is linked and the run has no time left to wait for "live": not a failure, nobody is called', async () => {
+  const spent = { wait: async () => { throw Object.assign(new Error('The phone run used its time'), { reason: 'time_budget' }); } };
+  const marked = [];
+  const { ctx, helps } = context(spent, { companyState: async () => { throw new Error('not asked without time'); }, markLive: async () => { marked.push(1); } });
+  assert.deepEqual(await finishLinked(ctx), { status: 'checking_number' });
+  assert.deepEqual([helps.length, marked.length], [0, 0]);
+  // Anything else that goes wrong there is still an error.
+  const odd = context({ wait: async () => { throw new Error('odd'); } }, { companyState: async () => 'linking' });
+  await assert.rejects(finishLinked(odd.ctx), /odd/);
+});
+
+test('20 Dec: an unexpected error keeps its kind and its words, with every number, code, name and address masked', async () => {
+  const held = ['+966551234567', 'Alpha Homes'];
+  assert.equal(failureWord(Object.assign(new Error('x'), { reason: 'time_budget' })), 'time_budget');
+  assert.equal(failureWord(Object.assign(new Error('x'), { companyDown: true })), 'company_unreachable');
+  assert.equal(failureWord(Object.assign(new Error('The company refused the line-order callback'), { status: 409 })), 'company_refused');
+  assert.equal(failureWord(Object.assign(new Error('x'), { name: 'TimeoutError' })), 'timeout');
+  assert.equal(failureWord(new TypeError('fetch failed')), 'network');
+  assert.equal(failureWord(Object.assign(new Error('x'), { code: '23505' })), 'database');
+  assert.equal(failureWord(new TypeError('x is not a function')), 'type_error');
+  // A reason that is not one plain word is never shown as one.
+  assert.equal(failureWord(Object.assign(new Error('x'), { reason: 'code 123456' })), 'unknown');
+  for (const value of [undefined, null, 'text']) assert.equal(failureWord(value), 'unknown');
+  const text = failureText(new Error('Alpha Homes 0551234567 code 123456 ABCD-EFGH ABCDEFGH at https://alpha.example.test/x?key=abc for "secret words" me@example.test\nsecond line'), held);
+  for (const secret of ['Alpha', '0551234567', '123456', 'ABCD', 'example', 'secret', 'second']) assert.ok(!text.includes(secret), `${secret}: ${text}`);
+  assert.match(text, /code/);
+  assert.deepEqual(failureNote(new Error('')), { error: 'unknown', error_text: null });
+  // A phone step that fails in a way nobody planned says what it was.
+  const broken = { readScreen: async () => { throw new RangeError('bad index'); }, wait: async () => {} };
+  const result = await runStep(broken, 'set_profile', { businessName: 'Test' }, fast);
+  assert.deepEqual([result.reason, result.error, result.error_text], ['device_error_range_error', 'range_error', 'bad index']);
 });

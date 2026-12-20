@@ -10,6 +10,7 @@
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
 import { fingerprint, tapRule, waitTime } from './screenHelper.mjs';
+import { failureNote } from './failure.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
@@ -905,6 +906,7 @@ export async function runStep(device, step, input = {}, {
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
     if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, ...(state.lost ? { unknownOutcome: true } : {}), typed: state.typed, trace };
     // A device or gateway failure. An action with an unknown outcome is never repeated.
-    return { status: 'needs_help', reason: error?.reason ?? 'device_error', ...(isDown(error) || error?.reason === 'unknown_outcome' ? { down: true } : {}), screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
+    const why = error?.reason ? {} : failureNote(error, heldValues());
+    return { status: 'needs_help', reason: error?.reason ?? `device_error_${why.error}`, ...why, ...(isDown(error) || error?.reason === 'unknown_outcome' ? { down: true } : {}), screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
   }
 }

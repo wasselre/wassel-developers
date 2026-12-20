@@ -11,6 +11,7 @@
 // `assisted` (so the company is told `code_entry: person` and the client's screen says a Wassel person will
 // call), the step and screen are kept on the order for the operator, and the company gets `needs_help`.
 import { runStep } from './runner.mjs';
+import { failureWord } from './failure.mjs';
 
 export const MAX_WRONG_CODES = 3;
 /** WhatsApp locks a number after repeated wrong two-step PINs, so the second wrong PIN goes to a person. */
@@ -38,6 +39,8 @@ export async function handOver({ order, step, result, saveHelp, advanceOrder, st
     reason: result?.reason ?? 'failed',
     screen: result?.screen ?? null,
     unknown_outcome: result?.unknownOutcome === true,
+    // An error nobody expected: its kind and its masked words (failure.mjs), for the person and for us.
+    ...(result?.error ? { error: result.error, error_text: result.error_text ?? null } : {}),
     at: now().toISOString(),
   };
   const assisted = { ...order, queue: 'assisted' };
@@ -276,7 +279,12 @@ export async function finishLinked(context) {
   if (state !== 'live' && typeof context.companyState === 'function') {
     const tries = Number.isSafeInteger(context.liveChecks) ? context.liveChecks : 3;
     for (let check = 1; check <= tries && !['live', 'cancelled', 'number_banned'].includes(state); check += 1) {
-      if (typeof context.device?.wait === 'function') await context.device.wait(context.liveCheckMs ?? 10_000);
+      // The line is linked: no time left to wait for "live" is not a failure. The company gets there by itself, and the
+      // timers close Control's row (20 Dec 2026: such an order went to a person as "automation_error").
+      try { if (typeof context.device?.wait === 'function') await context.device.wait(context.liveCheckMs ?? 10_000); } catch (error) {
+        if (failureWord(error) !== 'time_budget') throw error;
+        break;
+      }
       state = await context.companyState(order).catch(() => null);
     }
   }

@@ -44,6 +44,7 @@ import { runKeepAlive } from '../../../whatsapp/keepalive.mjs';
 import { deliverCaps } from '../../../whatsapp/lineService/caps.mjs';
 import { createDuoPlusDevice } from '../../../whatsapp/lineService/device.mjs';
 import { DEFAULT_MODEL, createScreenHelper, learnedScreensIn, orderModelBudget } from '../../../whatsapp/lineService/screenHelper.mjs';
+import { failureNote } from '../../../whatsapp/lineService/failure.mjs';
 import { createDuoPlusAgent } from '../../../whatsapp/lib/duoplusAgent.mjs';
 import { createDuoPlusClient } from '../../../whatsapp/lib/duoplus.mjs';
 import { createDataImpulseClient } from '../../../whatsapp/lib/dataimpulse.mjs';
@@ -378,14 +379,16 @@ async function automationFor({ deps, switches, allowed }) {
       return withTimeBudget(createDuoPlusDevice({ agent, phoneId: duoplusId, duoplus, os: item.os ?? null }), { deadline, now: deps.now });
     },
     defer(task) {
-      const run = Promise.resolve().then(task).catch(() => {
-        deps.log('line-orders background run failed', {});
+      const run = Promise.resolve().then(task).catch((error) => {
+        deps.log('line-orders background run failed', failureNote(error));
         return null;
       });
       deps.defer(run);
       return run;
     },
     deadline,
+    // What really went wrong in a run, masked (failure.mjs).
+    log: deps.log,
   };
 }
 

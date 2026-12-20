@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist.mjs';
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
 import { automateNoCode, automateNumber, automateResume, automateRetry, automateSecret, handOver } from './automate.mjs';
+import { failureNote } from './failure.mjs';
 import { reservePhone } from '../stock.mjs';
 import { PROXY_STEP, phoneIsFresh, proxyExit, setPhoneProxy } from './proxy.mjs';
 
@@ -609,16 +610,23 @@ const isConnectionDown = (error) => ['TypeError', 'TimeoutError', 'AbortError'].
 async function withDevice({ db, order, automation, advanceOrder, expect = null }, step, run) {
   const base = automationContext({ db, order, automation, advanceOrder, device: null, expect });
   let device;
+  const held = [order.phone_e164, base.profile?.businessName].filter(Boolean);
+  const keepWhy = (error, reason) => {
+    const note = failureNote(error, held);
+    try { automation.log?.('line robot error', { order: order.id, step, reason, ...note }); } catch { /* a log line only */ }
+    return note;
+  };
   try {
     device = await automation.deviceFor(order);
     if (!device) throw new Error('no device');
   } catch (error) {
+    const note = keepWhy(error, 'phone_unreachable');
     // Still down when a later run starts: a run after that goes on. A code that was not typed yet is gone with this run.
     if (isConnectionDown(error) && (order.state !== 'code_checking' || order.automation?.typed)) {
       const later = await base.saveResume(order, 'restart', 'phone_unreachable').catch(() => null);
       if (later) return later;
     }
-    return handOver({ ...base, step, result: { reason: 'phone_unreachable' } });
+    return handOver({ ...base, step, result: { reason: 'phone_unreachable', ...note } });
   }
   // ADB on for this run only, on this order's own phone; closed in `finally`, whatever the run ends with.
   const adb = phoneAdb({
@@ -637,8 +645,9 @@ async function withDevice({ db, order, automation, advanceOrder, expect = null }
       const later = await base.saveResume(order, 'restart', 'company_unreachable').catch(() => null);
       if (later) return later;
     }
-    // A company callback or the database failed mid-step: the order is still handed to a person.
-    try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
+    // A company callback or the database failed mid-step: the order is still handed to a person, with the real reason.
+    const note = keepWhy(error, 'automation_error');
+    try { return await handOver({ ...base, device, step, result: { reason: `automation_error_${note.error}`, ...note } }); } catch (failure) { keepWhy(failure, 'hand_over_failed'); return { status: 'failed', step }; }
   } finally {
     await adb.close();
   }

@@ -795,6 +795,25 @@ test('20 Dec: the company cannot be reached for a minute: the order waits for a 
   }
 });
 
+test('20 Dec: an error nobody expected is never just "automation_error": the reason, the order\'s note and the log say what it was, masked', async () => {
+  await freshTables();
+  const order = await newOrder({ state: 'code_checking' });
+  const side = company();
+  const told = async (target, state, detail) => { if (state === 'registered') throw Object.assign(new Error('The company refused the line-order callback 0551234567'), { code: '23505' }); return side.advanceOrder(target, state, detail); };
+  const lines = [];
+  const automation = robot(async () => afterCode(), { companyState: async () => 'code_checking', duoplus: adbClient({}), adbSleep: async () => {}, log: (message, detail) => lines.push([message, detail]) });
+  assert.equal((await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation, advanceOrder: told })).status, 'needs_help');
+  assert.deepEqual(side.callbacks, ['needs_help:automation:type_code:automation_error_database']);
+  const { help } = (await rowOf(order.id)).automation;
+  assert.deepEqual([help.error, help.error_text], ['database', 'The company refused the line-order callback #']);
+  assert.deepEqual(lines, [['line robot error', { order: order.id, step: 'type_code', reason: 'automation_error', error: 'database', error_text: 'The company refused the line-order callback #' }]]);
+  // A phone that cannot be opened: the same.
+  await freshTables(); const other = await newOrder({ state: 'code_checking' }); lines.length = 0;
+  await runSecretAutomation({ db, order: other, action: 'code', secret: '123456', automation: { ...automation, deviceFor: async () => { throw new Error('phone not listed'); } }, advanceOrder: side.advanceOrder });
+  assert.equal((await rowOf(other.id)).automation.help.error_text, 'phone not listed');
+  assert.equal(lines.length, 1);
+});
+
 test('R3: the company decides where a stopped order stands, and hears of a hand-over it missed', async () => {
   const marked = (extra) => newOrder({ ...extra, automation: { ...extra.automation, run: { id: 'dead', until: inHours(-1) } } });
   const go = async (there, extra = {}) => {

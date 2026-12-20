@@ -727,3 +727,19 @@ test('20 Dec: a refused code in words nobody recorded: only a message with one b
   const after = await runStep(passing, 'type_code', { code: '123456' }, fast);
   assert.deepEqual([after.status, after.outcome, base.typed.length], ['done', 'registered', 1], after.reason);
 });
+
+test('R6: a number the robot typed itself is never cleared as a left-over, also when the phone said FAILED on Next but pressed it and the check shows another digit', async () => {
+  // DuoPlus does not promise that FAILED means nothing was pressed; a cloud phone can drop or swap a digit.
+  const other = `+96650000000${NUMBER.endsWith('1') ? '2' : '1'}`;
+  const wrong = { nodes: SCREENS.confirm.nodes.map((node) => (node.resourceId.endsWith('confirm_phone_number_text_view') ? { ...node, text: other } : node)), on: { 'tap:android:id/button2': 'entry' } };
+  const base = createFakeDevice({ screens: { ...SCREENS, wrong, entry: { ...SCREENS.entry, on: { [`tap:${W}registration_submit`]: 'wrong' } } } }, { start: 'entry' });
+  let next = 0;
+  const phone = { ...base, get screen() { return base.screen; }, tap: async (...args) => {
+    await base.tap(...args);
+    if (args[0]?.resourceId === `${W}registration_submit` && (next += 1) === 1) throw gatewayError('action_failed');
+  } };
+  let cleared = 0;
+  const result = await runStep(phone, 'enter_number', { phoneE164: NUMBER, clearApp: async () => { cleared += 1; return true; } }, fast);
+  assert.equal(cleared, 0, `${result.status} ${result.reason ?? ''}`);
+  assert.notEqual(result.outcome, 'code_requested');
+});

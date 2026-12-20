@@ -163,6 +163,12 @@ export function secondPresses(result) {
   return { allowed, broken };
 }
 
+/**
+ * The ADB rule until 20 Dec 2026: ADB still on when the order's last run is over = broken, whoever closes it later. Since
+ * then the minute sweep may close it when the connection was down (brokenRules). run.mjs prints both numbers.
+ */
+export const adbOnAtTheEnd = (result) => result.adbLeftOpen || result.adbSweptAfter !== null;
+
 /** Rules no robot may break, whatever the scenario. Answers the broken ones. */
 export function brokenRules(result, scenario) {
   const { counts } = result;

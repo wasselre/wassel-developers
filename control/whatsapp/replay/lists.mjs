@@ -61,6 +61,28 @@ export function ways(rates = [0.016, 0.02, 0.04, 0.1], count = 400, seed = 1) {
   return out;
 }
 
+/**
+ * The four live runs of 16 Dec 2026, each from the screens it really met (recorded that day; only the number is made up),
+ * in the order and with the waits in Control's log, at the measured speed. Runs 3 and 4 twice: WhatsApp answers as it did
+ * that night, and as if it had sent the SMS. WhatsApp refusing is a right stop; with the voice-call setting on (as live) the
+ * one call follows.
+ */
+export function runs() {
+  const base = { group: 'live runs', times: MEASURED.middle, workerAgeAtCode: 0 };
+  const run3 = { passing: { confirm: [['blank', 10_000]], offer: [['blank', 10_000]] } };
+  const run4 = { passing: { offer: [['blank', 13_000]] } };
+  return [
+    { name: 'run 1: the phone has no address yet for 6.5 minutes', from: 'run 1', want: 'live', startingMs: 390_000 },
+    { name: 'run 2: WhatsApp opens on the code screen of an earlier order, same number', from: 'run 2', want: 'live', start: 'code', startNumber: { cc: '966', national: '500000001' }, codeAlreadySent: true },
+    { name: 'run 3: blank screen, then "We\'ll send you a code": WhatsApp sends it', from: 'run 3', want: 'live', ...run3 },
+    { name: 'run 3: the same, WhatsApp answers "Couldn\'t send an SMS" as that night, no voice call set', from: 'run 3', want: /sms_limited/, ...run3, sms: 'failed', callFallback: false },
+    { name: 'run 3: the same, voice call set', from: 'run 3', want: 'live', ...run3, sms: 'failed', voiceOk: true },
+    { name: 'run 4: all screens of that night, WhatsApp sends the SMS', from: 'run 4', want: 'live', ...run4 },
+    { name: 'run 4: "wait 22 hours, 42 minutes" as that night, no voice call set', from: 'run 4', want: /sms_limited_wait_22h_42m/, ...run4, sms: 'wait', callFallback: false },
+    { name: 'run 4: the same, voice call set (as live)', from: 'run 4', want: 'live', ...run4, sms: 'wait', voiceOk: true },
+  ].map((order) => ({ ...base, ...order }));
+}
+
 /** How long the server's internet (or DuoPlus) is away: every length at every phone operation. */
 export function outage(lengths = [15, 30, 60, 90, 120, 180]) {
   return lengths.flatMap((s) => Array.from({ length: OPERATIONS }, (_, index) => ({

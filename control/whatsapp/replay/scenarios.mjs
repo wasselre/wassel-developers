@@ -160,6 +160,8 @@ export function passed(result, scenario) {
   // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
   // longer than the voice-call timer on purpose.
   if (scenario.noActions && result.actions.length + result.counts.cleared > 0) return false;
+  // Generated orders: live, or cancelled when it was cancelled. Every other end is listed and has to be explained.
+  if (scenario.want === 'any') return result.state === 'live' ? result.counts.voiceTaps === 0 || scenario.voiceOk === true || scenario.cancels === true : result.state === 'cancelled' && scenario.cancels === true;
   if (scenario.want === 'waiting') return result.state === 'waiting_for_code' && (scenario.calls === undefined || result.counts.voiceTaps === scenario.calls);
   if (scenario.want === 'live') return result.state === 'live' && (result.counts.voiceTaps === 0 || scenario.voiceOk === true);
   // Cancelled: a few actions already on their way are normal; after that the phone is left alone.

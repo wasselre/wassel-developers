@@ -1,0 +1,86 @@
+// Generated orders for the replay: one fault at every phone operation (sweep), every speed and server age (speed), and
+// seeded orders with two or three faults (random). Every order can be replayed alone: run.mjs --list <name> --only <text>.
+const RUN4 = 3_400;
+/** Operations of a clean order, with room behind it (a fault after the end changes nothing). */
+const OPERATIONS = 84;
+const COMMANDS = 6;
+
+const LOOKS = [
+  ['a read or press whose answer is lost', (n) => ({ faults: [{ op: '*', nth: n, kind: 'lost' }] })],
+  ['a read or press that never arrived', (n) => ({ faults: [{ op: '*', nth: n, kind: 'lost_before' }] })],
+  ['a read or press the phone refuses', (n) => ({ faults: [{ op: '*', nth: n, kind: 'refused' }] })],
+  ['a gateway error 502', (n) => ({ faults: [{ op: '*', nth: n, kind: 'http_500' }] })],
+  ['a blank screen for 12 s', (n) => ({ atOps: [{ n, do: 'blank', ms: 12_000 }] })],
+  ['WhatsApp closes', (n) => ({ atOps: [{ n, do: 'close' }] })],
+  ['"isn\'t responding"', (n) => ({ atOps: [{ n, do: 'anr' }] })],
+  ['the server\'s internet is gone for 15 s', (n) => ({ atOps: [{ n, do: 'offline', ms: 15_000 }] })],
+  ['the server is killed', (n) => ({ atOps: [{ n, do: 'kill' }] })],
+  ['the order is cancelled', (n) => ({ atOps: [{ n, do: 'cancel' }], cancels: true })],
+];
+
+export function sweep() {
+  const out = [];
+  for (const [name, fault] of LOOKS) for (let n = 1; n <= OPERATIONS; n += 1) out.push({ name: `${name}, at operation ${n}`, group: name, from: 'sweep', want: 'any', opMs: RUN4, workerAgeAtCode: 0, ...fault(n) });
+  for (const kind of ['network', 'lost', '500']) for (let n = 1; n <= COMMANDS; n += 1) out.push({ name: `ADB command ${n}: ${kind}`, group: 'ADB command', from: 'sweep', want: 'any', opMs: RUN4, workerAgeAtCode: 0, apiFaults: [{ n, kind }] });
+  return out;
+}
+
+export function speed(steps = [1_500, 3_400, 3_900, 5_000]) {
+  return steps.flatMap((opMs) => Array.from({ length: 200 }, (_, age) => ({
+    name: `${opMs / 1000} s a step, server ${age} s old at the code`, group: `${opMs / 1000} s a step`, from: 'speed', want: 'live', opMs, workerAgeAtCode: age,
+  })));
+}
+
+/** Mulberry32: the same seed gives the same order on every computer. */
+export function dice(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+const STATES = ['phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'registered', 'linking'];
+
+/** One order from one seed. `slowest` (ms) is the slowest phone operation to play; twice the measured one for the final run. */
+export function randomOrder(seed, { slowest = 5_000 } = {}) {
+  const roll = dice(seed);
+  const between = (low, high) => Math.round(low + roll() * (high - low));
+  const pick = (list) => list[Math.floor(roll() * list.length)];
+  const order = { seed, group: 'random', from: 'random', want: 'any', opMs: between(1_500, slowest), uiMs: between(200, 3_000), smsDelayMs: between(3_000, 40_000), codeAfterMs: between(10_000, 90_000), workerAgeAtCreate: between(0, 199), workerAgeAtCode: between(0, 199), timerOffsetMs: between(1_000, 59_000), verifyMs: between(1_000, 15_000), loginMs: between(3_000, 25_000), atOps: [], faults: [], callbackFaults: [], apiFaults: [] };
+  // Every operation takes 0.6 to 1.6 times the order's own speed, and now and then (1 in 25) up to 3 times.
+  const pace = dice(seed ^ 0x5bd1e995);
+  order.pace = () => (pace() < 0.04 ? 1.6 + pace() * 1.4 : 0.6 + pace());
+  const faults = {
+    blank: () => { const ms = between(3_000, 40_000); order.atOps.push({ n: between(1, 60), do: 'blank', ms }); return `blank ${Math.round(ms / 1000)} s`; },
+    lost: () => { const kind = pick(['lost', 'lost_before', 'network']); order.faults.push({ op: '*', nth: between(1, 60), kind }); return kind; },
+    refused: () => { order.faults.push({ op: pick(['tap', '*']), nth: between(1, 40), times: pick([1, 1, 2]), kind: 'refused' }); return 'refused'; },
+    unread: () => { order.faults.push({ op: 'read', nth: between(1, 40), times: pick([1, 2]), kind: pick(['read_failed', 'http_500']) }); return 'failed read'; },
+    kill: () => { order.atOps.push({ n: between(1, 60), do: 'kill' }); return 'server killed'; },
+    offline: () => { const ms = between(2_000, 30_000); order.atOps.push({ n: between(1, 60), do: 'offline', ms }); return `offline ${Math.round(ms / 1000)} s`; },
+    cancel: () => { order.atOps.push({ n: between(1, 60), do: 'cancel' }); order.cancelDeliveryMs = pick([2_000, 60_000, 1_200_000]); order.cancels = true; return 'cancel'; },
+    late: () => { order.codeAfterMs = between(120_000, 1_100_000); return `code after ${Math.round(order.codeAfterMs / 1000)} s`; },
+    code: () => { order.codes = [pick(['wrong', 'expired', 'pin']), 'right']; if (order.codes[0] === 'pin') order.codes = ['pin']; return `code ${order.codes[0]}`; },
+    closed: () => { const how = pick(['close', 'anr']); order.atOps.push({ n: between(1, 60), do: how }); return how; },
+    typing: () => { order.mangle = 1; return 'wrong typing'; },
+    company: () => { const state = pick(STATES); const kind = pick(['503', 'network', 'lost']); order.callbackFaults.push({ state, times: pick([1, 2]), kind }); return `test.app ${kind} at ${state}`; },
+    command: () => { const kind = pick(['network', '500', 'lost']); order.apiFaults.push({ n: between(1, 4), kind }); return `ADB command ${kind}`; },
+  };
+  const names = Object.keys(faults);
+  const chosen = [];
+  for (let left = pick([2, 3]); left > 0;) {
+    const name = pick(names);
+    if (chosen.includes(name)) continue;
+    chosen.push(name); left -= 1;
+  }
+  const words = chosen.map((name) => faults[name]());
+  order.faultNames = chosen;
+  order.name = `seed ${seed}: ${words.join(' + ')}, ${(order.opMs / 1000).toFixed(1)} s a step`;
+  // A code that comes after ten minutes, or an SMS problem, may end in the one voice call.
+  order.voiceOk = true;
+  return order;
+}
+export const random = (from, count, options) => Array.from({ length: count }, (_, index) => randomOrder(from + index, options));

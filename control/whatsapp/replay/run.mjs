@@ -1,5 +1,7 @@
 // node control/whatsapp/replay/run.mjs [--root <checkout>] [--out <file.json>] [--only <text>] [--extra] [--verbose]
 // Replays the 60 fixed scenarios of scenarios.mjs (--extra: the separate list of new ones) against the robot in `root` (default: this checkout) and prints the score.
+// --list sweep|speed|random [--seed <first>] [--count <n>] [--slowest <ms>]: the generated orders of lists.mjs. --part 2/6: every
+// sixth order from the second on, for several processes side by side. --quiet: only failures and the score.
 // Free and offline: no phone, company, AI or network is contacted. What it cannot show is in README.md.
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -14,10 +16,14 @@ const verbose = process.argv.includes('--verbose');
 install(Date.parse('2026-12-21T07:00:00Z'));
 const { loadCode, replay } = await import('./world.mjs');
 const { SCENARIOS, EXTRA, brokenRules, passed } = await import('./scenarios.mjs');
+const lists = await import('./lists.mjs');
+const generated = { sweep: () => lists.sweep(), speed: () => lists.speed(arg('opms') ? arg('opms').split(',').map(Number) : undefined), random: () => lists.random(Number(arg('seed') ?? 1), Number(arg('count') ?? 100), { slowest: Number(arg('slowest') ?? 5_000) }) };
+const [part, parts] = (arg('part') ?? '1/1').split('/').map(Number);
+const chosen = (arg('list') ? generated[arg('list')]() : process.argv.includes('--extra') ? EXTRA : SCENARIOS).filter((_, index) => index % parts === part - 1);
 const code = await loadCode(root);
 
 const rows = [];
-for (const scenario of process.argv.includes('--extra') ? EXTRA : SCENARIOS) {
+for (const scenario of chosen) {
   if (only && !scenario.name.includes(only)) continue;
   let result;
   try { result = await replay(code, scenario); } catch (error) { console.log(`HARNESS ERROR  ${scenario.name}: ${verbose ? error.stack : error.message}`); process.exitCode = 2; continue; }
@@ -25,7 +31,7 @@ for (const scenario of process.argv.includes('--extra') ? EXTRA : SCENARIOS) {
   const broken = brokenRules(result, scenario);
   rows.push({ name: scenario.name, group: scenario.group, from: scenario.from, want: String(scenario.want), ok, broken, ...result });
   const times = result.seconds.total !== null ? ` | total ${result.seconds.total} s, code to live ${result.seconds.codeToLive} s` : '';
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${scenario.name}  ->  ${result.state}${result.reason ? ` ${result.reason}` : ''}${times}${broken.length ? ` | BROKEN: ${broken.join('; ')}` : ''}`);
+  if (!ok || !process.argv.includes('--quiet')) console.log(`${ok ? 'PASS' : 'FAIL'}  ${scenario.name}  ->  ${result.state}${result.reason ? ` ${result.reason}` : ''}${times}${broken.length ? ` | BROKEN: ${broken.join('; ')}` : ''}`);
   if (verbose) {
     for (const entry of result.log) console.log(`      ${String(entry.t).padStart(7)}  ${entry.message}`);
     console.log(`      screens: ${result.screens.map((item) => `${item.screen}@${item.t}`).join(' ')}`);

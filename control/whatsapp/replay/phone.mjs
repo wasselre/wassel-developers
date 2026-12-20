@@ -88,8 +88,11 @@ const TAPS = {
  *   otherWay    false: the wait screen has no "Try another way"
  *   smsDelayMs  how long the SMS takes; `codes`: what each typed code leads to
  *   appDies     { after: screen, to: 'launcher'|'anr' } once
+ *   atOps       [{ n, do: 'blank'|'close'|'anr'|'kill'|'cancel'|'offline', ms }] happens right before phone operation n
+ *   apiFaults   [{ n, kind: 'network'|'lost'|'500' }] the nth ADB command of the order
+ *   pace        () => factor: every phone operation takes opMs times this (random runs)
  */
-export function createPhone({ scenario = {}, number, note = () => {}, onMessage = () => {}, onEvent = () => {}, onLinked = () => {}, pairingCode }) {
+export function createPhone({ scenario = {}, number, note = () => {}, onOperation = () => {}, onMessage = () => {}, onEvent = () => {}, onLinked = () => {}, pairingCode }) {
   const s = { opMs: 3_400, apiMs: 900, uiMs: 400, sms: 'code', passing: {}, slowUntil: {}, faults: [], mangle: 0, smsDelayMs: 6_000, ...scenario };
   const faults = s.faults.map((fault) => ({ ...fault, seen: 0 }));
   const counts = {
@@ -112,10 +115,15 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
   let readyAt = s.startingMs ? nowMs() + s.startingMs : 0;
   let died = false;
   let lost = false;
+  let neverArrived = false;
   let smsUsed = false;
   let codeSent = s.codeAlreadySent === true;
+  let cover = null;
+  let commands = 0;
+  const atOps = [...(s.atOps ?? [])].sort((a, b) => a.n - b.n);
 
   const shown = () => {
+    if (cover && nowMs() < cover.until) return cover.screen;
     let now = timeline[0];
     for (const part of timeline) if (part.from <= nowMs()) now = part;
     return now.screen;
@@ -279,6 +287,18 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     return null;
   };
 
+  /** What was planned for this moment (atOps). Closing WhatsApp keeps where it was, as Android does. */
+  const plan = () => {
+    while (atOps.length && atOps[0].n <= counts.operations) {
+      const item = atOps.shift();
+      note(`planned: ${item.do} at operation ${counts.operations} on ${shown()}`);
+      if (item.do === 'blank') cover = { screen: 'blank', until: nowMs() + item.ms };
+      else if (item.do === 'close' || item.do === 'anr') {
+        if (shown() !== 'launcher') timeline = [{ screen: item.do === 'anr' ? 'anr' : 'launcher', from: 0 }];
+      } else onOperation(item);
+    }
+  };
+
   const answer = (success, result = {}) => Response.json({ state: success ? 'SUCCEEDED' : 'FAILED', success, result_json: JSON.stringify({ success, ...result }) });
 
   async function agent(init) {
@@ -287,18 +307,23 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
       await sleep(600);
       // After a lost answer the question "what happened?" is lost too: the robot really does not know.
       if (lost) { lost = false; throw new TypeError('fetch failed'); }
+      // Seen live, 20 Dec 2026 15:46: after a 502 the gateway did not know the command (404).
+      if (neverArrived) { neverArrived = false; return new Response('{}', { status: 404 }); }
       return answer(false);
     }
     if (body.operation !== 'submit') { await sleep(600); return Response.json({ ready: true }); }
     counts.operations += 1;
+    plan();
+    const opMs = s.opMs * (s.pace?.() ?? 1);
     const payload = body.payload;
     const reading = payload.action === 'get_ui_state';
     const op = reading ? 'read' : { CLICK_ELEMENT: 'tap', CLICK_COORDINATE: 'tapAt', INPUT_CONTENT: 'type', OPEN_APP: 'open', PAGE_BACK: 'back' }[payload.action_name] ?? 'other';
     // The action lands early in the operation (its answer includes DuoPlus's own wait), a read shows its end.
-    await sleep(reading ? s.opMs * 0.8 : s.opMs * 0.3);
+    await sleep(reading ? opMs * 0.8 : opMs * 0.3);
     const kind = fault(op);
     if (kind === 'network') throw new TypeError('fetch failed');
-    if (kind === 'refused') { await sleep(s.opMs * 0.5); return answer(false, { message: 'element not found' }); }
+    if (kind === 'refused') { await sleep(opMs * 0.5); return answer(false, { message: 'element not found' }); }
+    if (kind === 'http_500') neverArrived = true;
     if (kind === 'http_500') return new Response('bad gateway', { status: 502 });
     if (reading) {
       counts.reads += 1;
@@ -306,7 +331,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
       const screen = shown();
       if (screensSeen.at(-1)?.screen !== screen) screensSeen.push({ at: nowMs(), screen });
       const message = text(screen);
-      await sleep(s.opMs * 0.2);
+      await sleep(opMs * 0.2);
       return answer(true, { message, result_text: '', current_app: screen === 'launcher' ? 'com.android.launcher3' : 'com.whatsapp.w4b' });
     }
     if (kind !== 'lost_before') {
@@ -317,7 +342,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
         const nodes = parse(shown());
         const node = nodes.find((item) => (params.resource_id ? item.id === params.resource_id : params.text ? item.text === params.text || item.text.toLowerCase().includes(String(params.text).toLowerCase()) : item.desc.toLowerCase().includes(String(params.content_desc ?? '').toLowerCase())));
         actions.push({ at: nowMs(), screen: shown(), tap: params.resource_id ?? params.text ?? params.content_desc });
-        if (!node) { await sleep(s.opMs * 0.5); return answer(false, { message: 'element not found' }); }
+        if (!node) { await sleep(opMs * 0.5); return answer(false, { message: 'element not found' }); }
         tapped(node);
       } else if (op === 'tapAt') {
         actions.push({ at: nowMs(), screen: shown(), tapAt: `${params.x},${params.y}` });
@@ -337,7 +362,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
       }
     }
     if (kind === 'lost' || kind === 'lost_before') { lost = true; throw new TypeError('fetch failed'); }
-    await sleep(s.opMs * 0.7);
+    await sleep(opMs * 0.7);
     return answer(true);
   }
 
@@ -354,6 +379,10 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     if (path === '/cloudPhone/closeAdb') { adb = 0; return ok({ success: ['D-1'], fail: [] }); }
     if (path === '/cloudPhone/powerOn') { powered = true; readyAt = nowMs() + (s.startingMs ?? 60_000); return ok({ success: ['D-1'], fail: [] }); }
     if (path === '/cloudPhone/command') {
+      commands += 1;
+      const broken = (s.apiFaults ?? []).find((item) => item.n === commands)?.kind;
+      if (broken === 'network') throw new TypeError('fetch failed');
+      if (broken === '500') return Response.json({ code: 500, message: 'busy' });
       if (/^pm clear com\.whatsapp\.w4b$/.test(body.command) || /pm clear/.test(body.command)) {
         counts.cleared += 1;
         if (waitSaid) counts.clearedAfterWait += 1;
@@ -361,6 +390,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
         if (s.clearFails) return Response.json({ code: 500, message: 'failed' });
         app = 'welcome'; entered = { cc: number.cc, national: '' }; codeSent = false; ticked = false;
         timeline = [{ screen: 'launcher', from: 0 }];
+        if (broken === 'lost') throw new TypeError('fetch failed');
         return ok({ success: true, content: 'Success\n' });
       }
       if (/DumpUI/.test(body.command)) return ok({ success: true, content: shown() === 'menu' ? menuDump : 'Physical size: 1080x2400\n' });

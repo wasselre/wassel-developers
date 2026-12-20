@@ -110,9 +110,15 @@ export async function replay(code, scenario = {}) {
     if (scenario.killAt?.state === state && !killed) { killed = true; at(nowMs() + (scenario.killAt.afterMs ?? 5_000), () => { worker.dead = true; note('worker killed'); }); }
   };
   let killed = false;
+  let offlineUntil = 0;
+  const onOperation = (item) => {
+    if (item.do === 'kill') { worker.dead = true; note('worker killed'); }
+    if (item.do === 'cancel') cancel();
+    if (item.do === 'offline') offlineUntil = nowMs() + item.ms;
+  };
 
   const phone = createPhone({
-    scenario, number: NUMBER, note,
+    scenario, number: NUMBER, note, onOperation,
     pairingCode: () => pairing,
     onEvent: (event) => {
       if (scenario.killOn?.event !== event || killed) return;
@@ -163,6 +169,8 @@ export async function replay(code, scenario = {}) {
     const cut = new Promise((_, reject) => { init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true }); });
     cut.catch(() => {});
     const answer = (async () => {
+      // The server's internet is gone (atOps 'offline'): nothing reaches the phone or test.app.
+      if (nowMs() < offlineUntil) { await sleep(1_000); throw new TypeError('fetch failed'); }
       if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init);
       if (target.host === 'openapi.duoplus.net') return phone.openApi(target.pathname.replace('/api/v1', ''), init);
       if (target.origin === COMPANY) {

@@ -402,7 +402,7 @@ test('fix 5: a message that does not refuse the code, or says more than that, is
   for (const text of ['The code is correct', 'Your code is valid for 10 minutes', 'The code is right, please hold on', 'That code was valid', 'The code you entered is correct', 'الرمز صحيح']) assert.equal(refusesCode(message(text)), false, text);
   for (const text of ["That code isn't right", 'That code is not correct', "The code doesn’t match", 'The code did not work', 'The code you entered was invalid', 'This code is wrong', 'The code wasn’t valid', 'Invalid code', 'رمز خاطئ', 'الرمز الذي أدخلته غير صالح']) assert.equal(refusesCode(message(text)), true, text);
   for (const more of ['Please wait', 'Come back in 2 hours', 'One hour left', 'In 10 minutes it changes', 'Your number is blocked', '2 attempts left', 'One more attempt', '2 tries left', 'It has expired', 'It expires soon', "You can't use it any more", 'It works no more, not anymore', 'Scan the QR instead',
-    'انتظر قليلًا', 'بعد ساعتين', 'بعد 10 دقائق', 'تم حظر رقمك', 'بقيت محاولتان', 'انتهت صلاحيته']) {
+    'انتظر قليلًا', 'بعد ساعتين', 'بعد 10 دقائق', 'بعد 20 دقيقة', 'تم حظر رقمك', 'بقيت محاولتان', 'انتهت صلاحيته']) {
     assert.equal(refusesCode(message("That code didn't work", more)), false, more);
     assert.equal(refusesCode(message("That code didn't work. " + more)), false, more);
   }

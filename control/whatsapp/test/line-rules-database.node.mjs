@@ -760,6 +760,7 @@ test('fix 8: a run that holds the order no more stops, also when nobody holds it
   assert.equal(silent, 1, 'nobody answered');
   assert.equal(await stillWantedIn(broken)(order, how), null);
   assert.equal(silent, 2, 'nobody could be asked');
+  assert.equal(await stillWantedIn(broken)({ ...order, robot_run: 'mine' }), null, 'a database that cannot be read does not say that the hold is gone');
   assert.equal(await stillWantedIn(broken, { companyState: async () => { throw new Error('not asked'); } })(order), null);
 });
 

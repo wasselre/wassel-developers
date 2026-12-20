@@ -1104,17 +1104,24 @@ export async function sweepAdb({ db, duoplus, log = adbLoggerIn(db) }) {
   if (!db?.query || typeof duoplus?.list !== 'function' || typeof duoplus?.closeAdb !== 'function') return [];
   const ours = (await db.query('SELECT id, duoplus_id, line_order_id FROM public.wa_phones WHERE duoplus_id IS NOT NULL')).rows;
   if (ours.length === 0) return [];
-  let listed = [];
-  try {
-    const answer = await duoplus.list({ image_id: ours.map((phone) => phone.duoplus_id).slice(0, 100), pagesize: 100 });
-    listed = Array.isArray(answer?.list) ? answer.list : [];
-  } catch { return []; }
+  // Every phone, 100 at a time (review 17, M2: only the first 100 were ever looked at).
+  const listed = [];
+  for (let from = 0; from < ours.length; from += 100) {
+    try {
+      const answer = await duoplus.list({ image_id: ours.slice(from, from + 100).map((phone) => phone.duoplus_id), pagesize: 100 });
+      if (Array.isArray(answer?.list)) listed.push(...answer.list);
+    } catch { /* this page is tried again at the next probe */ }
+  }
   const closed = [];
   for (const phone of ours) {
     const item = listed.find((entry) => entry?.id === phone.duoplus_id);
     if (Number(item?.adb_status) !== 1) continue;
-    // A run that works on this phone's order says so every 20 s: its ADB is left alone.
-    const working = phone.line_order_id ? (await db.query(`SELECT NOT (${RUN_FREE}) AS held FROM public.wa_line_service_orders WHERE id = $1`, [phone.line_order_id])).rows[0]?.held === true : false;
+    // A run that works on this phone's order says so every 20 s: its ADB is left alone. A hold that cannot be read is
+    // left alone too, and the sweep goes on with the next phone (review 17, M2).
+    let working = false;
+    if (phone.line_order_id) {
+      try { working = (await db.query(`SELECT NOT (${RUN_FREE}) AS held FROM public.wa_line_service_orders WHERE id = $1`, [phone.line_order_id])).rows[0]?.held === true; } catch { continue; }
+    }
     if (working) continue;
     try {
       await duoplus.closeAdb([phone.duoplus_id], { apply: true });

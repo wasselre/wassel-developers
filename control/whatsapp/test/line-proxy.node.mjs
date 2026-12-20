@@ -638,6 +638,25 @@ test('ADB sweep (16 Dec): an ADB left open by a killed run is closed on our own 
   assert.deepEqual(closed.sort(), left);
 });
 
+test('review 17, M2: the ADB sweep reaches every phone: past the first 100, and past one whose hold cannot be read (that one is left alone)', async () => {
+  const phones = Array.from({ length: 130 }, (_, i) => ({ id: i, duoplus_id: `P-${i}`, line_order_id: i === 5 ? 'o-unreadable' : i === 6 ? 'o-free' : null }));
+  const stub = { query: async (text, params) => {
+    if (/FROM public\.wa_phones/.test(text)) return { rows: phones };
+    if (params?.[0] === 'o-unreadable') throw new Error('database down');
+    return { rows: [{ held: false }] };
+  } };
+  const closed = []; const pages = [];
+  const duoplus = {
+    async list(body) { pages.push(body.image_id.length); return { list: body.image_id.map((id) => ({ id, adb_status: 1 })) }; },
+    async closeAdb(ids) { closed.push(...ids); return { success: ids, fail: [] }; },
+  };
+  const swept = await sweepAdb({ db: stub, duoplus, log: async () => {} });
+  assert.ok(pages.every((size) => size <= 100), `pages ${pages}`);
+  assert.equal(swept.length, 129);
+  assert.equal(closed.includes('P-5'), false, 'a hold that cannot be read: its ADB is left alone');
+  assert.ok(closed.includes('P-6') && closed.includes('P-129'));
+});
+
 test('fix 1 (review): a phone still starting when the run ends is not handed to a person; the nocode timer starts it again', async () => {
   let up = false;
   const starting = () => Object.assign(fakeDuoPlus(), {

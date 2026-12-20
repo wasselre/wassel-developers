@@ -1229,7 +1229,7 @@ export const STALLED_MINUTES = 8;
 const ROBOT_STATES = ['ordered', 'phone_ready', 'number_sent', 'code_checking', 'wrong_code', 'code_expired', 'registered', 'linking', 'checking_number'];
 
 /**
- * The server can be killed in the middle of a run (Supabase: 400 s at most, 200 s seen on 16 Dec 2026): nothing after
+ * The server can be killed in the middle of a run (the worker's life: 900 s for line-orders, was 400 s; 200 s seen on 16 Dec 2026): nothing after
  * that moment happens, not even closing ADB. The `nocode` timer finds such an order: its run's hold ran out and nobody
  * gave it back, it has not moved for STALLED_MINUTES, or it was handed to a person and the company never heard. First ADB
  * is closed and the company is asked where the order stands (its answer to the dead run may be lost); then the order goes

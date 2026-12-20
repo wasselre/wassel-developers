@@ -28,9 +28,10 @@
  * HQ may tune it in `control_settings.line_service_settings.proxy` (ports, reserved_ports, session_minutes,
  * ip_scan_channel); absent, it uses ports 11000-11999 and never 19999.
  *
- * Time on the phone. An Edge Function worker lives at most 400 seconds on wd-control's plan (Supabase "Limits":
- * the wall clock counts from the worker's start, across every request it serves), while DuoPlus allows one phone
- * action up to about 300 seconds. So each background phone run gets a deadline inside the worker's life, every
+ * Time on the phone. Control is a self-run stack (Dammam); its router (scripts/fleet/stack-functions.mjs) gives this
+ * function's worker 900 seconds (every other function 400), counted from the worker's start across every request it
+ * serves. The worker takes new requests only until half of that (450 s) and then lives on while a deferred run is busy
+ * (edge-runtime v1.79.2). DuoPlus allows one phone action up to about 300 seconds. So each background phone run gets a deadline inside the worker's life, every
  * phone action checks it first, and each DuoPlus request is cut at it. A run that would pass it stops at the next
  * action and the order goes to a Wassel person (`automation:<step>:time_budget`), who can ask HQ for an
  * automatic retry from that step (hq_wa_line_retry), which then starts in a fresh run. Nothing is killed silently.
@@ -56,8 +57,8 @@ import { collectUsage } from '../../../whatsapp/usage.mjs';
 export const TIMERS = ['retries', 'caps', 'probe', 'usage', 'stock', 'power', 'live', 'keepalive', 'nocode'];
 export const CRON_SECRET_NAME = 'line_service_cron_secret';
 export const SETTINGS_KEY = 'line_service_settings';
-/** Supabase's wall clock for one Edge Function worker on a paid plan (wd-control's organisation is on Pro). */
-export const WORKER_LIMIT_MS = 400_000;
+/** The wall clock of this function's worker: workerTimeoutMs for line-orders in scripts/fleet/stack-functions.mjs (was 400 s). */
+export const WORKER_LIMIT_MS = 900_000;
 /** Kept back at the end of a worker's life for the hand-over: DuoPlus's 30 s query, the 15 s callback, the database. */
 export const RESERVE_MS = 60_000;
 /** A phone action is not started with less time than this left. */

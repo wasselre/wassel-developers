@@ -50,6 +50,23 @@ describe('Edge Functions bundled for a self-run stack', () => {
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
+  it('gives line-orders a 900 s worker and every other function 400 s', async () => {
+    // The generated router is plain JavaScript: run it with stand-ins for Deno and EdgeRuntime.
+    const lives = {};
+    let serve;
+    const Deno = { serve: (fn) => { serve = fn; }, env: { toObject: () => ({}) } };
+    const EdgeRuntime = { userWorkers: { create: async (opts) => {
+      lives[opts.servicePath.split('/').pop()] = opts.workerTimeoutMs;
+      return { fetch: async () => new Response('ok') };
+    } } };
+    new Function('Deno', 'EdgeRuntime', mainRouter(['line-orders', 'invite-user', 'cloud-signup']))(Deno, EdgeRuntime);
+    for (const name of ['line-orders', 'invite-user', 'cloud-signup']) expect((await serve(new Request(`https://stack.test/${name}/x`))).status).toBe(200);
+    expect(lives).toEqual({ 'line-orders': 900_000, 'invite-user': 400_000, 'cloud-signup': 400_000 });
+    // The robot plans its runs inside this life: its own limit must be the same number.
+    const { WORKER_LIMIT_MS } = await import('../../control/supabase/functions/line-orders/handler.mjs');
+    expect(WORKER_LIMIT_MS).toBe(lives['line-orders']);
+  });
+
   it('routes only the names it was given', () => {
     const router = mainRouter(['invite-user']);
     expect(router).toContain('new Set(["invite-user"])');

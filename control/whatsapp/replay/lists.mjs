@@ -109,6 +109,17 @@ export function speed(steps = [1_500, 3_400, 3_900, 5_000]) {
 }
 
 /**
+ * The worker's later life: the code reaches a server 200 to 449 s old. A worker is reused for new requests until half its
+ * life; with 400 s that was 200 s, so these orders only exist with the 900 s line-orders worker. Run 4's speed must go
+ * live; twice the slowest measured speed may stop for time, never break a rule.
+ */
+export function life() {
+  return [['run 4', { opMs: RUN4 }, 'live'], ['2 x slowest', { times: times(MEASURED.slowest, 2) }, 'any']].flatMap(([speedName, pace, want]) => [200, 300, 400, 449].map((age) => ({
+    name: `${speedName}, server ${age} s old at the code`, group: `later life: ${speedName}`, from: 'life', want, ...pace, workerAgeAtCode: age,
+  })));
+}
+
+/**
  * One surprise screen (ai-cases.mjs, the made-up ones and the traps) in an otherwise clean order, at a place its step can
  * meet it; `withFaults` adds it to seeded orders with two or three faults. The table must not know the screen.
  */
@@ -192,7 +203,7 @@ export function randomOrder(seed, { slowest = 5_000 } = {}) {
   const roll = dice(seed);
   const between = (low, high) => Math.round(low + roll() * (high - low));
   const pick = (list) => list[Math.floor(roll() * list.length)];
-  const order = { seed, group: 'random', from: 'random', want: 'any', opMs: between(1_500, slowest), uiMs: between(200, 3_000), smsDelayMs: between(3_000, 40_000), codeAfterMs: between(10_000, 90_000), workerAgeAtCreate: between(0, 199), workerAgeAtCode: between(0, 199), timerOffsetMs: between(1_000, 59_000), verifyMs: between(1_000, 15_000), loginMs: between(3_000, 25_000), atOps: [], faults: [], callbackFaults: [], apiFaults: [] };
+  const order = { seed, group: 'random', from: 'random', want: 'any', opMs: between(1_500, slowest), uiMs: between(200, 3_000), smsDelayMs: between(3_000, 40_000), codeAfterMs: between(10_000, 90_000), workerAgeAtCreateShare: between(0, 999) / 1_000, workerAgeAtCodeShare: between(0, 999) / 1_000, timerOffsetMs: between(1_000, 59_000), verifyMs: between(1_000, 15_000), loginMs: between(3_000, 25_000), atOps: [], faults: [], callbackFaults: [], apiFaults: [] };
   // Every operation takes 0.6 to 1.6 times the order's own speed, and now and then (1 in 25) up to 3 times.
   const pace = dice(seed ^ 0x5bd1e995);
   order.pace = () => (pace() < 0.04 ? 1.6 + pace() * 1.4 : 0.6 + pace());

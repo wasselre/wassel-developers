@@ -61,11 +61,12 @@ export async function loadCode(root) {
 
 /**
  * Replay one scenario. Besides the phone's fields (phone.mjs): workerAgeAtCreate / workerAgeAtCode (s: how old the edge
- * worker is then, 0-199; unset = whatever the minute timers left), codeAfterMs (customer types the code this long after
+ * worker is then, below half the worker's life: 0-199 with 400 s, 0-449 with 900 s; an older age is refused; unset = whatever
+ * the minute timers left; workerAgeAtCreateShare / workerAgeAtCodeShare, 0 to 1: the same as a share of that window), codeAfterMs (customer types the code this long after
  * the SMS), cancelAfter (a company state or { screen }) with cancelDelayMs, callbackFaults [{ state, times, kind:
  * '503' | 'network' | 'lost' }], gatewayReadyMs (pairing code refused until this long after `linking`), killAt
  * ({ state, afterMs }: the worker dies), killOn ({ event: 'sms' | 'voice', afterMs }: it dies that long after WhatsApp was
- * asked), workerLifeMs (killed at this age, default 400 s; 200 s is what the logs of 16 Dec show), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
+ * asked), workerLifeMs (killed at this age, default the robot's WORKER_LIMIT_MS; 200 s is what the logs of 16 Dec show), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
  */
 export async function replay(code, scenario = {}) {
   const { handler, security, pg } = code;
@@ -133,14 +134,28 @@ export async function replay(code, scenario = {}) {
   });
   let messages = 0;
 
-  // ---- the edge worker: reused for new requests until it is 200 s old, killed at 400 s (Supabase, logs of 16 Dec)
-  let worker = { boot: start - (scenario.workerAgeAtCreate ?? 0) * 1_000, dead: false };
+  // ---- the edge worker. Its life is the robot's own WORKER_LIMIT_MS (the code under test: 400 s before 21 Dec, then
+  // 900 s for line-orders only, scripts/fleet/stack-functions.mjs). edge-runtime v1.79.2 (strategy_per_worker.rs) retires
+  // a worker at half its life, so it is reused for new requests until then (200 s in the logs of 16 Dec), and a worker
+  // still running a deferred run (EdgeRuntime.waitUntil counts it) lives on to the full life. workerLifeMs kills earlier.
+  const codeLife = handler.WORKER_LIMIT_MS ?? 400_000;
+  const life = scenario.workerLifeMs ?? codeLife;
+  const reuseMs = Math.min(codeLife / 2, life);
+  // An age the worker cannot reach would silently become a fresh worker below: refuse it.
+  const ageOf = (name) => {
+    const age = scenario[`${name}Share`] !== undefined ? Math.floor(scenario[`${name}Share`] * (reuseMs / 1_000)) : scenario[name];
+    if (age !== undefined && age * 1_000 >= reuseMs) throw new Error(`${name} ${age} s: a worker is reused only until ${reuseMs / 1_000} s here`);
+    return age;
+  };
+  const ageAtCreate = ageOf('workerAgeAtCreate');
+  const ageAtCode = ageOf('workerAgeAtCode');
+  let worker = { boot: start - (ageAtCreate ?? 0) * 1_000, dead: false };
   const workerFor = () => {
-    if (worker.dead || nowMs() - worker.boot >= 200_000) worker = { boot: nowMs(), dead: false };
+    if (worker.dead || nowMs() - worker.boot >= reuseMs) worker = { boot: nowMs(), dead: false };
     return worker;
   };
   const gone = new Promise(() => {});
-  const alive = (w) => !w.dead && nowMs() - w.boot < (scenario.workerLifeMs ?? 400_000);
+  const alive = (w) => !w.dead && nowMs() - w.boot < life;
 
   const callback = (init) => {
     const input = JSON.parse(init.body);
@@ -245,7 +260,7 @@ export async function replay(code, scenario = {}) {
         const done = () => { if (!promise.over) { promise.over = true; pending -= 1; } };
         Promise.resolve(promise).then(done, done);
         // A killed worker's run never ends by itself.
-        at(w.boot + (scenario.workerLifeMs ?? 400_000), () => { if (!promise.over) runKilled = true; done(); });
+        at(w.boot + life, () => { if (!promise.over) runKilled = true; done(); });
         w.runs = [...(w.runs ?? []), done];
       },
       log: () => {},
@@ -268,7 +283,7 @@ export async function replay(code, scenario = {}) {
       typing = false;
       if (order.state !== 'waiting_for_code') return;
       usedMessages = messages;
-      if (scenario.workerAgeAtCode !== undefined && startAt.codeAt === null) worker = { boot: nowMs() - scenario.workerAgeAtCode * 1_000, dead: false };
+      if (ageAtCode !== undefined && startAt.codeAt === null) worker = { boot: nowMs() - ageAtCode * 1_000, dead: false };
       startAt.codeAt ??= nowMs();
       note(`customer types the code (worker ${Math.round((nowMs() - workerFor().boot) / 1000)} s old)`);
       const status = await company('code', { code: '123456' });

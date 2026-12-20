@@ -8,7 +8,7 @@ phone, company, AI or network is contacted. `--list runs` plays the four live ru
 runs and the start screens of run 5 are also tests (`test/replay.node.mjs`). `--root` scores another checkout, so a fix has a before and an after.
 
 Real parts: the robot's code; the screens marked recorded (`lineService/fixtures/recorded`); test.app's allowed state
-changes (copied from its migration); the worker rules seen in the logs of 16 Dec 2026 (reused until 200 s, 400 s limit).
+changes (copied from its migration); the worker rules seen in the logs of 16 Dec 2026 (reused until half its life: 200 s of 400 s) and read in edge-runtime v1.79.2; the life is the robot's own WORKER_LIMIT_MS (900 s for line-orders in this code, was 400 s).
 
 Invented parts: how long screens take, the order of rare screens, and every screen never seen live (code wrong, code
 expired, PIN, banned, "Please wait", "isn't responding", the launcher). The AI is a stand-in that waits on an empty

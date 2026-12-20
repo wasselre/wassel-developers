@@ -172,7 +172,7 @@ test('switches: everything is off unless spelled exactly, and the worker limit o
   assert.equal(off.automationCompanies.size, 0);
   assert.equal(off.dataImpulse, null);
   assert.equal(off.dataImpulseReseller, false);
-  assert.equal(off.workerLimitMs, 400_000);
+  assert.equal(off.workerLimitMs, 900_000);
   const env = {
     LINE_SERVICE_RECEIVER_ENABLED: 'TRUE', LINE_SERVICE_TIMERS: 'caps, probe,purchase,,Stock',
     LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha, Beta,-x', DATAIMPULSE_LOGIN: 'login', LINE_SERVICE_WORKER_LIMIT_MS: '150000',
@@ -186,7 +186,11 @@ test('switches: everything is off unless spelled exactly, and the worker limit o
   assert.equal(some.dataImpulseReseller, false);
   assert.equal(lineServiceSwitches((name) => ({ DATAIMPULSE_RESELLER_ENABLED: 'true' })[name]).dataImpulseReseller, true);
   assert.equal(some.workerLimitMs, 150_000);
-  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' })[name]).workerLimitMs, 400_000);
+  // Was: 900000 capped to 400_000 (the old 400 s worker). The line-orders worker now lives 900 s
+  // (scripts/fleet/stack-functions.mjs), so 900000 is the limit itself; anything above is still capped.
+  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' })[name]).workerLimitMs, 900_000);
+  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '1200000' })[name]).workerLimitMs, 900_000);
+  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '400000' })[name]).workerLimitMs, 400_000);
 });
 
 test('off by default: the receiver answers 503 and changes nothing', async () => {
@@ -432,8 +436,8 @@ test('time budget helpers: refuse a phone action without enough time, cut DuoPlu
   clock = 9_500;
   await assert.rejects(cut('https://example.test', {}), (error) => error.name === 'TimeoutError');
 
-  assert.equal(runDeadline({ startedAt: 5_000, bootAt: 0 }), 400_000 - RESERVE_MS);
-  assert.equal(runDeadline({ startedAt: 5_000, bootAt: undefined }), 405_000 - RESERVE_MS);
+  assert.equal(runDeadline({ startedAt: 5_000, bootAt: 0 }), 900_000 - RESERVE_MS);
+  assert.equal(runDeadline({ startedAt: 5_000, bootAt: undefined }), 905_000 - RESERVE_MS);
   assert.equal(runDeadline({ startedAt: 5_000, bootAt: 0, workerLimitMs: 150_000 }), 150_000 - RESERVE_MS);
 });
 

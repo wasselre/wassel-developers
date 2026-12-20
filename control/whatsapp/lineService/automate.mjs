@@ -226,7 +226,7 @@ function secretInput(context, kinds) {
  * asked of WhatsApp or typed is repeated: the order's own notes say what already happened.
  */
 export async function automateResume(context, step) {
-  if (step === 'enter_number') return automateNumber({ ...context, personTouched: true });
+  if (step === 'enter_number') return automateNumber(context);
   if (step === 'type_code' || step === 'type_pin') return automateSecret(context, step === 'type_code' ? 'code' : 'pin', null);
   // Still waiting for the first code: it was the voice-call run (an expired code has its own state). Never a second SMS.
   if (step === 'resend_code') return context.order.state === 'waiting_for_code' ? automateNoCode(context) : automateResend(context);

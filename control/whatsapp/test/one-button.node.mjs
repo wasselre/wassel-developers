@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runStep } from '../lineService/runner.mjs';
-import { automateNoCode, automateRetry } from '../lineService/automate.mjs';
+import { automateNoCode, automateResume, automateRetry } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { classify } from '../lineService/screens.mjs';
@@ -402,6 +402,10 @@ test('review 17, M7: after an HQ retry "this order asked before" no longer vouch
   const device = script(cut); const helped = [];
   await automateRetry({ order, device, runOptions: fast, callFallback: true, advanceOrder: async () => ({}), saveHelp: async (_, help) => { helped.push(help.reason); }, mark: async (o, patch) => { o.automation = { ...o.automation, ...patch }; } }, 'enter_number');
   assert.deepEqual([helped, device.actions.includes(`tap:${W}continue_button`)], [['number_not_confirmed'], false]);
+  // The robot's own resume of the same order is unchanged: its earlier request still vouches.
+  const own = script(cut); const ownHelp = [];
+  await automateResume({ order: { ...order, automation: { sms_requested: 'send', sms_requested_at: 'x' } }, device: own, runOptions: fast, callFallback: true, advanceOrder: async () => ({}), saveHelp: async (_, help) => { ownHelp.push(help.reason); }, mark: async (o, patch) => { o.automation = { ...o.automation, ...patch }; } }, 'enter_number');
+  assert.deepEqual([ownHelp, own.actions.includes(`tap:${W}continue_button`)], [[], true]);
 });
 
 test('voice call: kept on the order before the tap, asked for once, never again after a resume', async () => {

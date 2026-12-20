@@ -493,6 +493,22 @@ async function runTimer(job, deps, switches) {
     return { status: 200, body: { ok: true, job, delivered: results.filter((row) => row.delivered).length, failed: results.filter((row) => row.delivered === false).length } };
   }
   if (job === 'probe') {
+    // Safety net for ADB (16 Dec 2026): a robot run killed before its `finally` leaves ADB open; close it here.
+    // It runs whatever the probe does (review 17, I3): a company that refuses the probe must not keep ADB open.
+    let adbClosed = [];
+    const sweep = async () => {
+      if (!switches.duoplusApiKey) return;
+      try {
+        const settings = await lineSettings(db);
+        const duoplus = createDuoPlusClient({ apiKey: switches.duoplusApiKey, fetchImpl: deps.fetch, settings, db, actor: 'edge:line-orders:adb-sweep' });
+        adbClosed = await sweepAdb({ db, duoplus });
+      } catch { adbClosed = []; }
+    };
+    let result;
+    try { result = await probeLines(); } finally { await sweep(); }
+    return { status: 200, body: { ok: true, job, sessions: Object.keys(result.state).length, changes: result.changes.length, ...(adbClosed.length ? { adb_closed: adbClosed.length } : {}) } };
+  }
+  async function probeLines() {
     const gateways = (await db.query("SELECT id, origin, status FROM public.wa_gateways WHERE status = 'active' ORDER BY id")).rows;
     const tenants = (await db.query(
       `SELECT t.gateway_id, t.company, t.tenant, t.key_secret_name
@@ -524,14 +540,7 @@ async function runTimer(job, deps, switches) {
       }
     };
     if (typeof db.transaction === 'function') await db.transaction(save); else await save(db);
-    // Safety net for ADB (16 Dec 2026): a robot run killed before its `finally` leaves ADB open; close it here.
-    let adbClosed = [];
-    if (switches.duoplusApiKey) {
-      const settings = await lineSettings(db);
-      const duoplus = createDuoPlusClient({ apiKey: switches.duoplusApiKey, fetchImpl: deps.fetch, settings, db, actor: 'edge:line-orders:adb-sweep' });
-      try { adbClosed = await sweepAdb({ db, duoplus }); } catch { adbClosed = []; }
-    }
-    return { status: 200, body: { ok: true, job, sessions: Object.keys(result.state).length, changes: result.changes.length, ...(adbClosed.length ? { adb_closed: adbClosed.length } : {}) } };
+    return result;
   }
   if (job === 'usage') {
     if (!switches.dataImpulse) return { status: 503, body: { error: 'not configured', job } };

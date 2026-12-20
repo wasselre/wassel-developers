@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { signedHeaders, verifyWasselSignature } from '../../../whatsapp/lib/security.mjs';
 import {
-  MIN_ACTION_MS, RESERVE_MS, claimAutomationStart, controlLookups, fetchUntil, handleLineOrders, lineServiceSwitches,
+  MIN_ACTION_MS, RESERVE_MS, WORKER_LIMIT_MS, claimAutomationStart, controlLookups, fetchUntil, handleLineOrders, lineServiceSwitches,
   postgresDb, routeOf, runDeadline, statusOf, withTimeBudget,
 } from './handler.mjs';
 
@@ -348,7 +348,8 @@ test('automatic company: the create starts the robot once, in the background, an
 test('a run started late in the worker\'s life stops before the wall clock and hands over with time_budget', async () => {
   await proxyPhones('D-1');
   duoplusRoutes({ agentAnswer: { state: 'SUCCEEDED', success: true, result_json: '{"success":true}' } });
-  const late = deps(AUTOMATIC, { bootAt: now - 395_000 });
+  // Changed expectation (10b, 20 Dec): "late" follows the worker's life (was now - 395_000, late only for a 400 s worker).
+  const late = deps(AUTOMATIC, { bootAt: now - (WORKER_LIMIT_MS - 5_000) });
   assert.equal((await handleLineOrders(orderRequest('create', create), late)).status, 200);
   await Promise.all(tasks);
   const [order] = await q('SELECT * FROM public.wa_line_service_orders');
@@ -513,6 +514,27 @@ test('probe timer remembers sessions between runs: WORKING is reported once, two
   const [state] = await q('SELECT observation FROM public.wa_line_probe_state');
   assert.equal(state.observation.status, 'UNREACHABLE');
   assert.equal((await q('SELECT count(*)::int AS n FROM public.wa_ops_alerts'))[0].n, 2);
+});
+
+test('review 17, I3: the probe timer closes a left-open ADB even when the company refuses the probe', async () => {
+  await q(`INSERT INTO public.wa_gateways(id, gcp_project, region, machine_type, origin, status, capacity)
+           VALUES ('gw-01', 'synthetic-project', 'me-central1', 'e2-small', 'https://gw.example.test', 'active', 10)`);
+  await q(`INSERT INTO public.wa_gateway_tenants(gateway_id, company, tenant, key_secret_name) VALUES ('gw-01', 'alpha', 'alpha', 'wa_tenant/alpha')`);
+  await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);
+  routes['https://gw.example.test/healthz'] = () => Response.json({ gatewayReachable: true });
+  routes['https://gw.example.test/waha/api/sessions'] = () => Response.json([{ name: 'app_alpha_1', status: 'FAILED' }]);
+  routes[`${ALPHA}/api/whatsapp/line-probe`] = () => new Response('down', { status: 502 });
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/list'] = () => Response.json({ code: 200, data: { list: [{ id: 'D-1', status: 1, adb_status: 1 }] } });
+  routes['https://openapi.duoplus.net/api/v1/cloudPhone/closeAdb'] = (_url, init) => Response.json({ code: 200, data: { success: JSON.parse(init.body).image_ids, fail: [] } });
+  const env = { LINE_SERVICE_TIMERS: 'probe', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
+  // Two minutes in a row: the refused probe still fails the timer, but each minute the sweep has run.
+  for (let minute = 0; minute < 2; minute += 1) {
+    const before = calls.filter((call) => call.url.endsWith('/cloudPhone/closeAdb')).length;
+    const response = await json(await handleLineOrders(timerRequest('probe'), deps(env)));
+    assert.equal(response.status, 503, 'a refused probe is still a failed timer');
+    assert.ok(calls.some((call) => call.url === `${ALPHA}/api/whatsapp/line-probe`), 'the probe was tried');
+    assert.equal(calls.filter((call) => call.url.endsWith('/cloudPhone/closeAdb')).length, before + 1, `minute ${minute + 1}: ADB closed`);
+  }
 });
 
 test('retries need automation, usage needs DataImpulse credentials; both refuse plainly', async () => {

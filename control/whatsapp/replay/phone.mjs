@@ -90,6 +90,9 @@ const TAPS = {
  *   appDies     { after: screen, to: 'launcher'|'anr' } once
  *   atOps       [{ n, do: 'blank'|'close'|'anr'|'kill'|'cancel'|'offline', ms }] happens right before phone operation n
  *   apiFaults   [{ n, kind: 'network'|'lost'|'500' }] the nth ADB command of the order
+ *   times       { read, tap, type, open, back } ms of each kind of operation, as measured on the real phone (lists.mjs); opMs without it
+ *   gateway     () => boolean: this request gets DuoPlus's 502 (and then 404 for the command), the action is not done
+ *   orphan      true: Android's notification question was left by a stopped WhatsApp, so after Don't allow only the home screen is there
  *   pace        () => factor: every phone operation takes opMs times this (random runs)
  */
 export function createPhone({ scenario = {}, number, note = () => {}, onOperation = () => {}, onMessage = () => {}, onEvent = () => {}, onLinked = () => {}, pairingCode }) {
@@ -115,7 +118,8 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   let readyAt = s.startingMs ? nowMs() + s.startingMs : 0;
   let died = false;
   let lost = false;
-  let neverArrived = false;
+  const arrived = new Set();
+  let orphan = s.orphan === true;
   let smsUsed = false;
   let codeSent = s.codeAlreadySent === true;
   let cover = null;
@@ -241,6 +245,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     }
     if (screen === 'pairing') { focus = 'pairing'; return; }
     if (screen === 'profile' && control.id === 'biz_name_field') { focus = control.id; return; }
+    if (screen === 'permission' && orphan && keys.some((name) => /permission_deny/.test(name))) { orphan = false; app = 'phone_entry'; timeline = [{ screen: 'launcher', from: 0 }]; return; }
     const next = keys.map((name) => TAPS[screen]?.[name]).find(Boolean) ?? TAPS[screen]?.[key];
     if (next === 'back_to_app') go(app); else if (next) go(next);
   };
@@ -303,28 +308,29 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
 
   async function agent(init) {
     const body = JSON.parse(init.body);
+    if (s.gateway?.()) { counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; await sleep(200); return new Response('bad gateway', { status: 502 }); }
     if (body.operation === 'query') {
+      // Seen live, 20 Dec 2026 15:46: a command that never reached the gateway is answered 404, after about 2 s.
+      if (!arrived.has(body.command_id) && !lost) { await sleep(2_000); return new Response('{}', { status: 404 }); }
       await sleep(600);
       // After a lost answer the question "what happened?" is lost too: the robot really does not know.
       if (lost) { lost = false; throw new TypeError('fetch failed'); }
-      // Seen live, 20 Dec 2026 15:46: after a 502 the gateway did not know the command (404).
-      if (neverArrived) { neverArrived = false; return new Response('{}', { status: 404 }); }
       return answer(false);
     }
     if (body.operation !== 'submit') { await sleep(600); return Response.json({ ready: true }); }
     counts.operations += 1;
     plan();
-    const opMs = s.opMs * (s.pace?.() ?? 1);
     const payload = body.payload;
     const reading = payload.action === 'get_ui_state';
     const op = reading ? 'read' : { CLICK_ELEMENT: 'tap', CLICK_COORDINATE: 'tapAt', INPUT_CONTENT: 'type', OPEN_APP: 'open', PAGE_BACK: 'back' }[payload.action_name] ?? 'other';
+    const opMs = (s.times?.[op] ?? s.times?.tap ?? s.opMs) * (s.pace?.() ?? 1);
     // The action lands early in the operation (its answer includes DuoPlus's own wait), a read shows its end.
     await sleep(reading ? opMs * 0.8 : opMs * 0.3);
     const kind = fault(op);
     if (kind === 'network') throw new TypeError('fetch failed');
     if (kind === 'refused') { await sleep(opMs * 0.5); return answer(false, { message: 'element not found' }); }
-    if (kind === 'http_500') neverArrived = true;
     if (kind === 'http_500') return new Response('bad gateway', { status: 502 });
+    arrived.add(body.command_id);
     if (reading) {
       counts.reads += 1;
       if (kind === 'read_failed') return answer(false);

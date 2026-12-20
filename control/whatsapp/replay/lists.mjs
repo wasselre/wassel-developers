@@ -1,6 +1,15 @@
 // Generated orders for the replay: one fault at every phone operation (sweep), every speed and server age (speed), and
 // seeded orders with two or three faults (random). Every order can be replayed alone: run.mjs --list <name> --only <text>.
 const RUN4 = 3_400;
+/**
+ * Measured on the real phone sCNkG on 20 Dec 2026 (two practices, 127 requests), milliseconds: the middle and the slowest.
+ * Typing and Back were not measured (nothing was typed): they are taken as slow as a press, an estimate.
+ */
+export const MEASURED = {
+  middle: { read: 3_100, tap: 4_840, type: 4_840, back: 4_840, tapAt: 4_840, open: 5_800 },
+  slowest: { read: 3_900, tap: 4_840, type: 4_840, back: 4_840, tapAt: 4_840, open: 6_200 },
+};
+const times = (base, factor) => Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value * factor]));
 /** Operations of a clean order, with room behind it (a fault after the end changes nothing). */
 const OPERATIONS = 84;
 const COMMANDS = 6;
@@ -25,6 +34,28 @@ export function sweep() {
   return out;
 }
 
+/** DuoPlus's 502 as seen live, at random requests; `rates` per request. */
+export function gateway(rates = [0.02, 0.04, 0.1], count = 200, seed = 1) {
+  return rates.flatMap((rate) => Array.from({ length: count }, (_, index) => {
+    const roll = dice(seed + index);
+    return { name: `502 at ${rate * 100}% of the requests, seed ${seed + index}`, group: `502 at ${rate * 100}%`, from: 'gateway', want: 'any', times: MEASURED.middle, workerAgeAtCode: index % 200, gateway: () => roll() < rate };
+  }));
+}
+
+/** How long the server's internet (or DuoPlus) is away: every length at every phone operation. */
+export function outage(lengths = [15, 30, 60, 90, 120, 180]) {
+  return lengths.flatMap((s) => Array.from({ length: OPERATIONS }, (_, index) => ({
+    name: `internet gone for ${s} s, at operation ${index + 1}`, group: `internet gone for ${s} s`, from: 'outage', want: 'any', times: MEASURED.middle, workerAgeAtCode: 0, atOps: [{ n: index + 1, do: 'offline', ms: s * 1_000 }],
+  })));
+}
+
+/** The screens run 5 may start on, at the measured speed, at its slowest and at twice and three times that. */
+export function starts() {
+  const from = [['the welcome screen', {}], ['the empty number screen', { start: 'phone_entry' }], ['Android\'s question', { start: 'permission' }], ['Android\'s question over a closed WhatsApp, as on 20 Dec', { start: 'permission', foreground: 'permission', orphan: true }]];
+  const speeds = [['middle', times(MEASURED.middle, 1)], ['slowest', times(MEASURED.slowest, 1)], ['2 x slowest', times(MEASURED.slowest, 2)], ['3 x slowest', times(MEASURED.slowest, 3)]];
+  return from.flatMap(([name, start]) => speeds.flatMap(([speedName, all]) => [0, 60, 120, 199].map((age) => ({ name: `starts on ${name}, ${speedName}, server ${age} s old at the code`, group: `measured speed: ${speedName}`, from: 'starts', want: 'any', times: all, workerAgeAtCode: age, ...start }))));
+}
+
 export function speed(steps = [1_500, 3_400, 3_900, 5_000]) {
   return steps.flatMap((opMs) => Array.from({ length: 200 }, (_, age) => ({
     name: `${opMs / 1000} s a step, server ${age} s old at the code`, group: `${opMs / 1000} s a step`, from: 'speed', want: 'live', opMs, workerAgeAtCode: age,
@@ -43,6 +74,7 @@ export function dice(seed) {
   };
 }
 
+export { times };
 const STATES = ['phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'registered', 'linking'];
 
 /** One order from one seed. `slowest` (ms) is the slowest phone operation to play; twice the measured one for the final run. */

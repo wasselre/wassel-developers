@@ -171,9 +171,9 @@ export async function replay(code, scenario = {}) {
     cut.catch(() => {});
     const answer = (async () => {
       // The server's internet is gone (atOps 'offline'): nothing reaches the phone or test.app.
-      if (nowMs() < offlineUntil) { await sleep(1_000); throw new TypeError('fetch failed'); }
-      if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init);
-      if (target.host === 'ws-agent-gateway.duoplus.net') return phone.agent(init, { second: true });
+      if (nowMs() < offlineUntil) { if (target.host === 'agent-gateway.duoplus.net') phone.missed(init, w.boot); await sleep(1_000); throw new TypeError('fetch failed'); }
+      if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init, { by: w.boot });
+      if (target.host === 'ws-agent-gateway.duoplus.net') return phone.agent(init, { second: true, by: w.boot });
       if (target.host === 'openapi.duoplus.net') return phone.openApi(target.pathname.replace('/api/v1', ''), init);
       if (target.origin === COMPANY) {
         await sleep(scenario.callbackMs ?? 500);
@@ -312,6 +312,6 @@ export async function replay(code, scenario = {}) {
     state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,
     counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, wasOffline: offlineUntil > 0, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
     seconds: { total: seconds(startAt.createdAt, startAt.liveAt), toSms: seconds(startAt.createdAt, startAt.smsAt), codeToLive: seconds(startAt.codeAt, startAt.liveAt) },
-    log, actions: phone.actions, screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
+    log, actions: phone.actions, presses: phone.presses.map(({ id, ...press }) => ({ ...press, at: (press.at - start) / 1000 })), screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
   };
 }

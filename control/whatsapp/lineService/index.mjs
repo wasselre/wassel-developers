@@ -474,10 +474,11 @@ async function closeAsCompany(db, order, state) {
  * Why a run must stop now, or null. 'superseded': the order left the state this run works in (`expect`), e.g. the
  * customer typed the code, or another run holds the order by now. 'cancelled': the order is cancelled (or its number
  * banned). The company's cancel can reach Control late (16 Dec 2026: 20 minutes), so with `ask` the company is asked too,
- * and Control's row follows its answer. A company that does not answer does not stop the run.
+ * and Control's row follows its answer. A company that does not answer does not stop the run. `states` is told where the
+ * order stands at both, only when the company answered.
  */
 export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
-  return async (order, { ask = false, silent = null } = {}) => {
+  return async (order, { ask = false, silent = null, states = null } = {}) => {
     if (!db?.query || !order?.id) return null;
     let now = null;
     try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { return null; }
@@ -486,6 +487,7 @@ export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
     if (order.robot_run && now?.run && now.run !== order.robot_run) return 'superseded';
     if (!ask || typeof companyState !== 'function') return null;
     const there = await companyState(order).catch(() => { silent?.(); return null; });
+    if (there) states?.({ control: now?.state ?? null, company: there });
     if (!CLOSED.has(there)) return null;
     await closeAsCompany(db, order, there);
     return 'cancelled';

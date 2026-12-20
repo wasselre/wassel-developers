@@ -55,6 +55,20 @@ export const SAME_SCREEN_LOOKS = 5;
 export const BLANK_MS = 60_000;
 const BLANK_LOOKS = 20;
 
+/**
+ * The second press (decided 20 Dec 2026). When nobody knows whether the press that makes WhatsApp send the SMS, or the
+ * typing of the code or pairing code, reached the phone, the robot looks for this long. Only when every look shows the
+ * very same screen, still offering it, and the company still wants the order, it is done once more. Never a third time.
+ */
+export const SECOND_AFTER_MS = 90_000;
+export const SECOND_LOOKS = 4;
+/** No failed read, and no look older than this, right before it. */
+export const SECOND_QUIET_MS = 15_000;
+/** Our own screen gives a pairing code two minutes (src/lib/whatsappSetup/pairing.ts): an older one is not typed again. */
+export const PAIRING_CODE_MS = 120_000;
+/** The order's state, at Control and at the company, in which each may happen. */
+const SECOND_STATES = { sheet: ['phone_ready', 'number_sent'], send: ['phone_ready', 'number_sent'], code: ['code_checking'], pairing: ['linking'] };
+
 const WAITING_WORDS = /^(please wait|connecting|loading|initiali[sz]ing|just a moment|one moment|يرجى الانتظار|يُرجى الانتظار|جار[ٍي]? )/i;
 
 /** An empty screen, WhatsApp's progress pop-up, or only words like "Please wait": nothing to do here but wait. */
@@ -81,6 +95,19 @@ export function whatsappGone({ name, nodes, app }) {
 /** The same screen looks the same here whatever was typed into it and whatever its countdown says. */
 function screenPrint(screen) {
   return `${screen.name}|${screen.nodes.map((node) => [node.resourceId, /EditText/.test(node.className ?? '') ? '' : `${node.text}~${node.contentDesc}`.replace(/\p{Nd}+/gu, '#')].join(':')).join('|')}`;
+}
+
+/** Every difference counts here, also what stands in a field and whether a control can be tapped; only a countdown may run. */
+export function strictPrint({ app, nodes }) {
+  return JSON.stringify([app ?? null, nodes.map((node) => {
+    const words = [node.text ?? '', node.contentDesc ?? ''].map((word) => (/EditText/.test(node.className ?? '') ? word : word.replace(/\p{Nd}+/gu, '#')));
+    return [node.resourceId ?? '', node.className ?? '', node.clickable ?? null, ...words];
+  })]);
+}
+
+/** Nothing stands in any of these boxes (DuoPlus shows an empty box's hint as its text). */
+function boxesEmpty(nodes) {
+  return nodes.filter((node) => /EditText/.test(node.className ?? '')).every((node) => !/[\p{Nd}•*●]/u.test(node.text ?? ''));
 }
 
 function digitsOnly(value, length) {
@@ -207,15 +234,25 @@ export async function runStep(device, step, input = {}, {
   const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set(), gone: 0, reopened: 0, waited: 0 };
   if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
+  // The second press: what is waited for since an answer was lost (null: nothing, or something changed), and the last look.
+  let second = null;
+  let look = null;
+  const looked = (screen) => {
+    const print = strictPrint(screen);
+    if (second) { if (print === second.print) second.looks += 1; else second = null; }
+    look = { ...screen, print, at: Date.now() };
+  };
   const read = async () => {
     let downSince = null;
     for (let attempt = 1; ; attempt += 1) {
       try {
         const screen = await device.readScreen();
         answered = true;
+        looked(screen);
         return { name: classify(screen.nodes), nodes: screen.nodes, app: screen.app };
       } catch (error) {
         if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+        if (second) second.failedAt = Date.now();
         // Reading repeats nothing: a connection that is down is waited for, a phone that answers "unreadable" gets its tries.
         if (isDown(error)) {
           downSince ??= Date.now();
@@ -246,6 +283,7 @@ export async function runStep(device, step, input = {}, {
    * What makes WhatsApp send something, and every code, PIN and pairing code, goes through request() and typeSecret().
    */
   const act = async (run) => {
+    second = null;
     await goOn();
     actions += 1;
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
@@ -281,6 +319,34 @@ export async function runStep(device, step, input = {}, {
     await stillHere(nodes);
     await goOn(true);
   };
+  /** `again` ({ kind, offered }, see SECOND_AFTER_MS) comes only from the steps that may: its answer was lost, so it is watched from here. */
+  const watch = (error, again, run) => {
+    second = again && error.reason === 'unknown_outcome' && look ? { ...again, run, print: look.print, since: Date.now(), looks: 0, failedAt: -Infinity } : null;
+  };
+  /** Called while the robot waits for an answer: does it once more when everything above SECOND_AFTER_MS holds. Answers whether it did. */
+  const onceMore = async () => {
+    if (!second || Date.now() - second.since < SECOND_AFTER_MS || second.looks < SECOND_LOOKS || Date.now() - second.failedAt < SECOND_QUIET_MS) return false;
+    const { kind, offered, run } = second;
+    let states = null;
+    const stop = typeof stillWanted === 'function' ? await stillWanted({ ask: true, states: (found) => { states = found; } }) : null;
+    if (stop) throw new Stop(stop);
+    // The company did not answer, or the order stands somewhere else by now: never.
+    if (!states || states.control !== states.company || !SECOND_STATES[kind].includes(states.control) || !offered(look.nodes)) { second = null; return false; }
+    // The question took long: one more look first.
+    if (Date.now() - look.at >= SECOND_QUIET_MS) return false;
+    second = null;
+    // Kept on the order BEFORE it is done; already there (another run's) or not kept means no.
+    const undo = typeof input.beforeSecond === 'function' ? await input.beforeSecond(kind).catch(() => null) : null;
+    if (typeof undo !== 'function') return false;
+    actions += 1;
+    polls = 0;
+    acted = null;
+    try { await run(); } catch (error) {
+      if (error?.reason === 'time_budget') await undo();
+      if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+    }
+    return true;
+  };
   const tap = async (nodes, ...choices) => {
     const control = choices.find((selector) => hasControl(nodes, selector));
     if (!control) throw new Help('control_missing', null);
@@ -295,7 +361,8 @@ export async function runStep(device, step, input = {}, {
    * Whatever the gateway answers, it may have happened, so from here the robot only looks. Only a tap that was never
    * sent, because the run's time was up, takes the note back.
    */
-  const request = async (nodes, kind, control) => {
+  const request = async (nodes, kind, control, again = null) => {
+    second = null;
     if (!hasControl(nodes, control)) throw new Help('control_missing', null);
     await beforeTheOne(nodes);
     const undo = kind ? await beforeRequest(kind) : null;
@@ -305,13 +372,14 @@ export async function runStep(device, step, input = {}, {
       if (error?.reason === 'time_budget' && undo) await undo();
       if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
       state.lost = true;
+      watch(error, again, () => device.tap(control));
     }
   };
   /**
-   * Type a code, PIN or pairing code: once per order's secret. It is kept on the order BEFORE it is typed, so a run that
+   * Type a code, PIN or pairing code: once per order's secret (a code or pairing code: see also SECOND_AFTER_MS). It is kept on the order BEFORE it is typed, so a run that
    * dies right after it is known; a phone that had no time left to type it takes that note back.
    */
-  const typeSecret = async (nodes, kind, field, text, detail = {}) => {
+  const typeSecret = async (nodes, kind, field, text, detail = {}, again = null) => {
     if (field && hasControl(nodes, field)) { await act(() => device.tap(field)); await stillHere(nodes); }
     await beforeTheOne(nodes);
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
@@ -320,13 +388,15 @@ export async function runStep(device, step, input = {}, {
       if (error?.reason === 'time_budget') { if (typeof undo === 'function') await undo(); throw error; }
       state.typed = true;
       if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
-      // Refused or lost: it may be on the phone, so it is never typed again. The next screens tell.
+      // Refused or lost: it may be on the phone, so it is not typed again here. The next screens tell.
       state.lost = true;
+      watch(error, again, () => device.type(text, { clearFirst: true }));
     }
     state.typed = true;
     acted = null;
   };
   const poll = async () => {
+    if (await onceMore()) { await device.wait(settleMs); return; }
     polls += 1;
     // The answer to a request or secret was lost: looked at twice as long, because the screen often shows what happened.
     if (polls > (state.lost ? pollLimit * 2 : pollLimit)) throw new Help('no_answer_from_whatsapp', null);
@@ -383,7 +453,8 @@ export async function runStep(device, step, input = {}, {
     await act(() => device.tap({ text: row.text }));
     await stillHere(screen.nodes);
     // With SMS, Continue either sends at once or opens "We'll send you a code" (then that Continue sends it).
-    await request(screen.nodes, VOICE_ROW.test(row.text) ? 'voice' : 'sheet', CONTROLS.methodContinue);
+    const again = step === 'enter_number' && !VOICE_ROW.test(row.text) ? { kind: 'sheet', offered: (nodes) => smsOffered(nodes) && hasControl(nodes, CONTROLS.methodContinue) } : null;
+    await request(screen.nodes, VOICE_ROW.test(row.text) ? 'voice' : 'sheet', CONTROLS.methodContinue, again);
     state.methodChosen = true;
     state.lastMethod = VOICE_ROW.test(row.text) ? 'voice' : 'sms';
     // Choosing voice is the one method switch of this run: no "Try another way" after it.
@@ -628,7 +699,8 @@ export async function runStep(device, step, input = {}, {
           // The screen is known by its ids in any language: its sentence must also show this order's number (it may be
           // cut off, so the digits shown must start this number) before Continue is pressed.
           if (!offerShowsNumber(screen.nodes, phone)) throw new Help('unexpected_screen:offer_without_this_number', screen.name);
-          await request(screen.nodes, state.lastMethod === 'voice' ? null : 'send', CONTROLS.sendSms);
+          await request(screen.nodes, state.lastMethod === 'voice' ? null : 'send', CONTROLS.sendSms,
+            state.lastMethod === 'voice' ? null : { kind: 'send', offered: (nodes) => hasControl(nodes, CONTROLS.sendSms) && offerShowsNumber(nodes, phone) });
           state.smsSent = true;
           state.methodChosen = true;
           continue;
@@ -727,7 +799,8 @@ export async function runStep(device, step, input = {}, {
           }
           if (screen.name !== 'code_entry') throw new Help('not_on_code_screen', screen.name);
           state.codeScreen = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
-          await typeSecret(screen.nodes, 'code', CONTROLS.codeInput, code, { screen: state.codeScreen });
+          await typeSecret(screen.nodes, 'code', CONTROLS.codeInput, code, { screen: state.codeScreen },
+            { kind: 'code', offered: (nodes) => hasControl(nodes, CONTROLS.codeInput) && boxesEmpty(nodes) });
           await device.wait(settleMs);
           continue;
         }
@@ -863,6 +936,7 @@ export async function runStep(device, step, input = {}, {
           // A code fetched already (the box could not be tapped) is used, not replaced by a new one.
           let pairing = state.pairing;
           for (let attempt = 1; attempt <= PAIRING_CODE_TRIES && pairing === null; attempt += 1) {
+            state.pairingAt = Date.now();
             try { pairing = await input.getPairingCode(); } catch { pairing = null; }
             if (pairing === null && attempt < PAIRING_CODE_TRIES) await device.wait(pollMs);
           }
@@ -871,7 +945,8 @@ export async function runStep(device, step, input = {}, {
           if (!/^[0-9A-Z]{8}$/.test(text)) throw new Help('pairing_code_invalid', screen.name);
           state.pairing = text;
           // RECORDED 6 Dec 2026: the first box is tapped, then all eight characters are typed; WhatsApp moves on by itself.
-          await typeSecret(screen.nodes, 'pairing', CONTROLS.pairingFirstBox, text);
+          await typeSecret(screen.nodes, 'pairing', CONTROLS.pairingFirstBox, text, {},
+            { kind: 'pairing', offered: (nodes) => hasControl(nodes, CONTROLS.pairingFirstBox) && boxesEmpty(nodes) && Date.now() - state.pairingAt < PAIRING_CODE_MS });
           await device.wait(settleMs);
           continue;
         }
@@ -905,7 +980,7 @@ export async function runStep(device, step, input = {}, {
     // The step ends with a person: what the helper learned in this step led to a dead end.
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
     if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, ...(state.lost ? { unknownOutcome: true } : {}), typed: state.typed, trace };
-    // A device or gateway failure. An action with an unknown outcome is never repeated.
+    // A device or gateway failure.
     const why = error?.reason ? {} : failureNote(error, heldValues());
     return { status: 'needs_help', reason: error?.reason ?? `device_error_${why.error}`, ...why, ...(isDown(error) || error?.reason === 'unknown_outcome' ? { down: true } : {}), screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
   }

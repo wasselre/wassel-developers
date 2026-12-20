@@ -107,6 +107,22 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   };
   const actions = [];
   const screensSeen = [];
+  // Every press that asks for an SMS and every code or pairing code sent to this phone, also one that never got here:
+  // { kind, at, by (the server), seen (screens read until then), episode (wrong or expired codes so far), lost }.
+  const presses = [];
+  let verdicts = 0;
+  const pressOf = (body, by) => {
+    const { action_name: name, params = {} } = body.payload ?? {};
+    const screen = shown();
+    const kind = name === 'INPUT_CONTENT' ? (['code', 'pairing'].includes(screen) ? screen : null)
+      : name !== 'CLICK_ELEMENT' ? null
+        : /^sheet/.test(screen) && params.resource_id === `${W}continue_button` ? (method === 'voice' ? 'voice' : 'sheet')
+          : screen === 'offer' && params.resource_id === `${W}primary_button` ? 'send' : null;
+    if (!kind) return null;
+    const press = { kind, at: nowMs(), by, seen: screensSeen.length, episode: kind === 'pairing' ? 0 : verdicts, lost: false, id: body.command_id };
+    presses.push(press);
+    return press;
+  };
   let app = s.start && s.start !== 'welcome' ? s.start : 'welcome'; // the screen WhatsApp opens on
   let timeline = [{ screen: s.foreground ?? 'launcher', from: 0 }];
   let entered = { cc: s.startNumber ? s.startNumber.cc : number.cc, national: s.startNumber ? s.startNumber.national : '' };
@@ -289,6 +305,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     if (screen === 'code') {
       counts.codesTyped += 1;
       const plan = s.codes?.[counts.codesTyped - 1] ?? 'right';
+      if (plan === 'wrong' || plan === 'expired') verdicts += 1;
       if (!codeSent && !s.codeAlreadySent) { go('code_wrong'); return; }
       if (plan === 'wrong') go('code_wrong', [['code', 2_500]]);
       else if (plan === 'expired') go('code_expired', [['code', 2_500]]);
@@ -334,8 +351,21 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   const answer = (success, result = {}) => Response.json({ state: success ? 'SUCCEEDED' : 'FAILED', success, result_json: JSON.stringify({ success, ...result }) });
 
   /** `second`: DuoPlus's second address, always up here (the best case; it was never tried on the real phone). */
-  async function agent(init, { second = false } = {}) {
+  async function agent(init, { second = false, by = null } = {}) {
     const body = JSON.parse(init.body);
+    if (body.operation === 'query') {
+      const response = await answerTo(init, body, second);
+      const press = presses.find((item) => item.id === body.command_id);
+      if (press && response.ok) press.lost = false;
+      return response;
+    }
+    const press = body.operation === 'submit' ? pressOf(body, by) : null;
+    if (press) press.lost = true;
+    const response = await answerTo(init, body, second);
+    if (press && response.ok) press.lost = false;
+    return response;
+  }
+  async function answerTo(init, body, second) {
     if (!second && nowMs() < downUntil) { await sleep(200); return new Response('bad gateway', { status: 502 }); }
     const broken = second ? false : s.gateway?.();
     if (broken && (broken !== 'arrived' || body.operation !== 'submit')) { counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; await sleep(200); return new Response('bad gateway', { status: 502 }); }
@@ -439,7 +469,9 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   }
 
   return {
-    counts, actions, screensSeen, agent, openApi,
+    counts, actions, screensSeen, presses, agent, openApi,
+    /** A request that never reached the phone, because our own internet is gone. */
+    missed(init, by) { const body = JSON.parse(init.body); const press = body.operation === 'submit' ? pressOf(body, by) : null; if (press) press.lost = true; },
     get screen() { return shown(); },
     get waitSaid() { return waitSaid; },
     get adb() { return adb; },

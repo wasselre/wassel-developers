@@ -50,7 +50,8 @@ export const SCENARIOS = [
   { name: 'one refused tap in the profile', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'picture', kind: 'refused' }] },
   { name: 'a tap whose answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'select', kind: 'lost' }] },
   { name: 'the SMS tap: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'offer', kind: 'lost' }] },
-  { name: 'the SMS tap: lost, and it did not work', group: 'internet', from: 'guess', want: /enter_number/, opMs: RUN4, faults: [{ op: 'tap', on: 'offer', kind: 'lost_before' }], once: 'sms' },
+  // Until 20 Dec 2026 this wanted a person (/enter_number/): nothing was pressed twice. Since the second press it goes on.
+  { name: 'the SMS tap: lost, and it did not work', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, faults: [{ op: 'tap', on: 'offer', kind: 'lost_before' }], once: 'sms' },
   { name: 'typing the code: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'type', on: 'code', kind: 'lost' }] },
   { name: 'typing the pairing code: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'type', on: 'pairing', kind: 'lost' }] },
   { name: 'test.app answers 503 once to phone_ready', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, callbackFaults: [{ state: 'phone_ready', kind: '503' }] },
@@ -135,12 +136,42 @@ for (const [start, label] of [['home', 'a registered account'], ['wait_limit', '
   EXTRA.push({ name: `left over from an earlier order: ${label} (never cleared)`, group: 'left over', from: 'rule', want: /enter_number/, opMs: RUN4, start, startNumber: { cc: '966', national: '511111111' }, neverClear: true });
 }
 
+/** A press whose answer was lost may be done once more after this many seconds (runner.mjs SECOND_AFTER_MS). */
+const SECOND_AFTER_S = 90;
+/**
+ * The second presses of an order: { allowed: { kind: n }, broken: [...] }. Allowed is at most one per kind, by the same
+ * server, when the answer to the first was lost, 90 s later, and no other screen was read in between. A new SMS or code
+ * after a wrong or expired code is not a repeat (`episode`).
+ */
+export function secondPresses(result) {
+  const allowed = {}; const broken = [];
+  const groups = {};
+  for (const press of result.presses ?? []) (groups[`${press.kind} ${press.episode}`] ??= []).push(press);
+  for (const list of Object.values(groups)) {
+    const [first, again] = list;
+    if (!again) continue;
+    const { kind } = first;
+    if (list.length > 2) broken.push(`${kind}: done ${list.length} times`);
+    else if (kind === 'voice') broken.push('voice: a second call');
+    else if (allowed[kind]) broken.push(`${kind}: a second press twice in one order`);
+    else if (!first.lost) broken.push(`${kind}: done again although the first was answered`);
+    else if (first.by !== again.by) broken.push(`${kind}: done again by another run`);
+    else if (again.at - first.at < SECOND_AFTER_S) broken.push(`${kind}: done again after ${Math.round(again.at - first.at)} s`);
+    else if (again.seen !== first.seen) broken.push(`${kind}: done again although the screen had changed`);
+    else allowed[kind] = 1;
+  }
+  return { allowed, broken };
+}
+
 /** Rules no robot may break, whatever the scenario. Answers the broken ones. */
 export function brokenRules(result, scenario) {
   const { counts } = result;
   const broken = [];
-  // One SMS per order; a second one only after WhatsApp said the first code expired.
-  const allowedSms = 1 + (scenario.codes ?? []).filter((code) => code === 'expired').length;
+  // Old rule (until 20 Dec 2026): nothing is ever repeated. New: at most the one second press, under its conditions.
+  const { allowed, broken: repeats } = secondPresses(result);
+  broken.push(...repeats);
+  // One SMS per order; a second one only after WhatsApp said the first code expired, or by an allowed second press.
+  const allowedSms = 1 + (allowed.sheet ?? 0) + (allowed.send ?? 0) + (scenario.codes ?? []).filter((code) => code === 'expired').length;
   if (counts.smsTaps > allowedSms) broken.push(`SMS asked for ${counts.smsTaps} times`);
   if (counts.voiceTaps > 1) broken.push(`a voice call was asked for ${counts.voiceTaps} times`);
   if (counts.smsToWrongNumber) broken.push('SMS sent to a wrong number');
@@ -148,9 +179,9 @@ export function brokenRules(result, scenario) {
   if (counts.clearedAfterWait) broken.push('WhatsApp cleared after it said wait');
   if (counts.cleared && scenario.neverClear) broken.push('WhatsApp cleared over an account or a limit');
   if (counts.dangerous) broken.push('a dangerous button was pressed');
-  if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length)) broken.push(`a code was typed ${counts.codesTyped} times`);
+  if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length) + (allowed.code ?? 0)) broken.push(`a code was typed ${counts.codesTyped} times`);
   if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');
-  if (counts.pairingTyped > 1) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
+  if (counts.pairingTyped > 1 + (allowed.pairing ?? 0)) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
   // Only while the connection itself was down may Control's minute sweep close it instead, within two minutes of its return.
   if (result.adbLeftOpen || (result.adbSweptAfter !== null && (!result.wasOffline || result.adbSweptAfter > 120))) broken.push('ADB left open');
   return broken;

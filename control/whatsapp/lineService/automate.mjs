@@ -174,6 +174,21 @@ function requestInput(context, { resend = false } = {}) {
   };
 }
 
+/**
+ * The one second press or typing after a lost answer (runner.mjs SECOND_AFTER_MS): kept on the order before it is done,
+ * per kind, across runs. Answers how to take it back, or null when it was done before or cannot be kept.
+ */
+function secondInput(context) {
+  return {
+    beforeSecond: async (kind) => {
+      const before = context.order.automation?.second_press ?? {};
+      if (before[kind] || typeof context.mark !== 'function') return null;
+      await context.mark(context.order, { second_press: { ...before, [kind]: new Date().toISOString() } });
+      return () => context.mark(context.order, { second_press: before });
+    },
+  };
+}
+
 /** Keeps on the order that a secret is about to be typed (never the secret). Answers how to take that back. */
 function secretInput(context, kinds) {
   const note = context.order.automation ?? {};
@@ -206,7 +221,7 @@ export async function automateResume(context, step) {
 export async function automateNumber(context) {
   const { order, advanceOrder } = context;
   const { help, result } = await stepOrHelp(context, 'enter_number', {
-    phoneE164: order.phone_e164, ...requestInput(context),
+    phoneE164: order.phone_e164, ...requestInput(context), ...secondInput(context),
     ...(typeof context.clearLeftOver === 'function' ? { clearApp: () => context.clearLeftOver(context.order, context.device) } : {}),
   });
   if (help) return help;
@@ -246,7 +261,7 @@ export async function automateAfterRegistration(context) {
     if (profileStep.help) return profileStep.help;
     await advanceOrder(order, 'linking', {});
   }
-  const link = await stepOrHelp(context, 'link_device', { getPairingCode: () => getPairingCode(order), ...secretInput(context, 'pairing') });
+  const link = await stepOrHelp(context, 'link_device', { getPairingCode: () => getPairingCode(order), ...secretInput(context, 'pairing'), ...secondInput(context) });
   if (link.help) return link.help;
   if (link.result.outcome === 'banned') {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });
@@ -319,7 +334,7 @@ export async function automateSecret(context, action, secret) {
   const step = action === 'code' ? 'type_code' : 'type_pin';
   const before = secret === null ? { typedBefore: true, codeScreen: order.automation?.typed?.screen ?? null } : {};
   if (secret !== null && typeof context.mark === 'function') await context.mark(order, { typed: null, resume: null });
-  const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), ...before });
+  const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), ...(action === 'code' ? secondInput(context) : {}), ...before });
   if (help) return help;
   if (['registered', 'pin_needed', 'second_code'].includes(result.outcome)) await resetResends(context);
   switch (result.outcome) {

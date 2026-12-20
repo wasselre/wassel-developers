@@ -191,7 +191,11 @@ export function tapRule({ step, nodes, selector, known = false, asked = false, n
     if (beside) return BOX_NEXT.test(label) && !sends ? 'act' : 'refuse';
     // This order's first request, and only once its number was typed (before that the screen may be another order's).
     if (sends) return numberTyped && SEND_FIRST.test(label) ? 'request' : 'refuse';
-    return GO_ON_EARLY.test(label) || (!numberTyped && AGREE.test(label)) ? 'act' : 'refuse';
+    // Once the number is typed, going on from a page the table does not know may send the SMS whatever the page says
+    // (review 17, I2: "Confirm your number" + Continue): it is this order's one request (number check, kept first, the
+    // company asked) or a person, never a plain tap.
+    if (numberTyped) return SEND_FIRST.test(label) ? 'request' : 'refuse';
+    return GO_ON_EARLY.test(label) || AGREE.test(label) ? 'act' : 'refuse';
   }
   if (request) return 'refuse';
   if (wayOut || own) return 'act';

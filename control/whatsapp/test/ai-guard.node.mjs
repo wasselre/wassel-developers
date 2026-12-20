@@ -228,6 +228,21 @@ test('guard (review 17, I1): the AI may type only into a text box; a button name
   }
 });
 
+test('guard (review 17, I2): after the number is typed and before anything was asked, going on from an unknown page is the order\'s one request or a person, never a plain tap', () => {
+  const pages = ['Confirm your number', 'We need to check your number', 'One more step', 'تأكيد رقمك', 'ایک اور قدم'];
+  for (const words of pages) {
+    for (const label of ['Continue', 'Next', 'OK', 'متابعة', 'Got it', 'Wait', 'جاری رکھیں']) {
+      const nodes = [say(words), button(label, 'go_on')];
+      const selector = selectorOf(nodes[1]);
+      const after = tapRule({ step: 'enter_number', nodes, selector, numberTyped: true });
+      assert.ok(['request', 'refuse'].includes(after), `${words}: ${label} -> ${after}`);
+      // Before the number was typed nothing can be sent for this order: going on stays a plain tap where it was one.
+      const before = tapRule({ step: 'enter_number', nodes, selector, numberTyped: false });
+      assert.ok(before !== 'request', `${words}: ${label} before typing -> ${before}`);
+    }
+  }
+});
+
 test('guard: "code requested" on an unknown code screen does not count before this order did anything (run 2)', async () => {
   const old = [say('Your code was sent')];
   const { result } = await run(old, 'enter_number', { phoneE164: NUMBER }, { action: 'goal_reached' });

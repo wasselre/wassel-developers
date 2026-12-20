@@ -137,7 +137,11 @@ test('fix 2: before the first request the same short list holds: nothing without
     for (const label of ['Phone me', 'Ring me', 'هاتفني', 'Yes', 'نعم', 'No', 'Go', 'Try it', 'Accept', 'Se​nd S​MS', 'De​lete account', 'Try again']) notPressed([say('Something new'), button(label)], label, phase);
     assert.equal(tapRule({ nodes: [say('Something new'), button('')], selector: { resourceId: `${W}odd_button` }, ...phase }), 'refuse');
     assert.equal(tapRule({ nodes: [say('Something new'), say('Close')], selector: { text: 'Close', byPosition: true }, ...phase }), 'refuse');
-    for (const label of ['OK', 'Next', 'Continue', 'Got it', 'Not now', "Don't allow", 'حسنًا', 'التالي', 'عدم السماح']) assert.equal(ruleFor([say('Something new'), button(label)], label, phase), 'act', label);
+    for (const label of ['Not now', "Don't allow", 'عدم السماح']) assert.equal(ruleFor([say('Something new'), button(label)], label, phase), 'act', label);
+    // Changed by review 17 (I2). Was: 'act' in both phases. Now, once the number is typed, going on may send the SMS
+    // whatever the page says: the order's one request ('request': number check, kept first, company asked), or a person.
+    for (const label of ['OK', 'Next', 'Continue', 'حسنًا', 'التالي']) assert.equal(ruleFor([say('Something new'), button(label)], label, phase), phase === TYPED ? 'request' : 'act', label);
+    assert.equal(ruleFor([say('Something new'), button('Got it')], 'Got it', phase), phase === TYPED ? 'refuse' : 'act');
   }
   for (const label of ['Agree and continue', 'AGREE AND CONTINUE', 'موافقة ومتابعة']) { assert.equal(ruleFor([say('Welcome'), button(label)], label, BEFORE), 'act'); notPressed([say('Welcome'), button(label)], label, TYPED); }
 });

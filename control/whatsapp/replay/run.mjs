@@ -1,6 +1,6 @@
 // node control/whatsapp/replay/run.mjs [--root <checkout>] [--out <file.json>] [--only <text>] [--extra] [--verbose]
 // Replays the 60 fixed scenarios of scenarios.mjs (--extra: the separate list of new ones) against the robot in `root` (default: this checkout) and prints the score.
-// --list review|twice|worst|life|mismatch|sweep|speed|gateway|ways|outage|duoplus|starts|runs|random [--seed <first>] [--count <n>] [--slowest <ms>]: the generated orders of lists.mjs. --part 2/6: every
+// --list review|twice|worst|life|mismatch|resumes|sweep|speed|gateway|ways|outage|duoplus|starts|runs|random [--seed <first>] [--count <n>] [--slowest <ms>]: the generated orders of lists.mjs. --part 2/6: every
 // sixth order from the second on, for several processes side by side. --quiet: only failures and the score.
 // Free and offline: no phone, company, AI or network is contacted. What it cannot show is in README.md.
 import { writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ install(Date.parse('2026-12-21T07:00:00Z'));
 const { loadCode, replay } = await import('./world.mjs');
 const { SCENARIOS, EXTRA, adbAfterKill, adbOnAtTheEnd, brokenRules, passed } = await import('./scenarios.mjs');
 const lists = await import('./lists.mjs');
-const generated = { surprises: () => lists.surprises({ seed: Number(arg('seed') ?? 1), withFaults: Number(arg('count') ?? 0) }), sweep: () => lists.sweep(), gateway: () => lists.gateway((arg('rates') ?? '0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 200), Number(arg('seed') ?? 1)), outage: () => lists.outage((arg('lengths') ?? '15,30,60,90,120,180').split(',').map(Number)), ways: () => lists.ways((arg('rates') ?? '0.016,0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 400), Number(arg('seed') ?? 1)), duoplus: () => lists.duoplus((arg('lengths') ?? '15,60,120').split(',').map(Number)), starts: () => lists.starts(), life: () => lists.life(), mismatch: () => lists.mismatch(), review: () => lists.review(), twice: () => lists.twice(), worst: () => lists.worst(), runs: () => lists.runs(), speed: () => lists.speed(arg('opms') ? arg('opms').split(',').map(Number) : undefined), random: () => lists.random(Number(arg('seed') ?? 1), Number(arg('count') ?? 100), { slowest: Number(arg('slowest') ?? 5_000) }) };
+const generated = { surprises: () => lists.surprises({ seed: Number(arg('seed') ?? 1), withFaults: Number(arg('count') ?? 0) }), sweep: () => lists.sweep(), gateway: () => lists.gateway((arg('rates') ?? '0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 200), Number(arg('seed') ?? 1)), outage: () => lists.outage((arg('lengths') ?? '15,30,60,90,120,180').split(',').map(Number)), ways: () => lists.ways((arg('rates') ?? '0.016,0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 400), Number(arg('seed') ?? 1)), duoplus: () => lists.duoplus((arg('lengths') ?? '15,60,120').split(',').map(Number)), starts: () => lists.starts(), life: () => lists.life(), mismatch: () => lists.mismatch(), resumes: () => lists.resumes(arg('opms') ? arg('opms').split(',').map(Number) : undefined), review: () => lists.review(), twice: () => lists.twice(), worst: () => lists.worst(), runs: () => lists.runs(), speed: () => lists.speed(arg('opms') ? arg('opms').split(',').map(Number) : undefined), random: () => lists.random(Number(arg('seed') ?? 1), Number(arg('count') ?? 100), { slowest: Number(arg('slowest') ?? 5_000) }) };
 const [part, parts] = (arg('part') ?? '1/1').split('/').map(Number);
 const chosen = (arg('list') ? generated[arg('list')]() : process.argv.includes('--extra') ? EXTRA : SCENARIOS).filter((_, index) => index % parts === part - 1);
 const code = await loadCode(root);
@@ -51,6 +51,8 @@ for (const group of groups) {
   console.log(`${group}: ${members.filter((row) => row.ok).length}/${members.length}`);
 }
 console.log(`SCORE ${rows.filter((row) => row.ok).length}/${rows.length}   rules broken in ${rows.filter((row) => row.broken.length).length}   by the ADB rule of before 20 Dec: ${rows.filter((row) => row.broken.length || adbOnAtTheEnd(row)).length}`);
+const late = rows.reduce((sum, row) => sum + (row.lateResumes ?? 0), 0);
+if (late) console.log(`resumes more than 15 minutes after the step's first stop: ${late}, in ${rows.filter((row) => row.lateResumes).length} orders`);
 const killed = rows.map(adbAfterKill).filter((value) => value !== null);
 if (killed.length) console.log(`ADB closed by the sweep after a killed server (counted as broken): ${killed.length}, at most ${Math.max(...killed)} s after the order's end`);
 if (arg('out')) writeFileSync(arg('out'), JSON.stringify(rows, null, 1));

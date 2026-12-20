@@ -241,10 +241,23 @@ test('R2: a step gets its resumes, then a person; HQ\'s retry gives them again',
   await q(`UPDATE public.wa_line_service_orders SET automation = automation || $2::text::jsonb WHERE id = $1`, [order.id, JSON.stringify({ retry: { step: 'link_device' }, resume: { step: 'set_profile', count: MAX_STEP_RESUMES, first: inHours(-1) } })]);
   const [retried] = await runRetries({ db, automation: never, advanceOrder: side.advanceOrder });
   assert.deepEqual([retried.status, retried.count], ['resuming', 1]);
-  // 15 minutes after the first stop a person takes over, whatever the count.
-  await q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,first}', to_jsonb((now() - interval '16 minutes')::text)) WHERE id = $1`, [order.id]);
+  // Changed expectation (13, 21 Dec, review 17 S4). Was: 15 minutes after the first stop a person takes over (16 minutes
+  // tested). With 900 s workers one run alone may take 14 minutes, so 15 minutes left about one resume of the four. Now
+  // the window is 60 minutes: four runs of up to 14 minutes and their pick-ups fit; after it a person, whatever the count.
+  await q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,first}', to_jsonb((now() - interval '61 minutes')::text)) WHERE id = $1`, [order.id]);
   await soon();
   assert.equal((await runResumes({ db, automation: never, advanceOrder: side.advanceOrder }))[0].status, 'needs_help');
+});
+
+test('review 17, S4: a step whose first stop for time was 45 minutes ago still gets its next resume (900 s runs)', async () => {
+  const order = await newOrder({ state: 'linking' });
+  const side = company();
+  const never = robot(async () => timed(afterCode(), 0));
+  // Two resumes used, the first stop 45 minutes ago: two runs of 14 minutes and their waits.
+  await q(`UPDATE public.wa_line_service_orders SET automation = automation || $2::text::jsonb WHERE id = $1`, [order.id, JSON.stringify({ resume: { step: 'link_device', count: 2, first: new Date(Date.now() - 45 * 60_000).toISOString(), at: inHours(-1) } })]);
+  const [result] = await runResumes({ db, automation: never, advanceOrder: side.advanceOrder });
+  assert.deepEqual([result.status, result.count], ['resuming', 3]);
+  assert.deepEqual(side.callbacks, []);
 });
 
 test('fix 3: HQ\'s retry does not trust a number that was confirmed before a person took over', async () => {

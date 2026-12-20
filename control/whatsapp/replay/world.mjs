@@ -113,6 +113,7 @@ export async function replay(code, scenario = {}) {
   };
   let killed = false;
   let offlineUntil = 0;
+  let lastKept = null; const resumes = { count: 0, late: 0 }; // index.mjs automation.resume as the minute timer sees it
   let closeMissed = false; // the run's last "ADB off" never got out, because our own internet was gone
   let runKilled = false; // a server died while a run was working: nobody could close ADB then
   const onOperation = (item) => {
@@ -324,6 +325,15 @@ export async function replay(code, scenario = {}) {
     at(nowMs() + 60_000, minute);
     const answer = await request('/line-orders/timers/nocode', { method: 'POST', headers: { Authorization: `Bearer ${CRON}`, 'Content-Type': 'application/json' }, body: '{}' });
     if (answer.status >= 400) problems.push(`nocode timer answered ${answer.status}`);
+    // What a later run will pick up (index.mjs runResumes), seen once a minute: resumes, and those past the old 15 minutes.
+    const kept = (await pg.query(`SELECT automation->'resume' AS resume FROM public.wa_line_service_orders WHERE company_order_id = $1`, [orderId])).rows[0]?.resume ?? null;
+    const keptText = kept?.step ? `${kept.step} #${kept.count ?? 0} (${kept.why ?? '?'})` : null;
+    if (keptText !== lastKept) {
+      if (keptText) note(`kept for a later run: ${keptText}`);
+      if (kept?.step && (kept.count ?? 0) > (resumes.count ?? 0) && Date.parse(kept.first) < nowMs() - 15 * 60_000) resumes.late += 1;
+      resumes.count = kept?.count ?? 0;
+      lastKept = keptText;
+    }
     // Control's minute probe, whose last part closes an ADB a run could not close (sweepAdb).
     const probe = await request('/line-orders/timers/probe', { method: 'POST', headers: { Authorization: `Bearer ${CRON}`, 'Content-Type': 'application/json' }, body: '{}' });
     if (probe.status >= 400) problems.push(`probe timer answered ${probe.status}`);
@@ -350,7 +360,7 @@ export async function replay(code, scenario = {}) {
   const seconds = (from, to) => (from !== null && to !== null ? Math.round((to - from) / 1000) : null);
   return {
     state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,
-    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, closeMissed, runKilled, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
+    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, closeMissed, runKilled, lateResumes: resumes.late, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
     seconds: { total: seconds(startAt.createdAt, startAt.liveAt), toSms: seconds(startAt.createdAt, startAt.smsAt), codeToLive: seconds(startAt.codeAt, startAt.liveAt) },
     log, actions: phone.actions, presses: phone.presses.map(({ id, ...press }) => ({ ...press, at: (press.at - start) / 1000 })), screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
   };

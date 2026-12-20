@@ -1164,7 +1164,9 @@ async function markResume(db, order, count) {
 
 /** How often, and for how long since the first time, one step of an order may be picked up again by a later run. */
 export const MAX_STEP_RESUMES = 4;
-export const STEP_RESUME_MINUTES = 15;
+// Review 17, S4: was 15 minutes, set for 400 s workers. A 900 s worker's run may take up to 14 minutes, so 15 minutes
+// left about one resume of the four; 60 minutes fits four runs and their pick-ups. After it a person, whatever the count.
+export const STEP_RESUME_MINUTES = 60;
 
 /**
  * A step whose run ran out of time (automate.mjs canResume): kept on the order, so the `nocode` timer's next run goes

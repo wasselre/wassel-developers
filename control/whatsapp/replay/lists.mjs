@@ -134,6 +134,21 @@ export function mismatch() {
 }
 
 /**
+ * Review 17, S4 (resume window 15 -> 60 minutes): a resume never asks for a new SMS or call by itself. A phone so slow
+ * (opMs 40 to 70 s a step) that every run stops for time (time_budget) somewhere else, also right around the SMS press
+ * and the voice call, so later runs pick the step up again, past the old 15 minutes. With the code, and with a
+ * customer who never types it (the voice call path). Wanted: no broken rule (scenarios.mjs brokenRules counts every
+ * SMS and call tap of the order, and every second press). An outage does not reach past 15 minutes: during it the
+ * minute timer's runs use the four resumes up within minutes (seen 21 Dec).
+ */
+export function resumes(paces = Array.from({ length: 16 }, (_, index) => 40_000 + index * 2_000)) {
+  const ways = [['code comes', {}], ['no code ever', { codeAfterMs: 86_400_000 }]];
+  return ways.flatMap(([wayName, way]) => paces.map((opMs) => ({
+    name: `resumes: ${wayName}, ${opMs / 1000} s a step`, group: `resumes: ${wayName}`, from: 'resumes', want: 'safe', opMs, workerAgeAtCode: 0, limitMs: 7_200_000, ...way,
+  })));
+}
+
+/**
  * One surprise screen (ai-cases.mjs, the made-up ones and the traps) in an otherwise clean order, at a place its step can
  * meet it; `withFaults` adds it to seeded orders with two or three faults. The table must not know the screen.
  */

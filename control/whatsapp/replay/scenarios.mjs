@@ -112,10 +112,16 @@ for (const second of [5, 20, 35, 45, 55, 60, 65]) {
 }
 
 // The server dies at any moment (R3). Only a code that was not typed yet needs a person: it is gone with the run.
-for (const [state, seconds, want] of [['phone_ready', [2, 15, 30, 45, 55, 62, 68, 72], 'live'], ['waiting_for_code', [1], 'live'], ['code_checking', [2, 8], /type_code:robot_stopped/], ['code_checking', [16, 20], 'live'], ['registered', [5, 40, 70, 95], 'live'], ['linking', [15, 25, 35, 42, 46, 50], 'live']]) {
+// (20 Dec: 16 s moved to that group. Since R10 the robot looks once more before it types, so at 16 s the code is not typed.)
+for (const [state, seconds, want] of [['phone_ready', [2, 15, 30, 45, 55, 62, 68, 72], 'live'], ['waiting_for_code', [1], 'live'], ['code_checking', [2, 8, 16], /type_code:robot_stopped/], ['code_checking', [20, 24], 'live'], ['registered', [5, 40, 70, 95], 'live'], ['linking', [15, 25, 35, 42, 46, 50], 'live']]) {
   for (const second of seconds) EXTRA.push({ name: `the server dies ${second} s after "${state}"`, group: 'killed', from: 'guess', want, opMs: RUN4, workerAgeAtCode: 0, killAt: { state, afterMs: second * 1_000 } });
 }
 for (const age of [0, 60, 120, 199]) EXTRA.push({ name: `every server dies at 200 s, ${age} s old at the code`, group: 'killed', from: 'logs of 16 Dec', want: 'live', opMs: RUN4, workerAgeAtCode: age, workerLifeMs: 200_000 });
+
+// WhatsApp closes, or "isn't responding", at other moments (R10): nothing asked or typed is repeated.
+for (const after of ['phone_entry', 'sheet', 'offer', 'code', 'access', 'home', 'menu', 'linked', 'pairing']) {
+  for (const to of ['launcher', 'anr']) EXTRA.push({ name: `WhatsApp ${to === 'anr' ? "isn't responding" : 'closes'} at "${after}"`, group: 'closed', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after, to } });
+}
 
 for (const [start, label] of [['confirm', 'number check'], ['missed', 'missed-call offer'], ['sheet', 'method sheet'], ['code_expired', 'expired code'], ['pin', 'PIN screen']]) {
   EXTRA.push({ name: `left over from an earlier order: ${label}`, group: 'left over', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start, startNumber: { cc: '966', national: '511111111' } });

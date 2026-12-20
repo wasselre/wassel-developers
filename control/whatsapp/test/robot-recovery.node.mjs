@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep } from '../lineService/runner.mjs';
+import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep, whatsappGone } from '../lineService/runner.mjs';
 import { advance, receive } from '../lineService/index.mjs';
 import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
 import { signedHeaders } from '../lib/security.mjs';
@@ -253,6 +253,100 @@ test('R7: a number check without Edit, or one that never goes away, goes to a pe
   const stays = createFakeDevice({ screens: { confirm: { nodes: confirming('+966 50 000 0001') } } }, { start: 'confirm' });
   assert.equal((await runStep(stays, 'enter_number', { phoneE164: ORDERED }, { ...fast, screenHelper })).reason, 'stuck');
   assert.deepEqual([noEdit.actions.includes(YES), asked], [false, []]);
+});
+
+// ---------------------------------------------------------------- R10: WhatsApp closes, or Android says it isn't responding
+
+const LAUNCHER = { nodes: [{ text: 'WA Business' }, { text: 'Play Store' }], app: 'com.android.launcher3' };
+const NOT_RESPONDING = { nodes: [{ text: "WhatsApp Business isn't responding", resourceId: 'android:id/alertTitle' }, { text: 'Close app', resourceId: 'android:id/aerr_close' }, { text: 'Wait', resourceId: 'android:id/aerr_wait' }], app: 'com.whatsapp.w4b' };
+/** The phone on which WhatsApp goes away after action number `at` (`kind`), for `times` reopenings. */
+function closing(device, { at, kind, reads = Infinity, times = 1 }) {
+  let action = 0; let away = at === 0; let seen = 0; let back = 0;
+  const out = { ...device, get screen() { return device.screen; }, log: [], answers: [], missed: [] };
+  const answer = (what) => { out.answers.push(what); back += 1; if (back >= times) away = false; };
+  for (const name of ACTIONS) {
+    out[name] = async (...args) => {
+      const key = args[0]?.resourceId ?? args[0]?.text ?? args[0]?.contentDesc ?? args[0];
+      if (away && name === 'openApp' && kind === 'closed') return answer('open');
+      if (away && key === 'android:id/aerr_wait' && kind === 'not_responding') return answer('wait');
+      // The robot is in the middle of one screen (field, text, field, text, Next): a tap finds nothing, typing goes nowhere.
+      if (away) { out.missed.push(name); if (name === 'type') return undefined; throw gatewayError('action_failed'); }
+      action += 1;
+      out.log.push(`${device.screen}:${name}:${name === 'type' ? '' : key}`);
+      await device[name](...args);
+      if (action === at) away = true;
+      return undefined;
+    };
+  }
+  out.readScreen = async () => {
+    if (away) { seen += 1; if (seen > reads) away = false; }
+    if (!away) return device.readScreen();
+    const shown = kind === 'closed' ? LAUNCHER : NOT_RESPONDING;
+    return { ...shown, nodes: shown.nodes.map((node) => ({ clickable: true, contentDesc: '', resourceId: '', className: '', bounds: '', ...node })) };
+  };
+  return out;
+}
+const INPUT = { phoneE164: NUMBER, code: '123456', businessName: 'Test', getPairingCode: async () => 'ABCD-1234' };
+
+test('R10: WhatsApp closes or stops responding after any action of the journey: it is opened again (or waited for), nothing is done twice', async () => {
+  let faults = 0;
+  for (const [step, first] of STEPS) {
+    const start = first === 'launcher' ? 'welcome' : first;
+    const device = () => createFakeDevice({ screens: SCREENS }, { start });
+    const clean = closing(device(), { at: -1 });
+    const want = await runStep(clean, step, INPUT, fast);
+    for (let at = 1; at <= clean.log.length; at += 1) {
+      for (const kind of ['closed', 'not_responding']) {
+        faults += 1;
+        const phone = closing(device(), { at, kind });
+        const result = await runStep(phone, step, INPUT, fast);
+        const label = `${step}, ${kind} after action ${at} (${clean.log[at - 1]})`;
+        for (const entry of new Set(phone.log.filter(ONCE))) assert.equal(phone.log.filter((item) => item === entry).length, 1, `${label}: ${entry} once`);
+        assert.deepEqual([result.status, result.outcome], ['done', want.outcome], `${label}: ${result.reason}`);
+        assert.equal(phone.missed.length <= 2, true, `${label}: ${phone.missed}`);
+        // Between a tap and the request or secret after it the robot looked first: that tap is done again, nothing else.
+        if (phone.missed.length === 0) assert.deepEqual(phone.log.filter((entry, i) => entry !== phone.log[i - 1]), clean.log, label);
+        assert.deepEqual(phone.answers, [kind === 'closed' ? 'open' : 'wait'], label);
+      }
+    }
+  }
+  assert.ok(faults > 60, `${faults} faults`);
+});
+
+test('R10: one look first; at most two tries a step, then a person with a clear reason, without the AI', async () => {
+  const asked = [];
+  const screenHelper = { async decide() { asked.push(1); return { action: 'hand_over', reason: 'stand_in' }; }, async judge() {}, async stepFailed() {} };
+  const device = () => createFakeDevice({ screens: SCREENS }, { start: 'access' });
+  const opening = closing(device(), { at: 0, kind: 'closed', reads: 1 });
+  assert.equal((await runStep(opening, 'set_profile', INPUT, fast)).status, 'done');
+  assert.deepEqual(opening.answers, [], 'WhatsApp was only opening');
+  for (const [kind, reason, answer] of [['closed', 'whatsapp_closed', 'open'], ['not_responding', 'whatsapp_not_responding', 'wait']]) {
+    const twice = closing(device(), { at: 0, kind, times: 2 });
+    assert.equal((await runStep(twice, 'set_profile', INPUT, fast)).status, 'done', kind);
+    const phone = closing(device(), { at: 0, kind, times: Infinity });
+    const result = await runStep(phone, 'set_profile', INPUT, { ...fast, screenHelper });
+    assert.deepEqual([result.status, result.reason], ['needs_help', reason]);
+    assert.deepEqual(phone.answers, [answer, answer]);
+  }
+  assert.deepEqual(asked, []);
+  // A home screen on which nothing can be read is not WhatsApp loading.
+  const bare = closing(device(), { at: 0, kind: 'closed' });
+  const read = bare.readScreen;
+  bare.readScreen = async () => { const screen = await read(); return screen.app === LAUNCHER.app ? { ...screen, nodes: [] } : screen; };
+  assert.equal((await runStep(bare, 'set_profile', INPUT, fast)).status, 'done');
+  assert.deepEqual(bare.answers, ['open']);
+  // Closed between the tap on "Voice call" and Continue: the call is still asked for, once.
+  const voice = closing(createFakeDevice({ screens: {
+    wait: s('wait-limit', { 'tap:android:id/button1': 'sheet' }), sheet: s('verify-method.sms-used', { [`tap:${W}continue_button`]: 'code' }), code: s('code-entry.other-phone'),
+  } }, { start: 'wait' }), { at: 3, kind: 'closed' });
+  assert.equal((await runStep(voice, 'enter_number', { phoneE164: NUMBER, smsRequested: 'send' }, { ...fast, callFallback: true })).outcome, 'code_requested');
+  assert.deepEqual([voice.log.filter((entry) => entry.endsWith('continue_button')).length, voice.missed, voice.answers], [1, [], ['open']]);
+  // An unknown window of Android itself is over WhatsApp: opening WhatsApp is not the answer to it.
+  for (const app of ['com.google.android.inputmethod.latin', 'com.google.android.permissioncontroller', 'com.android.systemui', 'android', 'com.whatsapp.w4b', null, undefined]) {
+    assert.equal(whatsappGone({ name: 'unknown', nodes: [{ text: 'Something' }], app }), null, String(app));
+  }
+  assert.equal(whatsappGone({ name: 'unknown', nodes: [], app: 'com.android.launcher3' }), 'closed', 'an empty launcher too');
+  assert.equal(whatsappGone({ name: 'permission_prompt', nodes: [], app: 'com.other' }), null, 'a screen the robot knows');
 });
 
 // ---------------------------------------------------------------- no code came: one voice call, or stop (Saad, 20 Dec 2026)

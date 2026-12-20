@@ -60,6 +60,18 @@ export function isLoading(nodes) {
   return labelled.every((node) => WAITING_WORDS.test(label(node)) && node.clickable !== true);
 }
 
+/** Android's own windows over WhatsApp (a permission prompt, the status bar, the keyboard): WhatsApp is not closed. */
+const OVER_WHATSAPP = /permissioncontroller|packageinstaller|systemui|inputmethod|keyboard|^android$/;
+/** In one step WhatsApp is opened again, and Android's "isn't responding" answered with Wait, this many times. */
+export const MAX_REOPENS = 2;
+
+/** Is WhatsApp gone from the screen: 'not_responding' (Android's pop-up), 'closed' (another app is in front), or null? */
+export function whatsappGone({ name, nodes, app }) {
+  if (name !== 'unknown') return null;
+  if (hasControl(nodes, CONTROLS.keepWaiting)) return 'not_responding';
+  return typeof app === 'string' && app && app !== WA_BUSINESS && !OVER_WHATSAPP.test(app) ? 'closed' : null;
+}
+
 /** The same screen looks the same here whatever was typed into it and whatever its countdown says. */
 function screenPrint(screen) {
   return `${screen.name}|${screen.nodes.map((node) => [node.resourceId, /EditText/.test(node.className ?? '') ? '' : `${node.text}~${node.contentDesc}`.replace(/\p{Nd}+/gu, '#')].join(':')).join('|')}`;
@@ -185,7 +197,7 @@ export async function runStep(device, step, input = {}, {
     if (kind === 'voice') asked.voice = true; else asked.sms = kind;
     return async () => { Object.assign(asked, before); if (typeof undo === 'function') await undo(); };
   };
-  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
+  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set(), gone: 0, reopened: 0, waited: 0 };
   if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
   const read = async () => {
@@ -226,6 +238,14 @@ export async function runStep(device, step, input = {}, {
       throw new Again(error.reason);
     }
   };
+  /**
+   * Right before a request or a secret that follows another tap: is the screen still up? When WhatsApp closed or moved on
+   * in between, nothing was asked or typed yet, so the robot looks again instead of losing its one try.
+   */
+  const stillHere = async (name) => {
+    const now = await read();
+    if (whatsappGone(now) || (now.name !== 'unknown' && now.name !== name)) throw new Again('screen_changed');
+  };
   const tap = async (nodes, ...choices) => {
     const control = choices.find((selector) => hasControl(nodes, selector));
     if (!control) throw new Help('control_missing', null);
@@ -257,7 +277,7 @@ export async function runStep(device, step, input = {}, {
    * dies right after it is known; a phone that had no time left to type it takes that note back.
    */
   const typeSecret = async (nodes, kind, field, text, detail = {}) => {
-    if (field && hasControl(nodes, field)) await act(() => device.tap(field));
+    if (field && hasControl(nodes, field)) { await act(() => device.tap(field)); await stillHere(classify(nodes)); }
     await goOn(true);
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
     actions += 1;
@@ -303,6 +323,7 @@ export async function runStep(device, step, input = {}, {
       const voice = callFallback && !asked.voice ? voiceRow(screen.nodes) : null;
       if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(limitedReason(), screen.name);
       await act(() => device.tap({ text: voice.text }));
+      await stillHere(screen.name);
       await request(screen.nodes, 'voice', CONTROLS.methodContinue);
       state.methodChosen = true;
       state.lastMethod = 'voice';
@@ -324,6 +345,7 @@ export async function runStep(device, step, input = {}, {
       row = voice;
     }
     await act(() => device.tap({ text: row.text }));
+    await stillHere(screen.name);
     // With SMS, Continue either sends at once or opens "We'll send you a code" (then that Continue sends it).
     await request(screen.nodes, VOICE_ROW.test(row.text) ? 'voice' : 'sheet', CONTROLS.methodContinue);
     state.methodChosen = true;
@@ -449,7 +471,8 @@ export async function runStep(device, step, input = {}, {
       await goOn();
       const screen = await read();
       // Run 3 and 8 Dec: WhatsApp shows nothing for a while between two screens. Waited for, never acted on.
-      if (screen.name === 'unknown' && isLoading(screen.nodes)) {
+      const gone = whatsappGone(screen);
+      if (screen.name === 'unknown' && !gone && isLoading(screen.nodes)) {
         blank ??= { since: Date.now(), looks: 0 };
         blank.looks += 1;
         if (Date.now() - blank.since >= BLANK_MS || blank.looks > BLANK_LOOKS) throw new Help('blank_screen', 'unknown');
@@ -469,6 +492,22 @@ export async function runStep(device, step, input = {}, {
       // The helper's last decision is judged on this screen: changed = it worked (learned), unchanged = it did not.
       if (screenHelper) await screenHelper.judge(screen.nodes);
       try {
+      if (gone === 'not_responding') {
+        if (state.waited >= MAX_REOPENS) throw new Help('whatsapp_not_responding', 'unknown');
+        await tap(screen.nodes, CONTROLS.keepWaiting);
+        state.waited += 1;
+        continue;
+      }
+      if (gone) {
+        // It may only be opening: one more look before it is opened again. Nothing typed or asked is repeated after it.
+        state.gone += 1;
+        if (state.gone === 1) { await device.wait(pollMs); continue; }
+        if (state.reopened >= MAX_REOPENS) throw new Help('whatsapp_closed', 'unknown');
+        await act(() => device.openApp(WA_BUSINESS));
+        state.reopened += 1;
+        continue;
+      }
+      state.gone = 0;
       if (screen.name === 'unknown') {
         if (screenHelper && await helperAct(screen)) {
           if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };

@@ -310,10 +310,11 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
 
   const answer = (success, result = {}) => Response.json({ state: success ? 'SUCCEEDED' : 'FAILED', success, result_json: JSON.stringify({ success, ...result }) });
 
-  async function agent(init) {
+  /** `second`: DuoPlus's second address, always up here (the best case; it was never tried on the real phone). */
+  async function agent(init, { second = false } = {}) {
     const body = JSON.parse(init.body);
-    if (nowMs() < downUntil) { await sleep(200); return new Response('bad gateway', { status: 502 }); }
-    const broken = s.gateway?.();
+    if (!second && nowMs() < downUntil) { await sleep(200); return new Response('bad gateway', { status: 502 }); }
+    const broken = second ? false : s.gateway?.();
     if (broken && (broken !== 'arrived' || body.operation !== 'submit')) { counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; await sleep(200); return new Response('bad gateway', { status: 502 }); }
     if (body.operation === 'query') {
       // Seen live, 20 Dec 2026 15:46: a command that never reached the gateway is answered 404, after about 2 s.

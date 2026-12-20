@@ -22,8 +22,13 @@ const [part, parts] = (arg('part') ?? '1/1').split('/').map(Number);
 const chosen = (arg('list') ? generated[arg('list')]() : process.argv.includes('--extra') ? EXTRA : SCENARIOS).filter((_, index) => index % parts === part - 1);
 const code = await loadCode(root);
 
+// --from number|question|closed: the orders that start on the welcome screen start there instead (lists.mjs starts()).
+const FROM = { number: { start: 'phone_entry' }, question: { start: 'permission' }, closed: { start: 'permission', foreground: 'permission', orphan: true } };
+if (arg('from') && !FROM[arg('from')]) throw new Error('--from number|question|closed');
+
 const rows = [];
-for (const scenario of chosen) {
+for (const planned of chosen) {
+  const scenario = arg('from') && !planned.start ? { ...planned, ...FROM[arg('from')] } : planned;
   if (only && !scenario.name.includes(only)) continue;
   let result;
   try { result = await replay(code, scenario); } catch (error) { console.log(`HARNESS ERROR  ${scenario.name}: ${verbose ? error.stack : error.message}`); process.exitCode = 2; continue; }

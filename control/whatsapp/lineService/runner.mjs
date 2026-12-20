@@ -85,7 +85,9 @@ const OVER_WHATSAPP = /permissioncontroller|packageinstaller|systemui|inputmetho
 /** In one step WhatsApp is opened again, and Android's "isn't responding" answered with Wait, this many times. */
 export const MAX_REOPENS = 2;
 
-const CODE_REFUSED = /(code|that)( you entered)? (is|was|isn.t|wasn.t|didn.t|did not|doesn.t|does not) ?(not )?(right|correct|valid|incorrect|wrong|invalid|work|match)|(wrong|incorrect|invalid) code|(الرمز|رمز)( الذي أدخلته)? (غير صحيح|غير صالح|خاطئ|خطأ)/i;
+const CODE_REFUSED = /\b(code|that)( you entered)? (((is|was|did|does) not|(is|was|did|does)n.t) (right|correct|valid|work|match)|(is|was) (wrong|incorrect|invalid))\b|\b(wrong|incorrect|invalid) code\b|(الرمز|رمز)( الذي ادخلته)? (غير صحيح|غير صالح|خاطي|خطا|خاطئ)/iu;
+/** A message that also says one of these is more than a mistyped code: a wait, a block, a count of tries, an old code. */
+const NOT_ONLY_REFUSED = /\bwait|\bhours?\b|\bminutes?\b|block|attempt|\btries\b|expir|any ?more\b|\bqr\b|انتظ|ساع|دقيق|دقائق|حظر|محاول|صلاحيت/iu;
 /**
  * After the code was typed: a message that says this code was refused, in words the table does not know, with one button
  * only, OK. Any other button, a box, or a word about sending a code makes it an unknown screen again.
@@ -93,7 +95,8 @@ const CODE_REFUSED = /(code|that)( you entered)? (is|was|isn.t|wasn.t|didn.t|did
 export function refusesCode(nodes) {
   const buttons = nodes.filter((node) => node.clickable !== false);
   const ok = buttons.length === 1 && buttons[0].resourceId === CONTROLS.dialogOk.resourceId && /^(ok|okay|got it|حسنًا|حسنا|موافق)$/i.test(String(buttons[0].text ?? '').trim());
-  return ok && !asksWhatsApp(nodes, buttons[0]) && nodes.some((node) => CODE_REFUSED.test(String(node.text ?? '')));
+  const words = nodes.map((node) => normalise(node.text));
+  return ok && !asksWhatsApp(nodes, buttons[0]) && words.some((text) => CODE_REFUSED.test(text)) && !words.some((text) => NOT_ONLY_REFUSED.test(text));
 }
 
 /** The steps in which WhatsApp can tell this number to wait. In the profile a time means something else ("24 hours open"). */

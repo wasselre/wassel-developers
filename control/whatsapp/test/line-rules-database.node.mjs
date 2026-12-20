@@ -247,6 +247,15 @@ test('R2: a step gets its resumes, then a person; HQ\'s retry gives them again',
   assert.equal((await runResumes({ db, automation: never, advanceOrder: side.advanceOrder }))[0].status, 'needs_help');
 });
 
+test('fix 3: HQ\'s retry does not trust a number that was confirmed before a person took over', async () => {
+  const order = await newOrder({ state: 'needs_help', queue: 'assisted' });
+  const note = { number: order.phone_e164, phone: order.phone, at: inHours(0) };
+  await q('UPDATE public.wa_line_service_orders SET automation = $2::text::jsonb WHERE id = $1', [order.id, JSON.stringify({ number_confirmed: note, help: { step: 'enter_number' }, retry: { step: 'enter_number', reason: 'stuck' } })]);
+  const seen = [];
+  await runRetries({ db, automation: robot(async () => { seen.push((await rowOf(order.id)).automation.number_confirmed); throw new Error('far enough'); }), advanceOrder: company().advanceOrder });
+  assert.deepEqual(seen, [null]);
+});
+
 test('R2: a code that was never typed is not called typed; one that was is only looked at', async () => {
   const order = await newOrder({ state: 'code_checking' });
   const side = company();
